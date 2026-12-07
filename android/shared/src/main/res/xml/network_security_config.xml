@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The engine and the bridge are reached over loopback (phone-hosted engine) or
+  the Tailscale tunnel (100.64.0.0/10), which is WireGuard-encrypted end to end
+  and private to your devices, and every request carries a bearer token. Plain
+  http on those paths is therefore permitted. Android's config cannot express
+  an address range, so cleartext is allowed generally; the app never contacts
+  anything but the addresses you configure.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

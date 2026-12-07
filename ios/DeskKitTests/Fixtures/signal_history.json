@@ -1,0 +1,115 @@
+[
+  {
+    "id": 42,
+    "message": {
+      "at_ms": 1789383999000,
+      "channel": "Omegas Pulses",
+      "channel_id": -1001234567890,
+      "edited": false,
+      "message_id": 4203,
+      "reply_to": null,
+      "text": "GOLD BUY NOW 2650-2648 SL 2640 TP 2660",
+      "voice": false
+    },
+    "received_ms": 1789383999400,
+    "result": {
+      "channel": "Omegas Pulses",
+      "id": "bkt-7",
+      "outcome": "placed",
+      "summary": "BUY ×2 XAUUSD @ 2650.00  SL 2640.00  TP 2660.00"
+    }
+  },
+  {
+    "id": 41,
+    "message": {
+      "at_ms": 1789380000000,
+      "channel": "Omegas Pulses",
+      "channel_id": -1001234567890,
+      "edited": false,
+      "message_id": 4202,
+      "reply_to": 4190,
+      "text": "move SL to entry",
+      "voice": false
+    },
+    "received_ms": 1789380000400,
+    "result": {
+      "id": "bkt-6",
+      "outcome": "managed",
+      "what": "stop moved to entry"
+    }
+  },
+  {
+    "id": 40,
+    "message": {
+      "at_ms": 1789370000000,
+      "channel": "Omegas Pulses",
+      "channel_id": -1001234567890,
+      "edited": false,
+      "message_id": 4201,
+      "reply_to": null,
+      "text": "Good morning traders",
+      "voice": false
+    },
+    "received_ms": 1789370000400,
+    "result": {
+      "outcome": "ignored",
+      "reason": "no_side"
+    }
+  },
+  {
+    "id": 39,
+    "message": {
+      "at_ms": 1789360000000,
+      "channel": "Omegas Pulses",
+      "channel_id": -1001234567890,
+      "edited": false,
+      "message_id": 4200,
+      "reply_to": null,
+      "text": "SELL LIMIT 2672",
+      "voice": false
+    },
+    "received_ms": 1789360000400,
+    "result": {
+      "outcome": "failed",
+      "reason": "entry replaced by a newer message"
+    }
+  },
+  {
+    "id": 38,
+    "message": {
+      "at_ms": 1789350000000,
+      "channel": "Omegas Pulses",
+      "channel_id": -1001234567890,
+      "edited": false,
+      "message_id": 4199,
+      "reply_to": null,
+      "text": "SELL GOLD 2671 SL 2680",
+      "voice": false
+    },
+    "received_ms": 1789350000400,
+    "result": {
+      "channel": "Omegas Pulses",
+      "id": "sig-3",
+      "outcome": "queued",
+      "summary": "SELL XAUUSD @ 2671.00  SL 2680.00"
+    }
+  },
+  {
+    "id": 37,
+    "message": {
+      "at_ms": 1789340000000,
+      "channel": "Omegas Pulses",
+      "channel_id": -1001234567890,
+      "edited": false,
+      "message_id": 4198,
+      "reply_to": null,
+      "text": "BUY BTC 64000",
+      "voice": false
+    },
+    "received_ms": 1789340000400,
+    "result": {
+      "outcome": "uncertain",
+      "reason": "processing interrupted; reconcile before replay"
+    }
+  }
+]

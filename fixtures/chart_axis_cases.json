@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "description": "Shared cross-platform chart price-axis test cases verified by Android, Web and Rust chart cores.",
+  "cases": [
+    {
+      "symbol": "XAUUSD",
+      "digits": 2,
+      "min": 2610.0,
+      "max": 2670.0,
+      "maxLabels": 6,
+      "expectedStep": 10.0,
+      "expectedDecimals": 2,
+      "firstText": "2610.00",
+      "lastText": "2670.00"
+    },
+    {
+      "symbol": "EURUSD",
+      "digits": 5,
+      "min": 1.0800,
+      "max": 1.0950,
+      "maxLabels": 6,
+      "expectedStep": 0.0025,
+      "expectedDecimals": 5,
+      "firstText": "1.08000",
+      "lastText": "1.09500"
+    },
+    {
+      "symbol": "USDJPY",
+      "digits": 3,
+      "min": 150.0,
+      "max": 153.0,
+      "maxLabels": 6,
+      "expectedStep": 0.5,
+      "expectedDecimals": 3,
+      "firstText": "150.000",
+      "lastText": "153.000"
+    },
+    {
+      "symbol": "BTCUSD",
+      "digits": 2,
+      "min": 92000.0,
+      "max": 95000.0,
+      "maxLabels": 6,
+      "expectedStep": 500.0,
+      "expectedDecimals": 2,
+      "firstText": "92000.00",
+      "lastText": "95000.00"
+    },
+    {
+      "symbol": "NAS100",
+      "digits": 1,
+      "min": 20000.0,
+      "max": 20600.0,
+      "maxLabels": 6,
+      "expectedStep": 100.0,
+      "expectedDecimals": 1,
+      "firstText": "20000.0",
+      "lastText": "20600.0"
+    },
+    {
+      "symbol": "SP500",
+      "digits": 1,
+      "min": 5800.0,
+      "max": 5920.0,
+      "maxLabels": 6,
+      "expectedStep": 20.0,
+      "expectedDecimals": 1,
+      "firstText": "5800.0",
+      "lastText": "5920.0"
+    }
+  ]
+}

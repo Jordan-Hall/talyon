@@ -1,0 +1,8 @@
+//@version=5
+strategy("EMA cross, buys only", overlay=true)
+fast = ta.ema(close, 20)
+slow = ta.ema(close, 50)
+a = ta.atr(14)
+if ta.crossover(fast, slow)
+    strategy.entry("L", strategy.long)
+strategy.exit("xL", "L", stop = strategy.position_avg_price - a * 2, limit = strategy.position_avg_price + a * 4)

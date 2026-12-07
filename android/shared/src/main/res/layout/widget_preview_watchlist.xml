@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Picker preview. RemoteViews accepts only its own views here (no View or Space): WidgetPreviewLayoutTest checks. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="12dp" android:background="@drawable/widget_card_bg">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Watchlist" android:textColor="@color/widget_muted" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Today" android:textColor="@color/widget_muted" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" android:textStyle="bold" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Gold" android:textColor="@color/widget_primary" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="3,912.40" android:textColor="@color/widget_up" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" android:textStyle="bold" android:gravity="end" />
+        <TextView android:layout_width="72dp" android:layout_height="wrap_content" android:text="▲ +0.42%" android:textColor="@color/widget_up" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" android:gravity="end" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Bitcoin" android:textColor="@color/widget_primary" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="96,310" android:textColor="@color/widget_down" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" android:textStyle="bold" android:gravity="end" />
+        <TextView android:layout_width="72dp" android:layout_height="wrap_content" android:text="▼ −1.18%" android:textColor="@color/widget_down" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" android:gravity="end" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Euro" android:textColor="@color/widget_primary" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="1.08420" android:textColor="@color/widget_up" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" android:textStyle="bold" android:gravity="end" />
+        <TextView android:layout_width="72dp" android:layout_height="wrap_content" android:text="▲ +0.07%" android:textColor="@color/widget_up" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" android:gravity="end" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Silver" android:textColor="@color/widget_primary" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="46.215" android:textColor="@color/widget_down" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" android:textStyle="bold" android:gravity="end" />
+        <TextView android:layout_width="72dp" android:layout_height="wrap_content" android:text="▼ −0.31%" android:textColor="@color/widget_down" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" android:gravity="end" />
+    </LinearLayout>
+</LinearLayout>

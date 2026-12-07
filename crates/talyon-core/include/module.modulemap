@@ -1,0 +1,4 @@
+module GDCore {
+    header "gd_core.h"
+    export *
+}

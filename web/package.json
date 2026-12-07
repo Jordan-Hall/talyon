@@ -1,0 +1,35 @@
+{
+  "name": "gd-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The brand websites: sign in, signal history, channels, charts and the app download, served by gd-hub on each brand's domain.",
+  "scripts": {
+    "dev": "vite",
+    "build": "node scripts/verify-source-encoding.mjs && tsc -b && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc -b",
+    "test:iwa": "node --test scripts/iwa-bundle.test.mjs",
+    "package:iwa": "node scripts/package-iwa.mjs",
+    "check:encoding": "node scripts/verify-source-encoding.mjs"
+  },
+  "dependencies": {
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^26.6.3",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.1",
+    "jsdom": "^28.1.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.1",
+    "vitest": "^5.0.2",
+    "wbn": "0.0.9",
+    "wbn-sign": "0.3.1"
+  }
+}

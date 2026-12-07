@@ -1,0 +1,6 @@
+# Run inside Linux containers: keep Unix line endings on every checkout.
+*.sh text eol=lf
+Dockerfile text eol=lf
+android/gradlew text eol=lf
+# pnpm checks each patch's bytes against the hash in pnpm-lock.yaml.
+*.patch text eol=lf

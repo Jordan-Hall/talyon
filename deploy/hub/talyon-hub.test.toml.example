@@ -1,0 +1,51 @@
+# Placeholder configuration the hub's tests parse (mail relay and partner
+# plans). Every value is an example; a real deployment writes its own.
+
+bind = "127.0.0.1:8795"
+data_dir = "data/hub"
+secrets_dir = "secrets/hub"
+
+[mail]
+from = "Talyon <no-reply@info.talyon.example>"
+provider = "smtp"
+smtp_host = "mail-relay"
+smtp_port = 587
+smtp_security = "starttls"
+smtp_user = "no-reply@info.talyon.example"
+
+[partners]
+tax_note = "Prices exclude VAT."
+annual_months = 10
+referral_percent = 20
+referral_months = 12
+referral_override_percent = 5
+
+[[partners.plans]]
+id = "starter"
+name = "Starter"
+summary = "One brand, a small member list."
+monthly = 4900
+setup = 0
+members = 25
+extra_member = 100
+includes = ["Branded app", "Signal channels"]
+
+[[partners.plans]]
+id = "pro"
+name = "Pro"
+summary = "A growing brand."
+monthly = 14900
+setup = 0
+members = 100
+extra_member = 80
+includes = ["Everything in Starter", "Training tracks"]
+
+[[partners.plans]]
+id = "studio"
+name = "Studio"
+summary = "Several traders under one brand."
+monthly = 39900
+setup = 0
+members = 500
+extra_member = 60
+includes = ["Everything in Pro", "Custom domain"]

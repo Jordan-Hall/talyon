@@ -1,0 +1,26 @@
+app-id: org.kedge.Desktop
+runtime: org.gnome.Platform
+runtime-version: '47'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: kedge-desktop-linux
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.freedesktop.Notifications
+modules:
+  - name: kedge-desktop
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+    build-commands:
+      - cargo build --manifest-path desktop/linux/Cargo.toml --release --features native-gtk
+      - install -Dm755 desktop/linux/target/release/kedge-desktop-linux /app/bin/kedge-desktop-linux
+    sources:
+      - type: dir
+        path: ../../..

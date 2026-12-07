@@ -1,0 +1,18 @@
+{
+  "name": "Gold Desk Trading Control",
+  "short_name": "Gold Desk",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#090c10",
+  "theme_color": "#0d1117",
+  "description": "Authenticated XAUUSD and BTCUSD trading control for gold-desk.",
+  "icons": [
+    {
+      "src": "/assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

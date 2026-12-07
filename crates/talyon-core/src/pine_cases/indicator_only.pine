@@ -1,0 +1,4 @@
+//@version=5
+indicator("Just a channel", overlay=true)
+hi = ta.highest(high, 20)
+plot(hi)

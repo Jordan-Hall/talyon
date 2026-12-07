@@ -1,0 +1,14 @@
+{
+  "risk": {
+    "target_risk_pct": 0.5,
+    "account_risk_cap_pct": 3.0,
+    "minimum_lot_overrisk": true,
+    "threshold_cash": 750.0,
+    "threshold_currency": "USD"
+  },
+  "candidates": [
+    {"model": {}, "timeframe_seconds": 900, "tp_r": 2.0, "cooldown_bars": 0},
+    {"model": {"fast": 8, "slow": 32, "breakout": 12}, "timeframe_seconds": 900, "tp_r": 2.0, "cooldown_bars": 0},
+    {"model": {"fast": 16, "slow": 64, "breakout": 24}, "timeframe_seconds": 900, "tp_r": 2.0, "cooldown_bars": 0}
+  ]
+}

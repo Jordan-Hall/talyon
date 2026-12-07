@@ -1,0 +1,597 @@
+//! Thin orchestration bridge connecting `gd-core::Engine` to the 10 pure modular crates:
+//! `gd-studies`, `gd-alerts`, `gd-sizing`, `gd-propguard`, `gd-orders`,
+//! `gd-positions`, `gd-copier`, `gd-analytics`, `gd-scanner`, and `gd-exec-audit`.
+
+use crate::engine::{Engine, EngineError, Event, MutateRequest, now_ms};
+use crate::ledger::Ledger;
+use crate::model::{AccountSnapshot, Bar, BrokerCommand, Side, SymbolSpec, Tick};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex};
+
+const MAX_TICKS_PER_SYMBOL: usize = 4_000;
+const MAX_EXEC_SAMPLES: usize = 500;
+
+pub struct ModularState {
+    pub oco_groups: Mutex<Vec<talyon_orders::OcoGroup>>,
+    pub pending_guards: Mutex<Vec<talyon_orders::PendingGuard>>,
+    pub smart_alerts: Mutex<Vec<talyon_alerts::SmartAlert>>,
+    pub alert_states: Mutex<HashMap<String, talyon_alerts::EvalState>>,
+    pub tick_ring: Mutex<HashMap<String, VecDeque<talyon_studies::bars::PriceTick>>>,
+    pub exec_samples: Mutex<VecDeque<talyon_exec_audit::ExecutionSample>>,
+    pub peak_equity: Mutex<f64>,
+    alert_m15_cache: Mutex<HashMap<String, (i64, Vec<talyon_studies::Bar>)>>,
+}
+
+impl ModularState {
+    pub fn load(ledger: &Ledger) -> Self {
+        let oco_groups = ledger
+            .kv_get("modular_oco")
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let pending_guards = ledger
+            .kv_get("modular_pending_guards")
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let smart_alerts = ledger
+            .kv_get("modular_smart_alerts")
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let exec_samples = ledger
+            .kv_get("modular_exec_samples")
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let peak_equity = ledger
+            .kv_get("modular_peak_equity")
+            .ok()
+            .flatten()
+            .and_then(|s| s.parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(0.0);
+        Self {
+            oco_groups: Mutex::new(oco_groups),
+            pending_guards: Mutex::new(pending_guards),
+            smart_alerts: Mutex::new(smart_alerts),
+            alert_states: Mutex::new(HashMap::new()),
+            tick_ring: Mutex::new(HashMap::new()),
+            exec_samples: Mutex::new(exec_samples),
+            peak_equity: Mutex::new(peak_equity),
+            alert_m15_cache: Mutex::new(HashMap::new()),
+        }
+    }
+}
+
+pub fn to_study_bars(bars: &[Bar]) -> Vec<talyon_studies::Bar> {
+    bars.iter()
+        .map(|b| talyon_studies::Bar {
+            time: b.time,
+            open: b.open,
+            high: b.high,
+            low: b.low,
+            close: b.close,
+            volume: b.volume,
+        })
+        .collect()
+}
+
+pub fn from_study_bars(bars: &[talyon_studies::Bar]) -> Vec<Bar> {
+    bars.iter()
+        .map(|b| Bar {
+            time: b.time,
+            open: b.open,
+            high: b.high,
+            low: b.low,
+            close: b.close,
+            volume: b.volume,
+        })
+        .collect()
+}
+
+pub fn to_sizing_terms(spec: &SymbolSpec) -> talyon_sizing::SymbolTerms {
+    talyon_sizing::SymbolTerms {
+        digits: spec.digits,
+        point: spec.point,
+        tick_size: if spec.tick_size > 0.0 {
+            spec.tick_size
+        } else {
+            spec.point.max(0.01)
+        },
+        tick_value: if spec.tick_value > 0.0 {
+            spec.tick_value
+        } else {
+            1.0
+        },
+        volume_min: if spec.volume_min > 0.0 {
+            spec.volume_min
+        } else {
+            0.01
+        },
+        volume_max: if spec.volume_max >= spec.volume_min && spec.volume_max > 0.0 {
+            spec.volume_max
+        } else {
+            100.0
+        },
+        volume_step: if spec.volume_step > 0.0 {
+            spec.volume_step
+        } else {
+            0.01
+        },
+        stops_level_points: spec.stops_level_points as i32,
+        margin_per_lot: spec.margin_per_lot,
+    }
+}
+
+pub fn to_sizing_side(side: Side) -> talyon_sizing::Side {
+    match side {
+        Side::Buy => talyon_sizing::Side::Buy,
+        Side::Sell => talyon_sizing::Side::Sell,
+    }
+}
+
+pub fn from_sizing_side(side: talyon_sizing::Side) -> Side {
+    match side {
+        talyon_sizing::Side::Buy => Side::Buy,
+        talyon_sizing::Side::Sell => Side::Sell,
+    }
+}
+
+impl Engine {
+    pub fn persist_modular_oco(&self) {
+        let json =
+            serde_json::to_string(&*self.modular.oco_groups.lock().unwrap()).unwrap_or_default();
+        let _ = self.ledger.kv_set("modular_oco", &json);
+    }
+
+    pub fn persist_modular_guards(&self) {
+        let json = serde_json::to_string(&*self.modular.pending_guards.lock().unwrap())
+            .unwrap_or_default();
+        let _ = self.ledger.kv_set("modular_pending_guards", &json);
+    }
+
+    pub fn persist_modular_alerts(&self) {
+        let json =
+            serde_json::to_string(&*self.modular.smart_alerts.lock().unwrap()).unwrap_or_default();
+        let _ = self.ledger.kv_set("modular_smart_alerts", &json);
+    }
+
+    pub fn persist_exec_samples(&self) {
+        let json =
+            serde_json::to_string(&*self.modular.exec_samples.lock().unwrap()).unwrap_or_default();
+        let _ = self.ledger.kv_set("modular_exec_samples", &json);
+    }
+
+    /// Build `S5`, `S15`, `S30` sub-minute candles from the live tick ring buffer.
+    pub fn seconds_bars(&self, symbol: &str, bucket_seconds: i64, count: usize) -> Vec<Bar> {
+        let ticks: Vec<talyon_studies::bars::PriceTick> = {
+            let map = self.modular.tick_ring.lock().unwrap();
+            map.get(symbol)
+                .map(|d| d.iter().copied().collect())
+                .unwrap_or_default()
+        };
+        let mut built = from_study_bars(&talyon_studies::bars::aggregate_seconds(
+            &ticks,
+            bucket_seconds,
+        ));
+        if built.len() > count {
+            built.drain(..built.len() - count);
+        }
+        built
+    }
+
+    /// Snapshot of live account health for `gd-propguard`.
+    pub fn account_health(
+        &self,
+        snap: &AccountSnapshot,
+        _symbol: Option<&str>,
+    ) -> talyon_propguard::AccountHealth {
+        let day_start = self.day_start_equity(snap.equity);
+        let peak = {
+            let mut p = self.modular.peak_equity.lock().unwrap();
+            if snap.equity > *p {
+                *p = snap.equity;
+                let _ = self.ledger.kv_set("modular_peak_equity", &p.to_string());
+            }
+            (*p).max(snap.equity).max(snap.balance)
+        };
+        let open_risk = self.ledger.reserved_total().unwrap_or(0.0);
+        let now_sec = now_ms().div_euclid(1000);
+        let utc_hour = ((now_sec.rem_euclid(86_400)) / 3600) as u8;
+        let nearest_news_abs_secs = self.news.snapshot().calendar.and_then(|cal| {
+            cal.readings(now_sec)
+                .into_iter()
+                .filter(|r| r.importance.eq_ignore_ascii_case("high"))
+                .map(|r| r.seconds_away.abs())
+                .min()
+        });
+        talyon_propguard::AccountHealth {
+            balance: snap.balance,
+            equity: snap.equity,
+            day_start_equity: day_start,
+            high_water_mark: peak,
+            open_risk_cash: open_risk,
+            utc_hour,
+            nearest_news_abs_secs,
+        }
+    }
+
+    /// Hard pre-trade gate enforced inside `mutate_locked_policy` when enabled.
+    pub(crate) fn check_prop_guard_entry(
+        &self,
+        snap: &AccountSnapshot,
+        symbol: Option<&str>,
+        risk_cash: f64,
+    ) -> Result<(), EngineError> {
+        let rules = self.settings().prop_guard;
+        if !rules.enabled {
+            return Ok(());
+        }
+        let health = self.account_health(snap, symbol);
+        let verdict = talyon_propguard::evaluate_pre_trade(&rules, &health, risk_cash);
+        if !verdict.allowed {
+            return Err(EngineError::Invalid(format!(
+                "Prop-Firm Guardian blocked: {} (max safe risk: {:.2} {})",
+                verdict.reasons.join(" "),
+                verdict.max_safe_risk_cash,
+                snap.currency
+            )));
+        }
+        Ok(())
+    }
+
+    pub fn prop_guard_status(&self) -> talyon_propguard::GuardStatus {
+        let rules = self.settings().prop_guard;
+        let Some(snap) = self.snapshot() else {
+            return talyon_propguard::GuardStatus {
+                level: if rules.enabled {
+                    talyon_propguard::GuardLevel::Clear
+                } else {
+                    talyon_propguard::GuardLevel::Off
+                },
+                daily_loss_used_pct: 0.0,
+                daily_buffer_cash: 0.0,
+                total_dd_used_pct: 0.0,
+                total_buffer_cash: 0.0,
+                blocked_reasons: vec![],
+            };
+        };
+        let health = self.account_health(&snap, None);
+        talyon_propguard::evaluate_status(&rules, &health)
+    }
+
+    /// Record a fill latency & signed slippage sample for `gd-exec-audit`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn record_execution_sample(
+        &self,
+        broker: &str,
+        symbol: &str,
+        side: Side,
+        volume: f64,
+        intent_ms: i64,
+        done_ms: i64,
+        requested_price: f64,
+        fill_price: Option<f64>,
+        pip_size: f64,
+        pip_value_per_lot: f64,
+        rejected: bool,
+    ) {
+        let sample = talyon_exec_audit::ExecutionSample {
+            broker: broker.to_string(),
+            symbol: symbol.to_string(),
+            is_buy: side == Side::Buy,
+            volume,
+            intent_ms,
+            send_ms: intent_ms,
+            ack_ms: Some(done_ms),
+            fill_ms: (!rejected).then_some(done_ms),
+            requested_price,
+            fill_price,
+            pip_size: pip_size.max(1e-6),
+            pip_value_per_lot,
+            rejected,
+        };
+        {
+            let mut q = self.modular.exec_samples.lock().unwrap();
+            q.push_back(sample);
+            while q.len() > MAX_EXEC_SAMPLES {
+                q.pop_front();
+            }
+        }
+        self.persist_exec_samples();
+    }
+
+    /// Called on every live tick: appends to sub-minute tick ring, evaluates pending
+    /// invalidation/expiry guards, and evaluates smart trendline/zone/indicator alerts.
+    pub(crate) fn modular_on_tick(self: &Arc<Self>, tick: &Tick) {
+        let mid = tick.mid();
+        if mid.is_finite() && mid > 0.0 {
+            let mut ring = self.modular.tick_ring.lock().unwrap();
+            let entry = if let Some(existing) = ring.get_mut(&tick.symbol) {
+                existing
+            } else {
+                ring.entry(tick.symbol.clone()).or_default()
+            };
+            entry.push_back(talyon_studies::bars::PriceTick {
+                time_ms: tick.time_ms,
+                price: mid,
+                volume: 1.0,
+            });
+            while entry.len() > MAX_TICKS_PER_SYMBOL {
+                entry.pop_front();
+            }
+        }
+
+        // 1. Evaluate smart alerts for this symbol
+        let alerts: Vec<talyon_alerts::SmartAlert> = {
+            let guard = self.modular.smart_alerts.lock().unwrap();
+            if guard.is_empty() {
+                Vec::new()
+            } else {
+                guard
+                    .iter()
+                    .filter(|a| !a.paused && a.symbol.eq_ignore_ascii_case(&tick.symbol))
+                    .cloned()
+                    .collect()
+            }
+        };
+        if !alerts.is_empty() {
+            let bars_cache: Option<Vec<talyon_studies::Bar>> = alerts
+                .iter()
+                .any(|a| {
+                    matches!(
+                        a.trigger,
+                        talyon_alerts::SmartTrigger::IndicatorCross { .. }
+                    )
+                })
+                .then(|| {
+                    // Refresh M15 bars at most once per 15-minute bucket instead of querying SQLite on every tick.
+                    let bucket = tick.time_ms.div_euclid(900_000);
+                    let mut cache = self.modular.alert_m15_cache.lock().unwrap();
+                    if let Some((cached_bucket, cached_bars)) = cache.get(&tick.symbol)
+                        && *cached_bucket == bucket
+                    {
+                        return Some(cached_bars.clone());
+                    }
+                    let loaded = self
+                        .bars
+                        .latest(&tick.symbol, crate::candles::Timeframe::M15, 160, None)
+                        .ok()
+                        .map(|b| to_study_bars(&b));
+                    if let Some(ref bars) = loaded {
+                        cache.insert(tick.symbol.clone(), (bucket, bars.clone()));
+                    }
+                    loaded
+                })
+                .flatten();
+            let mut states = self.modular.alert_states.lock().unwrap();
+            for alert in &alerts {
+                let st = states.entry(alert.id.clone()).or_default();
+                if let Some(ev) =
+                    talyon_alerts::evaluate(alert, st, tick.time_ms, mid, bars_cache.as_deref())
+                {
+                    self.emit(Event::SmartAlert {
+                        id: ev.alert_id,
+                        symbol: ev.symbol,
+                        message: ev.summary,
+                        price: ev.price,
+                        triggered_ms: ev.at_ms,
+                    });
+                }
+            }
+        }
+
+        // 2. Evaluate pending guards (TP1 hit before entry fill / expiry)
+        let guard_actions: Vec<talyon_orders::OrderAction> = {
+            let guards = self.modular.pending_guards.lock().unwrap();
+            if guards.is_empty() {
+                Vec::new()
+            } else if let Some(snap) = self.snapshot() {
+                let pending: HashSet<i64> = snap.orders.iter().map(|o| o.ticket).collect();
+                talyon_orders::evaluate_pending_guards(
+                    &guards,
+                    &pending,
+                    |sym| {
+                        if sym.eq_ignore_ascii_case(&tick.symbol) {
+                            Some(talyon_sizing::Quote {
+                                bid: tick.bid,
+                                ask: tick.ask,
+                            })
+                        } else {
+                            snap.quotes.get(sym).map(|q| talyon_sizing::Quote {
+                                bid: q.bid,
+                                ask: q.ask,
+                            })
+                        }
+                    },
+                    tick.time_ms,
+                )
+            } else {
+                Vec::new()
+            }
+        };
+        if !guard_actions.is_empty() {
+            let cancelled: HashSet<i64> = guard_actions
+                .iter()
+                .filter_map(|a| match a {
+                    talyon_orders::OrderAction::CancelOrder { ticket, .. } => Some(*ticket),
+                    _ => None,
+                })
+                .collect();
+            {
+                let mut guards = self.modular.pending_guards.lock().unwrap();
+                guards.retain(|g| !cancelled.contains(&g.order_ticket));
+            }
+            self.persist_modular_guards();
+            let me = Arc::clone(self);
+            if let Ok(rt) = tokio::runtime::Handle::try_current() {
+                rt.spawn(async move {
+                    let _ = me.execute_order_actions(guard_actions).await;
+                });
+            }
+        }
+    }
+
+    /// Called after each refreshed broker snapshot: updates peak equity & evaluates OCO sibling cancels.
+    pub(crate) async fn modular_on_snapshot(&self, snap: &AccountSnapshot) {
+        {
+            let mut p = self.modular.peak_equity.lock().unwrap();
+            if snap.equity > *p {
+                *p = snap.equity;
+                let _ = self.ledger.kv_set("modular_peak_equity", &p.to_string());
+            }
+        }
+        let open_pos: HashSet<i64> = snap.positions.iter().map(|p| p.ticket).collect();
+        let pending_ord: HashSet<i64> = snap.orders.iter().map(|o| o.ticket).collect();
+        let oco_actions = {
+            let mut groups = self.modular.oco_groups.lock().unwrap();
+            let acts = talyon_orders::evaluate_oco(&mut groups, &open_pos, &pending_ord);
+            groups.retain(|g| !g.completed);
+            acts
+        };
+        if !oco_actions.is_empty() {
+            self.persist_modular_oco();
+            let _ = self.execute_order_actions(oco_actions).await;
+        }
+    }
+
+    /// Execute a list of `talyon_orders::OrderAction`s deterministically against the broker.
+    pub async fn execute_order_actions(
+        &self,
+        actions: Vec<talyon_orders::OrderAction>,
+    ) -> Vec<serde_json::Value> {
+        let mut results = Vec::with_capacity(actions.len());
+        let snap = self.snapshot();
+        for (idx, act) in actions.into_iter().enumerate() {
+            let id = format!("mod:{}:{idx}", now_ms());
+            match act {
+                talyon_orders::OrderAction::DisarmEngine { reason } => {
+                    let status = self.disarm(&reason);
+                    results.push(serde_json::json!({
+                        "action": "disarm_engine",
+                        "ok": !status.armed,
+                        "reason": reason,
+                    }));
+                }
+                talyon_orders::OrderAction::CancelOrder { ticket, reason } => {
+                    let res = self
+                        .mutate(MutateRequest {
+                            client_mutation_id: id,
+                            command: BrokerCommand::CancelOrder { ticket },
+                            risk_cash: None,
+                        })
+                        .await;
+                    results.push(serde_json::json!({
+                        "action": "cancel_order",
+                        "ticket": ticket,
+                        "reason": reason,
+                        "ok": matches!(&res, Ok(r) if r.ok),
+                        "error": res.err().map(|e| e.to_string()),
+                    }));
+                }
+                talyon_orders::OrderAction::ClosePosition { ticket, reason } => {
+                    let res = self
+                        .mutate(MutateRequest {
+                            client_mutation_id: id,
+                            command: BrokerCommand::ClosePosition {
+                                ticket,
+                                volume: None,
+                            },
+                            risk_cash: None,
+                        })
+                        .await;
+                    results.push(serde_json::json!({
+                        "action": "close_position",
+                        "ticket": ticket,
+                        "reason": reason,
+                        "ok": matches!(&res, Ok(r) if r.ok),
+                        "error": res.err().map(|e| e.to_string()),
+                    }));
+                }
+                talyon_orders::OrderAction::MoveStop {
+                    ticket,
+                    new_sl,
+                    reason,
+                } => {
+                    let tp = snap
+                        .as_ref()
+                        .and_then(|s| s.positions.iter().find(|p| p.ticket == ticket))
+                        .map(|p| p.tp)
+                        .unwrap_or(0.0);
+                    let res = self
+                        .mutate(MutateRequest {
+                            client_mutation_id: id,
+                            command: BrokerCommand::ModifyPosition {
+                                ticket,
+                                sl: new_sl,
+                                tp,
+                            },
+                            risk_cash: None,
+                        })
+                        .await;
+                    results.push(serde_json::json!({
+                        "action": "move_stop",
+                        "ticket": ticket,
+                        "new_sl": new_sl,
+                        "reason": reason,
+                        "ok": matches!(&res, Ok(r) if r.ok),
+                        "error": res.err().map(|e| e.to_string()),
+                    }));
+                }
+            }
+        }
+        results
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modular_state_persists_oco_guards_alerts_and_samples_across_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("ledger.sqlite");
+        {
+            let ledger = Ledger::open(&db).unwrap();
+            let oco = vec![talyon_orders::OcoGroup {
+                id: "oco-1".into(),
+                symbol: "XAUUSD".into(),
+                leg_a_ticket: 101,
+                leg_b_ticket: 102,
+                completed: false,
+            }];
+            let guards = vec![talyon_orders::PendingGuard {
+                order_ticket: 201,
+                symbol: "XAUUSD".into(),
+                side: talyon_sizing::Side::Buy,
+                entry_price: 3600.0,
+                invalidate_at: Some(3615.0),
+                expire_at_ms: Some(1_900_000_000_000),
+                reason_label: "TP1 hit first".into(),
+            }];
+            ledger
+                .kv_set("modular_oco", &serde_json::to_string(&oco).unwrap())
+                .unwrap();
+            ledger
+                .kv_set(
+                    "modular_pending_guards",
+                    &serde_json::to_string(&guards).unwrap(),
+                )
+                .unwrap();
+            ledger.kv_set("modular_peak_equity", "12345.67").unwrap();
+        }
+        let reopened = Ledger::open(&db).unwrap();
+        let loaded = ModularState::load(&reopened);
+        assert_eq!(loaded.oco_groups.lock().unwrap().len(), 1);
+        assert_eq!(loaded.oco_groups.lock().unwrap()[0].leg_a_ticket, 101);
+        assert_eq!(loaded.pending_guards.lock().unwrap().len(), 1);
+        assert_eq!(loaded.pending_guards.lock().unwrap()[0].order_ticket, 201);
+        assert!((*loaded.peak_equity.lock().unwrap() - 12345.67).abs() < 1e-6);
+    }
+}

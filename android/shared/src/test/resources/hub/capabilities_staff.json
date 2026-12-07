@@ -1,0 +1,25 @@
+{
+  "acts_on_other_brands": false,
+  "capabilities": [
+    "users.view",
+    "users.manage",
+    "sessions.revoke",
+    "accounts.view",
+    "channels.grant",
+    "profiles.manage"
+  ],
+  "owner": false,
+  "platform_capabilities": [],
+  "role": "staff",
+  "role_name": "Staff",
+  "tenant": {
+    "accent": "#E8C46A",
+    "created_ms": 1790447174163,
+    "has_logo": false,
+    "id": "tmt",
+    "name": "Partner Brand",
+    "platform": false,
+    "registration": "open",
+    "status": "active"
+  }
+}

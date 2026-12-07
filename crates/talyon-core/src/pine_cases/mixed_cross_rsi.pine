@@ -1,0 +1,12 @@
+//@version=5
+strategy("EMA over SMA with RSI", overlay=true)
+r = ta.rsi(close, 14)
+a = ta.atr(14)
+goLong = ta.crossover(ta.ema(close, 8), ta.sma(close, 34)) and r > 50
+goShort = ta.crossunder(ta.ema(close, 8), ta.sma(close, 34)) and r < 50
+if goLong
+    strategy.entry("L", strategy.long)
+if goShort
+    strategy.entry("S", strategy.short)
+strategy.exit("xL", "L", stop = strategy.position_avg_price - a * 1, limit = strategy.position_avg_price + a * 2.5)
+strategy.exit("xS", "S", stop = strategy.position_avg_price + a * 1, limit = strategy.position_avg_price - a * 2.5)

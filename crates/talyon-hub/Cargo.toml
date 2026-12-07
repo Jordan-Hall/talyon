@@ -1,0 +1,85 @@
+[package]
+name = "talyon-hub"
+version.workspace = true
+edition = "2024"
+description = "talyon workspace: multi-tenant account registry, brand-aware signal channel fan-out, and app sync hub"
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "talyon_hub"
+
+[[bin]]
+name = "talyon-hub"
+path = "src/main.rs"
+
+[features]
+# On for tests and local tools (mem://, surrealkv://); deploy/hub/Dockerfile builds without it.
+default = ["embedded-db"]
+embedded-db = ["surrealdb/kv-mem", "surrealdb/kv-surrealkv"]
+
+[dependencies]
+# Parsing is gd-core's: the hub reads a message exactly as the desk does.
+talyon-core = { version = "0.1.0", path = "../talyon-core", features = ["mt5-native-transport"] }
+# Pine Script v4/v5/v6 compiler, VM & dual-mode backtester for the script marketplace.
+talyon-pine = { version = "0.1.0", path = "../talyon-pine" }
+# TalyonScript non-repainting orderflow scripting language & VM (for MCP & script studio).
+talyon-script = { version = "0.1.0", path = "../talyon-script" }
+# Chart studies & formula/ratio evaluator.
+talyon-studies = { version = "0.1.0", path = "../talyon-studies" }
+# Research Gate, locked test window, look-ahead audit & research memory.
+talyon-analytics = { version = "0.1.0", path = "../talyon-analytics" }
+# Order flow: the engine every client shares, and the public feeds' sockets.
+talyon-orderflow = { version = "0.1.0", path = "../talyon-orderflow" }
+# OpenTelemetry OTLP/HTTP JSON exporter and secret scrubber.
+talyon-otel = { version = "0.1.0", path = "../talyon-otel", features = ["http"] }
+tokio-tungstenite = { version = "0.24", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+# Broker server directory search, for direct TCP addresses.
+broker-wire-webterm = "1.0"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "fs", "io-util"] }
+axum = { version = "0.7", features = ["json", "ws"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures = "0.3"
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The hub's database during and after the move to SurrealDB (src/storage).
+# protocol-ws + rustls: SurrealDB Cloud, all the live hub uses. The embedded engines
+# (kv-mem for tests, kv-surrealkv for a local copy) are the whole database and most of
+# the compile: they sit behind the embedded-db feature, which the server image leaves out.
+surrealdb = { version = "4.0.1", features = ["protocol-ws", "rustls"] }
+# Both ring and aws-lc-rs end up compiled in through the TLS users above, so
+# rustls cannot choose a provider itself: main() installs ring before any
+# connection (the first wss:// to SurrealDB Cloud panicked without it, 4 Oct).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+# Same version as gd-core: two libsqlite3-sys versions cannot link together.
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+# http2 on: APNs refuses HTTP/1.1.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "http2", "stream"] }
+uuid = { version = "1", features = ["v4"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "1"
+rand = "0.8"
+toml = "0.8"
+argon2 = "0.5"
+hmac = "0.12"
+sha2 = "0.10"
+jiff = { version = "0.2", default-features = false, features = ["std"] }
+base64 = "0.22"
+p256 = { version = "0.13", features = ["ecdh", "ecdsa", "pkcs8", "pem"] }
+hkdf = "0.12"
+aes-gcm = "0.10"
+# Email through our own server (deploy/mail): SMTP submission, rustls only,
+# no OpenSSL; no connection pool (a handful of messages an hour).
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
+# Authenticator codes are HMAC-SHA-1 (RFC 6238): what every authenticator app computes.
+sha1 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
+# The fake SMTP server in mail.rs's tests.
+tokio = { version = "1", features = ["io-util"] }
+tokio-tungstenite = "0.24"

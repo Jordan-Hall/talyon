@@ -1,0 +1,24 @@
+# The Telegram watcher as a Coolify service (project Talyon). The session
+# file, API credentials and tokens stay in /opt/gold-desk/watcher on the
+# server, never in this file. Only one client may use the session at a time:
+# the watcher on the PC is stopped and switched off in its watchdog first
+# (deploy/watcher/deploy_watcher.sh --first-time).
+services:
+  gd-watcher:
+    image: gd-watcher:latest
+    restart: unless-stopped
+    env_file: /opt/gold-desk/watcher/watcher.env
+    environment:
+      - DESK_URL=http://gd-desk:8791
+      - HUB_URL=http://gd-hub:8795
+    volumes:
+      - /opt/gold-desk/watcher/session:/watch/session
+      - /opt/gold-desk/watcher/secrets:/watch/secrets:ro
+      - /opt/gold-desk/watcher/state:/watch/state
+      - /opt/gold-desk/watcher/logs:/watch/logs
+      - /opt/gold-desk/watcher/models:/watch/models
+    networks: [coolify]
+
+networks:
+  coolify:
+    external: true

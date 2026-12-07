@@ -1,0 +1,13 @@
+# Self-hosted ntfy: the server behind the UnifiedPush distributor on the
+# phones (the ntfy Android app, or any distributor pointed at this server).
+# Copy to deploy\hub\ntfy.yml and set base-url to the public host name the
+# tunnel routes to it. Started by: deploy\hub\hub.ps1 -Ntfy
+base-url: "https://ntfy.example.com"
+listen-http: "127.0.0.1:8796"
+behind-proxy: true
+cache-file: "data/ntfy/cache.db"
+cache-duration: "12h"
+auth-file: "data/ntfy/auth.db"
+# Nobody may use this server for anything but UnifiedPush topics. Once, after
+# the first start:  ntfy access --auth-file data/ntfy/auth.db everyone "up*" read-write
+auth-default-access: "deny-all"

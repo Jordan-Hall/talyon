@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Local browser WASM verification</title>
+  <script type="module" src="/__wasm_verify.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Local browser WASM verification</h1>
+    <p>This check loads the production artifacts and uses synthetic inputs. It opens no broker connection and sends no trades.</p>
+    <button id="run-check">Verify WASM modules</button>
+    <table>
+      <caption>Browser checks</caption>
+      <thead><tr><th>Module</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Shared Rust policy</th><td id="policy-result">Not checked</td></tr>
+        <tr><th scope="row">Native MT5</th><td id="native-result">Not checked</td></tr>
+        <tr><th scope="row">WebTerminal</th><td id="webterm-result">Not checked</td></tr>
+        <tr><th scope="row">Durable browser receipts</th><td id="ledger-result">Not checked</td></tr>
+        <tr><th scope="row">Shared entry checks</th><td id="preflight-result">Not checked</td></tr>
+        <tr><th scope="row">Local chart studies</th><td id="studies-result">Not checked</td></tr>
+        <tr><th scope="row">Local automatic analysis</th><td id="markup-result">Not checked</td></tr>
+      </tbody>
+    </table>
+    <p id="overall" role="status">Ready to check.</p>
+  </main>
+</body>
+</html>

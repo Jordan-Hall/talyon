@@ -1,0 +1,42 @@
+[
+  {
+    "id": "det-xau-v1",
+    "name": "Deterministic XAU v1 candidate",
+    "enabled": false,
+    "symbols": ["XAUUSD"],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "deterministic",
+      "model": {},
+      "small_account": {"enabled": true, "threshold_cash": 750.0, "currency": "USD"}
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {"mode": "atr", "multiple": 2.0},
+    "tp_r": 2.0,
+    "session": {"start_minute": 0, "end_minute": 0, "days": [true, true, true, true, true, true, true]},
+    "max_positions": 1,
+    "cooldown_bars": 0,
+    "daily_loss_stop": 0.0
+  },
+  {
+    "id": "det-btc-v1",
+    "name": "Deterministic BTC v1 candidate",
+    "enabled": false,
+    "symbols": ["BTCUSD"],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "deterministic",
+      "model": {},
+      "small_account": {"enabled": true, "threshold_cash": 750.0, "currency": "USD"}
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {"mode": "atr", "multiple": 2.0},
+    "tp_r": 2.0,
+    "session": {"start_minute": 0, "end_minute": 0, "days": [true, true, true, true, true, true, true]},
+    "max_positions": 1,
+    "cooldown_bars": 0,
+    "daily_loss_stop": 0.0
+  }
+]

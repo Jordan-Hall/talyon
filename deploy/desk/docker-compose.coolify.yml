@@ -1,0 +1,32 @@
+# The desk engine as a Coolify service (project Talyon): it finds signals and
+# never trades (CORE_FIND_ONLY=1). The image is built on the server by
+# deploy/desk/deploy_desk.sh. Its MT5 login, password, token and native
+# profile stay in /opt/gold-desk/desk on the server, never in this file,
+# which Coolify shows in its dashboard.
+services:
+  gd-desk:
+    image: gd-desk:latest
+    restart: unless-stopped
+    env_file: /opt/gold-desk/desk/desk.env
+    environment:
+      - CORE_BIND=0.0.0.0:8791
+      - CORE_DATA_DIR=/desk/data
+      - CORE_FIND_ONLY=1
+      - CORE_TRANSPORT=webterm
+      - MT5_LOGIN_PROFILE=/desk/native/profile.json
+    volumes:
+      - /opt/gold-desk/desk/data:/desk/data
+      - /opt/gold-desk/desk/native:/desk/native:ro
+    healthcheck:
+      test: ["CMD", "python3", "/usr/local/bin/desk_health.py"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    networks:
+      coolify:
+        aliases: [gd-desk]
+
+networks:
+  coolify:
+    external: true

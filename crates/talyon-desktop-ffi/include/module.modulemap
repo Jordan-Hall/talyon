@@ -1,0 +1,4 @@
+module GDDesktopFFI {
+    header "gd_desktop.h"
+    export *
+}

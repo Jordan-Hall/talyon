@@ -1,0 +1,18 @@
+{
+  "acts_on_other_brands": false,
+  "capabilities": [],
+  "owner": false,
+  "platform_capabilities": [],
+  "role": "customer",
+  "role_name": "Customer",
+  "tenant": {
+    "accent": "#E8C46A",
+    "created_ms": 1790447174163,
+    "has_logo": false,
+    "id": "tmt",
+    "name": "Partner Brand",
+    "platform": false,
+    "registration": "open",
+    "status": "active"
+  }
+}

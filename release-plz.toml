@@ -1,0 +1,95 @@
+# Automated releases for the 15 public Talyon Rust SDK crates on master.
+# Docs: https://release-plz.dev/docs/config
+
+[workspace]
+changelog_path = "./CHANGELOG.md"
+changelog_update = false
+git_tag_enable = false
+git_release_enable = false
+allow_dirty = false
+semver_check = true
+dependencies_update = false
+pr_labels = ["release"]
+pr_name = "chore: release v{{ version }}"
+
+[[package]]
+name = "talyon"
+version_group = "talyon"
+changelog_update = true
+changelog_include = [
+    "talyon-pine",
+    "talyon-script",
+    "talyon-studies",
+    "talyon-orderflow",
+    "talyon-sizing",
+    "talyon-propguard",
+    "talyon-exec-audit",
+    "talyon-alerts",
+    "talyon-orders",
+    "talyon-positions",
+    "talyon-copier",
+    "talyon-analytics",
+    "talyon-scanner",
+    "talyon-core",
+]
+git_tag_enable = true
+git_tag_name = "v{{ version }}"
+git_release_enable = true
+git_release_name = "v{{ version }}"
+git_release_type = "auto"
+
+[[package]]
+name = "talyon-pine"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-script"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-studies"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-orderflow"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-sizing"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-propguard"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-exec-audit"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-alerts"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-orders"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-positions"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-copier"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-analytics"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-scanner"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-core"
+version_group = "talyon"

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Talyon: a J whose tail becomes the price, rising through a gold candle.
+  Drawn inside the 66dp safe circle of the 108dp adaptive canvas.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+
+    <!-- the J: stem, hook, and the serif that starts it -->
+    <path android:strokeColor="#E8ECF1" android:strokeWidth="5.5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M62,32 L62,60 A11,11 0 0 1 40,60" />
+    <path android:strokeColor="#E8ECF1" android:strokeWidth="5.5" android:strokeLineCap="round"
+        android:pathData="M52,32 L72,32" />
+
+    <!-- the move, breaking up and to the right out of the hook -->
+    <path android:strokeColor="#3FBF7F" android:strokeWidth="4"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M40,72 L52,64 L62,70 L78,44" />
+    <path android:fillColor="#3FBF7F" android:pathData="M78,44 l-9,1.5 l6.5,5.5 z" />
+
+    <!-- one gold candle, the thing being traded -->
+    <path android:strokeColor="#D9A441" android:strokeWidth="2.6" android:strokeLineCap="round"
+        android:pathData="M32,40 L32,76" />
+    <path android:fillColor="#D9A441" android:pathData="M27,48 h10 v20 h-10 z" />
+</vector>

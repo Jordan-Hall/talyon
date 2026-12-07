@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The update we just downloaded, shared only with the installer, and
+     files handed to the share sheet. -->
+<paths>
+    <cache-path name="updates" path="updates/" />
+    <cache-path name="shared" path="shared/" />
+</paths>

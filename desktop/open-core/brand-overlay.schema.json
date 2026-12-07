@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kedge Open-Core Private Brand Overlay Contract",
+  "description": "Keeps the public Kedge open-source repository 100% neutral while private brand repositories inject icons, colors, signing certificates, private Hub URLs, and release update feeds at build time.",
+  "type": "object",
+  "required": ["brand_id", "display_name", "bundle_id_prefix", "accent_hex"],
+  "properties": {
+    "brand_id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+    "display_name": { "type": "string", "minLength": 2 },
+    "bundle_id_prefix": { "type": "string" },
+    "accent_hex": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+    "hub_url": { "type": "string", "format": "uri" },
+    "update_feed_url": { "type": "string", "format": "uri" },
+    "windows_signing_thumbprint": { "type": "string" },
+    "macos_developer_id_team": { "type": "string" },
+    "linux_app_id": { "type": "string" }
+  }
+}

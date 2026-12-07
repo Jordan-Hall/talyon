@@ -1,0 +1,71 @@
+{
+  "roles": [
+    {
+      "builtin": true,
+      "capabilities": [
+        "users.view",
+        "users.manage",
+        "users.promote",
+        "sessions.revoke",
+        "roles.manage",
+        "accounts.view",
+        "channels.grant",
+        "channels.label",
+        "profiles.manage",
+        "audit.view",
+        "branding.manage",
+        "push.manage",
+        "signals.view_all"
+      ],
+      "editable_by_you": false,
+      "key": "owner",
+      "name": "Owner",
+      "users": 1
+    },
+    {
+      "builtin": true,
+      "capabilities": [
+        "users.view",
+        "users.manage",
+        "users.promote",
+        "sessions.revoke",
+        "roles.manage",
+        "accounts.view",
+        "channels.grant",
+        "channels.label",
+        "profiles.manage",
+        "audit.view",
+        "branding.manage",
+        "push.manage",
+        "signals.view_all"
+      ],
+      "editable_by_you": false,
+      "key": "admin",
+      "name": "Admin",
+      "users": 0
+    },
+    {
+      "builtin": true,
+      "capabilities": [
+        "users.view",
+        "users.manage",
+        "sessions.revoke",
+        "accounts.view",
+        "channels.grant",
+        "profiles.manage"
+      ],
+      "editable_by_you": true,
+      "key": "staff",
+      "name": "Staff",
+      "users": 1
+    },
+    {
+      "builtin": true,
+      "capabilities": [],
+      "editable_by_you": true,
+      "key": "customer",
+      "name": "Customer",
+      "users": 1
+    }
+  ]
+}

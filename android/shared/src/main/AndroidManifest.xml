@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Updates come from the hub (or your desk) and install through
+         PackageInstaller. With UPDATE_PACKAGES_WITHOUT_USER_ACTION, Android 12+
+         lets the app update itself without a dialog (only when nothing is
+         trading: InstallGate); elsewhere Android asks. A normal permission,
+         granted at install. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- The assistant's mic: asked for only when the mic button is first pressed; audio never leaves the phone. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- The assistant's on-device speech: the phone's recogniser and voice engine must be visible to bind. -->
+    <queries>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>
+
+    <!-- The application element's own attributes (label, icon, theme, the
+         Application class) belong to the app module, :app. -->
+    <application>
+        <!-- WorkManager's foreground service, typed data sync: the model download a person starts shows a notification and keeps going when the app is closed. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge"
+            tools:replace="android:foregroundServiceType" />
+
+        <!-- The native Compose shell. :app puts it on the launcher. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:theme="@style/Theme.GoldDesk" />
+
+        <!--
+          Hosts gd-core on the phone.
+
+          specialUse, not dataSync: from Android 14 a dataSync service is capped
+          at six hours in any 24, after which the system calls onTimeout and
+          trading stops. A desk that manages open positions cannot go home at
+          six hours, so the type has to be one without that cap. dataSync stays
+          in the list for devices below 34, which have no specialUse type.
+        -->
+        <service
+            android:name=".engine.EngineService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse|dataSync">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the on-device trading engine connected to the broker so open positions stay managed while the screen is off." />
+        </service>
+
+        <!--
+          What the bubble opens. A bubble needs its own activity, resizeable
+          and able to stand alone in a document, or the system will not float
+          it. Not exported: only this app's own notification launches it.
+        -->
+        <activity
+            android:name=".BubbleActivity"
+            android:exported="false"
+            android:allowEmbedded="true"
+            android:resizeableActivity="true"
+            android:documentLaunchMode="always"
+            android:theme="@style/Theme.GoldDesk" />
+
+        <receiver
+            android:name=".engine.BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <!-- After an app update: look for newer on-device model files (silently, on Wi-Fi). -->
+        <receiver
+            android:name=".models.ModelSyncReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <!-- The update installer's answers (UpdateInstaller.kt): only this app's own session sends them. -->
+        <receiver
+            android:name=".data.InstallResultReceiver"
+            android:exported="false" />
+        <!-- The Account home-screen widget. Exported so the launcher can update it. -->
+        <receiver
+            android:name=".widget.AccountWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_account" />
+        </receiver>
+        <!-- The open trades home-screen widget. -->
+        <receiver
+            android:name=".widget.TradesWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_trades" />
+        </receiver>
+        <!-- The risk guard home-screen widget. -->
+        <receiver
+            android:name=".widget.GuardWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_guard" />
+        </receiver>
+        <!-- The watchlist home-screen widget. Tap a row opens its chart. -->
+        <receiver
+            android:name=".widget.WatchlistWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_watchlist" />
+        </receiver>
+        <!-- The markets home-screen widget: one to six markets, picked in WidgetConfigureActivity. -->
+        <receiver
+            android:name=".widget.MarketsWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_markets" />
+        </receiver>
+        <!-- The chart home-screen widget. Its trade bar shows only when Settings > Widgets turns trading on (off by default) and needs a second tap within 3 s. -->
+        <receiver
+            android:name=".widget.ChartWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_chart" />
+        </receiver>
+        <!-- The strategy watch home-screen widget. Read-only: tapping opens the strategy. -->
+        <receiver
+            android:name=".widget.StrategyWatchWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_strategy_watch" />
+        </receiver>
+        <!-- The sessions & trading coach home-screen widget. Educational & read-only. -->
+        <receiver
+            android:name=".widget.TradingCoachWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_coach" />
+        </receiver>
+        <!-- Set-up for the markets and chart widgets. Exported so the launcher can open it. Cannot trade. -->
+        <activity
+            android:name=".widget.WidgetConfigureActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.GoldDesk">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <!-- The two buttons on a signal notification. Not exported: only this
+             app's own notification can fire them. -->
+        <receiver
+            android:name=".engine.SignalActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.golddesk.mobile.SIGNAL_APPROVE" />
+                <action android:name="com.golddesk.mobile.SIGNAL_REJECT" />
+                <action android:name="com.golddesk.mobile.STRATEGY_PLACE" />
+                <action android:name="com.golddesk.mobile.STRATEGY_DISMISS" />
+            </intent-filter>
+        </receiver>
+        <!-- UnifiedPush wake-ups from gd-hub. Not exported: the connector
+             library's own receiver hands it the distributor's messages. -->
+        <service
+            android:name=".hub.HubPushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
+            </intent-filter>
+        </service>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>

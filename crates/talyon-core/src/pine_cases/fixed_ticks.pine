@@ -1,0 +1,10 @@
+//@version=5
+strategy("Breakout with tick exits", overlay=true)
+hi = ta.highest(high, 20)[1]
+lo = ta.lowest(low, 20)[1]
+if close > hi
+    strategy.entry("L", strategy.long)
+if close < lo
+    strategy.entry("S", strategy.short)
+strategy.exit("xL", "L", loss = 50, profit = 100)
+strategy.exit("xS", "S", loss = 50, profit = 100)

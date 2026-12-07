@@ -1,0 +1,32 @@
+{
+  "acts_on_other_brands": false,
+  "capabilities": [
+    "users.view",
+    "users.manage",
+    "users.promote",
+    "sessions.revoke",
+    "roles.manage",
+    "accounts.view",
+    "channels.grant",
+    "channels.label",
+    "profiles.manage",
+    "audit.view",
+    "branding.manage",
+    "push.manage",
+    "signals.view_all"
+  ],
+  "owner": true,
+  "platform_capabilities": [],
+  "role": "owner",
+  "role_name": "Owner",
+  "tenant": {
+    "accent": "#E8C46A",
+    "created_ms": 1790447174163,
+    "has_logo": false,
+    "id": "tmt",
+    "name": "Partner Brand",
+    "platform": false,
+    "registration": "open",
+    "status": "active"
+  }
+}

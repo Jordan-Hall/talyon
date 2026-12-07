@@ -1,0 +1,38 @@
+/* tslint:disable */
+/* eslint-disable */
+export const memory: WebAssembly.Memory;
+export const __wbg_orderflowsession_free: (a: number, b: number) => void;
+export const chart_studies: (a: number, b: number, c: number) => void;
+export const cme_front_contract: (a: number, b: number, c: number, d: number) => void;
+export const cme_market: (a: number, b: number, c: number) => void;
+export const cme_markets: (a: number) => void;
+export const dxlink_handshake: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+export const dxlink_keepalive: (a: number) => void;
+export const dxlink_resubscribe: (a: number, b: number, c: number, d: number, e: number) => void;
+export const evaluate_admission_cap: (a: number, b: number, c: number) => void;
+export const evaluate_chart_markup: (a: number, b: number, c: number) => void;
+export const evaluate_chart_script: (a: number, b: number, c: number) => void;
+export const evaluate_chart_study: (a: number, b: number, c: number) => void;
+export const evaluate_entry_preflight: (a: number, b: number, c: number) => void;
+export const evaluate_execution_policy: (a: number, b: number, c: number) => void;
+export const evaluate_market_structure: (a: number, b: number, c: number) => void;
+export const evaluate_orderflow: (a: number, b: number, c: number) => void;
+export const evaluate_pine_backtest: (a: number, b: number, c: number) => void;
+export const evaluate_pine_optimize: (a: number, b: number, c: number) => void;
+export const evaluate_pine_run: (a: number, b: number, c: number) => void;
+export const evaluate_price_alert: (a: number, b: number, c: number) => void;
+export const evaluate_receipt_start: (a: number, b: number, c: number) => void;
+export const evaluate_study_compute: (a: number, b: number, c: number) => void;
+export const gold_front_contract: (a: number, b: number, c: number, d: number) => void;
+export const orderflowsession_advance: (a: number, b: number, c: number) => void;
+export const orderflowsession_meta: (a: number, b: number) => void;
+export const orderflowsession_new: (a: number, b: number, c: number) => void;
+export const orderflowsession_push: (a: number, b: number, c: number, d: number) => void;
+export const orderflowsession_push_dxlink: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+export const orderflowsession_set_view: (a: number, b: number, c: number) => void;
+export const study_catalog_json: (a: number) => void;
+export const study_catalogue: (a: number) => void;
+export const __wbindgen_add_to_stack_pointer: (a: number) => number;
+export const __wbindgen_export: (a: number, b: number) => number;
+export const __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
+export const __wbindgen_export3: (a: number, b: number, c: number) => void;

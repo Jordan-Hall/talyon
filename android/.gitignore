@@ -1,0 +1,22 @@
+# Gradle and build output
+.gradle/
+build/
+app/build/
+shared/build/
+*.apk
+*.aab
+
+# Machine-specific SDK location
+local.properties
+
+# IDE
+.idea/
+*.iml
+.kotlin/
+
+# Build log from gradlew
+build.log
+shared/src/main/jniLibs/
+keystore.properties
+*.jks
+.cxx/

@@ -1,0 +1,22 @@
+[package]
+name = "talyon-studies"
+version.workspace = true
+edition = "2024"
+description = "talyon family: pure deterministic chart studies, volume profiles (VPVR/FRVP), TPO market profile, CVD, and Renko/Range bars"
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+documentation = "https://docs.rs/talyon-studies"
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+name = "talyon_studies"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[package.metadata.docs.rs]
+all-features = true

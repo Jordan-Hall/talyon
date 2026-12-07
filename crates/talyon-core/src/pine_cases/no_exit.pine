@@ -1,0 +1,8 @@
+//@version=5
+strategy("Breakout, hold until reversed", overlay=true)
+hi = ta.highest(high, 20)[1]
+lo = ta.lowest(low, 20)[1]
+if close > hi
+    strategy.entry("L", strategy.long)
+if close < lo
+    strategy.entry("S", strategy.short)

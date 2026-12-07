@@ -1,0 +1,50 @@
+# XcodeGen spec for Kedge Native macOS (SwiftUI + AppKit + Metal, zero WebView).
+# Generates a Universal binary (Apple Silicon arm64 + Intel x86_64) sharing ios/DeskKit
+# and linking Rust libgd_desktop_ffi.a (gd-core + 10 modular crates + wgpu Metal).
+name: KedgeDesktop
+options:
+  bundleIdPrefix: org.kedge.desktop
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ARCHS: "arm64 x86_64"
+    ONLY_ACTIVE_ARCH: NO
+    SWIFT_INCLUDE_PATHS: "$(SRCROOT)/../../crates/talyon-desktop-ffi/include"
+    LIBRARY_SEARCH_PATHS: "$(SRCROOT)/build"
+    OTHER_LDFLAGS: "-ltalyon_desktop_ffi"
+
+targets:
+  KedgeDesktop:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
+    dependencies:
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: QuartzCore.framework
+      - sdk: LocalAuthentication.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+    info:
+      path: build/Info-KedgeDesktop.plist
+      properties:
+        CFBundleDisplayName: Kedge
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: "14.0"
+        NSHighResolutionCapable: true
+        NSPrincipalClass: NSApplication
+        NSLocalNetworkUsageDescription: Connect to a remote Kedge desk over your local network or tailnet.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.kedge.desktop.macos
+        PRODUCT_NAME: Kedge
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_HARDENED_RUNTIME: YES

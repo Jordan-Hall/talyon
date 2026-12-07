@@ -1,0 +1,17 @@
+[package]
+name = "talyon-script"
+version.workspace = true
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/talyon-script"
+readme = "README.md"
+keywords = ["trading", "scripting", "orderflow", "indicators", "backtesting"]
+categories.workspace = true
+description = "TalyonScript: non-repainting, orderflow-native TypeScript-syntax indicator and strategy language and VM"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+talyon-studies = { version = "0.1.0", path = "../talyon-studies" }

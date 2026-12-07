@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows10.0.22621.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RootNamespace>Kedge.Desktop.Windows</RootNamespace>
+    <AssemblyName>KedgeDesktop</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- True compiled native binary — zero WebView2, zero Electron, zero JIT warmup -->
+    <PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot>
+    <BrandId Condition="'$(BrandId)' == ''">talyon</BrandId>
+    <BrandName Condition="'$(BrandName)' == ''">Talyon Desktop</BrandName>
+    <BrandPublisher Condition="'$(BrandPublisher)' == ''">Talyon</BrandPublisher>
+    <AppVersion Condition="'$(AppVersion)' == ''">1.0.0</AppVersion>
+    <AssemblyTitle>$(BrandName)</AssemblyTitle>
+    <Product>$(BrandName)</Product>
+    <Company>$(BrandPublisher)</Company>
+    <Authors>$(BrandPublisher)</Authors>
+    <Copyright>Copyright (c) $(BrandPublisher)</Copyright>
+    <Version>$(AppVersion)</Version>
+    <FileVersion>$(AppVersion).0</FileVersion>
+    <InformationalVersion>$(AppVersion)</InformationalVersion>
+    <ApplicationIcon Condition="Exists('$(BrandIconPath)')">$(BrandIconPath)</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.250205002" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.1742" />
+    <!-- Windows data protection (DPAPI) for the MT5 password and the brand session. -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The unit tests are their own project (tests\Kedge.Desktop.Tests.csproj); build output is not source. -->
+    <Compile Remove="tests\**;publish\**;dist\**;msix\**" />
+    <Page Remove="tests\**;publish\**;dist\**;msix\**" />
+    <None Remove="tests\**;publish\**;dist\**;msix\**" />
+    <Content Remove="tests\**;publish\**;dist\**;msix\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Native Rust shared core + wgpu DX12 chart engine staged by build-windows.ps1 -->
+    <Content Include="NativeBin\talyon_desktop_ffi.dll" Condition="Exists('NativeBin\talyon_desktop_ffi.dll')">
+      <Link>talyon_desktop_ffi.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+</Project>

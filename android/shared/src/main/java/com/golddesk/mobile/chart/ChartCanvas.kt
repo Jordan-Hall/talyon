@@ -1,0 +1,1862 @@
+package com.golddesk.mobile.chart
+
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.magnifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+private val UpColor: Color get() = com.golddesk.mobile.ui.Palette.up
+private val DownColor: Color get() = com.golddesk.mobile.ui.Palette.down
+// Chart chrome follows the app theme rather than assuming a dark one: these
+// read through Palette so a light theme gets light gutters.
+private val GridColor: Color get() = com.golddesk.mobile.ui.Palette.grid
+private val AxisBackground: Color get() = com.golddesk.mobile.ui.Palette.axisBackground
+private val AxisText: Color get() = com.golddesk.mobile.ui.Palette.axisText
+private val LastPrice = Color(0xFFE0B25C)
+private val StopColor: Color get() = com.golddesk.mobile.ui.Palette.down
+private val TargetColor: Color get() = com.golddesk.mobile.ui.Palette.up
+
+/**
+ * The candlestick chart: one draw pass, batched paths, custom gestures.
+ *
+ * Gestures: drag pans; pinch zooms about the pinch centre; long-press shows the
+ * crosshair; tap places a drawing point when a tool is armed, otherwise selects
+ * a drawing; dragging a selected drawing (or its handle) moves it; dragging a
+ * SL/TP/pending line re-prices it and calls [onTradeLineDragged] on release;
+ * double-tap snaps back to the latest bar.
+ */
+@Composable
+fun ChartCanvas(
+    model: ChartModel,
+    modifier: Modifier = Modifier,
+    onDrawingChanged: (Drawing) -> Unit,
+    onDrawingCreated: (Drawing) -> Unit,
+    onTradeLineDragged: (TradeLine, Double) -> Unit,
+    onTradeLineTapped: (TradeLine) -> Unit = {},
+    onNeedOlder: () -> Unit,
+    onDrawingTapped: (Drawing) -> Unit = {},
+    onLongPressPrice: (Double, Long) -> Unit = { _, _ -> },
+    /** A price-alert line was dragged to a new price. */
+    onAlertLineDragged: (AlertLine, Double) -> Unit = { _, _ -> },
+    /** A take-partial line was dropped at a new price (not yet snapped to the tick). */
+    onPartialLineDragged: (PartialLine, Double) -> Unit = { _, _ -> },
+    /** A take-partial line was pressed and held, or tapped: the way to remove it. */
+    onPartialLineTapped: (PartialLine) -> Unit = {},
+    onQuickMenu: (Offset) -> Unit = {},
+    autoConfirmDrag: Boolean = false,
+    /** Drawn in the plot behind the candles, on this frame's geometry (the order-flow heatmap). */
+    underlay: (DrawScope.() -> Unit)? = null,
+    /** Drawn in the plot over the candles and indicators (order-flow bubbles and marks). */
+    overlay: (DrawScope.() -> Unit)? = null,
+) {
+    val density = LocalDensity.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    val touchSlop = with(density) { 6.dp.toPx() }
+    var lastTapMs = remember { longArrayOf(0L) }
+    var lastTapPos = remember { arrayOf(Offset.Zero) }
+    var lastSnapPrice = remember { doubleArrayOf(Double.NaN) }
+    fun hapticTick() {
+        if (com.golddesk.mobile.ui.Haptics.enabled) {
+            runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) }
+        }
+    }
+    fun snappedWithHaptic(m: ChartModel, x: Float, y: Float): Double {
+        val raw = m.priceAt(y)
+        val p = snapped(m, x, y)
+        if (m.magnet && abs(p - raw) > 1e-9 && p != lastSnapPrice[0]) {
+            lastSnapPrice[0] = p
+            hapticTick()
+        }
+        return p
+    }
+    // Axis type is small and fixed: the chart zooms, the labels do not grow.
+    val textPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(255, 168, 178, 193); textSize = with(density) { 9.5.sp.toPx() }; typeface = Typeface.MONOSPACE }
+    }
+    val labelPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textSize = with(density) { 9.5.sp.toPx() }; typeface = Typeface.DEFAULT_BOLD }
+    }
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.UK).apply { timeZone = TimeZone.getTimeZone("UTC") } }
+    val dayFmt = remember { SimpleDateFormat("dd MMM", Locale.UK).apply { timeZone = TimeZone.getTimeZone("UTC") } }
+    val secFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.UK).apply { timeZone = TimeZone.getTimeZone("UTC") } }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            // moomoo's magnifier: placing or dragging a drawing point shows what is
+            // under the finger, twice the size, a little above it.
+            .magnifier(
+                sourceCenter = { model.magnifyAt ?: androidx.compose.ui.geometry.Offset.Unspecified },
+                magnifierCenter = { model.magnifyAt?.let { it - androidx.compose.ui.geometry.Offset(0f, 96.dp.toPx()) } ?: androidx.compose.ui.geometry.Offset.Unspecified },
+                zoom = 2f,
+                size = androidx.compose.ui.unit.DpSize(112.dp, 112.dp),
+                cornerRadius = 56.dp,
+            )
+            // DrawScope does not clip: without this, candles and labels outside
+            // the visible price range paint over the header and the tabs.
+            .clipToBounds()
+            .pointerInput(model, model.tool) {
+                awaitEachGesture {
+                    val first = awaitFirstDown(requireUnconsumed = false)
+                    val start = first.position
+                    var moved = false
+                    var longPress = false
+                    var pinching = false
+                    var lastCentroid = start
+                    var lastDistX = 0f
+                    var lastDistY = 0f
+                    var lastDist = 0f
+                    // Ghost bracket handle grab (Entry / SL / TP1 / TP2)
+                    var bracketHandle: BracketHandle? = model.bracketDraft?.let { b ->
+                        val reach = touchSlop * 3.5f
+                        listOfNotNull(
+                            BracketHandle.ENTRY to b.entry,
+                            BracketHandle.SL to b.sl,
+                            BracketHandle.TP1 to b.tp1,
+                            b.tp2?.let { BracketHandle.TP2 to it },
+                        ).minByOrNull { abs(model.state.yOf(it.second) - start.y) }
+                            ?.takeIf { abs(model.state.yOf(it.second) - start.y) <= reach }
+                            ?.first
+                    }
+                    // A grab within a finger's width of the divider resizes the
+                    // panes rather than panning the chart.
+                    val dividerDrag = bracketHandle == null && model.panes.isNotEmpty() && model.tool == null &&
+                        abs(start.y - model.state.subChartTop) <= touchSlop * 3
+                    // Placing an order owns the gesture: the line follows the finger.
+                    val placingDrag = bracketHandle == null && !dividerDrag && model.placing != null && model.tool == null
+                    val target: ChartModel.Target? = if (bracketHandle == null && model.tool == null && !placingDrag && !dividerDrag) model.hitAt(start.x, start.y, touchSlop * 3.5f) else null
+                    var working: Drawing? = (target as? ChartModel.Target.DrawingHit)?.drawing
+                    var alertPrice: Double? = null
+                    var partialPrice: Double? = null
+                    if (target is ChartModel.Target.DrawingHit) model.selectedId = target.drawing.id
+                    model.magnifyAt = if (model.tool != null || (target as? ChartModel.Target.DrawingHit)?.hit is Hit.Handle) start else null
+                    while (true) {
+                        val event = if (!moved && !longPress && !pinching) withTimeoutOrNull(380) { awaitPointerEvent() } else awaitPointerEvent()
+                        if (event == null) {
+                            longPress = true
+                            // First hold raises the crosshair; drag it to the
+                            // level you want and let go. Holding again pins
+                            // that spot and the next drag measures from it —
+                            // two stages, the way MT5 does it.
+                            model.crosshairAnchor = if (model.tool == null) model.crosshair else null
+                            model.crosshair = start.x to start.y
+                            continue
+                        }
+                        val pressed = event.changes.filter { it.pressed }
+                        if (model.magnifyAt != null) pressed.firstOrNull()?.let { model.magnifyAt = it.position }
+                        if (pressed.isEmpty()) { model.magnifyAt = null; break }
+                        if (pressed.size >= 2) {
+                            model.magnifyAt = null
+                            if (!pinching && target is ChartModel.Target.DrawingHit) {
+                                model.drawings = model.drawings.map { if (it.id == target.drawing.id) target.drawing else it }
+                            }
+                            pinching = true
+                            model.draggingTrade = null
+                            model.crosshair = null; model.crosshairAnchor = null
+                            val a = pressed[0].position; val b = pressed[1].position
+                            val centroid = Offset((a.x + b.x) / 2, (a.y + b.y) / 2)
+                            val dxSpan = abs(a.x - b.x)
+                            val dySpan = abs(a.y - b.y)
+                            val dist = sqrt(dxSpan * dxSpan + dySpan * dySpan)
+                            if (lastDist > 0f) {
+                                // Independent X/Y pinch-zoom: vertical spread scales price Y-axis,
+                                // horizontal spread scales time X-axis.
+                                if (dxSpan > 24f && lastDistX > 24f && dxSpan >= dySpan * 0.45f) {
+                                    model.state.zoom(dxSpan / lastDistX, centroid.x)
+                                } else if (dySpan <= dxSpan) {
+                                    model.state.zoom(dist / lastDist, centroid.x)
+                                }
+                                if (dySpan > 32f && lastDistY > 32f && dySpan > dxSpan * 1.15f) {
+                                    val yRatio = (lastDistY / dySpan).toDouble().coerceIn(0.85, 1.18)
+                                    model.state.scalePrice(yRatio)
+                                }
+                                model.state.pan(centroid.x - lastCentroid.x)
+                                model.touch()
+                                // Zooming out reaches the oldest bar as surely as panning does.
+                                if (model.state.needsOlder()) onNeedOlder()
+                            }
+                            lastDist = dist; lastDistX = dxSpan; lastDistY = dySpan; lastCentroid = centroid
+                        } else if (!pinching) {
+                            val ch = pressed[0]
+                            val delta = ch.position - ch.previousPosition
+                            if (!moved && (ch.position - start).getDistance() > touchSlop) moved = true
+                            if (bracketHandle != null) {
+                                val nextPx = model.roundPrice(snappedWithHaptic(model, ch.position.x, ch.position.y))
+                                model.bracketDraft = model.bracketDraft?.withHandleMoved(bracketHandle!!, nextPx)
+                                model.touch()
+                            } else if (longPress || (model.crosshair != null && model.tool == null && target == null)) {
+                                model.crosshair = ch.position.x to ch.position.y
+                            } else if (dividerDrag) {
+                                // dragging the divider trades price height for pane height
+                                val h = model.state.heightPx.coerceAtLeast(1f)
+                                val per = model.panes.size.coerceAtLeast(1)
+                                model.state.subChartFraction = (model.state.subChartFraction - delta.y / h / per).coerceIn(0.08f, 0.55f / per)
+                                model.touch()
+                            } else if (placingDrag) {
+                                model.placing = model.placing?.copy(price = model.roundPrice(model.priceAt(ch.position.y)))
+                                model.touch()
+                            } else if (moved) {
+                                when (val t = target) {
+                                    is ChartModel.Target.DrawingHit -> if (!t.drawing.locked) {
+                                        val w = working ?: t.drawing
+                                        val p = ch.position
+                                        working = when (val h = t.hit) {
+                                            is Hit.Handle -> DrawingGeometry.moveHandle(w, h.index, Pt(model.timeAt(p.x), snappedWithHaptic(model, p.x, p.y)))
+                                            Hit.Body -> {
+                                                val dT = model.timeAt(p.x) - model.timeAt(p.x - delta.x)
+                                                val dP = model.priceAt(p.y) - model.priceAt(p.y - delta.y)
+                                                DrawingGeometry.move(w, dT, dP)
+                                            }
+                                        }
+                                        model.drawings = model.drawings.map { if (it.id == w.id) working!! else it }
+                                    }
+                                    is ChartModel.Target.Alert -> {
+                                        alertPrice = model.roundPrice(model.priceAt(ch.position.y))
+                                        model.draggingAlert = t.line to alertPrice!!
+                                    }
+                                    is ChartModel.Target.Partial -> {
+                                        partialPrice = model.roundPrice(model.priceAt(ch.position.y))
+                                        model.draggingPartial = t.line to partialPrice!!
+                                    }
+                                    is ChartModel.Target.Trade -> if (t.line.draggable) {
+                                        model.draggingTrade = t.line to model.roundPrice(model.priceAt(ch.position.y))
+                                    }
+                                    null -> {
+                                        if (ch.position.x > model.state.plotWidth && abs(delta.y) > abs(delta.x)) {
+                                            // On the price axis, a vertical drag
+                                            // stretches the scale, the way it
+                                            // does in every terminal.
+                                            model.state.scalePrice(if (delta.y > 0) 1.02 else 0.98)
+                                        } else {
+                                            // Horizontal drags pan through time while keeping auto-fit intact.
+                                            // Only lock/pan the price axis vertically when already unlocked-by-user
+                                            // (priceLocked) OR when the user deliberately drags vertically, so a
+                                            // slight diagonal swipe never traps half the chart in empty space.
+                                            model.state.pan(delta.x)
+                                            if (model.state.priceLocked || (abs(delta.y) > abs(delta.x) * 1.8f && abs(delta.y) > 4f)) {
+                                                model.state.panPrice(delta.y)
+                                            }
+                                            if (model.state.needsOlder()) onNeedOlder()
+                                        }
+                                        model.touch()
+                                    }
+                                }
+                            }
+                        }
+                        event.changes.forEach { it.consume() }
+                    }
+                    // release
+                    when {
+                        longPress -> {
+                            // Everything the Trade tab offers, without leaving
+                            // the chart, for the times a level is not enough.
+                            (target as? ChartModel.Target.Trade)?.let { onTradeLineTapped(it.line) }
+                            (target as? ChartModel.Target.Partial)?.let { onPartialLineTapped(it.line) }
+                            // The crosshair stays up so the level can be read,
+                            // and moved again by dragging it. A tap puts it
+                            // away. Long-press used to open an order ticket,
+                            // which is not what holding a chart means anywhere
+                            // else.
+                            if (model.tool != null || target != null) {
+                                model.crosshair = null; model.crosshairAnchor = null
+                            }
+                        }
+                        pinching -> {}
+                        moved -> {
+                            working?.let(onDrawingChanged)
+                            val t = target
+                            if (t is ChartModel.Target.Alert && alertPrice != null && alertPrice != t.line.price) {
+                                onAlertLineDragged(t.line, alertPrice!!)
+                            }
+                            model.draggingAlert = null
+                            // A partial line saves where it was dropped; the screen
+                            // snaps it to the tick and puts it back if refused.
+                            if (t is ChartModel.Target.Partial && partialPrice != null && partialPrice != t.line.price) {
+                                onPartialLineDragged(t.line, partialPrice!!)
+                            }
+                            model.draggingPartial = null
+                            model.releaseTradeDrag()?.let { (line, price) ->
+                                // The first move of a live stop is always
+                                // deliberate: it is parked where the finger
+                                // left it and confirmed on the chart. Dragging
+                                // SL and TP on the same trade merges both into
+                                // one pending edit so both apply together.
+                                model.selectedTicket = line.ticket
+                                if (autoConfirmDrag) onTradeLineDragged(line, price)
+                                else model.stageTradeEdit(line, price)
+                            }
+                        }
+                        else -> {
+                            val nowTap = System.currentTimeMillis()
+                            val isDoubleTap = (nowTap - lastTapMs[0]) <= 320L && (start - lastTapPos[0]).getDistance() <= touchSlop * 6f
+                            lastTapMs[0] = nowTap
+                            lastTapPos[0] = start
+                            val tool = model.tool
+                            if (tool != null) {
+                                val p = Pt(model.timeAt(start.x), snappedWithHaptic(model, start.x, start.y))
+                                val pts = model.pendingPoints + p
+                                if (pts.size >= tool.points) {
+                                    val d = Drawing(symbol = model.symbol, kind = tool, points = pts)
+                                    model.drawings = model.drawings + d
+                                    model.pendingPoints = emptyList()
+                                    model.selectedId = d.id
+                                    if (tool != DrawKind.Text) model.tool = null
+                                    onDrawingCreated(d)
+                                } else {
+                                    model.pendingPoints = pts
+                                }
+                            } else if (isDoubleTap && start.x > model.state.plotWidth) {
+                                // Double-tap price axis: instant auto-fit!
+                                model.state.unlockPrice()
+                                model.touch()
+                                hapticTick()
+                            } else if (isDoubleTap && target == null && model.crosshair == null && model.bracketDraft == null) {
+                                // Double-tap empty chart: auto-fit + snap to latest bar.
+                                model.state.unlockPrice()
+                                model.state.snapToLatest()
+                                model.touch()
+                                hapticTick()
+                            } else if (model.crosshair != null) {
+                                // put the crosshair away before anything else
+                                // reads the tap
+                                model.crosshair = null; model.crosshairAnchor = null
+                            } else if (target is ChartModel.Target.DrawingHit) {
+                                onDrawingTapped(target.drawing)
+                            } else if (target is ChartModel.Target.Partial) {
+                                onPartialLineTapped(target.line)
+                            } else if (target is ChartModel.Target.Trade) {
+                                // Tapping a level selects the whole trade --
+                                // entry, stop and target together -- and
+                                // leaves the chart visible. Tapping the same
+                                // trade again lets go of it. The full controls
+                                // are still a long press away.
+                                val t = target.line.ticket
+                                val nextSelected = if (model.selectedTicket == t) null else t
+                                model.selectedTicket = nextSelected
+                                if (model.pendingEdit?.ticket != nextSelected) {
+                                    model.pendingEdit = null
+                                }
+                            } else if (target == null) {
+                                // A tap off a selected drawing means "let go of
+                                // that", and nothing more. Otherwise there is
+                                // nothing under the finger and the tap is for
+                                // the quick wheel — on a phone the toolbar is
+                                // the furthest thing from your thumb.
+                                if (model.selectedId != null) {
+                                    model.selectedId = null
+                                } else if (start.x <= model.state.plotWidth && model.bracketDraft == null) {
+                                    onQuickMenu(start)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+    ) {
+        val st = model.state
+        // Read the palette inside the draw so a colour-blind toggle repaints
+        // the chart without leaving the screen.
+        @Suppress("UNUSED_VARIABLE") val palette = com.golddesk.mobile.ui.Palette.colourBlind
+        // The axes are as wide as their own text: these are raw pixels, and a
+        // fixed number is a different size on every phone — 64px is 21dp at 3x,
+        // which clipped "4274.44" down to "42".
+        val sample = "0".repeat(6 + model.spec.digits) + "."
+        st.priceAxisPx = textPaint.measureText(sample) + 12f
+        st.timeAxisPx = textPaint.textSize + 12f
+        // Size first, then the pane split. The other way round, the split is
+        // measured against the new canvas while `plotHeight` is still working
+        // from the old one, so the price pane and the pane beneath it disagree
+        // about where the boundary is for the frame after every resize.
+        if (st.widthPx != size.width || st.heightPx != size.height) {
+            st.setSize(size.width, size.height)
+        }
+        // Panes share what the divider was dragged to, never more than half.
+        st.subChartPx = if (model.panes.isEmpty()) 0f
+            else (size.height * st.subChartFraction * model.panes.size).coerceIn(60f, size.height * 0.55f)
+        @Suppress("UNUSED_VARIABLE") val v = model.version
+        val lastPrice = if (model.bid > 0) model.bid else model.series.let { if (it.size > 0) it.closes[it.size - 1] else 0.0 }
+        val compared = model.compare?.let { c -> c.line(model.series, st.firstIndex, st.lastIndex)?.let { c.symbol to it } }
+        compared?.second?.values?.filter { it.isFinite() }?.takeIf { it.isNotEmpty() }?.let { st.include(it.min(), it.max()) }
+        drawGrid(st, textPaint, timeFmt, dayFmt, secFmt, model.spec.digits, lastPrice)
+        clipRect(right = st.plotWidth, bottom = st.plotHeight) {
+            drawPineBackground(model)
+            drawDockedVolume(model)
+            underlay?.invoke(this)
+            drawPriceSeries(model)
+            compared?.let { (symbol, line) -> drawCompare(st, symbol, line, labelPaint) }
+            drawRustStudies(model, labelPaint)
+            drawChartProfileOverlay(model, labelPaint)
+            drawIndicators(model)
+            drawPineOverlays(model, labelPaint)
+            overlay?.invoke(this)
+        }
+        clipRect(right = st.plotWidth, bottom = st.plotHeight) {
+            drawPeriodLevels(model, labelPaint)
+            drawHtfOverlay(model, labelPaint)
+            drawOverlays(model, labelPaint)
+            drawOrb(model, if (model.studies.orb.enabled && model.studies.orb.validZone) listOf(model.studies.orb.spec()) else emptyList(), labelPaint)
+            drawOltg(model, labelPaint)
+        }
+        drawNews(model, labelPaint)
+        clipRect(right = st.plotWidth, bottom = st.plotHeight) {
+            drawPastTrades(model)
+        }
+        drawTradeLines(model, labelPaint)
+        drawMarks(model, labelPaint)
+        drawPartialLines(model, labelPaint)
+        drawAlertLines(model, labelPaint)
+        clipRect(right = st.plotWidth, bottom = st.plotHeight) {
+            drawShared(model, labelPaint)
+        }
+        drawDrawings(model, labelPaint)
+        drawLastPrice(model, labelPaint)
+        drawPlacing(model, labelPaint)
+        drawBracketDraft(model, labelPaint)
+        if (model.panes.isNotEmpty()) {
+            val each = st.subChartPx / model.panes.size
+            for ((i, sub) in model.panes.withIndex()) {
+                drawSubChart(model, sub, st.subChartTop + i * each, each, textPaint)
+            }
+            // the divider says it can be dragged
+            val gripW = 34f
+            drawLine(AxisText.copy(alpha = 0.5f), Offset((st.plotWidth - gripW) / 2, st.subChartTop), Offset((st.plotWidth + gripW) / 2, st.subChartTop), 3f)
+        }
+        if (model.crosshair == null) drawLinkedTime(model, textPaint, timeFmt, dayFmt)
+        drawCrosshair(model, textPaint, timeFmt, dayFmt)
+    }
+}
+
+/**
+ * Another pane's crosshair, carried here as the same moment: a dashed line on
+ * the bar that contains it, its time on the axis and that bar's prices in the
+ * corner. Nothing is drawn when this market has no bar then (it was shut).
+ */
+private fun DrawScope.drawLinkedTime(model: ChartModel, paint: Paint, timeFmt: SimpleDateFormat, dayFmt: SimpleDateFormat) {
+    val t = model.linkedTime ?: return
+    val st = model.state
+    val s = model.series
+    val i = CrosshairLink.barIndexAt(s.times, s.size, s.tfSeconds, t) ?: run {
+        paint.color = android.graphics.Color.argb(255, 168, 178, 193)
+        drawContext.canvas.nativeCanvas.drawText("No bar at that time (market shut)", 6f, st.plotHeight - 8f, paint)
+        return
+    }
+    val x = st.xOf(i.toDouble()) + st.barWidthPx.toFloat() / 2
+    if (x < 0 || x > st.plotWidth) {
+        // The moment is in this series but scrolled out of view: point to it.
+        val stamp = Date(s.times[i] * 1000).let { if (s.tfSeconds >= 86_400) dayFmt.format(it) else timeFmt.format(it) }
+        paint.color = android.graphics.Color.argb(255, 168, 178, 193)
+        val label = if (x < 0) "◀ $stamp is off screen" else "$stamp is off screen ▶"
+        val lx = if (x < 0) 6f else st.plotWidth - paint.measureText(label) - 6f
+        drawContext.canvas.nativeCanvas.drawText(label, lx, st.plotHeight - 8f, paint)
+        return
+    }
+    drawLine(AxisText, Offset(x, 0f), Offset(x, st.plotHeight), 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f)))
+    val stamp = Date(s.times[i] * 1000).let { if (s.tfSeconds >= 86_400) dayFmt.format(it) else timeFmt.format(it) }
+    val w = paint.measureText(stamp) + 10f
+    drawRect(AxisText.copy(alpha = 0.9f), Offset((x - w / 2).coerceIn(0f, st.plotWidth - w), st.plotHeight), Size(w, st.timeAxisPx))
+    paint.color = android.graphics.Color.BLACK
+    drawContext.canvas.nativeCanvas.drawText(stamp, (x - w / 2 + 5f).coerceIn(2f, st.plotWidth - w + 5f), size.height - 6f, paint)
+    paint.color = android.graphics.Color.argb(255, 168, 178, 193)
+    val d = model.spec.digits
+    val txt = "O %.${d}f  H %.${d}f  L %.${d}f  C %.${d}f".format(Locale.UK, s.opens[i], s.highs[i], s.lows[i], s.closes[i])
+    drawContext.canvas.nativeCanvas.drawText(txt, 6f, st.plotHeight - 8f, paint)
+}
+
+private fun snapped(model: ChartModel, x: Float, y: Float): Double {
+    val raw = model.priceAt(y)
+    return if (model.magnet) magnetPrice(model.series, model.state.indexOf(x), raw, model.state) else raw
+}
+
+private fun DrawScope.drawGrid(st: ChartState, paint: Paint, timeFmt: SimpleDateFormat, dayFmt: SimpleDateFormat, secFmt: SimpleDateFormat, digits: Int, lastPrice: Double) {
+    val range = st.priceMax - st.priceMin
+    if (range <= 0) return
+    val plotW = st.plotWidth
+    // the price strip: its own ground, so labels never sit on a candle
+    drawRect(AxisBackground, Offset(plotW, 0f), Size(st.priceAxisPx, size.height))
+    drawLine(GridColor, Offset(plotW, 0f), Offset(plotW, st.plotHeight), 1f)
+    // Label density to match MT5: a gap of about one and a half lines, not the
+    // two and a half we had, which showed a third as many levels as the
+    // terminal does at the same zoom.
+    val lineHeight = paint.textSize * 1.5f
+    val wanted = (st.plotHeight / lineHeight).toInt().coerceIn(3, 24)
+    // Where the current-price tag sits, or off the plot when price has been
+    // scrolled out of view. Off the plot it reserves nothing: the gap below
+    // was still being left for a tag that was not drawn, so a grid label near
+    // the edge blinked on and off with every tick as price crossed the
+    // threshold. That is the flashing.
+    val lastY = st.yOf(if (lastPrice > 0) lastPrice else st.priceMin - 1.0)
+    val lastOnPlot = lastPrice > 0 && lastY >= 0f && lastY <= st.plotHeight
+    for (tick in priceAxisTicks(st.priceMin, st.priceMax, wanted, digits)) {
+        val y = st.yOf(tick.value)
+        if (y !in 0f..st.plotHeight) continue
+        drawLine(GridColor, Offset(0f, y), Offset(plotW, y), 1f)
+        // The current-price tag draws over the axis; a grid label under it is
+        // the garbled overlap. Leave a gap for it.
+        if (lastOnPlot && Math.abs(y - lastY) < lineHeight * 0.8f) continue
+        val labelText = if (st.scaleMode == ScaleMode.PERCENT) {
+            val base = st.percentBasePrice()
+            String.format(Locale.UK, "%+.2f%%", (tick.value - base) / base * 100.0)
+        } else tick.text
+        drawContext.canvas.nativeCanvas.drawText(labelText, plotW + 8f, y + paint.textSize * 0.36f, paint)
+    }
+    // time axis: labels on round clock times, in a strip of its own
+    drawRect(AxisBackground, Offset(0f, st.plotHeight), Size(size.width, st.timeAxisPx))
+    drawLine(GridColor, Offset(0f, st.plotHeight), Offset(size.width, st.plotHeight), 1f)
+    val s = st.series
+    if (s.size == 0) return
+    // Pick the interval to fit the label that will actually be drawn. A daily
+    // step draws "24 Sept", far wider than "00:00", so sizing the spacing to
+    // the time label — as this did — left the wide date labels overlapping and
+    // all but two of them culled. So: a first pass sizes on a neutral label to
+    // choose the step, then the sample is set to what that step really prints
+    // and the step is chosen again. One refinement is enough, and it packs the
+    // axis as tightly as the price side rather than leaving two lonely dates.
+    val span = st.barsVisible * s.tfSeconds
+    fun slotsFor(sample: String) = max(2, (st.plotWidth / (paint.measureText(sample) * 1.35f)).toInt())
+    var tStep = niceTimeStep(span / slotsFor("00:00"), s.tfSeconds)
+    val sample = when {
+        tStep >= 86_400 -> "00 MMM"
+        tStep < 60 -> "00:00:00"
+        else -> "00:00"
+    }
+    val slots = slotsFor(sample)
+    tStep = niceTimeStep(span / slots, s.tfSeconds)
+    val showSeconds = tStep < 60
+    // Clock times across the visible window, including where a gap means there
+    // is no bar to hang a label on.
+    val from = s.timeOfIndex(st.firstVisible)
+    val to = s.timeOfIndex(st.firstVisible + st.barsVisible)
+    var lastRight = -Float.MAX_VALUE
+    for (tick in timeAxisTicks(from, to, tStep, slots + 4, s::openAt)) {
+        val x = st.xOfTime(tick.time)
+        if (x < 0f || x > st.plotWidth) continue
+        drawLine(GridColor, Offset(x, 0f), Offset(x, st.plotHeight), 1f)
+        val t = Date(tick.time * 1000)
+        // The date marks the day it belongs to; everything inside that day is
+        // a clock time, which is what makes a zoomed-in chart readable.
+        val label = when {
+            tStep >= 86_400 || tick.startsDay -> dayFmt.format(t)
+            showSeconds -> secFmt.format(t)
+            else -> timeFmt.format(t)
+        }
+        val lw = paint.measureText(label)
+        val lx = x - lw / 2
+        // Off either end rather than squashed against it: a label clamped to
+        // the edge sits on top of its neighbour, which is how the axis became
+        // unreadable in the first place.
+        if (lx < 2f || lx + lw > st.plotWidth - 2f) continue
+        if (lx < lastRight + 10f) continue
+        drawContext.canvas.nativeCanvas.drawText(label, lx, size.height - 6f, paint)
+        lastRight = lx + lw
+    }
+}
+
+private fun DrawScope.drawPriceSeries(model: ChartModel) {
+    when (model.chartStyle) {
+        ChartStyle.LINE -> drawCloseLine(model, fillArea = false)
+        ChartStyle.AREA -> drawCloseLine(model, fillArea = true)
+        ChartStyle.CANDLES -> drawCandles(model, hollow = false)
+        ChartStyle.HOLLOW -> drawCandles(model, hollow = true)
+        ChartStyle.BARS -> drawOhlcBars(model)
+        ChartStyle.HEIKIN_ASHI -> drawDerivedBars(model, computeHeikinAshi(model.series))
+        ChartStyle.RENKO -> drawDerivedBars(model, computeRenko(model.series))
+        ChartStyle.RANGE -> drawDerivedBars(model, computeRangeBars(model.series))
+    }
+}
+
+private fun DrawScope.drawCloseLine(model: ChartModel, fillArea: Boolean = false) {
+    val st = model.state
+    val s = model.series
+    if (s.size == 0) return
+    val path = Path()
+    val first = (st.firstIndex - 1).coerceAtLeast(0)
+    val last = (st.lastIndex + 1).coerceAtMost(s.size - 1)
+    var firstX = 0f; var lastX = 0f
+    for (i in first..last) {
+        val x = st.xOf(i.toDouble()) + st.barWidthPx.toFloat() / 2
+        val y = st.yOf(s.closes[i])
+        if (i == first) { firstX = x; path.moveTo(x, y) } else path.lineTo(x, y)
+        lastX = x
+    }
+    if (fillArea && last >= first) {
+        val fill = Path().apply {
+            addPath(path)
+            lineTo(lastX, st.plotHeight)
+            lineTo(firstX, st.plotHeight)
+            close()
+        }
+        drawPath(fill, LastPrice.copy(alpha = 0.14f))
+    }
+    drawPath(path, LastPrice, style = Stroke(2.dp.toPx()))
+}
+
+/**
+ * Dockable volume overlay:
+ * - [VolumePlacement.BOTTOM]: vertical buy/sell histogram along the bottom 18% of the price pane
+ * - [VolumePlacement.LEFT] / [VolumePlacement.RIGHT]: Visible-Range Volume Profile (VPVR) with POC & 70% Value Area
+ */
+private fun DrawScope.drawDockedVolume(model: ChartModel) {
+    val placement = model.volumePlacement
+    if (placement == VolumePlacement.OFF) return
+    val st = model.state
+    val s = model.series
+    if (s.size == 0) return
+    val from = st.firstIndex.coerceIn(0, s.size - 1)
+    val to = st.lastIndex.coerceIn(from, s.size - 1)
+
+    if (placement == VolumePlacement.BOTTOM) {
+        var maxV = 0.0
+        for (i in from..to) {
+            val v = s.volumes[i]
+            if (v > maxV) maxV = v
+        }
+        if (maxV <= 0.0) return
+        val maxH = st.plotHeight * 0.18f
+        val bw = st.barWidthPx.toFloat()
+        val w = max(1.5f, bw * 0.68f)
+        for (i in from..to) {
+            val v = s.volumes[i]
+            val h = ((v / maxV) * maxH).toFloat().coerceAtLeast(1f)
+            val x = st.xOf(i.toDouble()) + bw / 2f - w / 2f
+            val col = if (s.closes[i] >= s.opens[i]) UpColor.copy(alpha = 0.28f) else DownColor.copy(alpha = 0.28f)
+            drawRect(col, Offset(x, st.plotHeight - h), Size(w, h))
+        }
+        return
+    }
+
+    val vp = VolumeProfileMath.compute(s.opens, s.highs, s.lows, s.closes, s.volumes, from, to, bins = 26) ?: return
+    val maxBarW = min(130f, st.plotWidth * 0.24f)
+    val accent = com.golddesk.mobile.ui.Palette.accent
+
+    // Subtle 70% Value Area band
+    val vaTop = st.yOf(vp.valueAreaHigh).coerceIn(0f, st.plotHeight)
+    val vaBot = st.yOf(vp.valueAreaLow).coerceIn(0f, st.plotHeight)
+    if (vaBot > vaTop) {
+        drawRect(
+            accent.copy(alpha = 0.06f),
+            Offset(0f, vaTop),
+            Size(st.plotWidth, vaBot - vaTop),
+        )
+    }
+
+    for (b in vp.buckets) {
+        val yTop = st.yOf(b.priceHigh)
+        val yBot = st.yOf(b.priceLow)
+        val rowH = max(1.5f, yBot - yTop - 1f)
+        if (yBot < 0f || yTop > st.plotHeight) continue
+        val w = ((b.total / vp.maxBucketVolume) * maxBarW).toFloat()
+        val x = if (placement == VolumePlacement.LEFT) 0f else st.plotWidth - w
+        drawRect(accent.copy(alpha = 0.22f), Offset(x, yTop), Size(w, rowH))
+    }
+
+    // Point of Control (POC) horizontal line
+    val pocY = st.yOf(vp.pocPrice)
+    if (pocY in 0f..st.plotHeight) {
+        drawLine(
+            accent.copy(alpha = 0.78f),
+            Offset(0f, pocY),
+            Offset(st.plotWidth, pocY),
+            1.4f,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f)),
+        )
+    }
+}
+
+private fun DrawScope.drawCandles(model: ChartModel, hollow: Boolean = false) {
+    val st = model.state
+    val s = model.series
+    if (s.size == 0) return
+    val bw = st.barWidthPx.toFloat()
+    val bodyW = max(1f, bw * 0.7f)
+    val upBodies = Path(); val downBodies = Path(); val upWicks = Path(); val downWicks = Path()
+    val thin = bw < 3f
+    for (i in st.firstIndex..st.lastIndex) {
+        val x = st.xOf(i.toDouble()) + bw / 2
+        val o = st.yOf(s.opens[i]); val c = st.yOf(s.closes[i]); val h = st.yOf(s.highs[i]); val l = st.yOf(s.lows[i])
+        val up = s.closes[i] >= s.opens[i]
+        val wicks = if (up) upWicks else downWicks
+        wicks.moveTo(x, h); wicks.lineTo(x, l)
+        if (thin) continue
+        val top = min(o, c); val bottom = max(o, c)
+        val bodies = if (up) upBodies else downBodies
+        bodies.addRect(androidx.compose.ui.geometry.Rect(x - bodyW / 2, top, x + bodyW / 2, max(bottom, top + 1f)))
+    }
+    drawPath(upWicks, UpColor, style = Stroke(1f))
+    drawPath(downWicks, DownColor, style = Stroke(1f))
+    if (!thin) {
+        if (hollow) drawPath(upBodies, UpColor, style = Stroke(1.4f)) else drawPath(upBodies, UpColor)
+        drawPath(downBodies, DownColor)
+    }
+}
+
+private fun DrawScope.drawOhlcBars(model: ChartModel) {
+    val st = model.state
+    val s = model.series
+    if (s.size == 0) return
+    val bw = st.barWidthPx.toFloat()
+    val tick = max(2f, bw * 0.35f)
+    val upPath = Path(); val downPath = Path()
+    for (i in st.firstIndex..st.lastIndex) {
+        val x = st.xOf(i.toDouble()) + bw / 2
+        val o = st.yOf(s.opens[i]); val c = st.yOf(s.closes[i]); val h = st.yOf(s.highs[i]); val l = st.yOf(s.lows[i])
+        val p = if (s.closes[i] >= s.opens[i]) upPath else downPath
+        p.moveTo(x, h); p.lineTo(x, l)
+        p.moveTo(x - tick, o); p.lineTo(x, o)
+        p.moveTo(x, c); p.lineTo(x + tick, c)
+    }
+    drawPath(upPath, UpColor, style = Stroke(1.5f))
+    drawPath(downPath, DownColor, style = Stroke(1.5f))
+}
+
+private fun DrawScope.drawDerivedBars(model: ChartModel, bars: List<OhlcBar>) {
+    if (bars.isEmpty()) return
+    val st = model.state
+    val bw = st.barWidthPx.toFloat()
+    val bodyW = max(1f, bw * 0.72f)
+    val upBodies = Path(); val downBodies = Path(); val upWicks = Path(); val downWicks = Path()
+    val offset = (model.series.size - bars.size).coerceAtLeast(0)
+    for (k in bars.indices) {
+        val idx = k + offset
+        if (idx < st.firstIndex - 1 || idx > st.lastIndex + 1) continue
+        val b = bars[k]
+        val x = st.xOf(idx.toDouble()) + bw / 2
+        val o = st.yOf(b.open); val c = st.yOf(b.close); val h = st.yOf(b.high); val l = st.yOf(b.low)
+        val up = b.close >= b.open
+        (if (up) upWicks else downWicks).apply { moveTo(x, h); lineTo(x, l) }
+        val top = min(o, c); val bottom = max(o, c)
+        (if (up) upBodies else downBodies).addRect(androidx.compose.ui.geometry.Rect(x - bodyW / 2, top, x + bodyW / 2, max(bottom, top + 1f)))
+    }
+    drawPath(upWicks, UpColor, style = Stroke(1f))
+    drawPath(downWicks, DownColor, style = Stroke(1f))
+    drawPath(upBodies, UpColor)
+    drawPath(downBodies, DownColor)
+}
+
+private fun DrawScope.drawPineBackground(model: ChartModel) {
+    if (model.pineOverlays.isEmpty() || model.series.size == 0) return
+    val st = model.state
+    val bw = max(1f, st.barWidthPx.toFloat())
+    for (ov in model.pineOverlays) {
+        for (bg in ov.bgcolors) {
+            val x = st.xOfTime(bg.time)
+            if (x + bw < 0f || x > st.plotWidth) continue
+            drawRect(Color(parsePineColor(bg.colorHex, 0x224DA3FF)), Offset(x, 0f), Size(bw, st.plotHeight))
+        }
+    }
+}
+
+private fun DrawScope.drawPineOverlays(model: ChartModel, paint: Paint) {
+    if (model.pineOverlays.isEmpty() || model.series.size == 0) return
+    val st = model.state
+    val series = model.series
+    val subPanes = mutableListOf<PineChartOverlay>()
+    for (ov in model.pineOverlays) {
+        if (!ov.overlay) {
+            subPanes.add(ov)
+            continue
+        }
+        // Apply custom Pine barcolor tint over matching candles
+        if (ov.barcolors.isNotEmpty()) {
+            val bw = max(2f, st.barWidthPx.toFloat() * 0.68f)
+            val timeIdx = HashMap<Long, Int>(series.size)
+            for (i in 0 until series.size) timeIdx[series.times[i]] = i
+            for (bc in ov.barcolors) {
+                val idx = timeIdx[bc.time] ?: continue
+                val x = st.xOfTime(bc.time) + st.barWidthPx.toFloat() / 2f
+                if (x < -bw || x > st.plotWidth + bw) continue
+                val yO = st.yOf(series.opens[idx])
+                val yC = st.yOf(series.closes[idx])
+                val col = Color(parsePineColor(bc.colorHex, 0xFFE0B25C))
+                drawRect(col, Offset(x - bw / 2f, min(yO, yC)), Size(bw, max(1.5f, abs(yC - yO))))
+            }
+        }
+        for (hl in ov.hlines) {
+            val y = st.yOf(hl.price)
+            if (y < 0f || y > st.plotHeight) continue
+            val col = Color(parsePineColor(hl.colorHex, 0xFF7FA8D9))
+            drawLine(col.copy(alpha = 0.7f), Offset(0f, y), Offset(st.plotWidth, y), 1.2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+        }
+        for (pl in ov.plots) {
+            if (!pl.overlay || pl.points.isEmpty()) continue
+            val col = Color(parsePineColor(pl.colorHex, 0xFF4DA3FF))
+            val path = Path()
+            var started = false
+            for ((t, v) in pl.points) {
+                val x = st.xOfTime(t) + st.barWidthPx.toFloat() / 2f
+                val y = st.yOf(v)
+                if (!y.isFinite()) { started = false; continue }
+                if (!started) { path.moveTo(x, y); started = true } else path.lineTo(x, y)
+            }
+            if (started) drawPath(path, col, style = Stroke(pl.width.coerceIn(1f, 5f)))
+        }
+        for (ln in ov.lines) {
+            val col = Color(parsePineColor(ln.colorHex, 0xFFE0B25C))
+            drawLine(col, Offset(st.xOfTime(ln.t1), st.yOf(ln.p1)), Offset(st.xOfTime(ln.t2), st.yOf(ln.p2)), ln.width.coerceIn(1f, 5f))
+        }
+        for (bx in ov.boxes) {
+            val x1 = st.xOfTime(bx.t1); val x2 = st.xOfTime(bx.t2)
+            val y1 = st.yOf(bx.top); val y2 = st.yOf(bx.bottom)
+            val l = min(x1, x2); val t = min(y1, y2)
+            val sz = Size(max(2f, abs(x2 - x1)), max(2f, abs(y2 - y1)))
+            bx.bgHex?.let { drawRect(Color(parsePineColor(it, 0x334DA3FF)), Offset(l, t), sz) }
+            drawRect(Color(parsePineColor(bx.borderHex, 0xFF4DA3FF)), Offset(l, t), sz, style = Stroke(1.2f))
+        }
+        for (sh in ov.shapes) {
+            val x = st.xOfTime(sh.time) + st.barWidthPx.toFloat() / 2f
+            if (x < -10f || x > st.plotWidth + 10f) continue
+            val y = st.yOf(sh.price)
+            val col = Color(parsePineColor(sh.colorHex, 0xFF3FBF7F))
+            val r = 5.dp.toPx()
+            val up = sh.shape.contains("up", true) || sh.location.contains("below", true)
+            val dir = if (up) -1f else 1f
+            val tri = Path().apply {
+                moveTo(x, y + dir * r * 1.4f); lineTo(x - r, y - dir * r * 0.6f); lineTo(x + r, y - dir * r * 0.6f); close()
+            }
+            drawPath(tri, col)
+            if (sh.text.isNotBlank()) {
+                paint.color = col.toArgbInt()
+                drawContext.canvas.nativeCanvas.drawText(sh.text, x - paint.measureText(sh.text) / 2f, y + (if (up) r * 2.6f else -r * 1.8f), paint)
+            }
+        }
+        for (lb in ov.labels) {
+            val x = st.xOfTime(lb.time) + st.barWidthPx.toFloat() / 2f
+            if (x < -20f || x > st.plotWidth + 20f) continue
+            val y = st.yOf(lb.price)
+            val col = Color(parsePineColor(lb.colorHex, 0xFFE0B25C))
+            val w = paint.measureText(lb.text) + 10f
+            val h = paint.textSize + 6f
+            drawRect(col.copy(alpha = 0.85f), Offset(x - w / 2f, y - h), Size(w, h))
+            paint.color = android.graphics.Color.BLACK
+            drawContext.canvas.nativeCanvas.drawText(lb.text, x - w / 2f + 5f, y - 4f, paint)
+        }
+    }
+
+    // Dedicated lower sub-pane for non-overlay custom Pine indicators (overlay=false, e.g. RSI / MACD / oscillators)
+    if (subPanes.isNotEmpty() && st.plotHeight >= 160f) {
+        val paneH = (st.plotHeight * 0.24f).coerceIn(72.dp.toPx(), 160.dp.toPx())
+        val paneTop = st.plotHeight - paneH
+        drawRect(Color(0xEB0B0F17), Offset(0f, paneTop), Size(st.plotWidth, paneH))
+        drawLine(Color(0x5594A3B8), Offset(0f, paneTop), Offset(st.plotWidth, paneTop), 1.2f)
+        var loV = Double.POSITIVE_INFINITY
+        var hiV = Double.NEGATIVE_INFINITY
+        for (ov in subPanes) {
+            for (hl in ov.hlines) {
+                if (hl.price.isFinite()) { loV = min(loV, hl.price); hiV = max(hiV, hl.price) }
+            }
+            for (pl in ov.plots) {
+                for ((_, v) in pl.points) {
+                    if (v.isFinite()) { loV = min(loV, v); hiV = max(hiV, v) }
+                }
+            }
+        }
+        if (!loV.isFinite() || !hiV.isFinite()) { loV = 0.0; hiV = 100.0 }
+        if (abs(hiV - loV) < 1e-6) { loV -= 1.0; hiV += 1.0 }
+        val pad = (hiV - loV) * 0.08
+        loV -= pad; hiV += pad
+        fun ySub(v: Double): Float {
+            val frac = ((v - loV) / (hiV - loV)).coerceIn(0.0, 1.0).toFloat()
+            return paneTop + paneH - 8.dp.toPx() - frac * (paneH - 22.dp.toPx())
+        }
+        val zeroY = ySub(0.0)
+        val bw = max(1.5f, st.barWidthPx.toFloat() * 0.6f)
+        for (ov in subPanes) {
+            for (hl in ov.hlines) {
+                val y = ySub(hl.price)
+                val col = Color(parsePineColor(hl.colorHex, 0x7794A3B8))
+                drawLine(col, Offset(0f, y), Offset(st.plotWidth, y), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f)))
+            }
+            for (pl in ov.plots) {
+                val col = Color(parsePineColor(pl.colorHex, 0xFFA78BFA))
+                val isHist = pl.style.equals("histogram", true) || pl.style.equals("columns", true)
+                if (isHist) {
+                    for ((t, v) in pl.points) {
+                        if (!v.isFinite()) continue
+                        val x = st.xOfTime(t) + st.barWidthPx.toFloat() / 2f
+                        if (x < -bw || x > st.plotWidth + bw) continue
+                        val y = ySub(v)
+                        val hCol = if (v >= 0.0) Color(0xB334D399) else Color(0xB3F87171)
+                        drawRect(hCol, Offset(x - bw / 2f, min(y, zeroY)), Size(bw, max(1f, abs(zeroY - y))))
+                    }
+                } else {
+                    val path = Path()
+                    var started = false
+                    for ((t, v) in pl.points) {
+                        if (!v.isFinite()) { started = false; continue }
+                        val x = st.xOfTime(t) + st.barWidthPx.toFloat() / 2f
+                        val y = ySub(v)
+                        if (!started) { path.moveTo(x, y); started = true } else path.lineTo(x, y)
+                    }
+                    if (started) drawPath(path, col, style = Stroke(pl.width.coerceIn(1f, 4f)))
+                }
+            }
+        }
+        paint.color = android.graphics.Color.rgb(224, 178, 92)
+        val title = subPanes.joinToString(" · ") { it.title }
+        drawContext.canvas.nativeCanvas.drawText(title, 8.dp.toPx(), paneTop + paint.textSize + 4.dp.toPx(), paint)
+    }
+    paint.color = android.graphics.Color.WHITE
+}
+
+private fun DrawScope.drawLastPrice(model: ChartModel, paint: Paint) {
+    val s = model.series
+    if (s.size == 0) return
+    val last = if (model.bid > 0) model.bid else s.closes[s.size - 1]
+    val y = model.state.yOf(last)
+    if (y < 0 || y > model.state.plotHeight) return
+    drawLine(LastPrice, Offset(0f, y), Offset(model.state.plotWidth, y), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+    val label = String.format(Locale.UK, "%.${model.spec.digits}f", last)
+    // The countdown to the bar close sits under the price, as MT5 shows it.
+    val countdown = model.secondsToBarClose()?.let { left ->
+        if (left >= 3600) String.format(Locale.UK, "%d:%02d:%02d", left / 3600, (left % 3600) / 60, left % 60)
+        else String.format(Locale.UK, "%d:%02d", left / 60, left % 60)
+    }
+    val st = model.state
+    // Every offset here is measured from the type, not from a pixel count: the
+    // countdown sits a full line below the price, and the tag is tall enough
+    // for both.
+    val line = paint.textSize * 1.15f
+    val top = y - line * 0.75f
+    val h = if (countdown == null) line * 1.25f else line * 2.25f
+    drawRect(LastPrice, Offset(st.plotWidth, top), Size(st.priceAxisPx, h))
+    paint.color = android.graphics.Color.BLACK
+    drawContext.canvas.nativeCanvas.drawText(label, st.plotWidth + 5f, y + paint.textSize * 0.36f, paint)
+    if (countdown != null) {
+        drawContext.canvas.nativeCanvas.drawText(countdown, st.plotWidth + 5f, y + line + paint.textSize * 0.36f, paint)
+    }
+    paint.color = android.graphics.Color.WHITE
+}
+
+/** The pending order being dragged into place, before it is sent. */
+private fun DrawScope.drawPlacing(model: ChartModel, paint: Paint) {
+    val p = model.placing ?: return
+    val st = model.state
+    val y = st.yOf(p.price)
+    if (y < -20 || y > st.plotHeight + 20) return
+    val color = if (p.buy) UpColor else DownColor
+    drawLine(color, Offset(0f, y), Offset(st.plotWidth, y), 2.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 6f)))
+    val label = p.label(model.bid, model.ask)
+    paint.color = color.toArgbInt()
+    drawContext.canvas.nativeCanvas.drawText(label, 6f, y - 6f, paint)
+    val tag = String.format(Locale.UK, "%.${model.spec.digits}f", p.price)
+    val tagH = paint.textSize * 1.4f
+    drawRect(color, Offset(st.plotWidth, y - tagH / 2), Size(st.priceAxisPx, tagH))
+    paint.color = android.graphics.Color.BLACK
+    drawContext.canvas.nativeCanvas.drawText(tag, st.plotWidth + 5f, y + paint.textSize * 0.36f, paint)
+    paint.color = android.graphics.Color.WHITE
+}
+
+private fun DrawScope.drawCrosshair(model: ChartModel, paint: Paint, timeFmt: SimpleDateFormat, dayFmt: SimpleDateFormat) {
+    val c = model.crosshair ?: return
+    val st = model.state
+    val s = model.series
+    val i = st.indexOf(c.first).toInt()
+    // With magnet on the crosshair sits on the bar's open, high, low or close
+    // rather than between them, so a wick's exact reach is readable.
+    val snappedPrice = snapped(model, c.first, c.second)
+    val y = if (model.magnet) st.yOf(snappedPrice) else c.second
+    // Centre the vertical line on the bar, so it marks a bar and not a pixel.
+    val x = if (i in 0 until s.size) st.xOf(i.toDouble()) + st.barWidthPx.toFloat() / 2 else c.first
+    drawLine(AxisText, Offset(x, 0f), Offset(x, st.plotHeight), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)))
+    drawLine(AxisText, Offset(0f, y), Offset(st.plotWidth, y), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)))
+    if (model.magnet) drawCircle(LastPrice, 4f, Offset(x, y))
+    val price = String.format(Locale.UK, "%.${model.spec.digits}f", if (model.magnet) snappedPrice else st.priceOf(c.second))
+    val tagH = paint.textSize * 1.4f
+    drawRect(AxisText.copy(alpha = 0.9f), Offset(st.plotWidth, y - tagH / 2), Size(st.priceAxisPx, tagH))
+    paint.color = android.graphics.Color.BLACK
+    drawContext.canvas.nativeCanvas.drawText(price, st.plotWidth + 5f, y + paint.textSize * 0.36f, paint)
+    // and the time, on the time axis where the reading belongs
+    if (i in 0 until s.size) {
+        val t = Date(s.times[i] * 1000)
+        val stamp = if (s.tfSeconds >= 86_400) dayFmt.format(t) else timeFmt.format(t)
+        val w = paint.measureText(stamp) + 10f
+        drawRect(AxisText.copy(alpha = 0.9f), Offset((x - w / 2).coerceIn(0f, st.plotWidth - w), st.plotHeight), Size(w, st.timeAxisPx))
+        drawContext.canvas.nativeCanvas.drawText(stamp, (x - w / 2 + 5f).coerceIn(2f, st.plotWidth - w + 5f), size.height - 6f, paint)
+    }
+    paint.color = android.graphics.Color.argb(255, 168, 178, 193)
+    if (i in 0 until s.size) {
+        val d = model.spec.digits
+        val range = s.highs[i] - s.lows[i]
+        val move = s.closes[i] - s.opens[i]
+        val txt = "O %.${d}f  H %.${d}f  L %.${d}f  C %.${d}f".format(Locale.UK, s.opens[i], s.highs[i], s.lows[i], s.closes[i])
+        // Below the price header the screen lays over the chart's top-left
+        // corner; at 16 px the two were drawn on top of each other.
+        val top = paint.textSize * 6f
+        drawContext.canvas.nativeCanvas.drawText(txt, 6f, top, paint)
+        val pip = model.spec.pipSize
+        if (pip > 0) {
+            val sub = "range %.1f  move %+.1f pips".format(Locale.UK, range / pip, move / pip)
+            drawContext.canvas.nativeCanvas.drawText(sub, 6f, top + paint.textSize + 3f, paint)
+        }
+    }
+    drawRuler(model, paint, snappedPrice, x, y)
+}
+
+/**
+ * The region between the pinned point and the crosshair, and what lies in it:
+ * MT5's electronic ruler. Both ends snap to a bar's open, high, low or close
+ * when magnet is on, so measuring wick to wick gives the real distance.
+ */
+private fun DrawScope.drawRuler(model: ChartModel, paint: Paint, toPrice: Double, toX: Float, toY: Float) {
+    val anchor = model.crosshairAnchor ?: return
+    val st = model.state
+    val s = model.series
+    val ai = st.indexOf(anchor.first).toInt()
+    val fromPrice = if (model.magnet) model.snappedPriceAt(anchor.first, anchor.second) else st.priceOf(anchor.second)
+    val fromY = if (model.magnet) st.yOf(fromPrice) else anchor.second
+    val fromX = if (ai in 0 until s.size) st.xOf(ai.toDouble()) + st.barWidthPx.toFloat() / 2 else anchor.first
+    // Nothing to measure until it has been dragged somewhere.
+    if (kotlin.math.abs(fromX - toX) < 4f && kotlin.math.abs(fromY - toY) < 4f) return
+
+    val up = toPrice >= fromPrice
+    val colour = if (up) UpColor else DownColor
+    // The shaded region says at a glance which bars and which prices are being
+    // measured; the box says by how much.
+    val left = kotlin.math.min(fromX, toX)
+    val top = kotlin.math.min(fromY, toY)
+    val size = Size(kotlin.math.abs(toX - fromX), kotlin.math.abs(toY - fromY))
+    drawRect(colour.copy(alpha = 0.14f), Offset(left, top), size)
+    drawRect(colour.copy(alpha = 0.6f), Offset(left, top), size, style = Stroke(width = 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))))
+    drawCircle(colour, 4f, Offset(fromX, fromY))
+
+    val bars = kotlin.math.abs(st.indexOf(toX) - st.indexOf(anchor.first)).roundToInt()
+    val m = measurement(fromPrice, toPrice, bars, s.tfSeconds, model.spec.digits)
+    val lines = m.lines(model.spec.digits)
+
+    val w = lines.maxOf { paint.measureText(it) } + 12f
+    val lh = paint.textSize * 1.35f
+    val h = lh * lines.size + 6f
+    // Above the region when there is room, below it when there is not, and
+    // never off either edge.
+    val bx = ((fromX + toX) / 2 - w / 2).coerceIn(2f, (st.plotWidth - w - 2f).coerceAtLeast(2f))
+    val by = (top - h - 6f).let { if (it < 2f) (top + size.height + 6f).coerceAtMost((st.plotHeight - h - 2f).coerceAtLeast(2f)) else it }
+    drawRect(colour, Offset(bx, by), Size(w, h))
+    paint.color = android.graphics.Color.BLACK
+    lines.forEachIndexed { i, line ->
+        drawContext.canvas.nativeCanvas.drawText(line, bx + 6f, by + 4f + lh * (i + 0.75f), paint)
+    }
+    paint.color = android.graphics.Color.argb(255, 168, 178, 193)
+}
+
+/**
+ * Your trades on the chart, the way a terminal shows them: the entry solid,
+ * the stop and target dashed, each named on the left and priced on the axis at
+ * the right, so the level you care about is readable without tapping anything.
+ */
+private fun DrawScope.drawNews(model: ChartModel, paint: Paint) {
+    if (model.news.isEmpty()) return
+    val st = model.state
+    val tf = model.series.tfSeconds
+    var lastX = Float.NEGATIVE_INFINITY
+    for (e in model.news) {
+        val t = (e.timestamp).toLong()
+        // Snap the event to the bar it falls in, then to that bar's centre, so
+        // the line sits on the candle the release actually hit.
+        val x = st.xOfTime(t - t % tf) + st.barWidthPx.toFloat() / 2f
+        if (x < 0f || x > st.plotWidth) continue
+        if (kotlin.math.abs(x - lastX) < 8f) continue   // don't stack a cluster into a smear
+        lastX = x
+        val color = when (e.importance.lowercase()) {
+            "high" -> StopColor
+            "medium" -> Color(0xFFE0A106)
+            else -> GridColor
+        }
+        drawLine(
+            color.copy(alpha = 0.5f), Offset(x, 0f), Offset(x, st.plotHeight), 1.2f,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f)),
+        )
+        // A small tag at the top so the line reads as news, not a drawing.
+        val label = e.currency
+        paint.color = color.toArgbInt()
+        drawContext.canvas.nativeCanvas.drawText("N", x + 3f, paint.textSize + 2f, paint)
+        drawContext.canvas.nativeCanvas.drawText(label, x + 3f, paint.textSize * 2f + 4f, paint)
+    }
+    paint.color = android.graphics.Color.WHITE
+}
+
+/** The member's price alerts: dashed violet lines, a hollow ring while paused. */
+private fun DrawScope.drawAlertLines(model: ChartModel, paint: Paint) {
+    val st = model.state
+    val dragging = model.draggingAlert
+    val color = androidx.compose.ui.graphics.Color(0xFFC58CFF)
+    for (line in model.alertLines) {
+        val price = if (dragging != null && dragging.first.id == line.id) dragging.second else line.price
+        val y = st.yOf(price)
+        if (y < 0f || y > st.plotHeight) continue
+        val active = dragging?.first?.id == line.id
+        drawLine(color.copy(alpha = if (line.paused) 0.5f else 0.9f), Offset(0f, y), Offset(st.plotWidth, y), if (active) 2.5f else 1.6f,
+            pathEffect = PathEffect.dashPathEffect(if (line.paused) floatArrayOf(3f, 9f) else floatArrayOf(12f, 6f)))
+        drawCircle(color, if (active) 8f else 6f, Offset(st.plotWidth - 14f, y), style = if (line.paused) androidx.compose.ui.graphics.drawscope.Stroke(2f) else androidx.compose.ui.graphics.drawscope.Fill)
+        paint.color = color.toArgbInt()
+        val label = (if (line.paused) "○ Alert paused " else "◆ Alert ") + String.format(Locale.UK, "%.${model.spec.digits}f", price)
+        drawContext.canvas.nativeCanvas.drawText(label, st.plotWidth * 0.3f, y - 5f, paint)
+    }
+    paint.color = android.graphics.Color.WHITE
+}
+
+/**
+ * Closed trades on this market, as MT5 draws them: a triangle at the entry
+ * pointing the way the trade went, a ring at the exit, and a dotted line
+ * between, in the profit or loss colour.
+ */
+private fun DrawScope.drawPastTrades(model: ChartModel) {
+    if (model.pastTrades.isEmpty() || model.series.size == 0) return
+    val st = model.state
+    val tf = model.series.tfSeconds.coerceAtLeast(1)
+    val half = st.barWidthPx.toFloat() / 2f
+    val r = 5.dp.toPx()
+    for (t in model.pastTrades) {
+        val x0 = st.xOfTime(t.openTime - t.openTime % tf) + half
+        val x1 = st.xOfTime(t.closeTime - t.closeTime % tf) + half
+        if (x1 < 0f || x0 > st.plotWidth) continue
+        val y0 = st.yOf(t.entry); val y1 = st.yOf(t.exit)
+        val colour = if (t.net >= 0) UpColor else DownColor
+        drawLine(colour.copy(alpha = 0.8f), Offset(x0, y0), Offset(x1, y1), 1.4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 4f)))
+        val side = if (t.buy) UpColor else DownColor
+        val tip = if (t.buy) -1f else 1f
+        val p = androidx.compose.ui.graphics.Path().apply {
+            moveTo(x0, y0 + tip * r * 1.2f); lineTo(x0 - r, y0 - tip * r * 0.6f); lineTo(x0 + r, y0 - tip * r * 0.6f); close()
+        }
+        drawPath(p, side)
+        drawCircle(colour, r * 0.8f, Offset(x1, y1), style = Stroke(1.8f))
+    }
+}
+
+/**
+ * Marked prices: a dotted hairline and a few words at the left, on a ground
+ * of their own. Take-partial points take the target's colour; what the market
+ * reader saw is drawn in the axis grey, so it never reads as an order.
+ */
+private fun DrawScope.drawMarks(model: ChartModel, paint: Paint) {
+    val st = model.state
+    var lastY = Float.NEGATIVE_INFINITY
+    for (mark in model.marks.sortedBy { st.yOf(it.price) }) {
+        val y = st.yOf(mark.price)
+        if (y < 0f || y > st.plotHeight) continue
+        val color = if (mark.partial) TargetColor else AxisText
+        drawLine(color.copy(alpha = 0.7f), Offset(0f, y), Offset(st.plotWidth, y), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 6f)))
+        if (y - lastY < paint.textSize * 1.4f) continue
+        lastY = y
+        val w = paint.measureText(mark.label)
+        val x = (st.plotWidth * 0.35f).coerceAtMost(st.plotWidth - w - 12f).coerceAtLeast(6f)
+        drawRect(AxisBackground.copy(alpha = 0.85f), Offset(x - 4f, y - paint.textSize * 1.25f), Size(w + 8f, paint.textSize * 1.2f))
+        paint.color = color.toArgbInt()
+        drawContext.canvas.nativeCanvas.drawText(mark.label, x, y - paint.textSize * 0.3f, paint)
+    }
+    paint.color = android.graphics.Color.WHITE
+}
+
+/**
+ * Take-partial points as lines in the target's colour, named "TP1 50%" at the
+ * left, with a handle at the right edge: drag one to move it.
+ */
+private fun DrawScope.drawPartialLines(model: ChartModel, paint: Paint) {
+    val st = model.state
+    val dragging = model.draggingPartial
+    val digits = model.spec.digits
+    var lastY = Float.NEGATIVE_INFINITY
+    var lastTagY = Float.NEGATIVE_INFINITY
+    val offscreen = mutableListOf<Triple<PartialLine, Double, Boolean>>()
+    for (line in model.partialLines.sortedBy { st.yOf(it.price) }) {
+        val active = dragging?.first == line
+        val price = if (active) dragging!!.second else line.price
+        val y = st.yOf(price)
+        if (y < 0f || y > st.plotHeight) {
+            offscreen += Triple(line, price, y < 0f)
+            continue
+        }
+        drawLine(TargetColor.copy(alpha = if (active) 1f else 0.9f), Offset(0f, y), Offset(st.plotWidth, y), if (active) 2.5f else 1.8f,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f)))
+        drawCircle(TargetColor, 6f, Offset(st.plotWidth - 14f, y))
+        drawCircle(TargetColor.copy(alpha = 0.3f), 12f, Offset(st.plotWidth - 14f, y))
+        val tagH = paint.textSize * 1.35f
+        if (y - lastTagY > tagH || active) {
+            val tag = String.format(Locale.UK, "%.${digits}f", price)
+            drawRect(TargetColor.copy(alpha = 0.88f), Offset(st.plotWidth, y - tagH / 2), Size(st.priceAxisPx, tagH))
+            paint.color = android.graphics.Color.BLACK
+            drawContext.canvas.nativeCanvas.drawText(tag, st.plotWidth + 5f, y + paint.textSize * 0.34f, paint)
+            lastTagY = y
+        }
+        if (y - lastY < paint.textSize * 1.4f && !active) continue
+        lastY = y
+        val text = "${line.label} · ${String.format(Locale.UK, "%.${digits}f", price)}"
+        val w = paint.measureText(text)
+        val x = (st.plotWidth * 0.50f).coerceAtMost(st.plotWidth - w - 36f).coerceAtLeast(6f)
+        drawRect(AxisBackground.copy(alpha = 0.9f), Offset(x - 5f, y - paint.textSize * 1.25f), Size(w + 10f, paint.textSize * 1.25f))
+        paint.color = TargetColor.toArgbInt()
+        drawContext.canvas.nativeCanvas.drawText(text, x, y - paint.textSize * 0.3f, paint)
+    }
+    if (offscreen.isNotEmpty()) {
+        val step = paint.textSize * 1.35f
+        var aboveY = st.timeAxisPx + paint.textSize * 3.0f
+        var belowY = st.plotHeight - paint.textSize * 2.2f
+        for ((line, price, above) in offscreen) {
+            val text = (if (above) "▲ " else "▼ ") + line.label + " " + String.format(Locale.UK, "%.${digits}f", price)
+            val w = paint.measureText(text)
+            val x = (st.plotWidth - w - 10f).coerceAtLeast(6f)
+            val y = if (above) aboveY.also { aboveY += step } else belowY.also { belowY -= step }
+            drawRect(AxisBackground.copy(alpha = 0.9f), Offset(x - 4f, y - paint.textSize * 0.95f), Size(w + 8f, paint.textSize * 1.25f))
+            paint.color = TargetColor.toArgbInt()
+            drawContext.canvas.nativeCanvas.drawText(text, x, y, paint)
+        }
+    }
+    paint.color = android.graphics.Color.WHITE
+}
+
+private fun DrawScope.drawTradeLines(model: ChartModel, paint: Paint) {
+    val st = model.state
+    val dragging = model.draggingTrade
+    val digits = model.spec.digits
+    val pip = model.spec.pipSize
+    // Nearest-first, so when two levels almost touch the closer one wins the tag.
+    var lastTagY = Float.NEGATIVE_INFINITY
+    var lastNameY = Float.NEGATIVE_INFINITY
+    val offscreen = mutableListOf<Triple<TradeLine, Double, Boolean>>()
+
+    for (line in model.tradeLines().sortedBy { st.yOf(model.displayPrice(it)) }) {
+        val price = model.displayPrice(line)
+        val y = st.yOf(price)
+        // A level off the top or bottom of the view is collected and drawn
+        // afterwards, stacked. Drawing each one where it left the plot put
+        // them all on the same line, over each other and over the price
+        // header, which is worse than not drawing them at all.
+        if (y < 0f || y > st.plotHeight) {
+            offscreen += Triple(line, price, y < 0f)
+            continue
+        }
+        val active = dragging?.first == line
+        val staged = model.pendingEdit?.let { it.ticket == line.ticket && it.isOrder == line.isOrder && it.stagedPriceFor(line.role) != null } == true
+        val chosen = model.isSelected(line)
+        val color = when (line.role) {
+            "sl" -> StopColor
+            "tp" -> TargetColor
+            else -> if (line.isBuy) UpColor else DownColor
+        }
+        val dashed = line.role != "entry" || line.isOrder
+        // A selected trade's three levels are lifted together: brighter, and
+        // thick enough to put a finger on without hunting for them.
+        if (chosen || staged) {
+            drawLine(color.copy(alpha = if (staged) 0.28f else 0.18f), Offset(0f, y), Offset(st.plotWidth, y), 11f)
+        }
+        drawLine(
+            color.copy(alpha = if (active || staged || chosen) 1f else 0.85f),
+            Offset(0f, y), Offset(st.plotWidth, y),
+            if (active || staged) 2.5f else if (chosen) 2.2f else 1.4f,
+            pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(9f, 6f)) else null,
+        )
+        // A handle on the side you drag from, so it is obvious it moves.
+        if (chosen && line.draggable) {
+            drawCircle(color, 7f, Offset(st.plotWidth - 14f, y))
+            drawCircle(color.copy(alpha = 0.35f), 13f, Offset(st.plotWidth - 14f, y))
+        }
+
+        // left: what this line is
+        val name = when (line.role) {
+            "sl" -> "SL"
+            "tp" -> "TP"
+            else -> (if (line.isOrder) line.role.uppercase() else if (line.isBuy) "BUY" else "SELL") +
+                " " + String.format(Locale.UK, "%.2f", line.volume)
+        }
+        val detail = when (line.role) {
+            "sl", "tp" -> {
+                val from = model.positions.firstOrNull { it.ticket == line.ticket }?.priceOpen
+                    ?: model.orders.firstOrNull { it.ticket == line.ticket }?.price
+                if (from != null && pip > 0) String.format(Locale.UK, "  %+.0f pips", (price - from) / pip * (if (line.isBuy) 1 else -1)) else ""
+            }
+            else -> model.positions.firstOrNull { it.ticket == line.ticket }
+                ?.let { String.format(Locale.UK, "  %+.2f", it.net) } ?: ""
+        }
+        // Two trades a few points apart wrote their names on top of each
+        // other; the nearer one wins, exactly as the price tags do.
+        if (y - lastNameY > paint.textSize + 3f) {
+            paint.color = color.toArgbInt()
+            drawContext.canvas.nativeCanvas.drawText(name + detail, 6f, y - 5f, paint)
+            lastNameY = y
+        }
+
+        // right: the price, on the axis, only when it will not sit on top of the
+        // tag above it
+        val tagH = paint.textSize * 1.4f
+        if (y - lastTagY > tagH) {
+            val tag = String.format(Locale.UK, "%.${digits}f", price)
+            drawRect(color.copy(alpha = 0.95f), Offset(st.plotWidth, y - tagH / 2), Size(st.priceAxisPx, tagH))
+            paint.color = android.graphics.Color.BLACK
+            drawContext.canvas.nativeCanvas.drawText(tag, st.plotWidth + 5f, y + paint.textSize * 0.36f, paint)
+            lastTagY = y
+        }
+        paint.color = android.graphics.Color.WHITE
+    }
+
+    // The levels that are not on screen, stacked down the right-hand side and
+    // clear of the header, so two of them never land on the same pixels.
+    if (offscreen.isNotEmpty()) {
+        val step = paint.textSize * 1.35f
+        var aboveY = st.timeAxisPx + paint.textSize * 4.5f
+        var belowY = st.plotHeight - paint.textSize * 0.8f
+        for ((line, price, above) in offscreen) {
+            val color = when (line.role) {
+                "sl" -> StopColor
+                "tp" -> TargetColor
+                else -> if (line.isBuy) UpColor else DownColor
+            }
+            val what = when (line.role) {
+                "sl" -> "SL"
+                "tp" -> "TP"
+                else -> if (line.isBuy) "BUY" else "SELL"
+            }
+            val pl = model.positions.firstOrNull { it.ticket == line.ticket }
+                ?.let { String.format(Locale.UK, "  %+.2f", it.net) }.orEmpty()
+            val text = (if (above) "▲ " else "▼ ") + what + " " +
+                String.format(Locale.UK, "%.${digits}f", price) + pl
+            val w = paint.measureText(text)
+            val ty = if (above) { aboveY.also { aboveY += step } } else { belowY.also { belowY -= step } }
+            if (ty < 0f || ty > st.plotHeight) continue
+            // These sit at fixed rows near the edges, where a zone label whose
+            // band happens to start over there lands on top of them. A ground
+            // of their own keeps both readable instead of interleaving them.
+            val tx = (st.plotWidth - w - 8f).coerceAtLeast(4f)
+            drawRect(
+                AxisBackground.copy(alpha = 0.85f),
+                Offset(tx - 5f, ty - paint.textSize),
+                Size(w + 10f, paint.textSize * 1.3f),
+            )
+            paint.color = color.copy(alpha = 0.95f).toArgbInt()
+            drawContext.canvas.nativeCanvas.drawText(text, tx, ty, paint)
+        }
+        paint.color = android.graphics.Color.WHITE
+    }
+}
+
+private fun Color.toArgbInt(): Int = android.graphics.Color.argb(
+    (alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt(),
+)
+
+private val SharedDash = PathEffect.dashPathEffect(floatArrayOf(14f, 8f))
+
+/**
+ * Other people's lines: dashed, and each with its owner's name beside it, so
+ * they read as someone else's without relying on colour. Only the kinds the
+ * hub shares can arrive here.
+ */
+private fun DrawScope.drawShared(model: ChartModel, paint: Paint) {
+    if (model.shared.isEmpty()) return
+    val st = model.state
+    val pad = 4f
+    fun tag(text: String, x: Float, y: Float, argb: Long) {
+        val w = paint.measureText(text)
+        val h = paint.textSize
+        val left = x.coerceIn(0f, (st.plotWidth - w - pad * 2).coerceAtLeast(0f))
+        val top = (y - h - pad * 2).coerceAtLeast(0f)
+        drawRect(Color(0xE60B0F14), Offset(left, top), Size(w + pad * 2, h + pad * 2))
+        drawRect(Color(argb), Offset(left, top), Size(3f, h + pad * 2))
+        drawContext.canvas.nativeCanvas.drawText(text, left + pad + 2f, top + pad + h * 0.85f, paint)
+    }
+    for (layer in model.shared) {
+        for (d in layer.drawings) {
+            if (d.timeframe.isNotBlank() && !d.timeframe.equals(model.timeframe, ignoreCase = true)) continue
+            val pts = d.points.map { DrawingGeometry.px(st, it) }
+            if (pts.size != d.kind.points) continue
+            val color = Color(d.color)
+            val stroke = d.width
+            val label = if (d.text.isNotBlank() && d.kind != DrawKind.Text) "${layer.tag}: ${d.text}" else layer.tag
+            when (d.kind) {
+                DrawKind.HLine -> {
+                    drawLine(color, Offset(0f, pts[0].second), Offset(st.plotWidth, pts[0].second), stroke, pathEffect = SharedDash)
+                    tag(label, st.plotWidth, pts[0].second, d.color)
+                }
+                DrawKind.HRay -> {
+                    drawLine(color, Offset(pts[0].first, pts[0].second), Offset(st.plotWidth, pts[0].second), stroke, pathEffect = SharedDash)
+                    tag(label, st.plotWidth, pts[0].second, d.color)
+                }
+                DrawKind.TrendLine -> {
+                    drawLine(color, Offset(pts[0].first, pts[0].second), Offset(pts[1].first, pts[1].second), stroke, pathEffect = SharedDash)
+                    tag(label, pts[1].first, pts[1].second, d.color)
+                }
+                DrawKind.Ray -> {
+                    val (xe, ye) = DrawingGeometry.rayEnd(st, pts[0].first, pts[0].second, pts[1].first, pts[1].second)
+                    drawLine(color, Offset(pts[0].first, pts[0].second), Offset(xe, ye), stroke, pathEffect = SharedDash)
+                    tag(label, pts[1].first, pts[1].second, d.color)
+                }
+                DrawKind.Rect -> {
+                    val l = min(pts[0].first, pts[1].first); val t = min(pts[0].second, pts[1].second)
+                    val sz = Size(abs(pts[1].first - pts[0].first), abs(pts[1].second - pts[0].second))
+                    drawRect(color.copy(alpha = 0.08f), Offset(l, t), sz)
+                    drawRect(color, Offset(l, t), sz, style = Stroke(stroke, pathEffect = SharedDash))
+                    tag(label, l, t, d.color)
+                }
+                DrawKind.Text -> {
+                    paint.color = android.graphics.Color.argb(255, (d.color shr 16 and 0xFF).toInt(), (d.color shr 8 and 0xFF).toInt(), (d.color and 0xFF).toInt())
+                    drawContext.canvas.nativeCanvas.drawText(d.text.ifBlank { "text" }, pts[0].first, pts[0].second, paint)
+                    paint.color = android.graphics.Color.WHITE
+                    tag(layer.tag, pts[0].first, pts[0].second - paint.textSize - 2f, d.color)
+                }
+                else -> {}
+            }
+        }
+    }
+    paint.color = android.graphics.Color.WHITE
+}
+
+private fun DrawScope.drawDrawings(model: ChartModel, paint: Paint) {
+    val st = model.state
+    for (d in model.drawings) {
+        // A line drawn for the H1 is noise on the M1; blank means every one.
+        if (d.timeframe.isNotBlank() && !d.timeframe.equals(model.timeframe, ignoreCase = true)) continue
+        val selected = d.id == model.selectedId
+        val color = Color(d.color)
+        val stroke = if (selected) d.width + 1.5f else d.width
+        val pts = d.points.map { DrawingGeometry.px(st, it) }
+        when (d.kind) {
+            DrawKind.TrendLine -> if (pts.size == 2) drawLine(color, Offset(pts[0].first, pts[0].second), Offset(pts[1].first, pts[1].second), stroke)
+            DrawKind.Ray -> if (pts.size == 2) {
+                val (xe, ye) = DrawingGeometry.rayEnd(st, pts[0].first, pts[0].second, pts[1].first, pts[1].second)
+                drawLine(color, Offset(pts[0].first, pts[0].second), Offset(xe, ye), stroke)
+            }
+            DrawKind.HLine -> if (pts.isNotEmpty()) drawLine(color, Offset(0f, pts[0].second), Offset(st.plotWidth, pts[0].second), stroke)
+            DrawKind.HRay -> if (pts.isNotEmpty()) drawLine(color, Offset(pts[0].first, pts[0].second), Offset(st.plotWidth, pts[0].second), stroke)
+            DrawKind.VLine -> if (pts.isNotEmpty()) drawLine(color, Offset(pts[0].first, 0f), Offset(pts[0].first, size.height), stroke)
+            DrawKind.Rect -> if (pts.size == 2) {
+                val l = min(pts[0].first, pts[1].first); val t = min(pts[0].second, pts[1].second)
+                val sz = Size(abs(pts[1].first - pts[0].first), abs(pts[1].second - pts[0].second))
+                drawRect(color.copy(alpha = 0.15f), Offset(l, t), sz)
+                drawRect(color, Offset(l, t), sz, style = Stroke(stroke))
+            }
+            DrawKind.Fib -> if (pts.size == 2) {
+                val l = min(pts[0].first, pts[1].first); val r = max(pts[0].first, pts[1].first)
+                for ((f, price) in DrawingGeometry.fibPrices(d)) {
+                    val y = st.yOf(price)
+                    drawLine(color.copy(alpha = if (f == 0.0 || f == 1.0) 1f else 0.7f), Offset(l, y), Offset(r, y), if (f == 0.5) stroke else max(1f, stroke - 1f))
+                    drawContext.canvas.nativeCanvas.drawText(String.format(Locale.UK, "%.3f  %.${model.spec.digits}f", f, price), l + 4f, y - 3f, paint)
+                }
+            }
+            DrawKind.FibExt -> if (pts.size == 3) {
+                val l = min(pts[0].first, pts[2].first)
+                val r = max(pts[0].first, pts[2].first) + 120f
+                // the measured move, faint, so the projection reads as the point
+                drawLine(color.copy(alpha = 0.45f), Offset(pts[0].first, pts[0].second), Offset(pts[1].first, pts[1].second), max(1f, stroke - 1f), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f)))
+                drawLine(color.copy(alpha = 0.45f), Offset(pts[1].first, pts[1].second), Offset(pts[2].first, pts[2].second), max(1f, stroke - 1f), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f)))
+                for ((f, price) in DrawingGeometry.fibExtPrices(d)) {
+                    val y = st.yOf(price)
+                    if (y < 0 || y > st.plotHeight) continue
+                    drawLine(color.copy(alpha = if (f == 1.0 || f == 1.618) 1f else 0.7f), Offset(l, y), Offset(r, y), if (f == 1.618) stroke else max(1f, stroke - 1f))
+                    drawContext.canvas.nativeCanvas.drawText(String.format(Locale.UK, "%.3f  %.${model.spec.digits}f", f, price), l + 4f, y - 3f, paint)
+                }
+            }
+            DrawKind.Channel -> if (pts.size == 3) {
+                // Two parallel rails: the base line, and a copy through point 3.
+                val dy = pts[2].second - DrawingGeometry.projected(pts[0], pts[1], pts[2].first)
+                val (xe, ye) = DrawingGeometry.rayEnd(st, pts[0].first, pts[0].second, pts[1].first, pts[1].second)
+                val path = Path().apply {
+                    moveTo(pts[0].first, pts[0].second); lineTo(xe, ye)
+                    lineTo(xe, ye + dy); lineTo(pts[0].first, pts[0].second + dy); close()
+                }
+                drawPath(path, color.copy(alpha = 0.10f))
+                drawLine(color, Offset(pts[0].first, pts[0].second), Offset(xe, ye), stroke)
+                drawLine(color, Offset(pts[0].first, pts[0].second + dy), Offset(xe, ye + dy), stroke)
+            }
+            DrawKind.Arrow -> if (pts.size == 2) {
+                drawLine(color, Offset(pts[0].first, pts[0].second), Offset(pts[1].first, pts[1].second), stroke)
+                // head sized from the stroke, so it stays in proportion
+                val angle = kotlin.math.atan2(pts[1].second - pts[0].second, pts[1].first - pts[0].first)
+                val len = 10f + stroke * 3f
+                for (spread in listOf(2.6f, -2.6f)) {
+                    drawLine(
+                        color,
+                        Offset(pts[1].first, pts[1].second),
+                        Offset(pts[1].first + len * kotlin.math.cos(angle + spread), pts[1].second + len * kotlin.math.sin(angle + spread)),
+                        stroke,
+                    )
+                }
+            }
+            DrawKind.Ellipse -> if (pts.size == 2) {
+                val l = min(pts[0].first, pts[1].first); val t = min(pts[0].second, pts[1].second)
+                val sz = Size(abs(pts[1].first - pts[0].first), abs(pts[1].second - pts[0].second))
+                drawOval(color.copy(alpha = 0.12f), Offset(l, t), sz)
+                drawOval(color, Offset(l, t), sz, style = Stroke(stroke))
+            }
+            DrawKind.Text -> if (pts.isNotEmpty()) {
+                paint.color = android.graphics.Color.argb(255, (d.color shr 16 and 0xFF).toInt(), (d.color shr 8 and 0xFF).toInt(), (d.color and 0xFF).toInt())
+                drawContext.canvas.nativeCanvas.drawText(d.text.ifBlank { "text" }, pts[0].first, pts[0].second, paint)
+                paint.color = android.graphics.Color.WHITE
+            }
+            DrawKind.LongPosition, DrawKind.ShortPosition -> if (pts.size == 3) {
+                val isLong = d.kind == DrawKind.LongPosition
+                val xLeft = pts[0].first
+                val xRight = max(xLeft + 110f, max(pts[1].first, pts[2].first))
+                val yEntry = pts[0].second; val yStop = pts[1].second; val yTarget = pts[2].second
+                // Profit zone (green) and Risk zone (red)
+                val tpTop = min(yEntry, yTarget); val tpH = max(2f, abs(yTarget - yEntry))
+                val slTop = min(yEntry, yStop); val slH = max(2f, abs(yStop - yEntry))
+                drawRect(TargetColor.copy(alpha = 0.22f), Offset(xLeft, tpTop), Size(xRight - xLeft, tpH))
+                drawRect(StopColor.copy(alpha = 0.22f), Offset(xLeft, slTop), Size(xRight - xLeft, slH))
+                drawLine(Color.White.copy(alpha = 0.9f), Offset(xLeft, yEntry), Offset(xRight, yEntry), stroke)
+                drawLine(TargetColor, Offset(xLeft, yTarget), Offset(xRight, yTarget), 1.5f)
+                drawLine(StopColor, Offset(xLeft, yStop), Offset(xRight, yStop), 1.5f)
+                val rr = RiskRewardMetrics.compute(isLong, d.points[0].price, d.points[1].price, d.points[2].price, model.spec, model.accountBalance, model.riskPercent)
+                val tag = String.format(Locale.UK, "%s  R:R %.2f  SL %.1fp  TP %.1fp  %.2f lot", if (isLong) "LONG" else "SHORT", rr.rrRatio, rr.riskPips, rr.rewardPips, rr.suggestedLots)
+                val tw = paint.measureText(tag) + 10f
+                val th = paint.textSize + 6f
+                drawRect(Color(0xDD11161E), Offset(xLeft, yEntry - th / 2f), Size(tw, th))
+                paint.color = android.graphics.Color.WHITE
+                drawContext.canvas.nativeCanvas.drawText(tag, xLeft + 5f, yEntry + paint.textSize * 0.35f, paint)
+            }
+            DrawKind.Measure -> if (pts.size == 2) {
+                val l = min(pts[0].first, pts[1].first); val t = min(pts[0].second, pts[1].second)
+                val sz = Size(abs(pts[1].first - pts[0].first), abs(pts[1].second - pts[0].second))
+                val up = d.points[1].price >= d.points[0].price
+                val col = if (up) UpColor else DownColor
+                drawRect(col.copy(alpha = 0.14f), Offset(l, t), sz)
+                drawRect(col, Offset(l, t), sz, style = Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))))
+                val diff = d.points[1].price - d.points[0].price
+                val pct = if (d.points[0].price != 0.0) diff / d.points[0].price * 100.0 else 0.0
+                val pip = model.spec.pipSize.takeIf { it > 0 } ?: 0.1
+                val txt = String.format(Locale.UK, "%+.1f pips (%+.2f%%)", diff / pip, pct)
+                drawRect(col, Offset(l, t - paint.textSize - 6f), Size(paint.measureText(txt) + 10f, paint.textSize + 6f))
+                paint.color = android.graphics.Color.BLACK
+                drawContext.canvas.nativeCanvas.drawText(txt, l + 5f, t - 4f, paint)
+                paint.color = android.graphics.Color.WHITE
+            }
+            DrawKind.AnchoredVwap -> if (pts.isNotEmpty() && model.series.size > 0) {
+                val s = model.series
+                val startIdx = s.indexOfTime(d.points[0].time).toInt().coerceIn(0, s.size - 1)
+                var pv = 0.0; var v = 0.0
+                val path = Path()
+                var started = false
+                for (i in startIdx until s.size) {
+                    val tp = (s.highs[i] + s.lows[i] + s.closes[i]) / 3.0
+                    val w = max(s.volumes[i], 1.0)
+                    pv += tp * w; v += w
+                    val vw = pv / v
+                    val x = st.xOf(i.toDouble()) + st.barWidthPx.toFloat() / 2f
+                    val y = st.yOf(vw)
+                    if (!started) { path.moveTo(x, y); started = true } else path.lineTo(x, y)
+                }
+                if (started) drawPath(path, color, style = Stroke(stroke))
+                drawCircle(color, 5f, Offset(pts[0].first, pts[0].second))
+            }
+            DrawKind.FixedRangeProfile -> if (pts.size == 2 && model.series.size > 0) {
+                val s = model.series
+                val tLo = minOf(d.points[0].time, d.points[1].time)
+                val tHi = maxOf(d.points[0].time, d.points[1].time)
+                val xL = min(pts[0].first, pts[1].first)
+                val xR = max(pts[0].first, pts[1].first)
+                val yT = min(pts[0].second, pts[1].second)
+                val yB = max(pts[0].second, pts[1].second)
+                drawRect(color.copy(alpha = 0.06f), Offset(xL, yT), Size((xR - xL).coerceAtLeast(4f), (yB - yT).coerceAtLeast(4f)))
+                drawRect(color.copy(alpha = 0.45f), Offset(xL, yT), Size((xR - xL).coerceAtLeast(4f), (yB - yT).coerceAtLeast(4f)), style = Stroke(1f))
+                val bins = 24
+                var lo = Double.POSITIVE_INFINITY
+                var hi = Double.NEGATIVE_INFINITY
+                for (i in 0 until s.size) {
+                    val bt = s.times[i]
+                    if (bt in tLo..tHi) {
+                        lo = minOf(lo, s.lows[i]); hi = maxOf(hi, s.highs[i])
+                    }
+                }
+                if (lo.isFinite() && hi > lo) {
+                    val step = (hi - lo) / bins
+                    val buyVol = DoubleArray(bins)
+                    val sellVol = DoubleArray(bins)
+                    for (i in 0 until s.size) {
+                        val bt = s.times[i]
+                        if (bt !in tLo..tHi) continue
+                        val typ = (s.highs[i] + s.lows[i] + s.closes[i]) / 3.0
+                        val idx = ((typ - lo) / step).toInt().coerceIn(0, bins - 1)
+                        val v = max(s.volumes[i], 1.0)
+                        if (s.closes[i] >= s.opens[i]) buyVol[idx] += v else sellVol[idx] += v
+                    }
+                    var maxV = 0.0; var pocIdx = 0
+                    for (b in 0 until bins) {
+                        val tot = buyVol[b] + sellVol[b]
+                        if (tot > maxV) { maxV = tot; pocIdx = b }
+                    }
+                    if (maxV > 0.0) {
+                        val maxW = (xR - xL).coerceAtLeast(24f) * 0.72f
+                        for (b in 0 until bins) {
+                            val y1 = st.yOf(lo + (b + 1) * step)
+                            val y2 = st.yOf(lo + b * step)
+                            val bh = max(1.5f, abs(y2 - y1) - 1f)
+                            val bw = ((buyVol[b] + sellVol[b]) / maxV).toFloat() * maxW
+                            val buyShare = if (buyVol[b] + sellVol[b] > 0.0) (buyVol[b] / (buyVol[b] + sellVol[b])).toFloat() else 0.5f
+                            val isPoc = b == pocIdx
+                            val col = if (isPoc) Color(0xFFE0B25C) else if (buyShare >= 0.5f) UpColor else DownColor
+                            drawRect(col.copy(alpha = if (isPoc) 0.75f else 0.40f), Offset(xL + 2f, min(y1, y2)), Size(bw, bh))
+                        }
+                        val pocPrice = lo + (pocIdx + 0.5) * step
+                        val yPoc = st.yOf(pocPrice)
+                        drawLine(Color(0xFFE0B25C), Offset(xL, yPoc), Offset(xR, yPoc), 1.8f)
+                        paint.color = android.graphics.Color.argb(240, 224, 178, 92)
+                        drawContext.canvas.nativeCanvas.drawText("POC ${String.format(Locale.UK, "%.${model.spec.digits}f", pocPrice)}", xL + 4f, yPoc - 4f, paint)
+                        paint.color = android.graphics.Color.WHITE
+                    }
+                }
+            }
+            DrawKind.PriceRange -> if (pts.size == 2) {
+                val l = min(pts[0].first, pts[1].first); val t = min(pts[0].second, pts[1].second)
+                val sz = Size(abs(pts[1].first - pts[0].first), abs(pts[1].second - pts[0].second))
+                drawRect(color.copy(alpha = 0.14f), Offset(l, t), sz)
+                drawRect(color, Offset(l, t), sz, style = Stroke(stroke))
+                val diff = abs(d.points[1].price - d.points[0].price)
+                val pip = model.spec.pipSize.takeIf { it > 0 } ?: 0.1
+                val pct = if (d.points[0].price > 0.0) diff / d.points[0].price * 100.0 else 0.0
+                val txt = String.format(Locale.UK, "%.1f pips (%.2f%%)", diff / pip, pct)
+                paint.color = android.graphics.Color.WHITE
+                drawContext.canvas.nativeCanvas.drawText(txt, l + 6f, t + paint.textSize + 4f, paint)
+            }
+            DrawKind.PathLine -> if (pts.size >= 2) {
+                for (i in 0 until pts.lastIndex) {
+                    drawLine(color, Offset(pts[i].first, pts[i].second), Offset(pts[i + 1].first, pts[i + 1].second), stroke)
+                }
+            }
+        }
+        if (selected) {
+            for ((hx, hy) in pts) {
+                drawCircle(color, 7f, Offset(hx, hy))
+                drawCircle(Color.Black, 3f, Offset(hx, hy))
+            }
+        }
+    }
+    // the point(s) already placed for the tool in progress
+    for (p in model.pendingPoints) {
+        val (x, y) = DrawingGeometry.px(st, p)
+        drawCircle(LastPrice, 6f, Offset(x, y))
+    }
+}
+
+/** Higher-timeframe FVG & Order Block zones + dashed HTF EMA-50 rendered on the active chart. */
+private fun DrawScope.drawHtfOverlay(model: ChartModel, paint: Paint) {
+    val htf = model.htfOverlay ?: return
+    val st = model.state
+    for (z in htf.zones) {
+        val yTop = st.yOf(z.top).coerceIn(0f, st.plotHeight)
+        val yBot = st.yOf(z.bottom).coerceIn(0f, st.plotHeight)
+        if (yBot - yTop < 1.5f) continue
+        val xStart = st.xOfTime(z.startTime).coerceIn(0f, st.plotWidth)
+        val col = if (z.bullish) UpColor else DownColor
+        val alpha = if (z.kind == "OB") 0.14f else 0.10f
+        drawRect(col.copy(alpha = alpha), Offset(xStart, yTop), Size((st.plotWidth - xStart).coerceAtLeast(1f), yBot - yTop))
+        drawLine(col.copy(alpha = 0.55f), Offset(xStart, yTop), Offset(st.plotWidth, yTop), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 4f)))
+        drawLine(col.copy(alpha = 0.55f), Offset(xStart, yBot), Offset(st.plotWidth, yBot), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 4f)))
+        val tag = "${z.tf} ${z.kind}"
+        paint.color = android.graphics.Color.argb(210, (col.red * 255).toInt(), (col.green * 255).toInt(), (col.blue * 255).toInt())
+        drawContext.canvas.nativeCanvas.drawText(tag, (xStart + 6f).coerceAtMost(st.plotWidth - 64f), (yTop + paint.textSize + 2f).coerceAtMost(yBot - 2f), paint)
+    }
+    if (htf.ema50.size >= 2) {
+        val path = Path()
+        var started = false
+        for ((t, p) in htf.ema50) {
+            val x = st.xOfTime(t)
+            if (x < -40f || x > st.plotWidth + 40f) continue
+            val y = st.yOf(p)
+            if (!started) { path.moveTo(x, y); started = true } else path.lineTo(x, y)
+        }
+        if (started) drawPath(path, LastPrice.copy(alpha = 0.72f), style = Stroke(2.2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f))))
+    }
+    paint.color = android.graphics.Color.WHITE
+}
+
+/** Interactive Chart-First Visual Ghost Bracket (Entry / SL / TP1 / TP2) with shaded risk/reward zones. */
+private fun DrawScope.drawBracketDraft(model: ChartModel, paint: Paint) {
+    val b = model.bracketDraft ?: return
+    val st = model.state
+    val digits = model.spec.digits.coerceIn(0, 6)
+    val yEntry = st.yOf(b.entry)
+    val ySl = st.yOf(b.sl)
+    val yTp1 = st.yOf(b.tp1)
+    val yTp2 = b.tp2?.let { st.yOf(it) }
+
+    // Shaded Risk (red) and Reward (green) boxes
+    val slTop = min(yEntry, ySl).coerceIn(0f, st.plotHeight)
+    val slBot = max(yEntry, ySl).coerceIn(0f, st.plotHeight)
+    if (slBot > slTop) drawRect(StopColor.copy(alpha = 0.14f), Offset(0f, slTop), Size(st.plotWidth, slBot - slTop))
+
+    val tpFar = yTp2 ?: yTp1
+    val tpTop = min(yEntry, tpFar).coerceIn(0f, st.plotHeight)
+    val tpBot = max(yEntry, tpFar).coerceIn(0f, st.plotHeight)
+    if (tpBot > tpTop) drawRect(TargetColor.copy(alpha = 0.14f), Offset(0f, tpTop), Size(st.plotWidth, tpBot - tpTop))
+
+    fun drawHandleLine(y: Float, col: Color, label: String, price: Double) {
+        if (y !in 0f..st.plotHeight) return
+        drawLine(col, Offset(0f, y), Offset(st.plotWidth, y), 2.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 5f)))
+        val txt = "$label %.${digits}f".format(Locale.UK, price)
+        val tw = paint.measureText(txt) + 16f
+        val th = paint.textSize + 10f
+        val xBox = (st.plotWidth - tw - 6f).coerceAtLeast(4f)
+        drawRect(col, Offset(xBox, y - th / 2f), Size(tw, th))
+        paint.color = android.graphics.Color.BLACK
+        drawContext.canvas.nativeCanvas.drawText(txt, xBox + 8f, y + paint.textSize * 0.35f, paint)
+        paint.color = android.graphics.Color.WHITE
+    }
+
+    drawHandleLine(yEntry, LastPrice, if (b.isBuy) "BUY ENTRY" else "SELL ENTRY", b.entry)
+    drawHandleLine(ySl, StopColor, "SL", b.sl)
+    drawHandleLine(yTp1, TargetColor, "TP1", b.tp1)
+    if (yTp2 != null && b.tp2 != null) drawHandleLine(yTp2, TargetColor.copy(alpha = 0.85f), "TP2", b.tp2)
+}
+
+private val CompareColor = Color(0xFFE879C6)
+
+/** The compared market's line, named with its move since the left edge where the line ends. */
+private fun DrawScope.drawCompare(st: ChartState, symbol: String, line: CompareOverlay.Line, paint: Paint) {
+    val path = Path()
+    var started = false
+    line.values.forEachIndexed { k, v ->
+        if (!v.isFinite()) { started = false; return@forEachIndexed }
+        val x = st.xOf(line.first + k + 0.5); val y = st.yOf(v)
+        if (!started) { path.moveTo(x, y); started = true } else path.lineTo(x, y)
+    }
+    drawPath(path, CompareColor, style = Stroke(1.6.dp.toPx()))
+    val text = String.format(Locale.UK, "%s %+.2f%%", symbol, line.percent)
+    val w = paint.measureText(text) + 8f
+    val endX = st.xOf(line.first + line.values.size - 0.5)
+    val x = (if (endX + w <= st.plotWidth) endX else st.plotWidth - w).coerceAtLeast(0f)
+    val y = st.yOf(line.values.last()).coerceIn(paint.textSize + 8f, st.plotHeight - 8f) - 6f
+    val before = paint.color
+    paint.color = CompareColor.toArgb()
+    drawContext.canvas.nativeCanvas.drawText(text, x + 4f, y, paint)
+    paint.color = before
+}
+
+/**
+ * Renders all Rust `gd-studies` price-pane outputs computed by `POST /chart/studies`:
+ * SuperTrend (bull/bear line), Ichimoku cloud fill + lines, Keltner & Donchian channels,
+ * Daily/Weekly Pivots, and Killzone session boxes.
+ */
+private fun DrawScope.drawRustStudies(model: ChartModel, paint: Paint) {
+    val studies = model.rustStudies
+    val s = model.series
+    if (studies.isEmpty() || s.size == 0) return
+    val st = model.state
+    val from = max(0, st.firstIndex - 1)
+    val to = min(s.size - 1, st.lastIndex)
+    if (to <= from) return
+
+    for (out in studies) {
+        if (out.pane != "price") continue
+        // 1. Killzone / Session boxes
+        for (box in out.boxes) {
+            val x1 = st.xOfTime(box.startTime).coerceIn(0f, st.plotWidth)
+            val x2 = st.xOfTime(box.endTime).coerceIn(0f, st.plotWidth)
+            if (x2 <= x1 + 1f) continue
+            val yTop = st.yOf(box.high).coerceIn(0f, st.plotHeight)
+            val yBot = st.yOf(box.low).coerceIn(0f, st.plotHeight)
+            val tint = when {
+                box.name.contains("London", true) -> Color(0xFF4DA3FF)
+                box.name.contains("NY", true) -> Color(0xFFE0A106)
+                else -> Color(0xFFB07CE8)
+            }
+            drawRect(tint.copy(alpha = 0.08f), Offset(x1, yTop), Size(x2 - x1, (yBot - yTop).coerceAtLeast(2f)))
+            drawLine(tint.copy(alpha = 0.45f), Offset(x1, yTop), Offset(x2, yTop), 1f)
+            drawLine(tint.copy(alpha = 0.45f), Offset(x1, yBot), Offset(x2, yBot), 1f)
+            paint.color = android.graphics.Color.argb(200, (tint.red * 255).toInt(), (tint.green * 255).toInt(), (tint.blue * 255).toInt())
+            drawContext.canvas.nativeCanvas.drawText(box.name, x1 + 4f, yTop + paint.textSize + 2f, paint)
+        }
+        fun line(role: String) = out.roles.indexOf(role).takeIf { it >= 0 }?.let { out.lines.getOrNull(it)?.values }
+        val a = line("cloud_a"); val b = line("cloud_b")
+        if (a != null && b != null) for (i in from until to) {
+            val a0 = a.getOrNull(i) ?: continue; val b0 = b.getOrNull(i) ?: continue
+            val a1 = a.getOrNull(i + 1) ?: continue; val b1 = b.getOrNull(i + 1) ?: continue
+            val x0 = st.xOf(i.toDouble() + 0.5); val x1 = st.xOf(i.toDouble() + 1.5)
+            val cloud = Path().apply { moveTo(x0, st.yOf(a0)); lineTo(x1, st.yOf(a1)); lineTo(x1, st.yOf(b1)); lineTo(x0, st.yOf(b0)); close() }
+            drawPath(cloud, (if (a0 >= b0) UpColor else DownColor).copy(alpha = 0.12f))
+        }
+        out.lines.forEachIndexed { n, l ->
+            fun at(i: Int) = l.values.getOrNull(i)?.takeIf { it.isFinite() }
+            fun side(i: Int) = if (out.flags.getOrNull(i) != false) UpColor else DownColor
+            fun x(i: Int) = st.xOf(i.toDouble() + 0.5)
+            when (val role = out.roles.getOrNull(n) ?: "main") {
+                "trend" -> for (i in from until to) {
+                    val v0 = at(i); val v1 = at(i + 1)
+                    if (v0 != null && v1 != null && out.flags.getOrNull(i) == out.flags.getOrNull(i + 1))
+                        drawLine(side(i), Offset(x(i), st.yOf(v0)), Offset(x(i + 1), st.yOf(v1)), 2.2f)
+                }
+                "dots" -> for (i in from..to) at(i)?.let { drawCircle(side(i), 2.2f, Offset(x(i), st.yOf(it))) }
+                "mark_up", "mark_down" -> for (i in from..to) at(i)?.let {
+                    // Outside the candle and pointing at it.
+                    val up = role == "mark_up"
+                    val d = if (up) 1f else -1f
+                    val y = st.yOf(it) + d * 6f
+                    drawPath(Path().apply { moveTo(x(i), y); lineTo(x(i) - 7f, y + d * 12f); lineTo(x(i) + 7f, y + d * 12f); close() }, if (up) UpColor else DownColor)
+                }
+                else -> {
+                    val col = when (role) {
+                        "upper", "cloud_a" -> UpColor.copy(alpha = 0.72f)
+                        "lower", "cloud_b" -> DownColor.copy(alpha = 0.72f)
+                        "middle" -> Color(0xFFE0B25C).copy(alpha = 0.8f)
+                        "signal" -> Color(0xFFE0A106)
+                        else -> Color(0xFF4DA3FF)
+                    }
+                    val p = Path()
+                    var started = false
+                    for (i in from..to) {
+                        val v = at(i)
+                        if (v == null) { started = false; continue }
+                        if (!started) { p.moveTo(x(i), st.yOf(v)); started = true } else p.lineTo(x(i), st.yOf(v))
+                    }
+                    drawPath(p, col, style = Stroke(if (role == "middle") 1.2f else 1.6f))
+                }
+            }
+        }
+    }
+    paint.color = android.graphics.Color.WHITE
+}
+
+/**
+ * Renders Rust `gd-studies` TPO Market Profile (Initial Balance, Value Area, POC, Single Prints)
+ * and Visible/Fixed Volume Profile when active on [ChartModel.chartProfile].
+ */
+private fun DrawScope.drawChartProfileOverlay(model: ChartModel, paint: Paint) {
+    val prof = model.chartProfile ?: return
+    val st = model.state
+    val digits = model.spec.digits.coerceIn(0, 6)
+    prof.tpoProfile?.let { tpo ->
+        val yVah = st.yOf(tpo.vah); val yVal = st.yOf(tpo.valueAreaLow); val yPoc = st.yOf(tpo.poc)
+        val yIbH = st.yOf(tpo.ibHigh); val yIbL = st.yOf(tpo.ibLow)
+        // Initial Balance rail on right plot edge
+        val xIb = (st.plotWidth - 10f).coerceAtLeast(8f)
+        drawLine(Color(0xFF4DA3FF), Offset(xIb, yIbH), Offset(xIb, yIbL), 4f)
+        // Value Area band + POC
+        val vaTop = min(yVah, yVal); val vaH = abs(yVal - yVah)
+        if (vaH > 2f) drawRect(Color(0xFF4DA3FF).copy(alpha = 0.06f), Offset(0f, vaTop), Size(st.plotWidth, vaH))
+        drawLine(Color(0xFFE0B25C), Offset(0f, yPoc), Offset(st.plotWidth, yPoc), 1.6f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 4f)))
+        paint.color = android.graphics.Color.argb(230, 224, 178, 92)
+        drawContext.canvas.nativeCanvas.drawText("TPO POC ${String.format(Locale.UK, "%.${digits}f", tpo.poc)}", 8f, yPoc - 4f, paint)
+        for (sp in tpo.singlePrints.take(8)) {
+            val ySp = st.yOf(sp)
+            if (ySp in 0f..st.plotHeight) {
+                drawLine(Color(0xFFB07CE8).copy(alpha = 0.55f), Offset(st.plotWidth * 0.72f, ySp), Offset(st.plotWidth, ySp), 1.2f)
+            }
+        }
+        paint.color = android.graphics.Color.WHITE
+    }
+}

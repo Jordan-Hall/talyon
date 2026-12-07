@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Words for the phone's assistant (res/xml/shortcuts.xml). -->
+<resources>
+    <string name="assistant_positions">Positions</string>
+    <string name="assistant_history">Today\'s result</string>
+    <string name="assistant_market">Market notes</string>
+    <string name="assistant_status">Armed status</string>
+
+    <string-array name="assistant_positions_words">
+        <item>positions</item>
+        <item>open positions</item>
+        <item>open trades</item>
+        <item>my trades</item>
+    </string-array>
+    <string-array name="assistant_history_words">
+        <item>history</item>
+        <item>trade history</item>
+        <item>today\'s result</item>
+        <item>results</item>
+        <item>closed trades</item>
+    </string-array>
+    <string-array name="assistant_market_words">
+        <item>market notes</item>
+        <item>market reader</item>
+        <item>market read</item>
+        <item>notes</item>
+    </string-array>
+    <string-array name="assistant_status_words">
+        <item>armed</item>
+        <item>status</item>
+        <item>account</item>
+        <item>today</item>
+    </string-array>
+</resources>

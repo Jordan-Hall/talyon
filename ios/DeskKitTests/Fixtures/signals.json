@@ -1,0 +1,45 @@
+{
+  "pending": [
+    {
+      "parent_basket": null,
+      "id": "sig-4",
+      "channel_id": -1001234567890,
+      "channel": "Omegas Pulses",
+      "message_id": 4204,
+      "at_ms": 1789384050000,
+      "text": "GOLD SELL 2660-2662 SL 2670 TP 2650",
+      "plan": {
+        "symbol": "XAUUSD",
+        "side": "sell",
+        "legs": [{"entry": 2660.0, "volume": 0.05}, {"entry": 2662.0, "volume": 0.05}],
+        "stop": 2670.0,
+        "targets": [2650.0, 2640.0],
+        "stop_assumed": true,
+        "risk_cash": 25.0,
+        "dropped_legs": 0,
+        "over_budget": true
+      },
+      "reading": {"side": "sell", "entries": [2660.0, 2662.0]},
+      "decided": null
+    }
+  ],
+  "baskets": [
+    {
+      "id": "bkt-7",
+      "channel_id": -1001234567890,
+      "channel": "Omegas Pulses",
+      "message_id": 4203,
+      "symbol": "XAUUSD",
+      "side": "buy",
+      "opened_ms": 1789384000000,
+      "tickets": [900001],
+      "stop": 2640.0,
+      "targets": [2660.0],
+      "risk_free": false
+    }
+  ],
+  "channels": [
+    {"id": -1001234567890, "name": "Omegas Pulses", "mode": "auto", "default_stop_pips": 100.0, "default_symbol": "XAUUSD", "dialect": {}},
+    {"id": -1009876543210, "name": "Gold VIP", "mode": "notify", "risk_pct": 0.5}
+  ]
+}

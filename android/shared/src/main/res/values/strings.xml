@@ -1,0 +1,13 @@
+<resources>
+    <!-- app_name comes from the brand flavour in build.gradle.kts, so the
+         launcher label follows whoever the build is for.
+         Apostrophes must be escaped (\') or the resource merge fails. -->
+    <string name="widget_account_description">Your equity and today\'s change at a glance.</string>
+    <string name="widget_trades_description">Your open trades, with today\'s total.</string>
+    <string name="widget_guard_description">How much of today\'s loss limit is used.</string>
+    <string name="widget_markets_description">One to six markets you pick, each with price and today\'s change.</string>
+    <string name="widget_chart_description">A live candle chart of one market with your open trades. Trading from it is off unless you turn it on.</string>
+    <string name="widget_strategy_watch_description">Your strategies and how near each is to a setup. Never places a trade.</string>
+    <string name="widget_watchlist_description">Your markets with price and today\'s change. Tap one for its chart.</string>
+    <string name="widget_coach_description">Live UK trading sessions, risk discipline check, and rotating educational playbook tips. Read-only.</string>
+</resources>

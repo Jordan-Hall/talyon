@@ -1,0 +1,10 @@
+{
+  "login": 0,
+  "server": "",
+  "currency": "",
+  "positions": [{"ticket": 5, "symbol": "XAUUSD"}],
+  "orders": [],
+  "specs": {"XAUUSD": {"symbol": "XAUUSD"}},
+  "quotes": {},
+  "engine": {"engine_id": "phone-1a2b", "armed": false, "lease": null, "stale_ms": null}
+}

@@ -1,0 +1,8 @@
+{
+  "shelves": [
+    {"kind": "supply", "low": 4408.0, "high": 4412.0, "fresh": true},
+    {"kind": "demand", "low": 4398.0, "high": 4402.0, "fresh": true}
+  ],
+  "fresh_supply": {"kind": "supply", "low": 4408.0, "high": 4412.0, "fresh": true},
+  "fresh_demand": {"kind": "demand", "low": 4398.0, "high": 4402.0, "fresh": true}
+}

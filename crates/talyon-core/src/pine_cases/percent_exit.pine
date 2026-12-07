@@ -1,0 +1,10 @@
+//@version=5
+strategy("Breakout with percent exits", overlay=true)
+hi = ta.highest(high, 20)[1]
+lo = ta.lowest(low, 20)[1]
+if close > hi
+    strategy.entry("L", strategy.long)
+if close < lo
+    strategy.entry("S", strategy.short)
+strategy.exit("xL", "L", stop = strategy.position_avg_price * 0.98, limit = strategy.position_avg_price * 1.04)
+strategy.exit("xS", "S", stop = strategy.position_avg_price * 1.02, limit = strategy.position_avg_price * 0.96)

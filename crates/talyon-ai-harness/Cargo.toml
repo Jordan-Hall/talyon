@@ -1,0 +1,29 @@
+[package]
+name = "talyon-ai-harness"
+version.workspace = true
+edition = "2024"
+description = "talyon workspace: multi-provider AI and MCP assistant harness for trading workflows"
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "talyon_ai_harness"
+
+[[bin]]
+name = "talyon-mcp"
+path = "src/bin/talyon_mcp.rs"
+
+[dependencies]
+talyon-pine = { version = "0.1.0", path = "../talyon-pine" }
+talyon-propguard = { version = "0.1.0", path = "../talyon-propguard" }
+talyon-sizing = { version = "0.1.0", path = "../talyon-sizing" }
+talyon-studies = { version = "0.1.0", path = "../talyon-studies" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "sync", "time"] }
+futures = "0.3"
+uuid = { version = "1", features = ["v4"] }

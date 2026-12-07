@@ -1,0 +1,23 @@
+{
+ "id": -42,
+ "name": "Base with nothing at its default",
+ "mode": "auto",
+ "risk_pct": 0.7,
+ "range_layers": 5,
+ "max_layers": 9,
+ "breakeven_at_pips": 77.0,
+ "breakeven_at_r": 0.7,
+ "breakeven_on_total": true,
+ "after_breakeven": "bank_half_then_trail",
+ "trail_pips": 99.0,
+ "trail_r": 0.5,
+ "exit": {"broker_target": 4, "lock_at_first_pips": 5.0, "ladder": true, "bank_total_pips": 60.0, "stagger_targets": false},
+ "entry_offset_pips": 12.0,
+ "offset_moves_stop": true,
+ "layer_gap_pips": 12.0,
+ "ladder_layers": 5,
+ "layer_weights": [1.0, 1.0, 1.0, 1.0, 1.0],
+ "require_stated_stop": true,
+ "zone_entry": "far_edge",
+ "take_profit_plan": [{"target": 3, "close_pct": 10.0, "stop_after": "previous_target"}]
+}

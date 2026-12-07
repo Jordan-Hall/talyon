@@ -1,0 +1,74 @@
+.pt-billing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+.pt-billing legend {
+  margin-bottom: 4px;
+  color: var(--muted);
+}
+.pt-billing label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.pt-billing input {
+  width: auto;
+}
+.pt-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 16px;
+}
+.pt-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+}
+.pt-plan.is-chosen {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 1px var(--brand);
+}
+.pt-plan h2,
+.pt-plan p {
+  margin: 0;
+}
+.pt-plan .pt-price {
+  font-size: 1.5rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.pt-plan ul {
+  flex: 1;
+  margin: 4px 0 8px;
+  padding-left: 1.2em;
+}
+.pt-plan li + li {
+  margin-top: 6px;
+}
+.pt-steps,
+.pt-apply {
+  max-width: 68ch;
+  margin-top: 32px;
+}
+.pt-steps li + li {
+  margin-top: 8px;
+}
+.pt-apply {
+  max-width: 480px;
+  scroll-margin-top: 80px;
+}
+.pt-fax {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+}

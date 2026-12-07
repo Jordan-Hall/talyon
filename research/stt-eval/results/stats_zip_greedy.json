@@ -1,0 +1,1 @@
+{"config": "zip_greedy", "clips": 89, "audio_s": 179.0, "compute_s": 28.4, "rtf": 0.159, "rtf_padded": 0.08, "padded_s": 178.0, "s_per_clip": 0.319, "load_s": 1.0, "peak_rss_mb": 124}

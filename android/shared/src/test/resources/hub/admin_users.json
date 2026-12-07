@@ -1,0 +1,37 @@
+{
+  "users": [
+    {
+      "created_ms": 1790447176323,
+      "email": "boss@tmt.test",
+      "id": 2,
+      "name": "TMT boss",
+      "role": "owner",
+      "role_name": "Owner",
+      "status": "active",
+      "telegram": "",
+      "tenant_id": "tmt"
+    },
+    {
+      "created_ms": 1790447178233,
+      "email": "staff@tmt.test",
+      "id": 3,
+      "name": "Sam Staff",
+      "role": "staff",
+      "role_name": "Staff",
+      "status": "active",
+      "telegram": "",
+      "tenant_id": "tmt"
+    },
+    {
+      "created_ms": 1790447185764,
+      "email": "cus@tmt.test",
+      "id": 4,
+      "name": "Casey Customer",
+      "role": "customer",
+      "role_name": "Customer",
+      "status": "active",
+      "telegram": "",
+      "tenant_id": "tmt"
+    }
+  ]
+}

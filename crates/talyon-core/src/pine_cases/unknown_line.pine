@@ -1,0 +1,6 @@
+//@version=5
+strategy("Unknown maths", overlay=true)
+body = math.abs(close - open)
+hi = ta.highest(high, 20)[1]
+if close > hi
+    strategy.entry("L", strategy.long)

@@ -1,0 +1,22 @@
+[package]
+name = "talyon-sizing"
+version.workspace = true
+edition = "2024"
+description = "talyon family: deterministic multi-asset position sizing, risk math, margin guard, split-entry ladders, and TP planners"
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+documentation = "https://docs.rs/talyon-sizing"
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+name = "talyon_sizing"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[package.metadata.docs.rs]
+all-features = true

@@ -1,0 +1,119 @@
+# XcodeGen spec for the Talyon iOS app. The .xcodeproj is generated, never committed:
+#   ios/scripts/build-xcframework.sh   # talyon-core → ios/build/GDCore.xcframework
+#   cd ios && xcodegen generate
+name: Talyon
+options:
+  bundleIdPrefix: com.talyon
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  developmentLanguage: en-GB
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+    GD_TEAM_ID: ""
+    GD_SIGN_STYLE: Automatic
+    GD_SIGN_IDENTITY: Apple Development
+    GD_PROFILE: ""
+
+targets:
+  DeskKit:
+    type: framework
+    platform: iOS
+    sources:
+      - DeskKit
+      - GoldDesk/Theme/Tokens.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.talyon.deskkit
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+        CODE_SIGNING_ALLOWED: NO
+
+  DeskKitTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [DeskKitTests]
+    dependencies:
+      - target: DeskKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.talyon.deskkit.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+  # Default open-source Talyon target. Additional white-label brands can be
+  # injected at CI/CD build time via Brand Packs (see brands/README.md).
+  Talyon:
+    templates: [BrandApp]
+    sources:
+      - path: GoldDesk
+        excludes: ["Theme/Tokens.swift"]
+      - Brands/talyon
+    info:
+      path: build/Info-Talyon.plist
+      properties:
+        CFBundleDisplayName: Talyon
+        GDBrandId: talyon
+        GDBrandSymbols: XAUUSD,EURUSD,BTCUSD,AAPL,NVDA,SPY
+        GDSupportsTerminalBridge: NO
+        GDDeskURL: ""
+        GDHubURL: ""
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.talyon.mobile
+        PRODUCT_NAME: Talyon
+
+targetTemplates:
+  BrandApp:
+    type: application
+    platform: iOS
+    dependencies:
+      - target: DeskKit
+      - framework: build/GDCore.xcframework
+        embed: false
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+    info:
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+          UIImageName: LaunchMark
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        UIBackgroundModes: [remote-notification]
+        NSFaceIDUsageDescription: Confirm it is you before the engine is armed.
+        NSLocalNetworkUsageDescription: Connect to your trading desk on your own network.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        DEVELOPMENT_TEAM: $(GD_TEAM_ID)
+        CODE_SIGN_STYLE: $(GD_SIGN_STYLE)
+        CODE_SIGN_IDENTITY: $(GD_SIGN_IDENTITY)
+        PROVISIONING_PROFILE_SPECIFIER: $(GD_PROFILE)
+
+schemes:
+  Talyon:
+    build:
+      targets:
+        Talyon: all
+        DeskKitTests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets: [DeskKitTests]
+    archive:
+      config: Release

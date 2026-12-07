@@ -1,0 +1,9 @@
+{
+  "apns": false,
+  "webpush": {
+    "allowed_origins": [
+      "https://ntfy.example.com"
+    ],
+    "vapid_public_key": "BE-BX1NN4kOBYy3Y07o7diBXxXRG6Upg3pOky-NLA2OJv8VluYcnSc9twpnoEPf6gXaWXtJrqxiZ4gcYubpCA0w"
+  }
+}

@@ -1,0 +1,12 @@
+//@version=5
+strategy("Breakout with uneven RSI", overlay=true)
+hh = ta.highest(high, 20)[1]
+ll = ta.lowest(low, 20)[1]
+r = ta.rsi(close, 14)
+a = ta.atr(14)
+if close > hh and r > 50
+    strategy.entry("L", strategy.long)
+if close < ll and r < 40
+    strategy.entry("S", strategy.short)
+strategy.exit("xL", "L", stop = strategy.position_avg_price - a * 1.5, limit = strategy.position_avg_price + a * 3)
+strategy.exit("xS", "S", stop = strategy.position_avg_price + a * 1.5, limit = strategy.position_avg_price - a * 3)

@@ -1,0 +1,1 @@
+{"config": "zip_beam", "clips": 620, "audio_s": 1252.2, "compute_s": 267.3, "rtf": 0.213, "rtf_padded": 0.107, "padded_s": 1240.0, "s_per_clip": 0.431, "load_s": 1.0, "peak_rss_mb": 125}

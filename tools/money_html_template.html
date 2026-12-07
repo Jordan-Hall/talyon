@@ -1,0 +1,411 @@
+<title>Signal Money Matrix</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap">
+<style>
+:root{
+  --ground:#f3f5f4; --surface:#ffffff; --sunk:#e9eeec; --ink:#16201c; --muted:#5b6964; --rule:#d6dedb;
+  --accent:#9a6d10; --accent-soft:#f3e7cc;
+  --pos:#1d5fa6; --pos-soft:#dce8f6; --neg:#b0540f; --neg-soft:#f7e4d3; --focus:#1d5fa6;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --cond:"IBM Plex Sans Condensed","IBM Plex Sans",system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --ground:#0e1312; --surface:#151c1a; --sunk:#1c2523; --ink:#e4ebe8; --muted:#95a49f; --rule:#2a3532;
+    --accent:#d9ae4f; --accent-soft:#3a3120; --pos:#78b2ee; --pos-soft:#1b2d40; --neg:#eb9a55; --neg-soft:#3d2a1a; --focus:#78b2ee;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#0e1312; --surface:#151c1a; --sunk:#1c2523; --ink:#e4ebe8; --muted:#95a49f; --rule:#2a3532;
+  --accent:#d9ae4f; --accent-soft:#3a3120; --pos:#78b2ee; --pos-soft:#1b2d40; --neg:#eb9a55; --neg-soft:#3d2a1a; --focus:#78b2ee;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--ground);color:var(--ink);font:15px/1.5 var(--sans);font-variant-numeric:tabular-nums;margin:0}
+.wrap{max-width:1280px;margin:0 auto;padding-inline:16px;padding-block:28px 64px}
+header.top{display:grid;gap:10px;border-bottom:1px solid var(--rule);padding-bottom:20px}
+h1{font:700 clamp(26px,4vw,38px)/1.1 var(--sans);margin:0;text-wrap:balance;letter-spacing:-.01em}
+.lede{color:var(--muted);max-width:76ch;margin:0}
+.facts{display:flex;flex-wrap:wrap;gap:8px 18px;color:var(--muted);font-size:13px}
+.facts b{color:var(--ink);font-weight:600}
+.bar-top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--ground);border-bottom:1px solid var(--rule);display:grid;gap:8px;padding-block:10px}
+nav.tabs{display:flex;gap:4px;flex-wrap:wrap}
+nav.tabs button{font:600 13px/1 var(--sans);color:var(--muted);background:transparent;border:1px solid transparent;border-radius:6px;padding:8px 12px;cursor:pointer}
+nav.tabs button[aria-selected="true"]{color:var(--ink);background:var(--surface);border-color:var(--rule)}
+.money-controls{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:13px;color:var(--muted)}
+.money-controls label{display:flex;gap:6px;align-items:center}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+section{padding-top:26px;display:grid;gap:14px}
+h2{font:700 21px/1.25 var(--sans);margin:0;text-wrap:balance}
+h3{font:600 15px/1.3 var(--sans);margin:12px 0 0}
+p{margin:0;max-width:80ch}
+.note{color:var(--muted);font-size:13.5px}
+.panel{background:var(--surface);border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:8px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font:600 12px/1.25 var(--cond);letter-spacing:.02em;color:var(--muted);background:var(--sunk);position:sticky;top:0;white-space:normal;min-width:70px}
+th:first-child,td:first-child,th.l,td.l{text-align:left}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:var(--sunk)}
+tr.total td{font-weight:700;background:var(--sunk)}
+td.rules{white-space:normal;min-width:300px;max-width:460px;font-size:13px;line-height:1.35;text-align:left}
+[hidden]{display:none!important}
+td.rules div{margin-bottom:2px}
+td.rules .dim{color:var(--muted)}
+.pos{color:var(--pos)} .neg{color:var(--neg)}
+.chip{display:inline-block;font:600 11.5px/1 var(--cond);letter-spacing:.02em;padding:4px 7px;border-radius:999px;border:1px solid var(--rule);color:var(--muted);background:var(--surface)}
+.chip.go{color:var(--pos);background:var(--pos-soft);border-color:transparent}
+.chip.no{color:var(--neg);background:var(--neg-soft);border-color:transparent}
+.chip.hold{color:var(--accent);background:var(--accent-soft);border-color:transparent}
+.best{box-shadow:inset 0 -2px 0 var(--accent);font-weight:600}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:end;padding:14px;border-bottom:1px solid var(--rule);background:var(--surface)}
+.controls label{display:grid;gap:4px;font:600 11.5px/1 var(--cond);letter-spacing:.02em;color:var(--muted);max-width:100%}
+select,input{font:14px/1.2 var(--sans);color:var(--ink);background:var(--ground);border:1px solid var(--rule);border-radius:6px;padding:7px 9px;max-width:100%}
+.controls select{max-width:260px}
+th button{all:unset;cursor:pointer;display:inline-flex;gap:4px;align-items:center}
+th button[aria-sort="descending"]::after{content:"▼";font-size:9px}
+th button[aria-sort="ascending"]::after{content:"▲";font-size:9px}
+.pager{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--rule);background:var(--surface);font-size:13px;color:var(--muted)}
+.pager button{font:600 13px/1 var(--sans);color:var(--ink);background:var(--ground);border:1px solid var(--rule);border-radius:6px;padding:7px 11px;cursor:pointer}
+.pager button[disabled]{opacity:.4;cursor:default}
+.folds{display:inline-flex;gap:2px;align-items:center;height:22px}
+.folds i{display:inline-block;width:7px;border-radius:1px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+.legend span{display:inline-flex;gap:6px;align-items:center}
+.sw{width:10px;height:10px;border-radius:2px;display:inline-block}
+.callout{background:var(--surface);border:1px solid var(--rule);border-left:5px solid var(--accent);border-radius:8px;padding:16px 18px;display:grid;gap:8px}
+dl.gl{display:grid;grid-template-columns:minmax(140px,230px) 1fr;gap:10px 20px;margin:0}
+dl.gl dt{font-weight:600}
+dl.gl dd{margin:0;max-width:80ch}
+@media (max-width:600px){dl.gl{grid-template-columns:1fr;gap:2px} dl.gl dd{margin-bottom:10px}}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <h1>What each channel's calls make in pounds, every way of trading them</h1>
+    <p class="lede">Every Telegram call is replayed tick by tick from the moment it was posted, buying at the broker's ask and selling at its bid, so the spread is paid on every fill. Each channel is run through every combination of the rules below, at real lot sizes, and the history is cut into five time periods so a result that came from one lucky stretch shows as luck.</p>
+    <div class="facts" id="facts"></div>
+  </header>
+
+  <div class="bar-top">
+    <nav class="tabs" role="tablist" aria-label="Report sections" id="tabs"></nav>
+    <div class="money-controls">
+      <label for="lot">Lot size of the first entry <select id="lot"><option>0.01</option><option>0.02</option><option>0.03</option><option>0.05</option><option>0.10</option></select></label>
+      <label for="swap"><input type="checkbox" id="swap" checked> Include overnight swap</label>
+    </div>
+  </div>
+
+  <section id="summary" role="tabpanel">
+    <h2>What to do, channel by channel</h2>
+    <p class="note">"Honest test" picks each channel's best setting using only the earlier periods, then trades it on the next period it has not seen, periods 3 to 5. That is the money to expect. "As set up now" runs the channel's current desk settings over the same periods. "Best in hindsight" is the best of every setting over the whole history: useful to compare, not a promise.</p>
+    <div class="legend"><span><span class="chip go">Change</span> a different setting made more on unseen periods</span><span><span class="chip hold">Keep</span> nothing beat the current setting on unseen periods</span><span><span class="chip no">Pause</span> lost on unseen periods whichever way it was traded</span></div>
+    <div class="panel scroll"><table id="sumTable"></table></div>
+    <div class="callout" id="sumNote"></div>
+    <h3>The steadiest setup per channel</h3>
+    <p class="note">The setting that made money in the most periods, among those within a quarter of the channel's best result over the whole history. A setting that wins in more periods is less likely to have been luck. Settings that take a share off at a fixed number of pips are left out: the replay tests them, but the live desk cannot run them yet. This is still chosen looking back over all the history.</p>
+    <div class="panel scroll"><table id="steadyTable"></table></div>
+  </section>
+
+  <section id="partials" role="tabpanel" hidden>
+    <h2>Partial closes: which way of taking money off works</h2>
+    <p class="note">For each channel, the best setting of each kind over the whole history at the lot size above, with its win rate and the smallest account that carries it. Fixed-profit partials were tested at +15, +25 and +40 pips; the rest closes at the channel's TP1 or TP2. At 0.01 lots nothing can be split (the broker's smallest close is 0.01), so partials only really begin at 0.02; 70% of 0.10 lots is 0.07.</p>
+    <div class="panel scroll"><table id="partTable"></table></div>
+  </section>
+
+  <section id="layers" role="tabpanel" hidden>
+    <h2>Layers and lot sizes: same lots, doubling, or one entry</h2>
+    <p class="note">The best setting of each way of entering, over the whole history. With layers, pips alone mislead: a deeper entry at double the lots moves the money twice as far as the pips suggest, so every figure here is in pounds as well.</p>
+    <div class="panel scroll"><table id="layTable"></table></div>
+  </section>
+
+  <section id="account" role="tabpanel" hidden>
+    <h2>Account size: what each lot size needs and makes</h2>
+    <p class="note">For each channel and each lot size, the best setting over the whole history, what it made, its worst drop, and the smallest account that carries it. The last column is the smallest account that made money with any setting at any lot size.</p>
+    <div class="panel scroll"><table id="accTable"></table></div>
+  </section>
+
+  <section id="explorer" role="tabpanel" hidden>
+    <h2>The full matrix</h2>
+    <div class="panel">
+      <div class="controls" id="filters"></div>
+      <div class="scroll"><table id="exTable"></table></div>
+      <div class="pager" id="pager"></div>
+    </div>
+    <p class="note">Periods are five consecutive stretches of the history; each bar is one period's result, blue for a gain and orange for a loss. "Against now" is the difference to the channel as the desk is set up now, at the same lot size.</p>
+  </section>
+
+  <section id="glossary" role="tabpanel" hidden>
+    <h2>Every rule and number in plain English</h2>
+    <dl class="gl" id="gl"></dl>
+  </section>
+</div>
+
+<script>
+const D = /*DATA*/null;
+const B = D.broker;
+const PIP_WIN = B.tick_value_profit * 10, PIP_LOSS = B.tick_value_loss * 10, PIP = (PIP_WIN + PIP_LOSS) / 2;
+const MARGIN = B.margin_per_lot, STOP_OUT = B.stop_out_pct / 100;
+const F = D.meta.folds;
+const C = {stop:0, entries:1, lots:2, exit:3, partials:4, manage:5, entry:6, planLot:7, hasPlan:8, pfam:9, lfam:10};
+const S = {trades:0, wins:1, won:2, lost:3, ln:4, sn:5, drop:6, units:7, fold:8};
+const ASIS = D.codes.findIndex(c => c[0] === -1);
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmtDate = s => new Date(s * 1000).toLocaleDateString("en-GB", {day:"numeric", month:"short", year:"numeric"});
+
+let LOT = 0.01, SWAP = true;
+try { const v = JSON.parse(localStorage.getItem("money-matrix") || "null"); if (v) { LOT = v.lot; SWAP = v.swap; } } catch (e) {}
+$("lot").value = LOT.toFixed(2); $("swap").checked = SWAP;
+
+function eligible(i) {
+  const c = D.codes[i];
+  return c[C.hasPlan] ? Math.abs(c[C.planLot] - LOT) < 1e-9 : true;
+}
+function row(ch, i) {
+  const s = ch.s[i];
+  const swap = (s[S.ln] * B.carry_long_per_day_per_lot + s[S.sn] * B.carry_short_per_day_per_lot) * LOT;
+  const trade = (s[S.won] * PIP_WIN + s[S.lost] * PIP_LOSS) * LOT;
+  const money = trade + (SWAP ? swap : 0);
+  const drop = s[S.drop] * PIP_LOSS * LOT;
+  const margin = s[S.units] * LOT * MARGIN;
+  const need = Math.ceil((drop + margin) / 50) * 50;
+  const folds = s.slice(S.fold, S.fold + F), foldTrades = s.slice(S.fold + F, S.fold + 2 * F);
+  return { i, trades: s[S.trades], wins: s[S.wins], pips: s[S.won] + s[S.lost], money, swap, drop, margin, need,
+    perTrade: s[S.trades] ? money / s[S.trades] : 0, folds, foldTrades, won: s[S.trades] ? s[S.wins] / s[S.trades] : NaN };
+}
+const gbp = v => (v === null || !isFinite(v)) ? "–" : (v < 0 ? "−£" : "£") + (Math.abs(v) >= 1000 ? Math.round(Math.abs(v)).toLocaleString("en-GB") : Math.abs(v).toFixed(2));
+const money = v => `<span class="${v > 0.005 ? "pos" : v < -0.005 ? "neg" : ""}">${v > 0.005 ? "+" : ""}${gbp(v)}</span>`;
+const pips = v => `<span class="${v > 0 ? "pos" : v < 0 ? "neg" : ""}">${v > 0 ? "+" : ""}${Math.round(v).toLocaleString("en-GB")}</span>`;
+const pct = v => isFinite(v) ? Math.round(v * 100) + "%" : "–";
+
+function parts(i) {
+  const c = D.codes[i];
+  if (c[0] === -1) return [["As the desk runs this channel now: its own entries, layers, targets, partials and stop management", ""]];
+  const L = D.legends;
+  const lot = c[C.hasPlan] ? c[C.planLot] : LOT;
+  return [
+    [L.entries[c[C.entries]] + (c[C.lots] >= 0 && L.lots[c[C.lots]] !== "Single entry" ? "; " + L.lots[c[C.lots]].toLowerCase() : ""), "Entries"],
+    [L.partials[c[C.partials]], "Partial close"],
+    [L.exit[c[C.exit]], "Exit"],
+    [L.manage[c[C.manage]], "Stop management"],
+    [L.entry[c[C.entry]] + "; " + L.stop[c[C.stop]].charAt(0).toLowerCase() + L.stop[c[C.stop]].slice(1), "Which calls"],
+    [`First entry ${lot.toFixed(2)} lots`, "Lots"],
+  ];
+}
+const rulesCell = (i, short) => `<td class="rules">${parts(i).slice(0, short ? 3 : 6).map(([t], n) => `<div class="${n > 1 ? "dim" : ""}">${esc(t)}</div>`).join("")}</td>`;
+const foldBars = r => {
+  const max = Math.max(1, ...r.folds.map(Math.abs));
+  return `<span class="folds" title="${r.folds.map((v, k) => `period ${k + 1}: ${Math.round(v)} pips`).join(", ")}">${r.folds.map(v => `<i style="height:${Math.max(2, Math.round(20 * Math.abs(v) / max))}px;background:${v >= 0 ? "var(--pos)" : "var(--neg)"}"></i>`).join("")}</span>`;
+};
+
+// Walk-forward: for each later period, the setting best on the periods
+// before it, scored on that period only.
+function honest(ch) {
+  const idx = D.codes.map((_, i) => i).filter(i => eligible(i) && ch.s[i][S.trades] > 0);
+  let got = 0, now = 0, trades = 0, picks = [];
+  for (let f = 2; f < F; f++) {
+    let best = -1, bestNet = -Infinity;
+    for (const i of idx) {
+      let net = 0; for (let g = 0; g < f; g++) net += ch.s[i][S.fold + g];
+      if (net > bestNet) { bestNet = net; best = i; }
+    }
+    if (best >= 0) { got += ch.s[best][S.fold + f]; trades += ch.s[best][S.fold + F + f]; picks.push(best); }
+    now += ch.s[ASIS][S.fold + f];
+  }
+  return { got: got * LOT * PIP, now: now * LOT * PIP, trades, picks, nowTrades: [2, 3, 4].reduce((a, f) => a + ch.s[ASIS][S.fold + F + f], 0) };
+}
+function bestOf(ch, keep) {
+  let best = null;
+  D.codes.forEach((_, i) => {
+    if (!eligible(i) || !keep(i) || ch.s[i][S.trades] < 5) return;
+    const r = row(ch, i);
+    if (!best || r.money > best.money) best = r;
+  });
+  return best;
+}
+
+function renderFacts() {
+  const m = D.meta;
+  $("facts").innerHTML = [
+    `<span><b>${D.channels.length}</b> channels</span>`,
+    `<span><b>${D.codes.length.toLocaleString("en-GB")}</b> settings each</span>`,
+    `<span><b>${(m.ticks / 1e6).toFixed(1)} million</b> gold ticks, ${fmtDate(m.first)} to ${fmtDate(m.last)}</span>`,
+    `<span>Test periods from <b>${fmtDate(m.from)}</b></span>`,
+    `<span>Built ${esc(D.generated)}${D.commit ? " (" + esc(D.commit) + ")" : ""}</span>`,
+  ].join("");
+}
+function renderSummary() {
+  let tg = 0, tn = 0, tt = 0;
+  const rows = D.channels.map(ch => {
+    const h = honest(ch);
+    tg += h.got; tn += h.now; tt += h.trades;
+    const verdict = h.got <= 0 && h.now <= 0 ? '<span class="chip no">Pause</span>' : h.got > h.now + 0.5 && h.got > 0 ? '<span class="chip go">Change</span>' : '<span class="chip hold">Keep</span>';
+    const best = bestOf(ch, () => true);
+    const pick = h.picks.length ? h.picks[h.picks.length - 1] : -1;
+    return `<tr><td class="l">${esc(ch.name)}</td><td>${verdict}</td><td>${money(h.got)}<div class="note">${h.trades} trades</div></td><td>${money(h.now)}<div class="note">${h.nowTrades} trades</div></td>` +
+      (best ? `${rulesCell(best.i, true)}<td>${money(best.money)}<div class="note">${best.trades} trades, ${pct(best.won)} won</div></td><td>${money(-best.drop)}</td><td>${gbp(best.need)}</td>` : `<td class="rules">No setting took five trades</td><td>–</td><td>–</td><td>–</td>`) +
+      `</tr>`;
+  });
+  $("sumTable").innerHTML = `<thead><tr><th>Channel</th><th>Verdict</th><th>Honest test</th><th>As set up now</th><th class="l">Best in hindsight: the rules</th><th>It made</th><th>Worst drop</th><th>Smallest account</th></tr></thead><tbody>${rows.join("")}` +
+    `<tr class="total"><td class="l">Every channel together</td><td></td><td>${money(tg)}<div class="note">${tt} trades</div></td><td>${money(tn)}</td><td class="rules"></td><td></td><td></td><td></td></tr></tbody>`;
+  const winners = D.channels.filter(ch => honest(ch).got > 0).map(c => c.name);
+  const idle = D.channels.filter(ch => honest(ch).trades === 0).map(c => c.name);
+  $("sumNote").innerHTML = `<p>At ${LOT.toFixed(2)} lots, following each channel's honest-test pick would have made ${money(tg)} over periods 3 to 5, against ${money(tn)} for the desk as set up now.</p>` +
+    `<p>${winners.length ? `Made money on periods it had not seen: ${winners.map(esc).join(", ")}.` : "No channel made money on periods it had not seen."}</p>` +
+    (idle.length ? `<p>For ${idle.map(esc).join(", ")}, the setting that looked best on the earlier periods then took no trades at all: nothing tested beat sitting them out.</p>` : "");
+}
+function steadiest(ch) {
+  const rows = [];
+  D.codes.forEach((c, i) => {
+    if (!eligible(i) || c[C.pfam] >= 2 || ch.s[i][S.trades] < 10) return;
+    const r = row(ch, i);
+    r.act = r.foldTrades.filter(t => t > 0).length;
+    r.up = r.folds.filter((v, k) => r.foldTrades[k] > 0 && v > 0).length;
+    rows.push(r);
+  });
+  if (!rows.length) return null;
+  const best = rows.reduce((a, b) => b.money > a.money ? b : a);
+  const near = best.money > 0 ? rows.filter(r => r.money >= best.money * 0.75) : [best];
+  return near.reduce((a, b) => {
+    const ra = a.up / Math.max(1, a.act), rb = b.up / Math.max(1, b.act);
+    return rb > ra || (rb === ra && (b.up > a.up || (b.up === a.up && b.money > a.money))) ? b : a;
+  });
+}
+function renderSteady() {
+  $("steadyTable").innerHTML = `<thead><tr><th>Channel</th><th class="l">Rules</th><th>Made</th><th>Trades</th><th>Won</th><th>Periods in profit</th><th>Periods</th><th>Worst drop</th><th>Smallest account</th></tr></thead><tbody>` +
+    D.channels.map(ch => {
+      const r = steadiest(ch);
+      if (!r) return `<tr><td class="l">${esc(ch.name)}</td><td class="rules">No setting took ten trades</td><td colspan="7"></td></tr>`;
+      const chip = r.money <= 0 ? '<span class="chip no">loses</span>' : r.up === r.act ? '<span class="chip go">every period</span>' : '';
+      return `<tr><td class="l">${esc(ch.name)}<div>${chip}</div></td>${rulesCell(r.i, false)}<td>${money(r.money)}</td><td>${r.trades}</td><td>${pct(r.won)}</td><td>${r.up} of ${r.act}</td><td>${foldBars(r)}</td><td>${money(-r.drop)}</td><td>${r.money > 0 ? gbp(r.need) : "–"}</td></tr>`;
+    }).join("") + "</tbody>";
+}
+function familyTable(target, families, fam) {
+  const head = families.map(f => `<th>${esc(f)}</th>`).join("");
+  const body = D.channels.map(ch => {
+    const cells = families.map((_, k) => {
+      const b = bestOf(ch, i => D.codes[i][fam] === k);
+      return b ? { b } : null;
+    });
+    const top = Math.max(...cells.filter(Boolean).map(x => x.b.money));
+    return `<tr><td class="l">${esc(ch.name)}</td>${cells.map(x => x ? `<td class="${x.b.money === top ? "best" : ""}" title="${esc(parts(x.b.i).map(p => p[0]).join(". "))}">${money(x.b.money)}<div class="note">${pips(x.b.pips)} pips, ${pct(x.b.won)} won, ${x.b.trades} trades</div><div class="note">worst drop ${gbp(x.b.drop)}, account ${gbp(x.b.need)}</div></td>` : "<td>–</td>").join("")}</tr>`;
+  }).join("");
+  $(target).innerHTML = `<thead><tr><th>Channel</th>${head}</tr></thead><tbody>${body}</tbody>`;
+}
+function renderAccount() {
+  const lots = [0.01, 0.02, 0.03, 0.05, 0.10];
+  const keep = LOT;
+  const body = D.channels.map(ch => {
+    let cheapest = null;
+    const cells = lots.map(l => {
+      LOT = l;
+      const b = bestOf(ch, () => true);
+      D.codes.forEach((_, i) => {
+        if (!eligible(i) || ch.s[i][S.trades] < 5) return;
+        const r = row(ch, i);
+        if (r.money > 0 && (!cheapest || r.need < cheapest.need)) cheapest = { ...r, lot: l };
+      });
+      return b;
+    });
+    LOT = keep;
+    return `<tr><td class="l">${esc(ch.name)}</td>${cells.map(b => b ? `<td>${money(b.money)}<div class="note">drop ${gbp(b.drop)}</div><div class="note">account ${gbp(b.need)}</div></td>` : "<td>–</td>").join("")}` +
+      `<td>${cheapest ? `${gbp(cheapest.need)}<div class="note">at ${cheapest.lot.toFixed(2)} lots, made ${gbp(cheapest.money)}</div>` : '<span class="chip no">never profitable</span>'}</td></tr>`;
+  }).join("");
+  $("accTable").innerHTML = `<thead><tr><th>Channel</th>${lots.map(l => `<th>${l.toFixed(2)} lots</th>`).join("")}<th>Smallest account that made money</th></tr></thead><tbody>${body}</tbody>`;
+}
+
+// ---- explorer ----
+const EX = { ch: 0, q: "", min: 10, page: 0, sort: "money", dir: -1, f: {} };
+function renderFilters() {
+  const L = D.legends;
+  const opt = (name, label, list) => `<label for="f-${name}">${label}<select id="f-${name}"><option value="-2">All</option>${list.map((t, k) => `<option value="${k}">${esc(t)}</option>`).join("")}</select></label>`;
+  $("filters").innerHTML = `<label for="f-ch">Channel<select id="f-ch">${D.channels.map((c, k) => `<option value="${k}">${esc(c.name)}</option>`).join("")}</select></label>` +
+    opt("entries", "Entries", L.entries) + opt("lots", "Layer lots", L.lots) + opt("partials", "Partial close", L.partials) +
+    opt("exit", "Exit", L.exit) + opt("manage", "Stop management", L.manage) + opt("entry", "Entry price", L.entry) + opt("stop", "Which calls", L.stop) +
+    `<label for="f-min">At least this many trades<input type="number" id="f-min" value="10" min="0" step="1" style="width:90px"></label>` +
+    `<label for="f-q">Rules contain<input type="search" id="f-q" placeholder="e.g. 70% or doubling"></label>`;
+  $("f-ch").addEventListener("change", e => { EX.ch = Number(e.target.value); EX.page = 0; renderExplorer(); });
+  for (const n of ["entries", "lots", "partials", "exit", "manage", "entry", "stop"]) $("f-" + n).addEventListener("change", e => { EX.f[n] = Number(e.target.value); EX.page = 0; renderExplorer(); });
+  $("f-min").addEventListener("input", e => { EX.min = Number(e.target.value) || 0; EX.page = 0; renderExplorer(); });
+  $("f-q").addEventListener("input", e => { EX.q = e.target.value.toLowerCase(); EX.page = 0; renderExplorer(); });
+}
+const COLS = [["rules", "Rules", null], ["trades", "Trades", r => r.trades], ["won", "Won", r => r.won], ["pips", "Pips", r => r.pips], ["money", "Profit", r => r.money],
+  ["perTrade", "Per trade", r => r.perTrade], ["swap", "Swap", r => r.swap], ["drop", "Worst drop", r => -r.drop], ["need", "Smallest account", r => -r.need], ["folds", "Periods", null], ["vs", "Against now", r => r.vs]];
+function renderExplorer() {
+  const ch = D.channels[EX.ch];
+  const now = row(ch, ASIS);
+  let rows = [];
+  D.codes.forEach((c, i) => {
+    if (!eligible(i)) return;
+    for (const [n, v] of Object.entries(EX.f)) if (v !== -2 && c[C[n]] !== v) return;
+    const r = row(ch, i);
+    if (r.trades < EX.min) return;
+    if (EX.q && !parts(i).map(p => p[0]).join(" ").toLowerCase().includes(EX.q)) return;
+    r.vs = r.money - now.money;
+    rows.push(r);
+  });
+  const col = COLS.find(c => c[0] === EX.sort);
+  rows.sort((a, b) => EX.dir * ((col[2](a) ?? -Infinity) - (col[2](b) ?? -Infinity)));
+  const per = 40, pages = Math.max(1, Math.ceil(rows.length / per));
+  EX.page = Math.min(EX.page, pages - 1);
+  const shown = rows.slice(EX.page * per, EX.page * per + per);
+  $("exTable").innerHTML = `<thead><tr>${COLS.map(([k, t, f]) => `<th class="${k === "rules" ? "l" : ""}">${f ? `<button type="button" data-k="${k}" aria-sort="${EX.sort === k ? (EX.dir < 0 ? "descending" : "ascending") : "none"}">${t}</button>` : t}</th>`).join("")}</tr></thead><tbody>` +
+    (shown.length ? shown.map(r => `<tr>${rulesCell(r.i, false)}<td>${r.trades}</td><td>${pct(r.won)}</td><td>${pips(r.pips)}</td><td>${money(r.money)}</td><td>${money(r.perTrade)}</td><td>${money(r.swap)}</td><td>${money(-r.drop)}</td><td>${r.money > 0 ? gbp(r.need) : `<span class="note">${gbp(r.need)}</span>`}</td><td>${foldBars(r)}</td><td>${r.i === ASIS ? '<span class="chip hold">now</span>' : money(r.vs)}</td></tr>`).join("") : `<tr><td class="l" colspan="11">No setting matches these filters.</td></tr>`) + "</tbody>";
+  $("exTable").querySelectorAll("th button").forEach(b => b.addEventListener("click", () => {
+    EX.dir = EX.sort === b.dataset.k ? -EX.dir : -1; EX.sort = b.dataset.k; renderExplorer();
+  }));
+  $("pager").innerHTML = `<span>${rows.length.toLocaleString("en-GB")} settings at ${LOT.toFixed(2)} lots for ${esc(ch.name)}. Page ${EX.page + 1} of ${pages}.</span><span><button type="button" id="prev" ${EX.page ? "" : "disabled"}>Previous</button> <button type="button" id="next" ${EX.page < pages - 1 ? "" : "disabled"}>Next</button></span>`;
+  $("prev").addEventListener("click", () => { EX.page--; renderExplorer(); });
+  $("next").addEventListener("click", () => { EX.page++; renderExplorer(); });
+}
+
+function renderGlossary() {
+  const items = [
+    ["Pip", `On gold, 10 cents of price. At 0.01 lots one pip is about £${(0.01 * PIP).toFixed(3)}; at 0.10 lots about £${(0.1 * PIP).toFixed(2)}.`],
+    ["Lot size of the first entry", "The size of the first trade a call opens. Deeper entries are that size again (same lots), or bigger: doubling means 1, 2 and 4 times it (0.01, 0.02, 0.04), growing means 1, 2 and 3 times."],
+    ["Pips in a layered trade", "Counted in units of the first entry's lots, so a 0.02 layer counts twice. That is why pips alone understate what doubling does to money."],
+    ["Which calls", "Every call, using the desk's default stop when a call has none, or only calls that state their own stop loss."],
+    ["Entry price", "At the price the channel posts, or waiting for a price 50 pips better. A better price, but some calls never come back to fill."],
+    ["Entries", "One entry; the channel's own layers spread across a zone it posts; or our own ladder of 3 entries, each 30 pips further against the trade than the one before."],
+    ["TP1, TP2", "The channel's first and second take-profit targets."],
+    ["Partial close at the channel's targets", "Closing part of the trade when TP1 or TP2 prints, for example half at TP1, and letting the rest run."],
+    ["Partial close at a fixed profit", "Closing part of the trade when it is a set number of pips in profit (+15, +25 or +40), whatever the channel's targets. \"The rest keeps its original stop\" means the runner's stop is not moved; \"moves its stop to the entry price\" means the runner cannot lose after that."],
+    ["Why 0.01 lots cannot take partials", "The broker's smallest close is 0.01 lots, so a 0.01 trade cannot be split. At 0.02 a half is 0.01; at 0.03, 70% rounds down to 0.02; at 0.10, 70% is 0.07 and 30% is 0.03."],
+    ["Exit", "Where what is left of the trade closes: at a target, one target per entry, or no take-profit, where the stop is moved up behind the price and the trade ends on it."],
+    ["Stop management", "Moving the stop to the entry price once the trade is a set number of pips up, and optionally following the price at a set distance after that."],
+    ["Profit", `Money made over the whole history at the lot size chosen, after the spread, using the broker's own values: £${PIP_WIN.toFixed(2)} per pip per lot on a win, £${PIP_LOSS.toFixed(2)} on a loss. There is no commission on this account.`],
+    ["Swap", `The overnight charge for holding past 21:00 UTC: £${Math.abs(B.carry_long_per_day_per_lot).toFixed(2)} per lot per night against a buy, £${B.carry_short_per_day_per_lot.toFixed(2)} per lot credited to a sell, three nights on Wednesday.`],
+    ["Worst drop", "The biggest fall from the highest balance reached, counting every trade open at the time at its worst point."],
+    ["Smallest account", `Enough to carry the worst drop and still hold the margin at the busiest moment (£${MARGIN.toFixed(0)} per lot of gold at ${D.reference_price}). Below it, the broker could close trades at its ${B.stop_out_pct}% stop-out level.`],
+    ["Periods", `The history cut into ${F} equal stretches of time. A setting worth using makes money in most of them, not one.`],
+    ["Honest test", "Choosing a setting using only earlier periods and scoring it on the next period, which it has not seen: period 3 chosen from 1 and 2, period 4 from 1 to 3, period 5 from 1 to 4."],
+    ["Best in hindsight", "The best of thousands of settings over the whole history. The best of so many always looks good looking back, so treat it as an upper bound."],
+  ];
+  $("gl").innerHTML = items.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join("");
+}
+
+const TABS = [["summary", "Summary"], ["partials", "Partial closes"], ["layers", "Layers and lots"], ["account", "Account size"], ["explorer", "Full matrix"], ["glossary", "Rules explained"]];
+let tab = "summary";
+function renderTabs() {
+  $("tabs").innerHTML = TABS.map(([k, t]) => `<button type="button" role="tab" aria-selected="${k === tab}" data-k="${k}">${t}</button>`).join("");
+  $("tabs").querySelectorAll("button").forEach(b => b.addEventListener("click", () => { tab = b.dataset.k; show(); }));
+}
+function show() {
+  renderTabs();
+  for (const [k] of TABS) $(k).hidden = k !== tab;
+  if (tab === "summary") { renderSummary(); renderSteady(); }
+  if (tab === "partials") familyTable("partTable", D.partial_families, C.pfam);
+  if (tab === "layers") familyTable("layTable", D.layer_families, C.lfam);
+  if (tab === "account") renderAccount();
+  if (tab === "explorer") renderExplorer();
+}
+function remember() { try { localStorage.setItem("money-matrix", JSON.stringify({ lot: LOT, swap: SWAP })); } catch (e) {} }
+$("lot").addEventListener("change", e => { LOT = Number(e.target.value); remember(); show(); });
+$("swap").addEventListener("change", e => { SWAP = e.target.checked; remember(); show(); });
+if (location.hash && TABS.some(t => t[0] === location.hash.slice(1))) tab = location.hash.slice(1);
+renderFacts(); renderFilters(); renderGlossary(); show();
+</script>

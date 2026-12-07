@@ -1,0 +1,125 @@
+{"got":{"action":"open_chart","symbol":"XAUUSD"},"id":"c000","ok":true}
+{"got":{"action":"add_study","study":"vwap"},"id":"c001","ok":true}
+{"got":{"action":"remove_study","study":"vwap"},"id":"c002","ok":true}
+{"got":{"action":"draw_level","price":3950.0},"id":"c003","ok":true}
+{"got":{"action":"mark_price","price":3950.0},"id":"c004","ok":true}
+{"got":{"action":"set_alert","price":3950.0,"symbol":"XAUUSD"},"id":"c005","ok":true}
+{"got":{"action":"read_market","symbol":"XAUUSD"},"id":"c006","ok":true}
+{"got":{"action":"show_positions"},"id":"c007","ok":true}
+{"got":{"action":"show_history"},"id":"c008","ok":true}
+{"got":{"action":"start_rule","text":"never risk more than one percent"},"id":"c009","ok":true}
+{"got":{"action":"prepare_order","side":"buy","symbol":"XAUUSD"},"id":"c010","ok":true}
+{"got":{"action":"prepare_order","side":"sell","symbol":"BTCUSD"},"id":"c011","ok":true}
+{"got":{"action":"open_chart","symbol":"BTCUSD","timeframe":"H1"},"id":"c012","ok":true}
+{"got":{"action":"add_study","study":"ema:21"},"id":"c013","ok":true}
+{"got":{"action":"remove_study","study":"ema:50"},"id":"c014","ok":true}
+{"got":{"action":"draw_level","price":3950.0},"id":"c015","ok":true}
+{"got":{"action":"mark_price","price":3975.0},"id":"c016","ok":true}
+{"got":{"action":"set_alert","price":3900.0},"id":"c017","ok":true}
+{"got":{"action":"read_market","symbol":"XAUUSD"},"id":"c018","ok":true}
+{"got":{"action":"show_positions"},"id":"c019","ok":true}
+{"got":{"action":"show_history"},"id":"c020","ok":true}
+{"got":{"action":"start_rule","text":"i stop for the day after two losses in a row"},"id":"c021","ok":false}
+{"got":{"action":"prepare_order","lots":0.02,"side":"buy","symbol":"XAUUSD"},"id":"c022","ok":true}
+{"got":{"action":"prepare_order","lots":0.02,"side":"buy","symbol":"XAUUSD"},"id":"c023","ok":true}
+{"got":{"action":"open_chart","symbol":"BTCUSD","timeframe":"M5"},"id":"c024","ok":true}
+{"got":{"action":"add_study","study":"ema:200"},"id":"c025","ok":true}
+{"got":{"action":"remove_study","study":"rsi"},"id":"c026","ok":true}
+{"got":{"action":"draw_level","price":3950.5},"id":"c027","ok":true}
+{"got":{"action":"mark_price","price":3940.0},"id":"c028","ok":true}
+{"got":{"above":true,"action":"set_alert","price":3960.0,"symbol":"XAUUSD"},"id":"c029","ok":true}
+{"got":{"action":"read_market","symbol":"BTCUSD"},"id":"c030","ok":true}
+{"got":{"action":"show_positions"},"id":"c031","ok":true}
+{"got":{"action":"show_history"},"id":"c032","ok":true}
+{"got":{"action":"start_rule","text":"max three trades a day"},"id":"c033","ok":true}
+{"got":{"action":"prepare_order","lots":0.5,"side":"sell","symbol":"XAUUSD"},"id":"c034","ok":true}
+{"got":{"action":"prepare_order","lots":0.5,"side":"buy","symbol":"XAUUSD"},"id":"c035","ok":true}
+{"got":{"action":"open_chart","symbol":"XAUUSD","timeframe":"M15"},"id":"c036","ok":true}
+{"got":{"action":"add_study","study":"sma:50"},"id":"c037","ok":true}
+{"got":{"action":"remove_study","study":"bollinger"},"id":"c038","ok":true}
+{"got":{"action":"draw_level","price":3900.0},"id":"c039","ok":true}
+{"got":{"action":"mark_price","price":3960.5},"id":"c040","ok":true}
+{"got":{"above":false,"action":"set_alert","price":60000.0,"symbol":"BTCUSD"},"id":"c041","ok":true}
+{"got":{"action":"read_market","symbol":"XAUUSD"},"id":"c042","ok":true}
+{"got":{"action":"show_positions"},"id":"c043","ok":true}
+{"got":{"action":"show_history"},"id":"c044","ok":true}
+{"got":{"action":"start_rule","text":"never risk more than one percent on a trade"},"id":"c045","ok":false}
+{"got":{"action":"prepare_order","side":"buy","sl":3940.0,"symbol":"XAUUSD","tp":3960.0},"id":"c046","ok":true}
+{"got":{"action":"prepare_order","lots":0.1,"side":"sell","sl":3980.0,"symbol":"XAUUSD","tp":3940.0},"id":"c047","ok":true}
+{"got":{"action":"open_chart","symbol":"XAUUSD","timeframe":"D1"},"id":"c048","ok":true}
+{"got":{"action":"add_study","study":"rsi"},"id":"c049","ok":true}
+{"got":{"action":"remove_study","study":"macd"},"id":"c050","ok":true}
+{"got":{"action":"draw_level","price":3900.0},"id":"c051","ok":true}
+{"got":{"action":"mark_price","price":3930.0},"id":"c052","ok":true}
+{"got":{"action":"set_alert","price":4000.0,"symbol":"XAUUSD"},"id":"c053","ok":true}
+{"got":{"action":"read_market"},"id":"c054","ok":true}
+{"got":{"action":"show_positions"},"id":"c055","ok":true}
+{"got":{"action":"show_history"},"id":"c056","ok":true}
+{"got":{"action":"start_rule","text":"stop for the day after three losses"},"id":"c057","ok":false}
+{"got":{"action":"prepare_order","risk_pct":1.0,"side":"buy","symbol":"XAUUSD"},"id":"c058","ok":true}
+{"got":{"action":"prepare_order","risk_pct":1.0,"side":"buy","symbol":"XAUUSD"},"id":"c059","ok":true}
+{"got":{"action":"open_chart","symbol":"XAGUSD","timeframe":"H4"},"id":"c060","ok":true}
+{"got":{"action":"add_study","study":"rsi:14"},"id":"c061","ok":true}
+{"got":{"action":"remove_study","study":"volume"},"id":"c062","ok":true}
+{"got":{"action":"draw_level","price":3920.0},"id":"c063","ok":true}
+{"got":{"action":"mark_price","price":3912.0},"id":"c064","ok":true}
+{"got":{"above":false,"action":"set_alert","price":30.5,"symbol":"XAGUSD"},"id":"c065","ok":true}
+{"got":{"action":"read_market","symbol":"XAGUSD"},"id":"c066","ok":true}
+{"got":{"action":"show_positions"},"id":"c067","ok":true}
+{"got":{"action":"show_history"},"id":"c068","ok":true}
+{"got":{"action":"start_rule","text":"no more than three trades a day"},"id":"c069","ok":false}
+{"got":{"action":"prepare_order","risk_pct":0.5,"side":"buy","symbol":"XAUUSD"},"id":"c070","ok":true}
+{"got":{"action":"prepare_order","side":"buy","symbol":"XAUUSD"},"id":"c071","ok":true}
+{"got":{"action":"open_chart","symbol":"NAS100","timeframe":"D1"},"id":"c072","ok":true}
+{"got":{"action":"add_study","study":"bollinger"},"id":"c073","ok":true}
+{"got":{"action":"remove_study","study":"sma:200"},"id":"c074","ok":true}
+{"got":{"action":"draw_level","price":3980.0},"id":"c075","ok":true}
+{"got":{"action":"mark_price","price":3950.0},"id":"c076","ok":true}
+{"got":{"action":"set_alert","price":3950.0,"symbol":"XAUUSD"},"id":"c077","ok":true}
+{"got":{"action":"read_market","symbol":"BTCUSD"},"id":"c078","ok":true}
+{"got":{"action":"show_positions"},"id":"c079","ok":true}
+{"got":{"action":"show_history"},"id":"c080","ok":true}
+{"got":{"action":"start_rule","text":"only two trades open at once"},"id":"c081","ok":false}
+{"got":{"action":"prepare_order","side":"sell","symbol":"BTCUSD"},"id":"c082","ok":true}
+{"got":{"action":"prepare_order","lots":0.5,"side":"sell","symbol":"NAS100"},"id":"c083","ok":true}
+{"got":{"action":"open_chart","symbol":"EURUSD","timeframe":"M30"},"id":"c084","ok":true}
+{"got":{"action":"add_study","study":"bollinger"},"id":"c085","ok":true}
+{"got":{"action":"remove_study","study":"vwap"},"id":"c086","ok":true}
+{"got":{"action":"draw_level","price":3955.5},"id":"c087","ok":true}
+{"got":{"above":true,"action":"set_alert","price":3950.5,"symbol":"XAUUSD"},"id":"c088","ok":true}
+{"got":{"action":"read_market","symbol":"XAUUSD"},"id":"c089","ok":true}
+{"got":{"action":"show_positions"},"id":"c090","ok":true}
+{"got":{"action":"start_rule","text":"never trade more than nought point five lots"},"id":"c091","ok":false}
+{"got":{"action":"prepare_order","lots":2.0,"side":"buy","symbol":"XAUUSD"},"id":"c092","ok":true}
+{"got":{"action":"prepare_order","lots":1.0,"side":"buy","symbol":"XAUUSD"},"id":"c093","ok":true}
+{"got":{"action":"open_chart","symbol":"GBPUSD","timeframe":"H1"},"id":"c094","ok":true}
+{"got":{"action":"add_study","study":"macd"},"id":"c095","ok":true}
+{"got":{"action":"remove_study","study":"ema:21"},"id":"c096","ok":true}
+{"got":{"action":"draw_level","price":3950.0},"id":"c097","ok":true}
+{"got":{"above":true,"action":"set_alert","price":70000.0,"symbol":"BTCUSD"},"id":"c098","ok":true}
+{"got":{"action":"read_market","symbol":"XAUUSD"},"id":"c099","ok":true}
+{"got":{"action":"show_positions"},"id":"c100","ok":true}
+{"got":{"action":"start_rule","text":"wait thirty minutes after a loss"},"id":"c101","ok":false}
+{"got":{"action":"prepare_order","lots":5.0,"side":"buy","symbol":"XAUUSD"},"id":"c102","ok":true}
+{"got":{"action":"prepare_order","lots":0.02,"side":"buy","symbol":"XAUUSD"},"id":"c103","ok":true}
+{"got":{"action":"open_chart","symbol":"GER40","timeframe":"M5"},"id":"c104","ok":true}
+{"got":{"action":"add_study","study":"volume"},"id":"c105","ok":true}
+{"got":{"action":"remove_study","study":"vwap_week"},"id":"c106","ok":true}
+{"got":{"action":"draw_level","price":3950.0},"id":"c107","ok":true}
+{"got":{"above":false,"action":"set_alert","price":3900.0,"symbol":"XAUUSD"},"id":"c108","ok":true}
+{"got":{"action":"read_market","symbol":"NAS100"},"id":"c109","ok":true}
+{"got":{"action":"show_positions"},"id":"c110","ok":true}
+{"got":{"action":"start_rule","text":"never add to a losing trade"},"id":"c111","ok":false}
+{"got":{"action":"prepare_order","lots":0.02,"side":"buy","symbol":"XAUUSD"},"id":"c112","ok":true}
+{"got":{"action":"prepare_order","lots":1.5,"side":"sell","symbol":"GER40"},"id":"c113","ok":true}
+{"got":{"action":"open_chart","symbol":"BTCUSD"},"id":"c114","ok":true}
+{"got":{"action":"add_study","study":"vwap_week"},"id":"c115","ok":true}
+{"got":{"above":true,"action":"set_alert","price":3970.0,"symbol":"XAUUSD"},"id":"c116","ok":true}
+{"got":{"action":"read_market","symbol":"BTCUSD"},"id":"c117","ok":true}
+{"got":{"action":"show_positions"},"id":"c118","ok":true}
+{"got":{"action":"start_rule","text":"close everything before the weekend"},"id":"c119","ok":false}
+{"got":{"action":"prepare_order","lots":0.01,"side":"sell","sl":66000.0,"symbol":"BTCUSD","tp":64000.0},"id":"c120","ok":true}
+{"got":{"action":"prepare_order","risk_pct":1.0,"side":"buy","sl":3940.0,"symbol":"XAUUSD"},"id":"c121","ok":true}
+{"got":{"action":"open_chart","symbol":"XAUUSD"},"id":"c122","ok":true}
+{"got":{"action":"add_study","study":"vwap"},"id":"c123","ok":true}
+{"got":{"above":false,"action":"set_alert","price":3900.0,"symbol":"XAUUSD"},"id":"c124","ok":true}

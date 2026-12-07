@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Talyon White-Label Brand Pack & Signal-Channel Contract",
+  "description": "Keeps the public Talyon repository neutral while private brand packs inject branding, signing, hub tenants, and brand-aware signal channel definitions at build/CI time.",
+  "type": "object",
+  "required": ["id", "name", "customerApp", "accent", "defaults", "android"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]*$" },
+    "name": { "type": "string", "minLength": 2 },
+    "customerApp": { "type": "boolean" },
+    "hubTenant": { "type": "string", "pattern": "^[a-z0-9]{2,40}$" },
+    "website": { "type": ["string", "null"], "format": "uri" },
+    "accent": {
+      "type": "object",
+      "required": ["dark", "onDark", "light", "onLight"],
+      "properties": {
+        "dark": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "onDark": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "light": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "onLight": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
+      }
+    },
+    "defaults": {
+      "type": "object",
+      "required": ["colourBlind"],
+      "properties": {
+        "colourBlind": { "type": "boolean" }
+      }
+    },
+    "android": {
+      "type": "object",
+      "required": ["symbols", "terminalBridge"],
+      "properties": {
+        "default": { "type": "boolean" },
+        "applicationIdSuffix": { "type": ["string", "null"] },
+        "terminalBridge": { "type": "boolean" },
+        "symbols": { "type": "array", "items": { "type": "string" } },
+        "updateFeedUrl": { "type": ["string", "null"] }
+      }
+    },
+    "signalChannels": {
+      "type": "object",
+      "description": "Brand-scoped signal channel configuration injected privately at build/runtime (never stored in the public repo).",
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "channelsFile": { "type": "string", "description": "Relative path inside the private brand pack to channels.json" },
+        "hubUrl": { "type": ["string", "null"], "format": "uri" }
+      }
+    }
+  }
+}

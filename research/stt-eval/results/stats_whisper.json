@@ -1,0 +1,1 @@
+{"config": "whisper", "clips": 620, "audio_s": 1252.2, "compute_s": 219.7, "rtf": 0.175, "rtf_padded": 0.175, "padded_s": 0.0, "s_per_clip": 0.354, "load_s": 0.9, "peak_rss_mb": 329}

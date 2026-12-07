@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget theme (widget/WidgetTheme.kt, from docs/DESIGN.md), for the picker previews. Change both together. -->
+<resources>
+    <color name="widget_bg">#FF0B0F14</color>
+    <color name="widget_card_top">#FF1B2430</color>
+    <color name="widget_surface">#FF121820</color>
+    <color name="widget_raised">#FF1A222C</color>
+    <color name="widget_outline">#FF22303D</color>
+    <color name="widget_primary">#FFE8ECF1</color>
+    <color name="widget_muted">#FF8A97A8</color>
+    <color name="widget_up">#FF3FBF7F</color>
+    <color name="widget_down">#FFE0524F</color>
+    <color name="widget_amber">#FFE0A106</color>
+    <color name="widget_accent">#FFD9A441</color>
+    <color name="widget_track">#FF1A222C</color>
+</resources>

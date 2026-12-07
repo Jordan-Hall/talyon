@@ -1,0 +1,23 @@
+{
+  "EXAMPLE_EQUITIES_ROOM": {
+    "id": 0,
+    "name": "Example Equities Room",
+    "brand_tenant": "talyon",
+    "mode": "off",
+    "default_symbol": "AAPL",
+    "default_stop_pips": 50.0,
+    "default_target_pips": [100.0, 200.0],
+    "max_stop_pips": 150.0,
+    "max_layers": 1,
+    "max_baskets": 3,
+    "risk_cap_pct": 1.0,
+    "require_stated_stop": true,
+    "follow_management": false,
+    "pending_ttl_minutes": 240,
+    "dialect": {
+      "buy_words": ["buy", "long"],
+      "sell_words": ["sell", "short"],
+      "symbols": ["AAPL", "NVDA", "SPY", "EURUSD", "XAUUSD", "BTCUSD"]
+    }
+  }
+}

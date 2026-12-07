@@ -1,0 +1,2347 @@
+[
+  {
+    "id": "lib_level_cluster_reversal",
+    "name": "Level cluster reversal",
+    "family": "Levels",
+    "line": "Where yesterday's, last week's and last month's levels bunch together, orders pile up: it trades the rejection back out of the cluster with the higher-timeframe trend.",
+    "how": [
+      "Entry: where two or more of yesterday's high, low and 50%, last week's high and low and last month's high, low and 50% sit within half an ATR, a candle rejects that cluster in the direction of the higher-timeframe bias.",
+      "Stop: just beyond the cluster or the candle's extreme, whichever is further.",
+      "Target: the next cluster the other way, at least the risk away; else the next line."
+    ],
+    "origin": "Confluence of higher-timeframe levels traded only in the direction of the bigger trend.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "Level cluster reversal",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "level_cluster",
+        "lines": [
+          "PDH",
+          "PDL",
+          "PDM",
+          "PWH",
+          "PWL",
+          "PMH",
+          "PML",
+          "PMM"
+        ],
+        "width_atr": 0.5,
+        "min_lines": 2,
+        "aim": "next_cluster"
+      },
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "htf_bias",
+          "timeframe": "H4"
+        }
+      ],
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.1
+      },
+      "tp_r": 0,
+      "cooldown_bars": 1
+    }
+  },
+  {
+    "id": "lib_vwap_pullback",
+    "name": "VWAP pullback",
+    "family": "VWAP and order flow",
+    "line": "In a day trending above VWAP, price dips back to VWAP and closes away from it with buying behind the candle: it joins the trend from the day's fair price.",
+    "how": [
+      "Entry: the candle before closed above today's VWAP; this candle touches VWAP and closes back above it, up on the candle, with the last three candles' order flow buying (the mirror for a sell).",
+      "Stop: just beyond the candle's low (high for a sell).",
+      "Target: twice the risk."
+    ],
+    "origin": "Intraday desks treat VWAP as the session's fair price: in a trend, the first pullbacks to it are where size buys.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M5",
+      "M15",
+      "M30",
+      "H1"
+    ],
+    "markets": [
+      "BTCUSD"
+    ],
+    "strategy": {
+      "name": "VWAP pullback",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "vwap",
+        "anchor": "day",
+        "band": 0,
+        "mode": "pullback"
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.1
+      },
+      "tp_r": 2,
+      "cooldown_bars": 1,
+      "confirmations": [
+        {
+          "kind": "flow",
+          "bars": 3
+        }
+      ]
+    }
+  },
+  {
+    "id": "lib_order_block_retest",
+    "name": "Order block retest",
+    "family": "VWAP and order flow",
+    "line": "After a break of structure, the last opposite candle before the move is an order block: it trades price's first return to it.",
+    "how": [
+      "Entry: price comes back into a fresh order block for the first time, within 120 candles of it forming, and the candle closes the block's way.",
+      "Stop: beyond the far side of the block.",
+      "Target: twice the risk."
+    ],
+    "origin": "Smart-money concepts: the candle that started a break is where the orders behind it were placed.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1",
+      "H4",
+      "D1"
+    ],
+    "strategy": {
+      "name": "Order block retest",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "order_block",
+        "pivot": 2,
+        "max_age": 120,
+        "fresh": true
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.1
+      },
+      "tp_r": 2,
+      "cooldown_bars": 1
+    }
+  },
+  {
+    "id": "lib_order_block_vwap_flow",
+    "name": "Order block with VWAP and flow",
+    "family": "VWAP and order flow",
+    "line": "The order block retest, taken only on the right side of today's VWAP and with order flow agreeing: three reasons in one place.",
+    "how": [
+      "Entry: price returns to a fresh order block and closes its way, while the candle closes on the trade's side of today's VWAP and the last three candles' order flow agrees.",
+      "Stop: beyond the far side of the block.",
+      "Target: twice the risk."
+    ],
+    "origin": "Confluence: an order block that lines up with VWAP and with buying or selling pressure.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1"
+    ],
+    "markets": [
+      "BTCUSD"
+    ],
+    "strategy": {
+      "name": "Order block with VWAP and flow",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "order_block",
+        "pivot": 2,
+        "max_age": 120,
+        "fresh": true
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.1
+      },
+      "tp_r": 2,
+      "cooldown_bars": 1,
+      "confirmations": [
+        {
+          "kind": "vwap_side",
+          "anchor": "day"
+        },
+        {
+          "kind": "flow",
+          "bars": 3
+        }
+      ]
+    }
+  },
+  {
+    "id": "lib_weekly_failed_break",
+    "name": "Weekly failed break",
+    "family": "Levels",
+    "line": "Last week's high or low is broken, the next candle fails to carry on, and it trades back to the other side of last week's range.",
+    "how": [
+      "Entry: the first break of last week's high (or low) this week, then a candle that makes no new extreme and closes back inside.",
+      "Stop: just beyond the failed high (or low).",
+      "Target: the other end of last week's range."
+    ],
+    "origin": "The classic look above and fail at a higher-timeframe level, on the previous calendar week.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "Weekly failed break",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "failed_break",
+        "periods": [
+          "week"
+        ],
+        "aim": "opposite"
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.1
+      },
+      "tp_r": 0,
+      "cooldown_bars": 1
+    }
+  },
+  {
+    "id": "lib_daily_failed_break_mid",
+    "name": "Daily failed break to the middle",
+    "family": "Levels",
+    "line": "Yesterday's high or low is broken, the next candle fails with a decisive close back inside, and it trades to the middle of yesterday's range.",
+    "how": [
+      "Entry: the first break of yesterday's high (or low) today, followed by a candle that makes no new extreme and prints a strong close back inside.",
+      "Stop: just beyond the failed high (or low).",
+      "Target: the middle (50%) of yesterday's range."
+    ],
+    "origin": "The popular PDH/PDL fade back to the 50%, gated by a decisive rejection close.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1"
+    ],
+    "strategy": {
+      "name": "Daily failed break to the middle",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "failed_break",
+        "periods": [
+          "day"
+        ],
+        "aim": "mid"
+      },
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "candle",
+          "pattern": "strong_close"
+        }
+      ],
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.1
+      },
+      "tp_r": 0,
+      "cooldown_bars": 1
+    }
+  },
+  {
+    "id": "lib_turtle_breakout",
+    "name": "Channel breakout (Turtle)",
+    "family": "Breakout",
+    "line": "Buys a close above the highest high of the last 20 candles and sells a close below the lowest low, with a wide stop.",
+    "how": [
+      "Entry: a close beyond the 20-candle high or low.",
+      "Stop: 2 × ATR from the entry.",
+      "Target: 3 times the risk."
+    ],
+    "origin": "Richard Dennis's Turtle rules: a 20-period channel breakout with a 2N stop.",
+    "timeframe": "H4",
+    "timeframes": [
+      "H1",
+      "H4",
+      "D1"
+    ],
+    "strategy": {
+      "name": "Channel breakout",
+      "timeframe": "H4",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "donchian_breakout",
+          "lookback": 20
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "atr",
+        "multiple": 2.0
+      },
+      "tp_r": 3.0
+    }
+  },
+  {
+    "id": "lib_trend_pullback",
+    "name": "Trend pullback to the average",
+    "family": "Trend",
+    "line": "In an up-trend it buys a strong close back above the 20 average with room ahead before any day, week or month level; sells mirror it.",
+    "how": [
+      "Entry: the 20 average above the 50 with the higher timeframe aligned, price dips to the 20 and prints a strong close back above it, with at least 0.5 ATR before any period level ahead.",
+      "Stop: beyond the pullback's swing.",
+      "Target: twice the risk."
+    ],
+    "origin": "The moving-average pullback with displacement close and clear room to run.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1"
+    ],
+    "strategy": {
+      "name": "Trend pullback",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "trend_pullback",
+          "fast": 20,
+          "slow": 50,
+          "higher_timeframe_trend": true,
+          "higher_timeframe_factor": 4
+        }
+      },
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "candle",
+          "pattern": "strong_close"
+        },
+        {
+          "kind": "away_from_level",
+          "max_atr": 0.5
+        }
+      ],
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.25
+      },
+      "tp_r": 2.0
+    }
+  },
+  {
+    "id": "lib_london_breakout",
+    "name": "London open range",
+    "family": "Session",
+    "line": "Marks the first hour of London (07:00 to 08:00 UTC), then trades a confirmed break and retest with the bigger trend.",
+    "how": [
+      "Entry: a break of the 07:00 to 08:00 UTC range that retests and prints a strong close in the direction of the higher-timeframe bias.",
+      "Stop: beyond the retest's swing.",
+      "Target: twice the risk."
+    ],
+    "origin": "The London opening range breakout, filtered for higher-timeframe alignment and a decisive retest close.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M5",
+      "M15",
+      "M30",
+      "H1"
+    ],
+    "strategy": {
+      "name": "London open range",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "session_retest",
+          "session_start_utc": 420,
+          "session_range_minutes": 60
+        }
+      },
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "htf_bias",
+          "timeframe": "H4"
+        },
+        {
+          "kind": "candle",
+          "pattern": "strong_close"
+        }
+      ],
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.25
+      },
+      "tp_r": 2.0
+    }
+  },
+  {
+    "id": "lib_ny_open_range",
+    "name": "New York open range",
+    "family": "Session",
+    "line": "Marks the first hour after the US stock open (14:00 to 15:00 UTC), then trades a confirmed break and retest with the bigger trend.",
+    "how": [
+      "Entry: a break of the 14:00 to 15:00 UTC range that retests and prints a strong close in the direction of the higher-timeframe bias.",
+      "Stop: beyond the retest's swing.",
+      "Target: twice the risk."
+    ],
+    "origin": "The US opening range breakout, filtered for higher-timeframe alignment and a decisive retest close.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M5",
+      "M15",
+      "M30",
+      "H1"
+    ],
+    "strategy": {
+      "name": "New York open range",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "session_retest",
+          "session_start_utc": 840,
+          "session_range_minutes": 60
+        }
+      },
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "htf_bias",
+          "timeframe": "H4"
+        },
+        {
+          "kind": "candle",
+          "pattern": "strong_close"
+        }
+      ],
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.25
+      },
+      "tp_r": 2.0
+    }
+  },
+  {
+    "id": "lib_liquidity_sweep",
+    "name": "Liquidity sweep and reclaim",
+    "family": "Reversal",
+    "line": "Price sweeps stops past the 20-candle high or low, reclaims inside with a strong close, and has room to run with the bigger trend.",
+    "how": [
+      "Entry: a sweep beyond the 20-candle high or low that closes strongly back inside with the higher-timeframe trend and at least 0.5 ATR before a period level ahead.",
+      "Stop: beyond the sweep.",
+      "Target: twice the risk."
+    ],
+    "origin": "The stop-run reversal (turtle soup), gated by a decisive reclaim close and room to run.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1"
+    ],
+    "strategy": {
+      "name": "Liquidity sweep",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "liquidity_sweep",
+          "lookback": 20,
+          "higher_timeframe_trend": true,
+          "higher_timeframe_factor": 4
+        }
+      },
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "candle",
+          "pattern": "strong_close"
+        },
+        {
+          "kind": "away_from_level",
+          "max_atr": 0.5
+        }
+      ],
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.25
+      },
+      "tp_r": 2.0
+    }
+  },
+  {
+    "id": "lib_fvg_retest",
+    "name": "Fair value gap retest",
+    "family": "Reversal",
+    "line": "After a fast move leaves a gap, it waits for price to come back into the gap and turn from it.",
+    "how": [
+      "Entry: price returns into a fair value gap of at least a quarter ATR and closes away from it.",
+      "Stop: beyond the turn's swing.",
+      "Target: 2 times the risk."
+    ],
+    "origin": "The imbalance retest from ICT-style trading.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M5",
+      "M15",
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "Fair value gap retest",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "fvg_retest",
+          "min_gap_atr": 0.25
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.25
+      },
+      "tp_r": 2.0
+    }
+  },
+  {
+    "id": "lib_range_fade_rsi",
+    "name": "Range fade with RSI",
+    "family": "Reversal",
+    "line": "In a sideways market it buys a rejection of the range low when RSI is low, and sells the range high when RSI is high.",
+    "how": [
+      "Entry: a rejection of the 30-candle range edge while the market is ranging.",
+      "Confirmation: RSI 40 or less for a buy, 60 or more for a sell.",
+      "Stop: beyond the rejection. Target: 1.5 times the risk."
+    ],
+    "origin": "Mean reversion inside a range, filtered by an oscillator.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "Range fade with RSI",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "range_reversion",
+          "lookback": 30
+        }
+      },
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "rsi",
+          "period": 14,
+          "min": 0,
+          "max": 40,
+          "mirror": true
+        }
+      ],
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.25
+      },
+      "tp_r": 1.5
+    }
+  },
+  {
+    "id": "lib_bos_with_trend",
+    "name": "Break of structure with the trend",
+    "family": "Trend",
+    "line": "Trades the close that breaks the last swing, only when the four-hour chart agrees, and aims for the next level.",
+    "how": [
+      "Entry: a close through the last swing high (or low) in the trend's direction.",
+      "Confirmation: the four-hour chart's bias agrees.",
+      "Stop: beyond the swing the break came from. Target: the next level at least 1.5R away, else 2R."
+    ],
+    "origin": "Market-structure trading: follow breaks that agree with the higher timeframe.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "Break of structure with the trend",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "structure_break",
+        "kinds": [
+          "bos"
+        ]
+      },
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "htf_bias",
+          "timeframe": "H4"
+        }
+      ],
+      "stop": {
+        "mode": "structure_break"
+      },
+      "tp_r": 2.0,
+      "target": {
+        "mode": "next_level",
+        "min_r": 1.5,
+        "fallback_r": 2.0
+      }
+    }
+  },
+  {
+    "id": "lib_mw_break",
+    "name": "M and W: middle line break",
+    "family": "Patterns",
+    "line": "An M (two matching highs) sells the first close through its middle line; a W buys the mirror.",
+    "how": [
+      "Entry: after two highs within 0.3 ATR of each other and at least 1 ATR above the low between them, the first candle that closes below that low.",
+      "Stop: just above the second top.",
+      "Target: the M's height measured down from the middle line."
+    ],
+    "origin": "The classic double top confirmation: the neckline break, with the measured move.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "M and W: middle line break",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "double_pattern",
+        "way": "break",
+        "tolerance_atr": 0.3,
+        "depth_atr": 1.0,
+        "lookback": 60,
+        "pivot": 3
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.1
+      },
+      "tp_r": 0,
+      "cooldown_bars": 1
+    }
+  },
+  {
+    "id": "lib_mw_retest",
+    "name": "M and W: middle line retest",
+    "family": "Patterns",
+    "line": "After the M's middle line breaks, it sells when price comes back up to the line and is turned away.",
+    "how": [
+      "Entry: once a candle has closed below the M's middle line, the first candle that reaches back to the line and closes down below it.",
+      "Stop: just above the line and that candle's high.",
+      "Target: the M's height measured down from the middle line."
+    ],
+    "origin": "Broken support becomes resistance: the retest of the double top's neckline.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "M and W: middle line retest",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "double_pattern",
+        "way": "retest",
+        "tolerance_atr": 0.3,
+        "depth_atr": 1.0,
+        "lookback": 60,
+        "pivot": 3
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.1
+      },
+      "tp_r": 0,
+      "cooldown_bars": 1
+    }
+  },
+  {
+    "id": "lib_mw_break_rsi",
+    "name": "M and W: break with RSI divergence",
+    "family": "Patterns",
+    "line": "The M's middle line break, taken only when RSI was lower at the second top than at the first: the buying had already faded.",
+    "how": [
+      "Entry: the first close through the M's middle line, when RSI at the second top was at least 3 points below RSI at the first (from 55 or more).",
+      "Stop: just above the second top.",
+      "Target: the M's height measured down from the middle line."
+    ],
+    "origin": "The double top with momentum divergence, the textbook confirmation of a failing high.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "M and W: break with RSI divergence",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "double_pattern",
+        "way": "break",
+        "tolerance_atr": 0.3,
+        "depth_atr": 1.0,
+        "lookback": 60,
+        "pivot": 3
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.1
+      },
+      "tp_r": 0,
+      "cooldown_bars": 1,
+      "confirmations": [
+        {
+          "kind": "rsi_divergence",
+          "period": 14,
+          "lookback": 60,
+          "recent": 20
+        }
+      ]
+    }
+  },
+  {
+    "id": "lib_bos_trend_runner",
+    "name": "Break of structure, let it run",
+    "family": "Trend",
+    "line": "Joins a break of structure in the direction of the four-hour trend and lets the winner run instead of taking a fixed target.",
+    "how": [
+      "Entry: price closes past the last swing, the way the H4 trend points.",
+      "Stop: beyond the swing that was broken; to entry once 1R ahead.",
+      "Exit: trails 2 × ATR behind price once 2R ahead; a far target at 6R."
+    ],
+    "origin": "Smart-money break of structure, with a trend-follower's trailing exit.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "Break of structure, let it run",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "structure_break",
+        "kinds": [
+          "bos"
+        ]
+      },
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "htf_bias",
+          "timeframe": "H4"
+        }
+      ],
+      "stop": {
+        "mode": "structure_break"
+      },
+      "tp_r": 6.0,
+      "exits": {
+        "breakeven_r": 1.0,
+        "lock_r": 0.1,
+        "trail_after_r": 2.0,
+        "trail_atr": 2.0
+      }
+    }
+  },
+  {
+    "id": "lib_turtle_runner",
+    "name": "Channel breakout, let it run",
+    "family": "Breakout",
+    "line": "Buys a close above the 20-candle high and sells a close below the low, then trails the stop so a big move is kept.",
+    "how": [
+      "Entry: a four-hour close beyond the 20-candle high or low.",
+      "Stop: 2 × ATR from the entry; to entry once 1.5R ahead.",
+      "Exit: trails 3 × ATR behind price once 2R ahead; a far target at 8R."
+    ],
+    "origin": "Richard Dennis's Turtle rules: a channel breakout that rides the trend with a trailing exit.",
+    "markets": ["USDJPY", "XAUUSD", "BTCUSD"],
+    "timeframe": "H4",
+    "timeframes": [
+      "H1",
+      "H4",
+      "D1"
+    ],
+    "strategy": {
+      "name": "Channel breakout, let it run",
+      "timeframe": "H4",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "donchian_breakout",
+          "lookback": 20
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "atr",
+        "multiple": 2.0
+      },
+      "tp_r": 8.0,
+      "exits": {
+        "breakeven_r": 1.5,
+        "lock_r": 0.1,
+        "trail_after_r": 2.0,
+        "trail_atr": 3.0
+      }
+    }
+  },
+  {
+    "id": "lib_turtle_system2",
+    "name": "Turtle System 2",
+    "family": "Breakout",
+    "line": "The 1983 Turtle traders' slower system: buy a 55-day high, sell a 55-day low, and stay in until price breaks the 20-day low (high for a sell).",
+    "how": [
+      "Entry: a daily close above the highest high of the 55 days before it buys; below the lowest low sells.",
+      "Stop: 2 ATR (the Turtles' 2N) from the entry, then up to the lowest low of the last 20 days as that rises.",
+      "Target: 6R. The 20-day stop usually closes it first."
+    ],
+    "origin": "Richard Dennis and William Eckhardt's Turtle rules (System 2), as published by Curtis Faith. Without the Turtles' adding of units.",
+    "fx_majors": true,
+    "timeframe": "D1",
+    "timeframes": [
+      "D1"
+    ],
+    "strategy": {
+      "name": "Turtle System 2",
+      "timeframe": "D1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "donchian_breakout",
+          "lookback": 55
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "atr",
+        "multiple": 2.0
+      },
+      "tp_r": 6.0,
+      "cooldown_bars": 1,
+      "exits": {
+        "trail_bars": 20
+      }
+    }
+  },
+  {
+    "id": "lib_golden_cross",
+    "name": "Golden cross",
+    "family": "Trend",
+    "line": "The 50 average crossing the 200: the oldest trend signal there is. Buy the golden cross, sell the death cross, and trail 3 ATR behind.",
+    "how": [
+      "Entry: the 50-candle simple average crosses above the 200 (buy) or below it (sell), on a closed candle.",
+      "Stop: 3 ATR from the entry, then trailing 3 ATR behind the best price.",
+      "Target: 6R. The trail usually closes it first."
+    ],
+    "origin": "The 50/200-day moving average cross, followed by trend followers since the 1960s; the ATR trail is Chuck LeBeau's chandelier idea.",
+    "fx_majors": true,
+    "timeframe": "D1",
+    "timeframes": [
+      "H4",
+      "D1"
+    ],
+    "strategy": {
+      "name": "Golden cross",
+      "timeframe": "D1",
+      "entry": {
+        "kind": "ma_cross",
+        "fast": 50,
+        "fast_ma": "sma",
+        "slow": 200,
+        "slow_ma": "sma",
+        "buy": true,
+        "sell": true
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "atr",
+        "multiple": 3.0
+      },
+      "tp_r": 6.0,
+      "cooldown_bars": 1,
+      "exits": {
+        "trail_after_r": 0.01,
+        "trail_atr": 3.0
+      }
+    }
+  },
+  {
+    "id": "lib_connors_rsi2",
+    "name": "Connors RSI(2)",
+    "family": "Reversal",
+    "line": "Buy a sharp dip in an uptrend: the 2-candle RSI under 10 while price is above its 200 average, out as soon as it closes back above the 5 average.",
+    "how": [
+      "Entry: the close is above the 200-candle average and the 2-candle RSI is under 10 (a sell: below the average and RSI over 90).",
+      "Stop: 3 ATR from the entry, a safety net the original does not use.",
+      "Target: 2R, unless a candle closes above the 5-candle average first (below it for a sell)."
+    ],
+    "origin": "Larry Connors and Cesar Alvarez, \"Short Term Trading Strategies That Work\" (2008).",
+    "timeframe": "D1",
+    "timeframes": [
+      "H4",
+      "D1"
+    ],
+    "strategy": {
+      "name": "Connors RSI(2)",
+      "timeframe": "D1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "rsi_pullback",
+          "slow": 200
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "atr",
+        "multiple": 3.0
+      },
+      "tp_r": 2.0,
+      "cooldown_bars": 0,
+      "exits": {
+        "close_past_average": 5
+      }
+    }
+  },
+  {
+    "id": "lib_bollinger_squeeze",
+    "name": "Bollinger squeeze breakout",
+    "family": "Breakout",
+    "line": "When the Bollinger bands are the narrowest they have been in a long while, a big move tends to follow: it trades the first close outside them.",
+    "how": [
+      "Entry: the 20-candle bands (2 deviations) were their narrowest of the last 120 candles within the last 5, and a candle closes outside them after closing inside.",
+      "Stop: below the middle band or the candle's low, whichever is lower (above for a sell).",
+      "Target: twice the risk."
+    ],
+    "origin": "John Bollinger, \"Bollinger on Bollinger Bands\" (2001): the squeeze.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1",
+      "H4",
+      "D1"
+    ],
+    "strategy": {
+      "name": "Bollinger squeeze breakout",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "bollinger_squeeze",
+          "lookback": 20
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.1
+      },
+      "tp_r": 2.0,
+      "cooldown_bars": 1
+    }
+  },
+  {
+    "id": "lib_orb_us",
+    "name": "US opening range breakout",
+    "family": "Session",
+    "line": "The first minutes of the New York cash session set a range; the first close beyond it that day often runs. For the US indices.",
+    "how": [
+      "Entry: after the first 15 minutes (M5) or 30 minutes (M15) from 09:30 New York time, the first close above that range buys, below it sells, the same day.",
+      "Stop: the other side of the opening range.",
+      "Target: one and a half times the risk."
+    ],
+    "origin": "Toby Crabel, \"Day Trading with Short Term Price Patterns and Opening Range Breakout\" (1990).",
+    "timeframe": "M15",
+    "timeframes": [
+      "M5",
+      "M15"
+    ],
+    "markets": [
+      "NAS100",
+      "SP500"
+    ],
+    "strategy": {
+      "name": "US opening range breakout",
+      "timeframe": "M15",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "session_breakout",
+          "session_start_utc": 570,
+          "session_range_minutes": 30,
+          "session_zone": "new_york"
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.1
+      },
+      "tp_r": 1.5,
+      "cooldown_bars": 1
+    },
+    "on_timeframe": {
+      "M5": {
+        "entry": {
+          "model": {
+            "session_range_minutes": 15
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "lib_orb_dax",
+    "name": "DAX opening range breakout",
+    "family": "Session",
+    "line": "The first minutes of the Frankfurt cash session set a range; the first close beyond it that day often runs. For the DAX.",
+    "how": [
+      "Entry: after the first 15 minutes (M5) or 30 minutes (M15) from 09:00 Frankfurt time, the first close above that range buys, below it sells, the same day.",
+      "Stop: the other side of the opening range.",
+      "Target: one and a half times the risk."
+    ],
+    "origin": "Toby Crabel, \"Day Trading with Short Term Price Patterns and Opening Range Breakout\" (1990), on the Frankfurt open.",
+    "timeframe": "M15",
+    "timeframes": [
+      "M5",
+      "M15"
+    ],
+    "markets": [
+      "GER40"
+    ],
+    "strategy": {
+      "name": "DAX opening range breakout",
+      "timeframe": "M15",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "session_breakout",
+          "session_start_utc": 480,
+          "session_range_minutes": 30,
+          "session_zone": "london"
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.1
+      },
+      "tp_r": 1.5,
+      "cooldown_bars": 1
+    },
+    "on_timeframe": {
+      "M5": {
+        "entry": {
+          "model": {
+            "session_range_minutes": 15
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "lib_inside_bar",
+    "name": "Inside bar breakout",
+    "family": "Breakout",
+    "line": "A candle inside the one before it is a pause; it trades the break of the bigger candle, only the way the daily trend points.",
+    "how": [
+      "Entry: a candle sits inside the one before it (the mother); a later close beyond the mother's high buys, beyond its low sells, with the trend (a faster average above a slower one for a buy).",
+      "Stop: the other end of the mother candle.",
+      "Target: twice the risk."
+    ],
+    "origin": "The inside bar, a classic price-action pattern (Toby Crabel studied it in 1990); trading it with the daily trend.",
+    "timeframe": "D1",
+    "timeframes": [
+      "H4",
+      "D1"
+    ],
+    "strategy": {
+      "name": "Inside bar breakout",
+      "timeframe": "D1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "inside_bar_breakout",
+          "fast": 20,
+          "slow": 50
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.1
+      },
+      "tp_r": 2.0,
+      "cooldown_bars": 1
+    },
+    "on_timeframe": {
+      "H4": {
+        "entry": {
+          "model": {
+            "fast": 30,
+            "slow": 120
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "lib_ema_9_21",
+    "name": "EMA 9/21 crossover",
+    "family": "Trend",
+    "line": "The fast 9 average crossing the 21: a short-term trend change, traded the way of the cross.",
+    "how": [
+      "Entry: the 9-candle exponential average crosses above the 21 (buy) or below it (sell), on a closed candle.",
+      "Stop: one and a half ATR from the entry.",
+      "Target: twice the risk."
+    ],
+    "origin": "A common short-term moving average crossover among day traders.",
+    "timeframe": "M15",
+    "timeframes": [
+      "M5",
+      "M15",
+      "M30",
+      "H1"
+    ],
+    "strategy": {
+      "name": "EMA 9/21 crossover",
+      "timeframe": "M15",
+      "entry": {
+        "kind": "ma_cross",
+        "fast": 9,
+        "fast_ma": "ema",
+        "slow": 21,
+        "slow_ma": "ema",
+        "buy": true,
+        "sell": true
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "atr",
+        "multiple": 1.5
+      },
+      "tp_r": 2.0,
+      "cooldown_bars": 1
+    }
+  },
+  {
+    "id": "lib_asian_range_london",
+    "name": "Asian range breakout",
+    "family": "Session",
+    "line": "The quiet Asian hours set a range; London's open often breaks it and runs. It trades the first close beyond that range.",
+    "how": [
+      "Entry: after the range from midnight to 07:00 London time, the first close above it buys, below it sells, the same day.",
+      "Stop: the other side of the Asian range.",
+      "Target: once the risk."
+    ],
+    "origin": "A long-standing FX and gold desk habit: the London open breaks the range the Asian session built overnight.",
+    "timeframe": "M15",
+    "timeframes": [
+      "M5",
+      "M15",
+      "M30",
+      "H1"
+    ],
+    "strategy": {
+      "name": "Asian range breakout",
+      "timeframe": "M15",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "session_breakout",
+          "session_start_utc": 0,
+          "session_range_minutes": 420,
+          "session_zone": "london"
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.1
+      },
+      "tp_r": 1.0,
+      "cooldown_bars": 1
+    }
+  },
+  {
+    "id": "lib_orb_london_metals",
+    "name": "London opening range breakout",
+    "family": "Session",
+    "line": "The first minutes after 08:00 London set a range; it enters on a strong close beyond that range on the right side of today's VWAP. For gold and Bitcoin.",
+    "how": [
+      "Entry: after the first 15 minutes (M5) or 30 minutes (M15) from 08:00 London time, the first strong close beyond the range on the trade's side of daily VWAP.",
+      "Stop: the other side of the opening range.",
+      "Target: one and a half times the risk."
+    ],
+    "origin": "Toby Crabel's opening range breakout (1990) on the London open, confirmed by VWAP and a strong close.",
+    "timeframe": "M15",
+    "timeframes": [
+      "M5",
+      "M15"
+    ],
+    "markets": [
+      "XAUUSD",
+      "BTCUSD"
+    ],
+    "strategy": {
+      "name": "London opening range breakout",
+      "timeframe": "M15",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "session_breakout",
+          "session_start_utc": 480,
+          "session_range_minutes": 30,
+          "session_zone": "london"
+        }
+      },
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "vwap_side",
+          "anchor": "day"
+        },
+        {
+          "kind": "candle",
+          "pattern": "strong_close"
+        }
+      ],
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.1
+      },
+      "tp_r": 1.5,
+      "cooldown_bars": 1
+    },
+    "on_timeframe": {
+      "M5": {
+        "entry": {
+          "model": {
+            "session_range_minutes": 15
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "lib_orb_ny_metals",
+    "name": "New York opening range breakout",
+    "family": "Session",
+    "line": "The first minutes of the New York cash open set a range; it enters on a strong close beyond that range on the right side of today's VWAP. For gold and Bitcoin.",
+    "how": [
+      "Entry: after the first 15 minutes (M5) or 30 minutes (M15) from 09:30 New York time, the first strong close beyond the range on the trade's side of daily VWAP.",
+      "Stop: the other side of the opening range.",
+      "Target: one and a half times the risk."
+    ],
+    "origin": "Toby Crabel's opening range breakout (1990) on the US cash open, confirmed by VWAP and a strong close.",
+    "timeframe": "M15",
+    "timeframes": [
+      "M5",
+      "M15"
+    ],
+    "markets": [
+      "XAUUSD",
+      "BTCUSD"
+    ],
+    "strategy": {
+      "name": "New York opening range breakout",
+      "timeframe": "M15",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "session_breakout",
+          "session_start_utc": 570,
+          "session_range_minutes": 30,
+          "session_zone": "new_york"
+        }
+      },
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "vwap_side",
+          "anchor": "day"
+        },
+        {
+          "kind": "candle",
+          "pattern": "strong_close"
+        }
+      ],
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.1
+      },
+      "tp_r": 1.5,
+      "cooldown_bars": 1
+    },
+    "on_timeframe": {
+      "M5": {
+        "entry": {
+          "model": {
+            "session_range_minutes": 15
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "lib_rsi2_intraday",
+    "name": "RSI(2) pullback, intraday",
+    "family": "Reversal",
+    "line": "Connors' RSI(2) on shorter candles: buy a sharp dip while price is above its 200 average, out when it closes back above the 5 average.",
+    "how": [
+      "Entry: the close is above the 200-candle average and the 2-candle RSI is under 10 (a sell: below the average and RSI over 90).",
+      "Stop: 3 ATR from the entry, a safety net.",
+      "Target: 2R, unless a candle closes above the 5-candle average first (below it for a sell)."
+    ],
+    "origin": "Larry Connors and Cesar Alvarez (2008), run on intraday candles as many traders use it.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1"
+    ],
+    "strategy": {
+      "name": "RSI(2) pullback, intraday",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "rsi_pullback",
+          "slow": 200
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "atr",
+        "multiple": 3.0
+      },
+      "tp_r": 2.0,
+      "cooldown_bars": 0,
+      "exits": {
+        "close_past_average": 5
+      }
+    }
+  },
+  {
+    "id": "lib_inside_bar_intraday",
+    "name": "Inside bar breakout, intraday",
+    "family": "Breakout",
+    "line": "A candle inside the one before it is a pause; the close beyond the mother candle with the trend often starts the next leg.",
+    "how": [
+      "Entry: a candle sits inside the one before it (the mother), then a candle closes beyond the mother's high (buy) or low (sell) with the 20 average on the right side of the 50.",
+      "Stop: just beyond the mother candle's other side.",
+      "Target: twice the risk."
+    ],
+    "origin": "A classic price-action pattern, popular on daily charts and used intraday as well.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M30",
+      "H1"
+    ],
+    "strategy": {
+      "name": "Inside bar breakout, intraday",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "inside_bar_breakout",
+          "fast": 20,
+          "slow": 50
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.1
+      },
+      "tp_r": 2.0,
+      "cooldown_bars": 1
+    }
+  },
+  {
+    "id": "lib_channel_atr_trail",
+    "name": "Channel breakout with ATR trail, intraday",
+    "family": "Breakout",
+    "line": "The 20-candle channel breakout on short candles, with a 2 ATR stop and a 3 ATR trail that lets a runner go.",
+    "how": [
+      "Entry: a close above the highest high of the last 20 candles buys; below the lowest low sells.",
+      "Stop: 2 ATR from the entry; to breakeven at 1.5R, then 3 ATR behind price from 2R.",
+      "Target: eight times the risk, or wherever the trail closes it."
+    ],
+    "origin": "Richard Donchian's channel and the Turtles' breakout, with Chuck LeBeau's ATR trail.",
+    "timeframe": "M30",
+    "timeframes": [
+      "M15",
+      "M30"
+    ],
+    "strategy": {
+      "name": "Channel breakout with ATR trail, intraday",
+      "timeframe": "M30",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "donchian_breakout",
+          "lookback": 20
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "atr",
+        "multiple": 2.0
+      },
+      "tp_r": 8.0,
+      "exits": {
+        "breakeven_r": 1.5,
+        "lock_r": 0.1,
+        "trail_after_r": 2.0,
+        "trail_atr": 3.0
+      }
+    }
+  },
+  {
+    "id": "lib_turtle55_intraday",
+    "name": "55-candle breakout, 20-candle exit",
+    "family": "Breakout",
+    "line": "Turtle System 2 on H1 and H4: the 55-candle breakout, out when price breaks the 20-candle low behind it.",
+    "how": [
+      "Entry: a close above the highest high of the last 55 candles buys; below the lowest low sells.",
+      "Stop: 2 ATR from the entry, then behind the lowest low (a sell: highest high) of the last 20 candles.",
+      "Target: 6R. The 20-candle stop usually closes it first."
+    ],
+    "origin": "Richard Dennis and William Eckhardt's Turtle System 2 (1983), on shorter candles.",
+    "timeframe": "H4",
+    "timeframes": [
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "55-candle breakout, 20-candle exit",
+      "timeframe": "H4",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "donchian_breakout",
+          "lookback": 55
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "atr",
+        "multiple": 2.0
+      },
+      "tp_r": 6.0,
+      "cooldown_bars": 1,
+      "exits": {
+        "trail_bars": 20
+      }
+    }
+  },
+  {
+    "id": "lib_ema_cross_trend",
+    "name": "EMA 20/50 cross with the 200 trend",
+    "family": "Trend",
+    "line": "The 20 EMA crossing the 50, taken only the way the 50 sits against the 200: crosses against the bigger trend are left alone.",
+    "how": [
+      "Entry: the 20 EMA crosses above the 50 EMA while the 50 EMA is above the 200 EMA buys; the mirror sells.",
+      "Stop: 2 ATR from the entry; from 1R in profit it trails 2.5 ATR behind price.",
+      "Target: three times the risk, or wherever the trail closes it."
+    ],
+    "origin": "Moving average crossovers with a long-trend filter, a standard trend-following rule (in place of an ADX filter, which the engine does not have).",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "EMA 20/50 cross with the 200 trend",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "ma_cross",
+        "fast": 20,
+        "fast_ma": "ema",
+        "slow": 50,
+        "slow_ma": "ema",
+        "buy": true,
+        "sell": true
+      },
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "ema_trend",
+          "fast": 50,
+          "slow": 200,
+          "timeframe": ""
+        }
+      ],
+      "stop": {
+        "mode": "atr",
+        "multiple": 2.0
+      },
+      "tp_r": 3.0,
+      "cooldown_bars": 1,
+      "exits": {
+        "trail_after_r": 1.0,
+        "trail_atr": 2.5
+      }
+    }
+  },
+  {
+    "id": "lib_trend_pullback_swing",
+    "name": "Trend pullback, swing",
+    "family": "Trend",
+    "line": "In a trend on H4 or daily candles, price dips to the 20 average and closes back away from it: it joins the trend there.",
+    "how": [
+      "Entry: the 20 average is above the 50; the candle before touched or closed under the 20 and this one closes back above it, up on the candle (the mirror sells).",
+      "Stop: just beyond the low of the two candles (high for a sell).",
+      "Target: twice the risk."
+    ],
+    "origin": "The pullback-to-the-average entry swing traders use, on H4 and daily candles.",
+    "timeframe": "D1",
+    "timeframes": [
+      "H4",
+      "D1"
+    ],
+    "strategy": {
+      "name": "Trend pullback, swing",
+      "timeframe": "D1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "trend_pullback",
+          "fast": 20,
+          "slow": 50
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.25
+      },
+      "tp_r": 2.0,
+      "cooldown_bars": 1
+    }
+  },
+  {
+    "id": "lib_level_failed_break_bos",
+    "name": "Weekly/monthly failed break with BOS confirmation",
+    "family": "Levels",
+    "line": "When price sweeps last week's or last month's high or low and closes back inside, it waits for a structure break (CHoCH, BOS or MSS) to confirm the turn before entering.",
+    "how": [
+      "Entry: a failed break of a previous week or month high or low, followed within 10 candles by a CHoCH, BOS or MSS in the reversal direction.",
+      "Stop: just beyond the swept extreme; moves to break-even at 1R.",
+      "Target: the opposite end of that previous week or month range."
+    ],
+    "origin": "Higher-timeframe weekly/monthly liquidity sweep confirmed by a shift in market structure before entering.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "Weekly/monthly failed break with BOS confirmation",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "failed_break",
+        "periods": [
+          "week",
+          "month"
+        ],
+        "aim": "opposite"
+      },
+      "also": [
+        {
+          "kind": "structure_break",
+          "kinds": [
+            "choch",
+            "bos",
+            "mss"
+          ]
+        }
+      ],
+      "within_bars": 10,
+      "with_bias_only": false,
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.15
+      },
+      "tp_r": 0,
+      "cooldown_bars": 1,
+      "exits": {
+        "breakeven_r": 1.0,
+        "lock_r": 0.1
+      }
+    }
+  },
+  {
+    "id": "lib_level_cluster_bos",
+    "name": "Level cluster with BOS confirmation",
+    "family": "Levels",
+    "line": "Where day, week and month levels cluster together, it skips the blind touch and waits for a structure break (CHoCH, BOS or MSS) to confirm the reversal.",
+    "how": [
+      "Entry: price rejects a cluster of two or more day, week or month levels within 0.5 ATR, confirmed within 8 candles by a CHoCH, BOS or MSS in the same direction.",
+      "Stop: just beyond the cluster or swing extreme; moves to break-even at 1R.",
+      "Target: the next level cluster the other way, at least 1R away; else the next period line."
+    ],
+    "origin": "Confluence of higher-timeframe levels confirmed by a shift in market structure.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "Level cluster with BOS confirmation",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "level_cluster",
+        "lines": [
+          "PDH",
+          "PDL",
+          "PDM",
+          "PWH",
+          "PWL",
+          "PMH",
+          "PML",
+          "PMM"
+        ],
+        "width_atr": 0.5,
+        "min_lines": 2,
+        "aim": "next_cluster"
+      },
+      "also": [
+        {
+          "kind": "structure_break",
+          "kinds": [
+            "choch",
+            "bos",
+            "mss"
+          ]
+        }
+      ],
+      "within_bars": 8,
+      "with_bias_only": false,
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.15
+      },
+      "tp_r": 0,
+      "cooldown_bars": 1,
+      "exits": {
+        "breakeven_r": 1.0,
+        "lock_r": 0.1
+      }
+    }
+  },
+  {
+    "id": "lib_bos_confirmed_room",
+    "name": "Confirmed BOS with strong close and room",
+    "family": "Trend",
+    "line": "Trades a break of structure only when the higher timeframe agrees, the candle closes with conviction, and no day, week or month level blocks right ahead.",
+    "how": [
+      "Entry: a BOS with higher-timeframe bias aligned, a strong displacement close, and at least 0.75 ATR before any day, week or month level ahead.",
+      "Stop: beyond the broken structure swing; moves to break-even at 1R.",
+      "Target: the next structural level at least 1.5R away, else 2.5R."
+    ],
+    "origin": "Market-structure continuation filtered to avoid weak trap wicks and entries straight into higher-timeframe highs or lows.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "Confirmed BOS with strong close and room",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "structure_break",
+        "kinds": [
+          "bos"
+        ]
+      },
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "htf_bias",
+          "timeframe": "H4"
+        },
+        {
+          "kind": "away_from_level",
+          "max_atr": 0.75
+        },
+        {
+          "kind": "candle",
+          "pattern": "strong_close"
+        }
+      ],
+      "stop": {
+        "mode": "structure_break"
+      },
+      "tp_r": 2.5,
+      "target": {
+        "mode": "next_level",
+        "min_r": 1.5,
+        "fallback_r": 2.5
+      },
+      "exits": {
+        "breakeven_r": 1.0,
+        "lock_r": 0.1
+      }
+    }
+  },
+  {
+    "id": "lib_bos_ob_retest",
+    "name": "BOS then order block retest",
+    "family": "Trend",
+    "line": "Instead of chasing a break of structure, it waits for price to pull back into the fresh order block and close back in the break's direction.",
+    "how": [
+      "Entry: a BOS, CHoCH or MSS followed within 15 candles by a first return and close out of a fresh order block, with higher-timeframe bias and at least 0.5 ATR of room ahead.",
+      "Stop: beyond the far side of the order block.",
+      "Target: the next structural level at least 1.5R away, else 2.5R."
+    ],
+    "origin": "Break of structure followed by pullback confirmation into the originating order block.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "BOS then order block retest",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "order_block",
+        "pivot": 2,
+        "max_age": 60,
+        "fresh": true
+      },
+      "also": [
+        {
+          "kind": "structure_break",
+          "kinds": [
+            "bos",
+            "choch",
+            "mss"
+          ]
+        }
+      ],
+      "within_bars": 15,
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "htf_bias",
+          "timeframe": "H4"
+        },
+        {
+          "kind": "away_from_level",
+          "max_atr": 0.5
+        }
+      ],
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.15
+      },
+      "tp_r": 2.5,
+      "target": {
+        "mode": "next_level",
+        "min_r": 1.5,
+        "fallback_r": 2.5
+      },
+      "cooldown_bars": 1
+    }
+  },
+  {
+    "id": "lib_bos_fvg_retest",
+    "name": "BOS then fair value gap retest",
+    "family": "Trend",
+    "line": "Waits for a break of structure, then enters only when price pulls back into the fair value gap and rejects back in the trend's direction.",
+    "how": [
+      "Entry: a BOS, CHoCH or MSS followed within 12 candles by a fair value gap retest (at least 0.25 ATR) closing away from it, with higher-timeframe bias and room ahead.",
+      "Stop: beyond the retest swing.",
+      "Target: the next structural level at least 1.5R away, else 2.5R."
+    ],
+    "origin": "Structure break confirmed by a pullback into the displacement imbalance.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "BOS then fair value gap retest",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "fvg_retest",
+          "min_gap_atr": 0.25
+        }
+      },
+      "also": [
+        {
+          "kind": "structure_break",
+          "kinds": [
+            "bos",
+            "choch",
+            "mss"
+          ]
+        }
+      ],
+      "within_bars": 12,
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "htf_bias",
+          "timeframe": "H4"
+        },
+        {
+          "kind": "away_from_level",
+          "max_atr": 0.5
+        }
+      ],
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.2
+      },
+      "tp_r": 2.5,
+      "target": {
+        "mode": "next_level",
+        "min_r": 1.5,
+        "fallback_r": 2.5
+      },
+      "cooldown_bars": 1
+    }
+  },
+  {
+    "id": "lib_sweep_choch_reversal",
+    "name": "Liquidity sweep with CHoCH confirmation",
+    "family": "Reversal",
+    "line": "After stops are swept beyond the 20-candle high or low, it waits for a change of character (CHoCH, BOS or MSS) before entering the reversal.",
+    "how": [
+      "Entry: a 20-candle liquidity sweep followed within 8 candles by a CHoCH, BOS or MSS in the reversal direction, with at least 0.5 ATR before any period level ahead.",
+      "Stop: beyond the sweep extreme; moves to break-even at 1R.",
+      "Target: two and a half times the risk."
+    ],
+    "origin": "Stop-run reversal that waits for market structure confirmation instead of fading the raw wick.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "Liquidity sweep with CHoCH confirmation",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "liquidity_sweep",
+          "lookback": 20,
+          "higher_timeframe_trend": false
+        }
+      },
+      "also": [
+        {
+          "kind": "structure_break",
+          "kinds": [
+            "choch",
+            "bos",
+            "mss"
+          ]
+        }
+      ],
+      "within_bars": 8,
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "away_from_level",
+          "max_atr": 0.5
+        }
+      ],
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.2
+      },
+      "tp_r": 2.5,
+      "cooldown_bars": 1,
+      "exits": {
+        "breakeven_r": 1.0,
+        "lock_r": 0.1
+      }
+    }
+  },
+  {
+    "id": "lib_level_bounce_confirmed",
+    "name": "Support/resistance bounce with confirmation",
+    "family": "Levels",
+    "line": "Trades a bounce off a multi-touch support or resistance zone only with higher-timeframe alignment, a strong close, and room ahead.",
+    "how": [
+      "Entry: a bounce off a level touched at least twice, confirmed by higher-timeframe bias, a strong close, and at least 0.5 ATR before any period level ahead.",
+      "Stop: beyond the rejection candle's extreme.",
+      "Target: the next structural level at least 1.5R away, else 2R."
+    ],
+    "origin": "Horizontal support and resistance trading with trend alignment and candle confirmation.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "Support/resistance bounce with confirmation",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "level_bounce",
+        "min_touches": 2
+      },
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "htf_bias",
+          "timeframe": "H4"
+        },
+        {
+          "kind": "candle",
+          "pattern": "strong_close"
+        },
+        {
+          "kind": "away_from_level",
+          "max_atr": 0.5
+        }
+      ],
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.2
+      },
+      "tp_r": 2.0,
+      "target": {
+        "mode": "next_level",
+        "min_r": 1.5,
+        "fallback_r": 2.0
+      },
+      "cooldown_bars": 1
+    }
+  },
+  {
+    "id": "lib_breakout_confirmed_runner",
+    "name": "Confirmed channel breakout, let it run",
+    "family": "Breakout",
+    "line": "Trades a 20-candle breakout only with the 50/200 trend, a strong close and clear room ahead, then trails behind winners.",
+    "how": [
+      "Entry: a close beyond the 20-candle high or low with EMA 50/200 aligned, a strong close, and at least 0.5 ATR before any period level ahead.",
+      "Stop: 2 ATR from entry; to break-even at 1.5R, then trails 2.5 ATR from 2R.",
+      "Target: six times the risk, or wherever the trail closes it."
+    ],
+    "origin": "Donchian channel breakout gated by long-trend alignment, displacement close and level clearance.",
+    "timeframe": "H4",
+    "timeframes": [
+      "H1",
+      "H4",
+      "D1"
+    ],
+    "strategy": {
+      "name": "Confirmed channel breakout, let it run",
+      "timeframe": "H4",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "donchian_breakout",
+          "lookback": 20
+        }
+      },
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "ema_trend",
+          "fast": 50,
+          "slow": 200,
+          "timeframe": ""
+        },
+        {
+          "kind": "candle",
+          "pattern": "strong_close"
+        },
+        {
+          "kind": "away_from_level",
+          "max_atr": 0.5
+        }
+      ],
+      "stop": {
+        "mode": "atr",
+        "multiple": 2.0
+      },
+      "tp_r": 6.0,
+      "cooldown_bars": 1,
+      "exits": {
+        "breakeven_r": 1.5,
+        "lock_r": 0.1,
+        "trail_after_r": 2.0,
+        "trail_atr": 2.5
+      }
+    }
+  },
+  {
+    "id": "lib_pullback_confirmed",
+    "name": "Confirmed trend pullback with VWAP",
+    "family": "Trend",
+    "line": "In an aligned trend, buys a pullback to the 20 average only above daily VWAP with a strong close and room ahead; sells mirror it.",
+    "how": [
+      "Entry: a 20/50 trend pullback with the higher timeframe aligned, closing strongly on the trade's side of daily VWAP with at least 0.5 ATR before any period level ahead.",
+      "Stop: beyond the pullback's swing; moves to break-even at 1R.",
+      "Target: two and a half times the risk."
+    ],
+    "origin": "Trend-following pullback combining moving averages, intraday VWAP value and displacement close.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1"
+    ],
+    "strategy": {
+      "name": "Confirmed trend pullback with VWAP",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "trend_pullback",
+          "fast": 20,
+          "slow": 50,
+          "higher_timeframe_trend": true,
+          "higher_timeframe_factor": 4
+        }
+      },
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "vwap_side",
+          "anchor": "day"
+        },
+        {
+          "kind": "candle",
+          "pattern": "strong_close"
+        },
+        {
+          "kind": "away_from_level",
+          "max_atr": 0.5
+        }
+      ],
+      "stop": {
+        "mode": "last_swing",
+        "pad_atr": 0.25
+      },
+      "tp_r": 2.5,
+      "cooldown_bars": 1,
+      "exits": {
+        "breakeven_r": 1.0,
+        "lock_r": 0.1
+      }
+    }
+  },
+  {
+    "id": "lib_bos_choch_runner",
+    "name": "Confirmed BOS runner with room",
+    "family": "Trend",
+    "line": "Joins a confirmed break of structure with higher-timeframe alignment, a strong close and room before period levels, then trails behind big moves.",
+    "how": [
+      "Entry: a BOS with higher-timeframe bias aligned, a strong close, and at least 0.75 ATR before any day, week or month level ahead.",
+      "Stop: beyond the broken swing; moves to break-even at 1R and trails 2 ATR from 2R.",
+      "Target: six times the risk, or wherever the trail closes it."
+    ],
+    "origin": "Structure continuation runner filtered against trap candles and nearby higher-timeframe levels.",
+    "timeframe": "H1",
+    "timeframes": [
+      "M15",
+      "M30",
+      "H1",
+      "H4"
+    ],
+    "strategy": {
+      "name": "Confirmed BOS runner with room",
+      "timeframe": "H1",
+      "entry": {
+        "kind": "structure_break",
+        "kinds": [
+          "bos"
+        ]
+      },
+      "with_bias_only": false,
+      "confirmations": [
+        {
+          "kind": "htf_bias",
+          "timeframe": "H4"
+        },
+        {
+          "kind": "away_from_level",
+          "max_atr": 0.75
+        },
+        {
+          "kind": "candle",
+          "pattern": "strong_close"
+        }
+      ],
+      "stop": {
+        "mode": "structure_break"
+      },
+      "tp_r": 6.0,
+      "exits": {
+        "breakeven_r": 1.0,
+        "lock_r": 0.1,
+        "trail_after_r": 2.0,
+        "trail_atr": 2.0
+      }
+    }
+  },
+  {
+    "id": "lib_connors_rsi2_long_d1",
+    "name": "Connors RSI(2) dip (long only)",
+    "family": "Reversal",
+    "line": "Buys short, sharp two-day oversold dips on US equity indices only while price sits above its 200-day average, exiting as soon as it bounces above the 5-day average.",
+    "how": [
+      "Entry: daily close is above the 200-day average and the 2-day RSI is under 10 (long only — never shorts index bull trends).",
+      "Stop: 2.5 ATR safety stop from entry.",
+      "Target: 2R, or exit early on the first daily close back above the 5-day average (average hold 3–4 days, keeping overnight swap small)."
+    ],
+    "origin": "Larry Connors & Cesar Alvarez (2008), long-only US index pullback verified across 21 years (2005–2026).",
+    "timeframe": "D1",
+    "timeframes": [
+      "D1"
+    ],
+    "markets": [
+      "SP500",
+      "NAS100",
+      "GER40"
+    ],
+    "strategy": {
+      "name": "Connors RSI(2) dip (long only)",
+      "timeframe": "D1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "rsi_pullback",
+          "slow": 200,
+          "long_only": true
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "atr",
+        "multiple": 2.5
+      },
+      "tp_r": 2.0,
+      "cooldown_bars": 0,
+      "exits": {
+        "close_past_average": 5
+      }
+    }
+  },
+  {
+    "id": "lib_three_red_days_d1",
+    "name": "Three red days above 200 SMA",
+    "family": "Reversal",
+    "line": "Buys three consecutive down daily closes while a US equity index remains above its 200-day trend, exiting quickly into the rebound.",
+    "how": [
+      "Entry: three consecutive lower daily closes while the close stays above the 200-day average (long only).",
+      "Stop: 2.5 ATR safety stop from entry.",
+      "Target: 2R, or exit on the first close back above the 2-day average."
+    ],
+    "origin": "Classic institutional short-term index pullback in uptrends (2005–2026 multi-regime review).",
+    "timeframe": "D1",
+    "timeframes": [
+      "D1"
+    ],
+    "markets": [
+      "SP500",
+      "NAS100",
+      "GER40"
+    ],
+    "strategy": {
+      "name": "Three red days above 200 SMA",
+      "timeframe": "D1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "consecutive_pullback",
+          "slow": 200,
+          "long_only": true
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "atr",
+        "multiple": 2.5
+      },
+      "tp_r": 2.0,
+      "cooldown_bars": 0,
+      "exits": {
+        "close_past_average": 2
+      }
+    }
+  },
+  {
+    "id": "lib_btc_donchian_20_10_d1",
+    "name": "Bitcoin 20-day breakout, 10-day trail",
+    "family": "Breakout",
+    "line": "Long-only Turtle System 1 on daily Bitcoin: joins fresh 20-day breakouts and trails behind the 10-day low with no profit cap.",
+    "how": [
+      "Entry: daily close above the highest high of the prior 20 days (long only — avoids getting crushed shorting parabolic rallies).",
+      "Stop: 3 ATR initial stop, then trailed behind the 10-day lowest low.",
+      "Target: none — rides full multi-week crypto trends."
+    ],
+    "origin": "Richard Dennis & William Eckhardt (Turtle System 1), long-only adaptation for spot Bitcoin cycles (2014–2026).",
+    "timeframe": "D1",
+    "timeframes": [
+      "D1"
+    ],
+    "markets": [
+      "BTCUSD"
+    ],
+    "strategy": {
+      "name": "Bitcoin 20-day breakout, 10-day trail",
+      "timeframe": "D1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "donchian_breakout",
+          "lookback": 20,
+          "long_only": true
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "atr",
+        "multiple": 3.0
+      },
+      "tp_r": 6.0,
+      "cooldown_bars": 0,
+      "exits": {
+        "trail_bars": 10
+      }
+    }
+  },
+  {
+    "id": "lib_turn_of_month_d1",
+    "name": "Turn of the month",
+    "family": "Seasonal",
+    "line": "Buys an equity index at the close of the month's last trading day while it is above its 200-day average, and holds through the first days of the new month.",
+    "how": [
+      "Entry: buy at the close of the last trading day of the month while the close is above the 200-day average (long only).",
+      "Stop: 3 ATR safety stop from entry.",
+      "Target: 3R, or close at the close of the fourth daily candle after entry."
+    ],
+    "origin": "Lakonishok & Smidt 1988 (turn-of-the-month effect); McConnell & Xu 2008 (equity returns at the turn of the month).",
+    "timeframe": "D1",
+    "timeframes": [
+      "D1"
+    ],
+    "markets": [
+      "SP500",
+      "NAS100"
+    ],
+    "strategy": {
+      "name": "Turn of the month",
+      "timeframe": "D1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "turn_of_month",
+          "slow": 200,
+          "long_only": true
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "atr",
+        "multiple": 3.0
+      },
+      "tp_r": 3.0,
+      "cooldown_bars": 0,
+      "exits": {
+        "exit_after_bars": 4
+      }
+    }
+  },
+  {
+    "id": "lib_ibs_reversion_d1",
+    "name": "Internal bar strength dip above 200 SMA",
+    "family": "Reversal",
+    "line": "Buys a daily close in the bottom fifth of the day's range while an equity index is above its 200-day average, and exits on the rebound or after five days.",
+    "how": [
+      "Entry: internal bar strength (close - low) / (high - low) under 0.2 while the close is above the 200-day average (long only).",
+      "Stop: 3 ATR safety stop from entry.",
+      "Target: 3R, a close above the 5-day average, or the close of the fifth daily candle after entry."
+    ],
+    "origin": "Internal bar strength mean reversion on equity indices (Pagonidis 2013, The IBS effect: mean reversion in equity ETFs).",
+    "timeframe": "D1",
+    "timeframes": [
+      "D1"
+    ],
+    "markets": [
+      "SP500",
+      "NAS100"
+    ],
+    "strategy": {
+      "name": "Internal bar strength dip above 200 SMA",
+      "timeframe": "D1",
+      "entry": {
+        "kind": "research",
+        "model": {
+          "setup": "ibs_reversion",
+          "slow": 200,
+          "long_only": true
+        }
+      },
+      "with_bias_only": false,
+      "stop": {
+        "mode": "atr",
+        "multiple": 3.0
+      },
+      "tp_r": 3.0,
+      "cooldown_bars": 0,
+      "exits": {
+        "close_past_average": 5,
+        "exit_after_bars": 5
+      }
+    }
+  }
+]

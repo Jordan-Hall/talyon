@@ -1,0 +1,77 @@
+# Environment and secrets
+harness.env
+*.env
+!harness.env.example
+!*.env.example
+*.jks
+*.keystore
+keystore.properties
+android/local.properties
+.brand-pack/
+/brands-private/
+/deploy-private/
+
+# Rust
+target/
+
+# Android / Gradle
+.gradle/
+**/build/
+android/app/.cxx/
+
+# Node / Web
+node_modules/
+.pnpm-store/
+web/dist/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+env/
+venv/
+ENV/
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# iOS
+ios/*.xcodeproj/
+ios/*.xcworkspace/
+ios/build/
+
+# Desktop installers & staging
+desktop/windows/dist/
+desktop/windows/publish/
+desktop/windows/NativeBin/
+desktop/macos/build/
+deploy/windows/stage/
+deploy/windows/dist/
+
+# Local runtime state & databases (anchored to repo root so source folders like .../data/ are never ignored)
+/state/
+/logs/
+/data/
+/backups/
+/secrets/
+/dist/
+/build/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.session
+*.session-journal
+*.har
+.audit/
+.settings_snapshot.json
+
+# IDEs & OS
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

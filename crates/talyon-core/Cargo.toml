@@ -1,0 +1,151 @@
+[package]
+name = "talyon-core"
+version.workspace = true
+edition = "2024"
+description = "talyon family: multi-broker trading engine, risk ledger, signal channel router, and broker-wire 1.0 execution core"
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+documentation = "https://docs.rs/talyon-core"
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+name = "talyon_core"
+crate-type = ["lib", "cdylib"]
+
+[[bin]]
+name = "talyon-cored"
+path = "src/bin/talyon-cored.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10.9"
+# Order flow studies and the on-device engine, shared with gd-hub.
+talyon-orderflow = { version = "0.1.0", path = "../talyon-orderflow" }
+# Pine Script v4/v5/v6 compiler, bar-by-bar VM, 34+ TA studies and dual-mode backtester.
+talyon-pine = { version = "0.1.0", path = "../talyon-pine" }
+# Pure modular charting studies shared by native and browser WASM.
+talyon-studies = { version = "0.1.0", path = "../talyon-studies" }
+# The bounded chart-script vocabulary is shared by native and browser WASM.
+rhai = { version = "1.26", default-features = false, features = ["std", "sync", "no_module", "no_time", "no_custom_syntax"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.129"
+rhai = { version = "1.26", default-features = false, features = ["wasm-bindgen"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+talyon-alerts = { version = "0.1.0", path = "../talyon-alerts" }
+talyon-sizing = { version = "0.1.0", path = "../talyon-sizing" }
+talyon-propguard = { version = "0.1.0", path = "../talyon-propguard" }
+talyon-orders = { version = "0.1.0", path = "../talyon-orders" }
+talyon-positions = { version = "0.1.0", path = "../talyon-positions" }
+talyon-copier = { version = "0.1.0", path = "../talyon-copier" }
+talyon-analytics = { version = "0.1.0", path = "../talyon-analytics" }
+talyon-scanner = { version = "0.1.0", path = "../talyon-scanner" }
+talyon-exec-audit = { version = "0.1.0", path = "../talyon-exec-audit" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal"] }
+axum = { version = "0.7", features = ["json"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures = "0.3"
+async-trait = "0.1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+uuid = { version = "1", features = ["v4"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "1"
+rand = "0.8"
+bytes = "1"
+toml = "0.8"
+# Direct broker TCP client, off unless the feature below turns it on. Optional so
+# the default build neither compiles it nor links a socket.
+broker-wire-session = { version = "1.0", optional = true }
+broker-wire-fix = { version = "1.0", optional = true }
+# rustls-only; safe to link into the Android NDK build.
+broker-wire-webterm = "1.0"
+
+[features]
+# Turns on the direct broker TCP transport. Pulls in wire-session with its `live`
+# feature, which trips the codec's own tripwire -- so this is the deliberate arm.
+# Off by default: the web terminal is the default transport.
+mt5-native-transport = ["dep:broker-wire-session", "broker-wire-session/live"]
+# The FIX seam. A published protocol and a broker-issued credential, so no
+# gate beyond compiling it in; the order path is still refused in every build.
+fix-transport = ["dep:broker-wire-fix"]
+# The C ABI the iOS app links (src/ios.rs, include/gd_core.h). Built as a
+# static library for the XCFramework: see .github/workflows/ios.yml.
+ios-ffi = []
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+android_logger = "0.14"
+log = "0.4"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tempfile = "3"
+# Tests list every function the script engine exposes (gen_fn_signatures).
+rhai = { version = "1.26", default-features = false, features = ["std", "sync", "no_module", "no_time", "no_custom_syntax", "metadata"] }
+
+[build-dependencies]
+cc = "1"
+
+# Read-only soak of the native transport through a fault-injecting proxy.
+[[example]]
+name = "native_soak"
+required-features = ["mt5-native-transport"]
+
+# Demo-only: an order whose reply is cut, then reconciliation (0.01 lots, cleaned up).
+[[example]]
+name = "native_fault_order"
+required-features = ["mt5-native-transport"]
+
+# Read-only, demo only: how far back tick and bar history go, timed.
+[[example]]
+name = "native_history_depth"
+required-features = ["mt5-native-transport"]
+
+# Read-only, demo only: the FX majors' daily candles and symbol terms (swap).
+[[example]]
+name = "native_fx_bars"
+required-features = ["mt5-native-transport"]
+
+# Read-only: how old quotes are when they arrive over the native transport.
+[[example]]
+name = "native_quote_age"
+required-features = ["mt5-native-transport"]
+
+# Demo-only order timing over the native transport (opens and closes 0.01 lots).
+[[example]]
+name = "native_order_timing"
+required-features = ["mt5-native-transport"]
+
+# Demo-only: two accounts in one process; 0.01 lots on the first, then closed.
+[[example]]
+name = "native_two_accounts"
+required-features = ["mt5-native-transport"]
+
+# Read-only comparison of the web-terminal transport with the native one.
+[[example]]
+name = "webterm_check"
+required-features = ["mt5-native-transport"]
+
+# Read-only: position times against native, and a tick stream across a redial.
+[[example]]
+name = "webterm_redial"
+required-features = ["mt5-native-transport"]
+
+# Demo-only: every command the desk sends, checked against the broker's book.
+[[example]]
+name = "transport_check"
+required-features = ["mt5-native-transport"]
+
+# Read-only: how long the native session takes to show an account and a price.
+[[example]]
+name = "native_connect_timing"
+required-features = ["mt5-native-transport"]
+
+[package.metadata.docs.rs]
+all-features = true

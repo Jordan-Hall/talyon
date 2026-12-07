@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Stand-in picture for launchers older than Android 12: bars where the text sits. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="110dp"
+    android:height="40dp"
+    android:viewportWidth="110"
+    android:viewportHeight="40">
+    <path android:fillColor="@color/widget_bg" android:pathData="M0,0h110v40h-110z" />
+    <path android:fillColor="@color/widget_primary" android:pathData="M12,8h50v7h-50z" />
+    <path android:fillColor="@color/widget_track" android:pathData="M12,20h86v5h-86z" />
+    <path android:fillColor="@color/widget_up" android:pathData="M12,20h33v5h-33z" />
+    <path android:fillColor="@color/widget_primary" android:pathData="M12,30h70v5h-70z" />
+</vector>

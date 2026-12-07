@@ -1,0 +1,10 @@
+//@version=4
+strategy("Breakout v4", overlay=true)
+len = input(30, minval=2)
+hi = highest(high, len)[1]
+lo = lowest(low, len)[1]
+a = atr(14)
+strategy.entry("L", strategy.long, when = close > hi)
+strategy.entry("S", strategy.short, when = close < lo)
+strategy.exit("xL", "L", stop = strategy.position_avg_price - a * 2, limit = strategy.position_avg_price + a * 2)
+strategy.exit("xS", "S", stop = strategy.position_avg_price + a * 2, limit = strategy.position_avg_price - a * 2)

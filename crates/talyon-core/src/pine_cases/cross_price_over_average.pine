@@ -1,0 +1,10 @@
+//@version=5
+strategy("Close crosses an average", overlay=true)
+slow = ta.sma(close, 50)
+a = ta.atr(14)
+if ta.crossover(close, slow)
+    strategy.entry("L", strategy.long)
+if ta.crossunder(close, slow)
+    strategy.entry("S", strategy.short)
+strategy.exit("xL", "L", stop = strategy.position_avg_price - a * 2, limit = strategy.position_avg_price + a * 4)
+strategy.exit("xS", "S", stop = strategy.position_avg_price + a * 2, limit = strategy.position_avg_price - a * 4)

@@ -1,0 +1,22 @@
+[package]
+name = "talyon-chart-gpu"
+version.workspace = true
+edition = "2021"
+description = "talyon workspace: low-latency instanced GPU chart renderer and DOM ladder engine"
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+# Direct OS GPU instanced pipeline (Metal / Direct3D / OpenGL-Vulkan) is the default fast path:
+# zero GPU->CPU readback, zero per-frame allocations, 1 instanced draw call per frame.
+default = []
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+talyon-orderflow = { version = "0.1.0", path = "../talyon-orderflow" }
+talyon-sizing = { version = "0.1.0", path = "../talyon-sizing" }
+talyon-studies = { version = "0.1.0", path = "../talyon-studies" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

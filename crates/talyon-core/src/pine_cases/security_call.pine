@@ -1,0 +1,6 @@
+//@version=5
+strategy("Daily filter", overlay=true)
+dailyClose = request.security(syminfo.tickerid, "D", close)
+hi = ta.highest(high, 20)[1]
+if close > hi and close > dailyClose
+    strategy.entry("L", strategy.long)

@@ -1,0 +1,23 @@
+{
+  "type": "signal",
+  "id": 2,
+  "kind": "management",
+  "channel_id": -1001000000010,
+  "channel": "JT Gold VIP",
+  "message_id": 1002,
+  "reply_to": 1001,
+  "edited": false,
+  "voice": false,
+  "at_ms": 1790000000002,
+  "received_ms": 1790447187506,
+  "text": "Move SL to 4385",
+  "call": null,
+  "actions": [
+    {
+      "type": "set_stop",
+      "price": 4385.0
+    }
+  ],
+  "repeat": false,
+  "reference_price": 4390.0
+}

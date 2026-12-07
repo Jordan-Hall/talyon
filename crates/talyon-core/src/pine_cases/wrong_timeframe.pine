@@ -1,0 +1,12 @@
+//@version=5
+// timeframe: 15m
+strategy("Breakout on fifteen minutes", overlay=true)
+hi = ta.highest(high, 20)[1]
+lo = ta.lowest(low, 20)[1]
+a = ta.atr(14)
+if close > hi
+    strategy.entry("L", strategy.long)
+if close < lo
+    strategy.entry("S", strategy.short)
+strategy.exit("xL", "L", stop = strategy.position_avg_price - a * 1.5, limit = strategy.position_avg_price + a * 3)
+strategy.exit("xS", "S", stop = strategy.position_avg_price + a * 1.5, limit = strategy.position_avg_price - a * 3)

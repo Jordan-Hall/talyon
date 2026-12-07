@@ -1,0 +1,17 @@
+//@version=5
+strategy("Channel breakout", overlay=true, default_qty_type=strategy.percent_of_equity, default_qty_value=10)
+// timeframe: 1h
+len = input.int(20, "Length")
+hi = ta.highest(high, len)[1]
+lo = ta.lowest(low, len)[1]
+atrv = ta.atr(14)
+longCond = close > hi
+shortCond = close < lo
+if longCond
+    strategy.entry("L", strategy.long)
+if shortCond
+    strategy.entry("S", strategy.short)
+strategy.exit("xL", "L", stop = strategy.position_avg_price - atrv * 1.5, limit = strategy.position_avg_price + atrv * 3)
+strategy.exit("xS", "S", stop = strategy.position_avg_price + atrv * 1.5, limit = strategy.position_avg_price - atrv * 3)
+plot(hi)
+plot(lo)

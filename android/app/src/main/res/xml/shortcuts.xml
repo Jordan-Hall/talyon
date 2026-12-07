@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  App Actions for the phone's own assistant (docs/research/2026-11-15-phone-assistant.md).
+
+  Every intent names MainActivity by class and this brand's package (@string/assistant_package,
+  set per flavour in app/build.gradle.kts), so the same file serves every brand. The activity
+  hands the words or feature to AssistantLink; the app's own reader and confirmation do the rest.
+  Nothing here can send an order: a spoken buy or sell only opens the app's ticket or one-tap bar.
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- "Show my positions in Talyon", "Open today's result in Talyon": fixed read-only features. -->
+    <capability android:name="actions.intent.OPEN_APP_FEATURE">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="@string/assistant_package"
+            android:targetClass="com.golddesk.mobile.MainActivity">
+            <parameter android:name="feature" android:key="feature" />
+        </intent>
+    </capability>
+
+    <!-- "Find buy 0.02 lots of gold in Talyon": free words, read by the engine's reader. -->
+    <capability android:name="actions.intent.GET_THING">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="@string/assistant_package"
+            android:targetClass="com.golddesk.mobile.MainActivity">
+            <parameter android:name="thing.name" android:key="name" />
+        </intent>
+    </capability>
+
+    <shortcut
+        android:shortcutId="assistant_positions"
+        android:shortcutShortLabel="@string/assistant_positions">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="@string/assistant_package"
+            android:targetClass="com.golddesk.mobile.MainActivity">
+            <extra android:name="feature" android:value="positions" />
+        </intent>
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+            <parameter-binding android:key="feature" android:value="@array/assistant_positions_words" />
+        </capability-binding>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="assistant_history"
+        android:shortcutShortLabel="@string/assistant_history">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="@string/assistant_package"
+            android:targetClass="com.golddesk.mobile.MainActivity">
+            <extra android:name="feature" android:value="history" />
+        </intent>
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+            <parameter-binding android:key="feature" android:value="@array/assistant_history_words" />
+        </capability-binding>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="assistant_market"
+        android:shortcutShortLabel="@string/assistant_market">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="@string/assistant_package"
+            android:targetClass="com.golddesk.mobile.MainActivity">
+            <extra android:name="feature" android:value="market notes" />
+        </intent>
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+            <parameter-binding android:key="feature" android:value="@array/assistant_market_words" />
+        </capability-binding>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="assistant_status"
+        android:shortcutShortLabel="@string/assistant_status">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="@string/assistant_package"
+            android:targetClass="com.golddesk.mobile.MainActivity">
+            <extra android:name="feature" android:value="armed" />
+        </intent>
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+            <parameter-binding android:key="feature" android:value="@array/assistant_status_words" />
+        </capability-binding>
+    </shortcut>
+</shortcuts>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="180dp"
+    android:minHeight="110dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:resizeMode="horizontal|vertical"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="70dp"
+    android:updatePeriodMillis="0"
+    android:description="@string/widget_trades_description"
+    android:previewLayout="@layout/widget_preview_trades"
+    android:previewImage="@drawable/widget_preview_trades" />

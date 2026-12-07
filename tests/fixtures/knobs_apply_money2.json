@@ -1,0 +1,751 @@
+[
+ {
+  "config": {
+   "accept_relayers": true,
+   "after_breakeven": "bank_half_then_trail",
+   "breakeven_at_pips": 77.0,
+   "breakeven_at_r": 0.7,
+   "breakeven_on_total": true,
+   "default_stop_pips": 100.0,
+   "default_symbol": "",
+   "default_target_pips": [],
+   "dialect": {
+    "aliases": [],
+    "buy_words": [],
+    "price_shift": 0,
+    "reject_any": [],
+    "require_any": [],
+    "sell_words": [],
+    "symbols": []
+   },
+   "entry_offset_pips": 12.0,
+   "exit": {
+    "bank_total_pips": 60.0,
+    "broker_target": 4,
+    "ladder": true,
+    "lock_at_first_pips": 5.0,
+    "stagger_targets": false
+   },
+   "follow_management": true,
+   "follow_size_multiple": true,
+   "id": -42,
+   "ladder_layers": 5,
+   "layer_gap_pips": 12.0,
+   "layer_weights": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "lot_rule_max_risk_pct": 5.0,
+   "lots_per_100": 0.01,
+   "max_baskets": 2,
+   "max_entry_distance_pct": 2.0,
+   "max_layers": 9,
+   "max_stop_pips": 400.0,
+   "mode": "auto",
+   "name": "Base with nothing at its default",
+   "offset_moves_stop": true,
+   "pending_ttl_minutes": 240,
+   "range_layers": 5,
+   "require_stated_stop": true,
+   "risk_cap_pct": 1.0,
+   "risk_pct": 0.7,
+   "symbols": [],
+   "take_profit_plan": [
+    {
+     "close_pct": 10.0,
+     "stop_after": "previous_target",
+     "target": 3
+    }
+   ],
+   "trail_pips": 99.0,
+   "trail_r": 0.5,
+   "trail_step_pips": 5.0,
+   "zone_entry": "far_edge"
+  },
+  "entry_rules": null,
+  "exit_rules": null,
+  "index": 0,
+  "name": "as configured",
+  "knobs": {
+   "as_is": true,
+   "exit": {
+    "bank_total_pips": null,
+    "broker_target": 2,
+    "ladder": true,
+    "lock_at_first_pips": null,
+    "stagger_targets": false
+   },
+   "ladder": [
+    0,
+    0.0
+   ],
+   "layers": 1,
+   "lot": 0.01,
+   "manage": "Live",
+   "offset": 0.0,
+   "plan": [],
+   "quick": 0.0,
+   "require_stop": false,
+   "weights": [],
+   "zone": "middle"
+  }
+ },
+ {
+  "config": {
+   "accept_relayers": true,
+   "after_breakeven": "bank_half_then_trail",
+   "breakeven_at_pips": 1000000000.0,
+   "breakeven_at_r": 0.0,
+   "breakeven_on_total": true,
+   "default_stop_pips": 100.0,
+   "default_symbol": "",
+   "default_target_pips": [],
+   "dialect": {
+    "aliases": [],
+    "buy_words": [],
+    "price_shift": 0,
+    "reject_any": [],
+    "require_any": [],
+    "sell_words": [],
+    "symbols": []
+   },
+   "entry_offset_pips": 0.0,
+   "exit": {
+    "bank_total_pips": null,
+    "broker_target": 1,
+    "ladder": false,
+    "lock_at_first_pips": null,
+    "stagger_targets": false
+   },
+   "follow_management": true,
+   "follow_size_multiple": true,
+   "id": -42,
+   "ladder_layers": 5,
+   "layer_gap_pips": 12.0,
+   "layer_weights": [],
+   "lot_rule_max_risk_pct": 5.0,
+   "lots_per_100": 0.01,
+   "max_baskets": 2,
+   "max_entry_distance_pct": 2.0,
+   "max_layers": 1,
+   "max_stop_pips": 400.0,
+   "mode": "auto",
+   "name": "Base with nothing at its default",
+   "offset_moves_stop": false,
+   "pending_ttl_minutes": 240,
+   "range_layers": 1,
+   "require_stated_stop": false,
+   "risk_cap_pct": 1.0,
+   "risk_pct": 0.7,
+   "symbols": [],
+   "take_profit_plan": [],
+   "trail_pips": 99.0,
+   "trail_r": 0.5,
+   "trail_step_pips": 5.0,
+   "zone_entry": "middle"
+  },
+  "entry_rules": null,
+  "exit_rules": null,
+  "index": 1,
+  "name": "any-sl layers1 tp1 nolock noladder be-off",
+  "knobs": {
+   "as_is": false,
+   "exit": {
+    "bank_total_pips": null,
+    "broker_target": 1,
+    "ladder": false,
+    "lock_at_first_pips": null,
+    "stagger_targets": false
+   },
+   "ladder": [
+    0,
+    0.0
+   ],
+   "layers": 1,
+   "lot": 0.01,
+   "manage": "Off",
+   "offset": 0.0,
+   "plan": [],
+   "quick": 0.0,
+   "require_stop": false,
+   "weights": [],
+   "zone": "middle"
+  }
+ },
+ {
+  "config": {
+   "accept_relayers": true,
+   "after_breakeven": "bank_half_then_trail",
+   "breakeven_at_pips": 1000000000.0,
+   "breakeven_at_r": 0.0,
+   "breakeven_on_total": true,
+   "default_stop_pips": 100.0,
+   "default_symbol": "",
+   "default_target_pips": [],
+   "dialect": {
+    "aliases": [],
+    "buy_words": [],
+    "price_shift": 0,
+    "reject_any": [],
+    "require_any": [],
+    "sell_words": [],
+    "symbols": []
+   },
+   "entry_offset_pips": 0.0,
+   "exit": {
+    "bank_total_pips": null,
+    "broker_target": 0,
+    "ladder": true,
+    "lock_at_first_pips": 0.0,
+    "stagger_targets": true
+   },
+   "follow_management": true,
+   "follow_size_multiple": true,
+   "id": -42,
+   "ladder_layers": 5,
+   "layer_gap_pips": 12.0,
+   "layer_weights": [],
+   "lot_rule_max_risk_pct": 5.0,
+   "lots_per_100": 0.01,
+   "max_baskets": 2,
+   "max_entry_distance_pct": 2.0,
+   "max_layers": 1,
+   "max_stop_pips": 400.0,
+   "mode": "auto",
+   "name": "Base with nothing at its default",
+   "offset_moves_stop": false,
+   "pending_ttl_minutes": 240,
+   "range_layers": 1,
+   "require_stated_stop": false,
+   "risk_cap_pct": 1.0,
+   "risk_pct": 0.7,
+   "symbols": [],
+   "take_profit_plan": [
+    {
+     "close_pct": 50.0,
+     "stop_after": "breakeven",
+     "target": 1
+    }
+   ],
+   "trail_pips": 99.0,
+   "trail_r": 0.5,
+   "trail_step_pips": 5.0,
+   "zone_entry": "middle"
+  },
+  "entry_rules": null,
+  "exit_rules": "take_profit_plan cannot be used with exit.stagger_targets: both close the position at its targets",
+  "index": 174,
+  "name": "any-sl layers1 no-tp lock0 ladder be-off stagger plan50@tp1be @0.10",
+  "knobs": {
+   "as_is": false,
+   "exit": {
+    "bank_total_pips": null,
+    "broker_target": 0,
+    "ladder": true,
+    "lock_at_first_pips": 0.0,
+    "stagger_targets": true
+   },
+   "ladder": [
+    0,
+    0.0
+   ],
+   "layers": 1,
+   "lot": 0.1,
+   "manage": "Off",
+   "offset": 0.0,
+   "plan": [
+    {
+     "close_pct": 50.0,
+     "stop_after": "breakeven",
+     "target": 1
+    }
+   ],
+   "quick": 0.0,
+   "require_stop": false,
+   "weights": [],
+   "zone": "middle"
+  }
+ },
+ {
+  "config": {
+   "accept_relayers": true,
+   "after_breakeven": "hold",
+   "breakeven_at_pips": 40.0,
+   "breakeven_at_r": 0.0,
+   "breakeven_on_total": true,
+   "default_stop_pips": 100.0,
+   "default_symbol": "",
+   "default_target_pips": [],
+   "dialect": {
+    "aliases": [],
+    "buy_words": [],
+    "price_shift": 0,
+    "reject_any": [],
+    "require_any": [],
+    "sell_words": [],
+    "symbols": []
+   },
+   "entry_offset_pips": 0.0,
+   "exit": {
+    "bank_total_pips": null,
+    "broker_target": 0,
+    "ladder": true,
+    "lock_at_first_pips": 0.0,
+    "stagger_targets": true
+   },
+   "follow_management": true,
+   "follow_size_multiple": true,
+   "id": -42,
+   "ladder_layers": 5,
+   "layer_gap_pips": 12.0,
+   "layer_weights": [],
+   "lot_rule_max_risk_pct": 5.0,
+   "lots_per_100": 0.01,
+   "max_baskets": 2,
+   "max_entry_distance_pct": 2.0,
+   "max_layers": 1,
+   "max_stop_pips": 400.0,
+   "mode": "auto",
+   "name": "Base with nothing at its default",
+   "offset_moves_stop": false,
+   "pending_ttl_minutes": 240,
+   "range_layers": 1,
+   "require_stated_stop": false,
+   "risk_cap_pct": 1.0,
+   "risk_pct": 0.7,
+   "symbols": [],
+   "take_profit_plan": [],
+   "trail_pips": 99.0,
+   "trail_r": 0.5,
+   "trail_step_pips": 5.0,
+   "zone_entry": "middle"
+  },
+  "entry_rules": null,
+  "exit_rules": null,
+  "index": 232,
+  "name": "any-sl layers1 no-tp lock0 ladder be40total-hold stagger",
+  "knobs": {
+   "as_is": false,
+   "exit": {
+    "bank_total_pips": null,
+    "broker_target": 0,
+    "ladder": true,
+    "lock_at_first_pips": 0.0,
+    "stagger_targets": true
+   },
+   "ladder": [
+    0,
+    0.0
+   ],
+   "layers": 1,
+   "lot": 0.01,
+   "manage": {
+    "HoldTotal": 40.0
+   },
+   "offset": 0.0,
+   "plan": [],
+   "quick": 0.0,
+   "require_stop": false,
+   "weights": [],
+   "zone": "middle"
+  }
+ },
+ {
+  "config": {
+   "accept_relayers": true,
+   "after_breakeven": "hold",
+   "breakeven_at_pips": 20.0,
+   "breakeven_at_r": 0.0,
+   "breakeven_on_total": true,
+   "default_stop_pips": 100.0,
+   "default_symbol": "",
+   "default_target_pips": [],
+   "dialect": {
+    "aliases": [],
+    "buy_words": [],
+    "price_shift": 0,
+    "reject_any": [],
+    "require_any": [],
+    "sell_words": [],
+    "symbols": []
+   },
+   "entry_offset_pips": 0.0,
+   "exit": {
+    "bank_total_pips": null,
+    "broker_target": 1,
+    "ladder": false,
+    "lock_at_first_pips": null,
+    "stagger_targets": false
+   },
+   "follow_management": true,
+   "follow_size_multiple": true,
+   "id": -42,
+   "ladder_layers": 3,
+   "layer_gap_pips": 30.0,
+   "layer_weights": [
+    1.0,
+    2.0,
+    3.0
+   ],
+   "lot_rule_max_risk_pct": 5.0,
+   "lots_per_100": 0.01,
+   "max_baskets": 2,
+   "max_entry_distance_pct": 2.0,
+   "max_layers": 3,
+   "max_stop_pips": 400.0,
+   "mode": "auto",
+   "name": "Base with nothing at its default",
+   "offset_moves_stop": false,
+   "pending_ttl_minutes": 240,
+   "range_layers": 3,
+   "require_stated_stop": false,
+   "risk_cap_pct": 1.0,
+   "risk_pct": 0.7,
+   "symbols": [],
+   "take_profit_plan": [
+    {
+     "close_pct": 33.0,
+     "stop_after": "keep",
+     "target": 1
+    },
+    {
+     "close_pct": 33.0,
+     "stop_after": "keep",
+     "target": 2
+    }
+   ],
+   "trail_pips": 99.0,
+   "trail_r": 0.5,
+   "trail_step_pips": 5.0,
+   "zone_entry": "middle"
+  },
+  "entry_rules": null,
+  "exit_rules": null,
+  "index": 1302,
+  "name": "any-sl ours3x30w1:2:3 tp1 nolock noladder be20-hold plan33@tp1+33@tp2 @0.10",
+  "knobs": {
+   "as_is": false,
+   "exit": {
+    "bank_total_pips": null,
+    "broker_target": 1,
+    "ladder": false,
+    "lock_at_first_pips": null,
+    "stagger_targets": false
+   },
+   "ladder": [
+    3,
+    30.0
+   ],
+   "layers": 3,
+   "lot": 0.1,
+   "manage": {
+    "Hold": 20.0
+   },
+   "offset": 0.0,
+   "plan": [
+    {
+     "close_pct": 33.0,
+     "stop_after": "keep",
+     "target": 1
+    },
+    {
+     "close_pct": 33.0,
+     "stop_after": "keep",
+     "target": 2
+    }
+   ],
+   "quick": 0.0,
+   "require_stop": false,
+   "weights": [
+    1.0,
+    2.0,
+    3.0
+   ],
+   "zone": "middle"
+  }
+ },
+ {
+  "config": {
+   "accept_relayers": true,
+   "after_breakeven": "hold",
+   "breakeven_at_pips": 20.0,
+   "breakeven_at_r": 0.0,
+   "breakeven_on_total": true,
+   "default_stop_pips": 100.0,
+   "default_symbol": "",
+   "default_target_pips": [],
+   "dialect": {
+    "aliases": [],
+    "buy_words": [],
+    "price_shift": 0,
+    "reject_any": [],
+    "require_any": [],
+    "sell_words": [],
+    "symbols": []
+   },
+   "entry_offset_pips": 50.0,
+   "exit": {
+    "bank_total_pips": null,
+    "broker_target": 1,
+    "ladder": false,
+    "lock_at_first_pips": null,
+    "stagger_targets": false
+   },
+   "follow_management": true,
+   "follow_size_multiple": true,
+   "id": -42,
+   "ladder_layers": 3,
+   "layer_gap_pips": 30.0,
+   "layer_weights": [
+    1.0,
+    2.0,
+    4.0
+   ],
+   "lot_rule_max_risk_pct": 5.0,
+   "lots_per_100": 0.01,
+   "max_baskets": 2,
+   "max_entry_distance_pct": 2.0,
+   "max_layers": 3,
+   "max_stop_pips": 400.0,
+   "mode": "auto",
+   "name": "Base with nothing at its default",
+   "offset_moves_stop": false,
+   "pending_ttl_minutes": 240,
+   "range_layers": 3,
+   "require_stated_stop": false,
+   "risk_cap_pct": 1.0,
+   "risk_pct": 0.7,
+   "symbols": [],
+   "take_profit_plan": [],
+   "trail_pips": 99.0,
+   "trail_r": 0.5,
+   "trail_step_pips": 5.0,
+   "zone_entry": "middle"
+  },
+  "entry_rules": null,
+  "exit_rules": null,
+  "index": 2542,
+  "name": "any-sl ours3x30w1:2:4 tp1 nolock noladder be20-hold off50",
+  "knobs": {
+   "as_is": false,
+   "exit": {
+    "bank_total_pips": null,
+    "broker_target": 1,
+    "ladder": false,
+    "lock_at_first_pips": null,
+    "stagger_targets": false
+   },
+   "ladder": [
+    3,
+    30.0
+   ],
+   "layers": 3,
+   "lot": 0.01,
+   "manage": {
+    "Hold": 20.0
+   },
+   "offset": 50.0,
+   "plan": [],
+   "quick": 0.0,
+   "require_stop": false,
+   "weights": [
+    1.0,
+    2.0,
+    4.0
+   ],
+   "zone": "middle"
+  }
+ },
+ {
+  "config": {
+   "accept_relayers": true,
+   "after_breakeven": "trail",
+   "breakeven_at_pips": 20.0,
+   "breakeven_at_r": 0.0,
+   "breakeven_on_total": true,
+   "default_stop_pips": 100.0,
+   "default_symbol": "",
+   "default_target_pips": [],
+   "dialect": {
+    "aliases": [],
+    "buy_words": [],
+    "price_shift": 0,
+    "reject_any": [],
+    "require_any": [],
+    "sell_words": [],
+    "symbols": []
+   },
+   "entry_offset_pips": 50.0,
+   "exit": {
+    "bank_total_pips": null,
+    "broker_target": 1,
+    "ladder": false,
+    "lock_at_first_pips": null,
+    "stagger_targets": false
+   },
+   "follow_management": true,
+   "follow_size_multiple": true,
+   "id": -42,
+   "ladder_layers": 5,
+   "layer_gap_pips": 12.0,
+   "layer_weights": [
+    1.0,
+    2.0,
+    4.0
+   ],
+   "lot_rule_max_risk_pct": 5.0,
+   "lots_per_100": 0.01,
+   "max_baskets": 2,
+   "max_entry_distance_pct": 2.0,
+   "max_layers": 3,
+   "max_stop_pips": 400.0,
+   "mode": "auto",
+   "name": "Base with nothing at its default",
+   "offset_moves_stop": false,
+   "pending_ttl_minutes": 240,
+   "range_layers": 3,
+   "require_stated_stop": true,
+   "risk_cap_pct": 1.0,
+   "risk_pct": 0.7,
+   "symbols": [],
+   "take_profit_plan": [],
+   "trail_pips": 30.0,
+   "trail_r": 0.0,
+   "trail_step_pips": 5.0,
+   "zone_entry": "middle"
+  },
+  "entry_rules": null,
+  "exit_rules": null,
+  "index": 5083,
+  "name": "needs-sl layers3x1:2:4 tp1 nolock noladder be20-trail30 off50",
+  "knobs": {
+   "as_is": false,
+   "exit": {
+    "bank_total_pips": null,
+    "broker_target": 1,
+    "ladder": false,
+    "lock_at_first_pips": null,
+    "stagger_targets": false
+   },
+   "ladder": [
+    0,
+    0.0
+   ],
+   "layers": 3,
+   "lot": 0.01,
+   "manage": {
+    "Trail": [
+     20.0,
+     30.0
+    ]
+   },
+   "offset": 50.0,
+   "plan": [],
+   "quick": 0.0,
+   "require_stop": true,
+   "weights": [
+    1.0,
+    2.0,
+    4.0
+   ],
+   "zone": "middle"
+  }
+ },
+ {
+  "config": {
+   "accept_relayers": true,
+   "after_breakeven": "bank_half_then_trail",
+   "breakeven_at_pips": 1000000000.0,
+   "breakeven_at_r": 0.0,
+   "breakeven_on_total": true,
+   "default_stop_pips": 100.0,
+   "default_symbol": "",
+   "default_target_pips": [],
+   "dialect": {
+    "aliases": [],
+    "buy_words": [],
+    "price_shift": 0,
+    "reject_any": [],
+    "require_any": [],
+    "sell_words": [],
+    "symbols": []
+   },
+   "entry_offset_pips": 0.0,
+   "exit": {
+    "bank_total_pips": null,
+    "broker_target": 2,
+    "ladder": false,
+    "lock_at_first_pips": null,
+    "stagger_targets": false
+   },
+   "follow_management": true,
+   "follow_size_multiple": true,
+   "id": -42,
+   "ladder_layers": 5,
+   "layer_gap_pips": 12.0,
+   "layer_weights": [],
+   "lot_rule_max_risk_pct": 5.0,
+   "lots_per_100": 0.01,
+   "max_baskets": 2,
+   "max_entry_distance_pct": 2.0,
+   "max_layers": 3,
+   "max_stop_pips": 400.0,
+   "mode": "auto",
+   "name": "Base with nothing at its default",
+   "offset_moves_stop": false,
+   "pending_ttl_minutes": 240,
+   "range_layers": 3,
+   "require_stated_stop": false,
+   "risk_cap_pct": 1.0,
+   "risk_pct": 0.7,
+   "symbols": [],
+   "take_profit_plan": [
+    {
+     "close_pct": 70.0,
+     "stop_after": "keep",
+     "target": 1
+    }
+   ],
+   "trail_pips": 99.0,
+   "trail_r": 0.5,
+   "trail_step_pips": 5.0,
+   "zone_entry": "middle"
+  },
+  "entry_rules": null,
+  "exit_rules": null,
+  "index": 6109,
+  "name": "any-sl layers3 tp2 nolock noladder be-off plan70@tp1 @0.01 quick15",
+  "knobs": {
+   "as_is": false,
+   "exit": {
+    "bank_total_pips": null,
+    "broker_target": 2,
+    "ladder": false,
+    "lock_at_first_pips": null,
+    "stagger_targets": false
+   },
+   "ladder": [
+    0,
+    0.0
+   ],
+   "layers": 3,
+   "lot": 0.01,
+   "manage": "Off",
+   "offset": 0.0,
+   "plan": [
+    {
+     "close_pct": 70.0,
+     "stop_after": "keep",
+     "target": 1
+    }
+   ],
+   "quick": 15.0,
+   "require_stop": false,
+   "weights": [],
+   "zone": "middle"
+  }
+ }
+]

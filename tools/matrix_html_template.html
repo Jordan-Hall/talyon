@@ -1,0 +1,305 @@
+<title>Signal Exit Matrix</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap">
+<style>
+:root{
+  --ground:#f3f5f4; --surface:#ffffff; --sunk:#e9eeec; --ink:#16201c; --muted:#5b6964; --rule:#d6dedb;
+  --accent:#9a6d10; --accent-soft:#f3e7cc;
+  --pos:#1d5fa6; --pos-soft:#dce8f6; --neg:#b0540f; --neg-soft:#f7e4d3;
+  --focus:#1d5fa6;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --cond:"IBM Plex Sans Condensed","IBM Plex Sans",system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --ground:#0e1312; --surface:#151c1a; --sunk:#1c2523; --ink:#e4ebe8; --muted:#95a49f; --rule:#2a3532;
+    --accent:#d9ae4f; --accent-soft:#3a3120;
+    --pos:#78b2ee; --pos-soft:#1b2d40; --neg:#eb9a55; --neg-soft:#3d2a1a; --focus:#78b2ee;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#0e1312; --surface:#151c1a; --sunk:#1c2523; --ink:#e4ebe8; --muted:#95a49f; --rule:#2a3532;
+  --accent:#d9ae4f; --accent-soft:#3a3120;
+  --pos:#78b2ee; --pos-soft:#1b2d40; --neg:#eb9a55; --neg-soft:#3d2a1a; --focus:#78b2ee;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--ground);color:var(--ink);font:15px/1.5 var(--sans);font-variant-numeric:tabular-nums}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:20px;padding-block:28px 64px}
+header.top{display:grid;gap:10px;border-bottom:1px solid var(--rule);padding-bottom:20px}
+.kicker{font:600 12px/1 var(--cond);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font:700 clamp(26px,4vw,38px)/1.1 var(--sans);margin:0;text-wrap:balance;letter-spacing:-.01em}
+.lede{color:var(--muted);max-width:72ch;margin:0}
+.facts{display:flex;flex-wrap:wrap;gap:8px 18px;color:var(--muted);font-size:13px}
+.facts b{color:var(--ink);font-weight:600}
+nav.tabs{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--ground);display:flex;gap:4px;flex-wrap:wrap;padding-block:10px;border-bottom:1px solid var(--rule)}
+nav.tabs button{font:600 13px/1 var(--sans);color:var(--muted);background:transparent;border:1px solid transparent;border-radius:6px;padding:8px 12px;cursor:pointer}
+nav.tabs button[aria-selected="true"]{color:var(--ink);background:var(--surface);border-color:var(--rule)}
+nav.tabs button:focus-visible,select:focus-visible,input:focus-visible,th button:focus-visible,.pager button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+section{padding-top:26px;display:grid;gap:14px}
+h2{font:700 21px/1.25 var(--sans);margin:0;text-wrap:balance}
+h3{font:600 15px/1.3 var(--sans);margin:12px 0 0}
+p{margin:0;max-width:78ch}
+.note{color:var(--muted);font-size:13px}
+.panel{background:var(--surface);border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:8px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--rule)}
+th{font:600 12px/1.2 var(--cond);letter-spacing:.03em;color:var(--muted);background:var(--sunk);position:sticky;top:0}
+th:first-child,td:first-child,th.l,td.l{text-align:left}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:var(--sunk)}
+td.cfg{font-family:var(--cond);font-size:13px;white-space:normal;min-width:260px}
+.pos{color:var(--pos)} .neg{color:var(--neg)}
+.chip{display:inline-block;font:600 11.5px/1 var(--cond);letter-spacing:.03em;padding:4px 7px;border-radius:999px;border:1px solid var(--rule);color:var(--muted);background:var(--surface)}
+.chip.go{color:var(--pos);background:var(--pos-soft);border-color:transparent}
+.chip.no{color:var(--neg);background:var(--neg-soft);border-color:transparent}
+.chip.hold{color:var(--accent);background:var(--accent-soft);border-color:transparent}
+.best{box-shadow:inset 0 -2px 0 var(--accent);font-weight:600}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:end;padding:14px;border-bottom:1px solid var(--rule);background:var(--surface)}
+.controls label{display:grid;gap:4px;font:600 11.5px/1 var(--cond);letter-spacing:.03em;color:var(--muted)}
+select,input{font:14px/1.2 var(--sans);color:var(--ink);background:var(--ground);border:1px solid var(--rule);border-radius:6px;padding:7px 9px;max-width:100%}
+input[type=search]{min-width:220px}
+th button{all:unset;cursor:pointer;display:inline-flex;gap:4px;align-items:center}
+th button[aria-sort="descending"]::after{content:"▼";font-size:9px}
+th button[aria-sort="ascending"]::after{content:"▲";font-size:9px}
+.pager{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--rule);background:var(--surface);font-size:13px;color:var(--muted)}
+.pager button{font:600 13px/1 var(--sans);color:var(--ink);background:var(--ground);border:1px solid var(--rule);border-radius:6px;padding:7px 11px;cursor:pointer}
+.pager button[disabled]{opacity:.4;cursor:default}
+.spark{vertical-align:middle}
+.bar{display:inline-block;height:8px;border-radius:2px;vertical-align:middle}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+.legend span{display:inline-flex;gap:6px;align-items:center}
+.sw{width:10px;height:10px;border-radius:2px;display:inline-block}
+.grid2{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr))}
+.empty{padding:18px;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="kicker">Gold desk · signal channels</div>
+    <h1>What each channel's calls earn, under every way of trading them</h1>
+    <p class="lede">Every Telegram call is replayed tick by tick from the tick it was posted, against broker bid and ask, with the spread paid on every fill. Each channel is run through every combination of stop, layering, exit, breakeven and entry offset below, and split into five periods so a result carried by one lucky stretch shows up as luck.</p>
+    <div class="facts" id="facts"></div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Report sections" id="tabs"></nav>
+
+  <section id="summary" role="tabpanel">
+    <h2>What to change, channel by channel</h2>
+    <p class="note">Net is in pips of the first layer's lots: at 0.01 lots, 1 pip is $0.10 on gold. "Walk-forward" picks a setting on earlier periods and scores it on the next one it never saw, the honest test. A change is only worth making when its pick holds up there.</p>
+    <div class="legend"><span><i class="sw" style="background:var(--pos)"></i>gain (+)</span><span><i class="sw" style="background:var(--neg)"></i>loss (−)</span><span><span class="chip go">Change</span> held up on unseen periods</span><span><span class="chip hold">Keep</span> no setting beat it reliably</span><span><span class="chip no">Pause</span> loses under every setting</span></div>
+    <div class="panel scroll"><table id="sumTable"></table></div>
+    <h3>All channels together</h3>
+    <div class="panel scroll"><table id="allTable"></table></div>
+  </section>
+
+  <section id="breakeven" role="tabpanel" hidden>
+    <h2>Breakeven and trailing: why trades close at pence</h2>
+    <p class="note">When a trade is far enough up, the stop goes to entry plus 2 pips; a pull-back then closes it for about 15p at 0.01 lots. Each cell is the best net a channel reaches with that breakeven rule fixed (the median across every other lever is underneath). The rule each channel runs now is marked; the best in its row is underlined.</p>
+    <div class="panel scroll"><table id="beTable"></table></div>
+  </section>
+
+  <section id="levers" role="tabpanel" hidden>
+    <h2>What each setting is worth</h2>
+    <div class="controls"><label for="leverCh">Channel<select id="leverCh"></select></label></div>
+    <p class="note">Each value of each setting with everything else free: the best net reachable with it, the median over all combinations with it, and how many combinations that is.</p>
+    <div class="grid2" id="leverGrid"></div>
+  </section>
+
+  <section id="parser" role="tabpanel" hidden>
+    <h2>Old parser against the new one</h2>
+    <p class="note">The same tick replay and settings, read by the parser before the per-channel readers and by the one running now. Where the old parser read a channel's calls wrong or not at all, its numbers here measured the parser, not the channel.</p>
+    <div class="panel scroll"><table id="parserTable"></table></div>
+    <h3>Each channel by its own definition of a win</h3>
+    <p class="note">Only calls that state their own stop and target: did TP1 print before the stop? No settings of ours involved.</p>
+    <div class="panel scroll"><table id="scoreTable"></table></div>
+  </section>
+
+  <section id="rowans" role="tabpanel" hidden>
+    <h2>Omegas before and after September</h2>
+    <p class="note">The earlier era is bare calls with no stop or target; the later one is full blocks with stop, layers and targets. Each era is replayed on its own with every setting.</p>
+    <div id="eraBox"></div>
+  </section>
+
+  <section id="explorer" role="tabpanel" hidden>
+    <h2>The full matrix</h2>
+    <div class="panel">
+      <div class="controls">
+        <label for="exCh">Channel<select id="exCh"></select></label>
+        <label for="exQ">Setting contains<input type="search" id="exQ" placeholder="e.g. be40 tp2 off30"></label>
+        <label for="exStop">Stop<select id="exStop"></select></label>
+        <label for="exLay">Layering<select id="exLay"></select></label>
+        <label for="exExit">Exit<select id="exExit"></select></label>
+        <label for="exMan">Breakeven / trail<select id="exMan"></select></label>
+        <label for="exOff">Entry offset<select id="exOff"></select></label>
+        <label for="exMin">Min trades<input type="number" id="exMin" value="10" min="0" step="1" style="width:90px"></label>
+      </div>
+      <div class="scroll"><table id="exTable"></table></div>
+      <div class="pager" id="pager"></div>
+    </div>
+    <p class="note">Folds are five consecutive periods of the history; the bars show each period's net. "vs now" is the difference to the setting running now on the same channel.</p>
+  </section>
+</div>
+
+<script>
+const D = /*DATA*/null;
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt = (n, d = 0) => { if (n === null || n === undefined || Number.isNaN(n)) return "–"; const s = Math.abs(n).toLocaleString("en-GB", {maximumFractionDigits: d, minimumFractionDigits: d}); return (n > 0 ? "+" : n < 0 ? "−" : "") + s; };
+const cls = n => n > 0 ? "pos" : n < 0 ? "neg" : "";
+const num = (n, d = 0) => `<span class="${cls(n)}">${fmt(n, d)}</span>`;
+const names = D.names;
+const liveIdx = names.findIndex(n => n.includes("mgmt-live"));
+
+function levers(name) {
+  const t = name.split(" "), o = {stop: t[0], layering: t[1], exit: [], manage: "", offset: "off0"};
+  for (const tok of t.slice(2)) { if (tok.startsWith("off")) o.offset = tok; else if (tok.startsWith("be") || tok === "mgmt-live") o.manage = tok; else o.exit.push(tok); }
+  o.exit = o.exit.join(" "); return o;
+}
+const LEV = names.map(levers);
+
+// Per channel, per config: totals and fold nets.
+function sumFolds(folds) { const t = [0, 0, 0, 0, 0]; for (const f of folds) for (let k = 0; k < 5; k++) t[k] += f[k]; return t; }
+const CH = D.channels.map(ch => ({name: ch.name, tot: ch.c.map(sumFolds), fold: ch.c.map(fs => fs.map(f => f[2]))}));
+const ALL = {name: "All channels together", tot: names.map((_, i) => sumFolds(CH.map(c => c.tot[i]))), fold: names.map((_, i) => [0,1,2,3,4].map(k => CH.reduce((s, c) => s + c.fold[i][k], 0)))};
+
+function stats(t) { const [tr, w, net, won, lost] = t; return {trades: tr, win: tr ? w / tr : 0, net, avgW: w ? won / w : 0, avgL: tr - w ? lost / (tr - w) : 0, pf: lost ? won / -lost : (won > 0 ? Infinity : 0)}; }
+
+function bestIdx(ch, minTrades = 10) { let b = -1; ch.tot.forEach((t, i) => { if (t[0] >= minTrades && (b < 0 || t[2] > ch.tot[b][2])) b = i; }); return b; }
+function posFolds(ch, i) { return ch.fold[i].filter(v => v > 0).length; }
+function beatFolds(ch, i) { return liveIdx < 0 ? 0 : ch.fold[i].filter((v, k) => v > ch.fold[liveIdx][k]).length; }
+
+function spark(folds) {
+  const m = Math.max(1, ...folds.map(Math.abs)), w = 70, h = 22, bw = 10, gap = 4;
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="net by period: ${folds.map(v => fmt(v)).join(", ")}"><line x1="0" x2="${w}" y1="${h/2}" y2="${h/2}" stroke="var(--rule)" stroke-width="1"/>${folds.map((v, k) => { const hh = Math.max(1, Math.abs(v) / m * (h / 2 - 1)); const y = v >= 0 ? h / 2 - hh : h / 2; return `<rect x="${k * (bw + gap)}" y="${y}" width="${bw}" height="${hh}" fill="${v >= 0 ? "var(--pos)" : "var(--neg)"}"/>`; }).join("")}</svg>`;
+}
+
+// ---- facts and tabs --------------------------------------------------------
+$("#facts").innerHTML = [
+  [D.header.split(",")[0], ""], [CH.length, "channels"], [names.length.toLocaleString("en-GB"), "settings each"], ["5", "periods"],
+  ...(D.commit ? [[D.commit, "parser"]] : []),
+].map(([b, t]) => `<span><b>${esc(b)}</b> ${esc(t)}</span>`).join("");
+const TABS = [["summary", "Summary"], ["breakeven", "Breakeven"], ["levers", "Settings"], ["parser", "Old vs new parser"], ["rowans", "Omegas eras"], ["explorer", "Full matrix"]];
+$("#tabs").innerHTML = TABS.map(([id, label]) => `<button role="tab" id="tab-${id}" aria-controls="${id}" aria-selected="false">${label}</button>`).join("");
+function show(id) {
+  for (const [t] of TABS) { $("#" + t).hidden = t !== id; $("#tab-" + t).setAttribute("aria-selected", String(t === id)); }
+  try { localStorage.setItem("matrix-tab", id); } catch (e) {}
+}
+$("#tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) show(b.id.slice(4)); });
+let startTab = "summary"; try { startTab = localStorage.getItem("matrix-tab") || startTab; } catch (e) {}
+const hashTab = location.hash.slice(1); if (TABS.some(([t]) => t === hashTab)) startTab = hashTab;
+show(TABS.some(([t]) => t === startTab) ? startTab : "summary");
+
+// ---- summary ---------------------------------------------------------------
+function verdict(ch) {
+  const b = bestIdx(ch, 20), wf = D.wf[ch.name] || {};
+  if (b < 0) return {chip: `<span class="chip hold">Keep</span>`, why: "too few trades to judge"};
+  const bestNet = ch.tot[b][2], live = liveIdx >= 0 ? ch.tot[liveIdx][2] : 0;
+  if (bestNet <= 0) return {chip: `<span class="chip no">Pause</span>`, why: "no setting makes money over the whole history"};
+  const held = wf.chosen && wf.now && wf.chosen.net > wf.now.net && wf.chosen.net > 0;
+  if (posFolds(ch, b) >= 4 && beatFolds(ch, b) >= 4 && held) return {chip: `<span class="chip go">Change</span>`, why: "best setting positive in " + posFolds(ch, b) + "/5 periods and its walk-forward pick beat now"};
+  return {chip: `<span class="chip hold">Keep</span>`, why: held ? "walk-forward pick beat now, but the best setting is not steady across periods" : "the walk-forward pick did not beat the setting running now"};
+}
+function sumRow(ch, label) {
+  const live = liveIdx >= 0 ? ch.tot[liveIdx] : null, b = bestIdx(ch, 20), wf = D.wf[ch.name] || {}, v = verdict(ch);
+  const ls = live ? stats(live) : null, bs = b >= 0 ? stats(ch.tot[b]) : null;
+  return `<tr><td class="l"><b>${esc(label || ch.name)}</b></td><td class="l">${v.chip}</td>
+    <td>${ls ? ls.trades : "–"}</td><td>${ls ? num(ls.net) : "–"}</td><td>${ls ? Math.round(ls.win * 100) + "%" : "–"}</td>
+    <td>${bs ? num(bs.net) : "–"}</td><td>${bs ? bs.trades : "–"}</td><td>${b >= 0 ? posFolds(ch, b) + "/5" : "–"}</td>
+    <td>${wf.chosen ? num(wf.chosen.net) : "–"}</td><td>${wf.now ? num(wf.now.net) : "–"}</td>
+    <td class="cfg">${b >= 0 ? esc(names[b]) : "–"}<div class="note">${esc(v.why)}</div></td></tr>`;
+}
+$("#sumTable").innerHTML = `<thead><tr><th>Channel</th><th class="l">Verdict</th><th>Trades now</th><th>Net now</th><th>Won now</th><th>Best net</th><th>Best trades</th><th>Best + periods</th><th>Walk-fwd pick</th><th>Walk-fwd now</th><th class="l">Best setting (whole history, in-sample)</th></tr></thead><tbody>${CH.map(c => sumRow(c)).join("")}</tbody>`;
+(() => {
+  const rows = [["Setting running now", liveIdx], ["Best single setting for every channel", bestIdx(ALL, 20)]];
+  $("#allTable").innerHTML = `<thead><tr><th>What</th><th>Trades</th><th>Net</th><th>Won</th><th>Avg win</th><th>Avg loss</th><th>Periods</th><th class="l">Setting</th></tr></thead><tbody>${rows.filter(r => r[1] >= 0).map(([label, i]) => { const s = stats(ALL.tot[i]); return `<tr><td class="l">${label}</td><td>${s.trades}</td><td>${num(s.net)}</td><td>${Math.round(s.win * 100)}%</td><td>${num(s.avgW, 1)}</td><td>${num(s.avgL, 1)}</td><td>${spark(ALL.fold[i])}</td><td class="cfg">${esc(names[i])}</td></tr>`; }).join("")}</tbody>`;
+})();
+
+// ---- breakeven -------------------------------------------------------------
+(() => {
+  const vals = [...new Set(LEV.map(l => l.manage))].sort((a, b) => a === "mgmt-live" ? -1 : b === "mgmt-live" ? 1 : a.localeCompare(b, "en", {numeric: true}));
+  const label = v => v === "mgmt-live" ? "as live now" : v.replace("be-off", "off").replace("be", "at +").replace("total", " (basket)").replace("-hold", ", hold").replace("-trail", ", trail ");
+  const cell = (ch, v) => { const idx = LEV.map((l, i) => l.manage === v && ch.tot[i][0] >= 10 ? i : -1).filter(i => i >= 0); if (!idx.length) return null; const nets = idx.map(i => ch.tot[i][2]).sort((a, b) => a - b); return {best: nets[nets.length - 1], med: nets[Math.floor(nets.length / 2)]}; };
+  const rows = [...CH, ALL].map(ch => { const cells = vals.map(v => cell(ch, v)); const top = Math.max(...cells.filter(Boolean).map(c => c.best)); return `<tr><td class="l"><b>${esc(ch.name)}</b></td>${cells.map(c => c ? `<td class="${c.best === top ? "best" : ""}">${num(c.best)}<div class="note">${fmt(c.med)}</div></td>` : "<td>–</td>").join("")}</tr>`; });
+  $("#beTable").innerHTML = `<thead><tr><th>Channel</th>${vals.map(v => `<th>${esc(label(v))}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody>`;
+})();
+
+// ---- levers ----------------------------------------------------------------
+const LEVER_NAMES = [["stop", "Stop"], ["layering", "Layering and lots"], ["exit", "Exit"], ["manage", "Breakeven and trail"], ["offset", "Entry offset"]];
+function leverTables(ch) {
+  return LEVER_NAMES.map(([key, title]) => {
+    const groups = {}; LEV.forEach((l, i) => { if (ch.tot[i][0] >= 10) (groups[l[key]] ||= []).push(ch.tot[i][2]); });
+    const rows = Object.entries(groups).map(([v, nets]) => { nets.sort((a, b) => a - b); return {v, best: nets[nets.length - 1], med: nets[Math.floor(nets.length / 2)], n: nets.length}; }).sort((a, b) => b.best - a.best);
+    return `<div class="panel scroll"><table><thead><tr><th>${title}</th><th>Best net</th><th>Median net</th><th>Settings</th></tr></thead><tbody>${rows.map(r => `<tr><td class="l cfg">${esc(r.v)}</td><td>${num(r.best)}</td><td>${num(r.med)}</td><td>${r.n}</td></tr>`).join("") || `<tr><td class="empty" colspan="4">No setting with 10 or more trades.</td></tr>`}</tbody></table></div>`;
+  }).join("");
+}
+$("#leverCh").innerHTML = [ALL, ...CH].map((c, i) => `<option value="${i}">${esc(c.name)}</option>`).join("");
+$("#leverCh").addEventListener("change", e => { const i = +e.target.value; $("#leverGrid").innerHTML = leverTables(i ? CH[i - 1] : ALL); });
+$("#leverGrid").innerHTML = leverTables(ALL);
+
+// ---- parser comparison -----------------------------------------------------
+(() => {
+  if (!D.oldNames.length) { $("#parserTable").innerHTML = `<tbody><tr><td class="empty">No old-parser run to compare with.</td></tr></tbody>`; return; }
+  const oldIdx = new Map(D.oldNames.map((n, i) => [n, i]));
+  const oldLive = D.oldNames.findIndex(n => n.includes("mgmt-live"));
+  const rows = CH.map(ch => {
+    const old = D.old[ch.name]; const o = old && oldLive >= 0 ? old[oldLive] : null; const n = liveIdx >= 0 ? ch.tot[liveIdx] : null;
+    const ob = old ? old.reduce((b, t, i) => t[0] >= 20 && (b < 0 || t[2] > old[b][2]) ? i : b, -1) : -1; const nb = bestIdx(ch, 20);
+    return `<tr><td class="l"><b>${esc(ch.name)}</b></td><td>${o ? o[0] : "–"}</td><td>${n ? n[0] : "–"}</td><td>${o ? num(o[2]) : "–"}</td><td>${n ? num(n[2]) : "–"}</td><td>${ob >= 0 ? num(old[ob][2]) : "–"}</td><td>${nb >= 0 ? num(ch.tot[nb][2]) : "–"}</td></tr>`;
+  });
+  $("#parserTable").innerHTML = `<thead><tr><th>Channel</th><th>Trades old</th><th>Trades new</th><th>Net now, old</th><th>Net now, new</th><th>Best old</th><th>Best new</th></tr></thead><tbody>${rows.join("")}</tbody>`;
+  const sc = D.scorecard, osc = new Map(D.oldScorecard.map(r => [r.name, r]));
+  $("#scoreTable").innerHTML = sc.length ? `<thead><tr><th>Channel</th><th>Calls old</th><th>Calls new</th><th>Filled</th><th>TP1 first</th><th>SL first</th><th>TP1 then SL</th><th>Avg TP1 (pips)</th><th>Avg SL (pips)</th></tr></thead><tbody>${sc.map(r => { const o = osc.get(r.name); return `<tr><td class="l"><b>${esc(r.name)}</b></td><td>${o ? o.calls : "–"}</td><td>${r.calls}</td><td>${r.filled}</td><td>${esc(r.tp1)}</td><td>${esc(r.sl)}</td><td>${esc(r.tp1sl)}</td><td>${r.tp1p}</td><td>${r.slp}</td></tr>`; }).join("")}</tbody>` : `<tbody><tr><td class="empty">No scorecard in this run.</td></tr></tbody>`;
+})();
+
+// ---- Omegas eras -----------------------------------------------------------
+(() => {
+  const eras = Object.entries(D.eras);
+  if (!eras.length) { $("#eraBox").innerHTML = `<p class="empty">The per-era runs are not in this build.</p>`; return; }
+  const parts = eras.map(([label, e]) => { const tot = Object.values(e.totals)[0] || []; const live = e.names.findIndex(n => n.includes("mgmt-live")); const order = tot.map((t, i) => i).filter(i => tot[i][0] >= 10).sort((a, b) => tot[b][2] - tot[a][2]); return {label, e, tot, live, order}; });
+  const other = (p, name) => { const q = parts.find(x => x !== p); if (!q) return null; const i = q.e.names.indexOf(name); return i >= 0 ? q.tot[i] : null; };
+  $("#eraBox").innerHTML = parts.map(p => { const lv = p.live >= 0 ? stats(p.tot[p.live]) : null; return `<h3>${esc(p.label === "before" ? "July and August: bare calls" : p.label === "after" ? "September on: full blocks" : p.label)}</h3>
+    <p class="note">Running now: ${lv ? `${lv.trades} trades, ${fmt(lv.net)} pips, ${Math.round(lv.win * 100)}% won` : "–"}. Top ten settings (10+ trades), with the same setting in the other era beside it:</p>
+    <div class="panel scroll"><table><thead><tr><th class="l">Setting</th><th>Trades</th><th>Net</th><th>Won</th><th>Same setting, other era</th></tr></thead><tbody>${p.order.slice(0, 10).map(i => { const s = stats(p.tot[i]), o = other(p, p.e.names[i]); return `<tr><td class="cfg">${esc(p.e.names[i])}</td><td>${s.trades}</td><td>${num(s.net)}</td><td>${Math.round(s.win * 100)}%</td><td>${o ? num(o[2]) + ` <span class="note">(${o[0]} trades)</span>` : "–"}</td></tr>`; }).join("")}</tbody></table></div>`; }).join("");
+})();
+
+// ---- explorer --------------------------------------------------------------
+const PAGE = 100; let sortKey = "net", sortDir = -1, page = 0;
+const opt = (id, vals) => { $(id).innerHTML = `<option value="">Any</option>` + vals.map(v => `<option>${esc(v)}</option>`).join(""); };
+$("#exCh").innerHTML = [ALL, ...CH].map((c, i) => `<option value="${i}">${esc(c.name)}</option>`).join("");
+opt("#exStop", [...new Set(LEV.map(l => l.stop))]); opt("#exLay", [...new Set(LEV.map(l => l.layering))].sort()); opt("#exExit", [...new Set(LEV.map(l => l.exit))].sort());
+opt("#exMan", [...new Set(LEV.map(l => l.manage))].sort()); opt("#exOff", [...new Set(LEV.map(l => l.offset))].sort());
+const COLS = [["rank", "#", false], ["cfg", "Setting", false], ["trades", "Trades", true], ["win", "Won", true], ["net", "Net", true], ["avgW", "Avg win", true], ["avgL", "Avg loss", true], ["pf", "PF", true], ["posF", "+ periods", true], ["folds", "By period", false], ["vs", "vs now", true]];
+function exRows() {
+  const ch = +$("#exCh").value ? CH[+$("#exCh").value - 1] : ALL; const q = $("#exQ").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const f = {stop: $("#exStop").value, layering: $("#exLay").value, exit: $("#exExit").value, manage: $("#exMan").value, offset: $("#exOff").value};
+  const min = Math.max(0, +$("#exMin").value || 0); const live = liveIdx >= 0 ? ch.tot[liveIdx][2] : 0;
+  const rows = [];
+  names.forEach((n, i) => {
+    const l = LEV[i]; if (ch.tot[i][0] < min) return;
+    if (q.some(t => !n.toLowerCase().includes(t))) return;
+    for (const k in f) if (f[k] && l[k] !== f[k]) return;
+    const s = stats(ch.tot[i]); rows.push({i, cfg: n, ...s, posF: posFolds(ch, i), folds: ch.fold[i], vs: s.net - live, live: i === liveIdx});
+  });
+  rows.sort((a, b) => ((a[sortKey] > b[sortKey]) - (a[sortKey] < b[sortKey])) * sortDir || b.net - a.net);
+  rows.forEach((r, k) => r.rank = k + 1); return rows;
+}
+function renderEx() {
+  const rows = exRows(), pages = Math.max(1, Math.ceil(rows.length / PAGE)); page = Math.min(page, pages - 1);
+  const head = `<thead><tr>${COLS.map(([k, label, sortable]) => `<th class="${k === "cfg" ? "l" : ""}">${sortable ? `<button data-k="${k}" aria-sort="${sortKey === k ? (sortDir < 0 ? "descending" : "ascending") : "none"}">${label}</button>` : label}</th>`).join("")}</tr></thead>`;
+  const body = rows.slice(page * PAGE, page * PAGE + PAGE).map(r => `<tr${r.live ? ' style="background:var(--accent-soft)"' : ""}><td>${r.rank}</td><td class="cfg">${esc(r.cfg)}${r.live ? ' <span class="chip hold">now</span>' : ""}</td><td>${r.trades}</td><td>${Math.round(r.win * 100)}%</td><td>${num(r.net)}</td><td>${num(r.avgW, 1)}</td><td>${num(r.avgL, 1)}</td><td>${Number.isFinite(r.pf) ? r.pf.toFixed(2) : "∞"}</td><td>${r.posF}/5</td><td>${spark(r.folds)}</td><td>${num(r.vs)}</td></tr>`).join("");
+  $("#exTable").innerHTML = head + `<tbody>${body || `<tr><td class="empty" colspan="${COLS.length}">No setting matches these filters.</td></tr>`}</tbody>`;
+  $("#pager").innerHTML = `<span>${rows.length.toLocaleString("en-GB")} settings · page ${page + 1} of ${pages}</span><span><button id="prev" ${page ? "" : "disabled"}>Previous</button> <button id="next" ${page < pages - 1 ? "" : "disabled"}>Next</button></span>`;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("#exTable th button"); if (b) { const k = b.dataset.k; if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = -1; } page = 0; renderEx(); }
+  if (e.target.id === "prev") { page--; renderEx(); } if (e.target.id === "next") { page++; renderEx(); }
+});
+for (const id of ["#exCh", "#exStop", "#exLay", "#exExit", "#exMan", "#exOff"]) $(id).addEventListener("change", () => { page = 0; renderEx(); });
+for (const id of ["#exQ", "#exMin"]) $(id).addEventListener("input", () => { page = 0; renderEx(); });
+renderEx();
+</script>

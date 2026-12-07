@@ -1,0 +1,163 @@
+name: Build Brands (Multi-Platform)
+
+on:
+  workflow_dispatch:
+    inputs:
+      brands_json:
+        description: 'JSON array of brand IDs to build (default: ["talyon"])'
+        required: false
+        default: '["talyon"]'
+      brand_pack_repo:
+        description: 'Optional private owner/repo containing Brand Packs (brands/<id>/brand.json, res/, channels.json)'
+        required: false
+        default: ''
+      brand_pack_ref:
+        description: 'Branch or tag of brand_pack_repo'
+        required: false
+        default: 'master'
+      hub_url:
+        description: 'Optional TALYON_HUB_URL baked into the build'
+        required: false
+        default: ''
+      skip_rust:
+        description: 'Skip Android NDK Rust build (faster dry-run)'
+        type: boolean
+        required: false
+        default: false
+  workflow_call:
+    inputs:
+      brands_json:
+        type: string
+        required: false
+        default: '["talyon"]'
+      brand_pack_repo:
+        type: string
+        required: false
+        default: ''
+      brand_pack_ref:
+        type: string
+        required: false
+        default: 'master'
+      hub_url:
+        type: string
+        required: false
+        default: ''
+      skip_rust:
+        type: boolean
+        required: false
+        default: false
+    secrets:
+      BRAND_PACK_TOKEN:
+        required: false
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PROPERTIES:
+        required: false
+
+jobs:
+  plan:
+    name: Plan Brand Matrix
+    runs-on: ubuntu-latest
+    outputs:
+      brands: ${{ steps.set.outputs.brands }}
+    steps:
+      - id: set
+        run: echo "brands=${{ inputs.brands_json }}" >> "$GITHUB_OUTPUT"
+
+  android:
+    name: Android (${{ matrix.brand }})
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        brand: ${{ fromJson(needs.plan.outputs.brands) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout optional Brand Pack repository
+        if: ${{ inputs.brand_pack_repo != '' }}
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.brand_pack_repo }}
+          ref: ${{ inputs.brand_pack_ref }}
+          token: ${{ secrets.BRAND_PACK_TOKEN || github.token }}
+          path: .brand-pack
+      - name: Overlay Brand Pack assets and config
+        if: ${{ inputs.brand_pack_repo != '' }}
+        run: |
+          BRAND="${{ matrix.brand }}"
+          PACK=".brand-pack/brands/$BRAND"
+          if [ -d "$PACK/android/res" ]; then
+            mkdir -p "android/shared/src/$BRAND/res"
+            cp -R "$PACK/android/res/." "android/shared/src/$BRAND/res/"
+          fi
+          if [ -f "$PACK/channels.json" ]; then
+            cp "$PACK/channels.json" "config/channels.json"
+          fi
+          if [ -f "$PACK/brand.json" ]; then
+            echo "TALYON_BRAND_OVERLAY=$PWD/$PACK/brand.json" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Setup Rust + cargo-ndk
+        if: ${{ !inputs.skip_rust }}
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - name: Install cargo-ndk
+        if: ${{ !inputs.skip_rust }}
+        run: cargo install cargo-ndk --locked
+      - name: Build Android APK for ${{ matrix.brand }}
+        working-directory: android
+        env:
+          TALYON_HUB_URL: ${{ inputs.hub_url }}
+        run: |
+          BRAND="${{ matrix.brand }}"
+          CAP="$(echo "${BRAND:0:1}" | tr '[:lower:]' '[:upper:]')${BRAND:1}"
+          EXTRA=""
+          if [ "${{ inputs.skip_rust }}" = "true" ]; then EXTRA="-PskipRust"; fi
+          ./gradlew ":app:assemble${CAP}Debug" $EXTRA --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ matrix.brand }}-apk
+          path: android/app/build/outputs/apk/${{ matrix.brand }}/**/*.apk
+
+  web:
+    name: Web Bundle (${{ matrix.brand }})
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        brand: ${{ fromJson(needs.plan.outputs.brands) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout optional Brand Pack repository
+        if: ${{ inputs.brand_pack_repo != '' }}
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.brand_pack_repo }}
+          ref: ${{ inputs.brand_pack_ref }}
+          token: ${{ secrets.BRAND_PACK_TOKEN || github.token }}
+          path: .brand-pack
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build Web bundle
+        working-directory: web
+        env:
+          VITE_BRAND_ID: ${{ matrix.brand }}
+          VITE_HUB_URL: ${{ inputs.hub_url }}
+        run: |
+          npm ci --no-fund --no-audit
+          npx tsc -b
+          npx vite build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-${{ matrix.brand }}
+          path: web/dist

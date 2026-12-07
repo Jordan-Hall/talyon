@@ -1,0 +1,610 @@
+[
+  {
+    "id": "r-xauusd",
+    "name": "XAUUSD trend pullback candidate",
+    "enabled": false,
+    "symbols": [
+      "XAUUSD"
+    ],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "research",
+      "model": {
+        "setup": "trend_pullback"
+      }
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {
+      "mode": "last_swing",
+      "pad_atr": 0.25
+    },
+    "tp_r": 2.0,
+    "session": {
+      "start_minute": 0,
+      "end_minute": 0,
+      "days": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "max_positions": 1,
+    "cooldown_bars": 3,
+    "daily_loss_stop": 0.0
+  },
+  {
+    "id": "r-btcusd",
+    "name": "BTCUSD donchian breakout candidate",
+    "enabled": false,
+    "symbols": [
+      "BTCUSD"
+    ],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "research",
+      "model": {
+        "setup": "donchian_breakout"
+      }
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {
+      "mode": "last_swing",
+      "pad_atr": 0.25
+    },
+    "tp_r": 2.0,
+    "session": {
+      "start_minute": 0,
+      "end_minute": 0,
+      "days": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "max_positions": 1,
+    "cooldown_bars": 3,
+    "daily_loss_stop": 0.0
+  },
+  {
+    "id": "r-eurusd",
+    "name": "EURUSD range reversion candidate",
+    "enabled": false,
+    "symbols": [
+      "EURUSD"
+    ],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "research",
+      "model": {
+        "setup": "range_reversion"
+      }
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {
+      "mode": "last_swing",
+      "pad_atr": 0.25
+    },
+    "tp_r": 2.0,
+    "session": {
+      "start_minute": 0,
+      "end_minute": 0,
+      "days": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "max_positions": 1,
+    "cooldown_bars": 3,
+    "daily_loss_stop": 0.0
+  },
+  {
+    "id": "r-gbpusd",
+    "name": "GBPUSD session retest candidate",
+    "enabled": false,
+    "symbols": [
+      "GBPUSD"
+    ],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "research",
+      "model": {
+        "setup": "session_retest"
+      }
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {
+      "mode": "last_swing",
+      "pad_atr": 0.25
+    },
+    "tp_r": 2.0,
+    "session": {
+      "start_minute": 0,
+      "end_minute": 0,
+      "days": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "max_positions": 1,
+    "cooldown_bars": 3,
+    "daily_loss_stop": 0.0
+  },
+  {
+    "id": "r-usdjpy",
+    "name": "USDJPY trend pullback candidate",
+    "enabled": false,
+    "symbols": [
+      "USDJPY"
+    ],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "research",
+      "model": {
+        "setup": "trend_pullback"
+      }
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {
+      "mode": "last_swing",
+      "pad_atr": 0.25
+    },
+    "tp_r": 2.0,
+    "session": {
+      "start_minute": 0,
+      "end_minute": 0,
+      "days": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "max_positions": 1,
+    "cooldown_bars": 3,
+    "daily_loss_stop": 0.0
+  },
+  {
+    "id": "r-audusd",
+    "name": "AUDUSD range reversion candidate",
+    "enabled": false,
+    "symbols": [
+      "AUDUSD"
+    ],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "research",
+      "model": {
+        "setup": "range_reversion"
+      }
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {
+      "mode": "last_swing",
+      "pad_atr": 0.25
+    },
+    "tp_r": 2.0,
+    "session": {
+      "start_minute": 0,
+      "end_minute": 0,
+      "days": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "max_positions": 1,
+    "cooldown_bars": 3,
+    "daily_loss_stop": 0.0
+  },
+  {
+    "id": "r-usdcad",
+    "name": "USDCAD liquidity sweep candidate",
+    "enabled": false,
+    "symbols": [
+      "USDCAD"
+    ],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "research",
+      "model": {
+        "setup": "liquidity_sweep"
+      }
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {
+      "mode": "last_swing",
+      "pad_atr": 0.25
+    },
+    "tp_r": 2.0,
+    "session": {
+      "start_minute": 0,
+      "end_minute": 0,
+      "days": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "max_positions": 1,
+    "cooldown_bars": 3,
+    "daily_loss_stop": 0.0
+  },
+  {
+    "id": "r-usdchf",
+    "name": "USDCHF range reversion candidate",
+    "enabled": false,
+    "symbols": [
+      "USDCHF"
+    ],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "research",
+      "model": {
+        "setup": "range_reversion"
+      }
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {
+      "mode": "last_swing",
+      "pad_atr": 0.25
+    },
+    "tp_r": 2.0,
+    "session": {
+      "start_minute": 0,
+      "end_minute": 0,
+      "days": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "max_positions": 1,
+    "cooldown_bars": 3,
+    "daily_loss_stop": 0.0
+  },
+  {
+    "id": "r-xagusd",
+    "name": "XAGUSD fvg retest candidate",
+    "enabled": false,
+    "symbols": [
+      "XAGUSD"
+    ],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "research",
+      "model": {
+        "setup": "fvg_retest"
+      }
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {
+      "mode": "last_swing",
+      "pad_atr": 0.25
+    },
+    "tp_r": 2.0,
+    "session": {
+      "start_minute": 0,
+      "end_minute": 0,
+      "days": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "max_positions": 1,
+    "cooldown_bars": 3,
+    "daily_loss_stop": 0.0
+  },
+  {
+    "id": "r-ethusd",
+    "name": "ETHUSD ifvg retest candidate",
+    "enabled": false,
+    "symbols": [
+      "ETHUSD"
+    ],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "research",
+      "model": {
+        "setup": "ifvg_retest"
+      }
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {
+      "mode": "last_swing",
+      "pad_atr": 0.25
+    },
+    "tp_r": 2.0,
+    "session": {
+      "start_minute": 0,
+      "end_minute": 0,
+      "days": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "max_positions": 1,
+    "cooldown_bars": 3,
+    "daily_loss_stop": 0.0
+  },
+  {
+    "id": "r-us500",
+    "name": "US500 trend pullback candidate",
+    "enabled": false,
+    "symbols": [
+      "US500"
+    ],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "research",
+      "model": {
+        "setup": "trend_pullback"
+      }
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {
+      "mode": "last_swing",
+      "pad_atr": 0.25
+    },
+    "tp_r": 2.0,
+    "session": {
+      "start_minute": 0,
+      "end_minute": 0,
+      "days": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "max_positions": 1,
+    "cooldown_bars": 3,
+    "daily_loss_stop": 0.0
+  },
+  {
+    "id": "r-nas100",
+    "name": "NAS100 session retest candidate",
+    "enabled": false,
+    "symbols": [
+      "NAS100"
+    ],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "research",
+      "model": {
+        "setup": "session_retest"
+      }
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {
+      "mode": "last_swing",
+      "pad_atr": 0.25
+    },
+    "tp_r": 2.0,
+    "session": {
+      "start_minute": 0,
+      "end_minute": 0,
+      "days": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "max_positions": 1,
+    "cooldown_bars": 3,
+    "daily_loss_stop": 0.0
+  },
+  {
+    "id": "r-us30",
+    "name": "US30 donchian breakout candidate",
+    "enabled": false,
+    "symbols": [
+      "US30"
+    ],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "research",
+      "model": {
+        "setup": "donchian_breakout"
+      }
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {
+      "mode": "last_swing",
+      "pad_atr": 0.25
+    },
+    "tp_r": 2.0,
+    "session": {
+      "start_minute": 0,
+      "end_minute": 0,
+      "days": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "max_positions": 1,
+    "cooldown_bars": 3,
+    "daily_loss_stop": 0.0
+  },
+  {
+    "id": "r-ger40",
+    "name": "GER40 session retest candidate",
+    "enabled": false,
+    "symbols": [
+      "GER40"
+    ],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "research",
+      "model": {
+        "setup": "session_retest"
+      }
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {
+      "mode": "last_swing",
+      "pad_atr": 0.25
+    },
+    "tp_r": 2.0,
+    "session": {
+      "start_minute": 0,
+      "end_minute": 0,
+      "days": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "max_positions": 1,
+    "cooldown_bars": 3,
+    "daily_loss_stop": 0.0
+  },
+  {
+    "id": "r-uk100",
+    "name": "UK100 range reversion candidate",
+    "enabled": false,
+    "symbols": [
+      "UK100"
+    ],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "research",
+      "model": {
+        "setup": "range_reversion"
+      }
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {
+      "mode": "last_swing",
+      "pad_atr": 0.25
+    },
+    "tp_r": 2.0,
+    "session": {
+      "start_minute": 0,
+      "end_minute": 0,
+      "days": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "max_positions": 1,
+    "cooldown_bars": 3,
+    "daily_loss_stop": 0.0
+  },
+  {
+    "id": "r-usoil",
+    "name": "USOIL liquidity sweep candidate",
+    "enabled": false,
+    "symbols": [
+      "USOIL"
+    ],
+    "timeframe": "M15",
+    "entry": {
+      "kind": "research",
+      "model": {
+        "setup": "liquidity_sweep"
+      }
+    },
+    "with_bias_only": false,
+    "risk_pct": 0.5,
+    "stop": {
+      "mode": "last_swing",
+      "pad_atr": 0.25
+    },
+    "tp_r": 2.0,
+    "session": {
+      "start_minute": 0,
+      "end_minute": 0,
+      "days": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "max_positions": 1,
+    "cooldown_bars": 3,
+    "daily_loss_stop": 0.0
+  }
+]

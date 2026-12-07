@@ -1,0 +1,244 @@
+sending the sources (stt-1794750379-406214)
+[0s] start, 14 GB free
+dizione           0.1.0
+faster-whisper    1.2.1
+onnxruntime       1.32.0
+/models/stt/sherpa-onnx-moonshine-tiny-en-int8/: 120M
+    45264830 cached_decode.int8.onnx
+    18249187 encode.int8.onnx
+    6800738 preprocess.onnx
+    53216096 uncached_decode.int8.onnx
+/models/stt/sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27/: 43M
+    30412256 decoder_model_merged.ort
+    13281600 encoder_model.ort
+/models/stt/sherpa-onnx-streaming-zipformer-en-2023-06-26/: 321M
+    244865 bpe.model
+    540688 decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+    2093080 decoder-epoch-99-avg-1-chunk-16-left-128.onnx
+    70108816 encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+    260642850 encoder-epoch-99-avg-1-chunk-16-left-128.onnx
+    814 export-onnx-zipformer-online.sh
+    259416 joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+    1026462 joiner-epoch-99-avg-1-chunk-16-left-128.onnx
+/models/stt/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/: 131M
+    539499 decoder-epoch-99-avg-1.int8.onnx
+    2092272 decoder-epoch-99-avg-1.onnx
+    42845182 encoder-epoch-99-avg-1.int8.onnx
+    88804590 encoder-epoch-99-avg-1.onnx
+    998 export-onnx-en-20M.sh
+    259572 joiner-epoch-99-avg-1.int8.onnx
+    1026462 joiner-epoch-99-avg-1.onnx
+/models/stt/sherpa-onnx-whisper-tiny.en/: 245M
+    89853865 tiny.en-decoder.int8.onnx
+    114504265 tiny.en-decoder.onnx
+    12937772 tiny.en-encoder.int8.onnx
+    37647080 tiny.en-encoder.onnx
+[2s] downloads and python environment done
+620 clips, 1252 s of audio (2.0 s each)
+[35s] synthesis done
+13 +         let _ = self.state.try_update(Ordering::SeqCst, Ordering::SeqCst, |state| Some(state.wrapping_add(2) | 1));
+   |
+
+warning: `gd-core` (lib) generated 1 warning (run `cargo fix --lib -p gd-core` to apply 1 suggestion)
+    Finished `dev` profile [unoptimized] target(s) in 41.49s
+[77s] assistant_eval built
+  "add a rule that i stop for the day after two losses in a row" -> {"action":"start_rule","text":"i stop for the day after two losses in a row"}
+  "never risk more than one percent on a trade" -> {"action":"start_rule","text":"never risk more than one percent on a trade"}
+  "stop for the day after three losses" -> {"action":"start_rule","text":"stop for the day after three losses"}
+  "no more than three trades a day" -> {"action":"start_rule","text":"no more than three trades a day"}
+  "only two trades open at once" -> {"action":"start_rule","text":"only two trades open at once"}
+  "never trade more than nought point five lots" -> {"action":"start_rule","text":"never trade more than nought point five lots"}
+  "wait thirty minutes after a loss" -> {"action":"start_rule","text":"wait thirty minutes after a loss"}
+  "never add to a losing trade" -> {"action":"start_rule","text":"never add to a losing trade"}
+  "close everything before the weekend" -> {"action":"start_rule","text":"close everything before the weekend"}
+match 116/125 (92.8%)
+[78s] oracle done
+['LICENSE', 'decoder_model_merged.ort', 'encoder_model.ort', 'test_wavs', 'tokens.txt']
+(encoder: str, decoder: str, tokens: str, num_threads: int = 1, decoding_method: str = 'greedy_search', debug: bool = False, provider: str = 'cpu', rule_fsts: str = '', rule_fars: str = '', hr_dict_dir: str = '', hr_rule_fsts: str = '', hr_lexicon: str = '')
+{"config": "moonshine_v2", "clips": 620, "audio_s": 1252.2, "compute_s": 58.3, "rtf": 0.047, "rtf_padded": 0.047, "padded_s": 0.0, "s_per_clip": 0.094, "load_s": 0.9, "peak_rss_mb": 170}
+[139s] moonshine_v2 done
+{"config": "moonshine_v1", "clips": 620, "audio_s": 1252.2, "compute_s": 77.1, "rtf": 0.062, "rtf_padded": 0.062, "padded_s": 0.0, "s_per_clip": 0.124, "load_s": 1.2, "peak_rss_mb": 235}
+[219s] moonshine_v1 done
+{"config": "whisper", "clips": 620, "audio_s": 1252.2, "compute_s": 219.7, "rtf": 0.175, "rtf_padded": 0.175, "padded_s": 0.0, "s_per_clip": 0.354, "load_s": 0.9, "peak_rss_mb": 329}
+[441s] whisper done
+{"config": "zip_beam", "clips": 620, "audio_s": 1252.2, "compute_s": 267.3, "rtf": 0.213, "rtf_padded": 0.107, "padded_s": 1240.0, "s_per_clip": 0.431, "load_s": 1.0, "peak_rss_mb": 125}
+[711s] zip_beam done
+{"config": "zip_hot", "clips": 620, "audio_s": 1252.2, "compute_s": 269.3, "rtf": 0.215, "rtf_padded": 0.108, "padded_s": 1240.0, "s_per_clip": 0.434, "load_s": 1.0, "peak_rss_mb": 127}
+[983s] zip_hot done
+{"config": "fw_plain", "clips": 89, "audio_s": 179.0, "compute_s": 54.4, "rtf": 0.304, "rtf_padded": 0.304, "padded_s": 0.0, "s_per_clip": 0.611, "load_s": 1.5, "peak_rss_mb": 349}
+[1040s] fw_plain done
+{"config": "fw_prompt", "clips": 89, "audio_s": 179.0, "compute_s": 56.8, "rtf": 0.317, "rtf_padded": 0.317, "padded_s": 0.0, "s_per_clip": 0.638, "load_s": 1.3, "peak_rss_mb": 271}
+[1100s] fw_prompt done
+{"config": "zip70_beam", "clips": 89, "audio_s": 179.0, "compute_s": 66.6, "rtf": 0.372, "rtf_padded": 0.187, "padded_s": 178.0, "s_per_clip": 0.749, "load_s": 4.9, "peak_rss_mb": 168}
+[1172s] zip70_beam done
+{"config": "zip70_hot", "clips": 89, "audio_s": 179.0, "compute_s": 65.4, "rtf": 0.366, "rtf_padded": 0.183, "padded_s": 178.0, "s_per_clip": 0.735, "load_s": 4.8, "peak_rss_mb": 173}
+[1244s] zip70_hot done
+{"config": "zip_greedy", "clips": 89, "audio_s": 179.0, "compute_s": 28.4, "rtf": 0.159, "rtf_padded": 0.08, "padded_s": 178.0, "s_per_clip": 0.319, "load_s": 1.0, "peak_rss_mb": 124}
+[1274s] zip_greedy done
+== fw_plain
+  "Bye Gold!" -> null
+  "Remove the 50-E-M-A." -> null
+  "Add a rule that I stopped for the day after two losses in a row." -> {"action":"start_rule","text":"I stopped for the day after two losses in a row"}
+  "Bye, half a lot of gold." -> null
+  "Show her a sight." -> null
+  "By gold risk 1%," -> {"action":"start_rule","text":"By gold risk 1%,"}
+  "Market red for silver." -> null
+  "By gold with half a percent risk." -> {"action":"start_rule","text":"By gold with half a percent risk"}
+  "Put a line on 3,955.5" -> {"ask":"Which price? I heard more than one number."}
+  "Never trade more than 0.5 lots." -> null
+  "By gold size 0.02." -> null
+  "Take off the rest side." -> null
+match 46/72 (63.9%)
+== fw_prompt
+  "Remove the 50 emma." -> null
+  "Show her a sight." -> null
+  "Market red for silver." -> null
+  "Show me the Eurodollar 30 minute chart." -> null
+  "Put a line on 3,955.5." -> {"ask":"Which price? I heard more than one number."}
+  "Never trade more than nought point five lots." -> {"action":"start_rule","text":"Never trade more than nought point five lots"}
+  "Take off the rest side." -> null
+  "Highlight 3,960.5." -> {"ask":"Which price? I heard more than one number."}
+  "Sell gold 0.1 lots, stop loss, 3,980 take profit, 3,940." -> {"ask":"I heard that more than once. Say it once."}
+  "Add our SI-14." -> null
+  "Drop the 21 emma." -> null
+  "Buy gold 0.02." -> {"ask":"Say what that number is: lots, stop, target or risk."}
+match 53/72 (73.6%)
+== moonshine_v1
+  "Add v-wap" -> null
+  "Add v-wap" -> null
+  "Remove v-wap" -> null
+  "Remove v-wap" -> null
+  "What is goal doing?" -> null
+  "What is goal doing?" -> null
+  "Make a rule never risk more than 1%" -> {"action":"start_rule","text":"never risk more than 1%"}
+  "Make a rule never risk more than 1 percent" -> {"action":"start_rule","text":"never risk more than 1 percent"}
+  "By gold" -> null
+  "By gold," -> null
+  "Celebit coin" -> null
+  "Add e-m-a-21" -> null
+match 280/500 (56.0%)
+== moonshine_v2
+  "Add v-wop." -> null
+  "Adviva." -> null
+  "Remove v-wap." -> null
+  "Remove V. W." -> null
+  "Make a rule never risk more than 1%" -> {"action":"start_rule","text":"never risk more than 1%"}
+  "By gold." -> null
+  "By gold," -> null
+  "Celebit coin" -> null
+  "Celebit coin" -> null
+  "Add e-m a twenty one." -> null
+  "Remove the fifty emma." -> null
+  "Remove the 50 E.M." -> null
+match 278/500 (55.6%)
+== whisper
+  "Remove the walk." -> null
+  "Remove the WAP." -> null
+  "\"A LERT ME WHEN GOLD HIT'S 3,950.\"" -> null
+  "Make a rule never risk more than 1%." -> {"action":"start_rule","text":"never risk more than 1%"}
+  "Make a rule never risk more than 1%." -> {"action":"start_rule","text":"never risk more than 1%"}
+  "Bye Gold" -> null
+  "by gold" -> null
+  "Selbit coin" -> null
+  "Selbit coin" -> null
+  "Add E.M. 21." -> null
+  "Add E.M. 21." -> null
+  "Remove the 50 emmeth." -> null
+match 284/500 (56.8%)
+== zip70_beam
+  "BY GOLD PIECE" -> null
+  "REMOVE THE FIFTY E M" -> null
+  "AT A RULE THAT I STOP FOR THE DAY AFTER TWO LOSSES IN A ROPE" -> {"action":"start_rule","text":"I STOP FOR THE DAY AFTER TWO LOSSES IN A ROPE"}
+  "SWITCHED A BIT COIN FIVE MINUTES" -> null
+  "PIN THREE THOUSAND NINE HUNDRED AND FORTY TWO" -> {"action":"mark_price","price":3942.0}
+  "NEVER RISK MORE THAN ONE PER CENT ON A TRADE" -> {"action":"start_rule","text":"NEVER RISK MORE THAN ONE PER CENT ON A TRADE"}
+  "SHOW OR SIGH" -> null
+  "BY GOLD RISK ONE PER CENT" -> {"action":"start_rule","text":"BY GOLD RISK ONE PER CENT"}
+  "BY GOLD WITH HALF A PER CENT RISK" -> {"action":"start_rule","text":"BY GOLD WITH HALF A PER CENT RISK"}
+  "NEVER TRADE MORE THAN NOT POINT FIVE LOTS" -> {"action":"start_rule","text":"NEVER TRADE MORE THAN NOT POINT FIVE LOTS"}
+  "NOTIFY ME WHEN BIT COIN GOES OVER SEVENTY THOUSAND" -> {"above":true,"action":"set_alert","price":70000.0}
+  "WAIT THIRTY MINUTES AFTER A LOSS" -> {"action":"start_rule","text":"WAIT THIRTY MINUTES AFTER A LOSS"}
+match 36/72 (50.0%)
+== zip70_hot
+  "BY GOLD PIECE" -> null
+  "REMOVE THE FIFTY E M" -> null
+  "AT A RULE THAT I STOP FOR THE DAY AFTER TWO LOSSES IN A ROPE" -> {"action":"start_rule","text":"I STOP FOR THE DAY AFTER TWO LOSSES IN A ROPE"}
+  "SWITCHED A BIT COIN FIVE MINUTES" -> null
+  "PIN THREE THOUSAND NINE HUNDRED AND FORTY TWO" -> {"action":"mark_price","price":3942.0}
+  "NEVER RISK MORE THAN ONE PER CENT ON A TRADE" -> {"action":"start_rule","text":"NEVER RISK MORE THAN ONE PER CENT ON A TRADE"}
+  "SHOW OR SIGH" -> null
+  "BY GOLD RISK ONE PER CENT" -> {"action":"start_rule","text":"BY GOLD RISK ONE PER CENT"}
+  "BY GOLD WITH HALF A PER CENT RISK" -> {"action":"start_rule","text":"BY GOLD WITH HALF A PER CENT RISK"}
+  "NEVER TRADE MORE THAN NOT POINT FIVE LOTS" -> {"action":"start_rule","text":"NEVER TRADE MORE THAN NOT POINT FIVE LOTS"}
+  "NOTIFY ME WHEN BIT COIN GOES OVER SEVENTY THOUSAND" -> {"above":true,"action":"set_alert","price":70000.0}
+  "WAIT THIRTY MINUTES AFTER A LOSS" -> {"action":"start_rule","text":"WAIT THIRTY MINUTES AFTER A LOSS"}
+match 37/72 (51.4%)
+== zip_beam
+  "LED" -> null
+  "EW WAP AND" -> null
+  "PH" -> null
+  "EW UP" -> null
+  "EWAP" -> null
+  "A LINE AT THREE THOUSAND NINE HUNDRED AND FIFTY TWO" -> {"action":"draw_level","price":3952.0}
+  "Y THOUSAND NINE HUNDRED AND FIFTY TWO" -> null
+  "THREE THOUSAND NINE HUNDRED AND FIFTY" -> null
+  "ALERT ME WHEN GOLD HITS THREE THOUSAND NINE HUNDRED AND FIFTY TWO" -> {"action":"set_alert","price":3952.0,"symbol":"XAUUSD"}
+  "UL NEVER RISK MORE THAN ONE PER CENT" -> {"action":"start_rule","text":"UL NEVER RISK MORE THAN ONE PER CENT"}
+  "UL NEVER RISK MORE THAN ONE PER CENT" -> {"action":"start_rule","text":"UL NEVER RISK MORE THAN ONE PER CENT"}
+  "BY GOLD" -> null
+match 144/500 (28.8%)
+== zip_greedy
+  "" -> null
+  "SIONS" -> null
+  "BY GOLD PIECE" -> null
+  "" -> null
+  "LY THOUSAND NINE HUNDRED" -> null
+  "OL THAT I STOP FOR THE DAY AFTER TWO LOSSES IN A ROPE" -> {"action":"start_rule","text":"OL THAT I STOP FOR THE DAY AFTER TWO LOSSES IN A ROPE"}
+  "T COIN FIVE MINUTE" -> null
+  "THREE THOUSAND NINE HUNDRED AND FORTY" -> null
+  "S TRADES" -> null
+  "" -> null
+  "E BAWLING OR BANDS" -> {"action":"add_study","study":"bollinger"}
+  "NEVER RISK MORE THAN ONE PER CENT ON A TRADE" -> {"action":"start_rule","text":"NEVER RISK MORE THAN ONE PER CENT ON A TRADE"}
+match 17/72 (23.6%)
+== zip_hot
+  "EW WAP AND" -> null
+  "PH" -> null
+  "EW UP" -> null
+  "EWAP" -> null
+  "A LINE AT THREE THOUSAND NINE HUNDRED AND FIFTY TWO" -> {"action":"draw_level","price":3952.0}
+  "Y THOUSAND NINE HUNDRED AND FIFTY TWO" -> null
+  "THREE THOUSAND NINE HUNDRED AND FIFTY" -> null
+  "ALERT ME WHEN GOLD HITS THREE THOUSAND NINE HUNDRED AND FIFTY TWO" -> {"action":"set_alert","price":3952.0,"symbol":"XAUUSD"}
+  "UL NEVER RISK MORE THAN ONE PER CENT" -> {"action":"start_rule","text":"UL NEVER RISK MORE THAN ONE PER CENT"}
+  "UL NEVER RISK MORE THAN ONE PER CENT" -> {"action":"start_rule","text":"UL NEVER RISK MORE THAN ONE PER CENT"}
+  "BY GOLD" -> null
+  "BY GOLD PIECE" -> null
+match 151/500 (30.2%)
+reader accepts its own text for 116 of 125 command texts
+-- each configuration on the clips it ran
+config | clips | match n | WER all | WER cmd | WER rule | match all | clean | slow | fast | noise | F2 | M2 | RTF | RTF with pad | s/clip | load s | peak MB
+fw_plain | 89 | 66 | 10.2 | 11.8 | 4.6 | 63.6 | 71.0 | 70.0 | 62.5 | 47.1 | 65.6 | 61.8 | 0.304 | 0.304 | 0.611 | 1.5 | 349
+fw_prompt | 89 | 66 | 8.3 | 9.8 | 3.1 | 72.7 | 83.9 | 70.0 | 62.5 | 58.8 | 71.9 | 73.5 | 0.317 | 0.317 | 0.638 | 1.3 | 271
+moonshine_v1 | 620 | 464 | 12.5 | 14.1 | 7.3 | 55.2 | 56.5 | 68.4 | 42.4 | 52.6 | 51.7 | 58.6 | 0.062 | 0.062 | 0.124 | 1.2 | 235
+moonshine_v2 | 620 | 464 | 14.1 | 15.7 | 8.9 | 54.3 | 56.5 | 63.2 | 40.7 | 52.6 | 51.7 | 56.9 | 0.047 | 0.047 | 0.094 | 0.9 | 170
+whisper | 620 | 464 | 12.1 | 13.9 | 6.4 | 55.8 | 56.9 | 63.2 | 44.1 | 56.0 | 53.9 | 57.8 | 0.175 | 0.175 | 0.354 | 0.9 | 329
+zip70_beam | 89 | 66 | 15.0 | 18.4 | 3.1 | 54.5 | 64.5 | 40.0 | 50.0 | 47.1 | 50.0 | 58.8 | 0.372 | 0.187 | 0.749 | 4.9 | 168
+zip70_hot | 89 | 66 | 14.1 | 17.1 | 3.8 | 56.1 | 64.5 | 40.0 | 50.0 | 52.9 | 50.0 | 61.8 | 0.366 | 0.183 | 0.735 | 4.8 | 173
+zip_beam | 620 | 464 | 26.5 | 29.9 | 15.7 | 31.0 | 31.5 | 33.3 | 25.4 | 31.9 | 31.5 | 30.6 | 0.213 | 0.107 | 0.431 | 1.0 | 125
+zip_greedy | 89 | 66 | 34.0 | 36.3 | 26.0 | 25.8 | 22.6 | 20.0 | 37.5 | 29.4 | 28.1 | 23.5 | 0.159 | 0.08 | 0.319 | 1.0 | 124
+zip_hot | 620 | 464 | 26.0 | 29.1 | 15.9 | 32.5 | 34.1 | 31.6 | 25.4 | 33.6 | 32.8 | 32.3 | 0.215 | 0.108 | 0.434 | 1.0 | 127
+-- all configurations on the same 89 clips
+config | clips | match n | WER all | WER cmd | WER rule | match all | clean | slow | fast | noise | F2 | M2 | RTF | RTF with pad | s/clip | load s | peak MB
+fw_plain | 89 | 66 | 10.2 | 11.8 | 4.6 | 63.6 | 71.0 | 70.0 | 62.5 | 47.1 | 65.6 | 61.8 | 0.304 | 0.304 | 0.611 | 1.5 | 349
+fw_prompt | 89 | 66 | 8.3 | 9.8 | 3.1 | 72.7 | 83.9 | 70.0 | 62.5 | 58.8 | 71.9 | 73.5 | 0.317 | 0.317 | 0.638 | 1.3 | 271
+moonshine_v1 | 89 | 66 | 13.1 | 15.3 | 5.3 | 59.1 | 64.5 | 60.0 | 50.0 | 52.9 | 56.2 | 61.8 | 0.062 | 0.062 | 0.124 | 1.2 | 235
+moonshine_v2 | 89 | 66 | 14.1 | 16.4 | 6.1 | 51.5 | 54.8 | 60.0 | 50.0 | 41.2 | 50.0 | 52.9 | 0.047 | 0.047 | 0.094 | 0.9 | 170
+whisper | 89 | 66 | 11.7 | 13.8 | 4.6 | 54.5 | 61.3 | 50.0 | 62.5 | 41.2 | 56.2 | 52.9 | 0.175 | 0.175 | 0.354 | 0.9 | 329
+zip70_beam | 89 | 66 | 15.0 | 18.4 | 3.1 | 54.5 | 64.5 | 40.0 | 50.0 | 47.1 | 50.0 | 58.8 | 0.372 | 0.187 | 0.749 | 4.9 | 168
+zip70_hot | 89 | 66 | 14.1 | 17.1 | 3.8 | 56.1 | 64.5 | 40.0 | 50.0 | 52.9 | 50.0 | 61.8 | 0.366 | 0.183 | 0.735 | 4.8 | 173
+zip_beam | 89 | 66 | 25.3 | 28.0 | 16.0 | 36.4 | 38.7 | 40.0 | 37.5 | 29.4 | 37.5 | 35.3 | 0.213 | 0.107 | 0.431 | 1.0 | 125
+zip_greedy | 89 | 66 | 34.0 | 36.3 | 26.0 | 25.8 | 22.6 | 20.0 | 37.5 | 29.4 | 28.1 | 23.5 | 0.159 | 0.08 | 0.319 | 1.0 | 124
+zip_hot | 89 | 66 | 23.8 | 26.9 | 13.0 | 36.4 | 38.7 | 30.0 | 50.0 | 29.4 | 37.5 | 35.3 | 0.215 | 0.108 | 0.434 | 1.0 | 127
+[1283s] all done
+results in research/stt-eval/results (exit 0)

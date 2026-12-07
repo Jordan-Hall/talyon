@@ -1,0 +1,1190 @@
+//! Thin Axum routes exposing the 10 modular Rust crates (`gd-studies`, `gd-alerts`,
+//! `gd-sizing`, `gd-propguard`, `gd-orders`, `gd-positions`, `gd-copier`,
+//! `gd-analytics`, `gd-scanner`, `gd-exec-audit`) to Android, Web, and Desktop clients.
+
+use crate::api::AppState;
+use crate::candles::Timeframe;
+use crate::engine::{MutateRequest, now_ms};
+use crate::model::{BrokerCommand, DealEntry, Side, SymbolSpec};
+use crate::modular::{from_sizing_side, to_sizing_side, to_sizing_terms, to_study_bars};
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::json;
+use std::collections::BTreeMap;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        // Charting, Profiles, Smart Alerts & Calendar Overlay
+        .route("/chart/studies", post(chart_studies))
+        .route("/chart/studies/catalogue", get(study_catalogue))
+        .route("/chart/profile", post(chart_profile))
+        .route(
+            "/smart-alerts",
+            get(list_smart_alerts).post(upsert_smart_alert),
+        )
+        .route("/smart-alerts/:id", delete(delete_smart_alert))
+        .route("/calendar/events", get(calendar_events))
+        // Trade Sizing, Split-Zone & Execution Presets
+        .route("/trade/preview", post(trade_preview))
+        .route("/trade/split-zone", post(trade_split_zone))
+        .route(
+            "/trade/presets",
+            get(get_trade_presets).put(put_trade_presets),
+        )
+        // Prop-Firm Guardian
+        .route("/propguard", get(get_propguard).put(put_propguard))
+        .route("/propguard/status", get(get_propguard_status))
+        .route("/propguard/presets", get(get_propguard_presets))
+        // OCO, Pending Guards, Batch & Kill-Switch
+        .route("/orders/oco", get(list_oco).post(create_oco))
+        .route("/orders/oco/:id", delete(delete_oco))
+        .route("/orders/guards", get(list_guards).post(create_guard))
+        .route("/orders/guards/:ticket", delete(delete_guard))
+        .route("/orders/batch", post(orders_batch))
+        // Position Flip & 5-Mode Trailing Stop
+        .route("/positions/:ticket/flip", post(position_flip))
+        .route(
+            "/positions/:ticket/trail-preview",
+            post(position_trail_preview),
+        )
+        // Journal Analytics (MAE/MFE, Heatmap), MTF Synced Replay & Confluence Scanner
+        .route("/analytics/excursion", get(analytics_excursion))
+        .route("/analytics/heatmap", get(analytics_heatmap))
+        .route("/replay/synced-htf", post(replay_synced_htf))
+        .route("/scanner/matrix", get(scanner_matrix))
+        // Multi-Account Copier & Execution Quality Scorecard
+        .route("/copier/rules", get(get_copier_rules).put(put_copier_rules))
+        .route("/copier/preview", post(copier_preview))
+        .route("/diagnostics/execution-quality", get(execution_quality))
+}
+
+#[derive(Deserialize)]
+struct ChartStudiesReq {
+    bars: Vec<talyon_studies::Bar>,
+    specs: Vec<serde_json::Value>,
+}
+
+/// Every study offered, and how each is drawn.
+async fn study_catalogue() -> Response {
+    Json(json!({ "studies": talyon_studies::catalogue::catalogue() })).into_response()
+}
+
+async fn chart_studies(Json(req): Json<ChartStudiesReq>) -> Response {
+    match talyon_studies::catalogue::draw(&req.bars, &req.specs) {
+        Ok((studies, failed)) => {
+            Json(json!({ "studies": studies, "failed": failed })).into_response()
+        }
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct ChartProfileReq {
+    bars: Vec<talyon_studies::Bar>,
+    from_time: Option<i64>,
+    to_time: Option<i64>,
+    #[serde(default = "d_bins")]
+    bins: usize,
+    #[serde(default)]
+    include_tpo: bool,
+    #[serde(default)]
+    include_cvd: bool,
+    #[serde(default = "d_ib")]
+    ib_bars: usize,
+}
+fn d_bins() -> usize {
+    32
+}
+fn d_ib() -> usize {
+    4
+}
+
+async fn chart_profile(Json(req): Json<ChartProfileReq>) -> Response {
+    if let Err(e) = talyon_studies::validate_bars(&req.bars) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response();
+    }
+    let from = req
+        .from_time
+        .unwrap_or_else(|| req.bars.first().map(|b| b.time).unwrap_or(0));
+    let to = req
+        .to_time
+        .unwrap_or_else(|| req.bars.last().map(|b| b.time).unwrap_or(i64::MAX));
+    let vp = talyon_studies::profile::fixed_range_volume_profile(&req.bars, from, to, req.bins);
+    let tpo = req
+        .include_tpo
+        .then(|| {
+            let slice: Vec<talyon_studies::Bar> = req
+                .bars
+                .iter()
+                .copied()
+                .filter(|b| b.time >= from && b.time <= to)
+                .collect();
+            talyon_studies::profile::tpo_profile(&slice, req.bins.clamp(12, 64), req.ib_bars)
+        })
+        .flatten();
+    let cvd = req
+        .include_cvd
+        .then(|| talyon_studies::finite_opt(&talyon_studies::profile::cvd(&req.bars)));
+    Json(json!({ "volume_profile": vp, "tpo_profile": tpo, "cvd": cvd })).into_response()
+}
+
+async fn list_smart_alerts(State(st): State<AppState>) -> Json<serde_json::Value> {
+    let alerts = st.engine.modular.smart_alerts.lock().unwrap().clone();
+    Json(json!({ "alerts": alerts }))
+}
+
+async fn upsert_smart_alert(
+    State(st): State<AppState>,
+    Json(mut alert): Json<talyon_alerts::SmartAlert>,
+) -> Response {
+    if alert.id.trim().is_empty() {
+        alert.id = format!("sa-{}", now_ms());
+    }
+    {
+        let mut list = st.engine.modular.smart_alerts.lock().unwrap();
+        if let Some(existing) = list.iter_mut().find(|a| a.id == alert.id) {
+            *existing = alert.clone();
+        } else {
+            list.push(alert.clone());
+        }
+    }
+    st.engine
+        .modular
+        .alert_states
+        .lock()
+        .unwrap()
+        .remove(&alert.id);
+    st.engine.persist_modular_alerts();
+    Json(json!({ "ok": true, "alert": alert })).into_response()
+}
+
+async fn delete_smart_alert(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+) -> Json<serde_json::Value> {
+    {
+        let mut list = st.engine.modular.smart_alerts.lock().unwrap();
+        list.retain(|a| a.id != id);
+    }
+    st.engine.modular.alert_states.lock().unwrap().remove(&id);
+    st.engine.persist_modular_alerts();
+    Json(json!({ "ok": true }))
+}
+
+#[derive(Deserialize)]
+struct CalendarEventsQuery {
+    symbol: Option<String>,
+    from: Option<i64>,
+    to: Option<i64>,
+}
+
+async fn calendar_events(
+    State(st): State<AppState>,
+    Query(q): Query<CalendarEventsQuery>,
+) -> Json<serde_json::Value> {
+    let now = now_ms() / 1000;
+    let from = q.from.unwrap_or(now - 7 * 86_400);
+    let to = q.to.unwrap_or(now + 7 * 86_400);
+    let snap = st.engine.news.snapshot();
+    let cal = snap.calendar.unwrap_or_default();
+    let sym = q.symbol.as_deref().unwrap_or("").to_ascii_uppercase();
+    let events: Vec<serde_json::Value> = cal
+        .readings(now)
+        .into_iter()
+        .filter(|r| {
+            let ts = r.timestamp as i64;
+            let in_range = ts >= from && ts <= to;
+            let matches_sym = sym.is_empty()
+                || sym.contains(&r.currency.to_ascii_uppercase())
+                || (sym.contains("XAU") && r.currency.eq_ignore_ascii_case("USD"))
+                || (sym.contains("GOLD") && r.currency.eq_ignore_ascii_case("USD"))
+                || ((sym.contains("GER") || sym.contains("DE40") || sym.contains("DAX"))
+                    && r.currency.eq_ignore_ascii_case("EUR"))
+                || ((sym.contains("NAS")
+                    || sym.contains("SP500")
+                    || sym.contains("US30")
+                    || sym.contains("BTC"))
+                    && r.currency.eq_ignore_ascii_case("USD"));
+            in_range && matches_sym
+        })
+        .map(|r| {
+            json!({
+                "time": r.timestamp as i64,
+                "name": r.name,
+                "currency": r.currency,
+                "importance": r.importance,
+                "actual": r.actual,
+                "forecast": r.forecast,
+                "previous": r.previous,
+            })
+        })
+        .collect();
+    Json(json!({ "events": events }))
+}
+
+#[derive(Deserialize)]
+struct TradePreviewReq {
+    symbol: String,
+    side: talyon_sizing::Side,
+    entry_price: Option<f64>,
+    sl: f64,
+    #[serde(default)]
+    tp_legs: Vec<talyon_sizing::TpLeg>,
+    size_mode: talyon_sizing::SizeMode,
+    #[serde(default)]
+    allow_min_lot_overrisk: bool,
+    #[serde(default = "d_tol")]
+    market_tolerance_pips: f64,
+}
+fn d_tol() -> f64 {
+    2.0
+}
+
+fn not_yet(error: String) -> Response {
+    (StatusCode::BAD_REQUEST, Json(json!({ "error": error }))).into_response()
+}
+
+async fn trade_preview(State(st): State<AppState>, Json(req): Json<TradePreviewReq>) -> Response {
+    let symbol = st.engine.broker_symbol(&req.symbol);
+    let snap = st.engine.snapshot().unwrap_or_default();
+    // Sized from the broker's own numbers, or not at all: none of them is guessed.
+    let Some(spec) = snap.specs.get(&symbol).cloned() else {
+        return not_yet(format!(
+            "Your broker's {symbol} details haven't arrived yet. Connect your account and try again."
+        ));
+    };
+    let Some(quote) = snap.quotes.get(&symbol).map(|q| talyon_sizing::Quote {
+        bid: q.bid,
+        ask: q.ask,
+    }) else {
+        return not_yet(format!("{symbol} has no live price right now."));
+    };
+    let (equity, raw_balance, free_margin) = (snap.equity, snap.balance, snap.margin_free);
+    let balance = if raw_balance > 0.0 {
+        raw_balance
+    } else {
+        equity
+    };
+    if equity <= 0.0 {
+        return not_yet(
+            "Your account balance hasn't arrived yet. Connect your account and try again.".into(),
+        );
+    }
+    let input = talyon_sizing::TicketInput {
+        symbol: symbol.clone(),
+        side: req.side,
+        entry_price: req.entry_price,
+        sl: req.sl,
+        tp_legs: req.tp_legs,
+        size_mode: req.size_mode,
+        equity,
+        balance,
+        free_margin,
+        allow_min_lot_overrisk: req.allow_min_lot_overrisk,
+        market_tolerance_pips: req.market_tolerance_pips,
+    };
+    match talyon_sizing::preview_ticket(&input, &to_sizing_terms(&spec), quote) {
+        Ok(preview) => {
+            let rules = st.engine.settings().prop_guard;
+            let health = st.engine.account_health(&snap, Some(&symbol));
+            let guard = talyon_propguard::evaluate_pre_trade(&rules, &health, preview.risk_cash);
+            Json(json!({ "preview": preview, "prop_guard": guard, "currency": snap.currency }))
+                .into_response()
+        }
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct SplitZoneReq {
+    symbol: String,
+    side: talyon_sizing::Side,
+    entries: Vec<f64>,
+    sl: f64,
+    total_risk_cash: f64,
+}
+
+async fn trade_split_zone(State(st): State<AppState>, Json(req): Json<SplitZoneReq>) -> Response {
+    let symbol = st.engine.broker_symbol(&req.symbol);
+    let snap = st.engine.snapshot().unwrap_or_default();
+    let Some(spec) = snap.specs.get(&symbol).cloned() else {
+        return not_yet(format!(
+            "Your broker's {symbol} details haven't arrived yet. Connect your account and try again."
+        ));
+    };
+    match talyon_sizing::split_zone_entries(
+        req.side,
+        &req.entries,
+        req.sl,
+        req.total_risk_cash,
+        &to_sizing_terms(&spec),
+    ) {
+        Ok(legs) => Json(json!({ "legs": legs })).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn get_trade_presets(State(st): State<AppState>) -> Json<serde_json::Value> {
+    let mut presets = st.engine.settings().execution_presets;
+    if presets.is_empty() {
+        presets = talyon_sizing::default_presets();
+    }
+    Json(json!({ "presets": presets }))
+}
+
+#[derive(Deserialize)]
+struct PutPresetsReq {
+    presets: Vec<talyon_sizing::ExecutionPreset>,
+}
+
+async fn put_trade_presets(State(st): State<AppState>, Json(req): Json<PutPresetsReq>) -> Response {
+    let mut s = st.engine.settings();
+    s.execution_presets = req.presets;
+    match st.engine.update_settings(s) {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn get_propguard(State(st): State<AppState>) -> Json<serde_json::Value> {
+    let rules = st.engine.settings().prop_guard;
+    let status = st.engine.prop_guard_status();
+    Json(json!({ "rules": rules, "status": status }))
+}
+
+async fn put_propguard(
+    State(st): State<AppState>,
+    Json(rules): Json<talyon_propguard::PropRuleSet>,
+) -> Response {
+    let mut s = st.engine.settings();
+    s.prop_guard = rules;
+    match st.engine.update_settings(s) {
+        Ok(()) => {
+            Json(json!({ "ok": true, "status": st.engine.prop_guard_status() })).into_response()
+        }
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn get_propguard_status(State(st): State<AppState>) -> Json<serde_json::Value> {
+    Json(
+        json!({ "status": st.engine.prop_guard_status(), "rules": st.engine.settings().prop_guard }),
+    )
+}
+
+async fn get_propguard_presets(State(st): State<AppState>) -> Json<serde_json::Value> {
+    // The limits are worked out from the balance (falling back to credit equity), so there are none without it.
+    let Some(bal) = st
+        .engine
+        .snapshot()
+        .map(|s| if s.balance > 0.0 { s.balance } else { s.equity })
+        .filter(|b| *b > 0.0)
+    else {
+        return Json(json!({ "presets": [] }));
+    };
+    let presets = vec![
+        talyon_propguard::preset("off", bal),
+        talyon_propguard::preset("ftmo", bal),
+        talyon_propguard::preset("fundednext", bal),
+        talyon_propguard::preset("alphacapital", bal),
+        talyon_propguard::preset("the5ers", bal),
+        talyon_propguard::preset("trailing_eval", bal),
+    ];
+    Json(json!({ "presets": presets }))
+}
+
+async fn list_oco(State(st): State<AppState>) -> Json<serde_json::Value> {
+    Json(json!({ "groups": *st.engine.modular.oco_groups.lock().unwrap() }))
+}
+
+async fn create_oco(
+    State(st): State<AppState>,
+    Json(mut g): Json<talyon_orders::OcoGroup>,
+) -> Json<serde_json::Value> {
+    if g.id.trim().is_empty() {
+        g.id = format!("oco-{}", now_ms());
+    }
+    st.engine.modular.oco_groups.lock().unwrap().push(g.clone());
+    st.engine.persist_modular_oco();
+    Json(json!({ "ok": true, "group": g }))
+}
+
+async fn delete_oco(State(st): State<AppState>, Path(id): Path<String>) -> Json<serde_json::Value> {
+    st.engine
+        .modular
+        .oco_groups
+        .lock()
+        .unwrap()
+        .retain(|g| g.id != id);
+    st.engine.persist_modular_oco();
+    Json(json!({ "ok": true }))
+}
+
+async fn list_guards(State(st): State<AppState>) -> Json<serde_json::Value> {
+    Json(json!({ "guards": *st.engine.modular.pending_guards.lock().unwrap() }))
+}
+
+async fn create_guard(
+    State(st): State<AppState>,
+    Json(g): Json<talyon_orders::PendingGuard>,
+) -> Json<serde_json::Value> {
+    {
+        let mut list = st.engine.modular.pending_guards.lock().unwrap();
+        list.retain(|x| x.order_ticket != g.order_ticket);
+        list.push(g.clone());
+    }
+    st.engine.persist_modular_guards();
+    Json(json!({ "ok": true, "guard": g }))
+}
+
+async fn delete_guard(
+    State(st): State<AppState>,
+    Path(ticket): Path<i64>,
+) -> Json<serde_json::Value> {
+    st.engine
+        .modular
+        .pending_guards
+        .lock()
+        .unwrap()
+        .retain(|g| g.order_ticket != ticket);
+    st.engine.persist_modular_guards();
+    Json(json!({ "ok": true }))
+}
+
+async fn orders_batch(
+    State(st): State<AppState>,
+    Json(req): Json<talyon_orders::BatchRequest>,
+) -> Response {
+    let snap = st.engine.snapshot().unwrap_or_default();
+    let positions: Vec<(String, talyon_orders::LivePositionSummary)> = snap
+        .positions
+        .iter()
+        .map(|p| {
+            (
+                p.symbol.clone(),
+                talyon_orders::LivePositionSummary {
+                    ticket: p.ticket,
+                    side: to_sizing_side(p.side),
+                    entry: p.price_open,
+                    sl: p.sl,
+                    net_pnl: p.profit + p.swap + p.commission,
+                },
+            )
+        })
+        .collect();
+    let pending: Vec<(String, i64)> = snap
+        .orders
+        .iter()
+        .map(|o| (o.symbol.clone(), o.ticket))
+        .collect();
+    let actions = talyon_orders::plan_batch(&req, &positions, &pending);
+    let results = st.engine.execute_order_actions(actions).await;
+    Json(json!({ "ok": true, "executed": results })).into_response()
+}
+
+#[derive(Deserialize)]
+struct FlipReq {
+    #[serde(default = "d_rr")]
+    rr_multiple: f64,
+    #[serde(default)]
+    dry_run: bool,
+}
+fn d_rr() -> f64 {
+    2.0
+}
+
+async fn position_flip(
+    State(st): State<AppState>,
+    Path(ticket): Path<i64>,
+    Json(req): Json<FlipReq>,
+) -> Response {
+    let Some(snap) = st.engine.snapshot() else {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "no_account_snapshot" })),
+        )
+            .into_response();
+    };
+    let Some(pos) = snap.positions.iter().find(|p| p.ticket == ticket) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "position_not_found" })),
+        )
+            .into_response();
+    };
+    let spec = snap
+        .specs
+        .get(&pos.symbol)
+        .cloned()
+        .or_else(|| SymbolSpec::preset(&pos.symbol))
+        .unwrap_or_else(SymbolSpec::xauusd);
+    let Some(q) = snap.quotes.get(&pos.symbol) else {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "no_live_quote" })),
+        )
+            .into_response();
+    };
+    let ps = talyon_positions::PositionState {
+        ticket: pos.ticket,
+        side: to_sizing_side(pos.side),
+        entry: pos.price_open,
+        sl: pos.sl,
+        tp: pos.tp,
+        volume: pos.volume,
+    };
+    let health = st.engine.account_health(&snap, Some(&pos.symbol));
+    let rules = st.engine.settings().prop_guard;
+    let plan = match talyon_positions::plan_safe_flip(
+        &ps,
+        talyon_sizing::Quote {
+            bid: q.bid,
+            ask: q.ask,
+        },
+        &to_sizing_terms(&spec),
+        req.rr_multiple,
+        &rules,
+        &health,
+    ) {
+        Ok(p) => p,
+        Err(why) => return (StatusCode::CONFLICT, Json(json!({ "error": why }))).into_response(),
+    };
+    if req.dry_run {
+        return Json(json!({ "plan": plan })).into_response();
+    }
+    // Reverse protection: when hedging is disabled/forbidden, verify before
+    // closing `ticket` that no *other* open position on this symbol would
+    // block the opposite-side reverse leg. Never close the user's position
+    // only to leave them stranded flat.
+    let settings = st.engine.settings();
+    let new_side = from_sizing_side(plan.new_side);
+    if settings.forbid_hedging || !settings.allow_hedging {
+        if let Some(blocker) = snap
+            .positions
+            .iter()
+            .find(|p| p.ticket != ticket && p.symbol == pos.symbol && p.side != new_side)
+        {
+            let open = if blocker.side == Side::Buy {
+                "buy"
+            } else {
+                "sell"
+            };
+            let msg = format!(
+                "Cannot reverse: another {open} on {} (#{}) is open and hedging is off. Close it first or turn on hedging in Settings, Risk and safety.",
+                pos.symbol, blocker.ticket
+            );
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "error": "hedging_not_allowed",
+                    "detail": msg,
+                    "plan": plan,
+                })),
+            )
+                .into_response();
+        }
+    }
+    let close_res = st
+        .engine
+        .mutate(MutateRequest {
+            client_mutation_id: format!("flip-close-{}-{}", ticket, now_ms()),
+            command: BrokerCommand::ClosePosition {
+                ticket,
+                volume: None,
+            },
+            risk_cash: None,
+        })
+        .await;
+    match close_res {
+        Err(e) => {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "error": "reverse_close_failed",
+                    "detail": format!("Close leg failed: {e}"),
+                })),
+            )
+                .into_response();
+        }
+        Ok(r) if !r.ok => {
+            let why = if r.error.trim().is_empty() {
+                "broker rejected the close leg".to_string()
+            } else {
+                r.error
+            };
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "error": "reverse_close_rejected",
+                    "detail": format!("Close leg rejected: {why}"),
+                })),
+            )
+                .into_response();
+        }
+        Ok(_) => {}
+    }
+    // Confirm the closed ticket has actually left the broker book before
+    // submitting the reverse leg. Otherwise entry_preflight::hedging sees the
+    // stale pre-close snapshot and refuses the reverse leg while the user is
+    // already flat.
+    let mut close_confirmed = false;
+    for attempt in 0..20 {
+        let _ = st.engine.refresh_snapshot().await;
+        if let Some(fresh) = st.engine.snapshot()
+            && !fresh.positions.iter().any(|p| p.ticket == ticket)
+        {
+            close_confirmed = true;
+            break;
+        }
+        if attempt < 19 {
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        }
+    }
+    if !close_confirmed {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "reverse_close_unconfirmed",
+                "detail": format!(
+                    "Close was sent for #{ticket}, but the broker book still shows it open. Reverse leg was cancelled to protect your account."
+                ),
+                "plan": plan,
+            })),
+        )
+            .into_response();
+    }
+    let open_res = st
+        .engine
+        .mutate(MutateRequest {
+            client_mutation_id: format!("flip-open-{}-{}", ticket, now_ms()),
+            command: BrokerCommand::Market {
+                symbol: pos.symbol.clone(),
+                side: new_side,
+                volume: plan.new_volume,
+                sl: plan.new_sl,
+                tp: plan.new_tp,
+                comment: "flip".into(),
+            },
+            risk_cash: Some(plan.new_risk_cash),
+        })
+        .await;
+    match open_res {
+        Ok(r) => {
+            let _ = st.engine.refresh_snapshot().await;
+            Json(json!({ "ok": r.ok, "plan": plan, "result": r })).into_response()
+        }
+        Err(e) => (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "reverse_open_failed",
+                "detail": format!("Reverse leg failed: {e}"),
+                "plan": plan,
+            })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct TrailPreviewReq {
+    mode: talyon_positions::TrailMode,
+    #[serde(default)]
+    apply: bool,
+}
+
+async fn position_trail_preview(
+    State(st): State<AppState>,
+    Path(ticket): Path<i64>,
+    Json(req): Json<TrailPreviewReq>,
+) -> Response {
+    let Some(snap) = st.engine.snapshot() else {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "no_account_snapshot" })),
+        )
+            .into_response();
+    };
+    let Some(pos) = snap.positions.iter().find(|p| p.ticket == ticket) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "position_not_found" })),
+        )
+            .into_response();
+    };
+    let spec = snap
+        .specs
+        .get(&pos.symbol)
+        .cloned()
+        .or_else(|| SymbolSpec::preset(&pos.symbol))
+        .unwrap_or_else(SymbolSpec::xauusd);
+    let Some(q) = snap.quotes.get(&pos.symbol) else {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "no_live_quote" })),
+        )
+            .into_response();
+    };
+    let ps = talyon_positions::PositionState {
+        ticket: pos.ticket,
+        side: to_sizing_side(pos.side),
+        entry: pos.price_open,
+        sl: pos.sl,
+        tp: pos.tp,
+        volume: pos.volume,
+    };
+    let next_sl = talyon_positions::next_trailing_stop(
+        &ps,
+        req.mode,
+        talyon_sizing::Quote {
+            bid: q.bid,
+            ask: q.ask,
+        },
+        &to_sizing_terms(&spec),
+    );
+    if req.apply {
+        if let Some(new_sl) = next_sl {
+            let res = st
+                .engine
+                .mutate(MutateRequest {
+                    client_mutation_id: format!("trail-{}-{}", ticket, now_ms()),
+                    command: BrokerCommand::ModifyPosition {
+                        ticket,
+                        sl: new_sl,
+                        tp: pos.tp,
+                    },
+                    risk_cash: None,
+                })
+                .await;
+            return Json(json!({ "next_sl": next_sl, "applied": matches!(&res, Ok(r) if r.ok), "error": res.err().map(|e| e.to_string()) })).into_response();
+        }
+    }
+    Json(json!({ "next_sl": next_sl, "applied": false })).into_response()
+}
+
+#[derive(Deserialize)]
+struct AnalyticsQuery {
+    #[serde(default = "d_days")]
+    days: i64,
+}
+fn d_days() -> i64 {
+    30
+}
+
+async fn closed_trades_for_analytics(
+    st: &AppState,
+    days: i64,
+) -> Vec<talyon_analytics::ClosedTradeInput> {
+    let now = now_ms() / 1000;
+    let from = now - days.clamp(1, 365) * 86_400;
+    let deals = st
+        .engine
+        .transport
+        .deals(from, now + 60)
+        .await
+        .unwrap_or_default();
+    let snap = st.engine.snapshot().unwrap_or_default();
+    let mut opens: BTreeMap<i64, (i64, f64, bool, String, f64, String)> = BTreeMap::new();
+    let mut trades = Vec::new();
+    for d in &deals {
+        match d.entry {
+            DealEntry::In => {
+                opens.insert(
+                    d.position_id,
+                    (
+                        d.time,
+                        d.price,
+                        d.side == crate::model::Side::Buy,
+                        d.symbol.clone(),
+                        d.volume,
+                        d.comment.clone(),
+                    ),
+                );
+            }
+            DealEntry::Out | DealEntry::InOut => {
+                if let Some((open_t, entry, is_buy, sym, vol, comment)) = opens.get(&d.position_id)
+                {
+                    let pip = snap
+                        .specs
+                        .get(sym)
+                        .map(|s| s.pip_size())
+                        .or_else(|| SymbolSpec::preset(sym).map(|s| s.pip_size()))
+                        .unwrap_or(0.1);
+                    trades.push(talyon_analytics::ClosedTradeInput {
+                        id: d.position_id.to_string(),
+                        symbol: sym.clone(),
+                        is_buy: *is_buy,
+                        open_time: *open_t,
+                        close_time: d.time,
+                        entry: *entry,
+                        exit: d.price,
+                        initial_sl: 0.0,
+                        volume: *vol,
+                        net_pnl: d.net(),
+                        pip_size: pip,
+                        source: comment.clone(),
+                    });
+                }
+            }
+        }
+    }
+    trades
+}
+
+async fn analytics_excursion(
+    State(st): State<AppState>,
+    Query(q): Query<AnalyticsQuery>,
+) -> Json<serde_json::Value> {
+    let trades = closed_trades_for_analytics(&st, q.days).await;
+    let mut bars_by_sym: BTreeMap<String, Vec<talyon_studies::Bar>> = BTreeMap::new();
+    for t in &trades {
+        if !bars_by_sym.contains_key(&t.symbol) {
+            if let Ok(b) = st.engine.bars.latest(&t.symbol, Timeframe::M5, 3000, None) {
+                bars_by_sym.insert(t.symbol.clone(), to_study_bars(&b));
+            }
+        }
+    }
+    let summary = talyon_analytics::compute_excursions(&trades, &bars_by_sym);
+    Json(json!({ "excursion": summary }))
+}
+
+async fn analytics_heatmap(
+    State(st): State<AppState>,
+    Query(q): Query<AnalyticsQuery>,
+) -> Json<serde_json::Value> {
+    let trades = closed_trades_for_analytics(&st, q.days).await;
+    let heatmap = talyon_analytics::build_heatmap(&trades);
+    Json(json!({ "heatmap": heatmap }))
+}
+
+#[derive(Deserialize)]
+struct ReplaySyncReq {
+    base_bars: Vec<talyon_studies::Bar>,
+    cursor_time: i64,
+    htf_seconds: i64,
+    #[serde(default)]
+    challenge: Option<ReplayChallengeReq>,
+}
+
+#[derive(Deserialize)]
+struct ReplayChallengeReq {
+    rules: talyon_propguard::PropRuleSet,
+    start_balance: f64,
+    equity: f64,
+    hwm: f64,
+    day_start: f64,
+}
+
+async fn replay_synced_htf(Json(req): Json<ReplaySyncReq>) -> Json<serde_json::Value> {
+    let htf_bars =
+        talyon_analytics::synced_htf_bars(&req.base_bars, req.cursor_time, req.htf_seconds);
+    let challenge_status = req.challenge.map(|c| {
+        talyon_analytics::score_replay_challenge(
+            &c.rules,
+            c.start_balance,
+            c.equity,
+            c.hwm,
+            c.day_start,
+        )
+    });
+    Json(json!({ "htf_bars": htf_bars, "challenge_status": challenge_status }))
+}
+
+#[derive(Deserialize)]
+struct ScannerQuery {
+    symbols: Option<String>,
+    tfs: Option<String>,
+}
+
+async fn scanner_matrix(
+    State(st): State<AppState>,
+    Query(q): Query<ScannerQuery>,
+) -> Json<serde_json::Value> {
+    let settings = st.engine.settings();
+    let symbols: Vec<String> = match q.symbols {
+        Some(s) if !s.trim().is_empty() => s
+            .split(',')
+            .map(|x| x.trim().to_string())
+            .filter(|x| !x.is_empty())
+            .collect(),
+        _ => {
+            let mut all = settings.symbols.clone();
+            for w in &settings.watch_symbols {
+                if !all.iter().any(|x| x.eq_ignore_ascii_case(w)) {
+                    all.push(w.clone());
+                }
+            }
+            all
+        }
+    };
+    let tfs: Vec<Timeframe> = match q.tfs {
+        Some(s) if !s.trim().is_empty() => s.split(',').filter_map(Timeframe::parse).collect(),
+        _ => vec![
+            Timeframe::M5,
+            Timeframe::M15,
+            Timeframe::H1,
+            Timeframe::H4,
+            Timeframe::D1,
+        ],
+    };
+    let mut inputs = Vec::new();
+    for sym in &symbols {
+        let broker_sym = st.engine.broker_symbol(sym);
+        for &tf in &tfs {
+            if let Ok(bars) = st.engine.bars.latest(&broker_sym, tf, 120, None) {
+                if bars.len() >= 30 {
+                    inputs.push(talyon_scanner::ScanInput {
+                        symbol: sym.clone(),
+                        timeframe: tf.name().to_string(),
+                        bars: to_study_bars(&bars),
+                    });
+                }
+            }
+        }
+    }
+    let cells = talyon_scanner::scan_matrix(&inputs);
+    Json(
+        json!({ "symbols": symbols, "timeframes": tfs.iter().map(|t| t.name()).collect::<Vec<_>>(), "cells": cells }),
+    )
+}
+
+async fn get_copier_rules(State(st): State<AppState>) -> Json<serde_json::Value> {
+    Json(json!({ "rules": st.engine.settings().copier_rules }))
+}
+
+#[derive(Deserialize)]
+struct PutCopierReq {
+    rules: Vec<talyon_copier::FollowerRule>,
+}
+
+async fn put_copier_rules(State(st): State<AppState>, Json(req): Json<PutCopierReq>) -> Response {
+    let mut s = st.engine.settings();
+    s.copier_rules = req.rules;
+    match st.engine.update_settings(s) {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct CopierPreviewReq {
+    master: talyon_copier::MasterFill,
+    #[serde(default)]
+    follower_equity: Option<f64>,
+}
+
+async fn copier_preview(
+    State(st): State<AppState>,
+    Json(req): Json<CopierPreviewReq>,
+) -> Json<serde_json::Value> {
+    let rules = st.engine.settings().copier_rules;
+    let snap = st.engine.snapshot().unwrap_or_default();
+    let avail: Vec<String> = snap.specs.keys().cloned().collect();
+    let mut plans = Vec::new();
+    for rule in &rules {
+        let mapped = talyon_copier::map_symbol(&req.master.symbol, &rule.symbol_overrides, &avail)
+            .unwrap_or_else(|| req.master.symbol.clone());
+        let spec = snap
+            .specs
+            .get(&mapped)
+            .cloned()
+            .or_else(|| SymbolSpec::preset(&mapped))
+            .unwrap_or_else(SymbolSpec::xauusd);
+        let quote = snap
+            .quotes
+            .get(&mapped)
+            .map(|q| talyon_sizing::Quote {
+                bid: q.bid,
+                ask: q.ask,
+            })
+            .unwrap_or(talyon_sizing::Quote {
+                bid: req.master.entry_price,
+                ask: req.master.entry_price + spec.point * 10.0,
+            });
+        let mut health = st.engine.account_health(&snap, Some(&mapped));
+        if let Some(eq) = req.follower_equity.filter(|v| *v > 0.0) {
+            health.equity = eq;
+            health.balance = eq;
+            health.day_start_equity = eq;
+            health.high_water_mark = eq;
+        }
+        match talyon_copier::plan_copy(
+            &req.master,
+            rule,
+            &mapped,
+            &to_sizing_terms(&spec),
+            quote,
+            &health,
+        ) {
+            Ok(plan) => {
+                plans.push(json!({ "account_id": rule.account_id, "ok": true, "plan": plan }))
+            }
+            Err(why) => {
+                plans.push(json!({ "account_id": rule.account_id, "ok": false, "reason": why }))
+            }
+        }
+    }
+    Json(json!({ "plans": plans }))
+}
+
+async fn execution_quality(State(st): State<AppState>) -> Json<serde_json::Value> {
+    let samples: Vec<talyon_exec_audit::ExecutionSample> = st
+        .engine
+        .modular
+        .exec_samples
+        .lock()
+        .unwrap()
+        .iter()
+        .cloned()
+        .collect();
+    let scorecards = talyon_exec_audit::scorecards(&samples);
+    Json(json!({ "scorecards": scorecards, "sample_count": samples.len() }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::AppState;
+    use crate::candles::BarStore;
+    use crate::engine::Engine;
+    use crate::ledger::Ledger;
+    use crate::settings::{Settings, TransportConfig};
+    use crate::transport::sim::SimTransport;
+    use std::sync::Arc;
+
+    async fn flip_harness(allow_hedging: bool) -> (AppState, SimTransport) {
+        let sim = SimTransport::new(10_000.0);
+        sim.push_tick("XAUUSD", 3800.0, 3800.5, now_ms());
+        let mut s = Settings::default();
+        s.transport = TransportConfig::Sim;
+        s.allow_hedging = allow_hedging;
+        s.forbid_hedging = !allow_hedging;
+        let ledger = Arc::new(Ledger::open_memory().unwrap());
+        ledger.activate_account(1, "Sim").unwrap();
+        let engine = Engine::new(
+            "test-flip",
+            s,
+            ledger,
+            Arc::new(BarStore::open_memory().unwrap()),
+            Arc::new(sim.clone()),
+        );
+        engine.refresh_snapshot().await.unwrap();
+        engine
+            .arm(&crate::engine::ArmAck {
+                warning_read: true,
+                real_account: true,
+            })
+            .unwrap();
+        let telegram = crate::telegram::Controller::new(engine.clone(), None);
+        let state = AppState {
+            engine,
+            token: String::new(),
+            data_dir: None,
+            telegram,
+            backtest_jobs: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        };
+        (state, sim)
+    }
+
+    #[tokio::test]
+    async fn flip_succeeds_with_hedging_disabled_after_refreshing_closed_leg() {
+        let (st, _sim) = flip_harness(false).await;
+        let open = st
+            .engine
+            .mutate(MutateRequest {
+                client_mutation_id: "seed-buy-1".into(),
+                command: BrokerCommand::Market {
+                    symbol: "XAUUSD".into(),
+                    side: Side::Buy,
+                    volume: 0.05,
+                    sl: 3790.0,
+                    tp: 3820.0,
+                    comment: "seed".into(),
+                },
+                risk_cash: Some(50.0),
+            })
+            .await
+            .unwrap();
+        assert!(open.ok, "seed buy should fill: {open:?}");
+        st.engine.refresh_snapshot().await.unwrap();
+        let buy_ticket = st.engine.snapshot().unwrap().positions[0].ticket;
+
+        let resp = position_flip(
+            State(st.clone()),
+            Path(buy_ticket),
+            Json(FlipReq {
+                rr_multiple: 2.0,
+                dry_run: false,
+            }),
+        )
+        .await;
+        assert_eq!(
+            resp.status(),
+            StatusCode::OK,
+            "flip must succeed after closing single buy"
+        );
+        let snap = st.engine.snapshot().unwrap();
+        assert_eq!(snap.positions.len(), 1);
+        assert_eq!(snap.positions[0].side, Side::Sell);
+        assert_ne!(snap.positions[0].ticket, buy_ticket);
+    }
+
+    #[tokio::test]
+    async fn flip_refuses_before_closing_when_another_same_side_position_blocks_reverse() {
+        let (st, _sim) = flip_harness(false).await;
+        for i in 1..=2 {
+            let open = st
+                .engine
+                .mutate(MutateRequest {
+                    client_mutation_id: format!("seed-buy-{i}"),
+                    command: BrokerCommand::Market {
+                        symbol: "XAUUSD".into(),
+                        side: Side::Buy,
+                        volume: 0.05,
+                        sl: 3790.0,
+                        tp: 3820.0,
+                        comment: "seed".into(),
+                    },
+                    risk_cash: Some(50.0),
+                })
+                .await
+                .unwrap();
+            assert!(open.ok);
+            st.engine.refresh_snapshot().await.unwrap();
+        }
+        let positions_before = st.engine.snapshot().unwrap().positions;
+        assert_eq!(positions_before.len(), 2);
+        let first_ticket = positions_before[0].ticket;
+
+        let resp = position_flip(
+            State(st.clone()),
+            Path(first_ticket),
+            Json(FlipReq {
+                rr_multiple: 2.0,
+                dry_run: false,
+            }),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
+        st.engine.refresh_snapshot().await.unwrap();
+        // Neither buy was closed — reverse protection blocked before touching the broker.
+        let positions_after = st.engine.snapshot().unwrap().positions;
+        assert_eq!(positions_after.len(), 2);
+        assert!(positions_after.iter().all(|p| p.side == Side::Buy));
+    }
+}

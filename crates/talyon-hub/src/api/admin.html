@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hub admin</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fff; --fg:#111; --mute:#666; --line:#ddd; --ok:#1a7f45; --bad:#b3261e; --card:#f7f8fa; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0e1116; --fg:#e8ecf1; --mute:#8a97a8; --line:#243040; --card:#141b24; } }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui, sans-serif; }
+  main { max-width:1040px; margin:0 auto; padding:16px; }
+  h1 { font-size:18px; } h2 { font-size:15px; margin-top:24px; }
+  input, select, button, textarea { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:transparent; color:inherit; }
+  textarea { width:100%; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; box-sizing:border-box; }
+  button { cursor:pointer; }
+  table { width:100%; border-collapse:collapse; } td, th { text-align:left; padding:6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .mute { color:var(--mute); } .ok { color:var(--ok); } .bad { color:var(--bad); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .scroll { overflow-x:auto; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px; margin-top:16px; }
+</style></head><body><main>
+<h1 id="title">Hub admin</h1>
+<section id="signin" class="row">
+  <input id="tenant" placeholder="brand id, e.g. talyon" autocomplete="organization">
+  <input id="email" type="email" placeholder="email" autocomplete="username">
+  <input id="password" type="password" placeholder="password" autocomplete="current-password">
+  <button id="go">Sign in</button> <span id="msg" class="mute"></span>
+</section>
+<section id="app" hidden>
+  <div id="actingrow" class="row" hidden>Acting on brand: <input id="acting" placeholder="brand id"><button id="switch">Switch</button></div>
+  <h2>MT5 accounts</h2>
+  <div class="row"><button id="reload">Reload</button></div>
+  <div class="scroll"><table id="accounts"></table></div>
+  <pre id="report" class="mute"></pre>
+
+  <section id="cfgpanel" class="panel" hidden>
+    <div class="row" style="justify-content:space-between;">
+      <strong id="cfghead">Account config</strong>
+      <button id="cfgclose">Close</button>
+    </div>
+    <p id="cfgmeta" class="mute" style="margin:6px 0;"></p>
+    <label class="mute">Note (shown on phone sync status)</label>
+    <input id="cfgnote" style="width:100%;box-sizing:border-box;margin:4px 0 10px;" placeholder="e.g. Small live account caps + tight-SL channels">
+    <label class="mute">Settings JSON (transport, passwords and AI keys are always stripped)</label>
+    <textarea id="cfgsettings" rows="12" style="margin:4px 0 10px;"></textarea>
+    <label class="mute">Rulebook JSON (array of non-negotiable rule objects)</label>
+    <textarea id="cfgrulebook" rows="5" style="margin:4px 0 10px;"></textarea>
+    <div class="row">
+      <button id="cfgsave">Save &amp; push to this account only</button>
+      <button id="cfgreload">Reload from DB</button>
+      <span id="cfgmsg" class="mute"></span>
+    </div>
+  </section>
+
+  <h2>Users</h2>
+  <div class="scroll"><table id="users"></table></div>
+</section>
+<script>
+let token = null;
+let editingAccountId = null;
+const $ = id => document.getElementById(id);
+async function api(path, opts = {}) {
+  opts.headers = Object.assign({'authorization': 'Bearer ' + token}, opts.headers || {});
+  // A platform administrator names the brand it is acting on.
+  if ($('acting').value) opts.headers['x-tenant'] = $('acting').value.trim();
+  const r = await fetch(path, opts);
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || r.status);
+  return body;
+}
+function cell(tr, text, cls) { const td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; tr.appendChild(td); return td; }
+async function openConfig(acct) {
+  editingAccountId = acct.id;
+  $('cfgpanel').hidden = false;
+  $('cfghead').textContent = `Account #${acct.id} · Login ${acct.login} @ ${acct.server} (${acct.mode})`;
+  $('cfgmsg').textContent = 'Loading…';
+  try {
+    const { config } = await api(`/v1/admin/accounts/${acct.id}/config`);
+    $('cfgmeta').textContent = `Version v${config.version} · updated by ${config.updated_by}` +
+      (config.updated_ms ? ` · ${new Date(config.updated_ms).toLocaleString()}` : ' · never saved yet');
+    $('cfgnote').value = config.note || '';
+    $('cfgsettings').value = JSON.stringify(config.settings || {}, null, 2);
+    $('cfgrulebook').value = JSON.stringify(config.rulebook || [], null, 2);
+    $('cfgmsg').textContent = 'Loaded — edits affect ONLY this account.';
+    $('cfgmsg').className = 'mute';
+  } catch (e) {
+    $('cfgmsg').textContent = e.message;
+    $('cfgmsg').className = 'bad';
+  }
+}
+$('cfgclose').onclick = () => { $('cfgpanel').hidden = true; editingAccountId = null; };
+$('cfgreload').onclick = async () => {
+  if (!editingAccountId) return;
+  const { account } = await api(`/v1/admin/accounts/${editingAccountId}/config`);
+  if (account) openConfig(account);
+};
+$('cfgsave').onclick = async () => {
+  if (!editingAccountId) return;
+  $('cfgmsg').textContent = 'Saving…';
+  $('cfgmsg').className = 'mute';
+  try {
+    const settings = JSON.parse($('cfgsettings').value || '{}');
+    const rulebook = JSON.parse($('cfgrulebook').value || '[]');
+    const { config } = await api(`/v1/admin/accounts/${editingAccountId}/config`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ force: true, note: $('cfgnote').value, settings, rulebook }),
+    });
+    $('cfgmeta').textContent = `Version v${config.version} · updated by ${config.updated_by} · ${new Date(config.updated_ms).toLocaleString()}`;
+    $('cfgsettings').value = JSON.stringify(config.settings || {}, null, 2);
+    $('cfgrulebook').value = JSON.stringify(config.rulebook || [], null, 2);
+    $('cfgmsg').textContent = `Saved v${config.version} and pushed live notice to account #${editingAccountId} only.`;
+    $('cfgmsg').className = 'ok';
+  } catch (e) {
+    $('cfgmsg').textContent = e.message;
+    $('cfgmsg').className = 'bad';
+  }
+};
+async function loadAccounts() {
+  const { accounts } = await api('/v1/admin/accounts');
+  const t = $('accounts'); t.textContent = '';
+  const h = t.insertRow(); ['id','user','login','server','broker','mode','2-way config'].forEach(x => cell(h, x, 'mute'));
+  for (const a of accounts) {
+    const tr = t.insertRow();
+    [a.id, a.user_id, a.login, a.server, a.broker, a.mode].forEach(x => cell(tr, String(x)));
+    const td = document.createElement('td');
+    const btn = document.createElement('button');
+    btn.textContent = 'Edit config';
+    btn.onclick = () => openConfig(a);
+    td.appendChild(btn);
+    tr.appendChild(td);
+  }
+}
+async function loadUsers() {
+  const { users } = await api('/v1/admin/users');
+  const t = $('users'); t.textContent = '';
+  const h = t.insertRow(); ['id','email','name','role','status','telegram'].forEach(x => cell(h, x, 'mute'));
+  for (const u of users) { const tr = t.insertRow(); [u.id, u.email, u.name, u.role, u.status, u.telegram].forEach(x => cell(tr, String(x))); }
+}
+$('go').onclick = async () => {
+  try {
+    const r = await fetch('/v1/auth/login', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({tenant: $('tenant').value.trim(), email: $('email').value, password: $('password').value, device: 'admin page'})});
+    const b = await r.json();
+    if (!r.ok) throw new Error(b.error || r.status);
+    const me = await (await fetch('/v1/me/capabilities', {headers: {'authorization': 'Bearer ' + b.access_token}})).json();
+    if (!me.capabilities.length) throw new Error('your role has no admin capabilities');
+    if (me.acts_on_other_brands) { $('actingrow').hidden = false; }
+    if (b.tenant) { $('title').textContent = b.tenant.name + ' admin'; document.documentElement.style.setProperty('--ok', b.tenant.accent); }
+    token = b.access_token; $('password').value = '';
+    $('signin').hidden = true; $('app').hidden = false;
+    loadAccounts().catch(e => $('report').textContent = e.message); loadUsers().catch(() => {});
+  } catch (e) { $('msg').textContent = e.message; }
+};
+$('reload').onclick = loadAccounts;
+$('switch').onclick = () => { loadAccounts().catch(e => $('report').textContent = e.message); loadUsers().catch(() => {}); };
+$('tenant').value = new URLSearchParams(location.search).get('tenant') || '';
+</script>
+</main></body></html>

@@ -1,0 +1,12 @@
+//@version=4
+// timeframe: 4h
+strategy("EMA cross v4 with exits", overlay=true)
+fastMA = ema(close, 12)
+slowMA = ema(close, 26)
+a = atr(14)
+longCondition = crossover(fastMA, slowMA)
+shortCondition = crossunder(fastMA, slowMA)
+strategy.entry("Long", strategy.long, when = longCondition)
+strategy.entry("Short", strategy.short, when = shortCondition)
+strategy.exit("xLong", "Long", stop = strategy.position_avg_price - 2 * a, limit = strategy.position_avg_price + 4 * a)
+strategy.exit("xShort", "Short", stop = strategy.position_avg_price + 2 * a, limit = strategy.position_avg_price - 4 * a)

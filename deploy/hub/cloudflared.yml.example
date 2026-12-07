@@ -1,0 +1,27 @@
+# Cloudflare Tunnel for gd-hub (and the self-hosted ntfy). Copy to
+# deploy\hub\cloudflared.yml (git-ignored) and fill in the tunnel id, the
+# credentials path and the host names. See docs\HUB.md, "Exposing it".
+#
+# One-time setup, done by the owner (this repo never creates tunnels):
+#   cloudflared tunnel login
+#   cloudflared tunnel create gd-hub
+#   cloudflared tunnel route dns gd-hub hub.example.com
+#   cloudflared tunnel route dns gd-hub ntfy.example.com
+#
+# The tunnel dials out from this PC; no inbound port is opened.
+
+tunnel: 00000000-0000-0000-0000-000000000000
+credentials-file: C:\Users\YOU\.cloudflared\00000000-0000-0000-0000-000000000000.json
+
+ingress:
+  # The hub: REST, WebSocket and SSE all go through as-is.
+  - hostname: hub.example.com
+    service: http://127.0.0.1:8795
+    originRequest:
+      # Streams are long-lived; the hub sends a heartbeat every 25 s.
+      keepAliveTimeout: 90s
+      noHappyEyeballs: true
+  # ntfy, the UnifiedPush distributor's server (optional; see docs\HUB.md).
+  - hostname: ntfy.example.com
+    service: http://127.0.0.1:8796
+  - service: http_status:404

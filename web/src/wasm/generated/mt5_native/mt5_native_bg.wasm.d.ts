@@ -1,0 +1,37 @@
+/* tslint:disable */
+/* eslint-disable */
+export const memory: WebAssembly.Memory;
+export const __wbg_nativeframedecoder_free: (a: number, b: number) => void;
+export const __wbg_nativepacket_free: (a: number, b: number) => void;
+export const __wbg_nativereadsession_free: (a: number, b: number) => void;
+export const native_bar_history_json: (a: number, b: number, c: number, d: number, e: number) => void;
+export const native_bar_month_request: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+export const native_frame: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+export const native_quote_observations_json: (a: number, b: number, c: number, d: number) => void;
+export const nativeframedecoder_close: (a: number) => void;
+export const nativeframedecoder_feed: (a: number, b: number, c: number, d: number) => void;
+export const nativeframedecoder_finish: (a: number, b: number) => void;
+export const nativeframedecoder_new: () => number;
+export const nativeframedecoder_next: (a: number) => number;
+export const nativepacket_body: (a: number, b: number) => void;
+export const nativepacket_command: (a: number) => number;
+export const nativepacket_flags: (a: number) => number;
+export const nativepacket_sequence: (a: number) => number;
+export const nativereadsession_accept: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+export const nativereadsession_account_json: (a: number, b: number) => void;
+export const nativereadsession_auth: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+export const nativereadsession_close: (a: number) => void;
+export const nativereadsession_hello: (a: number, b: number, c: number, d: number) => void;
+export const nativereadsession_initial_snapshot_json: (a: number, b: number) => void;
+export const nativereadsession_live_book_json: (a: number, b: number) => void;
+export const nativereadsession_new: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+export const nativereadsession_phase: (a: number, b: number) => void;
+export const nativereadsession_quote_prices_json: (a: number, b: number) => void;
+export const nativereadsession_read: (a: number, b: number, c: number, d: number, e: number) => void;
+export const nativereadsession_sync: (a: number, b: number, c: number) => void;
+export const nativereadsession_take_trade_results_json: (a: number, b: number) => void;
+export const nativereadsession_trade: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+export const __wbindgen_add_to_stack_pointer: (a: number) => number;
+export const __wbindgen_export: (a: number, b: number) => number;
+export const __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
+export const __wbindgen_export3: (a: number, b: number, c: number) => void;

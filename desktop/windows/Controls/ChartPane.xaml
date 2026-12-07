@@ -1,0 +1,189 @@
+<UserControl
+    x:Class="Kedge.Desktop.Windows.Controls.ChartPane"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Kedge.Desktop.Windows.Controls">
+
+    <Grid Background="{ThemeResource KBackgroundBrush}" SizeChanged="OnToolbarSizeChanged">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- One slim toolbar: the market and its candle, the live price, then the window button. -->
+        <Grid Grid.Row="0" Padding="12,8" ColumnSpacing="10"
+              BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="0,0,0,1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <ComboBox x:Name="SymbolBox" Grid.Column="0" MinWidth="190" VerticalAlignment="Center"
+                      AutomationProperties.Name="Choose market" ToolTipService.ToolTip="Choose market"
+                      SelectionChanged="OnSymbolChanged" />
+            <ComboBox x:Name="TimeframeBox" Grid.Column="1" MinWidth="84" VerticalAlignment="Center"
+                      SelectionChanged="OnTimeframeChanged" />
+            <TextBlock x:Name="CountdownText" Grid.Column="2" VerticalAlignment="Center" MinWidth="44"
+                       FontSize="13" Foreground="{ThemeResource KTextMutedBrush}" />
+
+            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" Margin="8,0,0,0">
+                <TextBlock x:Name="PriceText" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"
+                           Foreground="{ThemeResource KTextBrush}" Text="—" />
+                <TextBlock x:Name="ChangeText" FontSize="13" VerticalAlignment="Center"
+                           ToolTipService.ToolTip="Change since the previous day's close" />
+            </StackPanel>
+
+            <TextBlock x:Name="BidAskText" Grid.Column="5" VerticalAlignment="Center" FontSize="12"
+                       Foreground="{ThemeResource KTextMutedBrush}" />
+
+            <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Button AutomationProperties.Name="Saved views" ToolTipService.ToolTip="Save this chart, or open one you saved on any of your apps">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE8A9;" FontSize="14" />
+                        <TextBlock x:Name="ViewsLabel" Text="Views" />
+                    </StackPanel>
+                    <Button.Flyout>
+                        <Flyout x:Name="ViewsFlyout" Placement="BottomEdgeAlignedRight" Opening="OnViewsOpening" />
+                    </Button.Flyout>
+                </Button>
+                <Button AutomationProperties.Name="Indicators and chart style" ToolTipService.ToolTip="Indicators and chart style">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE9D9;" FontSize="14" />
+                        <TextBlock x:Name="StudiesLabel" Text="Studies" />
+                    </StackPanel>
+                    <Button.Flyout>
+                        <Flyout Placement="BottomEdgeAlignedRight" Opening="OnStudiesOpening">
+                            <StackPanel Spacing="6" Width="300">
+                                <ComboBox x:Name="StyleBox" Header="Candles" HorizontalAlignment="Stretch" SelectionChanged="OnViewChoice">
+                                    <x:String>Candles</x:String>
+                                    <x:String>Hollow candles</x:String>
+                                    <x:String>Heikin Ashi</x:String>
+                                    <x:String>Line</x:String>
+                                </ComboBox>
+                                <ComboBox x:Name="CompareBox" Header="Compare with" HorizontalAlignment="Stretch" SelectionChanged="OnViewChoice" />
+                                <TextBlock x:Name="CompareNote" FontSize="12" TextWrapping="Wrap" MaxWidth="240"
+                                           Foreground="{ThemeResource KTextMutedBrush}" Text="Both start level at the left edge" />
+                                <CheckBox x:Name="Ema20Box" Content="EMA 20" Click="OnViewChoice" />
+                                <CheckBox x:Name="Ema50Box" Content="EMA 50" Click="OnViewChoice" />
+                                <CheckBox x:Name="Ema200Box" Content="EMA 200" Click="OnViewChoice" />
+                                <CheckBox x:Name="BollingerBox" Content="Bollinger bands" Click="OnViewChoice" />
+                                <CheckBox x:Name="RsiBox" Content="RSI 14" Click="OnViewChoice" />
+                                <CheckBox x:Name="LogBox" Content="Log scale" Click="OnViewChoice" />
+                                <TextBox x:Name="StudySearch" PlaceholderText="Search studies" Margin="0,8,0,0"
+                                         AutomationProperties.Name="Search studies" TextChanged="OnStudySearch" />
+                                <StackPanel x:Name="StudyList" Spacing="2" />
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+                <Button AutomationProperties.Name="Drawing tools" ToolTipService.ToolTip="Drawing tools">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE70F;" FontSize="14" />
+                        <TextBlock x:Name="DrawLabel" Text="Draw" />
+                    </StackPanel>
+                    <Button.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="Z" Modifiers="Control" Invoked="OnUndoKey" />
+                        <KeyboardAccelerator Key="Y" Modifiers="Control" Invoked="OnRedoKey" />
+                        <KeyboardAccelerator Key="Delete" Invoked="OnDeleteKey" />
+                        <KeyboardAccelerator Key="Escape" Invoked="OnEscapeKey" />
+                    </Button.KeyboardAccelerators>
+                    <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnDrawMenuOpening">
+                            <MenuFlyoutItem Text="Trend line" Tag="Trend" Click="OnToolChosen" />
+                            <MenuFlyoutItem Text="Price level" Tag="Horizontal" Click="OnToolChosen" />
+                            <MenuFlyoutItem Text="Rectangle" Tag="Rectangle" Click="OnToolChosen" />
+                            <MenuFlyoutItem Text="Fibonacci" Tag="Fibonacci" Click="OnToolChosen" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem x:Name="UndoItem" Text="Undo" KeyboardAcceleratorTextOverride="Ctrl+Z" Click="OnUndoClicked" />
+                            <MenuFlyoutItem x:Name="RedoItem" Text="Redo" KeyboardAcceleratorTextOverride="Ctrl+Y" Click="OnRedoClicked" />
+                            <MenuFlyoutItem x:Name="DeleteItem" Text="Delete selected drawing" KeyboardAcceleratorTextOverride="Del" Click="OnDeleteClicked" />
+                            <MenuFlyoutItem x:Name="ClearItem" Text="Delete all drawings" Click="OnClearClicked" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+                <ToggleButton x:Name="ReplayButton" Click="OnReplayClicked" AutomationProperties.Name="Replay past candles"
+                              ToolTipService.ToolTip="Replay past candles from the middle of the chart">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE81C;" FontSize="14" />
+                        <TextBlock x:Name="ReplayLabel" Text="Replay" />
+                    </StackPanel>
+                </ToggleButton>
+                <ToggleButton x:Name="AiButton" Click="OnAiClicked" AutomationProperties.Name="Ask your computer's AI"
+                              ToolTipService.ToolTip="Ask the AI on your own computer about this chart">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE8BD;" FontSize="14" />
+                        <TextBlock x:Name="AiLabel" Text="Ask AI" />
+                    </StackPanel>
+                </ToggleButton>
+            </StackPanel>
+
+            <Button x:Name="NewWindowButton" Grid.Column="7" VerticalAlignment="Center" Click="OnNewWindowClicked"
+                    AutomationProperties.Name="New chart window"
+                    ToolTipService.ToolTip="Open another chart in its own window (Ctrl+N)">
+                <Button.KeyboardAccelerators>
+                    <KeyboardAccelerator Key="N" Modifiers="Control" />
+                </Button.KeyboardAccelerators>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE78B;" FontSize="14" />
+                    <TextBlock x:Name="NewWindowLabel" Text="New chart window" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Border x:Name="AiDock" Grid.Column="1" Visibility="Collapsed"
+                    BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="1,0,0,0" />
+            <controls:PriceChart x:Name="Chart" />
+
+            <!-- Loading and "could not load": named, in the middle of the chart, never a bare spinner. -->
+            <Border x:Name="MessagePanel" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"
+                    Padding="20,16" CornerRadius="12" MaxWidth="420"
+                    Background="{ThemeResource KSurfaceBrush}" BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="1">
+                <StackPanel Spacing="10">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <ProgressRing x:Name="MessageRing" Width="18" Height="18" IsActive="True" />
+                        <TextBlock x:Name="MessageText" TextWrapping="Wrap" VerticalAlignment="Center" MaxWidth="340"
+                                   Foreground="{ThemeResource KTextBrush}" />
+                    </StackPanel>
+                    <Button x:Name="RetryButton" Content="Try again" Visibility="Collapsed" Click="OnRetryClicked" />
+                </StackPanel>
+            </Border>
+
+            <Border x:Name="HintBar" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,0" Visibility="Collapsed"
+                    Padding="12,6" CornerRadius="8" Background="{ThemeResource KSurfaceBrush}"
+                    BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="1">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock x:Name="HintText" VerticalAlignment="Center" Foreground="{ThemeResource KTextBrush}" />
+                    <StackPanel x:Name="ReplayControls" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
+                        <Button Content="Back" Click="OnReplayBack" AutomationProperties.Name="One candle back" />
+                        <Button x:Name="ReplayPlay" Content="Play" Click="OnReplayPlay" />
+                        <Button Content="Next" Click="OnReplayNext" AutomationProperties.Name="One candle forward" />
+                        <ComboBox x:Name="ReplaySpeed" AutomationProperties.Name="Replay speed" SelectedIndex="0" SelectionChanged="OnReplaySpeed">
+                            <x:String>1×</x:String>
+                            <x:String>3×</x:String>
+                            <x:String>10×</x:String>
+                        </ComboBox>
+                        <Button Content="Stop replay" Click="OnReplayStop" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Button x:Name="LatestButton" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,96,40"
+                    Visibility="Collapsed" Click="OnLatestClicked" Padding="10,6"
+                    AutomationProperties.Name="Jump to the latest candle"
+                    ToolTipService.ToolTip="Jump to the latest candle">
+                <FontIcon Glyph="&#xE76C;" FontSize="13" />
+            </Button>
+        </Grid>
+    </Grid>
+</UserControl>

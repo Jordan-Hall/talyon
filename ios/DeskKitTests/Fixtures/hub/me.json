@@ -1,0 +1,49 @@
+{
+  "accounts": [
+    {
+      "broker": "Vantage",
+      "created_ms": 1790447187276,
+      "id": 1,
+      "login": 51234567,
+      "mode": "demo",
+      "server": "VantageInternational-Demo",
+      "tenant_id": "tmt",
+      "user_id": 4
+    },
+    {
+      "broker": "Vantage",
+      "created_ms": 1790447187288,
+      "id": 2,
+      "login": 51234999,
+      "mode": "real",
+      "server": "VantageInternational-Live",
+      "tenant_id": "tmt",
+      "user_id": 4
+    }
+  ],
+  "entitled_channels": [
+    -1005555000111,
+    -1001000000010
+  ],
+  "tenant": {
+    "accent": "#E8C46A",
+    "created_ms": 1790447174163,
+    "has_logo": false,
+    "id": "tmt",
+    "name": "Partner Brand",
+    "platform": false,
+    "registration": "open",
+    "status": "active"
+  },
+  "user": {
+    "created_ms": 1790447185764,
+    "email": "cus@tmt.test",
+    "id": 4,
+    "name": "Casey Customer",
+    "role": "customer",
+    "role_name": "Customer",
+    "status": "active",
+    "telegram": "",
+    "tenant_id": "tmt"
+  }
+}

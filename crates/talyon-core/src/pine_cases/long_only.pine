@@ -1,0 +1,7 @@
+//@version=5
+strategy("Long only breakout", overlay=true)
+hi = ta.highest(high, 20)[1]
+a = ta.atr(14)
+if close > hi
+    strategy.entry("L", strategy.long)
+strategy.exit("xL", "L", stop = strategy.position_avg_price - a * 1.5, limit = strategy.position_avg_price + a * 3)

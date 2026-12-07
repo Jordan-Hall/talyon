@@ -1,0 +1,5 @@
+//@version=3
+strategy("Old script")
+hi = highest(high, 20)[1]
+if close > hi
+    strategy.entry("L", strategy.long)

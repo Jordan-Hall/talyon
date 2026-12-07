@@ -1,0 +1,21 @@
+[package]
+name = "talyon-otel"
+version.workspace = true
+edition = "2024"
+description = "talyon workspace: lightweight W3C OpenTelemetry OTLP/HTTP JSON tracing with secret scrubbing"
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
+tokio = { version = "1", features = ["rt", "time"], optional = true }
+tracing = { version = "0.1", optional = true }
+
+[features]
+default = []
+http = ["dep:reqwest", "dep:tokio", "dep:tracing"]

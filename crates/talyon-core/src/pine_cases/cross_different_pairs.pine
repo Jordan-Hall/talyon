@@ -1,0 +1,9 @@
+//@version=5
+strategy("Different averages each way", overlay=true)
+a = ta.atr(14)
+if ta.crossover(ta.ema(close, 9), ta.ema(close, 21))
+    strategy.entry("L", strategy.long)
+if ta.crossunder(ta.ema(close, 5), ta.ema(close, 21))
+    strategy.entry("S", strategy.short)
+strategy.exit("xL", "L", stop = strategy.position_avg_price - a * 2, limit = strategy.position_avg_price + a * 4)
+strategy.exit("xS", "S", stop = strategy.position_avg_price + a * 2, limit = strategy.position_avg_price - a * 4)

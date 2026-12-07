@@ -1,0 +1,15 @@
+//@version=5
+strategy("Breakout with RSI filter", overlay=true)
+n = 12
+r = ta.rsi(close, 14)
+hh = ta.highest(high, n)[1]
+ll = ta.lowest(low, n)[1]
+a = ta.atr(14)
+longOk = close > hh and r > 50
+shortOk = close < ll and r < 50
+if longOk
+    strategy.entry("L", strategy.long)
+if shortOk
+    strategy.entry("S", strategy.short)
+strategy.exit("xL", "L", stop = strategy.position_avg_price - 2 * a, limit = strategy.position_avg_price + 4 * a)
+strategy.exit("xS", "S", stop = strategy.position_avg_price + 2 * a, limit = strategy.position_avg_price - 4 * a)

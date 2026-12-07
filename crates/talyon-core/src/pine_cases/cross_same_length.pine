@@ -1,0 +1,11 @@
+//@version=5
+strategy("EMA against SMA of the same length", overlay=true)
+e = ta.ema(close, 20)
+s = ta.sma(close, 20)
+a = ta.atr(14)
+if ta.crossover(e, s)
+    strategy.entry("L", strategy.long)
+if ta.crossunder(e, s)
+    strategy.entry("S", strategy.short)
+strategy.exit("xL", "L", stop = strategy.position_avg_price - a * 2, limit = strategy.position_avg_price + a * 4)
+strategy.exit("xS", "S", stop = strategy.position_avg_price + a * 2, limit = strategy.position_avg_price - a * 4)

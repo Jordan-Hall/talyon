@@ -1,0 +1,34 @@
+{
+  "type": "signal",
+  "id": 1,
+  "kind": "call",
+  "channel_id": -1001000000010,
+  "channel": "JT Gold VIP",
+  "message_id": 1001,
+  "reply_to": null,
+  "edited": false,
+  "voice": false,
+  "at_ms": 1790000000001,
+  "received_ms": 1790447187492,
+  "text": "XAUUSD BUY 4390\nSL 4380\nTP 4400\nTP 4410",
+  "call": {
+    "symbol": "XAUUSD",
+    "side": "buy",
+    "entries": [
+      4390.0
+    ],
+    "entry_is_range": false,
+    "market": false,
+    "stop": 4380.0,
+    "hard_stop": null,
+    "targets": [
+      4400.0,
+      4410.0
+    ],
+    "stop_distance_pips": null,
+    "size_multiple": 1.0
+  },
+  "actions": [],
+  "repeat": false,
+  "reference_price": 4390.0
+}

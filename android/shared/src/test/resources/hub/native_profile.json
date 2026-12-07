@@ -1,0 +1,13 @@
+{
+  "address": "mt5-demo.example.net:443",
+  "profile": {
+    "account": {
+      "login": 51234567,
+      "mode": "demo",
+      "server": "VantageInternational-Demo"
+    },
+    "client_build": 6182,
+    "environment": "fixture-environment",
+    "server_build": 4755
+  }
+}

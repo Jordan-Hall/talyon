@@ -1,0 +1,6 @@
+//@version=5
+strategy("Custom function", overlay=true)
+twice(x) => x * 2
+hi = ta.highest(high, twice(10))[1]
+if close > hi
+    strategy.entry("L", strategy.long)

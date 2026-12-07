@@ -1,0 +1,81 @@
+# gd-hub configuration. Copy to deploy\hub\gd-hub.toml (git-ignored) and edit.
+# Paths are relative to the repository root, where hub.ps1 starts the hub.
+# Nothing secret goes in this file: keys and tokens live in secrets_dir.
+
+# Loopback only. cloudflared runs on this PC and connects here; nothing else
+# needs the port. A non-loopback bind is refused unless allow_public_bind = true.
+bind = "127.0.0.1:8795"
+data_dir = "data/hub"
+secrets_dir = "secrets/hub"
+
+# Short-lived access tokens, rotating refresh tokens.
+access_token_minutes = 15
+refresh_token_days = 30
+
+# Rate limiting keys on the client address the proxy in front reports,
+# believed only from loopback: "cf-connecting-ip" behind Cloudflare Tunnel,
+# "x-forwarded-for" behind `tailscale serve` or Caddy.
+client_ip_header = "cf-connecting-ip"
+
+# UnifiedPush / Web Push, the Android wake-up path. Delete this block to turn
+# it off. Run `gd-hub vapid-keygen` once; never replace the key afterwards
+# (every phone is subscribed to it).
+[webpush]
+# The distributor servers phones may register. The self-hosted ntfy on this PC:
+allowed_origins = ["https://ntfy.example.com"]
+contact = "mailto:ops@example.com"
+vapid_key_file = "vapid-private.pem"
+
+# APNs, one block per brand's iOS app. The .p8 key goes in secrets_dir.
+# [[apns]]
+# tenant = "talyon"
+# key_file = "AuthKey_ABC123DEFG.p8"
+# key_id = "ABC123DEFG"
+# team_id = "TEAM123456"
+# topic = "com.talyon.app"
+# sandbox = false
+
+# Email for password-reset and sign-in codes, through Resend (resend.com).
+# Verify the sending domain there; put the API key in secrets_dir/resend.key.
+# Without this block, "Forgot password" and email codes say email is not set up.
+# [mail]
+# from = "Talyon <no-reply@example.com>"
+# resend_key_file = "resend.key"
+
+# Where the hub keeps its data (docs/HANDOVER.md, "Moving the hub to
+# SurrealDB"). sqlite (the default) | dual | surreal. The SurrealDB user is
+# the hub's namespace user from credentials_file in secrets_dir (or the
+# SURREAL_HUB_USER / SURREAL_HUB_PASS environment), never root, and the
+# database is the store's own, never the mirror's `hub`.
+# [database]
+# mode = "sqlite"
+# reads = "sqlite"            # dual only: "surreal" once SurrealDB has proved itself
+# url = "wss://<instance>.aws-euw1.surreal.cloud/rpc"
+# namespace = "talyon"
+# database = "hub_v2"
+# credentials_file = "surreal.env"
+# drift_check_minutes = 60    # dual only
+
+# The brand websites (web/, built with deploy/web/build.sh). Each brand's
+# domain must also reach the hub through the proxy. Leave commented for no site.
+# [web]
+# dir = "web/dist"
+# Optional exact broker WebSocket origins after actual TLS/Origin verification.
+# Default is empty. No wildcard, ws://, credentials, path or query is accepted.
+# This configures browser CSP only; it does not install an execution runtime.
+# broker_websocket_origins = ["wss://broker.example.com"]
+# Exact signed Web Bundle origins from the verified installed-app package.
+# Empty by default. No wildcard/HTTPS origin/cookie credentials are granted.
+# This permits authenticated collaboration; installed apps cannot use Hub trading.
+# installed_app_origins = []
+# [web.domains]
+# "talyon.example.com" = "talyon"
+# "tmt.example.com" = "tmt"
+
+# Reference prices, so "89" is read as 4389 with gold near 4390.
+[reference]
+# Read-only quotes from the desk (GET /state). Leave commented to not touch the desk.
+# desk_url = "http://127.0.0.1:8791"
+# desk_token_file = "desk.token"
+[reference.fixed]
+XAUUSD = 4000.0

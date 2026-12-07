@@ -1,0 +1,58 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/talyon",
+    "crates/talyon-pine",
+    "crates/talyon-script",
+    "crates/talyon-studies",
+    "crates/talyon-orderflow",
+    "crates/talyon-sizing",
+    "crates/talyon-propguard",
+    "crates/talyon-exec-audit",
+    "crates/talyon-alerts",
+    "crates/talyon-orders",
+    "crates/talyon-positions",
+    "crates/talyon-copier",
+    "crates/talyon-analytics",
+    "crates/talyon-scanner",
+    "crates/talyon-core",
+    "crates/talyon-hub",
+    "crates/talyon-chart-gpu",
+    "crates/talyon-desktop-ffi",
+    "crates/talyon-otel",
+    "crates/talyon-ai-harness",
+    "crates/talyon-computer",
+]
+default-members = [
+    "crates/talyon",
+    "crates/talyon-pine",
+    "crates/talyon-script",
+    "crates/talyon-studies",
+    "crates/talyon-orderflow",
+    "crates/talyon-sizing",
+    "crates/talyon-propguard",
+    "crates/talyon-exec-audit",
+    "crates/talyon-alerts",
+    "crates/talyon-orders",
+    "crates/talyon-positions",
+    "crates/talyon-copier",
+    "crates/talyon-analytics",
+    "crates/talyon-scanner",
+    "crates/talyon-core",
+    "crates/talyon-otel",
+    "crates/talyon-ai-harness",
+    "crates/talyon-computer",
+]
+
+[workspace.package]
+version = "0.1.0"
+rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/Jordan-Hall/talyon"
+keywords = ["trading", "finance", "markets", "sdk", "orderflow"]
+categories = ["finance", "algorithms"]
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1

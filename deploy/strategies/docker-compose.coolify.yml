@@ -1,0 +1,19 @@
+# The Python BTC and gold desk as a Coolify service (project Talyon), watch
+# only: APPLY is 0 for both symbols and the desk engine it reads
+# from is find-only besides. Its settings file (harness.env without the PC's
+# paths and switches) lives in /opt/gold-desk/strategies on the server.
+services:
+  gd-strategies:
+    image: gd-strategies:latest
+    restart: unless-stopped
+    volumes:
+      - /opt/gold-desk/strategies/harness.env:/app/harness.env:ro
+      - /opt/gold-desk/strategies/state:/app/state
+      - /opt/gold-desk/strategies/logs:/app/logs
+      - /opt/gold-desk/strategies/data:/app/data
+      - /opt/gold-desk/strategies/secrets:/app/secrets:ro
+    networks: [coolify]
+
+networks:
+  coolify:
+    external: true

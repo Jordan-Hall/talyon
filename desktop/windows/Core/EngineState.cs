@@ -1,0 +1,217 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace Kedge.Desktop.Windows.Core;
+
+/// <summary>An open position, as the broker holds it.</summary>
+public sealed record EnginePosition(
+    long Ticket, string Symbol, bool IsBuy, double Volume, double PriceOpen, double Sl, double Tp,
+    double Profit, double Swap, double Commission, long TimeOpen)
+{
+    /// <summary>Profit with swap and commission: what closing now would come to.</summary>
+    public double Net => Profit + Swap + Commission;
+}
+
+/// <summary>A pending order waiting at the broker.</summary>
+public sealed record EngineOrder(long Ticket, string Symbol, string Kind, double Volume, double Price, double Sl, double Tp, long TimeSetup)
+{
+    public bool IsBuy => Kind.StartsWith("buy", StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// What the engine on this PC reports about the account it is logged in to
+/// (its local /state): the login it is really on, the money, the open trades,
+/// and the broker's own digits and prices. Read-only.
+/// </summary>
+public sealed record EngineSnapshot(
+    long Login, string Server, string Currency, string? AccountMode,
+    double Balance, double Equity, double Margin, double MarginFree,
+    bool TransportUp, string? BrokerError, bool Armed,
+    IReadOnlyList<EnginePosition> Positions, IReadOnlyList<EngineOrder> Orders,
+    IReadOnlyDictionary<string, int> Digits, IReadOnlyDictionary<string, Quote> Quotes)
+{
+    /// <summary>The engine's /state answer, or null when it is not one.</summary>
+    public static EngineSnapshot? Parse(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            var engine = root.TryGetProperty("engine", out var e) && e.ValueKind == JsonValueKind.Object ? e : default;
+
+            var positions = new List<EnginePosition>();
+            foreach (var p in Items(root, "positions"))
+            {
+                positions.Add(new EnginePosition(
+                    Long(p, "ticket"), Str(p, "symbol"), Str(p, "side") != "sell", Num(p, "volume"), Num(p, "price_open"), Num(p, "sl"), Num(p, "tp"),
+                    Num(p, "profit"), Num(p, "swap"), Num(p, "commission"), Long(p, "time_open")));
+            }
+            var orders = new List<EngineOrder>();
+            foreach (var o in Items(root, "orders"))
+            {
+                orders.Add(new EngineOrder(Long(o, "ticket"), Str(o, "symbol"), Str(o, "kind"), Num(o, "volume"), Num(o, "price"), Num(o, "sl"), Num(o, "tp"), Long(o, "time_setup")));
+            }
+            var digits = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (root.TryGetProperty("specs", out var specs) && specs.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var spec in specs.EnumerateObject())
+                {
+                    if (spec.Value.ValueKind == JsonValueKind.Object && spec.Value.TryGetProperty("digits", out var d) && d.TryGetInt32(out var n) && n is >= 0 and <= 12)
+                        digits[spec.Name] = n;
+                }
+            }
+            var quotes = new Dictionary<string, Quote>(StringComparer.OrdinalIgnoreCase);
+            if (root.TryGetProperty("quotes", out var qs) && qs.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var q in qs.EnumerateObject())
+                {
+                    if (ReadTick(q.Value, q.Name) is { } tick) quotes[q.Name] = tick;
+                }
+            }
+            return new EngineSnapshot(
+                Long(root, "login"), Str(root, "server"), Str(root, "currency"), StrOrNull(root, "account_mode"),
+                Num(root, "balance"), Num(root, "equity"), Num(root, "margin"), Num(root, "margin_free"),
+                engine.ValueKind == JsonValueKind.Object && engine.TryGetProperty("transport_up", out var up) && up.ValueKind == JsonValueKind.True,
+                engine.ValueKind == JsonValueKind.Object ? StrOrNull(engine, "broker_error") : null,
+                engine.ValueKind == JsonValueKind.Object && engine.TryGetProperty("armed", out var armed) && armed.ValueKind == JsonValueKind.True,
+                positions, orders, digits, quotes);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>One "tick" event from the engine's stream, under the broker's own symbol name.</summary>
+    public static Quote? ParseTick(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return ReadTick(doc.RootElement, null);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static Quote? ReadTick(JsonElement row, string? fallbackSymbol)
+    {
+        if (row.ValueKind != JsonValueKind.Object) return null;
+        var symbol = Str(row, "symbol");
+        if (symbol.Length == 0) symbol = fallbackSymbol ?? "";
+        var bid = Num(row, "bid");
+        var ask = Num(row, "ask");
+        if (symbol.Length == 0 || !(bid > 0) || !(ask > 0)) return null;
+        return new Quote(symbol, bid, ask, Long(row, "time_ms"));
+    }
+
+    /// <summary>
+    /// The broker's name for a market is the chart's name, sometimes with a
+    /// suffix ("XAUUSD+", "XAUUSD.r"): the same letters and digits, then nothing
+    /// or something that is not a letter or digit.
+    /// </summary>
+    public static bool SameMarket(string brokerSymbol, string chartSymbol)
+    {
+        var b = brokerSymbol.Trim();
+        var c = chartSymbol.Trim();
+        if (c.Length == 0 || !b.StartsWith(c, StringComparison.OrdinalIgnoreCase)) return false;
+        return b.Length == c.Length || !char.IsLetterOrDigit(b[c.Length]);
+    }
+
+    /// <summary>"XAUUSD" for "XAUUSD+": the market without the broker's suffix.</summary>
+    public static string Plain(string brokerSymbol)
+    {
+        var s = brokerSymbol.Trim();
+        var end = 0;
+        while (end < s.Length && char.IsLetterOrDigit(s[end])) end++;
+        return (end == 0 ? s : s[..end]).ToUpperInvariant();
+    }
+
+    /// <summary>The broker's digits for a chart market, or null when the broker has not listed it yet.</summary>
+    public int? DigitsFor(string chartSymbol)
+    {
+        foreach (var (name, digits) in Digits)
+        {
+            if (SameMarket(name, chartSymbol)) return digits;
+        }
+        return null;
+    }
+
+    /// <summary>The broker's latest price for a chart market, named as the chart names it.</summary>
+    public Quote? QuoteFor(string chartSymbol)
+    {
+        foreach (var (name, quote) in Quotes)
+        {
+            if (SameMarket(name, chartSymbol)) return quote with { Symbol = chartSymbol.Trim().ToUpperInvariant() };
+        }
+        return null;
+    }
+
+    private static IEnumerable<JsonElement> Items(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object).ToList()
+            : Enumerable.Empty<JsonElement>();
+
+    private static string Str(JsonElement o, string name) =>
+        o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+
+    private static string? StrOrNull(JsonElement o, string name) =>
+        o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString() : null;
+
+    private static double Num(JsonElement o, string name) =>
+        o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) && double.IsFinite(d) ? d : 0;
+
+    private static long Long(JsonElement o, string name) =>
+        o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
+}
+
+/// <summary>What the screens may show from the engine, and in which words.</summary>
+public static class AccountView
+{
+    /// <summary>
+    /// The broker's figures (balance, equity, trades, prices, digits) are shown
+    /// only when the engine is logged in to the broker on the account that was
+    /// chosen. Another account's figures are never shown under this one's name.
+    /// </summary>
+    public static bool ShowsBroker(EngineSnapshot? snapshot, long expectedLogin) =>
+        snapshot is { TransportUp: true } && expectedLogin > 0 && snapshot.Login == expectedLogin;
+
+    /// <summary>The status line: whose prices are on screen, and how the account is getting on.</summary>
+    public static string StatusLine(TradingAccount? account, AccountStatus? status, string publicPrices)
+    {
+        if (account is null || status is null) return $"{publicPrices} No MT5 account connected.";
+        if (status.Link == Link.Connected)
+            return $"● Your broker's prices: {account.Name}, {AccountWords.Where(account)}. Trading is off.";
+        var title = status.Title.EndsWith('…') ? status.Title : status.Title.TrimEnd('.') + ".";
+        return $"{publicPrices} Public prices, not your broker's. {account.Name}: {title}";
+    }
+
+    /// <summary>"▼ Sell 0.02 Gold at 2650.15": direction by arrow and word, never colour alone.</summary>
+    public static string PositionTitle(EnginePosition p, int digits) =>
+        $"{(p.IsBuy ? "▲ Buy" : "▼ Sell")} {Lots(p.Volume)} {MarketNames.Friendly(EngineSnapshot.Plain(p.Symbol))} at {PriceAxis.FormatPrice(p.PriceOpen, digits)}";
+
+    /// <summary>The running result with its arrow and sign, in the account's currency.</summary>
+    public static string PositionResult(EnginePosition p, string currency) => Money.Words(p.Net, currency);
+
+    public static string PositionDetail(EnginePosition p, int digits) => StopAndTarget(p.Sl, p.Tp, digits);
+
+    /// <summary>"▲ Buy limit 0.10 EUR/USD at 1.05120".</summary>
+    public static string OrderTitle(EngineOrder o, int digits)
+    {
+        var kind = o.Kind.Replace('_', ' ').Trim();
+        if (kind.Length > 0) kind = char.ToUpperInvariant(kind[0]) + kind[1..];
+        return $"{(o.IsBuy ? "▲" : "▼")} {kind} {Lots(o.Volume)} {MarketNames.Friendly(EngineSnapshot.Plain(o.Symbol))} at {PriceAxis.FormatPrice(o.Price, digits)}";
+    }
+
+    public static string OrderDetail(EngineOrder o, int digits) => StopAndTarget(o.Sl, o.Tp, digits);
+
+    private static string StopAndTarget(double sl, double tp, int digits) =>
+        $"{(sl > 0 ? $"Stop {PriceAxis.FormatPrice(sl, digits)}" : "No stop")} · {(tp > 0 ? $"Target {PriceAxis.FormatPrice(tp, digits)}" : "No target")}";
+
+    private static string Lots(double volume) => volume.ToString("0.00", CultureInfo.InvariantCulture);
+}

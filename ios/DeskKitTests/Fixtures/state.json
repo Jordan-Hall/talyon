@@ -1,0 +1,141 @@
+{
+  "account_mode": "demo",
+  "balance": 10000.0,
+  "currency": "GBP",
+  "daily_target": {
+    "day": "2026-09-26",
+    "gain_pct": 0.125,
+    "hit": false,
+    "mode": "stop",
+    "start_equity": 10000.0,
+    "target_pct": 2.0
+  },
+  "engine": {
+    "armed": true,
+    "capabilities": {
+      "deals": true,
+      "history": true,
+      "orders": true,
+      "ticks": true
+    },
+    "engine_id": "desk",
+    "find_only": false,
+    "lease": {
+      "acquired_ms": 1789380000000,
+      "engine_id": "desk",
+      "expires_ms": 1789384130000,
+      "heartbeat_ms": 1789384100000
+    },
+    "lease_mine": true,
+    "stale_ms": 120,
+    "transport": "bridge",
+    "transport_up": true,
+    "uncertain": [
+      "sig-trail-900001-1",
+      "mobile-close-900002",
+      "sig-trail-900001-2"
+    ],
+    "version": "0.1.0"
+  },
+  "equity": 10020.9,
+  "login": 51234567,
+  "margin": 562.75,
+  "margin_free": 9458.15,
+  "margin_level": 1780.6,
+  "orders": [
+    {
+      "comment": "mobile",
+      "expiry": 0,
+      "kind": "buy_limit",
+      "price": 2640.0,
+      "sl": 2630.0,
+      "stop_limit": 0.0,
+      "symbol": "XAUUSD",
+      "ticket": 900010,
+      "time_setup": 1789384000,
+      "tp": 2660.0,
+      "volume": 0.2
+    }
+  ],
+  "positions": [
+    {
+      "comment": "Omegas Pulses 4203",
+      "commission": -0.7,
+      "magic": 0,
+      "price_open": 2650.5,
+      "profit": 15.3,
+      "side": "buy",
+      "sl": 2640.0,
+      "swap": -1.2,
+      "symbol": "XAUUSD",
+      "ticket": 900001,
+      "time_open": 1789380000,
+      "tp": 2670.0,
+      "volume": 0.1
+    },
+    {
+      "comment": "AUTO h1_breakout_v1",
+      "commission": -0.4,
+      "magic": 7,
+      "price_open": 65000.0,
+      "profit": 7.9,
+      "side": "sell",
+      "sl": 66000.0,
+      "swap": 0.0,
+      "symbol": "BTCUSD",
+      "ticket": 900002,
+      "time_open": 1789383600,
+      "tp": 63000.0,
+      "volume": 0.05
+    }
+  ],
+  "quotes": {
+    "BTCUSD": {
+      "ask": 64800.0,
+      "bid": 64780.0,
+      "symbol": "BTCUSD",
+      "time_ms": 1789384100000
+    },
+    "XAUUSD": {
+      "ask": 2652.25,
+      "bid": 2652.03,
+      "symbol": "XAUUSD",
+      "time_ms": 1789384100000
+    }
+  },
+  "server": "VantageInternational-Demo",
+  "server_utc_offset_seconds": 10800,
+  "specs": {
+    "BTCUSD": {
+      "contract_size": 1.0,
+      "digits": 2,
+      "freeze_level_points": 0,
+      "margin_per_lot": 32.5,
+      "point": 0.01,
+      "reference_price": 64800.0,
+      "stops_level_points": 0,
+      "symbol": "BTCUSD",
+      "tick_size": 0.01,
+      "tick_value": 0.0079,
+      "volume_max": 10.0,
+      "volume_min": 0.01,
+      "volume_step": 0.01
+    },
+    "XAUUSD": {
+      "contract_size": 100.0,
+      "digits": 2,
+      "freeze_level_points": 0,
+      "margin_per_lot": 530.25,
+      "point": 0.01,
+      "reference_price": 2655.0,
+      "stops_level_points": 0,
+      "symbol": "XAUUSD",
+      "tick_size": 0.01,
+      "tick_value": 0.79,
+      "volume_max": 100.0,
+      "volume_min": 0.01,
+      "volume_step": 0.01
+    }
+  },
+  "timestamp_ms": 1789384100500
+}

@@ -1,0 +1,62 @@
+{
+  "events": [
+    {
+      "actions": [],
+      "at_ms": 1790000000001,
+      "call": {
+        "entries": [
+          4390.0
+        ],
+        "entry_is_range": false,
+        "hard_stop": null,
+        "market": false,
+        "side": "buy",
+        "size_multiple": 1.0,
+        "stop": 4380.0,
+        "stop_distance_pips": null,
+        "symbol": "XAUUSD",
+        "targets": [
+          4400.0,
+          4410.0
+        ]
+      },
+      "channel": "JT Gold VIP",
+      "channel_id": -1001000000010,
+      "edited": false,
+      "id": 1,
+      "kind": "call",
+      "message_id": 1001,
+      "received_ms": 1790447187492,
+      "reference_price": 4390.0,
+      "repeat": false,
+      "reply_to": null,
+      "text": "XAUUSD BUY 4390\nSL 4380\nTP 4400\nTP 4410",
+      "type": "signal",
+      "voice": false
+    },
+    {
+      "actions": [
+        {
+          "price": 4385.0,
+          "type": "set_stop"
+        }
+      ],
+      "at_ms": 1790000000002,
+      "call": null,
+      "channel": "JT Gold VIP",
+      "channel_id": -1001000000010,
+      "edited": false,
+      "id": 2,
+      "kind": "management",
+      "message_id": 1002,
+      "received_ms": 1790447187506,
+      "reference_price": 4390.0,
+      "repeat": false,
+      "reply_to": 1001,
+      "text": "Move SL to 4385",
+      "type": "signal",
+      "voice": false
+    }
+  ],
+  "latest_id": 2
+}

@@ -1,0 +1,8 @@
+//@version=5
+strategy("MA cross", overlay=true)
+fast = ta.sma(close, 9)
+slow = ta.sma(close, 21)
+if ta.crossover(fast, slow)
+    strategy.entry("L", strategy.long)
+if ta.crossunder(fast, slow)
+    strategy.entry("S", strategy.short)

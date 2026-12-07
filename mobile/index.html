@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0d1117">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Gold Desk">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/app.css">
+  <title>Gold Desk</title>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">GOLD DESK</div>
+        <h1>Your trading desk.</h1>
+        <p class="subtitle">Gold &amp; Bitcoin. One clear view.</p>
+      </div>
+      <div id="connectionBadge" class="badge muted">OFFLINE</div>
+    </header>
+
+    <section id="loginPanel" class="panel login-panel">
+      <h2>Connect</h2>
+      <p>Enter the account-scoped mobile API token configured on your trading host. It is kept only for this browser session.</p>
+      <div class="row">
+        <input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="Bearer token" aria-label="Mobile API token">
+        <button id="connectButton" class="primary">Connect</button>
+      </div>
+      <p class="apk-note">
+        Prefer the native app?
+        <a id="apkLink" href="/app.apk" download="gold-desk.apk">Download the Android APK</a>
+        — sideload it, then point it at this host.
+      </p>
+    </section>
+
+    <section id="appPanel" class="hidden">
+      <nav class="desk-nav" aria-label="Desk sections">
+        <a href="#overview">Overview</a><a href="#tradePanel">Trade</a><a href="#activityPanel">Activity</a>
+      </nav>
+      <section id="overview" class="panel account-overview" aria-label="Account overview">
+        <div><span class="eyebrow">ACCOUNT EQUITY</span><div id="accountEquity" class="equity">—</div><p id="accountContext">Waiting for broker state</p></div>
+        <div class="account-secondary"><div><span class="label">Realised today</span><strong id="accountDaily">—</strong></div><div><span class="label">Open positions</span><strong id="accountPositions">—</strong></div></div>
+      </section>
+      <div id="connectionNotice" class="connection-notice hidden" role="status">Connection lost. Displayed values may be out of date.</div>
+      <div class="toolbar panel">
+        <div><span class="label">Server</span><strong id="serverTime">—</strong></div>
+        <button id="disconnectButton" class="secondary compact">Disconnect</button>
+      </div>
+
+      <section id="symbolGrid" class="symbol-grid"></section>
+
+      <section id="tradePanel" class="panel trade-panel">
+        <div class="panel-title-row">
+          <div><span class="eyebrow">MANUAL</span><h2>New trade</h2></div>
+          <div class="badge muted">REVIEW BEFORE SENDING</div>
+        </div>
+        <div class="trade-grid">
+          <label>Symbol
+            <select id="tradeSymbol"><option value="XAUUSD">XAUUSD</option><option value="BTCUSD">BTCUSD</option></select>
+          </label>
+          <label>Order
+            <select id="orderType"><option value="market">Market</option><option value="limit">Limit</option></select>
+          </label>
+          <label>Risk %<input id="riskPct" type="number" inputmode="decimal" min="0.01" step="0.05" value="0.50"></label>
+          <label id="entryPriceLabel" class="hidden">Entry<input id="entryPrice" type="number" inputmode="decimal" step="any" placeholder="Limit price"></label>
+          <label>Stop loss<input id="stopLoss" type="number" inputmode="decimal" step="any" placeholder="Required"></label>
+          <label>Take profit<input id="takeProfit" type="number" inputmode="decimal" step="any" value="0" placeholder="0 = none"></label>
+        </div>
+        <div class="side-buttons"><button id="buyButton" class="buy">BUY</button><button id="sellButton" class="sell">SELL</button></div>
+        <p class="hint">Each trade is previewed against a fresh broker snapshot, then revalidated by the execution worker. The broker-valid lot size is shown before confirmation.</p>
+      </section>
+
+      <section class="panel danger-panel">
+        <div><span class="eyebrow">EMERGENCY</span><h2>Lock & flatten everything</h2><p>Locks new entries first, cancels resting orders, reconciles fills, then closes exposure.</p></div>
+        <button id="panicButton" class="danger">PANIC</button>
+      </section>
+
+      <section id="activityPanel" class="panel">
+        <div class="panel-title-row"><h2>Recent commands</h2><button id="refreshButton" class="secondary compact">Refresh</button></div>
+        <div id="commandList" class="command-list"></div>
+      </section>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <script src="/assets/app.js" defer></script>
+  <script src="/assets/preview.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+//@version=4
+strategy("EMA cross v4", overlay=true)
+fastMA = ema(close, 12)
+slowMA = ema(close, 26)
+longCondition = crossover(fastMA, slowMA)
+shortCondition = crossunder(fastMA, slowMA)
+strategy.entry("Long", strategy.long, when = longCondition)
+strategy.entry("Short", strategy.short, when = shortCondition)

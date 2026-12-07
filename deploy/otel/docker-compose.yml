@@ -1,0 +1,36 @@
+# Lightweight OpenTelemetry Collector + Jaeger Trace UI for OVH.
+#
+# Receives OTLP/HTTP JSON on http://gd-otel:4318/v1/traces (and OTLP/gRPC on :4317)
+# over the private `coolify` Docker network.
+#
+# Exposed on a dedicated protected subroot AND subdomain via Traefik dynamic config
+# (/data/coolify/proxy/dynamic/telemetry.yaml, protected by Traefik BasicAuth):
+#   - https://api.talyon.example/telemetry/        (live subroot)
+#   - https://telemetry.talyon.example/telemetry/  (subdomain)
+# Loopback 127.0.0.1:16686 also remains available for SSH tunnels.
+services:
+  gd-otel:
+    image: jaegertracing/all-in-one:1.62.0
+    container_name: gd-otel
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+      SPAN_STORAGE_TYPE: "badger"
+      BADGER_EPHEMERAL: "false"
+      BADGER_DIRECTORY_VALUE: "/badger/data"
+      BADGER_DIRECTORY_KEY: "/badger/key"
+      BADGER_SPAN_STORE_TTL: "168h"
+      QUERY_BASE_PATH: "/telemetry"
+    ports:
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:4318:4318"
+    volumes:
+      - /opt/gd-otel/data:/badger
+    networks:
+      coolify:
+        aliases: [gd-otel]
+
+networks:
+  coolify:
+    external: true

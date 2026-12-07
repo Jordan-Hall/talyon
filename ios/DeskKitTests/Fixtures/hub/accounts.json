@@ -1,0 +1,24 @@
+{
+  "accounts": [
+    {
+      "broker": "Vantage",
+      "created_ms": 1790447187276,
+      "id": 1,
+      "login": 51234567,
+      "mode": "demo",
+      "server": "VantageInternational-Demo",
+      "tenant_id": "tmt",
+      "user_id": 4
+    },
+    {
+      "broker": "Vantage",
+      "created_ms": 1790447187288,
+      "id": 2,
+      "login": 51234999,
+      "mode": "real",
+      "server": "VantageInternational-Live",
+      "tenant_id": "tmt",
+      "user_id": 4
+    }
+  ]
+}

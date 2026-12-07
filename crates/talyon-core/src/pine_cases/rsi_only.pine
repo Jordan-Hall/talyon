@@ -1,0 +1,7 @@
+//@version=5
+strategy("RSI levels", overlay=false)
+r = ta.rsi(close, 14)
+if r < 30
+    strategy.entry("L", strategy.long)
+if r > 70
+    strategy.entry("S", strategy.short)

@@ -1,0 +1,37 @@
+[package]
+name = "talyon-desktop-ffi"
+version.workspace = true
+edition = "2021"
+description = "talyon workspace: native desktop C-ABI and Rust host bridge for Windows, macOS, and Linux"
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+talyon-ai-harness = { version = "0.1.0", path = "../talyon-ai-harness" }
+talyon-alerts = { version = "0.1.0", path = "../talyon-alerts" }
+talyon-analytics = { version = "0.1.0", path = "../talyon-analytics" }
+talyon-chart-gpu = { version = "0.1.0", path = "../talyon-chart-gpu" }
+talyon-copier = { version = "0.1.0", path = "../talyon-copier" }
+# The native MT5 connection is the one way a desktop connects an account.
+talyon-core = { version = "0.1.0", path = "../talyon-core", features = ["mt5-native-transport"] }
+talyon-exec-audit = { version = "0.1.0", path = "../talyon-exec-audit" }
+talyon-orderflow = { version = "0.1.0", path = "../talyon-orderflow" }
+talyon-orders = { version = "0.1.0", path = "../talyon-orders" }
+talyon-pine = { version = "0.1.0", path = "../talyon-pine" }
+talyon-positions = { version = "0.1.0", path = "../talyon-positions" }
+talyon-propguard = { version = "0.1.0", path = "../talyon-propguard" }
+talyon-scanner = { version = "0.1.0", path = "../talyon-scanner" }
+talyon-sizing = { version = "0.1.0", path = "../talyon-sizing" }
+talyon-studies = { version = "0.1.0", path = "../talyon-studies" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10.9"
+hex = "0.4"
+semver = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }

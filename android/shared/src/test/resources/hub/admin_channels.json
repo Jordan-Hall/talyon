@@ -1,0 +1,20 @@
+{
+  "channels": [
+    {
+      "access": "grant",
+      "channel_id": -1005555000111,
+      "default_symbol": "BTCUSD",
+      "label": "",
+      "live": true,
+      "name": "BTC Scalps"
+    },
+    {
+      "access": "grant",
+      "channel_id": -1001000000010,
+      "default_symbol": "XAUUSD",
+      "label": "",
+      "live": true,
+      "name": "JT Gold VIP"
+    }
+  ]
+}

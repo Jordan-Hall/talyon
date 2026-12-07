@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Picker preview. RemoteViews accepts only its own views here (no View or Space): WidgetPreviewLayoutTest checks. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="12dp" android:background="@drawable/widget_card_bg">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="London / NY Overlap · 14:15 UK" android:textColor="@color/widget_muted" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Overlap 2h 45m" android:textColor="@color/widget_up" android:textSize="11sp" android:maxLines="1" android:textStyle="bold" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="8dp" android:layout_marginTop="6dp" android:background="@drawable/widget_row_bg">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="LDN/NY · ready for structure" android:textColor="@color/widget_up" android:textSize="12sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Peak Gold, FX &amp; Indices liquidity · wait for your zone" android:textColor="@color/widget_muted" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Risk &amp; sizing · Survive a cold streak first" android:textColor="@color/widget_accent" android:textSize="12sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" android:layout_marginTop="8dp" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="At 1% risk per trade, 5 losses in a row is a −5% drawdown. Always size for the full stop plus all layers." android:textColor="@color/widget_primary" android:textSize="11sp" android:maxLines="2" android:ellipsize="end" android:layout_marginTop="2dp" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Educational &amp; testing only · not advice" android:textColor="@color/widget_muted" android:textSize="10sp" android:maxLines="1" android:layout_marginTop="6dp" />
+</LinearLayout>

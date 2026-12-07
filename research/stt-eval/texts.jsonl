@@ -1,0 +1,155 @@
+{"kind": "cmd", "text": "open gold", "written": "open gold", "expected": {"action": "open_chart", "symbol": "XAUUSD"}, "id": "c000"}
+{"kind": "cmd", "text": "add v wap", "written": "add vwap", "expected": {"action": "add_study", "study": "vwap"}, "id": "c001"}
+{"kind": "cmd", "text": "remove v wap", "written": "remove vwap", "expected": {"action": "remove_study", "study": "vwap"}, "id": "c002"}
+{"kind": "cmd", "text": "draw a line at three thousand nine hundred and fifty", "written": "draw a line at 3950", "expected": {"action": "draw_level", "price": 3950.0}, "id": "c003"}
+{"kind": "cmd", "text": "mark three thousand nine hundred and fifty", "written": "mark 3950", "expected": {"action": "mark_price", "price": 3950.0}, "id": "c004"}
+{"kind": "cmd", "text": "alert me when gold hits three thousand nine hundred and fifty", "written": "alert me when gold hits 3950", "expected": {"action": "set_alert", "symbol": "XAUUSD", "price": 3950.0}, "id": "c005"}
+{"kind": "cmd", "text": "what is gold doing", "written": "what is gold doing", "expected": {"action": "read_market", "symbol": "XAUUSD"}, "id": "c006"}
+{"kind": "cmd", "text": "show my positions", "written": "show my positions", "expected": {"action": "show_positions"}, "id": "c007"}
+{"kind": "cmd", "text": "show my history", "written": "show my history", "expected": {"action": "show_history"}, "id": "c008"}
+{"kind": "cmd", "text": "make a rule never risk more than one percent", "written": "make a rule never risk more than one percent", "expected": {"action": "start_rule", "text": "never risk more than one percent"}, "id": "c009"}
+{"kind": "cmd", "text": "buy gold", "written": "buy gold", "expected": {"action": "prepare_order", "side": "buy", "symbol": "XAUUSD"}, "id": "c010"}
+{"kind": "cmd", "text": "sell bitcoin", "written": "sell bitcoin", "expected": {"action": "prepare_order", "side": "sell", "symbol": "BTCUSD"}, "id": "c011"}
+{"kind": "cmd", "text": "show me bitcoin on the hourly", "written": "show me bitcoin on the hourly", "expected": {"action": "open_chart", "symbol": "BTCUSD", "timeframe": "H1"}, "id": "c012"}
+{"kind": "cmd", "text": "add e m a twenty one", "written": "add ema 21", "expected": {"action": "add_study", "study": "ema:21"}, "id": "c013"}
+{"kind": "cmd", "text": "remove the fifty e m a", "written": "remove the 50 ema", "expected": {"action": "remove_study", "study": "ema:50"}, "id": "c014"}
+{"kind": "cmd", "text": "draw a level at three thousand nine hundred and fifty", "written": "draw a level at three thousand nine hundred and fifty", "expected": {"action": "draw_level", "price": 3950.0}, "id": "c015"}
+{"kind": "cmd", "text": "mark the price at three thousand nine hundred and seventy five", "written": "mark the price at 3,975", "expected": {"action": "mark_price", "price": 3975.0}, "id": "c016"}
+{"kind": "cmd", "text": "set an alert at three thousand nine hundred", "written": "set an alert at 3900", "expected": {"action": "set_alert", "price": 3900.0}, "id": "c017"}
+{"kind": "cmd", "text": "whats gold doing", "written": "whats gold doing", "expected": {"action": "read_market", "symbol": "XAUUSD"}, "id": "c018"}
+{"kind": "cmd", "text": "what positions do i have open", "written": "what positions do i have open", "expected": {"action": "show_positions"}, "id": "c019"}
+{"kind": "cmd", "text": "trade history", "written": "trade history", "expected": {"action": "show_history"}, "id": "c020"}
+{"kind": "cmd", "text": "add a rule that i stop for the day after two losses in a row", "written": "add a rule that I stop for the day after two losses in a row", "expected": {"action": "start_rule", "text": "I stop for the day after two losses in a row"}, "id": "c021"}
+{"kind": "cmd", "text": "buy gold nought point nought two lots", "written": "buy gold 0.02 lots", "expected": {"action": "prepare_order", "side": "buy", "symbol": "XAUUSD", "lots": 0.02}, "id": "c022"}
+{"kind": "cmd", "text": "buy nought point nought two lots of gold", "written": "buy nought point nought two lots of gold", "expected": {"action": "prepare_order", "side": "buy", "symbol": "XAUUSD", "lots": 0.02}, "id": "c023"}
+{"kind": "cmd", "text": "switch to bitcoin five minute", "written": "switch to bitcoin five minute", "expected": {"action": "open_chart", "symbol": "BTCUSD", "timeframe": "M5"}, "id": "c024"}
+{"kind": "cmd", "text": "put the two hundred e m a on", "written": "put the 200 ema on", "expected": {"action": "add_study", "study": "ema:200"}, "id": "c025"}
+{"kind": "cmd", "text": "take off the r s i", "written": "take off the rsi", "expected": {"action": "remove_study", "study": "rsi"}, "id": "c026"}
+{"kind": "cmd", "text": "put a horizontal line at three thousand nine hundred and fifty point five", "written": "put a horizontal line at 3,950.5", "expected": {"action": "draw_level", "price": 3950.5}, "id": "c027"}
+{"kind": "cmd", "text": "pin three thousand nine hundred and forty", "written": "pin 3940", "expected": {"action": "mark_price", "price": 3940.0}, "id": "c028"}
+{"kind": "cmd", "text": "alert me if gold goes above three thousand nine hundred and sixty", "written": "alert me if gold goes above 3960", "expected": {"action": "set_alert", "symbol": "XAUUSD", "price": 3960.0, "above": true}, "id": "c029"}
+{"kind": "cmd", "text": "how is bitcoin looking", "written": "how is bitcoin looking", "expected": {"action": "read_market", "symbol": "BTCUSD"}, "id": "c030"}
+{"kind": "cmd", "text": "open trades", "written": "open trades", "expected": {"action": "show_positions"}, "id": "c031"}
+{"kind": "cmd", "text": "show me my closed trades", "written": "show me my closed trades", "expected": {"action": "show_history"}, "id": "c032"}
+{"kind": "cmd", "text": "create a rule max three trades a day", "written": "create a rule max three trades a day", "expected": {"action": "start_rule", "text": "max three trades a day"}, "id": "c033"}
+{"kind": "cmd", "text": "sell zero point five lots gold", "written": "sell zero point five lots gold", "expected": {"action": "prepare_order", "side": "sell", "symbol": "XAUUSD", "lots": 0.5}, "id": "c034"}
+{"kind": "cmd", "text": "buy half a lot of gold", "written": "buy half a lot of gold", "expected": {"action": "prepare_order", "side": "buy", "symbol": "XAUUSD", "lots": 0.5}, "id": "c035"}
+{"kind": "cmd", "text": "gold fifteen minute chart", "written": "gold 15 minute chart", "expected": {"action": "open_chart", "symbol": "XAUUSD", "timeframe": "M15"}, "id": "c036"}
+{"kind": "cmd", "text": "add the fifty day moving average", "written": "add the fifty day moving average", "expected": {"action": "add_study", "study": "sma:50"}, "id": "c037"}
+{"kind": "cmd", "text": "hide bollinger bands", "written": "hide bollinger bands", "expected": {"action": "remove_study", "study": "bollinger"}, "id": "c038"}
+{"kind": "cmd", "text": "draw a line at thirty nine hundred", "written": "draw a line at thirty-nine hundred", "expected": {"action": "draw_level", "price": 3900.0}, "id": "c039"}
+{"kind": "cmd", "text": "highlight three thousand nine hundred and sixty point five", "written": "highlight 3960.5", "expected": {"action": "mark_price", "price": 3960.5}, "id": "c040"}
+{"kind": "cmd", "text": "tell me when bitcoin drops below sixty thousand", "written": "tell me when bitcoin drops below sixty thousand", "expected": {"action": "set_alert", "symbol": "BTCUSD", "price": 60000.0, "above": false}, "id": "c041"}
+{"kind": "cmd", "text": "whats going on with gold", "written": "whats going on with gold", "expected": {"action": "read_market", "symbol": "XAUUSD"}, "id": "c042"}
+{"kind": "cmd", "text": "what am i in", "written": "what am i in", "expected": {"action": "show_positions"}, "id": "c043"}
+{"kind": "cmd", "text": "past trades", "written": "past trades", "expected": {"action": "show_history"}, "id": "c044"}
+{"kind": "cmd", "text": "never risk more than one percent on a trade", "written": "Never risk more than 1% on a trade", "expected": {"action": "start_rule", "text": "Never risk more than 1% on a trade"}, "id": "c045"}
+{"kind": "cmd", "text": "buy gold stop three thousand nine hundred and forty target three thousand nine hundred and sixty", "written": "buy gold stop 3940 target 3960", "expected": {"action": "prepare_order", "side": "buy", "symbol": "XAUUSD", "sl": 3940.0, "tp": 3960.0}, "id": "c046"}
+{"kind": "cmd", "text": "sell gold zero point one lots stop loss three thousand nine hundred and eighty take profit three thousand nine hundred and forty", "written": "sell gold 0.1 lots stop loss 3980 take profit 3940", "expected": {"action": "prepare_order", "side": "sell", "symbol": "XAUUSD", "lots": 0.1, "sl": 3980.0, "tp": 3940.0}, "id": "c047"}
+{"kind": "cmd", "text": "take me to the daily gold", "written": "take me to the daily gold", "expected": {"action": "open_chart", "symbol": "XAUUSD", "timeframe": "D1"}, "id": "c048"}
+{"kind": "cmd", "text": "show r s i", "written": "show rsi", "expected": {"action": "add_study", "study": "rsi"}, "id": "c049"}
+{"kind": "cmd", "text": "delete the m a c d", "written": "delete the macd", "expected": {"action": "remove_study", "study": "macd"}, "id": "c050"}
+{"kind": "cmd", "text": "level at three thousand nine hundred", "written": "level at 3900", "expected": {"action": "draw_level", "price": 3900.0}, "id": "c051"}
+{"kind": "cmd", "text": "flag three thousand nine hundred and thirty", "written": "flag 3930", "expected": {"action": "mark_price", "price": 3930.0}, "id": "c052"}
+{"kind": "cmd", "text": "let me know when gold reaches four thousand", "written": "let me know when gold reaches 4,000", "expected": {"action": "set_alert", "symbol": "XAUUSD", "price": 4000.0}, "id": "c053"}
+{"kind": "cmd", "text": "read the market", "written": "read the market", "expected": {"action": "read_market"}, "id": "c054"}
+{"kind": "cmd", "text": "show me my open trades", "written": "show me my open trades", "expected": {"action": "show_positions"}, "id": "c055"}
+{"kind": "cmd", "text": "what did i trade last week", "written": "what did i trade last week", "expected": {"action": "show_history"}, "id": "c056"}
+{"kind": "cmd", "text": "stop for the day after three losses", "written": "Stop for the day after three losses", "expected": {"action": "start_rule", "text": "Stop for the day after three losses"}, "id": "c057"}
+{"kind": "cmd", "text": "buy gold risking one percent", "written": "buy gold risking one percent", "expected": {"action": "prepare_order", "side": "buy", "symbol": "XAUUSD", "risk_pct": 1.0}, "id": "c058"}
+{"kind": "cmd", "text": "buy gold risk one percent", "written": "buy gold risk 1%", "expected": {"action": "prepare_order", "side": "buy", "symbol": "XAUUSD", "risk_pct": 1.0}, "id": "c059"}
+{"kind": "cmd", "text": "pull up silver four hour", "written": "pull up silver 4 hour", "expected": {"action": "open_chart", "symbol": "XAGUSD", "timeframe": "H4"}, "id": "c060"}
+{"kind": "cmd", "text": "add r s i fourteen", "written": "add rsi 14", "expected": {"action": "add_study", "study": "rsi:14"}, "id": "c061"}
+{"kind": "cmd", "text": "turn off volume", "written": "turn off volume", "expected": {"action": "remove_study", "study": "volume"}, "id": "c062"}
+{"kind": "cmd", "text": "support at three thousand nine hundred and twenty", "written": "support at 3920", "expected": {"action": "draw_level", "price": 3920.0}, "id": "c063"}
+{"kind": "cmd", "text": "bookmark the price three thousand nine hundred and twelve", "written": "bookmark the price 3912", "expected": {"action": "mark_price", "price": 3912.0}, "id": "c064"}
+{"kind": "cmd", "text": "ping me when silver is under thirty point five", "written": "ping me when silver is under 30.5", "expected": {"action": "set_alert", "symbol": "XAGUSD", "price": 30.5, "above": false}, "id": "c065"}
+{"kind": "cmd", "text": "market read for silver", "written": "market read for silver", "expected": {"action": "read_market", "symbol": "XAGUSD"}, "id": "c066"}
+{"kind": "cmd", "text": "how are my trades doing", "written": "how are my trades doing", "expected": {"action": "show_positions"}, "id": "c067"}
+{"kind": "cmd", "text": "open the journal", "written": "open the journal", "expected": {"action": "show_history"}, "id": "c068"}
+{"kind": "cmd", "text": "no more than three trades a day", "written": "no more than 3 trades a day", "expected": {"action": "start_rule", "text": "no more than 3 trades a day"}, "id": "c069"}
+{"kind": "cmd", "text": "buy gold with half a percent risk", "written": "buy gold with half a percent risk", "expected": {"action": "prepare_order", "side": "buy", "symbol": "XAUUSD", "risk_pct": 0.5}, "id": "c070"}
+{"kind": "cmd", "text": "go long on gold", "written": "go long on gold", "expected": {"action": "prepare_order", "side": "buy", "symbol": "XAUUSD"}, "id": "c071"}
+{"kind": "cmd", "text": "nasdaq daily", "written": "nasdaq daily", "expected": {"action": "open_chart", "symbol": "NAS100", "timeframe": "D1"}, "id": "c072"}
+{"kind": "cmd", "text": "bollinger bands", "written": "bollinger bands", "expected": {"action": "add_study", "study": "bollinger"}, "id": "c073"}
+{"kind": "cmd", "text": "get rid of the two hundred s m a", "written": "get rid of the 200 sma", "expected": {"action": "remove_study", "study": "sma:200"}, "id": "c074"}
+{"kind": "cmd", "text": "resistance three thousand nine hundred and eighty", "written": "resistance 3980", "expected": {"action": "draw_level", "price": 3980.0}, "id": "c075"}
+{"kind": "cmd", "text": "mark gold at three thousand nine hundred and fifty", "written": "mark gold at 3950", "expected": {"action": "mark_price", "price": 3950.0}, "id": "c076"}
+{"kind": "cmd", "text": "alert gold three thousand nine hundred and fifty", "written": "alert gold 3950", "expected": {"action": "set_alert", "symbol": "XAUUSD", "price": 3950.0}, "id": "c077"}
+{"kind": "cmd", "text": "give me the market read on bitcoin", "written": "give me the market read on bitcoin", "expected": {"action": "read_market", "symbol": "BTCUSD"}, "id": "c078"}
+{"kind": "cmd", "text": "whats open", "written": "whats open", "expected": {"action": "show_positions"}, "id": "c079"}
+{"kind": "cmd", "text": "show previous trades", "written": "show previous trades", "expected": {"action": "show_history"}, "id": "c080"}
+{"kind": "cmd", "text": "only two trades open at once", "written": "Only two trades open at once", "expected": {"action": "start_rule", "text": "Only two trades open at once"}, "id": "c081"}
+{"kind": "cmd", "text": "short bitcoin", "written": "short bitcoin", "expected": {"action": "prepare_order", "side": "sell", "symbol": "BTCUSD"}, "id": "c082"}
+{"kind": "cmd", "text": "go short on the nasdaq zero point five lots", "written": "go short on the nasdaq 0.5 lots", "expected": {"action": "prepare_order", "side": "sell", "symbol": "NAS100", "lots": 0.5}, "id": "c083"}
+{"kind": "cmd", "text": "show me the euro dollar thirty minute chart", "written": "show me the euro dollar 30 minute chart", "expected": {"action": "open_chart", "symbol": "EURUSD", "timeframe": "M30"}, "id": "c084"}
+{"kind": "cmd", "text": "add bollinger bands to the chart", "written": "add bollinger bands to the chart", "expected": {"action": "add_study", "study": "bollinger"}, "id": "c085"}
+{"kind": "cmd", "text": "clear v wap", "written": "clear vwap", "expected": {"action": "remove_study", "study": "vwap"}, "id": "c086"}
+{"kind": "cmd", "text": "put a line on three thousand nine hundred and fifty five point five", "written": "put a line on 3955.5", "expected": {"action": "draw_level", "price": 3955.5}, "id": "c087"}
+{"kind": "cmd", "text": "price alert gold above three thousand nine hundred and fifty point five", "written": "price alert gold above 3,950.5", "expected": {"action": "set_alert", "symbol": "XAUUSD", "price": 3950.5, "above": true}, "id": "c088"}
+{"kind": "cmd", "text": "gold price", "written": "gold price", "expected": {"action": "read_market", "symbol": "XAUUSD"}, "id": "c089"}
+{"kind": "cmd", "text": "current exposure", "written": "current exposure", "expected": {"action": "show_positions"}, "id": "c090"}
+{"kind": "cmd", "text": "never trade more than nought point five lots", "written": "Never trade more than 0.5 lots", "expected": {"action": "start_rule", "text": "Never trade more than 0.5 lots"}, "id": "c091"}
+{"kind": "cmd", "text": "buy two lots of gold", "written": "buy two lots of gold", "expected": {"action": "prepare_order", "side": "buy", "symbol": "XAUUSD", "lots": 2.0}, "id": "c092"}
+{"kind": "cmd", "text": "buy one lot of gold", "written": "buy one lot of gold", "expected": {"action": "prepare_order", "side": "buy", "symbol": "XAUUSD", "lots": 1.0}, "id": "c093"}
+{"kind": "cmd", "text": "go to cable on the one hour", "written": "go to cable on the 1 hour", "expected": {"action": "open_chart", "symbol": "GBPUSD", "timeframe": "H1"}, "id": "c094"}
+{"kind": "cmd", "text": "add m a c d", "written": "add macd", "expected": {"action": "add_study", "study": "macd"}, "id": "c095"}
+{"kind": "cmd", "text": "drop the twenty one e m a", "written": "drop the twenty one ema", "expected": {"action": "remove_study", "study": "ema:21"}, "id": "c096"}
+{"kind": "cmd", "text": "add a level at three thousand nine hundred and fifty", "written": "add a level at 3950", "expected": {"action": "draw_level", "price": 3950.0}, "id": "c097"}
+{"kind": "cmd", "text": "notify me when bitcoin goes over seventy thousand", "written": "notify me when bitcoin goes over 70k", "expected": {"action": "set_alert", "symbol": "BTCUSD", "price": 70000.0, "above": true}, "id": "c098"}
+{"kind": "cmd", "text": "where is gold", "written": "where is gold", "expected": {"action": "read_market", "symbol": "XAUUSD"}, "id": "c099"}
+{"kind": "cmd", "text": "show open orders", "written": "show open orders", "expected": {"action": "show_positions"}, "id": "c100"}
+{"kind": "cmd", "text": "wait thirty minutes after a loss", "written": "Wait 30 minutes after a loss", "expected": {"action": "start_rule", "text": "Wait 30 minutes after a loss"}, "id": "c101"}
+{"kind": "cmd", "text": "buy five lots of gold", "written": "buy 5 lots of gold", "expected": {"action": "prepare_order", "side": "buy", "symbol": "XAUUSD", "lots": 5.0}, "id": "c102"}
+{"kind": "cmd", "text": "buy gold zero point zero two", "written": "buy gold 0.02", "expected": {"action": "prepare_order", "side": "buy", "symbol": "XAUUSD", "lots": 0.02}, "id": "c103"}
+{"kind": "cmd", "text": "dax five minutes", "written": "dax 5 minutes", "expected": {"action": "open_chart", "symbol": "GER40", "timeframe": "M5"}, "id": "c104"}
+{"kind": "cmd", "text": "show volume", "written": "show volume", "expected": {"action": "add_study", "study": "volume"}, "id": "c105"}
+{"kind": "cmd", "text": "switch off weekly v wap", "written": "switch off weekly vwap", "expected": {"action": "remove_study", "study": "vwap_week"}, "id": "c106"}
+{"kind": "cmd", "text": "draw a line at three thousand nine hundred and fifty on gold", "written": "draw a line at 3950 on gold", "expected": {"action": "draw_level", "price": 3950.0}, "id": "c107"}
+{"kind": "cmd", "text": "remind me when gold is lower than thirty nine hundred", "written": "remind me when gold is lower than 3900", "expected": {"action": "set_alert", "symbol": "XAUUSD", "price": 3900.0, "above": false}, "id": "c108"}
+{"kind": "cmd", "text": "update on the nasdaq", "written": "update on the nasdaq", "expected": {"action": "read_market", "symbol": "NAS100"}, "id": "c109"}
+{"kind": "cmd", "text": "close my gold trade", "written": "close my gold trade", "expected": {"action": "show_positions"}, "id": "c110"}
+{"kind": "cmd", "text": "never add to a losing trade", "written": "Never add to a losing trade", "expected": {"action": "start_rule", "text": "Never add to a losing trade"}, "id": "c111"}
+{"kind": "cmd", "text": "buy gold size nought point nought two", "written": "buy gold size 0.02", "expected": {"action": "prepare_order", "side": "buy", "symbol": "XAUUSD", "lots": 0.02}, "id": "c112"}
+{"kind": "cmd", "text": "sell the dax one point five lots", "written": "sell the dax 1.5 lots", "expected": {"action": "prepare_order", "side": "sell", "symbol": "GER40", "lots": 1.5}, "id": "c113"}
+{"kind": "cmd", "text": "bitcoin", "written": "bitcoin", "expected": {"action": "open_chart", "symbol": "BTCUSD"}, "id": "c114"}
+{"kind": "cmd", "text": "add weekly v wap", "written": "add weekly vwap", "expected": {"action": "add_study", "study": "vwap_week"}, "id": "c115"}
+{"kind": "cmd", "text": "alert when gold climbs to three thousand nine hundred and seventy", "written": "alert when gold climbs to 3970", "expected": {"action": "set_alert", "symbol": "XAUUSD", "price": 3970.0, "above": true}, "id": "c116"}
+{"kind": "cmd", "text": "tell me about bitcoin", "written": "tell me about bitcoin", "expected": {"action": "read_market", "symbol": "BTCUSD"}, "id": "c117"}
+{"kind": "cmd", "text": "close everything", "written": "close everything", "expected": {"action": "show_positions"}, "id": "c118"}
+{"kind": "cmd", "text": "close everything before the weekend", "written": "Close everything before the weekend", "expected": {"action": "start_rule", "text": "Close everything before the weekend"}, "id": "c119"}
+{"kind": "cmd", "text": "sell bitcoin nought point nought one lots stop sixty six thousand target sixty four thousand", "written": "sell bitcoin 0.01 lots stop 66000 target 64000", "expected": {"action": "prepare_order", "side": "sell", "symbol": "BTCUSD", "lots": 0.01, "sl": 66000.0, "tp": 64000.0}, "id": "c120"}
+{"kind": "cmd", "text": "buy gold risk one percent stop three thousand nine hundred and forty", "written": "buy gold risk one percent stop 3940", "expected": {"action": "prepare_order", "side": "buy", "symbol": "XAUUSD", "sl": 3940.0, "risk_pct": 1.0}, "id": "c121"}
+{"kind": "cmd", "text": "gold", "written": "gold", "expected": {"action": "open_chart", "symbol": "XAUUSD"}, "id": "c122"}
+{"kind": "cmd", "text": "v wap", "written": "vwap", "expected": {"action": "add_study", "study": "vwap"}, "id": "c123"}
+{"kind": "cmd", "text": "alert me when gold falls to three thousand nine hundred", "written": "alert me when gold falls to 3900", "expected": {"action": "set_alert", "symbol": "XAUUSD", "price": 3900.0, "above": false}, "id": "c124"}
+{"id": "r000", "kind": "rule", "text": "max risk one point five percent per trade", "written": "Max risk 1.5% per trade", "expected": {"metric": "risk_pct", "value": 1.5}}
+{"id": "r001", "kind": "rule", "text": "risk no more than two per cent of the account on each trade", "written": "Risk no more than two per cent of the account on each trade", "expected": {"metric": "risk_pct", "value": 2}}
+{"id": "r002", "kind": "rule", "text": "maximum risk per trade is two percent", "written": "Maximum risk per trade is 2%", "expected": {"metric": "risk_pct", "value": 2}}
+{"id": "r003", "kind": "rule", "text": "no more than three percent total risk across all open trades", "written": "No more than 3% total risk across all open trades", "expected": {"metric": "open_risk_pct", "value": 3}}
+{"id": "r004", "kind": "rule", "text": "max lot size two", "written": "Max lot size 2", "expected": {"metric": "lots", "value": 2}}
+{"id": "r005", "kind": "rule", "text": "no more than two lots on gold", "written": "no more than 2 lots on gold", "expected": {"metric": "lots", "value": 2, "symbols": ["XAUUSD"]}}
+{"id": "r006", "kind": "rule", "text": "max two positions running at the same time", "written": "Max 2 positions running at the same time", "expected": {"metric": "open_trades", "value": 2}}
+{"id": "r007", "kind": "rule", "text": "only one trade open on gold at a time", "written": "Only one trade open on gold at a time", "expected": {"metric": "open_trades_symbol", "value": 1, "symbols": ["XAUUSD"]}}
+{"id": "r008", "kind": "rule", "text": "maximum five trades per day", "written": "Maximum 5 trades per day", "expected": {"metric": "trades_day", "value": 5, "who": "own"}}
+{"id": "r009", "kind": "rule", "text": "two trades a day maximum", "written": "two trades a day maximum", "expected": {"metric": "trades_day", "value": 2}}
+{"id": "r010", "kind": "rule", "text": "no more than two trades a day per market", "written": "no more than 2 trades a day per market", "expected": {"metric": "trades_day_symbol", "value": 2, "symbols": []}}
+{"id": "r011", "kind": "rule", "text": "max six strategy trades a day", "written": "max 6 strategy trades a day", "expected": {"metric": "trades_day", "value": 6, "who": "auto"}}
+{"id": "r012", "kind": "rule", "text": "no more than four losing trades a day", "written": "no more than four losing trades a day", "expected": {"metric": "losses_day", "value": 4, "action": "stop_for_day"}}
+{"id": "r013", "kind": "rule", "text": "no more than three losses a day", "written": "no more than three losses a day", "expected": {"metric": "losses_day", "value": 3}}
+{"id": "r014", "kind": "rule", "text": "no more trading after three consecutive stop outs", "written": "No more trading after 3 consecutive stop outs", "expected": {"metric": "loss_streak", "value": 3, "action": "stop_for_day"}}
+{"id": "r015", "kind": "rule", "text": "if i lose twice in a row take a thirty minute break", "written": "if I lose twice in a row, take a 30 minute break", "expected": {"metric": "loss_streak", "value": 2, "action": {"pause_minutes": 30}}}
+{"id": "r016", "kind": "rule", "text": "stop after two losses in a row on my own trades", "written": "stop after two losses in a row on my own trades", "expected": {"metric": "loss_streak", "value": 2, "who": "own"}}
+{"id": "r017", "kind": "rule", "text": "stop for the day when im down three percent on the day", "written": "Stop for the day when I'm down 3% on the day", "expected": {"metric": "day_pnl_pct", "value": -3, "action": "stop_for_day"}}
+{"id": "r018", "kind": "rule", "text": "no more trading if the account is down two percent today", "written": "no more trading if the account is down two percent today", "expected": {"metric": "day_pnl_pct", "value": -2}}
+{"id": "r019", "kind": "rule", "text": "stop trading for the day after losing three percent of the account", "written": "Stop trading for the day after losing 3% of the account", "expected": {"metric": "day_pnl_pct", "value": -3, "action": "stop_for_day"}}
+{"id": "r020", "kind": "rule", "text": "stop if the week is down eight percent", "written": "stop if the week is down 8 percent", "expected": {"metric": "week_pnl_pct", "value": -8}}
+{"id": "r021", "kind": "rule", "text": "pause for two hours if im eight percent off the peak", "written": "Pause for two hours if I'm 8% off the peak", "expected": {"metric": "drawdown_pct", "value": 8, "action": {"pause_minutes": 120}}}
+{"id": "r022", "kind": "rule", "text": "no trading for twenty minutes after a stop out", "written": "No trading for 20 minutes after a stop out", "expected": {"metric": "minutes_since_loss", "value": 20}}
+{"id": "r023", "kind": "rule", "text": "after a losing trade wait half an hour", "written": "After a losing trade wait half an hour", "expected": {"metric": "minutes_since_loss", "value": 30}}
+{"id": "r024", "kind": "rule", "text": "wait an hour after a loss on the same market", "written": "wait an hour after a loss on the same market", "expected": {"metric": "minutes_since_loss_symbol", "value": 60, "symbols": []}}
+{"id": "r025", "kind": "rule", "text": "risk reward ratio of at least two", "written": "risk reward ratio of at least 2", "expected": {"metric": "reward_risk", "value": 2}}
+{"id": "r026", "kind": "rule", "text": "always use a stop", "written": "Always use a stop", "expected": {"metric": "has_stop", "value": 0}}
+{"id": "r027", "kind": "rule", "text": "never move my stop further away", "written": "Never move my stop further away", "expected": {"metric": "stop_further", "value": 1, "who": "all", "action": "refuse"}}
+{"id": "r028", "kind": "rule", "text": "never loosen a stop", "written": "never loosen a stop", "expected": {"metric": "stop_further", "value": 1}}
+{"id": "r029", "kind": "rule", "text": "never take my stop off", "written": "never take my stop off", "expected": {"metric": "stop_removed", "value": 1}}

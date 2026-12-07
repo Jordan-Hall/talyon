@@ -1,0 +1,20 @@
+[package]
+name = "talyon-desktop-linux"
+version = "0.1.0"
+edition = "2021"
+description = "Native Linux desktop application (GTK4 + Libadwaita + wgpu Vulkan) linked directly to talyon-desktop-ffi and talyon-chart-gpu"
+
+[features]
+default = []
+# Enable when building on Linux with libgtk-4-dev & libadwaita-1-dev installed:
+#   cargo build --release --features native-gtk
+native-gtk = ["dep:gtk4", "dep:libadwaita"]
+
+[dependencies]
+talyon-chart-gpu = { path = "../../crates/talyon-chart-gpu" }
+talyon-desktop-ffi = { path = "../../crates/talyon-desktop-ffi" }
+talyon-studies = { path = "../../crates/talyon-studies" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+gtk4 = { version = "0.9", package = "gtk4", optional = true }
+libadwaita = { version = "0.7", package = "libadwaita", optional = true }

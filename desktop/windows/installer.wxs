@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Windows Installer (MSI) for the native Windows desktop app. Built by
+  build-msi.ps1 with the WiX 5 command-line tool from the folder that
+  `dotnet publish` produced, so it carries exactly the files the .exe
+  installer does.
+
+  Installs for every user of the PC (Program Files), adds a Start menu
+  shortcut, and replaces an older version in place. UpgradeCode is fixed per
+  brand: change it and Windows treats the app as a different product.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="$(var.AppName)" Manufacturer="$(var.Publisher)" Version="$(var.AppVersion)"
+           UpgradeCode="$(var.UpgradeCode)" Scope="perMachine" Compressed="yes" Language="1033">
+    <SummaryInformation Description="$(var.AppName)" Manufacturer="$(var.Publisher)" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Property Id="ARPURLINFOABOUT" Value="$(var.PublisherUrl)" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="$(var.InstallDirName)" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.SourceDir)\**" />
+    </ComponentGroup>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="*">
+        <Shortcut Id="AppShortcut" Name="$(var.AppName)" Target="[INSTALLFOLDER]$(var.ExeName)" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKLM" Key="Software\$(var.Publisher)\$(var.AppName)" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="$(var.AppName)" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>
