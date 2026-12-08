@@ -5,6 +5,19 @@
 [![docs.rs](https://img.shields.io/docsrs/talyon)](https://docs.rs/talyon)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+## ⚠️ Disclaimer: use at your own risk
+
+This software is provided "as is" and "as available", without any warranty of any kind, express or implied, including that it is accurate, reliable, available, fit for any purpose or free of errors.
+
+Trading leveraged products such as CFDs, forex, metals, indices and crypto carries a high risk of losing money quickly. You can lose all of the money in your account. Only trade with money you can afford to lose.
+
+The software can contain bugs, faults and delays, including in automatic trading, signal copying, strategies, protections (stop loss, take profit, breakeven, trailing, close in profit, loss limits), prices, charts and the connection to your broker. Orders can be placed, changed, closed or missed in ways you did not intend, and protections can fail to act.
+
+Nothing in this software is financial advice or a recommendation. Past and simulated results do not guarantee future results. You alone are responsible for every trade on your account, however it was placed.
+
+To the fullest extent permitted by law, the authors, owners, contributors and distributors accept no liability for any loss or damage of any kind, including trading losses and lost profits, and including losses caused by bugs, errors, outages, delays, wrong data, or the software acting or failing to act, however caused and even if told it could happen. Nothing here limits liability that cannot be limited by law.
+
+
 Open-source **multi-asset Rust trading SDK**, **orderflow scripting language (`talyon-script`)**, **24-tool MCP AI server**, and **cross-platform trading app suite** (Android, iOS, Windows, macOS, Linux, and Web) — built for stocks, futures, FX, indices, commodities, and crypto. Powered underneath by [`broker-wire`](https://crates.io/crates/broker-wire) (`v1.0`) for broker wire protocols.
 
 > **Open-core & zero bundled signals:** This public repository ships **zero
