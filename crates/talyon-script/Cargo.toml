@@ -14,4 +14,4 @@ description = "TalyonScript: non-repainting, orderflow-native TypeScript-syntax 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-talyon-studies = { version = "0.1.0", path = "../talyon-studies" }
+talyon-studies = { version = "0.1.1", path = "../talyon-studies" }

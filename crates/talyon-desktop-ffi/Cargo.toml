@@ -12,22 +12,22 @@ publish = false
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
-talyon-ai-harness = { version = "0.1.0", path = "../talyon-ai-harness" }
-talyon-alerts = { version = "0.1.0", path = "../talyon-alerts" }
-talyon-analytics = { version = "0.1.0", path = "../talyon-analytics" }
-talyon-chart-gpu = { version = "0.1.0", path = "../talyon-chart-gpu" }
-talyon-copier = { version = "0.1.0", path = "../talyon-copier" }
+talyon-ai-harness = { version = "0.1.1", path = "../talyon-ai-harness" }
+talyon-alerts = { version = "0.1.1", path = "../talyon-alerts" }
+talyon-analytics = { version = "0.1.1", path = "../talyon-analytics" }
+talyon-chart-gpu = { version = "0.1.1", path = "../talyon-chart-gpu" }
+talyon-copier = { version = "0.1.1", path = "../talyon-copier" }
 # The native MT5 connection is the one way a desktop connects an account.
-talyon-core = { version = "0.1.0", path = "../talyon-core", features = ["mt5-native-transport"] }
-talyon-exec-audit = { version = "0.1.0", path = "../talyon-exec-audit" }
-talyon-orderflow = { version = "0.1.0", path = "../talyon-orderflow" }
-talyon-orders = { version = "0.1.0", path = "../talyon-orders" }
-talyon-pine = { version = "0.1.0", path = "../talyon-pine" }
-talyon-positions = { version = "0.1.0", path = "../talyon-positions" }
-talyon-propguard = { version = "0.1.0", path = "../talyon-propguard" }
-talyon-scanner = { version = "0.1.0", path = "../talyon-scanner" }
-talyon-sizing = { version = "0.1.0", path = "../talyon-sizing" }
-talyon-studies = { version = "0.1.0", path = "../talyon-studies" }
+talyon-core = { version = "0.1.1", path = "../talyon-core", features = ["mt5-native-transport"] }
+talyon-exec-audit = { version = "0.1.1", path = "../talyon-exec-audit" }
+talyon-orderflow = { version = "0.1.1", path = "../talyon-orderflow" }
+talyon-orders = { version = "0.1.1", path = "../talyon-orders" }
+talyon-pine = { version = "0.1.1", path = "../talyon-pine" }
+talyon-positions = { version = "0.1.1", path = "../talyon-positions" }
+talyon-propguard = { version = "0.1.1", path = "../talyon-propguard" }
+talyon-scanner = { version = "0.1.1", path = "../talyon-scanner" }
+talyon-sizing = { version = "0.1.1", path = "../talyon-sizing" }
+talyon-studies = { version = "0.1.1", path = "../talyon-studies" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10.9"

@@ -48,20 +48,20 @@ full = ["default", "core", "wire-full"]
 
 [dependencies]
 broker-wire = { version = "1.0", optional = true }
-talyon-pine = { version = "0.1.0", path = "../talyon-pine", optional = true }
-talyon-script = { version = "0.1.0", path = "../talyon-script", optional = true }
-talyon-studies = { version = "0.1.0", path = "../talyon-studies", optional = true }
-talyon-orderflow = { version = "0.1.0", path = "../talyon-orderflow", optional = true }
-talyon-sizing = { version = "0.1.0", path = "../talyon-sizing", optional = true }
-talyon-propguard = { version = "0.1.0", path = "../talyon-propguard", optional = true }
-talyon-alerts = { version = "0.1.0", path = "../talyon-alerts", optional = true }
-talyon-orders = { version = "0.1.0", path = "../talyon-orders", optional = true }
-talyon-positions = { version = "0.1.0", path = "../talyon-positions", optional = true }
-talyon-copier = { version = "0.1.0", path = "../talyon-copier", optional = true }
-talyon-analytics = { version = "0.1.0", path = "../talyon-analytics", optional = true }
-talyon-scanner = { version = "0.1.0", path = "../talyon-scanner", optional = true }
-talyon-exec-audit = { version = "0.1.0", path = "../talyon-exec-audit", optional = true }
-talyon-core = { version = "0.1.0", path = "../talyon-core", optional = true }
+talyon-pine = { version = "0.1.1", path = "../talyon-pine", optional = true }
+talyon-script = { version = "0.1.1", path = "../talyon-script", optional = true }
+talyon-studies = { version = "0.1.1", path = "../talyon-studies", optional = true }
+talyon-orderflow = { version = "0.1.1", path = "../talyon-orderflow", optional = true }
+talyon-sizing = { version = "0.1.1", path = "../talyon-sizing", optional = true }
+talyon-propguard = { version = "0.1.1", path = "../talyon-propguard", optional = true }
+talyon-alerts = { version = "0.1.1", path = "../talyon-alerts", optional = true }
+talyon-orders = { version = "0.1.1", path = "../talyon-orders", optional = true }
+talyon-positions = { version = "0.1.1", path = "../talyon-positions", optional = true }
+talyon-copier = { version = "0.1.1", path = "../talyon-copier", optional = true }
+talyon-analytics = { version = "0.1.1", path = "../talyon-analytics", optional = true }
+talyon-scanner = { version = "0.1.1", path = "../talyon-scanner", optional = true }
+talyon-exec-audit = { version = "0.1.1", path = "../talyon-exec-audit", optional = true }
+talyon-core = { version = "0.1.1", path = "../talyon-core", optional = true }
 
 [package.metadata.docs.rs]
 all-features = true

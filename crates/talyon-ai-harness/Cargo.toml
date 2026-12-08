@@ -16,10 +16,10 @@ name = "talyon-mcp"
 path = "src/bin/talyon_mcp.rs"
 
 [dependencies]
-talyon-pine = { version = "0.1.0", path = "../talyon-pine" }
-talyon-propguard = { version = "0.1.0", path = "../talyon-propguard" }
-talyon-sizing = { version = "0.1.0", path = "../talyon-sizing" }
-talyon-studies = { version = "0.1.0", path = "../talyon-studies" }
+talyon-pine = { version = "0.1.1", path = "../talyon-pine" }
+talyon-propguard = { version = "0.1.1", path = "../talyon-propguard" }
+talyon-sizing = { version = "0.1.1", path = "../talyon-sizing" }
+talyon-studies = { version = "0.1.1", path = "../talyon-studies" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

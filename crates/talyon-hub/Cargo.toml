@@ -22,19 +22,19 @@ embedded-db = ["surrealdb/kv-mem", "surrealdb/kv-surrealkv"]
 
 [dependencies]
 # Parsing is gd-core's: the hub reads a message exactly as the desk does.
-talyon-core = { version = "0.1.0", path = "../talyon-core", features = ["mt5-native-transport"] }
+talyon-core = { version = "0.1.1", path = "../talyon-core", features = ["mt5-native-transport"] }
 # Pine Script v4/v5/v6 compiler, VM & dual-mode backtester for the script marketplace.
-talyon-pine = { version = "0.1.0", path = "../talyon-pine" }
+talyon-pine = { version = "0.1.1", path = "../talyon-pine" }
 # TalyonScript non-repainting orderflow scripting language & VM (for MCP & script studio).
-talyon-script = { version = "0.1.0", path = "../talyon-script" }
+talyon-script = { version = "0.1.1", path = "../talyon-script" }
 # Chart studies & formula/ratio evaluator.
-talyon-studies = { version = "0.1.0", path = "../talyon-studies" }
+talyon-studies = { version = "0.1.1", path = "../talyon-studies" }
 # Research Gate, locked test window, look-ahead audit & research memory.
-talyon-analytics = { version = "0.1.0", path = "../talyon-analytics" }
+talyon-analytics = { version = "0.1.1", path = "../talyon-analytics" }
 # Order flow: the engine every client shares, and the public feeds' sockets.
-talyon-orderflow = { version = "0.1.0", path = "../talyon-orderflow" }
+talyon-orderflow = { version = "0.1.1", path = "../talyon-orderflow" }
 # OpenTelemetry OTLP/HTTP JSON exporter and secret scrubber.
-talyon-otel = { version = "0.1.0", path = "../talyon-otel", features = ["http"] }
+talyon-otel = { version = "0.1.1", path = "../talyon-otel", features = ["http"] }
 tokio-tungstenite = { version = "0.24", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 # Broker server directory search, for direct TCP addresses.
 broker-wire-webterm = "1.0"
