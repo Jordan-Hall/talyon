@@ -803,6 +803,15 @@ private fun ColumnScope.AboutPage(
     KeyValue("OS", androidLabel)
 
     Gap(8)
+    SectionTitle("Connection check")
+    Text(
+        "Can't connect your MT5 account, or no balance shows? Run this. It tests this phone's internet, ${BuildConfig.BRAND_NAME} and your broker, and sends the result to ${BuildConfig.BRAND_NAME} support when you are signed in. It never includes a password.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    ConnectionCheckCard(prefs, session)
+
+    Gap(8)
     SectionTitle("Support & downloads")
     val supportText = remember(buildSummary, channelLabel, engineStatus, tdlibBundled, hubHost) {
         buildString {

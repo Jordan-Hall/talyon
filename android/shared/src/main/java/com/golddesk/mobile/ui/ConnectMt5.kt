@@ -330,6 +330,8 @@ internal fun ConnectMt5Form(
                     ),
                 )
                 haptic(Haptic.Reject); error = err.message ?: "Could not connect. Check the login, server and password, then try again."
+                // A failed connect tells support why, without asking anyone to find the reason.
+                scope.launch { runCatching { ConnectionDiagnostics.send(context, prefs, ConnectionDiagnostics.run(context, prefs, session, login, server)) } }
             }
             busy = false
         }
@@ -420,6 +422,10 @@ internal fun ConnectMt5Form(
             modifier = Modifier.fillMaxWidth().heightIn(min = MinTap),
         ) { Text(if (busy) "Connecting…" else "Connect") }
         Hint("Connecting never places a trade. The account starts disarmed.")
+        if (!desk) {
+            if (error != null) Hint("Still stuck? This tests your connection and sends the result to ${BuildConfig.BRAND_NAME} support.")
+            ConnectionCheckCard(prefs, session, typedLogin = login, typedServer = server)
+        }
         if (BuildConfig.DEVELOPER_OPTIONS) TextButton(
             onClick = { desk = !desk; mode = if (desk) ConnectionMode.REMOTE else defaultConnectionMode(); error = null },
             modifier = Modifier.fillMaxWidth().heightIn(min = MinTap),
