@@ -160,6 +160,26 @@ describe("Session", () => {
     expect(s.currentUser).toBeNull();
   });
 
+  it("accepts tokens for another brand on a shared platform domain and resets reviewContext", () => {
+    const store = memoryStore();
+    const s = new Session({
+      brand: "talyon",
+      allowAnyBrand: true,
+      store,
+      lock: mutex(),
+      refresh: rotatingHub("x").refresh,
+      logout: vi.fn(async () => undefined),
+    });
+    const t1 = tokens("talyon");
+    s.accept(t1);
+    const ctx1 = s.reviewContext;
+    const t2 = tokens("brandb");
+    s.accept(t2);
+    expect(s.currentUser?.tenant_id).toBe("brandb");
+    expect(s.reviewContext).not.toBe(ctx1);
+    expect(store.value).toBe(t2.refresh_token);
+  });
+
   it("signs out on the hub with the stored refresh token and forgets it", async () => {
     const store = memoryStore();
     const logout = vi.fn(async () => undefined);

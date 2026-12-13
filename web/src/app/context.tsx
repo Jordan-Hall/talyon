@@ -16,6 +16,7 @@ import {
   type Switches,
   type User,
 } from "../api/types";
+import { applyBrand } from "../brand/brand";
 
 export interface AppState {
   hub: Hub;
@@ -60,6 +61,7 @@ export function AppProvider({
   children: ReactNode;
 }) {
   const [user, setUser] = useState<User | null>(hub.session.currentUser);
+  const [activeBrand, setActiveBrand] = useState<Brand>(brand);
   const [restoring, setRestoring] = useState(
     hub.session.remembered && hub.session.currentUser === null,
   );
@@ -142,9 +144,36 @@ export function AppProvider({
     return () => window.removeEventListener("storage", onStorage);
   }, [hub]);
 
+  // On the shared platform domain, adopt the signed-in member's own brand
+  // (name, accent, logo) and revert to the site's default brand on sign-out.
+  const userTenant = user?.tenant_id ?? null;
+  useEffect(() => {
+    if (!userTenant || userTenant === brand.id) {
+      setActiveBrand(brand);
+      applyBrand(brand);
+      return;
+    }
+    let live = true;
+    hub
+      .brandInfo(userTenant)
+      .then((loaded) => {
+        if (!live) return;
+        setActiveBrand(loaded);
+        applyBrand(loaded);
+      })
+      .catch(() => {
+        if (!live) return;
+        setActiveBrand(brand);
+        applyBrand(brand);
+      });
+    return () => {
+      live = false;
+    };
+  }, [hub, brand, userTenant]);
+
   const value: AppState = {
     hub,
-    brand,
+    brand: activeBrand,
     user,
     restoring,
     community,

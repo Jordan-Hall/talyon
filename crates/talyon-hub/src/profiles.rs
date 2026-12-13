@@ -113,13 +113,16 @@ impl Template {
     }
 }
 
-/// The native addresses among a server's published access points: those with
-/// their own port (443 is the web terminal) on a public host, a few at most;
-/// the session learns the rest once connected.
+/// The native addresses among a server's published access points: dedicated
+/// non-443 ports on public hosts win when a broker publishes them, and we fall
+/// back to public port-443 endpoints for brokers (such as FTMO, Exness, XM)
+/// that serve native MT5 directly on 443. Private/loopback hosts are skipped.
 pub fn native_addresses(access: &[String]) -> Option<String> {
-    let mut out: Vec<&str> = Vec::new();
+    let mut dedicated: Vec<&str> = Vec::new();
+    let mut port443: Vec<&str> = Vec::new();
     for item in access {
-        let Some((host, port)) = item.trim().rsplit_once(':') else {
+        let trimmed = item.trim();
+        let Some((host, port)) = trimmed.rsplit_once(':') else {
             continue;
         };
         let Ok(port) = port.parse::<u16>() else {
@@ -128,21 +131,33 @@ pub fn native_addresses(access: &[String]) -> Option<String> {
         let private = host
             .parse::<std::net::Ipv4Addr>()
             .is_ok_and(|ip| ip.is_private() || ip.is_loopback());
-        if port == 443 || port == 0 || host.is_empty() || private || out.contains(&item.trim()) {
+        if port == 0 || host.is_empty() || private {
             continue;
         }
-        out.push(item.trim());
-        if out.len() == 4 {
-            break;
+        if port == 443 {
+            if port443.len() < 4 && !port443.contains(&trimmed) {
+                port443.push(trimmed);
+            }
+        } else if dedicated.len() < 4 && !dedicated.contains(&trimmed) {
+            dedicated.push(trimmed);
         }
     }
-    let joined = out.join(",");
+    let chosen = if !dedicated.is_empty() {
+        dedicated
+    } else {
+        port443
+    };
+    let joined = chosen.join(",");
     (check_address(&joined).is_ok()).then_some(joined)
 }
 
 /// Where a server can be reached natively, from the broker's published list.
 pub async fn discover(server: &str) -> Option<String> {
-    let target = server.to_lowercase();
+    let query = server.trim();
+    if query.is_empty() {
+        return None;
+    }
+    let target = query.to_lowercase();
     let dir = broker_wire_webterm::DirectoryConfig::from_env().unwrap_or_else(|_| {
         broker_wire_webterm::DirectoryConfig::new(
             "https://updates.metaquotes.net/public/mt5/network",
@@ -150,7 +165,7 @@ pub async fn discover(server: &str) -> Option<String> {
             "MetaTrader 5 Terminal/5.5830 (Windows NT 10.0.22621; x64)",
         )
     });
-    let found = broker_wire_webterm::search::search_directory(server, &dir).await;
+    let found = broker_wire_webterm::search::search_directory(query, &dir).await;
     let access: Vec<String> = found
         .iter()
         .filter_map(|company| company.get("results")?.as_array())
@@ -158,7 +173,7 @@ pub async fn discover(server: &str) -> Option<String> {
         .filter(|r| {
             r.get("name")
                 .and_then(Value::as_str)
-                .is_some_and(|n| n.to_lowercase() == target)
+                .is_some_and(|n| n.trim().to_lowercase() == target)
         })
         .filter_map(|r| r.get("access")?.as_array())
         .flatten()
@@ -284,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn native_addresses_skip_the_web_terminal_and_private_hosts() {
+    fn native_addresses_prefer_dedicated_ports_and_fall_back_to_public_443() {
         let access: Vec<String> = [
             "g.example.com:700",
             "g.example.com:701",
@@ -301,7 +316,15 @@ mod tests {
             native_addresses(&access).as_deref(),
             Some("g.example.com:700,g.example.com:701")
         );
-        assert_eq!(native_addresses(&["x.example.com:443".to_string()]), None);
+        assert_eq!(
+            native_addresses(&["10.0.0.1:443".to_string(), "x.example.com:443".to_string()])
+                .as_deref(),
+            Some("x.example.com:443")
+        );
+        assert_eq!(
+            native_addresses(&["10.0.0.1:443".to_string(), "127.0.0.1:443".to_string()]),
+            None
+        );
     }
 
     #[test]

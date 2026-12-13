@@ -25,7 +25,9 @@ async function start(): Promise<void> {
     const brand = await loadBrand();
     applyBrand(brand);
     // One hub, and so one session, for the life of the page.
-    const hub = new Hub(brand.id);
+    // On the shared platform domain (`brand.site?.shared_login === true`),
+    // members of any active brand may sign in and dynamically adopt their brand's theme.
+    const hub = new Hub(brand.id, undefined, { allowAnyBrand: brand.site?.shared_login === true });
     root.render(
       <StrictMode>
         <AppProvider hub={hub} brand={brand}>
