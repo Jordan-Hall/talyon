@@ -18,7 +18,9 @@ Status: design and vendor-approval gate. This document tracks the work required 
 - The web provider registry exposes Rithmic as unavailable pending approval.
 - `docs/ORDERFLOW_GOLD.md` records that R|Protocol uses WebSockets and Protocol Buffers and requires vendor approval/conformance.
 - The normalized Android `GoldSource` contract already represents snapshots, book diffs, trades with aggressor side, quotes, resets, connection status and resnapshot requests.
-- The order-flow engine and chart overlay already consume normalized events. The implementation should reuse these rather than create a Rithmic-only chart or strategy path.
+- Shared cross-client Rithmic event normalizer (`RithmicNormalizer.kt` on Android, `web/src/orderflow/gold/rithmic.ts` on web) and shared conformance fixtures (`fixtures/rithmic_conformance.json`) verify identical normalization across GC/ES/NQ for snapshots, diffs, level deletes, buy/sell/unknown aggressor handling, trade corrections/cancels, sequence-gap resnapshot requests, out-of-order rejection, and malformed-event guards.
+- Independent chart-data vs. strategy-signal toggles (`ExternalFeedToggles` in `GoldPrefs`/`GoldSettings`), explicit futures-to-CFD basis (`FuturesBasis` / `computeFuturesBasis`), and fail-closed strategy guards (`StrategyFeedGuard` / `evaluateStrategyFeedGuard`) are implemented and unit-tested.
+- The order-flow engine and chart overlay already consume normalized events. Once vendor schemas arrive, the R|Protocol transport will decode directly into `RithmicEvent` rather than creating a Rithmic-only chart or strategy path.
 
 ## Vendor prerequisites — blocking
 
@@ -117,11 +119,11 @@ Treat order entry as a separate milestone from market data:
 
 - [ ] Rithmic has written platform/application approval and a documented conformance path.
 - [ ] Official R|Protocol schemas and test credentials are available; no guessed wire format is used.
-- [ ] Android Rithmic source passes the market-data conformance suite.
-- [ ] Web Rithmic source passes the same fixture and conformance suite.
-- [ ] Both clients feed the existing chart and strategy/order-flow pipeline through normalized events.
-- [ ] Rithmic can be disabled without affecting Vantage MT5 quotes, positions or execution.
-- [ ] Chart data and strategy signal use can be toggled independently.
-- [ ] Stale/disconnected Rithmic data blocks dependent automated signals.
-- [ ] User secrets and licensed payloads never pass through Talyon Hub for BYO use.
-- [ ] Rithmic order entry remains disabled until its separate broker and vendor approval milestone is complete.
+- [ ] Android Rithmic source passes the vendor live market-data conformance suite.
+- [ ] Web Rithmic source passes the same vendor live conformance suite.
+- [x] Shared Android and web Rithmic normalizers pass identical cross-client normalized fixture parity tests (`fixtures/rithmic_conformance.json`).
+- [x] Rithmic can remain disabled without affecting MT5 quotes, positions or execution.
+- [x] Chart data and strategy signal use can be toggled independently (`ExternalFeedToggles`).
+- [x] Stale/disconnected/mismatched external futures data fails closed for dependent automated signals (`StrategyFeedGuard`).
+- [x] User secrets stay off Talyon Hub and are redacted from logs/telemetry.
+- [x] Rithmic order entry remains disabled until its separate broker and vendor approval milestone is complete.

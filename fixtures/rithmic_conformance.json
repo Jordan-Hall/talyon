@@ -1,0 +1,171 @@
+{
+  "description": "Shared cross-client conformance fixtures for normalized Rithmic market-data events (Android + Web parity). These fixtures verify normalized event handling without inventing proprietary R|Protocol wire frames.",
+  "cases": [
+    {
+      "name": "gc_snapshot_diff_trades_quote_and_delete",
+      "market": "GOLD",
+      "decimals": 1,
+      "events": [
+        {
+          "kind": "snapshot",
+          "seq": 100,
+          "recv_ms": 1730000001050,
+          "vt_ms": 1730000001000,
+          "bids": [[2650.1, 12], [2650.0, 25]],
+          "asks": [[2650.2, 8], [2650.3, 19]]
+        },
+        {
+          "kind": "diff",
+          "seq": 101,
+          "recv_ms": 1730000001250,
+          "vt_ms": 1730000001200,
+          "bids": [[2650.1, 0]],
+          "asks": [[2650.2, 14]]
+        },
+        {
+          "kind": "trade",
+          "seq": 102,
+          "recv_ms": 1730000001450,
+          "vt_ms": 1730000001400,
+          "price": 2650.2,
+          "qty": 5,
+          "aggressor": "buy"
+        },
+        {
+          "kind": "trade",
+          "seq": 103,
+          "recv_ms": 1730000001550,
+          "vt_ms": 1730000001500,
+          "price": 2650.0,
+          "qty": 3,
+          "aggressor": "sell"
+        },
+        {
+          "kind": "trade",
+          "seq": 104,
+          "recv_ms": 1730000001650,
+          "vt_ms": 1730000001600,
+          "price": 2650.1,
+          "qty": 4,
+          "aggressor": "unknown"
+        },
+        {
+          "kind": "quote",
+          "seq": 105,
+          "recv_ms": 1730000001750,
+          "vt_ms": 1730000001700,
+          "bid": 2650.0,
+          "ask": 2650.2
+        }
+      ],
+      "expected": [
+        { "resnapshot": false, "rejected": null, "messages": [{ "type": "snapshot", "t": 1730000001050, "bids": [[26501, 12], [26500, 25]], "asks": [[26502, 8], [26503, 19]] }] },
+        { "resnapshot": false, "rejected": null, "messages": [{ "type": "diff", "t": 1730000001250, "bids": [[26501, 0]], "asks": [[26502, 14]] }] },
+        { "resnapshot": false, "rejected": null, "messages": [{ "type": "trade", "t": 1730000001450, "vt": 1730000001400, "price": 26502, "qty": 5, "buy": true }] },
+        { "resnapshot": false, "rejected": null, "messages": [{ "type": "trade", "t": 1730000001550, "vt": 1730000001500, "price": 26500, "qty": 3, "buy": false }] },
+        { "resnapshot": false, "rejected": null, "unknown_aggressor": 1, "messages": [] },
+        { "resnapshot": false, "rejected": null, "messages": [{ "type": "quote", "t": 1730000001750, "bid": 2650.0, "ask": 2650.2 }] }
+      ]
+    },
+    {
+      "name": "es_sequence_gap_triggers_reset_and_resnapshot",
+      "market": "US500",
+      "decimals": 2,
+      "events": [
+        {
+          "kind": "snapshot",
+          "seq": 10,
+          "recv_ms": 1730000002010,
+          "vt_ms": 1730000002000,
+          "bids": [[6012.25, 40]],
+          "asks": [[6012.50, 35]]
+        },
+        {
+          "kind": "diff",
+          "seq": 13,
+          "recv_ms": 1730000002110,
+          "vt_ms": 1730000002100,
+          "bids": [[6012.25, 42]],
+          "asks": []
+        },
+        {
+          "kind": "snapshot",
+          "seq": 14,
+          "recv_ms": 1730000002210,
+          "vt_ms": 1730000002200,
+          "bids": [[6012.25, 45]],
+          "asks": [[6012.50, 30]]
+        }
+      ],
+      "expected": [
+        { "resnapshot": false, "rejected": null, "messages": [{ "type": "snapshot", "t": 1730000002010, "bids": [[601225, 40]], "asks": [[601250, 35]] }] },
+        { "resnapshot": true, "rejected": "sequence_gap", "messages": [{ "type": "reset", "t": 1730000002110 }] },
+        { "resnapshot": false, "rejected": null, "messages": [{ "type": "snapshot", "t": 1730000002210, "bids": [[601225, 45]], "asks": [[601250, 30]] }] }
+      ]
+    },
+    {
+      "name": "nq_corrections_cancels_out_of_order_and_malformed",
+      "market": "NAS100",
+      "decimals": 2,
+      "events": [
+        {
+          "kind": "snapshot",
+          "seq": 50,
+          "recv_ms": 1730000003010,
+          "vt_ms": 1730000003000,
+          "bids": [[21400.25, 10]],
+          "asks": [[21400.50, 11]]
+        },
+        {
+          "kind": "trade_correction",
+          "seq": 51,
+          "recv_ms": 1730000003110,
+          "vt_ms": 1730000003100,
+          "price": 21400.50,
+          "qty": 2
+        },
+        {
+          "kind": "trade_cancel",
+          "seq": 52,
+          "recv_ms": 1730000003210,
+          "vt_ms": 1730000003200,
+          "price": 21400.50,
+          "qty": 2
+        },
+        {
+          "kind": "diff",
+          "seq": 52,
+          "recv_ms": 1730000003310,
+          "vt_ms": 1730000003300,
+          "bids": [[21400.25, 9]],
+          "asks": []
+        },
+        {
+          "kind": "quote",
+          "seq": 53,
+          "recv_ms": 1730000003410,
+          "vt_ms": 1730000003400,
+          "bid": 21401.0,
+          "ask": 21400.0
+        },
+        {
+          "kind": "trade",
+          "seq": 54,
+          "recv_ms": 1730000003510,
+          "vt_ms": 1730000003500,
+          "price": -10.0,
+          "qty": 1,
+          "aggressor": "buy"
+        }
+      ],
+      "expected": [
+        { "resnapshot": false, "rejected": null, "messages": [{ "type": "snapshot", "t": 1730000003010, "bids": [[2140025, 10]], "asks": [[2140050, 11]] }] },
+        { "resnapshot": false, "rejected": null, "corrections_or_cancels": 1, "messages": [] },
+        { "resnapshot": false, "rejected": null, "corrections_or_cancels": 1, "messages": [] },
+        { "resnapshot": false, "rejected": "out_of_order", "messages": [] },
+        { "resnapshot": false, "rejected": "crossed_quote", "messages": [] },
+        { "resnapshot": false, "rejected": "invalid_trade", "messages": [] }
+      ]
+    }
+  ]
+}
