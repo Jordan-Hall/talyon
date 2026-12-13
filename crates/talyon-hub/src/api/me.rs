@@ -190,6 +190,7 @@ pub async fn native_profile(
         for (tenant, server, label) in [
             (&acct.tenant_id, acct.server.as_str(), "tenant_exact"),
             (&acct.tenant_id, profiles::ANY_SERVER, "tenant_wildcard"),
+            (&platform, acct.server.as_str(), "platform_exact"),
             (&platform, profiles::ANY_SERVER, "platform_wildcard"),
         ] {
             if let Some((nonce, ct)) = store::get_profile(&c, tenant, server)? {

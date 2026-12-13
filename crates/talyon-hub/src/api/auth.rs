@@ -13,7 +13,9 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::site::{brand_for_host, request_host, sso_cookie_domain};
+#[cfg(test)]
+use super::site::sso_cookie_domain;
+use super::site::{brand_for_host, request_host, sso_cookie_scope};
 use super::{ApiError, ApiResult, Caller, State, client_ip};
 use crate::auth::{self as a, Claims};
 use crate::caps::Cap;
@@ -68,7 +70,21 @@ fn read_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     None
 }
 
-/// Build the HttpOnly brand-scoped cross-subdomain SSO cookie header.
+/// Whether `requested_tenant` may fall back across active tenants by email.
+/// True when no tenant was specified or when `requested_tenant` is the active
+/// platform tenant (single-domain multi-brand hosting); false for dedicated
+/// non-platform white-label domains/apps.
+pub(crate) fn allows_cross_tenant(
+    c: &crate::storage::Connection,
+    requested_tenant: &str,
+) -> store::Result<bool> {
+    if requested_tenant.trim().is_empty() {
+        return Ok(true);
+    }
+    Ok(store::tenant(c, requested_tenant)?.is_some_and(|t| t.active() && t.platform))
+}
+
+/// Build the HttpOnly cross-subdomain SSO cookie header.
 pub(crate) fn build_sso_cookie(
     hub: &State,
     uri: &Uri,
@@ -84,7 +100,11 @@ pub(crate) fn build_sso_cookie(
         fam: family.to_string(),
         exp_ms: now + max_age_secs * 1000,
     });
-    let name = sso_cookie_name(tenant_id);
+    let (cookie_tenant, cookie_domain) = match effective_host(uri, headers) {
+        Some(host) => sso_cookie_scope(hub, &host, tenant_id),
+        None => (tenant_id.to_string(), None),
+    };
+    let name = sso_cookie_name(&cookie_tenant);
     let mut parts = vec![
         format!("{name}={token}"),
         "Path=/".to_string(),
@@ -92,10 +112,8 @@ pub(crate) fn build_sso_cookie(
         "SameSite=Lax".to_string(),
         format!("Max-Age={max_age_secs}"),
     ];
-    if let Some(host) = effective_host(uri, headers) {
-        if let Some(domain) = sso_cookie_domain(hub, &host, tenant_id) {
-            parts.push(format!("Domain=.{domain}"));
-        }
+    if let Some(domain) = cookie_domain {
+        parts.push(format!("Domain=.{domain}"));
     }
     if is_https_request(headers) {
         parts.push("Secure".to_string());
@@ -109,7 +127,11 @@ pub(crate) fn clear_sso_cookie(
     headers: &HeaderMap,
     tenant_id: &str,
 ) -> Option<HeaderValue> {
-    let name = sso_cookie_name(tenant_id);
+    let (cookie_tenant, cookie_domain) = match effective_host(uri, headers) {
+        Some(host) => sso_cookie_scope(hub, &host, tenant_id),
+        None => (tenant_id.to_string(), None),
+    };
+    let name = sso_cookie_name(&cookie_tenant);
     let mut parts = vec![
         format!("{name}="),
         "Path=/".to_string(),
@@ -117,10 +139,8 @@ pub(crate) fn clear_sso_cookie(
         "SameSite=Lax".to_string(),
         "Max-Age=0".to_string(),
     ];
-    if let Some(host) = effective_host(uri, headers) {
-        if let Some(domain) = sso_cookie_domain(hub, &host, tenant_id) {
-            parts.push(format!("Domain=.{domain}"));
-        }
+    if let Some(domain) = cookie_domain {
+        parts.push(format!("Domain=.{domain}"));
     }
     if is_https_request(headers) {
         parts.push("Secure".to_string());
@@ -325,6 +345,14 @@ pub async fn login(
             .login_email
             .allow(&format!("{}\u{0}{email}", req.tenant))
     {
+        tracing::warn!(
+            tenant = %req.tenant,
+            email = %email,
+            ip = %ip,
+            device = %req.device,
+            reason = "rate_limited",
+            "auth.login failed"
+        );
         span.set_attr("auth.outcome", "rate_limited");
         super::telemetry::emit_hub_span(
             &hub,
@@ -335,24 +363,89 @@ pub async fn login(
         );
         return Err(ApiError::too_many());
     }
-    let (user, tenant_ok) = {
+    let (candidates, exists_elsewhere) = {
         let c = hub.db.lock().unwrap();
-        let tenant_ok = store::tenant(&c, &req.tenant)?.is_some_and(|t| t.active());
-        (store::user_by_email(&c, &req.tenant, &email)?, tenant_ok)
+        let req_tenant_ok = store::tenant(&c, &req.tenant)?.is_some_and(|t| t.active());
+        let cross_tenant = allows_cross_tenant(&c, &req.tenant)?;
+        let mut candidates: Vec<(User, bool)> = Vec::new();
+        if let Some(u) = store::user_by_email(&c, &req.tenant, &email)? {
+            candidates.push((u, req_tenant_ok));
+        }
+        let mut exists_elsewhere = false;
+        if cross_tenant {
+            for u in store::users_by_email(&c, &email)? {
+                if candidates.iter().any(|(existing, _)| existing.id == u.id) {
+                    continue;
+                }
+                let t_ok = store::tenant(&c, &u.tenant_id)?.is_some_and(|t| t.active());
+                candidates.push((u, t_ok));
+            }
+        } else if candidates.is_empty() && !email.is_empty() {
+            exists_elsewhere = !store::users_by_email(&c, &email)?.is_empty();
+        }
+        (candidates, exists_elsewhere)
     };
-    let stored = user
-        .as_ref()
-        .map(|u| u.password_hash.clone())
-        .unwrap_or_else(|| a::decoy_hash().to_string());
     let password = req.password;
-    let ok = tokio::task::spawn_blocking(move || a::verify_password(&password, &stored))
-        .await
-        .unwrap_or(false);
-    match user {
-        Some(u) if ok && u.active() && tenant_ok => {
+    enum VerifyOutcome {
+        Matched(User),
+        Failed {
+            reason: &'static str,
+            user_id: Option<i64>,
+            tenant_id: Option<String>,
+        },
+    }
+    let outcome = tokio::task::spawn_blocking(move || {
+        if candidates.is_empty() {
+            let _ = a::verify_password(&password, a::decoy_hash());
+            return VerifyOutcome::Failed {
+                reason: if exists_elsewhere {
+                    "wrong_tenant"
+                } else {
+                    "no_user"
+                },
+                user_id: None,
+                tenant_id: None,
+            };
+        }
+        let mut fallback_reason: &'static str = "wrong_password";
+        let mut fallback_user: Option<(i64, String)> = None;
+        for (u, tenant_ok) in candidates {
+            if fallback_user.is_none() {
+                fallback_user = Some((u.id, u.tenant_id.clone()));
+            }
+            if a::verify_password(&password, &u.password_hash) {
+                if u.active() && tenant_ok {
+                    return VerifyOutcome::Matched(u);
+                }
+                fallback_reason = if !u.active() {
+                    "inactive_user"
+                } else {
+                    "inactive_tenant"
+                };
+                fallback_user = Some((u.id, u.tenant_id));
+            }
+        }
+        VerifyOutcome::Failed {
+            reason: fallback_reason,
+            user_id: fallback_user.as_ref().map(|(id, _)| *id),
+            tenant_id: fallback_user.map(|(_, tid)| tid),
+        }
+    })
+    .await
+    .unwrap_or(VerifyOutcome::Failed {
+        reason: "verify_error",
+        user_id: None,
+        tenant_id: None,
+    });
+    match outcome {
+        VerifyOutcome::Matched(u) => {
             let uid = u.id;
             let utenant = u.tenant_id.clone();
             let uemail = u.email.clone();
+            if utenant != req.tenant {
+                span.set_attr("tenant.id", &utenant);
+                span.set_attr("auth.requested_tenant", &req.tenant);
+            }
             {
                 let c = hub.db.lock().unwrap();
                 store::audit(
@@ -385,13 +478,47 @@ pub async fn login(
                 Ok(Json(out).into_response())
             }
         }
-        _ => {
-            span.set_attr("auth.outcome", "invalid_credentials");
+        VerifyOutcome::Failed {
+            reason,
+            user_id,
+            tenant_id,
+        } => {
+            tracing::warn!(
+                tenant = %req.tenant,
+                resolved_tenant = %tenant_id.as_deref().unwrap_or(""),
+                email = %email,
+                ip = %ip,
+                device = %req.device,
+                reason = reason,
+                "auth.login failed"
+            );
+            let audit_tenant = tenant_id
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .or_else(|| (!req.tenant.trim().is_empty()).then_some(req.tenant.as_str()))
+                .unwrap_or(crate::db::PLATFORM_TENANT);
+            {
+                let c = hub.db.lock().unwrap();
+                let _ = store::audit(
+                    &c,
+                    audit_tenant,
+                    user_id,
+                    "user.login_failed",
+                    &format!("email:{email}"),
+                    json!({
+                        "reason": reason,
+                        "ip": ip,
+                        "device": req.device,
+                        "requested_tenant": req.tenant,
+                    }),
+                );
+            }
+            span.set_attr("auth.outcome", reason);
             super::telemetry::emit_hub_span(
                 &hub,
                 span.error("email or password is wrong"),
-                &req.tenant,
-                None,
+                audit_tenant,
+                user_id,
                 Some(&email),
             );
             Err(ApiError(
@@ -529,6 +656,11 @@ pub async fn logout(
     headers: HeaderMap,
     Json(req): Json<RefreshReq>,
 ) -> ApiResult<Response> {
+    let host = effective_host(&uri, &headers);
+    let host_brand = match host.as_deref() {
+        Some(h) => brand_for_host(&hub, h)?,
+        None => None,
+    };
     let mut cleared_tenant: Option<String> = None;
     {
         let c = hub.db.lock().unwrap();
@@ -538,21 +670,22 @@ pub async fn logout(
             hub.fanout.disconnect_family(user_id, &fam);
             cleared_tenant = store::user_by_id(&c, user_id)?.map(|u| u.tenant_id);
         }
-        if cleared_tenant.is_none() {
-            if let Some(host) = effective_host(&uri, &headers) {
-                if let Some(brand) = brand_for_host(&hub, &host)? {
-                    cleared_tenant = Some(brand.id);
-                }
-            }
-        }
-        // Also revoke the family bound to the SSO cookie if it differs (e.g.
-        // minted via sso/exchange on a sibling subdomain).
-        if let Some(ref tid) = cleared_tenant {
-            if let Some(raw) = read_cookie(&headers, &sso_cookie_name(tid)) {
-                if let Some(claims) = hub.signer.verify(raw, hub.now_ms()) {
-                    let _ = store::revoke_family(&c, &claims.fam);
-                    hub.fanout.disconnect_family(claims.sub, &claims.fam);
-                }
+    }
+    if cleared_tenant.is_none() {
+        cleared_tenant = host_brand.map(|b| b.id);
+    }
+    // Also revoke the family bound to the SSO cookie if it differs (e.g.
+    // minted via sso/exchange on a sibling subdomain or platform domain).
+    if let Some(ref tid) = cleared_tenant {
+        let cookie_tenant = match host.as_deref() {
+            Some(h) => sso_cookie_scope(&hub, h, tid).0,
+            None => tid.clone(),
+        };
+        if let Some(raw) = read_cookie(&headers, &sso_cookie_name(&cookie_tenant)) {
+            if let Some(claims) = hub.signer.verify(raw, hub.now_ms()) {
+                let c = hub.db.lock().unwrap();
+                let _ = store::revoke_family(&c, &claims.fam);
+                hub.fanout.disconnect_family(claims.sub, &claims.fam);
             }
         }
     }
@@ -624,6 +757,7 @@ pub async fn sso_exchange(
         Some(h) => brand_for_host(&hub, &h)?,
         None => None,
     };
+    let host_is_platform = host_brand.as_ref().is_some_and(|t| t.platform);
     let tenant_id = match (host_brand, req.tenant) {
         (Some(t), _) => t.id,
         (None, Some(t)) if !t.trim().is_empty() => t.trim().to_string(),
@@ -643,7 +777,8 @@ pub async fn sso_exchange(
         let u = store::user_by_id(&c, claims.sub)?
             .filter(User::active)
             .ok_or_else(ApiError::unauthorized)?;
-        if u.tenant_id != tenant_id {
+        let allow_cross = host_is_platform || allows_cross_tenant(&c, &tenant_id)?;
+        if u.tenant_id != tenant_id && !allow_cross {
             return Err(ApiError::unauthorized());
         }
         if !store::tenant(&c, &u.tenant_id)?.is_some_and(|t| t.active()) {
@@ -695,6 +830,7 @@ pub async fn forward_auth(
     let host_brand = host
         .as_deref()
         .and_then(|h| brand_for_host(&hub, h).ok().flatten());
+    let host_is_platform = host_brand.as_ref().is_some_and(|t| t.platform);
     let expected_tenant = host_brand.map(|t| t.id).or(q.tenant);
 
     // Try Bearer token first, then brand-scoped HttpOnly SSO cookie.
@@ -759,10 +895,12 @@ pub async fn forward_auth(
         (u, caps_list, own.platform)
     };
 
-    // Enforce brand isolation unless caller is a platform super-admin.
+    // Enforce brand isolation on dedicated non-platform domains unless caller
+    // is a platform super-admin. On the shared platform domain, members of any
+    // active brand may authenticate across non-monitor subdomains.
     let is_super = is_platform_tenant && role_caps.contains(&Cap::TenantsManage);
     if let Some(ref tid) = expected_tenant {
-        if &user.tenant_id != tid && !is_super {
+        if &user.tenant_id != tid && !is_super && !host_is_platform {
             return ApiError::forbidden().into_response();
         }
     }
@@ -1069,6 +1207,162 @@ mod sso_tests {
             .await
             .unwrap();
         assert_eq!(ex_after_logout.status(), StatusCode::UNAUTHORIZED);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn single_domain_multibrand_login_sso_and_failed_login_audit() {
+        let hub = test_hub_with_domains();
+        let pass_hash = a::hash_password("correct horse battery staple").unwrap();
+        {
+            let c = hub.db.lock().unwrap();
+            store::create_tenant(&c, "brandb", "Brand B", "#3366ff").unwrap();
+            store::create_user(
+                &c,
+                "brandb",
+                "member@brandb.test",
+                "Sam B",
+                &pass_hash,
+                crate::caps::OWNER,
+            )
+            .unwrap();
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let router = crate::api::router(hub.clone());
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, router).await;
+        });
+        let base = format!("http://{addr}");
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+
+        // 1. Brand B member signs in on the shared platform domain (requesting tenant "talyon")
+        let login_res = http
+            .post(format!("{base}/v1/auth/login"))
+            .header("x-forwarded-host", "live.talyon.example")
+            .header("x-forwarded-proto", "https")
+            .json(&json!({"tenant":"talyon","email":"member@brandb.test","password":"correct horse battery staple","device":"Web"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(login_res.status(), StatusCode::OK);
+        let set_cookie = login_res
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(set_cookie.contains("gd_sso_talyon="), "cookie={set_cookie}");
+        assert!(
+            set_cookie.contains("Domain=.talyon.example"),
+            "cookie={set_cookie}"
+        );
+        let cookie_pair = set_cookie.split(';').next().unwrap().to_string();
+        let body: Value = login_res.json().await.unwrap();
+        assert_eq!(body["user"]["tenant_id"], "brandb");
+        let rt = body["refresh_token"].as_str().unwrap().to_string();
+
+        // 2. SSO exchange on sibling subdomain of the shared platform domain returns Brand B tokens
+        let ex_res = http
+            .post(format!("{base}/v1/auth/sso/exchange"))
+            .header("x-forwarded-host", "talyon.example")
+            .header(header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ex_res.status(), StatusCode::OK);
+        let ex_body: Value = ex_res.json().await.unwrap();
+        assert_eq!(ex_body["user"]["tenant_id"], "brandb");
+
+        // 3. ForwardAuth allows training subdomain with Brand B tenant, denies monitor
+        let fwd_ok = http
+            .get(format!("{base}/v1/auth/forward"))
+            .header("x-forwarded-host", "training.talyon.example")
+            .header(header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(fwd_ok.status(), StatusCode::OK);
+        assert_eq!(fwd_ok.headers().get("x-auth-tenant").unwrap(), "brandb");
+
+        let fwd_mon = http
+            .get(format!("{base}/v1/auth/forward?require=monitor"))
+            .header("x-forwarded-host", "monitoring.talyon.example")
+            .header(header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(fwd_mon.status(), StatusCode::FORBIDDEN);
+
+        // 4. Non-platform dedicated domain ("acme") stays strictly brand-isolated
+        let acme_res = http
+            .post(format!("{base}/v1/auth/login"))
+            .header("x-forwarded-host", "live.acmetrading.com")
+            .json(&json!({"tenant":"acme","email":"member@brandb.test","password":"correct horse battery staple","device":"Web"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(acme_res.status(), StatusCode::UNAUTHORIZED);
+
+        // 5. Wrong password on platform domain returns 401 and records audit trail with exact reason
+        let bad_pw = http
+            .post(format!("{base}/v1/auth/login"))
+            .header("x-forwarded-host", "live.talyon.example")
+            .json(&json!({"tenant":"talyon","email":"member@brandb.test","password":"wrong password here","device":"Web"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_pw.status(), StatusCode::UNAUTHORIZED);
+        {
+            let c = hub.db.lock().unwrap();
+            let acme_audit = store::audit_log(&c, Some("acme"), None, 10).unwrap();
+            assert!(
+                acme_audit.iter().any(
+                    |r| r.action == "user.login_failed" && r.detail["reason"] == "wrong_tenant"
+                ),
+                "expected wrong_tenant audit row: {acme_audit:?}"
+            );
+            let brandb_audit = store::audit_log(&c, Some("brandb"), None, 10).unwrap();
+            assert!(
+                brandb_audit
+                    .iter()
+                    .any(|r| r.action == "user.login_failed"
+                        && r.detail["reason"] == "wrong_password"),
+                "expected wrong_password audit row: {brandb_audit:?}"
+            );
+        }
+
+        // 6. Logout clears the shared platform cookie and revokes the session
+        let logout_res = http
+            .post(format!("{base}/v1/auth/logout"))
+            .header("x-forwarded-host", "live.talyon.example")
+            .header(header::COOKIE, &cookie_pair)
+            .json(&json!({"refresh_token": rt}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(logout_res.status(), StatusCode::OK);
+        let cleared = logout_res
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(cleared.contains("gd_sso_talyon="), "cleared={cleared}");
+        assert!(cleared.contains("Max-Age=0"), "cleared={cleared}");
+
+        let ex_after = http
+            .post(format!("{base}/v1/auth/sso/exchange"))
+            .header("x-forwarded-host", "talyon.example")
+            .header(header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ex_after.status(), StatusCode::UNAUTHORIZED);
         server.abort();
     }
 }

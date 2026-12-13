@@ -102,6 +102,29 @@ pub fn sso_cookie_domain(hub: &Hub, host: &str, tenant_id: &str) -> Option<Strin
         .map(|(domain, _)| domain.clone())
 }
 
+/// Resolve the SSO cookie's tenant namespace and optional shared Domain
+/// attribute for a user in `tenant_id` signing in on `host`.
+///
+/// 1. If `host` belongs to a domain directly registered to `tenant_id`, use
+///    that tenant's own cookie and apex domain.
+/// 2. Otherwise, if `host` belongs to the active platform tenant's domain
+///    (single-domain multi-brand hosting), scope the cookie to the platform
+///    tenant's shared domain so members of any active brand share SSO across
+///    the platform's subdomains.
+/// 3. Non-platform white-label domains remain strictly brand-isolated.
+pub fn sso_cookie_scope(hub: &Hub, host: &str, tenant_id: &str) -> (String, Option<String>) {
+    if let Some(domain) = sso_cookie_domain(hub, host, tenant_id) {
+        return (tenant_id.to_string(), Some(domain));
+    }
+    if let Ok(Some(host_brand)) = brand_for_host(hub, host) {
+        if host_brand.platform {
+            let domain = sso_cookie_domain(hub, host, &host_brand.id);
+            return (host_brand.id, domain);
+        }
+    }
+    (tenant_id.to_string(), None)
+}
+
 /// `GET /v1/site`: the brand of the domain the site was loaded from, in the
 /// same shape as `GET /v1/tenants/{brand}`.
 pub async fn site(
@@ -126,6 +149,7 @@ fn site_offer(hub: &Hub, t: &store::Tenant) -> Value {
         "signal_free": s.signal_free,
         "training": s.training,
         "partners": t.platform && !hub.cfg.partners.plans.is_empty(),
+        "shared_login": t.platform,
         "package": s.package,
         "package_files": s.package_files,
     })

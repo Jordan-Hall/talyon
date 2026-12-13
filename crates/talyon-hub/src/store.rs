@@ -584,6 +584,18 @@ pub fn user_by_email(c: &Connection, tenant: &str, email: &str) -> Result<Option
     .optional()
 }
 
+/// All non-erased accounts matching `email` across tenants, ordered by id.
+/// Used on the shared platform domain so members of any active brand can sign
+/// in or reset their password from one address.
+pub fn users_by_email(c: &Connection, email: &str) -> Result<Vec<User>> {
+    let mut st = c.prepare(q(
+        format!("{USER_SELECT} WHERE u.email = ?1 AND u.erased_ms IS NULL ORDER BY u.id"),
+        format!("{USER_SELECT_S} WHERE string::lowercase(email) = string::lowercase($p1) AND erased_ms = NONE ORDER BY id"),
+    ))?;
+    let rows = st.query_map([email], user_row)?;
+    rows.collect()
+}
+
 /// By id alone: authentication only (the signed token names the user).
 pub fn user_by_id(c: &Connection, id: i64) -> Result<Option<User>> {
     c.query_row(

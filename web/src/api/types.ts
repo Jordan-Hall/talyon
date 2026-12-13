@@ -25,11 +25,13 @@ export const brandSiteDecoder = object({
   training: withDefault(bool, false),
   /** Whether it offers white-label brands at /partners. */
   partners: withDefault(bool, false),
+  /** Whether this shared domain accepts logins for members of any active brand. */
+  shared_login: withDefault(bool, false),
   /** Desktop packages; null when the brand has none. */
   package: nullable(str),
   package_files: nullable(str),
 });
-export type BrandSite = Infer<typeof brandSiteDecoder>;
+export type BrandSite = Omit<Infer<typeof brandSiteDecoder>, "shared_login"> & { shared_login?: boolean };
 
 export const brandDecoder = object({
   id: str,
@@ -44,7 +46,7 @@ export type Brand = Omit<Infer<typeof brandDecoder>, "site"> & { site?: BrandSit
 
 export function siteOf(brand: Brand): BrandSite {
   return (
-    brand.site ?? { name: brand.name, app: brand.id, signal_free: false, training: false, partners: false, package: null, package_files: null }
+    brand.site ?? { name: brand.name, app: brand.id, signal_free: false, training: false, partners: false, shared_login: false, package: null, package_files: null }
   );
 }
 

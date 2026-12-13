@@ -10,6 +10,7 @@ import {
   accountDecoder,
   appReleaseDecoder,
   barDecoder,
+  brandDecoder,
   channelDecoder,
   meDecoder,
   recordsDecoder,
@@ -19,6 +20,7 @@ import {
   type Account,
   type AppRelease,
   type Bar,
+  type Brand,
   type Channel,
   type Me,
   type MfaMethod,
@@ -47,11 +49,13 @@ export class Hub {
   constructor(
     readonly brand: string,
     session?: Session,
+    opts?: { allowAnyBrand?: boolean },
   ) {
     this.session =
       session ??
       new Session({
         brand,
+        allowAnyBrand: opts?.allowAnyBrand === true,
         store: localTokenStore(brand),
         lock: browserLock,
         refresh: (refresh_token) =>
@@ -66,6 +70,11 @@ export class Hub {
           });
         },
       });
+  }
+
+  /** Fetch public brand metadata for a tenant slug (e.g. after cross-brand sign-in on a shared domain). */
+  brandInfo(tenant: string): Promise<Brand> {
+    return request(`/v1/tenants/${seg(tenant)}`, brandDecoder);
   }
 
   private authed<T>(

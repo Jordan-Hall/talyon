@@ -114,6 +114,7 @@ pub async fn connect(
                 for (tenant, server) in [
                     (&account.tenant_id, account.server.as_str()),
                     (&account.tenant_id, profiles::ANY_SERVER),
+                    (&platform, account.server.as_str()),
                     (&platform, profiles::ANY_SERVER),
                 ] {
                     if let Some((nonce, ciphertext)) = store::get_profile(&db, tenant, server)? {

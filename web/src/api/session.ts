@@ -66,6 +66,8 @@ const EARLY_MS = 30_000;
 
 export interface SessionDeps {
   brand: string;
+  /** True on the shared platform domain where members of any active brand can sign in. */
+  allowAnyBrand?: boolean;
   store: TokenStore;
   lock: Lock;
   refresh: (refreshToken: string) => Promise<Tokens>;
@@ -109,8 +111,8 @@ export class Session {
     this.apply(tokens, false);
   }
   private apply(tokens: Tokens, refreshing: boolean): void {
-    if (tokens.user.tenant_id !== this.deps.brand) {
-      // A login for another brand never works on this brand's site.
+    if (!this.deps.allowAnyBrand && tokens.user.tenant_id !== this.deps.brand) {
+      // A login for another brand never works on a dedicated brand's site.
       throw new HubError(403, "this account belongs to a different brand");
     }
     if (!refreshing || this.user?.id !== tokens.user.id || this.user?.tenant_id !== tokens.user.tenant_id) this.context = {};

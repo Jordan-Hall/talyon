@@ -138,7 +138,8 @@ pub async fn forgot(
     mail_ready(&hub)?;
     let email = store::normalise_email(&req.email)
         .ok_or_else(|| ApiError::bad("a valid email is required"))?;
-    if !hub.limits.forgot_ip.allow(&client_ip(&hub, &headers, peer))
+    let ip = client_ip(&hub, &headers, peer);
+    if !hub.limits.forgot_ip.allow(&ip)
         || !hub
             .limits
             .forgot_email
@@ -146,36 +147,51 @@ pub async fn forgot(
     {
         return Err(ApiError::too_many());
     }
-    let found = {
+    let found: Vec<(String, String, String)> = {
         let c = hub.db.lock().unwrap();
         let tenant_ok = store::tenant(&c, &req.tenant)?.is_some_and(|t| t.active());
-        match store::user_by_email(&c, &req.tenant, &email)? {
-            Some(u) if tenant_ok && u.active() => {
-                let code = mfa::numeric_code(8);
-                let now = hub.now_ms();
-                store::issue_code(
-                    &c,
-                    u.id,
-                    "reset",
-                    &mfa::code_hash(&hub.profile_key, "reset", u.id, &code),
-                    now + RESET_MS,
-                    now,
-                )?;
-                store::audit(
-                    &c,
-                    &u.tenant_id,
-                    Some(u.id),
-                    "user.reset_requested",
-                    &format!("user:{}", u.id),
-                    json!({}),
-                )?;
-                Some((u.email, code))
+        let mut targets: Vec<User> = Vec::new();
+        if tenant_ok {
+            if let Some(u) = store::user_by_email(&c, &req.tenant, &email)?.filter(User::active) {
+                targets.push(u);
             }
-            _ => None,
         }
+        if targets.is_empty() && super::auth::allows_cross_tenant(&c, &req.tenant)? {
+            for u in store::users_by_email(&c, &email)? {
+                if u.active() && store::tenant(&c, &u.tenant_id)?.is_some_and(|t| t.active()) {
+                    targets.push(u);
+                }
+            }
+        }
+        let now = hub.now_ms();
+        let mut out = Vec::with_capacity(targets.len());
+        for u in targets {
+            let code = mfa::numeric_code(8);
+            store::issue_code(
+                &c,
+                u.id,
+                "reset",
+                &mfa::code_hash(&hub.profile_key, "reset", u.id, &code),
+                now + RESET_MS,
+                now,
+            )?;
+            store::audit(
+                &c,
+                &u.tenant_id,
+                Some(u.id),
+                "user.reset_requested",
+                &format!("user:{}", u.id),
+                json!({"ip": ip, "requested_tenant": req.tenant}),
+            )?;
+            out.push((u.tenant_id, u.email, code));
+        }
+        out
     };
-    if let Some((to, code)) = found {
-        let brand = brand_name(&hub, &req.tenant);
+    if found.is_empty() {
+        tracing::warn!(tenant = %req.tenant, email = %email, ip = %ip, "auth.forgot no active user matched");
+    }
+    for (tenant_id, to, code) in found {
+        let brand = brand_name(&hub, &tenant_id);
         send_later(
             &hub,
             &brand,
@@ -204,7 +220,8 @@ pub async fn reset(
     headers: HeaderMap,
     Json(req): Json<Reset>,
 ) -> ApiResult<Json<Value>> {
-    if !hub.limits.reset_ip.allow(&client_ip(&hub, &headers, peer)) {
+    let ip = client_ip(&hub, &headers, peer);
+    if !hub.limits.reset_ip.allow(&ip) {
         return Err(ApiError::too_many());
     }
     a::check_password_rules(&req.password).map_err(ApiError::bad)?;
@@ -212,19 +229,44 @@ pub async fn reset(
     let email = store::normalise_email(&req.email).ok_or_else(refused)?;
     let user = {
         let c = hub.db.lock().unwrap();
-        let u = store::user_by_email(&c, &req.tenant, &email)?
-            .filter(User::active)
-            .ok_or_else(refused)?;
-        if !store::check_code(
-            &c,
-            u.id,
-            "reset",
-            &mfa::code_hash(&hub.profile_key, "reset", u.id, &req.code),
-            hub.now_ms(),
-        )? {
-            return Err(refused());
+        let tenant_ok = store::tenant(&c, &req.tenant)?.is_some_and(|t| t.active());
+        let mut candidates: Vec<User> = Vec::new();
+        if tenant_ok {
+            if let Some(u) = store::user_by_email(&c, &req.tenant, &email)?.filter(User::active) {
+                candidates.push(u);
+            }
         }
-        u
+        if super::auth::allows_cross_tenant(&c, &req.tenant)? {
+            for u in store::users_by_email(&c, &email)? {
+                if u.active()
+                    && !candidates.iter().any(|existing| existing.id == u.id)
+                    && store::tenant(&c, &u.tenant_id)?.is_some_and(|t| t.active())
+                {
+                    candidates.push(u);
+                }
+            }
+        }
+        let now = hub.now_ms();
+        let mut matched: Option<User> = None;
+        for u in candidates {
+            if store::check_code(
+                &c,
+                u.id,
+                "reset",
+                &mfa::code_hash(&hub.profile_key, "reset", u.id, &req.code),
+                now,
+            )? {
+                matched = Some(u);
+                break;
+            }
+        }
+        match matched {
+            Some(u) => u,
+            None => {
+                tracing::warn!(tenant = %req.tenant, email = %email, ip = %ip, "auth.reset failed");
+                return Err(refused());
+            }
+        }
     };
     let password = req.password;
     let hash = tokio::task::spawn_blocking(move || a::hash_password(&password))
