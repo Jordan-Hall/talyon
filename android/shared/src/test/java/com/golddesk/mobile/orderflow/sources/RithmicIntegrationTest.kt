@@ -121,7 +121,7 @@ class RithmicIntegrationTest {
         // Chart data on, strategy signals off -> blocked
         val off = StrategyFeedGuard.evaluate(
             toggles = ExternalFeedToggles(chartDataEnabled = true, strategySignalsEnabled = false),
-            status = GoldStatus.Live("GCZ6"),
+            status = GoldStatus.Live,
             hasLiveSnapshot = true,
             declaredSymbol = "XAUUSD",
             contract = gc,
@@ -134,7 +134,7 @@ class RithmicIntegrationTest {
         // Live, fresh, matching symbol -> allowed
         val ok = StrategyFeedGuard.evaluate(
             toggles = enabled,
-            status = GoldStatus.Live("GCZ6"),
+            status = GoldStatus.Live,
             hasLiveSnapshot = true,
             declaredSymbol = "XAUUSD",
             contract = gc,
@@ -147,7 +147,7 @@ class RithmicIntegrationTest {
         // Stale feed -> blocked
         val stale = StrategyFeedGuard.evaluate(
             toggles = enabled,
-            status = GoldStatus.Live("GCZ6"),
+            status = GoldStatus.Live,
             hasLiveSnapshot = true,
             declaredSymbol = "XAUUSD",
             contract = gc,
@@ -160,7 +160,7 @@ class RithmicIntegrationTest {
         // Missing snapshot -> blocked
         val noSnap = StrategyFeedGuard.evaluate(
             toggles = enabled,
-            status = GoldStatus.Live("GCZ6"),
+            status = GoldStatus.Live,
             hasLiveSnapshot = false,
             declaredSymbol = "XAUUSD",
             contract = gc,
@@ -173,7 +173,7 @@ class RithmicIntegrationTest {
         // Mismatched symbol -> blocked
         val wrongSym = StrategyFeedGuard.evaluate(
             toggles = enabled,
-            status = GoldStatus.Live("GCZ6"),
+            status = GoldStatus.Live,
             hasLiveSnapshot = true,
             declaredSymbol = "NAS100",
             contract = gc,
