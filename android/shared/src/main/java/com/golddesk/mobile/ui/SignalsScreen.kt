@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -522,7 +523,8 @@ fun SignalsScreen(
                 if (shown.isEmpty()) Hint(if (historyFilter == "All" && activeSource == "All") "No messages yet. Each post from a channel you read shows here with what the desk did and why." else "No messages in this view. Choose All to see every message.")
             }
             val basketsById = state.baskets.associateBy { it.id }
-            items(shown, key = { "g-${it.revs.last().message.channel}-${it.revs.last().message.messageId}" }) { thread ->
+            val nonEmptyShown = shown.filter { it.revs.isNotEmpty() }
+            itemsIndexed(nonEmptyShown, key = { idx, it -> "g-${it.revs.last().message.channel}-${it.revs.last().message.messageId}-$idx" }) { _, thread ->
                 val call = thread.revs.last()
                 val pending = state.pending.firstOrNull { it.channelId == call.message.channelId && it.messageId == call.message.messageId }
                 val basket = SignalFeed.basketId(call)?.let { basketsById[it] }

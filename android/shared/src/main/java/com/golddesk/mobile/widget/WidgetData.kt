@@ -12,9 +12,8 @@ import com.golddesk.mobile.ui.plainMoney
 import androidx.glance.appwidget.updateAll
 import com.golddesk.mobile.data.CoreClient
 import com.golddesk.mobile.data.StrategyWatchRow
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import com.golddesk.mobile.data.safeBackgroundScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.Serializable
@@ -25,7 +24,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /** The widgets' own background scope: work started from a widget or a publish outlives the caller. */
-internal val WidgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+internal val WidgetScope = safeBackgroundScope("WidgetScope")
 
 /** One open trade as a home-screen widget shows it. */
 @Serializable
@@ -166,6 +165,10 @@ object WidgetData {
             if (!extrasBusy.tryLock()) return@launch
             try {
                 fetchExtras(app, client, nowMs)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("WidgetData", "refreshExtras failed: ${e.message}")
             } finally {
                 extrasBusy.unlock()
             }

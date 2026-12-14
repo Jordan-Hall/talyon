@@ -105,7 +105,7 @@ class SignalActionReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        private val work = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+        private val work = com.golddesk.mobile.data.safeBackgroundScope("SignalActions")
         const val ACTION_APPROVE = "com.golddesk.mobile.SIGNAL_APPROVE"
         const val ACTION_REJECT = "com.golddesk.mobile.SIGNAL_REJECT"
         const val ACTION_STRATEGY_PLACE = "com.golddesk.mobile.STRATEGY_PLACE"

@@ -4,14 +4,13 @@ import kotlinx.serialization.json.JsonObject
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import com.golddesk.mobile.BuildConfig
+import com.golddesk.mobile.data.SecurePrefsStore
+import com.golddesk.mobile.data.safeBackgroundScope
 import com.golddesk.mobile.engine.EngineAlerts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -26,12 +25,7 @@ import kotlinx.coroutines.sync.withLock
  * another hub never sends it this one's token.
  */
 class EncryptedHubTokenStore(context: Context, private val baseUrl: String) : HubTokenStore {
-    private val prefs: SharedPreferences = run {
-        val key = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
-        EncryptedSharedPreferences.create(context, "gd-hub-secure", key,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
-    }
+    private val prefs: SharedPreferences = SecurePrefsStore.open(context, "gd-hub-secure")
 
     override fun load(): StoredSession? {
         if (prefs.getString("hub", null) != baseUrl) return null
@@ -322,7 +316,7 @@ class HubSession(private val context: Context, val baseUrl: String) {
         clearLocal()
     }
 
-    private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cleanup = safeBackgroundScope("HubRuntime")
 
     init {
         // The hub ended the session (signed out elsewhere, revoked, reused

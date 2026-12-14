@@ -312,26 +312,33 @@ fun DeskApp(activity: FragmentActivity) {
             androidx.compose.runtime.snapshotFlow { Triple(session.state, session.connected, session.quotes.values.toList()) }
                 .collect { (state, connected, ticks) ->
                     if (state != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        com.golddesk.mobile.widget.WidgetLive.push(context, state, connected, ticks)
+                        runCatching { com.golddesk.mobile.widget.WidgetLive.push(context, state, connected, ticks) }
                     }
                 }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("DeskApp", "WidgetLive push loop failed: ${e.message}")
         } finally {
             // The app closed or changed session: the widgets stop looking live and say when they were updated.
-            com.golddesk.mobile.widget.WidgetLive.stopped(context)
+            runCatching { com.golddesk.mobile.widget.WidgetLive.stopped(context) }
         }
     }
     LaunchedEffect(coreSession?.state) {
         val session = coreSession ?: return@LaunchedEffect
-        if (session.connected) com.golddesk.mobile.widget.WidgetData.refreshExtras(context, session.client)
+        if (session.connected) runCatching { com.golddesk.mobile.widget.WidgetData.refreshExtras(context, session.client) }
     }
-    LaunchedEffect(prefs.isCoreConfigured) { if (prefs.isCoreConfigured) com.golddesk.mobile.widget.WidgetRefreshWorker.schedule(context) }
+    LaunchedEffect(prefs.isCoreConfigured) { if (prefs.isCoreConfigured) runCatching { com.golddesk.mobile.widget.WidgetRefreshWorker.schedule(context) } }
     // On-device model files: keep the daily background check scheduled, and check once on the first start of a new version.
-    LaunchedEffect(Unit) { com.golddesk.mobile.models.ModelSync.onAppStart(context) }
+    LaunchedEffect(Unit) { runCatching { com.golddesk.mobile.models.ModelSync.onAppStart(context) } }
     // The brand's hub, when an address is set. Null leaves the app exactly as it was.
     val hubChanges by HubRuntime.changes.collectAsState()
     val hub = remember(hubChanges) { HubRuntime.session(context) }
     val hubAuthState = hub?.auth?.state?.collectAsState()?.value
     val hubSignedIn = hubAuthState is HubAuthState.SignedIn
+    LaunchedEffect(hubSignedIn) {
+        if (hubSignedIn) reporter.flushToHub()
+    }
     LaunchedEffect(hubAuthState) {
         if (hubAuthState is HubAuthState.Ended) {
             notify("${BuildConfig.BRAND_NAME} session ended — open Account to sign back in")
@@ -562,8 +569,10 @@ fun DeskApp(activity: FragmentActivity) {
                 ?: updater.cachedOffer()
             // A newer build is fetched in the background on Wi-Fi, so the install is instant when chosen.
             if (prefs.autoUpdateCheck) {
-                com.golddesk.mobile.data.UpdateWorker.schedule(context)
-                if (appRelease != null) com.golddesk.mobile.data.UpdateWorker.enqueue(context)
+                runCatching {
+                    com.golddesk.mobile.data.UpdateWorker.schedule(context)
+                    if (appRelease != null) com.golddesk.mobile.data.UpdateWorker.enqueue(context)
+                }
             }
             delay(15 * 60_000L)
         }
@@ -674,7 +683,10 @@ fun DeskApp(activity: FragmentActivity) {
         onTicket = { sym, pf -> AssistantBus.chart = AssistantChartJob.Ticket(sym, pf); go(Screen.Chart) },
     )
     // swiping the pager is what changed the page, so the selected tab follows it
-    LaunchedEffect(pager.currentPage) { if (screen in tabs.map { it.screen }) screen = tabs[pager.currentPage].screen }
+    LaunchedEffect(pager.currentPage, tabs) {
+        val target = tabs.getOrNull(pager.currentPage) ?: return@LaunchedEffect
+        if (screen in tabs.map { it.screen }) screen = target.screen
+    }
     fun installUpdate() {
         val r = appRelease ?: return
         val source = com.golddesk.mobile.data.updateSource(context, coreSession?.client)
@@ -689,7 +701,9 @@ fun DeskApp(activity: FragmentActivity) {
         }
     }
     BackHandler(enabled = drawerState.isOpen) { closeDrawer() }
-    BackHandler(enabled = !drawerState.isOpen && screen !in tabs.map { it.screen } && screen !is Screen.Onboarding && screen !is Screen.FirstRun) { screen = tabs[pager.currentPage].screen }
+    BackHandler(enabled = !drawerState.isOpen && screen !in tabs.map { it.screen } && screen !is Screen.Onboarding && screen !is Screen.FirstRun) {
+        screen = tabs.getOrNull(pager.currentPage)?.screen ?: tabs.firstOrNull()?.screen ?: opening
+    }
     val engineState = coreSession?.state?.engine
     val menuActions = remember { mutableStateOf<List<MenuAction>>(emptyList()) }
     var askSwitch by remember { mutableStateOf<com.golddesk.mobile.data.TradingAccount?>(null) }
@@ -1029,14 +1043,15 @@ fun DeskApp(activity: FragmentActivity) {
             )
             // Below the published minimum: the offer stays on every screen until the update is in. It is a strip, not a dialog,
             // so nothing (closing a trade included) is ever behind it.
-            if (updater.required(appRelease)) {
+            val pendingRelease = appRelease
+            if (updater.required(pendingRelease)) {
                 UpdateRequiredStrip(updating = appUpdating, onUpdate = ::installUpdate)
-            } else if (appRelease != null && dismissedUpdateStamp != appRelease!!.versionCode) {
+            } else if (pendingRelease != null && dismissedUpdateStamp != pendingRelease.versionCode) {
                 UpdateAvailableStrip(
-                    versionName = appRelease!!.versionName,
+                    versionName = pendingRelease.versionName,
                     updating = appUpdating,
                     onUpdate = ::installUpdate,
-                    onDismiss = { dismissedUpdateStamp = appRelease?.versionCode ?: 0L },
+                    onDismiss = { dismissedUpdateStamp = pendingRelease.versionCode },
                 )
             }
             }
@@ -1154,8 +1169,11 @@ fun DeskApp(activity: FragmentActivity) {
                 // Chart, Trades and Signals share a pager. The chart
                 // consumes its own horizontal drags, so panning never turns the page.
                 pagedHere -> HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
-                    CompositionLocalProvider(LocalPageShown provides (pager.currentPage == page)) {
-                        tabContent(tabs[page].screen)
+                    val tab = tabs.getOrNull(page) ?: tabs.firstOrNull()
+                    if (tab != null) {
+                        CompositionLocalProvider(LocalPageShown provides (pager.currentPage == page)) {
+                            tabContent(tab.screen)
+                        }
                     }
                 }
                 // The same screens, reached from the drawer instead of the bar.
@@ -1228,7 +1246,7 @@ fun DeskApp(activity: FragmentActivity) {
                     onError = ::report,
                     onInfo = ::notify,
                 )
-                current is Screen.Alerts -> AlertsScreen(core = coreSession?.client, hub = hub?.client?.takeIf { hubSignedIn }, symbols = coreSession?.state?.specs?.keys?.toList().orEmpty(), livePrices = coreSession?.quotes?.mapValues { (_, tick) -> tick.bid to tick.ask }.orEmpty(), contentPadding = padding, onDone = { screen = tabs[pager.currentPage].screen }, onError = ::report)
+                current is Screen.Alerts -> AlertsScreen(core = coreSession?.client, hub = hub?.client?.takeIf { hubSignedIn }, symbols = coreSession?.state?.specs?.keys?.toList().orEmpty(), livePrices = coreSession?.quotes?.mapValues { (_, tick) -> tick.bid to tick.ask }.orEmpty(), contentPadding = padding, onDone = { screen = tabs.getOrNull(pager.currentPage)?.screen ?: opening }, onError = ::report)
                 current is Screen.Trade -> coreSession?.let {
                     OrderTicketScreen(session = it, symbol = current.symbol, defaultRiskPct = prefs.riskPct, contentPadding = padding, onDone = { go(opening) }, onError = ::report, onInfo = ::notify)
                 } ?: TradeScreen(api = api, symbol = current.symbol, state = status?.symbols?.get(current.symbol), livePrice = livePrices[current.symbol], defaultRiskPct = prefs.riskPct, contentPadding = padding, onRiskPctChanged = { prefs.riskPct = it }, onDone = { screen = Screen.Dashboard }, onError = ::report)

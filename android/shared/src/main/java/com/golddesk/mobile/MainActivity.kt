@@ -42,8 +42,13 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Installed before any UI, so a crash on the first frame is still spooled.
-        Reporter(applicationContext).apply { installCrashHandler(); spoolFreezes() }
+        // Installed before any UI, so a crash on the first frame is still spooled
+        // and previous crashes/ANRs are uploaded straight to the hub on next start.
+        Reporter(applicationContext).apply {
+            installCrashHandler()
+            spoolFreezes()
+            flushToHub()
+        }
         enableEdgeToEdge()
         // Appearance is read once, before the first frame: the palette is
         // global so the chart's canvas sees the same choice as Compose does.

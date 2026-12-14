@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -444,7 +445,7 @@ fun MarketsScreen(
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                     )
                 }
-                items(inlineBrokerMatches, key = { "broker-$it" }) { sym ->
+                itemsIndexed(inlineBrokerMatches.distinct(), key = { idx, sym -> "broker-$sym-$idx" }) { _, sym ->
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
@@ -515,7 +516,7 @@ fun MarketsScreen(
                 }
             }
 
-            items(filtered, key = { it }) { sym ->
+            itemsIndexed(filtered.distinct(), key = { idx, sym -> "wl-$sym-$idx" }) { _, sym ->
                 val spec = state?.specs?.get(sym)
                 val quote = liveQuotes[sym] ?: state?.quotes?.get(sym)
                 val symPositions = positions.filter { it.symbol.equals(sym, ignoreCase = true) }
@@ -971,7 +972,7 @@ internal fun AddMarketCatalogSheet(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    items(results, key = { it }) { sym ->
+                    itemsIndexed(results.distinct(), key = { idx, sym -> "cat-$sym-$idx" }) { _, sym ->
                         val added = sym in watchlist
                         val spec = specs[sym]
                         val cat = MarketCatalog.categoryOf(sym)

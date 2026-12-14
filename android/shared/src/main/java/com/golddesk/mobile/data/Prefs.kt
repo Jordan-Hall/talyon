@@ -2,8 +2,6 @@ package com.golddesk.mobile.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import com.golddesk.mobile.BuildConfig
 
 /**
@@ -19,12 +17,7 @@ private val PRE_HOME_BOTTOM_TABS = listOf("chart", "trades", "history")
 /** Keystore-encrypted account credentials, pairing tokens and app preferences. */
 class Prefs(context: Context) {
 
-    private val prefs: SharedPreferences = run {
-        val key = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
-        EncryptedSharedPreferences.create(context, "gold-desk-secure", key,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
-    }
+    private val prefs: SharedPreferences = SecurePrefsStore.open(context, "gold-desk-secure")
 
     var baseUrl: String
         get() = prefs.getString(KEY_URL, "").orEmpty()

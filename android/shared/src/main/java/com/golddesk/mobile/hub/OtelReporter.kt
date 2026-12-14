@@ -4,9 +4,7 @@ import android.content.Context
 import android.os.Build
 import com.golddesk.mobile.BuildConfig
 import com.golddesk.mobile.data.Prefs
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import com.golddesk.mobile.data.safeBackgroundScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
@@ -37,7 +35,7 @@ data class OtelSpan(
  */
 object OtelReporter {
     private val rng = SecureRandom()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = safeBackgroundScope("OtelReporter")
     private const val MAX_ATTR_LEN = 1024
     private const val MAX_MSG_LEN = 1500
 
