@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -177,7 +178,7 @@ fun CalendarScreen(session: CoreSession, contentPadding: PaddingValues, onError:
                 if (list.isEmpty()) {
                     item(key = "e$day") { Hint(if (day.isAfter(CalendarRange.today().plusDays(7 - CalendarRange.today().dayOfWeek.value.toLong()))) "Not published yet: the feed covers the current week only." else "No releases.") }
                 } else {
-                    items(list, key = { "r" + it.name + it.timestamp + it.currency }) { e -> EventRow(e, time, actuals) }
+                    itemsIndexed(list, key = { idx, e -> "r-$day-${e.name}-${e.timestamp}-${e.currency}-$idx" }) { _, e -> EventRow(e, time, actuals) }
                 }
             }
         }

@@ -3,9 +3,7 @@ package com.golddesk.mobile.hub
 import android.content.Context
 import com.golddesk.mobile.data.CoreClient
 import com.golddesk.mobile.data.Prefs
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import com.golddesk.mobile.data.safeBackgroundScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -183,7 +181,7 @@ object AccountConfigSync {
  * per-account `account_configs` table. Strictly targets the single matched account.
  */
 object AccountConfigSyncer {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = safeBackgroundScope("AccountConfigSync")
     private val mutex = Mutex()
     @Volatile private var lastTickMs = 0L
     private const val MIN_INTERVAL_MS = 55_000L

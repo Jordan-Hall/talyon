@@ -23,7 +23,7 @@ import kotlin.math.max
  * reads the cache.
  */
 class ImbalancePainter(private val density: Float) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = com.golddesk.mobile.data.safeBackgroundScope("ImbalancePainter", Dispatchers.Default)
 
     /** Chart bar start (seconds) to its stacks, prices already including the cell height. */
     private val cache = ConcurrentHashMap<Long, List<StackRange>>()

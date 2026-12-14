@@ -13,9 +13,11 @@ class BootReceiver : BroadcastReceiver() {
         // unless the engine was stopped on purpose.
         val updated = intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
         if (!boot && !updated) return
-        val prefs = Prefs(context)
-        if ((prefs.engineMode == "phone" && prefs.isCoreConfigured) || (prefs.notifyTrades && prefs.coreUrl.isNotBlank()) || com.golddesk.mobile.hub.HubRuntime.wantsStream(context)) {
-            if (boot) EngineService.start(context, userInitiated = false) else EngineService.recoverFromBackground(context)
+        runCatching {
+            val prefs = Prefs(context)
+            if ((prefs.engineMode == "phone" && prefs.isCoreConfigured) || (prefs.notifyTrades && prefs.coreUrl.isNotBlank()) || com.golddesk.mobile.hub.HubRuntime.wantsStream(context)) {
+                if (boot) EngineService.start(context, userInitiated = false) else EngineService.recoverFromBackground(context)
+            }
         }
     }
 }

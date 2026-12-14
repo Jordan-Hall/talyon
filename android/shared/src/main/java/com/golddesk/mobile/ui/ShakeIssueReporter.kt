@@ -401,7 +401,7 @@ fun ShakeIssueHost(
                                     val png = File(dir, "issue-${System.currentTimeMillis()}.png")
                                     runCatching {
                                         png.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 90, out) }
-                                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", png)
+                                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", png)
                                         type = "image/png"
                                         putExtra(Intent.EXTRA_STREAM, uri)
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

@@ -28,10 +28,8 @@ import androidx.work.WorkerParameters
 import com.golddesk.mobile.data.CoreClient
 import com.golddesk.mobile.data.Prefs
 import com.golddesk.mobile.data.Updater
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import com.golddesk.mobile.data.safeBackgroundScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -64,7 +62,7 @@ class EngineService : Service() {
     private val generation = AtomicInteger(0)
     private var starting = false
     private var stopping = false
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val serviceScope = safeBackgroundScope("EngineService")
     private var accountJob: Job? = null
     /** Follows the engine's live stream for the home-screen widgets (idle while none is placed). */
     private var widgetJob: Job? = null

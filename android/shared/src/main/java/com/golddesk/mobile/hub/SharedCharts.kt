@@ -46,7 +46,7 @@ class SharedCharts internal constructor(
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val lock = Any()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = com.golddesk.mobile.data.safeBackgroundScope("SharedCharts")
     private val tracker = MarkupTracker()
     private val queue = MarkupWriteQueue()
     private val wake = Channel<Unit>(Channel.CONFLATED)

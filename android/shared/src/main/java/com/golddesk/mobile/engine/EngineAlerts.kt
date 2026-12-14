@@ -13,11 +13,9 @@ import androidx.core.app.NotificationCompat
 import com.golddesk.mobile.MainActivity
 import com.golddesk.mobile.data.CoreClient
 import com.golddesk.mobile.data.CoreEvent
+import com.golddesk.mobile.data.safeBackgroundScope
 import com.golddesk.mobile.hub.AccountLease
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
@@ -45,7 +43,7 @@ internal fun appLaunchIntent(context: Context): Intent =
  */
 class EngineAlerts(private val context: Context) {
     private val prefs by lazy { com.golddesk.mobile.data.Prefs(context) }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = safeBackgroundScope("EngineAlerts")
     private var job: Job? = null
     private var sync: Job? = null
     private var logs: Job? = null

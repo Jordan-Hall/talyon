@@ -309,7 +309,7 @@ class DeltaPainter(private val density: Float) {
     private val cvdStroke = Stroke(width = 1.5f * density)
     private val bearMarks = Path()
     private val bullMarks = Path()
-    private val launcher = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val launcher = com.golddesk.mobile.data.safeBackgroundScope("DeltaPainter", Dispatchers.Default)
     @Volatile private var divergences = emptyList<DivergenceAt>()
     @Volatile private var divRunning = false
     @Volatile private var divLastStartMs = 0L
@@ -443,7 +443,7 @@ private class DivergenceAt(val t: Long, val bullish: Boolean)
  * most once every [REFRESH_MS]; drawing reads the last result, moved by the alignment offset at draw time.
  */
 class LevelPainter(private val density: Float) {
-    private val launcher = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val launcher = com.golddesk.mobile.data.safeBackgroundScope("LevelPainter", Dispatchers.Default)
 
     // Parsed at offset 0; the chart's offset is added when drawing.
     @Volatile private var lines = emptyList<LevelLine>()

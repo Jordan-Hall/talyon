@@ -151,7 +151,7 @@ object TradeCardExporter {
         val dir = File(context.cacheDir, "trade-cards").apply { mkdirs() }
         val file = File(dir, "trade-${symbol.lowercase()}-${System.currentTimeMillis()}.png")
         file.writeBytes(png)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)

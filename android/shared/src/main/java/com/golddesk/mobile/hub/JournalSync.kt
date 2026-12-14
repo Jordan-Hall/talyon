@@ -2,13 +2,11 @@ package com.golddesk.mobile.hub
 
 import android.content.Context
 import com.golddesk.mobile.data.CoreClient
+import com.golddesk.mobile.data.safeBackgroundScope
 import com.golddesk.mobile.ui.ChannelRef
 import com.golddesk.mobile.ui.Trade
 import com.golddesk.mobile.ui.TradeOrigin
 import com.golddesk.mobile.ui.aggregateTrades
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -134,7 +132,7 @@ object JournalSync {
  * brand with the journal off (404) is left alone for a while.
  */
 object JournalSyncer {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = safeBackgroundScope("JournalSync")
     private val running = Mutex()
     @Volatile private var offUntilMs = 0L
     @Volatile private var switchCheckedMs = 0L

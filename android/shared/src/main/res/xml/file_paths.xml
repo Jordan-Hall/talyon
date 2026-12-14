@@ -4,4 +4,6 @@
 <paths>
     <cache-path name="updates" path="updates/" />
     <cache-path name="shared" path="shared/" />
+    <cache-path name="issue_reports" path="issue_reports/" />
+    <cache-path name="trade_cards" path="trade-cards/" />
 </paths>

@@ -392,6 +392,7 @@ fun ChartCanvas(
         // fixed number is a different size on every phone — 64px is 21dp at 3x,
         // which clipped "4274.44" down to "42".
         val sample = "0".repeat(6 + model.spec.digits) + "."
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
         st.priceAxisPx = textPaint.measureText(sample) + 12f
         st.timeAxisPx = textPaint.textSize + 12f
         // Size first, then the pane split. The other way round, the split is
@@ -402,8 +403,11 @@ fun ChartCanvas(
             st.setSize(size.width, size.height)
         }
         // Panes share what the divider was dragged to, never more than half.
-        st.subChartPx = if (model.panes.isEmpty()) 0f
-            else (size.height * st.subChartFraction * model.panes.size).coerceIn(60f, size.height * 0.55f)
+        val maxSub = (size.height * 0.55f).coerceAtLeast(0f)
+        val minSub = 60f.coerceAtMost(maxSub)
+        st.subChartPx = if (model.panes.isEmpty() || maxSub <= 0f) 0f
+            else (size.height * st.subChartFraction * model.panes.size).coerceIn(minSub, maxSub)
+        if (st.plotWidth <= 1f || st.plotHeight <= 1f) return@Canvas
         @Suppress("UNUSED_VARIABLE") val v = model.version
         val lastPrice = if (model.bid > 0) model.bid else model.series.let { if (it.size > 0) it.closes[it.size - 1] else 0.0 }
         val compared = model.compare?.let { c -> c.line(model.series, st.firstIndex, st.lastIndex)?.let { c.symbol to it } }
@@ -484,9 +488,10 @@ private fun DrawScope.drawLinkedTime(model: ChartModel, paint: Paint, timeFmt: S
     drawLine(AxisText, Offset(x, 0f), Offset(x, st.plotHeight), 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f)))
     val stamp = Date(s.times[i] * 1000).let { if (s.tfSeconds >= 86_400) dayFmt.format(it) else timeFmt.format(it) }
     val w = paint.measureText(stamp) + 10f
-    drawRect(AxisText.copy(alpha = 0.9f), Offset((x - w / 2).coerceIn(0f, st.plotWidth - w), st.plotHeight), Size(w, st.timeAxisPx))
+    val maxLeft = (st.plotWidth - w).coerceAtLeast(0f)
+    drawRect(AxisText.copy(alpha = 0.9f), Offset((x - w / 2).coerceIn(0f, maxLeft), st.plotHeight), Size(w, st.timeAxisPx))
     paint.color = android.graphics.Color.BLACK
-    drawContext.canvas.nativeCanvas.drawText(stamp, (x - w / 2 + 5f).coerceIn(2f, st.plotWidth - w + 5f), size.height - 6f, paint)
+    drawContext.canvas.nativeCanvas.drawText(stamp, (x - w / 2 + 5f).coerceIn(2f, (st.plotWidth - w + 5f).coerceAtLeast(2f)), size.height - 6f, paint)
     paint.color = android.graphics.Color.argb(255, 168, 178, 193)
     val d = model.spec.digits
     val txt = "O %.${d}f  H %.${d}f  L %.${d}f  C %.${d}f".format(Locale.UK, s.opens[i], s.highs[i], s.lows[i], s.closes[i])
@@ -660,8 +665,9 @@ private fun DrawScope.drawDockedVolume(model: ChartModel) {
     val accent = com.golddesk.mobile.ui.Palette.accent
 
     // Subtle 70% Value Area band
-    val vaTop = st.yOf(vp.valueAreaHigh).coerceIn(0f, st.plotHeight)
-    val vaBot = st.yOf(vp.valueAreaLow).coerceIn(0f, st.plotHeight)
+    val maxH = st.plotHeight.coerceAtLeast(0f)
+    val vaTop = st.yOf(vp.valueAreaHigh).coerceIn(0f, maxH)
+    val vaBot = st.yOf(vp.valueAreaLow).coerceIn(0f, maxH)
     if (vaBot > vaTop) {
         drawRect(
             accent.copy(alpha = 0.06f),
@@ -1000,8 +1006,9 @@ private fun DrawScope.drawCrosshair(model: ChartModel, paint: Paint, timeFmt: Si
         val t = Date(s.times[i] * 1000)
         val stamp = if (s.tfSeconds >= 86_400) dayFmt.format(t) else timeFmt.format(t)
         val w = paint.measureText(stamp) + 10f
-        drawRect(AxisText.copy(alpha = 0.9f), Offset((x - w / 2).coerceIn(0f, st.plotWidth - w), st.plotHeight), Size(w, st.timeAxisPx))
-        drawContext.canvas.nativeCanvas.drawText(stamp, (x - w / 2 + 5f).coerceIn(2f, st.plotWidth - w + 5f), size.height - 6f, paint)
+        val maxLeft = (st.plotWidth - w).coerceAtLeast(0f)
+        drawRect(AxisText.copy(alpha = 0.9f), Offset((x - w / 2).coerceIn(0f, maxLeft), st.plotHeight), Size(w, st.timeAxisPx))
+        drawContext.canvas.nativeCanvas.drawText(stamp, (x - w / 2 + 5f).coerceIn(2f, (st.plotWidth - w + 5f).coerceAtLeast(2f)), size.height - 6f, paint)
     }
     paint.color = android.graphics.Color.argb(255, 168, 178, 193)
     if (i in 0 until s.size) {
@@ -1657,11 +1664,13 @@ private fun DrawScope.drawDrawings(model: ChartModel, paint: Paint) {
 private fun DrawScope.drawHtfOverlay(model: ChartModel, paint: Paint) {
     val htf = model.htfOverlay ?: return
     val st = model.state
+    val maxH = st.plotHeight.coerceAtLeast(0f)
+    val maxW = st.plotWidth.coerceAtLeast(0f)
     for (z in htf.zones) {
-        val yTop = st.yOf(z.top).coerceIn(0f, st.plotHeight)
-        val yBot = st.yOf(z.bottom).coerceIn(0f, st.plotHeight)
+        val yTop = st.yOf(z.top).coerceIn(0f, maxH)
+        val yBot = st.yOf(z.bottom).coerceIn(0f, maxH)
         if (yBot - yTop < 1.5f) continue
-        val xStart = st.xOfTime(z.startTime).coerceIn(0f, st.plotWidth)
+        val xStart = st.xOfTime(z.startTime).coerceIn(0f, maxW)
         val col = if (z.bullish) UpColor else DownColor
         val alpha = if (z.kind == "OB") 0.14f else 0.10f
         drawRect(col.copy(alpha = alpha), Offset(xStart, yTop), Size((st.plotWidth - xStart).coerceAtLeast(1f), yBot - yTop))
@@ -1696,13 +1705,14 @@ private fun DrawScope.drawBracketDraft(model: ChartModel, paint: Paint) {
     val yTp2 = b.tp2?.let { st.yOf(it) }
 
     // Shaded Risk (red) and Reward (green) boxes
-    val slTop = min(yEntry, ySl).coerceIn(0f, st.plotHeight)
-    val slBot = max(yEntry, ySl).coerceIn(0f, st.plotHeight)
+    val maxH = st.plotHeight.coerceAtLeast(0f)
+    val slTop = min(yEntry, ySl).coerceIn(0f, maxH)
+    val slBot = max(yEntry, ySl).coerceIn(0f, maxH)
     if (slBot > slTop) drawRect(StopColor.copy(alpha = 0.14f), Offset(0f, slTop), Size(st.plotWidth, slBot - slTop))
 
     val tpFar = yTp2 ?: yTp1
-    val tpTop = min(yEntry, tpFar).coerceIn(0f, st.plotHeight)
-    val tpBot = max(yEntry, tpFar).coerceIn(0f, st.plotHeight)
+    val tpTop = min(yEntry, tpFar).coerceIn(0f, maxH)
+    val tpBot = max(yEntry, tpFar).coerceIn(0f, maxH)
     if (tpBot > tpTop) drawRect(TargetColor.copy(alpha = 0.14f), Offset(0f, tpTop), Size(st.plotWidth, tpBot - tpTop))
 
     fun drawHandleLine(y: Float, col: Color, label: String, price: Double) {
@@ -1740,7 +1750,9 @@ private fun DrawScope.drawCompare(st: ChartState, symbol: String, line: CompareO
     val w = paint.measureText(text) + 8f
     val endX = st.xOf(line.first + line.values.size - 0.5)
     val x = (if (endX + w <= st.plotWidth) endX else st.plotWidth - w).coerceAtLeast(0f)
-    val y = st.yOf(line.values.last()).coerceIn(paint.textSize + 8f, st.plotHeight - 8f) - 6f
+    val minY = paint.textSize + 8f
+    val maxY = (st.plotHeight - 8f).coerceAtLeast(minY)
+    val y = st.yOf(line.values.last()).coerceIn(minY, maxY) - 6f
     val before = paint.color
     paint.color = CompareColor.toArgb()
     drawContext.canvas.nativeCanvas.drawText(text, x + 4f, y, paint)
@@ -1763,13 +1775,15 @@ private fun DrawScope.drawRustStudies(model: ChartModel, paint: Paint) {
 
     for (out in studies) {
         if (out.pane != "price") continue
+        val maxW = st.plotWidth.coerceAtLeast(0f)
+        val maxH = st.plotHeight.coerceAtLeast(0f)
         // 1. Killzone / Session boxes
         for (box in out.boxes) {
-            val x1 = st.xOfTime(box.startTime).coerceIn(0f, st.plotWidth)
-            val x2 = st.xOfTime(box.endTime).coerceIn(0f, st.plotWidth)
+            val x1 = st.xOfTime(box.startTime).coerceIn(0f, maxW)
+            val x2 = st.xOfTime(box.endTime).coerceIn(0f, maxW)
             if (x2 <= x1 + 1f) continue
-            val yTop = st.yOf(box.high).coerceIn(0f, st.plotHeight)
-            val yBot = st.yOf(box.low).coerceIn(0f, st.plotHeight)
+            val yTop = st.yOf(box.high).coerceIn(0f, maxH)
+            val yBot = st.yOf(box.low).coerceIn(0f, maxH)
             val tint = when {
                 box.name.contains("London", true) -> Color(0xFF4DA3FF)
                 box.name.contains("NY", true) -> Color(0xFFE0A106)

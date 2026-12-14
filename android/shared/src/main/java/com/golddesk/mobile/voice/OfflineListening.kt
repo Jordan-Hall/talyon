@@ -38,7 +38,7 @@ import java.io.File
 class OfflineListening private constructor(context: Context, private val hubBase: String = BuildConfig.HUB_URL) {
     private val app = context.applicationContext
     private val store = com.golddesk.mobile.models.ModelStore(app.filesDir, com.golddesk.mobile.models.ModelCatalog.MOONSHINE)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = com.golddesk.mobile.data.safeBackgroundScope("OfflineListening", Dispatchers.Default)
     private val lock = Mutex()
 
     companion object {
