@@ -39,7 +39,14 @@ data class GoldPrefs(
     val route: GoldRoute = GoldRoute.OWN,
     val provider: GoldProvider? = null,
     val root: GoldRoot = GoldRoot.GC,
-)
+    /** Show external futures data on the chart independently of strategy signal consumption. */
+    val chartDataEnabled: Boolean = true,
+    /** Allow strategies to consume external futures signals (fail-closed; off by default). */
+    val strategySignalsEnabled: Boolean = false,
+) {
+    val feedToggles: ExternalFeedToggles
+        get() = ExternalFeedToggles(chartDataEnabled = chartDataEnabled, strategySignalsEnabled = strategySignalsEnabled)
+}
 
 class GoldSettings(context: Context) {
     private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences("orderflow_gold", Context.MODE_PRIVATE)
@@ -48,10 +55,18 @@ class GoldSettings(context: Context) {
         route = GoldRoute.byId(prefs.getString("route", null)),
         provider = GoldProvider.byId(prefs.getString("provider", null)),
         root = GoldRoot.entries.firstOrNull { it.code == prefs.getString("root", null) } ?: GoldRoot.GC,
+        chartDataEnabled = prefs.getBoolean("chart_data_enabled", true),
+        strategySignalsEnabled = prefs.getBoolean("strategy_signals_enabled", false),
     )
 
     fun save(p: GoldPrefs) {
-        prefs.edit().putString("route", p.route.id).putString("provider", p.provider?.id).putString("root", p.root.code).apply()
+        prefs.edit()
+            .putString("route", p.route.id)
+            .putString("provider", p.provider?.id)
+            .putString("root", p.root.code)
+            .putBoolean("chart_data_enabled", p.chartDataEnabled)
+            .putBoolean("strategy_signals_enabled", p.strategySignalsEnabled)
+            .apply()
     }
 }
 
