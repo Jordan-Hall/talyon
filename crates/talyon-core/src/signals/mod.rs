@@ -368,6 +368,12 @@ pub struct ChannelConfig {
     pub layer_weights: Vec<f64>,
     #[serde(default)]
     pub require_stated_stop: bool,
+    /// The hours this channel may open trades, painted on the week grid in UK
+    /// time (Monday first; bit n is block n of `rules::strategy::UK_BLOCKS`),
+    /// the same grid a strategy uses. `None`, the default, is every hour.
+    /// Management of trades already open is never held by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uk_hours: Option<[u8; 7]>,
     /// Where one layer goes in a posted zone. Middle is the default.
     #[serde(default)]
     pub zone_entry: ZoneEntry,
@@ -541,6 +547,19 @@ impl ChannelConfig {
             copy_stop: copy_stop::CopyStop::default(),
             close_worst_first: false,
             reversal_guard: None,
+            uk_hours: None,
+        }
+    }
+
+    /// Whether this channel's painted hours allow a new trade at `utc_secs`.
+    /// No grid allows every hour.
+    pub fn hours_allow(&self, utc_secs: i64) -> bool {
+        match self.uk_hours {
+            None => true,
+            Some(mask) => {
+                let (day, block) = crate::rules::strategy::uk_block(utc_secs);
+                mask[day] & (1 << block) != 0
+            }
         }
     }
 

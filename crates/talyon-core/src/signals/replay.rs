@@ -1233,6 +1233,9 @@ fn replay_channel<S: Series + ?Sized>(
                     }
                     // As live: a trader stepping away after losses, outside his
                     // active session, or past his daily trade limit.
+                    if !cfg.hours_allow(now) {
+                        continue;
+                    }
                     if let Some(sr) = cfg.rules_for(draft.source.as_deref()) {
                         if let Some(rule) = sr.cool_off {
                             let mut results: Vec<(i64, bool)> = trades

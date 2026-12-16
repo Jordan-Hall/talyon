@@ -50070,6 +50070,108 @@
           "trials": 65
         }
       }
+    ],
+    "lib_gold_m5_vwap_ema_scalp": [
+      {
+        "symbol": "XAUUSD",
+        "label": "Gold",
+        "timeframe": "M5",
+        "from": 1744149600,
+        "to": 1789160100,
+        "trades": 331,
+        "wins": 145,
+        "total_r": 12.13,
+        "profit_factor": 1.07,
+        "max_drawdown_r": 20.41,
+        "first_half_trades": 153,
+        "first_half_r": -2.17,
+        "second_half_trades": 178,
+        "second_half_r": 14.31,
+        "verdict": "mixed",
+        "curve": [
+          0.0,
+          1.99,
+          4.87,
+          5.35,
+          1.63,
+          5.37,
+          10.03,
+          4.14,
+          0.54,
+          -3.18,
+          -1.15,
+          3.67,
+          6.09,
+          6.47,
+          1.13,
+          0.54,
+          -0.82,
+          -3.45,
+          -2.17,
+          -1.11,
+          -6.21,
+          -5.56,
+          -6.29,
+          0.39,
+          -4.09,
+          -2.93,
+          -3.24,
+          -4.0,
+          -5.32,
+          -6.25,
+          -6.38,
+          -6.19,
+          1.74,
+          9.96,
+          4.49,
+          5.1,
+          2.51,
+          4.55,
+          6.13,
+          12.13
+        ],
+        "costs": "spread and swap",
+        "swap_r": 0.0,
+        "walk_forward": {
+          "passed": false,
+          "reason": "deflated Sharpe confidence 0.00 is below 0.95 after 564 trials; the winner is not separable from the best of noise",
+          "holdout_from": 1775656949,
+          "training_trades": 227,
+          "training_r": -2.18,
+          "holdout_trades": 104,
+          "holdout_r": 14.32,
+          "holdout_profit_factor": 1.28,
+          "holdout_sharpe": 0.11,
+          "deflated_sharpe": 0.0,
+          "trials": 564
+        },
+        "sessions": [
+          {
+            "key": "asia",
+            "label": "Asia (22:00-07:00)",
+            "trades": 0,
+            "total_r": 0.0
+          },
+          {
+            "key": "london",
+            "label": "London (07:00-16:30)",
+            "trades": 327,
+            "total_r": 11.9
+          },
+          {
+            "key": "new_york",
+            "label": "New York (13:00-22:00)",
+            "trades": 187,
+            "total_r": 31.44
+          },
+          {
+            "key": "overlap",
+            "label": "London and New York (13:00-16:30)",
+            "trades": 183,
+            "total_r": 31.21
+          }
+        ]
+      }
     ]
   },
   "verdicts": {
@@ -50121,7 +50223,8 @@
     "lib_vwap_pullback": "No proven edge: none of 4 markets and timeframes passed the walk-forward after costs (558 tries counted)",
     "lib_weekly_failed_break": "No proven edge: none of 12 markets and timeframes passed the walk-forward after costs (558 tries counted)",
     "lib_turn_of_month_d1": "No proven edge: none of 2 markets and timeframes passed the walk-forward after costs (65 tries counted)",
-    "lib_ibs_reversion_d1": "No proven edge: none of 2 markets and timeframes passed the walk-forward after costs (65 tries counted)"
+    "lib_ibs_reversion_d1": "No proven edge: none of 2 markets and timeframes passed the walk-forward after costs (65 tries counted)",
+    "lib_gold_m5_vwap_ema_scalp": "No proven edge: none of 1 markets and timeframes passed the walk-forward after costs (564 tries counted)"
   },
   "best_hours": {
     "BTCUSD": "No UK hours made money over the intraday strategies. Lost: Asia (22:00-07:00) -3505.3R over 9993 trades; London (07:00-16:30) -3342.1R over 13974 trades; New York (13:00-22:00) -3516.5R over 12585 trades; London and New York (13:00-16:30) -1093.8R over 6419 trades. Summed over every intraday library strategy and timeframe.",

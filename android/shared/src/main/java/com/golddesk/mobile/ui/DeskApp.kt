@@ -1103,7 +1103,16 @@ fun DeskApp(activity: FragmentActivity) {
                     // customer build before pairing, or hub-only), so it never
                     // waits on an engine the way the trading tabs do.
                     is Screen.Home -> HomeScreen(session = coreSession, hub = hub, contentPadding = padding, onOpen = { go(it) }, phoneHosted = prefs.engineMode == "phone", onError = ::report, onInfo = ::notify,
-                        setupCard = { FinishSettingUpCard(prefs, coreSession) { step -> screen = Screen.FirstRun(start = step) } })
+                        setupCard = { FinishSettingUpCard(prefs, coreSession) { target ->
+                            go(when (target) {
+                                com.golddesk.mobile.data.SetupTarget.CONNECT -> Screen.FirstRun(start = com.golddesk.mobile.data.FirstRunStep.CONNECT)
+                                com.golddesk.mobile.data.SetupTarget.RULES -> Screen.FirstRun(start = com.golddesk.mobile.data.FirstRunStep.RULES)
+                                com.golddesk.mobile.data.SetupTarget.KEEP_RUNNING -> Screen.FirstRun(start = com.golddesk.mobile.data.FirstRunStep.KEEP_RUNNING)
+                                com.golddesk.mobile.data.SetupTarget.CHANNELS -> Screen.Signals
+                                com.golddesk.mobile.data.SetupTarget.STRATEGIES -> Screen.Strategies
+                                com.golddesk.mobile.data.SetupTarget.ARM -> Screen.Engine
+                            })
+                        } })
                     is Screen.Chart -> {
                         val s = coreSession
                         // No account at all: ask for one. An account whose engine is

@@ -70,6 +70,8 @@ data class ChannelRules(
     @SerialName("trailing_allowed") val trailingAllowed: Boolean = true,
     /** Optional per-channel Smart Reversal Protection (null inherits account default). */
     @SerialName("reversal_guard") val reversalGuard: ReversalGuardRule? = null,
+    /** The hours it may open trades, painted on the week grid in UK time ([HoursGrid]); null is every hour. */
+    @SerialName("uk_hours") val ukHours: List<Int>? = null,
 ) {
     /** Sized by risk (a per cent of the account) rather than by a fixed lot size. */
     val sizedByRisk: Boolean get() = lotsPer100 <= 0.0
@@ -103,6 +105,10 @@ data class ChannelRules(
         if (layerWeights.any { it <= 0 || it.isNaN() }) return "Every layer size must be more than 0"
         if (trailPips < 0 || trailPips.isNaN() || trailR < 0 || trailR.isNaN()) return "Trail distance cannot be negative"
         if (exit.lockAtFirstPips != null && (exit.lockAtFirstPips < 0 || exit.lockAtFirstPips.isNaN())) return "Profit lock at TP1 cannot be negative"
+        ukHours?.let { m ->
+            if (m.size != 7) return "Paint the hours for each day"
+            if (m.all { it and 0b1_1111 == 0 }) return "Switch on at least one block of hours"
+        }
         return null
     }
 
@@ -172,6 +178,9 @@ data class ChannelRules(
                 } else {
                     out.remove("reversal_guard")
                 }
+                val hours = rules.ukHours
+                if (hours == null) out.remove("uk_hours")
+                else out["uk_hours"] = JsonArray(hours.map { JsonPrimitive(it and 0b1_1111) })
                 out["exit"] = JsonObject(exit)
                 JsonObject(out)
             }

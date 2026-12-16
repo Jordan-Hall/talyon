@@ -137,3 +137,76 @@ data class FirstRunState(
         }
     }
 }
+
+/** Where a line of the "You are set up" card goes when tapped. */
+enum class SetupTarget { CONNECT, RULES, KEEP_RUNNING, CHANNELS, STRATEGIES, ARM }
+
+/**
+ * What the engine says about the account, read fresh each time Today shows,
+ * so the card agrees with every other device. [rules] is null when the engine
+ * could not be asked (then the guide's own note stands in).
+ */
+data class SetupFacts(
+    val connected: Boolean,
+    val rules: Int?,
+    val channelsOn: Int,
+    val strategiesOn: Int,
+    val armed: Boolean,
+    /** The phone hosts the engine and the app may not yet keep running. */
+    val needsKeepRunning: Boolean = false,
+)
+
+/** One numbered line of the card: [title] in words that change once it is [done]. */
+data class SetupLine(val target: SetupTarget, val title: String, val detail: String?, val done: Boolean)
+
+/**
+ * The first run's last screen, on Today: the four steps that leave an account
+ * ready to trade, in order (account, rules, something to follow, arm), each
+ * done from the engine's own state rather than from what the guide recorded.
+ * Keeping the app running joins them only where the phone hosts the engine.
+ */
+object SetupSteps {
+    fun lines(facts: SetupFacts, state: FirstRunState): List<SetupLine> = buildList {
+        add(
+            if (facts.connected) SetupLine(SetupTarget.CONNECT, "Account connected", null, true)
+            else SetupLine(SetupTarget.CONNECT, "Connect your MT5 account", "Nothing can trade without one", false),
+        )
+        if (facts.needsKeepRunning) add(SetupLine(SetupTarget.KEEP_RUNNING, "Allow the app to keep running", "It watches your trades with the screen off", false))
+        val rules = facts.rules ?: if (state.rulesAdded) 1 else 0
+        add(
+            when {
+                facts.rules == null && state.rulesAdded -> SetupLine(SetupTarget.RULES, "Rules added", null, true)
+                rules > 0 -> SetupLine(SetupTarget.RULES, if (rules == 1) "1 rule in force" else "$rules rules in force", null, true)
+                else -> SetupLine(SetupTarget.RULES, "Add your rules", "No rules set", false)
+            },
+        )
+        source(facts, state.ways)?.let(::add)
+        add(
+            if (facts.armed) SetupLine(SetupTarget.ARM, "Account armed", null, true)
+            else SetupLine(SetupTarget.ARM, "Arm the account when you are ready", "Until then nothing can trade", false),
+        )
+    }
+
+    /**
+     * Something to follow, by how they said they trade: a channel for copying
+     * (the default when they did not say), a strategy for strategies. Trading
+     * only by hand needs neither, so the line is left out.
+     */
+    private fun source(f: SetupFacts, ways: Set<TradeWay>): SetupLine? {
+        val copy = ways.isEmpty() || TradeWay.COPY in ways
+        val strategies = TradeWay.STRATEGIES in ways
+        if (!copy && !strategies) return null
+        if (f.channelsOn > 0 || f.strategiesOn > 0) {
+            val parts = listOfNotNull(
+                f.channelsOn.takeIf { it > 0 }?.let { if (it == 1) "1 channel" else "$it channels" },
+                f.strategiesOn.takeIf { it > 0 }?.let { if (it == 1) "1 strategy" else "$it strategies" },
+            )
+            return SetupLine(if (copy) SetupTarget.CHANNELS else SetupTarget.STRATEGIES, "Following " + parts.joinToString(" and "), null, true)
+        }
+        return if (copy) SetupLine(SetupTarget.CHANNELS, "Pick a channel to follow", "Signals · each asks first", false)
+        else SetupLine(SetupTarget.STRATEGIES, "Turn on a strategy", "Strategies · start on Alert", false)
+    }
+
+    /** The card shows until every line is done, or it is closed. */
+    fun shows(lines: List<SetupLine>, state: FirstRunState): Boolean = !state.dismissed && lines.any { !it.done }
+}

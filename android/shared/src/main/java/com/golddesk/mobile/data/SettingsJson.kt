@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
@@ -49,8 +50,21 @@ object SettingsJson {
      */
     fun applySetup(settings: JsonObject, id: Long, setup: JsonObject): JsonObject =
         withChannels(settings, channels(settings).map { c ->
-            if (idOf(c) == id) JsonObject(c + setup.filterKeys { it !in setOf("id", "name", "mode", "sources", "source_rules", "copy_stop") }) else c
+            if (idOf(c) == id) JsonObject(c + setup.filterKeys { it !in setOf("id", "name", "mode", "sources", "source_rules", "copy_stop", "uk_hours") }) else c
         })
+
+    /** One channel's painted hours (see [HoursGrid]); null clears them, so it trades every hour. Every other key stays as it came. */
+    fun channelHours(settings: JsonObject, id: Long, mask: List<Int>?): JsonObject =
+        withChannels(settings, channels(settings).map { c ->
+            if (idOf(c) != id) c
+            else if (mask == null) JsonObject(c - "uk_hours")
+            else JsonObject(c + ("uk_hours" to JsonArray(mask.map { JsonPrimitive(it and 0b1_1111) })))
+        })
+
+    /** One channel's painted hours, or null when it trades every hour. */
+    fun channelHoursOf(settings: JsonObject, id: Long): List<Int>? =
+        (channels(settings).firstOrNull { idOf(it) == id }?.get("uk_hours") as? JsonArray)
+            ?.mapNotNull { it.jsonPrimitive.intOrNull }?.takeIf { it.size == 7 }
 
     /**
      * Who one channel follows: its [mode] and, for a channel where several

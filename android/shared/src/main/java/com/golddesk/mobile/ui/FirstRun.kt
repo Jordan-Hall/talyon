@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,7 +63,9 @@ import com.golddesk.mobile.data.CoreSession
 import com.golddesk.mobile.data.FirstRunState
 import com.golddesk.mobile.data.FirstRunStep
 import com.golddesk.mobile.data.Prefs
-import com.golddesk.mobile.data.SetupItem
+import com.golddesk.mobile.data.SetupFacts
+import com.golddesk.mobile.data.SetupSteps
+import com.golddesk.mobile.data.SetupTarget
 import com.golddesk.mobile.data.TradeWay
 import com.golddesk.mobile.engine.BatterySaver
 import com.golddesk.mobile.hub.HubAuthState
@@ -522,12 +526,14 @@ private fun FirstRunDock(label: String, enabled: Boolean = true, tag: String, on
 }
 
 /**
- * "Finish setting up" on Today: what is still to do after the guide, each line
- * opening its step. Gone once everything is done or it is closed. Shown only
- * where the guide has been opened, so an existing install never gets it.
+ * "You are set up" on Today: the first run's last screen. Four numbered steps
+ * (account, rules, something to follow, arm), each done from what the engine
+ * says now, so the card reads the same as every other device. Tapping a step
+ * still to do opens it. Gone once everything is done or it is closed. Shown
+ * only where the guide has been opened, so an existing install never gets it.
  */
 @Composable
-internal fun FinishSettingUpCard(prefs: Prefs, session: CoreSession?, onOpen: (FirstRunStep) -> Unit) {
+internal fun FinishSettingUpCard(prefs: Prefs, session: CoreSession?, onOpen: (SetupTarget) -> Unit) {
     val context = LocalContext.current
     var state by remember { mutableStateOf(prefs.firstRun) }
     var tick by remember { mutableIntStateOf(0) }
@@ -540,38 +546,54 @@ internal fun FinishSettingUpCard(prefs: Prefs, session: CoreSession?, onOpen: (F
     if (prefs.firstRunStored == null) return
     val connected = prefs.accounts.isNotEmpty()
     val allowed = remember(tick) { ignoresBatteryLimits(context) }
-    if (!state.showChecklist(connected, allowed)) return
-    val items = state.items()
-    val completedCount = items.count { state.isDone(it, connected, allowed) }
+    var facts by remember { mutableStateOf<SetupFacts?>(null) }
+    LaunchedEffect(session, tick, connected) {
+        val base = SetupFacts(connected = connected, rules = null, channelsOn = 0, strategiesOn = 0, armed = false,
+            needsKeepRunning = connected && prefs.engineMode == "phone" && !allowed)
+        facts = if (session == null) base else {
+            val settings = runCatching { session.client.settings() }.getOrNull()
+            base.copy(
+                rules = runCatching { session.client.rulebook().rules.size }.getOrNull(),
+                channelsOn = settings?.signalChannels?.count { it.mode != "off" } ?: 0,
+                strategiesOn = settings?.strategies?.count { it.enabled } ?: 0,
+                armed = runCatching { session.client.state().engine.armed }.getOrDefault(false),
+            )
+        }
+    }
+    val f = facts ?: return
+    val lines = SetupSteps.lines(f, state)
+    if (!SetupSteps.shows(lines, state)) return
     WorkspaceCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Finish setting up", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("finish-setting-up"))
-                Text("$completedCount of ${items.size} done", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (lines.count { it.done } == 0) "Get set up" else "You are set up", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("finish-setting-up"))
+                Text("${lines.count { it.done }} of ${lines.size} done", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TextButton(onClick = { state = state.dismiss(); prefs.firstRun = state }, modifier = Modifier.testTag("finish-dismiss")) { Text("Dismiss") }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (item in items) {
-                val done = state.isDone(item, connected, allowed)
-                Box(
-                    Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(
-                        if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                    ),
-                )
-            }
-        }
-        for (item in items) {
-            val done = state.isDone(item, connected, allowed)
+        val current = lines.indexOfFirst { !it.done }
+        lines.forEachIndexed { i, line ->
+            val scheme = MaterialTheme.colorScheme
             Row(
-                Modifier.fillMaxWidth().clickable(enabled = !done) { onOpen(item.step) }.heightIn(min = MinTap).testTag("finish-${item.name.lowercase()}"),
+                Modifier.fillMaxWidth().clickable(enabled = !line.done) { onOpen(line.target) }.heightIn(min = MinTap).testTag("finish-${line.target.name.lowercase()}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(if (done) "✓" else "○", style = MaterialTheme.typography.titleMedium, color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(end = Space.m))
-                Text(item.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
-                    color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                if (!done) Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                val ring = when { line.done -> scheme.primary; i == current -> scheme.primary; else -> scheme.outline }
+                Box(
+                    Modifier.padding(end = Space.m).size(26.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(if (line.done) scheme.primary else androidx.compose.ui.graphics.Color.Transparent)
+                        .border(1.5.dp, ring, androidx.compose.foundation.shape.CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(if (line.done) "✓" else "${i + 1}", style = MaterialTheme.typography.labelMedium,
+                        color = when { line.done -> scheme.onPrimary; i == current -> scheme.primary; else -> scheme.onSurfaceVariant })
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(line.title, style = if (i == current) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+                        color = if (line.done) scheme.onSurfaceVariant else scheme.onSurface)
+                    if (!line.done) line.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
+                }
+                if (!line.done) Text("›", style = MaterialTheme.typography.headlineSmall, color = scheme.primary)
             }
         }
     }

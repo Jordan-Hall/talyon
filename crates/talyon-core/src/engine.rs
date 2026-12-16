@@ -2434,6 +2434,325 @@ impl Engine {
         ))
     }
 
+    /// A scored lean for [symbol] on [tf] from the quote, candles, calendar and account day.
+    /// [extras] carries order flow, macro and journal hour when the caller has them.
+    /// Nothing here is sent to the broker.
+    pub async fn decide(
+        &self,
+        symbol: &str,
+        tf: Timeframe,
+        extras: crate::decision::Extras,
+    ) -> Result<crate::decision::Decision, EngineError> {
+        let m = self.markup(symbol, tf, 300).await?;
+        let boundary = crate::candles::bucket(now_ms() / 1000, tf);
+        let bars = self.get_bars(symbol, tf, 300, Some(boundary)).await?;
+        let studies: Vec<talyon_studies::Bar> = bars
+            .iter()
+            .map(|b| talyon_studies::Bar {
+                time: b.time,
+                open: b.open,
+                high: b.high,
+                low: b.low,
+                close: b.close,
+                volume: b.volume,
+            })
+            .collect();
+        let cell = talyon_scanner::scan_one(&talyon_scanner::ScanInput {
+            symbol: symbol.to_string(),
+            timeframe: tf.name().to_string(),
+            bars: studies,
+        });
+        let snap = self.snapshot();
+        let now = now_ms();
+        let quote = snap.as_ref().and_then(|s| {
+            s.quotes.get(symbol).or_else(|| {
+                s.quotes
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(symbol))
+                    .map(|(_, q)| q)
+            })
+        });
+        let price = quote
+            .map(|q| q.mid())
+            .filter(|p| p.is_finite() && *p > 0.0)
+            .or_else(|| bars.last().map(|b| b.close))
+            .unwrap_or(0.0);
+        let spread_frac = quote.and_then(|q| {
+            let mid = q.mid();
+            (mid > 0.0 && q.ask >= q.bid).then_some((q.ask - q.bid) / mid)
+        });
+        let h4_dir = Timeframe::parse("H4")
+            .map(|h| {
+                let end = crate::candles::bucket(now / 1000, h);
+                match self
+                    .bars
+                    .latest(symbol, h, 1, Some(end))
+                    .ok()
+                    .and_then(|v| v.into_iter().next())
+                {
+                    Some(b) if b.close > b.open => 1,
+                    Some(b) if b.close < b.open => -1,
+                    _ => 0,
+                }
+            })
+            .unwrap_or(0);
+        let sweep = sweep_flag(&bars, &m);
+        let session_break = session_flag(&bars, &m);
+        let today = self.today_state();
+        let day_pnl_pct = today
+            .as_ref()
+            .filter(|t| t.start_equity > 0.0)
+            .and_then(|t| {
+                t.equity
+                    .last()
+                    .copied()
+                    .map(|eq| (eq - t.start_equity) / t.start_equity * 100.0)
+            });
+        let (news_name, news_seconds, news_high) =
+            nearest_high_news(self.news.snapshot().calendar.as_ref(), symbol, now / 1000);
+        let settings = self.settings();
+        let open_side = snap.as_ref().and_then(|s| {
+            s.positions
+                .iter()
+                .find(|p| p.symbol.eq_ignore_ascii_case(symbol))
+                .map(|p| if p.side == Side::Buy { "buy" } else { "sell" })
+        });
+        let sight = crate::decision::Sight {
+            symbol: symbol.to_string(),
+            price,
+            quote_age_ms: quote.map(|q| now.saturating_sub(q.time_ms)),
+            spread_frac,
+            structure: m.bias.direction.clone(),
+            confluence: cell.as_ref().map(|c| c.score),
+            rsi: cell.as_ref().and_then(|c| c.rsi),
+            squeeze: cell.as_ref().is_some_and(|c| c.squeeze_on),
+            h4_dir,
+            sweep,
+            session_break,
+            news_name,
+            news_seconds,
+            news_high,
+            day_pnl_pct,
+            day_loss_limit_pct: today.as_ref().map(|t| t.loss_limit_pct).unwrap_or(0.0),
+            day_loss_stops_all: today.as_ref().is_some_and(|t| t.loss_limit_all),
+            loss_streak: today.as_ref().map(|t| t.loss_streak).unwrap_or(0),
+            open_side: open_side.map(str::to_string),
+            hedging_allowed: settings.allow_hedging && !settings.forbid_hedging,
+            orderflow: extras.orderflow,
+            macro_bias: extras.macro_bias,
+            hour_utc: Some(((now / 1000).rem_euclid(86_400) / 3600) as u8),
+            hour_expectancy_r: extras.hour_expectancy_r,
+            labels: structure_labels(&bars, &m, price),
+            calendar_checked: extras.calendar_checked || self.news.snapshot().calendar.is_some(),
+            headlines: extras.headlines.clone(),
+            headlines_checked: extras.headlines_checked,
+            prints: extras.prints.clone(),
+            announcements_checked: extras.announcements_checked,
+        };
+        // Every stored timeframe, M1 included, uses the trained swing model.
+        // M1 and M5 prefer a scalp model only when one has been kept.
+        let saved = if matches!(tf.name(), "M1" | "M5") {
+            self.saved_trade_model("trade_model_scalp", "scalp")
+        } else {
+            None
+        };
+        let saved = saved.or_else(|| self.saved_trade_model("trade_model", "swing"));
+        let view = saved
+            .as_ref()
+            .filter(|m| m.samples > 0)
+            .and_then(|m| {
+                m.predict_bars(&bars).map(|p| crate::decision::ModelView {
+                    p_buy: p.p_buy,
+                    p_sell: p.p_sell,
+                    p_flat: p.p_flat,
+                    samples: m.samples,
+                })
+            });
+        Ok(crate::decision::decide(&sight, view))
+    }
+
+    fn saved_trade_model(&self, key: &str, profile: &str) -> Option<crate::trade_model::TradeModel> {
+        self.ledger
+            .kv_get(key)
+            .ok()
+            .flatten()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .or_else(|| crate::trade_model::TradeModel::load_installed(profile))
+            .filter(|m| m.samples > 0)
+    }
+
+    /// Fit the trading decision model on this market's closed candles and keep the weights.
+    pub async fn train_trade_model(
+        &self,
+        symbol: &str,
+        tf: Timeframe,
+    ) -> Result<crate::trade_model::TradeModel, EngineError> {
+        let boundary = crate::candles::bucket(now_ms() / 1000, tf);
+        let bars = self.get_bars(symbol, tf, 2000, Some(boundary)).await?;
+        let model = crate::trade_model::TradeModel::fit_bars(&bars).map_err(EngineError::Invalid)?;
+        self.ledger
+            .kv_set("trade_model", &serde_json::to_string(&model).unwrap_or_default())?;
+        Ok(model)
+    }
+
+    /// Train the dedicated trading language model. `extra` is appended to the built-in trading text.
+    pub fn train_trade_lm(&self, extra: &str) -> Result<crate::trade_lm::TradeLm, EngineError> {
+        let lm = crate::trade_lm::TradeLm::train(extra);
+        self.ledger
+            .kv_set("trade_lm", &serde_json::to_string(&lm).unwrap_or_default())?;
+        Ok(lm)
+    }
+
+    /// One review pass: replay the on-device model's replies, or when `auto` fill gaps itself.
+    /// Each fetch is calendar, Google News headlines, or fresh high-impact prints. At most three fetches.
+    /// The score stays with [`crate::decision::decide`]. Nothing is sent.
+    pub async fn review(
+        &self,
+        symbol: &str,
+        tf: Timeframe,
+        mut extras: crate::decision::Extras,
+        replies: &[String],
+        auto: bool,
+    ) -> Result<crate::decision::Review, EngineError> {
+        use crate::decision::{Ask, Source, GRAMMAR, MAX_LOOPS};
+        let mut fetched: Vec<Source> = Vec::new();
+        let mut asks = Vec::new();
+        let mut reply_i = 0usize;
+        loop {
+            let decision = self.decide(symbol, tf, extras.clone()).await?;
+            let ask = if reply_i < replies.len() {
+                let raw = replies[reply_i].trim().to_string();
+                reply_i += 1;
+                let ask = crate::decision::parse_ask(&raw);
+                asks.push(raw);
+                ask
+            } else if auto && fetched.len() < MAX_LOOPS {
+                let lm_choice = self
+                    .lm_ask(&decision)
+                    .filter(|a| !matches!(a, Ask::Fetch(s) if fetched.contains(s)));
+                let ask = lm_choice
+                    .unwrap_or_else(|| crate::decision::fallback_ask(&decision.unseen, &fetched));
+                if ask == Ask::Accept {
+                    return Ok(crate::decision::Review {
+                        decision,
+                        done: true,
+                        prompt: String::new(),
+                        grammar: GRAMMAR,
+                        fallback: "accept".into(),
+                        fetched: fetched.iter().map(|s| s.as_str().to_string()).collect(),
+                        asks,
+                    });
+                }
+                asks.push(ask.words());
+                ask
+            } else {
+                let fallback = crate::decision::fallback_ask(&decision.unseen, &fetched);
+                let done = fallback == Ask::Accept || fetched.len() >= MAX_LOOPS;
+                let prompt = if done {
+                    String::new()
+                } else {
+                    crate::decision::controller_prompt(&decision)
+                };
+                return Ok(crate::decision::Review {
+                    decision,
+                    done,
+                    prompt,
+                    grammar: GRAMMAR,
+                    fallback: fallback.words(),
+                    fetched: fetched.iter().map(|s| s.as_str().to_string()).collect(),
+                    asks,
+                });
+            };
+            let Ask::Fetch(src) = ask else {
+                return Ok(crate::decision::Review {
+                    decision,
+                    done: true,
+                    prompt: String::new(),
+                    grammar: GRAMMAR,
+                    fallback: "accept".into(),
+                    fetched: fetched.iter().map(|s| s.as_str().to_string()).collect(),
+                    asks,
+                });
+            };
+            if fetched.contains(&src) || fetched.len() >= MAX_LOOPS {
+                if reply_i >= replies.len() {
+                    return Ok(crate::decision::Review {
+                        decision,
+                        done: true,
+                        prompt: String::new(),
+                        grammar: GRAMMAR,
+                        fallback: "accept".into(),
+                        fetched: fetched.iter().map(|s| s.as_str().to_string()).collect(),
+                        asks,
+                    });
+                }
+                continue;
+            }
+            self.gather(&mut extras, symbol, src).await;
+            fetched.push(src);
+        }
+    }
+
+    fn loaded_trade_lm(&self) -> Option<crate::trade_lm::TradeLm> {
+        self.ledger
+            .kv_get("trade_lm")
+            .ok()
+            .flatten()
+            .and_then(|raw| serde_json::from_str::<crate::trade_lm::TradeLm>(&raw).ok())
+            .filter(|lm| lm.samples > 0 && lm.loss < lm.start_loss)
+            .or_else(crate::trade_lm::TradeLm::load_installed)
+    }
+
+    fn lm_ask(&self, decision: &crate::decision::Decision) -> Option<crate::decision::Ask> {
+        let lm = self.loaded_trade_lm()?;
+        let prompt = crate::decision::lm_state_prompt(decision);
+        let line = lm.complete(&prompt, 2);
+        Some(crate::decision::parse_ask(&line))
+    }
+
+    /// Talk directly to the locally-trained small trading language model (`trade_lm.json` or KV).
+    pub fn chat_trade_lm(&self, prompt: &str) -> Result<(String, usize, f64), EngineError> {
+        let lm = self.loaded_trade_lm().ok_or_else(|| {
+            EngineError::Invalid(
+                "No trained trade_lm found. Run /decision/lm/train or install data/models/trade_lm.json.".into(),
+            )
+        })?;
+        let reply = lm.ask(prompt, 48);
+        Ok((reply, lm.vocab.len(), lm.loss))
+    }
+
+    async fn gather(
+        &self,
+        extras: &mut crate::decision::Extras,
+        symbol: &str,
+        src: crate::decision::Source,
+    ) {
+        match src {
+            crate::decision::Source::Calendar => {
+                let fetcher = crate::calendar_feed::HttpFetch::from_env();
+                let _ = self.news.refresh(&fetcher, now_ms(), 0.0).await;
+                extras.calendar_checked = true;
+            }
+            crate::decision::Source::Headlines => {
+                extras.headlines = crate::decision::fetch_headlines(symbol)
+                    .await
+                    .unwrap_or_default();
+                extras.headlines_checked = true;
+            }
+            crate::decision::Source::Announcements => {
+                let now = now_ms() / 1000;
+                extras.prints = self
+                    .news
+                    .snapshot()
+                    .calendar
+                    .as_ref()
+                    .map(|c| crate::decision::fresh_prints(&c.events, symbol, now))
+                    .unwrap_or_default();
+                extras.announcements_checked = true;
+            }
+        }
+    }
+
     /// Markup on a built chart timeframe (crate::chart_frame), on its closed bars.
     pub async fn frame_markup(
         &self,
@@ -5695,6 +6014,205 @@ fn resolve_broker_alias<'a>(
         }
     }
     None
+}
+
+fn structure_labels(bars: &[Bar], m: &Markup, price: f64) -> Vec<crate::decision::ChartLabel> {
+    use crate::decision::Seen;
+    let structure = m.structure.last().map(|e| {
+        let kind = match e.kind {
+            crate::markup::StructureKind::Choch => "choch",
+            crate::markup::StructureKind::Mss => "mss",
+            crate::markup::StructureKind::Bos => "bos",
+        };
+        (kind, e.bullish, e.price)
+    });
+    let support = m
+        .levels
+        .iter()
+        .filter(|l| l.kind == "support" && l.price <= price)
+        .max_by(|a, b| a.price.total_cmp(&b.price))
+        .map(|l| (l.price, l.touches));
+    let resistance = m
+        .levels
+        .iter()
+        .filter(|l| l.kind == "resistance" && l.price >= price)
+        .min_by(|a, b| a.price.total_cmp(&b.price))
+        .map(|l| (l.price, l.touches));
+    let candles: Vec<crate::market_structure::Candle> = bars
+        .iter()
+        .rev()
+        .take(400)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .map(|b| crate::market_structure::Candle {
+            time: b.time,
+            open: b.open,
+            high: b.high,
+            low: b.low,
+            close: b.close,
+        })
+        .collect();
+    let order_block = crate::market_structure::compute(
+        &candles,
+        &crate::market_structure::Config {
+            order_blocks: true,
+            ..crate::market_structure::Config::default()
+        },
+    )
+    .ok()
+    .and_then(|events| {
+        events
+            .iter()
+            .rev()
+            .find(|e| e.kind == crate::market_structure::Kind::OrderBlock)
+            .map(|e| {
+                (
+                    e.direction == crate::market_structure::Direction::Bullish,
+                    e.price.max(e.bottom),
+                    e.price.min(e.bottom),
+                )
+            })
+    });
+    let fair_value_gap = m
+        .gaps
+        .iter()
+        .min_by(|a, b| {
+            let dist = |g: &crate::markup::gaps::FairValueGap| {
+                if price >= g.lo && price <= g.hi {
+                    0.0
+                } else {
+                    ((g.lo + g.hi) / 2.0 - price).abs()
+                }
+            };
+            dist(a).total_cmp(&dist(b))
+        })
+        .map(|g| (g.bullish, g.inverted, g.lo, g.hi));
+    let premium = m
+        .fib
+        .as_ref()
+        .map(|f| if f.up { f.retraced < 0.5 } else { f.retraced >= 0.5 });
+    let pattern =
+        crate::rules::double_pattern::seen(bars, 0.3 * m.atr.max(0.0), m.atr.max(0.0), 60, 3)
+            .map(|s| if s.sell { "M" } else { "W" });
+    let session = m
+        .sessions
+        .iter()
+        .find(|s| !s.open && s.high > s.low)
+        .map(|s| {
+            if price > s.high {
+                format!("Above the {} high", s.name)
+            } else if price < s.low {
+                format!("Below the {} low", s.name)
+            } else {
+                format!("Inside the {} range", s.name)
+            }
+        });
+    crate::decision::structure_labels(&Seen {
+        price,
+        structure,
+        support,
+        resistance,
+        order_block,
+        fair_value_gap,
+        premium,
+        pattern,
+        session,
+    })
+}
+
+fn sweep_flag(bars: &[Bar], m: &Markup) -> i8 {
+    let Some(last) = bars.last() else { return 0 };
+    if bars.len() < 6 {
+        return 0;
+    }
+    let recent = &bars[bars.len() - 3..];
+    for low in [true, false] {
+        let swept = m
+            .swings
+            .iter()
+            .rev()
+            .filter(|s| s.high != low && s.index + 3 < bars.len())
+            .take(4)
+            .any(|s| {
+                let through = recent.iter().any(|b| {
+                    if low {
+                        b.low < s.price
+                    } else {
+                        b.high > s.price
+                    }
+                });
+                let back = if low {
+                    last.close > s.price
+                } else {
+                    last.close < s.price
+                };
+                let untouched = !bars[s.index + 1..bars.len() - 3].iter().any(|b| {
+                    if low {
+                        b.low < s.price
+                    } else {
+                        b.high > s.price
+                    }
+                });
+                through && back && untouched
+            });
+        if swept {
+            return if low { 1 } else { -1 };
+        }
+    }
+    0
+}
+
+fn session_flag(bars: &[Bar], m: &Markup) -> i8 {
+    let Some(last) = bars.last() else { return 0 };
+    let Some(s) = m.sessions.iter().find(|s| !s.open && s.high > s.low) else {
+        return 0;
+    };
+    if last.close > s.high {
+        1
+    } else if last.close < s.low {
+        -1
+    } else {
+        0
+    }
+}
+
+fn nearest_high_news(
+    cal: Option<&crate::calendar::Calendar>,
+    symbol: &str,
+    now_secs: i64,
+) -> (Option<String>, Option<i64>, bool) {
+    let Some(cal) = cal else {
+        return (None, None, false);
+    };
+    let currencies = crate::calendar::news_currencies(symbol);
+    let mut best_high: Option<(i64, String)> = None;
+    let mut best_any: Option<(i64, String, bool)> = None;
+    for e in &cal.events {
+        if let Some(list) = currencies.as_ref() {
+            if !list.iter().any(|c| e.currency.eq_ignore_ascii_case(c)) {
+                continue;
+            }
+        }
+        let away = e.timestamp as i64 - now_secs;
+        let high = e.importance.eq_ignore_ascii_case("high");
+        if high && best_high.as_ref().is_none_or(|(secs, _)| away.abs() < secs.abs()) {
+            best_high = Some((away, e.name.clone()));
+        }
+        if best_any
+            .as_ref()
+            .is_none_or(|(secs, _, _)| away.abs() < secs.abs())
+        {
+            best_any = Some((away, e.name.clone(), high));
+        }
+    }
+    if let Some((secs, name)) = best_high {
+        return (Some(name), Some(secs), true);
+    }
+    match best_any {
+        Some((secs, name, high)) => (Some(name), Some(secs), high),
+        None => (None, None, false),
+    }
 }
 
 /// MT5 keeps this many characters of an order's comment.

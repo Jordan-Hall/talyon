@@ -53,6 +53,7 @@ object StrategyPlan {
         Kind("htf_bias", "Bigger picture agrees", "The chart's bias on a longer timeframe points the trade's way."),
         Kind("near_level", "Near a zone", "The signal candle is close to a level or Fair Value Gap you choose."),
         Kind("away_from_level", "Room to run", "No day, week or month level close ahead of the entry."),
+        Kind("away_from_opposing_fvg", "Clear of opposing FVG", "No unmitigated opposing Fair Value Gap close ahead of the entry."),
         Kind("candle", "Candle pattern", "The signal candle makes this pattern the trade's way."),
         Kind("vwap_side", "Right side of VWAP", "Buys only above today's VWAP, sells only below it."),
         Kind("flow", "Order flow agrees", "Live exchange buying and selling over the last few candles leans the trade's way. Bitcoin only."),
@@ -86,6 +87,7 @@ object StrategyPlan {
         "htf_bias" -> Confirmation("htf_bias", timeframe = higherOf(strategyTf).ifEmpty { strategyTf })
         "near_level" -> Confirmation("near_level", levels = "sr_levels", maxAtr = 0.5)
         "away_from_level" -> Confirmation("away_from_level", maxAtr = 1.0)
+        "away_from_opposing_fvg" -> Confirmation("away_from_opposing_fvg", maxAtr = 1.5, timeframe = higherOf(strategyTf))
         "vwap_side" -> Confirmation("vwap_side", anchor = "day")
         "flow" -> Confirmation("flow", bars = 3)
         "volume" -> Confirmation("volume", lookback = 20, min = 1.5)
@@ -122,6 +124,7 @@ object StrategyPlan {
             "htf_bias" -> "${on(c.timeframe)} bias"
             "near_level" -> "${(LEVEL_KINDS.firstOrNull { it.first == c.levels }?.second ?: "a level").lowercase()} within ${n(c.maxAtr)} ATR"
             "away_from_level" -> "no day, week or month level within ${n(c.maxAtr)} ATR ahead"
+            "away_from_opposing_fvg" -> "no unmitigated opposing FVG within ${n(c.maxAtr)} ATR ahead" + if (c.timeframe.isNullOrEmpty()) "" else " (incl. ${c.timeframe})"
             "candle" -> (PATTERNS.firstOrNull { it.first == c.pattern }?.second ?: c.pattern.orEmpty()).lowercase()
             "vwap_side" -> if (c.anchor == "week") "weekly" else "daily"
             "flow" -> "last ${c.bars ?: 3} candles"
@@ -164,6 +167,8 @@ object StrategyPlan {
             "near_level", "away_from_level" -> { val a = c.maxAtr ?: 0.0
                 if (c.kind == "near_level" && LEVEL_KINDS.none { it.first == c.levels }) "$name: choose a kind of level"
                 else if (!a.isFinite() || a <= 0 || a > 20) "$name: more than 0 and at most 20 × ATR" else null }
+            "away_from_opposing_fvg" -> { val a = c.maxAtr ?: 0.0
+                if (!a.isFinite() || a <= 0 || a > 20) "$name: more than 0 and at most 20 × ATR" else higher(c.timeframe) }
             "candle" -> if (PATTERNS.none { it.first == c.pattern }) "$name: choose a pattern" else null
             "vwap_side" -> if (c.anchor != null && ANCHORS.none { it.first == c.anchor }) "$name: daily or weekly" else null
             "flow" -> if ((c.bars ?: 3) !in 1..50) "$name: 1 to 50 candles" else null

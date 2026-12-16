@@ -265,7 +265,7 @@
     "line": "Buys a close above the highest high of the last 20 candles and sells a close below the lowest low, with a wide stop.",
     "how": [
       "Entry: a close beyond the 20-candle high or low.",
-      "Stop: 2 × ATR from the entry.",
+      "Stop: 2 \u00d7 ATR from the entry.",
       "Target: 3 times the risk."
     ],
     "origin": "Richard Dennis's Turtle rules: a 20-period channel breakout with a 2N stop.",
@@ -739,7 +739,7 @@
     "how": [
       "Entry: price closes past the last swing, the way the H4 trend points.",
       "Stop: beyond the swing that was broken; to entry once 1R ahead.",
-      "Exit: trails 2 × ATR behind price once 2R ahead; a far target at 6R."
+      "Exit: trails 2 \u00d7 ATR behind price once 2R ahead; a far target at 6R."
     ],
     "origin": "Smart-money break of structure, with a trend-follower's trailing exit.",
     "timeframe": "H1",
@@ -784,11 +784,15 @@
     "line": "Buys a close above the 20-candle high and sells a close below the low, then trails the stop so a big move is kept.",
     "how": [
       "Entry: a four-hour close beyond the 20-candle high or low.",
-      "Stop: 2 × ATR from the entry; to entry once 1.5R ahead.",
-      "Exit: trails 3 × ATR behind price once 2R ahead; a far target at 8R."
+      "Stop: 2 \u00d7 ATR from the entry; to entry once 1.5R ahead.",
+      "Exit: trails 3 \u00d7 ATR behind price once 2R ahead; a far target at 8R."
     ],
     "origin": "Richard Dennis's Turtle rules: a channel breakout that rides the trend with a trailing exit.",
-    "markets": ["USDJPY", "XAUUSD", "BTCUSD"],
+    "markets": [
+      "USDJPY",
+      "XAUUSD",
+      "BTCUSD"
+    ],
     "timeframe": "H4",
     "timeframes": [
       "H1",
@@ -2138,11 +2142,11 @@
     "family": "Reversal",
     "line": "Buys short, sharp two-day oversold dips on US equity indices only while price sits above its 200-day average, exiting as soon as it bounces above the 5-day average.",
     "how": [
-      "Entry: daily close is above the 200-day average and the 2-day RSI is under 10 (long only — never shorts index bull trends).",
+      "Entry: daily close is above the 200-day average and the 2-day RSI is under 10 (long only \u2014 never shorts index bull trends).",
       "Stop: 2.5 ATR safety stop from entry.",
-      "Target: 2R, or exit early on the first daily close back above the 5-day average (average hold 3–4 days, keeping overnight swap small)."
+      "Target: 2R, or exit early on the first daily close back above the 5-day average (average hold 3\u20134 days, keeping overnight swap small)."
     ],
-    "origin": "Larry Connors & Cesar Alvarez (2008), long-only US index pullback verified across 21 years (2005–2026).",
+    "origin": "Larry Connors & Cesar Alvarez (2008), long-only US index pullback verified across 21 years (2005\u20132026).",
     "timeframe": "D1",
     "timeframes": [
       "D1"
@@ -2185,7 +2189,7 @@
       "Stop: 2.5 ATR safety stop from entry.",
       "Target: 2R, or exit on the first close back above the 2-day average."
     ],
-    "origin": "Classic institutional short-term index pullback in uptrends (2005–2026 multi-regime review).",
+    "origin": "Classic institutional short-term index pullback in uptrends (2005\u20132026 multi-regime review).",
     "timeframe": "D1",
     "timeframes": [
       "D1"
@@ -2224,11 +2228,11 @@
     "family": "Breakout",
     "line": "Long-only Turtle System 1 on daily Bitcoin: joins fresh 20-day breakouts and trails behind the 10-day low with no profit cap.",
     "how": [
-      "Entry: daily close above the highest high of the prior 20 days (long only — avoids getting crushed shorting parabolic rallies).",
+      "Entry: daily close above the highest high of the prior 20 days (long only \u2014 avoids getting crushed shorting parabolic rallies).",
       "Stop: 3 ATR initial stop, then trailed behind the 10-day lowest low.",
-      "Target: none — rides full multi-week crypto trends."
+      "Target: none \u2014 rides full multi-week crypto trends."
     ],
-    "origin": "Richard Dennis & William Eckhardt (Turtle System 1), long-only adaptation for spot Bitcoin cycles (2014–2026).",
+    "origin": "Richard Dennis & William Eckhardt (Turtle System 1), long-only adaptation for spot Bitcoin cycles (2014\u20132026).",
     "timeframe": "D1",
     "timeframes": [
       "D1"
@@ -2341,6 +2345,95 @@
       "exits": {
         "close_past_average": 5,
         "exit_after_bars": 5
+      }
+    }
+  },
+  {
+    "id": "lib_gold_m5_vwap_ema_scalp",
+    "name": "Gold M5 VWAP + EMA 9/21 quick scalp",
+    "family": "Trend",
+    "line": "Quick 45-60 minute gold scalp during active London and New York hours: rides a fast EMA 9/21 cross on the right side of intraday VWAP with H1 trend alignment and clear air ahead of opposing fair value gaps.",
+    "how": [
+      "Entry: on M5 during London/NY (07:00-17:00 UK) in active volatility (ATR >= 30 pips and >= 60th rolling percentile), with H1 EMA 20/50 trend aligned, EMA 9 crosses EMA 21 on the right side of day VWAP with no unmitigated opposing FVG within 1.5 ATR.",
+      "Stop: 1.8 ATR from entry (keeps spread + commission under 6% of risk).",
+      "Target: 2.0R, or exit automatically after 16 M5 candles (80 minutes) so trades stay quick in and out."
+    ],
+    "origin": "Cost-aware London/NY intraday momentum scalp: EMA 9/21 crossover filtered by H1 EMA 20/50 trend, VWAP bias, opposing-FVG clearance, and volatility floor.",
+    "timeframe": "M5",
+    "timeframes": [
+      "M5"
+    ],
+    "markets": [
+      "XAUUSD"
+    ],
+    "strategy": {
+      "name": "Gold M5 VWAP + EMA 9/21 quick scalp",
+      "timeframe": "M5",
+      "alert": true,
+      "entry": {
+        "kind": "ma_cross",
+        "fast": 9,
+        "fast_ma": "ema",
+        "slow": 21,
+        "slow_ma": "ema",
+        "buy": true,
+        "sell": true
+      },
+      "with_bias_only": false,
+      "min_atr_percentile": 60.0,
+      "confirmations": [
+        {
+          "kind": "atr_band",
+          "period": 14,
+          "min_pips": 30.0,
+          "max_pips": 0.0
+        },
+        {
+          "kind": "ema_trend",
+          "fast": 20,
+          "slow": 50,
+          "timeframe": "H1"
+        },
+        {
+          "kind": "vwap_side",
+          "anchor": "day"
+        },
+        {
+          "kind": "away_from_opposing_fvg",
+          "max_atr": 1.5,
+          "timeframe": ""
+        }
+      ],
+      "session": {
+        "start_minute": 420,
+        "end_minute": 1020,
+        "days": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          false,
+          false
+        ],
+        "uk_hours": [
+          6,
+          6,
+          6,
+          6,
+          6,
+          0,
+          0
+        ]
+      },
+      "stop": {
+        "mode": "atr",
+        "multiple": 1.8
+      },
+      "tp_r": 2.0,
+      "cooldown_bars": 2,
+      "exits": {
+        "exit_after_bars": 16
       }
     }
   }

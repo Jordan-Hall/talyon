@@ -30,6 +30,8 @@ pub mod chart_frame;
 pub mod chart_studies;
 pub mod clarify;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod decision;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod deterministic;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod engine;
@@ -82,6 +84,10 @@ pub mod supervision;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod telegram;
 pub mod timeframe;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod trade_lm;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod trade_model;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod transport;
 #[cfg(not(target_arch = "wasm32"))]

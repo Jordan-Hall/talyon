@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -42,6 +43,7 @@ import com.golddesk.mobile.data.CopyStopSetting
 import com.golddesk.mobile.data.CopyStopStatus
 import com.golddesk.mobile.data.CopyStopWords
 import com.golddesk.mobile.data.CoreSession
+import com.golddesk.mobile.data.HoursGrid
 import com.golddesk.mobile.data.SignalChannel
 import com.golddesk.mobile.data.TakeProfitStep
 import com.golddesk.mobile.data.TrailingLock
@@ -366,6 +368,9 @@ internal fun ChannelRulesBody(
                 Hint("The size follows the balance, not the stop: a wider stop risks more, up to the limit above.")
             }
 
+            SectionTitle("Hours")
+            ChannelHoursEditor(r.ukHours) { edit(r.copy(ukHours = it)) }
+
             SectionTitle("Entry and layers")
             Text("One entry in a zone goes at", style = MaterialTheme.typography.bodySmall)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -503,6 +508,29 @@ private fun CopyStopSection(
     }
     Hint(CopyStopWords.summary(c, status.currency) + ". Closed and open trades both count, from when you save it.")
     if (c == status.copyStop) CopyStopWords.progress(status)?.let { Hint(it) }
+}
+
+/**
+ * The hours a channel may open trades, painted on the same UK-time week grid
+ * as a strategy. All seven days show: a signal can arrive at the weekend.
+ * Every block on saves as no grid at all, so the channel trades every hour.
+ */
+@Composable
+internal fun ChannelHoursEditor(ukHours: List<Int>?, onChange: (List<Int>?) -> Unit) {
+    val mask = HoursGrid.channelMask(ukHours)
+    var refused by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(HoursGrid.channelLine(ukHours), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).testTag("channel-hours-line"))
+        WhyLink("Tap or drag to paint the hours this channel's new signals are taken, in UK time, summer time included. " +
+            "A signal outside them is not traded. Trades already open are still managed. London opens at 08:00 and New York at 14:30, UK time.", "Hours")
+    }
+    HoursGridView(mask, rows = 7) { day, block, on ->
+        val next = HoursGrid.setMask(mask, day, block, on)
+        refused = next == null
+        next?.let { onChange(HoursGrid.channelSaved(it)) }
+    }
+    if (refused) Text("▲ At least one block stays on.", style = MaterialTheme.typography.bodySmall, color = WarnAmber)
+    if (ukHours != null) TextButton(onClick = { refused = false; onChange(null) }, modifier = Modifier.testTag("channel-hours-every")) { Text("Every hour") }
 }
 
 /** Lot size of each layer relative to the first, typed as "1, 2, 2". */

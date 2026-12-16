@@ -751,6 +751,20 @@ impl Settings {
             c.copy_stop
                 .validate()
                 .map_err(|e| format!("channel {}: {e}", c.name))?;
+            if let Some(mask) = c.uk_hours {
+                if mask.iter().any(|m| m & !0b1_1111 != 0) {
+                    return Err(format!(
+                        "channel {}: its trading hours name a block that does not exist",
+                        c.name
+                    ));
+                }
+                if mask.iter().all(|m| m & 0b1_1111 == 0) {
+                    return Err(format!(
+                        "channel {}: its trading hours have no block switched on",
+                        c.name
+                    ));
+                }
+            }
         }
         Ok(())
     }
@@ -1025,5 +1039,34 @@ mod tests {
         assert!(!s.is_watch_only("XAUUSD"));
         assert_eq!(s.strategies_for("XAUUSD").len(), 1);
         assert!(s.strategies_for("EURUSD").is_empty());
+    }
+
+    #[test]
+    fn channel_hours_grid_saves_checks_and_validates() {
+        let mut c = crate::signals::ChannelConfig::new(-1, "Desk");
+        assert!(c.hours_allow(0), "no grid is every hour");
+        let json = serde_json::to_string(&c).unwrap();
+        assert!(!json.contains("uk_hours"), "an unpainted channel saves as before");
+        // Weekdays 07-17 UK only.
+        c.uk_hours = Some([0b110, 0b110, 0b110, 0b110, 0b110, 0, 0]);
+        let back: crate::signals::ChannelConfig =
+            serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back.uk_hours, c.uk_hours);
+        // Mon 6 Jan 2025 (winter, UK = UTC).
+        let mon = 1_736_121_600;
+        assert!(!c.hours_allow(mon + 6 * 3600), "06:00 UK is off");
+        assert!(c.hours_allow(mon + 9 * 3600), "09:00 UK is on");
+        assert!(!c.hours_allow(mon + 18 * 3600), "18:00 UK is off");
+        assert!(!c.hours_allow(mon + 5 * 86_400 + 10 * 3600), "Saturday is off");
+        // Mon 7 Jul 2025 (summer): 06:30 UTC is 07:30 BST, so on.
+        let jul = 1_751_846_400;
+        assert!(c.hours_allow(jul + 6 * 3600 + 1800));
+        let mut s = Settings::default();
+        s.signal_channels.push(c.clone());
+        assert!(s.validate().is_ok());
+        s.signal_channels[0].uk_hours = Some([0; 7]);
+        assert!(s.validate().unwrap_err().contains("no block"));
+        s.signal_channels[0].uk_hours = Some([0b10_0000, 0, 0, 0, 0, 0, 0]);
+        assert!(s.validate().unwrap_err().contains("does not exist"));
     }
 }

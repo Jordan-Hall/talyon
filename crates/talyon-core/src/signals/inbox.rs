@@ -417,6 +417,11 @@ pub fn decide(
                     super::source_rules::until_text(until)
                 )));
             }
+            if msg.at_ms > 0 && !cfg.hours_allow(msg.at_ms / 1000) {
+                return Outcome::Ignore(Ignored::Refused(
+                    "outside your hours for this channel".into(),
+                ));
+            }
             if let Some(rules) = cfg.rules_for(draft.source.as_deref()) {
                 if let Some(win) = rules.session {
                     if msg.at_ms > 0 && !super::source_rules::in_session(&win, msg.at_ms / 1000) {

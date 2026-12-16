@@ -99,6 +99,11 @@ pub fn router_with(
         .route("/network", post(network_changed))
         .route("/markup", get(markup))
         .route("/market-read", get(market_read))
+        .route("/decision", get(decision))
+        .route("/decision/review", post(decision_review))
+        .route("/decision/train", post(train_trade_model))
+        .route("/decision/lm/train", post(train_trade_lm))
+        .route("/decision/lm/chat", post(chat_trade_lm))
         .route("/drawings", get(get_drawings).put(put_drawing))
         .route("/drawings/:id", axum::routing::delete(delete_drawing))
         .route(
@@ -1529,6 +1534,154 @@ async fn watch(State(st): State<AppState>, Json(req): Json<WatchRequest>) -> Res
 }
 
 /// What the chart is showing now, in plain words (crate::market_read): described, never predicted.
+#[derive(Deserialize)]
+struct DecisionQuery {
+    symbol: String,
+    #[serde(default = "default_decision_tf")]
+    tf: String,
+    #[serde(default)]
+    orderflow: Option<f64>,
+    #[serde(default)]
+    macro_bias: Option<f64>,
+    #[serde(default)]
+    hour_expectancy_r: Option<f64>,
+}
+
+fn default_decision_tf() -> String {
+    "H1".into()
+}
+
+/// Scored lean from the quote, candles, calendar, account day, and any order-flow or macro the caller passes.
+/// It does not send an order.
+async fn decision(State(st): State<AppState>, Query(q): Query<DecisionQuery>) -> Response {
+    let Some(tf) = Timeframe::parse(&q.tf) else {
+        return err(EngineError::Invalid(format!(
+            "the decision runs on M1 to D1, not {}",
+            q.tf
+        )));
+    };
+    let symbol = st.engine.broker_symbol(&q.symbol);
+    st.engine.want_symbols(std::slice::from_ref(&symbol));
+    let extras = crate::decision::Extras {
+        orderflow: q.orderflow,
+        macro_bias: q.macro_bias,
+        hour_expectancy_r: q.hour_expectancy_r,
+        ..crate::decision::Extras::default()
+    };
+    match st.engine.decide(&symbol, tf, extras).await {
+        Ok(d) => Json(d).into_response(),
+        Err(e) => err(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct ReviewBody {
+    #[serde(default)]
+    replies: Vec<String>,
+    /// When true, the gap controller fetches missing calendar, announcements and headlines itself.
+    #[serde(default)]
+    auto: bool,
+    #[serde(default)]
+    orderflow: Option<f64>,
+    #[serde(default)]
+    macro_bias: Option<f64>,
+    #[serde(default)]
+    hour_expectancy_r: Option<f64>,
+}
+
+/// The small on-device model reviews the lean and may ask for one more source.
+/// `replies` are its earlier lines. With `auto`, the same loop runs without a model.
+async fn decision_review(
+    State(st): State<AppState>,
+    Query(q): Query<DecisionQuery>,
+    Json(b): Json<ReviewBody>,
+) -> Response {
+    let Some(tf) = Timeframe::parse(&q.tf) else {
+        return err(EngineError::Invalid(format!(
+            "the decision runs on M1 to D1, not {}",
+            q.tf
+        )));
+    };
+    let symbol = st.engine.broker_symbol(&q.symbol);
+    st.engine.want_symbols(std::slice::from_ref(&symbol));
+    let extras = crate::decision::Extras {
+        orderflow: b.orderflow.or(q.orderflow),
+        macro_bias: b.macro_bias.or(q.macro_bias),
+        hour_expectancy_r: b.hour_expectancy_r.or(q.hour_expectancy_r),
+        ..crate::decision::Extras::default()
+    };
+    match st
+        .engine
+        .review(&symbol, tf, extras, &b.replies, b.auto)
+        .await
+    {
+        Ok(r) => Json(r).into_response(),
+        Err(e) => err(e),
+    }
+}
+
+/// Fit the trading decision model on this symbol's closed candles.
+async fn train_trade_model(State(st): State<AppState>, Query(q): Query<DecisionQuery>) -> Response {
+    let Some(tf) = Timeframe::parse(&q.tf) else {
+        return err(EngineError::Invalid(format!(
+            "the decision model trains on M1 to D1, not {}",
+            q.tf
+        )));
+    };
+    let symbol = st.engine.broker_symbol(&q.symbol);
+    match st.engine.train_trade_model(&symbol, tf).await {
+        Ok(m) => Json(json!({
+            "model": "trade-softmax",
+            "samples": m.samples,
+            "holdout": m.holdout,
+            "holdout_logloss": m.holdout_logloss,
+            "baseline_logloss": m.baseline_logloss,
+        }))
+        .into_response(),
+        Err(e) => err(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct LmTrainBody {
+    #[serde(default)]
+    text: String,
+}
+
+/// Train the dedicated trading language model. Optional `text` is added to the built-in trading lines.
+async fn train_trade_lm(State(st): State<AppState>, Json(b): Json<LmTrainBody>) -> Response {
+    match st.engine.train_trade_lm(&b.text) {
+        Ok(lm) => Json(json!({
+            "model": "trade-lm",
+            "samples": lm.samples,
+            "loss": lm.loss,
+            "start_loss": lm.start_loss,
+            "vocab": lm.vocab.len(),
+        }))
+        .into_response(),
+        Err(e) => err(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct LmChatBody {
+    prompt: String,
+}
+
+/// Chat directly with the locally-trained trading language model (`trade_lm.json`).
+async fn chat_trade_lm(State(st): State<AppState>, Json(b): Json<LmChatBody>) -> Response {
+    match st.engine.chat_trade_lm(&b.prompt) {
+        Ok((reply, vocab, loss)) => Json(json!({
+            "model": "trade-lm",
+            "reply": reply,
+            "vocab": vocab,
+            "loss": loss,
+        }))
+        .into_response(),
+        Err(e) => err(e),
+    }
+}
+
 async fn market_read(State(st): State<AppState>, Query(q): Query<MarkupQuery>) -> Response {
     let Some(tf) = Timeframe::parse(&q.tf) else {
         return err(EngineError::Invalid(format!(

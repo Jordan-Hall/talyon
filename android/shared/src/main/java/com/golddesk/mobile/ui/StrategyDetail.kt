@@ -508,7 +508,7 @@ internal fun HoursEditor(s: Session, weekends: Boolean = false, serverOffsetMinu
  * takes that value; a tap is a gesture that never moves.
  */
 @Composable
-private fun HoursGridView(mask: List<Int>, rows: Int, onPaint: (day: Int, block: Int, on: Boolean) -> Unit) {
+internal fun HoursGridView(mask: List<Int>, rows: Int, onPaint: (day: Int, block: Int, on: Boolean) -> Unit) {
     val cols = HoursGrid.BLOCKS.size
     val rowHeight = 40.dp
     val labelWidth = 40.dp

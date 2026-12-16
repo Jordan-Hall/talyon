@@ -595,9 +595,33 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
     suspend fun markup(symbol: String, tf: String, bars: Int = 500): Markup =
         json.decodeFromString(Markup.serializer(), get("/markup?symbol=${component(symbol)}&tf=$tf&bars=$bars"))
 
-    /** What the chart is showing now, in plain words (gd-core market_read.rs): described, never predicted. */
+    /** What the chart is showing now, in plain words (talyon-core market_read.rs): described, never predicted. */
     suspend fun marketRead(symbol: String, tf: String): MarketReading =
         json.decodeFromString(MarketReading.serializer(), get("/market-read?symbol=${component(symbol)}&tf=$tf"))
+
+    /**
+     * One step of the local decision review. `replies` are earlier on-device model lines.
+     * With `auto`, the engine fills missing calendar, announcements and headlines itself.
+     */
+    suspend fun decisionReview(symbol: String, tf: String, replies: List<String>, auto: Boolean): String {
+        val body = buildJsonObject {
+            put("auto", auto)
+            putJsonArray("replies") { for (r in replies) add(r) }
+        }.toString()
+        return post("/decision/review?symbol=${component(symbol)}&tf=${component(tf)}", body)
+    }
+
+    /** Fit the trading decision model on this market's closed candles. */
+    suspend fun trainDecisionModel(symbol: String, tf: String): String =
+        post("/decision/train?symbol=${component(symbol)}&tf=${component(tf)}")
+
+    /** Train the dedicated trading language model. `text` is extra trading lines. */
+    suspend fun trainTradeLm(text: String = ""): String =
+        post("/decision/lm/train", buildJsonObject { put("text", text) }.toString())
+
+    /** Talk directly to the locally-trained small trading language model. */
+    suspend fun chatTradeLm(prompt: String): String =
+        post("/decision/lm/chat", buildJsonObject { put("prompt", prompt) }.toString())
 
     /**
      * The assistant reader (gd-core assistant.rs): a typed or spoken request as the raw reading JSON. It only reads, so

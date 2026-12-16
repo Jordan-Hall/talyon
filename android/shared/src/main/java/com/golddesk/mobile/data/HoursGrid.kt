@@ -71,11 +71,27 @@ object HoursGrid {
      * [s] with one cell set. The last cell on cannot be switched off: a grid
      * with nothing on would never trade, so it returns null instead.
      */
-    fun set(s: Session, mask: List<Int>, day: Int, block: Int, on: Boolean): Session? {
-        val next = mask.mapIndexed { i, m -> if (i != day) m else if (on) m or (1 shl block) else m and (1 shl block).inv() }
-        if (next.all { it and ALL == 0 }) return null
-        return painted(s, next)
+    fun set(s: Session, mask: List<Int>, day: Int, block: Int, on: Boolean): Session? =
+        setMask(mask, day, block, on)?.let { painted(s, it) }
+
+    /** [mask] with one cell set, or null when that would leave nothing on. */
+    fun setMask(mask: List<Int>, day: Int, block: Int, on: Boolean): List<Int>? {
+        val next = List(7) { i -> val m = mask.getOrElse(i) { 0 } and ALL; if (i != day) m else if (on) m or (1 shl block) else m and (1 shl block).inv() }
+        return if (next.all { it == 0 }) null else next
     }
+
+    /** Every block on, every day: how a channel with no painted hours shows. */
+    val EVERY_HOUR: List<Int> = List(7) { ALL }
+
+    /** A channel's grid as shown: its painted hours, or every block when it has none. */
+    fun channelMask(ukHours: List<Int>?): List<Int> =
+        ukHours?.takeIf { it.size == 7 }?.map { it and ALL } ?: EVERY_HOUR
+
+    /** What a channel saves: null (every hour) when every block is on, so an untouched grid writes nothing. */
+    fun channelSaved(mask: List<Int>): List<Int>? = mask.map { it and ALL }.takeUnless { m -> m.all { it == ALL } }
+
+    /** "Every hour" for a channel with no painted hours, else [line]. */
+    fun channelLine(ukHours: List<Int>?): String = ukHours?.let { line(it) } ?: "Every hour"
 
     /** [s] saved as a painted grid. The broker window is cleared and the days follow the rows, so nothing else reads stale hours. */
     fun painted(s: Session, mask: List<Int>): Session =

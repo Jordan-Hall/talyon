@@ -129,8 +129,30 @@ fn run() -> Result<(), String> {
             let _lock = JobLock::take(store.root(), "replay")?;
             replay(&a, store, &symbol, max_mb)
         }
+        "export-bars" => {
+            let tf = need(&a, "tf")?;
+            let out_path = need(&a, "out")?;
+            let zone = BrokerZone::NewYorkServer;
+            let bars = bars_from_store(&store, &symbol, tf, zone, &a)?;
+            let mut file = std::io::BufWriter::new(
+                std::fs::File::create(out_path).map_err(|e| format!("{out_path}: {e}"))?,
+            );
+            use std::io::Write;
+            writeln!(file, "timestamp,open,high,low,close,tick_volume")
+                .map_err(|e| e.to_string())?;
+            for b in &bars {
+                writeln!(
+                    file,
+                    "{},{:.5},{:.5},{:.5},{:.5},{:.1}",
+                    b.time, b.open, b.high, b.low, b.close, b.volume
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            println!("exported {} {} bars to {out_path}", bars.len(), symbol);
+            Ok(())
+        }
         _ => Err(
-            "usage: gd-ticks info|fill|replay|portfolio --store DIR ... (see the source header)"
+            "usage: talyon-ticks info|fill|replay|portfolio|export-bars --store DIR ... (see the source header)"
                 .into(),
         ),
     }
