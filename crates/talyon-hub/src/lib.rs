@@ -1,4 +1,4 @@
-//! gd-hub: the centre of the gold-desk product for everyone who uses the apps.
+//! talyon-hub: the multi-tenant centre of the Talyon trading & charting platform.
 //!
 //! - **Tenants.** The platform serves several client businesses (brands);
 //!   each has its own branding, admins, staff, customers and native
@@ -96,7 +96,7 @@ pub fn load(cfg: Config) -> Result<Arc<Hub>, String> {
         .filter(|t| t.len() >= 24);
     if ingest.is_none() {
         tracing::warn!(
-            "no ingest token at {}; run `gd-hub init` -- ingest is refused until then",
+            "no ingest token at {}; run `talyon-hub init` -- ingest is refused until then",
             cfg.secret(INGEST_TOKEN).display()
         );
     }
@@ -105,7 +105,7 @@ pub fn load(cfg: Config) -> Result<Arc<Hub>, String> {
         Some(w) => {
             let pem = std::fs::read_to_string(cfg.secret(&w.vapid_key_file)).map_err(|_| {
                 format!(
-                    "webpush is configured but {} is missing; run `gd-hub vapid-keygen`",
+                    "webpush is configured but {} is missing; run `talyon-hub vapid-keygen`",
                     cfg.secret(&w.vapid_key_file).display()
                 )
             })?;
@@ -274,7 +274,7 @@ pub fn build(
         computers: Default::default(),
         native_tunnels: Default::default(),
         public_bars_cache: Mutex::new(Default::default()),
-        otel: talyon_otel::OtelExporter::from_env("gd-hub", env!("CARGO_PKG_VERSION")),
+        otel: talyon_otel::OtelExporter::from_env("talyon-hub", env!("CARGO_PKG_VERSION")),
     })
 }
 

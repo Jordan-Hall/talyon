@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCssColor, QuadBatch, QUAD_STRIDE } from "./gpuRenderer";
+import { LineBatch, LINE_STRIDE, parseCssColor, QuadBatch, QUAD_STRIDE } from "./gpuRenderer";
 
 describe("parseCssColor", () => {
   it("parses #rgb, #rrggbb, #rrggbbaa, rgb(), and rgba()", () => {
@@ -25,7 +25,7 @@ describe("parseCssColor", () => {
   });
 });
 
-describe("QuadBatch", () => {
+describe("QuadBatch & LineBatch", () => {
   it("packs 8 floats per quad, grows seamlessly, and resets without allocating", () => {
     const batch = new QuadBatch(64);
     for (let i = 0; i < 150; i++) {
@@ -47,7 +47,6 @@ describe("QuadBatch", () => {
 
   it("clips quads strictly inside the plot bounds", () => {
     const batch = new QuadBatch(64);
-    // Partially outside left/top and completely outside right
     batch.pushClippedColor(-10, -5, 30, 25, 0, 0, 100, 100, "#ffffff");
     batch.pushClippedColor(110, 10, 20, 20, 0, 0, 100, 100, "#ffffff");
     expect(batch.count).toBe(1);
@@ -56,5 +55,24 @@ describe("QuadBatch", () => {
     expect(v[1]).toBe(0);
     expect(v[2]).toBe(20);
     expect(v[3]).toBe(20);
+  });
+
+  it("packs 9 floats per instanced anti-aliased line segment", () => {
+    const lines = new LineBatch(64);
+    for (let i = 0; i < 100; i++) {
+      lines.pushSegment(i * 5, 100, i * 5 + 5, 95, 1.8, "#f59e0b", 0.9);
+    }
+    expect(lines.count).toBe(100);
+    const v = lines.view();
+    expect(v.length).toBe(100 * LINE_STRIDE);
+    expect(v[0]).toBe(0);
+    expect(v[1]).toBe(100);
+    expect(v[2]).toBe(5);
+    expect(v[3]).toBe(95);
+    expect(v[4]).toBeCloseTo(1.8, 5);
+    expect(v[8]).toBeCloseTo(0.9, 5);
+
+    lines.reset();
+    expect(lines.count).toBe(0);
   });
 });

@@ -876,7 +876,7 @@ export function MonitorPage() {
               <div className="mon-row-main">
                 <span className="mon-dot is-up" aria-hidden="true" />
                 <div>
-                  <strong>gd-hub API &amp; Web</strong>
+                  <strong>Talyon Hub API &amp; Web</strong>
                   <p>Primary hub responding normally</p>
                 </div>
               </div>

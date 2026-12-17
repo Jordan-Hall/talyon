@@ -510,7 +510,7 @@ fn d_smtp_password() -> String {
     "mail-smtp.pass".into()
 }
 fn d_smtp_helo() -> String {
-    "gd-hub".into()
+    "talyon-hub".into()
 }
 fn d_ses_region() -> String {
     "eu-west-2".into()

@@ -758,6 +758,87 @@ export function ChartPage() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [rightDock, setRightDock] = useState<"none" | "dom" | "scanner" | "analytics" | "ai">("none");
   const [sharedBanner, setSharedBanner] = useState<SharedChartSnapshot | null>(null);
+  const [syncedCrosshairTime, setSyncedCrosshairTime] = useState<number | null>(null);
+  const [replayCutoffTime, setReplayCutoffTime] = useState<number | null>(null);
+  const syncChannelRef = useRef<BroadcastChannel | null>(null);
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const ch = new BroadcastChannel("talyon-chart-sync");
+    syncChannelRef.current = ch;
+    ch.onmessage = (ev: MessageEvent) => {
+      const msg = ev.data as { kind?: string; timeSec?: number | null } | null;
+      if (msg?.kind === "crosshair") {
+        setSyncedCrosshairTime(typeof msg.timeSec === "number" ? msg.timeSec : null);
+      }
+    };
+    return () => {
+      ch.close();
+      syncChannelRef.current = null;
+    };
+  }, []);
+
+  const handleCrosshairSync = useCallback((timeSec: number | null) => {
+    setSyncedCrosshairTime(timeSec);
+    try {
+      syncChannelRef.current?.postMessage({ kind: "crosshair", timeSec });
+    } catch {
+      // Ignore BroadcastChannel errors in closed tabs
+    }
+  }, []);
+
+  const handleCreateAlertAtPrice = useCallback(
+    async (price: number) => {
+      if (!user) {
+        setTradeNotice("Sign in to save live price alerts across web & mobile.");
+        return;
+      }
+      const digits = coreState?.specs[symbol]?.digits ?? fallbackDigits(bars.map((b) => b.close));
+      const rounded = Number(price.toFixed(digits));
+      try {
+        await new AlertsApi(trading).create(draftAt(symbol, rounded));
+        setTradeNotice(`Live price alert saved: ${symbol} @ ${formatPrice(rounded, digits)} (synced to web & mobile)`);
+      } catch (e) {
+        setTradeNotice(friendlyError(e));
+      }
+    },
+    [user, coreState, symbol, bars, liveQuote, trading],
+  );
+
+  const handleQuickOrderAtPrice = useCallback(
+    async (side: "buy" | "sell", kind: "limit" | "stop", price: number) => {
+      if (!coreState) return;
+      const spec = coreState.specs[symbol];
+      const digits = spec?.digits ?? fallbackDigits(bars.map((b) => b.close));
+      const rounded = Number(price.toFixed(digits));
+      const volume = Math.max(spec?.volume_min ?? 0.01, 0.01);
+      const orderKind = `${side}_${kind}`;
+      try {
+        const res = await trading.core("/mutate", resultDecoder, "POST", {
+          client_mutation_id: `web-axis:${crypto.randomUUID()}`,
+          command: {
+            type: "pending",
+            symbol,
+            kind: orderKind,
+            price: rounded,
+            volume,
+            sl: 0,
+            tp: 0,
+            comment: "chart-axis",
+          },
+        });
+        setTradeNotice(
+          res.ok
+            ? `Placed ${side.toUpperCase()} ${kind.toUpperCase()} ${volume.toFixed(2)} lots @ ${formatPrice(rounded, digits)}`
+            : `Refused: ${res.error || "broker rejected order"}`,
+        );
+        await refreshCore();
+      } catch (e) {
+        setTradeNotice(friendlyError(e));
+      }
+    },
+    [coreState, symbol, bars, trading, refreshCore],
+  );
   const [shareStatus, setShareStatus] = useState("");
   const [closedTrades, setClosedTrades] = useState<ClosedTradeMetricInput[]>([]);
 
@@ -1115,6 +1196,11 @@ export function ChartPage() {
       ) : undefined}
       onBatchAction={connectedHere ? handleBatchAction : undefined}
       onPlaceFromBox={connectedHere ? (s, en, sl, tp) => void handlePlaceFromBox(s, en, sl, tp) : undefined}
+      onCreateAlertAtPrice={user ? (p) => void handleCreateAlertAtPrice(p) : undefined}
+      onQuickOrderAtPrice={connectedHere ? (s, k, p) => void handleQuickOrderAtPrice(s, k, p) : undefined}
+      syncedTimeSec={syncedCrosshairTime}
+      onCrosshairTimeChange={handleCrosshairSync}
+      onReplayTimeChange={setReplayCutoffTime}
       tradeNotice={tradeNotice}
       savedViews={workspace.views}
       activeViewId={workspace.activeViewId}
@@ -1392,6 +1478,9 @@ export function ChartPage() {
                     digits={coreState?.specs[pane.symbol]?.digits}
                     symbols={symbols}
                     dark={dark}
+                    syncedTimeSec={syncedCrosshairTime}
+                    onCrosshairTimeChange={handleCrosshairSync}
+                    replayCutoffTime={replayCutoffTime}
                     onSymbolChange={(nextSym) => {
                       if (linkSymbol) {
                         handlePrimarySymbolChange(nextSym);

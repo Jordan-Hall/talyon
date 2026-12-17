@@ -1,9 +1,9 @@
 {
-  "name": "gd-web",
+  "name": "talyon-web",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.3.0",
   "type": "module",
-  "description": "The brand websites: sign in, signal history, channels, charts and the app download, served by gd-hub on each brand's domain.",
+  "description": "Talyon multi-tenant SaaS trading & charting web platform, served by talyon-hub on the platform domain and custom CNAME domains.",
   "scripts": {
     "dev": "vite",
     "build": "node scripts/verify-source-encoding.mjs && tsc -b && vite build",

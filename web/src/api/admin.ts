@@ -875,4 +875,46 @@ export class Admin {
   clearTrainingRiskHold(userId: number) {
     return this.change(`/v1/admin/training/risk-reviews/${seg(userId)}/clear`, {}, "POST");
   }
+  tenantDomains(tenantId: string) {
+    return this.get(
+      `/v1/platform/tenants/${seg(tenantId)}/domains`,
+      object({
+        tenant_id: str,
+        cname_target: withDefault(nullable(str), null),
+        config_domains: withDefault(array(str), []),
+        domains: array(
+          object({
+            host: str,
+            tenant_id: str,
+            verified_ms: withDefault(nullable(num), null),
+            created_ms: num,
+            created_by: withDefault(nullable(num), null),
+          }),
+        ),
+      }),
+    );
+  }
+  addTenantDomain(tenantId: string, host: string) {
+    return this.change(`/v1/platform/tenants/${seg(tenantId)}/domains`, { host }, "POST");
+  }
+  verifyTenantDomain(tenantId: string, host: string) {
+    return this.hub.call(
+      `/v1/platform/tenants/${seg(tenantId)}/domains/${seg(host)}/verify`,
+      object({
+        ok: bool,
+        host: str,
+        verified_ms: withDefault(nullable(num), null),
+        resolved_ips: withDefault(array(str), []),
+        error: withDefault(nullable(str), null),
+      }),
+      { method: "POST" },
+    );
+  }
+  deleteTenantDomain(tenantId: string, host: string) {
+    return this.change(
+      `/v1/platform/tenants/${seg(tenantId)}/domains/${seg(host)}`,
+      {},
+      "DELETE",
+    );
+  }
 }

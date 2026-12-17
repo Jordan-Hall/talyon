@@ -156,7 +156,7 @@ pub fn routes(hub: Arc<Hub>) -> Routes {
     );
     Routes::new(hub)
         .add(g.clone(), "/health", Public, || async {
-            Json(json!({"ok": true, "service": "gd-hub"}))
+            Json(json!({"ok": true, "service": "talyon-hub"}))
         })
         .add(g.clone(), "/admin", Public, admin::page)
         .add(g.clone(), "/v1/site", Public, site::site)

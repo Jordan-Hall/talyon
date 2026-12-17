@@ -26,7 +26,7 @@ import {
   type DrawingTool,
   type ScaleMode,
 } from "./chart-math";
-import { QuadBatch, WebGL2QuadRenderer } from "./gpuRenderer";
+import { LineBatch, QuadBatch, WebGL2QuadRenderer } from "./gpuRenderer";
 import { effectiveMagnetMode, nextMagnetMode, snapToBarOhlc, type MagnetMode, type OhlcField } from "./magnet";
 import { isFormulaExpression } from "./formula";
 import { marketName } from "../signals/describe";
@@ -132,6 +132,18 @@ export interface UnifiedChartProps {
   onBatchAction?: ((action: "be_winners" | "close_winners" | "flatten_symbol") => Promise<void>) | undefined;
   tradeNotice?: string | undefined;
   onPlaceFromBox?: ((side: "buy" | "sell", entry: number, sl: number, tp: number) => void) | undefined;
+  /** Right-axis `+` or selected-drawing alert trigger: creates a live hub-backed price alert. */
+  onCreateAlertAtPrice?: ((price: number) => void) | undefined;
+  /** Right-axis `+` quick pending order placement (Limit or Stop at the clicked price). */
+  onQuickOrderAtPrice?: ((side: "buy" | "sell", kind: "limit" | "stop", price: number) => void) | undefined;
+  /** Synchronized crosshair timestamp (UTC seconds) driven by sibling panes / pop-out windows. */
+  syncedTimeSec?: number | null | undefined;
+  /** Emitted whenever this chart's crosshair moves over a bar timestamp (or leaves). */
+  onCrosshairTimeChange?: ((timeSec: number | null) => void) | undefined;
+  /** Synchronized bar-replay cutoff timestamp (UTC seconds) driven by the primary chart. */
+  replayCutoffTime?: number | null | undefined;
+  /** Emitted by the primary chart whenever bar-replay active cutoff changes. */
+  onReplayTimeChange?: ((cutoffSec: number | null) => void) | undefined;
 }
 
 const FITTED = ["upper", "lower", "middle", "trend", "cloud_a", "cloud_b"];
@@ -257,6 +269,12 @@ export function UnifiedChart({
   onBatchAction,
   tradeNotice = "",
   onPlaceFromBox,
+  onCreateAlertAtPrice,
+  onQuickOrderAtPrice,
+  syncedTimeSec = null,
+  onCrosshairTimeChange,
+  replayCutoffTime = null,
+  onReplayTimeChange,
   onCloseTrade,
   accountCurrency,
 }: UnifiedChartProps) {
@@ -264,9 +282,11 @@ export function UnifiedChart({
   const gpuCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const gpuRendererRef = useRef<WebGL2QuadRenderer | null>(null);
   const gpuBatchRef = useRef<QuadBatch>(new QuadBatch(4096));
+  const gpuLineBatchRef = useRef<LineBatch>(new LineBatch(4096));
   const [gpuActive, setGpuActive] = useState(false);
   const [magnetMode, setMagnetMode] = useState<MagnetMode>("off");
   const [magnetSnap, setMagnetSnap] = useState<{ x: number; y: number; field: OhlcField; price: number } | null>(null);
+  const [axisMenu, setAxisMenu] = useState<{ price: number; y: number } | null>(null);
   // Colours come from the design tokens, for this theme and the member's palette.
   const [palette, setPalette] = usePalette();
   const colours = useMemo(() => chartColours(dark, palette), [dark, palette]);
@@ -451,12 +471,26 @@ export function UnifiedChart({
   const fmtPrice = useCallback((p: number) => formatPrice(p, priceDigits), [priceDigits]);
 
   const activeBars = useMemo(() => {
-    const sliced = replayActive ? bars.slice(0, Math.max(10, Math.min(bars.length, replayCursor))) : bars;
+    let sliced = replayActive ? bars.slice(0, Math.max(10, Math.min(bars.length, replayCursor))) : bars;
+    if (!replayActive && replayCutoffTime !== null && replayCutoffTime !== undefined) {
+      const cut = sliced.filter((b) => b.time <= replayCutoffTime);
+      if (cut.length > 0) sliced = cut;
+    }
     if (style === "heikin_ashi") return computeHeikinAshi(sliced);
     if (style === "renko") return computeRenko(sliced);
     if (style === "range") return computeRangeBars(sliced);
     return sliced;
-  }, [bars, replayActive, replayCursor, style]);
+  }, [bars, replayActive, replayCursor, replayCutoffTime, style]);
+
+  useEffect(() => {
+    if (!onReplayTimeChange) return;
+    if (!replayActive) {
+      onReplayTimeChange(null);
+      return;
+    }
+    const last = bars[Math.max(0, Math.min(bars.length - 1, replayCursor - 1))];
+    onReplayTimeChange(last?.time ?? null);
+  }, [replayActive, replayCursor, bars, onReplayTimeChange]);
 
   // Reset both axes cleanly when switching symbol or timeframe
   useEffect(() => {
@@ -746,8 +780,10 @@ export function UnifiedChart({
     const gpu = gpuRendererRef.current;
     const useGpu = Boolean(gpu?.isActive);
     const gpuBatch = gpuBatchRef.current;
+    const gpuLineBatch = gpuLineBatchRef.current;
     if (useGpu) {
       gpuBatch.reset();
+      gpuLineBatch.reset();
       ctx.clearRect(0, 0, width, height);
       gpuBatch.pushColor(plotW, 0, axisW, height - timeH, axisBg);
       gpuBatch.pushColor(0, plotH + oscH, plotW, timeH, axisBg);
@@ -998,6 +1034,25 @@ export function UnifiedChart({
 
     const drawLineSeries = (vals: (number | null)[] | null, color: string, lw = 1.5, dash: number[] = []) => {
       if (!vals) return;
+      if (useGpu && dash.length === 0) {
+        let prevX = Number.NaN;
+        let prevY = Number.NaN;
+        for (let i = visStart; i <= visEnd; i++) {
+          const v = vals[i];
+          if (v === null || v === undefined || !Number.isFinite(v)) {
+            prevX = Number.NaN;
+            continue;
+          }
+          const x = xOfIndex(i);
+          const y = priceToY(v, minP, maxP, plotH, scaleMode);
+          if (Number.isFinite(prevX)) {
+            gpuLineBatch.pushSegment(prevX, prevY, x, y, lw, color);
+          }
+          prevX = x;
+          prevY = y;
+        }
+        return;
+      }
       ctx.save();
       ctx.strokeStyle = color;
       ctx.lineWidth = lw;
@@ -1213,10 +1268,6 @@ export function UnifiedChart({
       }
     }
 
-    if (useGpu && gpu) {
-      gpu.render(width, height, dpr, bg, gpuBatch);
-    }
-
     drawLineSeries(ema20, c.series.ema20, 1.5);
     drawLineSeries(ema50, c.series.ema50, 1.5);
     drawLineSeries(ema200, c.series.ema200, 1.6);
@@ -1224,20 +1275,37 @@ export function UnifiedChart({
     drawLineSeries(vwap, c.series.vwap, 1.6);
 
     if (supertrend) {
-      ctx.save();
-      ctx.lineWidth = 1.8;
-      for (let i = Math.max(1, visStart); i <= visEnd; i++) {
-        const prev = supertrend[i - 1];
-        const cur = supertrend[i];
-        if (!prev || !cur || prev.value === null || cur.value === null) continue;
-        if (prev.dir !== cur.dir) continue;
-        ctx.strokeStyle = cur.dir === 1 ? up : down;
-        ctx.beginPath();
-        ctx.moveTo(xOfIndex(i - 1), priceToY(prev.value, minP, maxP, plotH, scaleMode));
-        ctx.lineTo(xOfIndex(i), priceToY(cur.value, minP, maxP, plotH, scaleMode));
-        ctx.stroke();
+      if (useGpu) {
+        for (let i = Math.max(1, visStart); i <= visEnd; i++) {
+          const prev = supertrend[i - 1];
+          const cur = supertrend[i];
+          if (!prev || !cur || prev.value === null || cur.value === null) continue;
+          if (prev.dir !== cur.dir) continue;
+          gpuLineBatch.pushSegment(
+            xOfIndex(i - 1),
+            priceToY(prev.value, minP, maxP, plotH, scaleMode),
+            xOfIndex(i),
+            priceToY(cur.value, minP, maxP, plotH, scaleMode),
+            1.8,
+            cur.dir === 1 ? up : down,
+          );
+        }
+      } else {
+        ctx.save();
+        ctx.lineWidth = 1.8;
+        for (let i = Math.max(1, visStart); i <= visEnd; i++) {
+          const prev = supertrend[i - 1];
+          const cur = supertrend[i];
+          if (!prev || !cur || prev.value === null || cur.value === null) continue;
+          if (prev.dir !== cur.dir) continue;
+          ctx.strokeStyle = cur.dir === 1 ? up : down;
+          ctx.beginPath();
+          ctx.moveTo(xOfIndex(i - 1), priceToY(prev.value, minP, maxP, plotH, scaleMode));
+          ctx.lineTo(xOfIndex(i), priceToY(cur.value, minP, maxP, plotH, scaleMode));
+          ctx.stroke();
+        }
+        ctx.restore();
       }
-      ctx.restore();
     }
 
     const studyPlot: StudyPlot = { from: visStart, to: visEnd, width: plotW, barW, x: xOfIndex, xTime: xOfTime };
@@ -1538,6 +1606,10 @@ export function UnifiedChart({
 
     drawLineSeries(compare?.values ?? null, c.series.ema50, 1.8);
 
+    if (useGpu && gpu) {
+      gpu.render(width, height, dpr, bg, gpuBatch, gpuLineBatch, { plotW, plotH });
+    }
+
     const marked = drawings.find((d) => d.id === selectedId);
     if (marked) {
       ctx.lineWidth = 1.5;
@@ -1719,6 +1791,19 @@ export function UnifiedChart({
         ctx.stroke();
       }
       ctx.restore();
+    } else if (syncedTimeSec !== null && syncedTimeSec !== undefined && activeBars.length > 0) {
+      const sx = xOfTime(syncedTimeSec);
+      if (sx >= 0 && sx <= plotW) {
+        ctx.save();
+        ctx.strokeStyle = withAlpha(accent, 0.72);
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(sx, 0);
+        ctx.lineTo(sx, plotH);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     ctx.restore();
@@ -1985,6 +2070,7 @@ export function UnifiedChart({
     compare,
     gpuActive,
     magnetSnap,
+    syncedTimeSec,
   ]);
 
   const latestBar = activeBars[activeBars.length - 1];
@@ -2003,6 +2089,16 @@ export function UnifiedChart({
   }, [crosshair, activeBars.length, indexOfX]);
   const hudBar = activeBars[hudIndex] ?? latestBar;
   const floatingPnl = paperPos ? (paperPos.buy ? lastClose - paperPos.entry : paperPos.entry - lastClose) : 0;
+
+  useEffect(() => {
+    if (!onCrosshairTimeChange) return;
+    if (!crosshair || crosshair.x > plotW || crosshair.y > plotH || activeBars.length === 0) {
+      onCrosshairTimeChange(null);
+      return;
+    }
+    const idx = Math.max(0, Math.min(activeBars.length - 1, Math.floor(indexOfX(crosshair.x))));
+    onCrosshairTimeChange(activeBars[idx]?.time ?? null);
+  }, [crosshair, plotW, plotH, activeBars, indexOfX, onCrosshairTimeChange]);
 
   function zoneAt(x: number, y: number): "plot" | "y-axis" | "x-axis" {
     if (x >= plotW && y < plotH + oscH) return "y-axis";
@@ -2481,6 +2577,24 @@ export function UnifiedChart({
                     </button>
                   );
                 })()}
+              {onCreateAlertAtPrice &&
+                selected.points.length > 0 &&
+                ["hline", "hray", "trend_line", "rect", "price_range"].includes(selected.tool) && (
+                  <button
+                    type="button"
+                    className="uc-chip"
+                    onClick={() => {
+                      const pts = selected.points;
+                      const level =
+                        pts.length >= 2 && (selected.tool === "rect" || selected.tool === "price_range")
+                          ? (pts[0]!.price + pts[1]!.price) * 0.5
+                          : pts[pts.length - 1]!.price;
+                      onCreateAlertAtPrice(level);
+                    }}
+                  >
+                    Alert @ {fmtPrice(selected.points[selected.points.length - 1]!.price)}
+                  </button>
+                )}
               <button type="button" className="uc-chip" onClick={() => deleteDrawing(selected.id)}>
                 Delete
               </button>
@@ -2559,6 +2673,100 @@ export function UnifiedChart({
               </button>
             </div>
           )}
+
+          {/* Right-Axis `+` Quick Action Button (Alert / Pending Order / H-Line at hovered price) */}
+          {crosshair && crosshair.x <= plotW && crosshair.y >= 14 && crosshair.y <= plotH - 14 && !axisMenu && (
+            <button
+              type="button"
+              className="uc-axis-plus"
+              style={{ left: `${plotW - 12}px`, top: `${crosshair.y}px` }}
+              title="Quick alert, order, or line at this price"
+              aria-label="Quick actions at hovered price"
+              onClick={() => {
+                const cp = magnetSnap ? magnetSnap.price : yToPrice(crosshair.y, minP, maxP, plotH, scaleMode);
+                setAxisMenu({ price: cp, y: crosshair.y });
+              }}
+            >
+              +
+            </button>
+          )}
+          {axisMenu && (() => {
+            const refPrice = liveQuote && liveQuote.bid > 0 ? liveQuote.bid : lastClose;
+            const buyKind: "limit" | "stop" = axisMenu.price <= refPrice ? "limit" : "stop";
+            const sellKind: "limit" | "stop" = axisMenu.price >= refPrice ? "limit" : "stop";
+            const menuTop = Math.max(8, Math.min(plotH - 150, axisMenu.y - 16));
+            return (
+              <div
+                className="uc-axis-menu"
+                role="menu"
+                aria-label="Quick actions at price"
+                style={{ right: `${axisW + 8}px`, top: `${menuTop}px` }}
+              >
+                <div className="uc-axis-menu-head">
+                  <span>{symbol} @ {fmtPrice(axisMenu.price)}</span>
+                  <button type="button" className="uc-pine-act" aria-label="Close" onClick={() => setAxisMenu(null)}>
+                    ×
+                  </button>
+                </div>
+                {onCreateAlertAtPrice && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="uc-axis-menu-item"
+                    onClick={() => {
+                      onCreateAlertAtPrice(axisMenu.price);
+                      setAxisMenu(null);
+                    }}
+                  >
+                    Set Price Alert @ {fmtPrice(axisMenu.price)}
+                  </button>
+                )}
+                {onQuickOrderAtPrice && (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="uc-axis-menu-item is-buy"
+                      onClick={() => {
+                        onQuickOrderAtPrice("buy", buyKind, axisMenu.price);
+                        setAxisMenu(null);
+                      }}
+                    >
+                      Buy {buyKind === "limit" ? "Limit" : "Stop"} @ {fmtPrice(axisMenu.price)}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="uc-axis-menu-item is-sell"
+                      onClick={() => {
+                        onQuickOrderAtPrice("sell", sellKind, axisMenu.price);
+                        setAxisMenu(null);
+                      }}
+                    >
+                      Sell {sellKind === "limit" ? "Limit" : "Stop"} @ {fmtPrice(axisMenu.price)}
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="uc-axis-menu-item"
+                  onClick={() => {
+                    const t = activeBars[activeBars.length - 1]?.time ?? Math.floor(Date.now() / 1000);
+                    pushDrawing({
+                      id: `d-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                      tool: "hline",
+                      points: [{ time: t, price: axisMenu.price }],
+                      color: colours.lastPrice,
+                    });
+                    setAxisMenu(null);
+                  }}
+                >
+                  Draw Horizontal Line @ {fmtPrice(axisMenu.price)}
+                </button>
+              </div>
+            );
+          })()}
 
           {/* Axis Corner Box (Auto-Scale Toggle + Fit Reset — Zero Overlap with Candles!) */}
           <div className="uc-axis-corner" aria-label="Axis controls">
@@ -3461,7 +3669,7 @@ export function UnifiedChart({
                 <div className="uc-sheet-row">
                   <span className="uc-sheet-label">Renderer</span>
                   <span className="uc-chip">
-                    {gpuActive ? "WebGL2 GPU (1-draw instanced)" : "Canvas 2D"}
+                    {gpuActive ? "WebGL2 GPU (2-draw instanced)" : "Canvas 2D"}
                   </span>
                 </div>
                 <div className="uc-sheet-row" role="group" aria-label="Colours for profit and loss">

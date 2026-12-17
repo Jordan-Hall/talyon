@@ -14,6 +14,9 @@ interface SecondaryChartPaneProps {
   digits?: number | undefined;
   symbols: string[];
   dark: boolean;
+  syncedTimeSec?: number | null | undefined;
+  onCrosshairTimeChange?: ((timeSec: number | null) => void) | undefined;
+  replayCutoffTime?: number | null | undefined;
   onSymbolChange: (s: string) => void;
   onTimeframeChange: (tf: Timeframe) => void;
 }
@@ -25,6 +28,9 @@ export function SecondaryChartPane({
   digits,
   symbols,
   dark,
+  syncedTimeSec = null,
+  onCrosshairTimeChange,
+  replayCutoffTime = null,
   onSymbolChange,
   onTimeframeChange,
 }: SecondaryChartPaneProps) {
@@ -65,6 +71,9 @@ export function SecondaryChartPane({
       loadCompare={loadCompare}
       onSymbolChange={onSymbolChange}
       onTimeframeChange={onTimeframeChange}
+      syncedTimeSec={syncedTimeSec}
+      onCrosshairTimeChange={onCrosshairTimeChange}
+      replayCutoffTime={replayCutoffTime}
       loading={loading && bars.length === 0}
     />
   );

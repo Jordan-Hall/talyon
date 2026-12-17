@@ -768,7 +768,7 @@ async fn fetch_standalone_public_bars(
             let got = async {
                 let resp = http
                     .get(&url)
-                    .header("User-Agent", "gd-hub/1.0")
+                    .header("User-Agent", "talyon-hub/1.0")
                     .send()
                     .await
                     .map_err(|e| format!("coinbase candles: {e}"))?;
@@ -828,7 +828,7 @@ async fn fetch_standalone_public_bars(
             format!("https://api.kraken.com/0/public/OHLC?pair={kraken_pair}&interval={interval}");
         if let Ok(resp) = http
             .get(&url)
-            .header("User-Agent", "gd-hub/1.0")
+            .header("User-Agent", "talyon-hub/1.0")
             .send()
             .await
         {

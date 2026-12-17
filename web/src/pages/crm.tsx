@@ -1178,6 +1178,7 @@ function Brands({ admin }: { admin: Admin }) {
                   {t.name} · {t.id}
                 </h3>
                 <BrandOwnerForm admin={admin} tenant={t.id} />
+                <BrandDomainsPanel admin={admin} tenant={t.id} />
                 <p>
                   {t.status} ·{" "}
                   {channels.map((c) => c.name).join(", ") || "No channels"}
@@ -1258,6 +1259,100 @@ function BrandOwnerForm({ admin, tenant }: { admin: Admin; tenant: string }) {
           </Notice>
         )}
       </form>
+    </details>
+  );
+}
+function BrandDomainsPanel({ admin, tenant }: { admin: Admin; tenant: string }) {
+  const [open, setOpen] = useState(false);
+  const [host, setHost] = useState("");
+  const [note, setNote] = useState("");
+  const [data, reload] = useLoad(
+    () => (open ? admin.tenantDomains(tenant) : Promise.resolve(null)),
+    [admin, tenant, open],
+  );
+  const add = useSubmit(async () => {
+    const clean = host.trim().toLowerCase();
+    if (!clean) return;
+    setNote("");
+    await admin.addTenantDomain(tenant, clean);
+    setHost("");
+    reload();
+  });
+  return (
+    <details
+      onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
+    >
+      <summary>Custom CNAME domains</summary>
+      {open && (
+        <Result value={data}>
+          {(info) =>
+            info ? (
+              <div>
+                {info.cname_target && (
+                  <p className="muted small">
+                    Point a DNS <code>CNAME</code> record to{" "}
+                    <code>{info.cname_target}</code>, then add and verify the
+                    domain below.
+                  </p>
+                )}
+                {info.config_domains.length > 0 && (
+                  <p className="muted small">
+                    Config domains: {info.config_domains.join(", ")}
+                  </p>
+                )}
+                {info.domains.length === 0 ? (
+                  <p className="muted small">No custom CNAME domains attached yet.</p>
+                ) : (
+                  <ul>
+                    {info.domains.map((d) => (
+                      <li key={d.host}>
+                        <code>{d.host}</code> ·{" "}
+                        {d.verified_ms ? "Verified" : "Pending DNS"}{" "}
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setNote("");
+                            const res = await admin.verifyTenantDomain(tenant, d.host);
+                            setNote(
+                              res.ok
+                                ? `Verified ${res.host} (${res.resolved_ips.join(", ")})`
+                                : res.error || `DNS not resolving for ${res.host} yet.`,
+                            );
+                            reload();
+                          }}
+                        >
+                          Verify DNS
+                        </button>{" "}
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await admin.deleteTenantDomain(tenant, d.host);
+                            setNote(`Removed ${d.host}`);
+                            reload();
+                          }}
+                        >
+                          Remove
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <form onSubmit={add.submit}>
+                  <Field
+                    label="Custom domain (e.g. app.clientbrand.com)"
+                    value={host}
+                    onValue={setHost}
+                    required
+                  />
+                  <button disabled={add.busy}>Add CNAME domain</button>
+                  <ErrorNote message={add.error} />
+                  {note && <Notice>{note}</Notice>}
+                </form>
+              </div>
+            ) : null
+          }
+        </Result>
+      )}
     </details>
   );
 }

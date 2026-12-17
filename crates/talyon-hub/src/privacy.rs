@@ -377,7 +377,7 @@ pub fn export(
         out.insert(p.name.into(), Value::Array(list));
     }
     Ok(Some(json!({
-        "format": "gd-hub personal data export v1",
+        "format": "talyon-hub personal data export v1",
         "generated_ms": now_ms,
         "user_id": user,
         "brand": tenant,

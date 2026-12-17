@@ -85,7 +85,7 @@ impl Drop for SurrealConn {
 fn runtime() -> Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
-        .thread_name("gd-hub-surreal")
+        .thread_name("talyon-hub-surreal")
         // SurrealDB 4 nests its query futures deeper than 3 did: on tokio's default
         // 2 MiB the in-memory engine overflowed the stack in the tests (15 Nov).
         .thread_stack_size(8 * 1024 * 1024)

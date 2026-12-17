@@ -485,24 +485,64 @@ fun ServerPicker(value: String, onChange: (String) -> Unit) {
     }
     if (open) ModalBottomSheet(onDismissRequest = { open = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         var filter by remember { mutableStateOf("") }
+        var remoteResults by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+        var searchingRemote by remember { mutableStateOf(false) }
+        val context = LocalContext.current
+        LaunchedEffect(filter) {
+            val q = filter.trim()
+            if (q.length < 2) {
+                remoteResults = emptyList()
+                searchingRemote = false
+                return@LaunchedEffect
+            }
+            kotlinx.coroutines.delay(280)
+            val hub = HubRuntime.session(context)
+            if (hub?.auth?.state?.value !is HubAuthState.SignedIn) {
+                remoteResults = emptyList()
+                searchingRemote = false
+                return@LaunchedEffect
+            }
+            searchingRemote = true
+            remoteResults = runCatching { hub.client.searchMt5Servers(q) }.getOrDefault(emptyList())
+            searchingRemote = false
+        }
         val all = BrokerServers.vantage
-        val shown = all.filter { it.contains(filter.trim(), ignoreCase = true) }
+        val localShown = all.filter { it.contains(filter.trim(), ignoreCase = true) }
+        val merged = remember(localShown, remoteResults) {
+            val seen = HashSet<String>()
+            val out = ArrayList<Pair<String, String>>()
+            for (name in localShown) {
+                if (seen.add(name.lowercase())) out.add(name to "")
+            }
+            for ((name, company) in remoteResults) {
+                if (seen.add(name.lowercase())) out.add(name to company)
+            }
+            out
+        }
         Column(Modifier.padding(horizontal = Space.l).padding(bottom = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             Text("Your server", style = MaterialTheme.typography.headlineSmall)
-            Hint("It is in the email from your broker, and in MT5 under your account name.")
-            OutlinedTextField(filter, { filter = it }, label = { Text("Search, e.g. Live 3") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Hint("Search any MT5 broker globally (e.g. Vantage, FTMO, ICMarkets, Exness) or pick from the list.")
+            OutlinedTextField(filter, { filter = it }, label = { Text("Search any MT5 broker or server") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            if (searchingRemote) {
+                Text("Searching global MT5 directory…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                items(shown) { name ->
+                items(merged) { (name, company) ->
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = MinTap).clickable { haptic(Haptic.Tick); onChange(name); open = false }.padding(horizontal = Space.s),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(if (name == value) "● " else "", color = MaterialTheme.colorScheme.primary)
-                        Text(name, style = MaterialTheme.typography.bodyLarge)
+                        Column(Modifier.weight(1f)) {
+                            Text(name, style = MaterialTheme.typography.bodyLarge)
+                            if (company.isNotEmpty()) {
+                                Text(company, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
                 val typed = filter.trim()
-                if (typed.isNotEmpty() && all.none { it.equals(typed, ignoreCase = true) }) item {
+                if (typed.isNotEmpty() && merged.none { it.first.equals(typed, ignoreCase = true) }) item {
                     TextButton(onClick = { onChange(typed); open = false }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) {
                         Text("Use “$typed”")
                     }

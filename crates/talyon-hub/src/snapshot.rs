@@ -217,7 +217,7 @@ impl HttpFetcher {
                 .timeout(TIMEOUT)
                 .connect_timeout(Duration::from_secs(5))
                 .user_agent(concat!(
-                    "gd-hub/",
+                    "talyon-hub/",
                     env!("CARGO_PKG_VERSION"),
                     " (signal snapshot; one fetch per link)"
                 ))

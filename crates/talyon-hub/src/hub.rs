@@ -1218,7 +1218,7 @@ async fn refresh_public_paper_quotes(
             );
             if let Ok(resp) = client
                 .get(&url)
-                .header("User-Agent", "gd-hub/1.0")
+                .header("User-Agent", "talyon-hub/1.0")
                 .send()
                 .await
             {
@@ -1272,7 +1272,7 @@ async fn refresh_public_paper_quotes(
             let url = format!("https://api.twelvedata.com/quote?symbol={list}&apikey={key}");
             if let Ok(resp) = client
                 .get(&url)
-                .header("User-Agent", "gd-hub/1.0")
+                .header("User-Agent", "talyon-hub/1.0")
                 .send()
                 .await
             {
@@ -1316,7 +1316,7 @@ async fn refresh_public_paper_quotes(
         let url = format!("https://api.exchange.coinbase.com/products/{pair}/ticker");
         if let Ok(resp) = client
             .get(&url)
-            .header("User-Agent", "gd-hub/1.0")
+            .header("User-Agent", "talyon-hub/1.0")
             .send()
             .await
         {
@@ -1343,7 +1343,7 @@ async fn refresh_public_paper_quotes(
         let url = "https://api.kraken.com/0/public/Ticker?pair=PAXGUSD";
         if let Ok(resp) = client
             .get(url)
-            .header("User-Agent", "gd-hub/1.0")
+            .header("User-Agent", "talyon-hub/1.0")
             .send()
             .await
         {

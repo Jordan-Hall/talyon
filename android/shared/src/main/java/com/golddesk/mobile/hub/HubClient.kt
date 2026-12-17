@@ -234,6 +234,20 @@ class HubClient(
     suspend fun liveOrderFlow(symbol: String, sinceMs: Long): String =
         authed("/v1/orderflow/live?sym=${java.net.URLEncoder.encode(symbol, "UTF-8")}&since=$sinceMs")
 
+    /** Live search of the global MT5 broker server directory (`GET /v1/mt5/servers?q=...`). */
+    suspend fun searchMt5Servers(query: String): List<Pair<String, String>> {
+        val q = query.trim()
+        if (q.length < 2) return emptyList()
+        val raw = authed("/v1/mt5/servers?q=${java.net.URLEncoder.encode(q, "UTF-8")}")
+        val arr = HubJson.parseToJsonElement(raw).jsonObject["servers"]?.jsonArray ?: return emptyList()
+        return arr.mapNotNull { el ->
+            val o = el.jsonObject
+            val name = o["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val company = o["company"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (name.isEmpty()) null else name to company
+        }
+    }
+
     suspend fun memberLiveAlerts(on: Boolean): String = authed("/v1/me/live-alerts","PUT","{\"on\":$on}".toRequestBody(jsonType),refreshOn401=false)
 
     suspend fun ownTraderProfile(): String = authed("/v1/me/trader-profile")

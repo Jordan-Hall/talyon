@@ -93,7 +93,7 @@ fn main() {
         Some("migrate-to-surreal") => migrate_to_surreal(&cfg, &args),
         Some("surreal-preflight") => surreal_preflight(&cfg, &args),
         Some("copy-back-from-surreal") => copy_back_from_surreal(&cfg, &args),
-        _ => Err("usage: gd-hub init | create-tenant --id ID --name N [--accent #rrggbb] | create-user --email E [--name N] [--tenant ID] [--role KEY] | reset-2fa --email E [--tenant ID] | require-password-change --email E [--tenant ID] | retire-strategy-channels | remove-channels --ids ID,ID | name-topics --channel ID [--file F] | mail-check [--provider smtp|ses] | mail-test --to ADDRESS [--provider smtp] | vapid-keygen | migrate-to-surreal [--from F] [--dry-run | --into URL] [--verify-only] [--samples N] | surreal-preflight [--into URL] | serve   [--config FILE]".into()),
+        _ => Err("usage: talyon-hub init | create-tenant --id ID --name N [--accent #rrggbb] | create-user --email E [--name N] [--tenant ID] [--role KEY] | reset-2fa --email E [--tenant ID] | require-password-change --email E [--tenant ID] | retire-strategy-channels | remove-channels --ids ID,ID | name-topics --channel ID [--file F] | mail-check [--provider smtp|ses] | mail-test --to ADDRESS [--provider smtp] | vapid-keygen | migrate-to-surreal [--from F] [--dry-run | --into URL] [--verify-only] [--samples N] | surreal-preflight [--into URL] | serve   [--config FILE]".into()),
     };
     if let Err(e) = result {
         fail(&e);
@@ -101,7 +101,7 @@ fn main() {
 }
 
 fn fail(msg: &str) -> ! {
-    eprintln!("gd-hub: {msg}");
+    eprintln!("talyon-hub: {msg}");
     std::process::exit(1)
 }
 
@@ -794,7 +794,7 @@ fn serve(cfg: Config) -> Result<(), String> {
         let listener = tokio::net::TcpListener::bind(bind)
             .await
             .map_err(|e| format!("bind {bind}: {e}"))?;
-        tracing::info!("gd-hub listening on http://{bind}");
+        tracing::info!("talyon-hub listening on http://{bind}");
         let app = talyon_hub::api::router(hub)
             .into_make_service_with_connect_info::<std::net::SocketAddr>();
         axum::serve(listener, app)

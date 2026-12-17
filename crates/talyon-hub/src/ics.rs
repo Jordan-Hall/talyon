@@ -122,7 +122,7 @@ pub fn entry(tenant: &str, m: &Meetup, booking: Option<Booking>, member: bool) -
         };
     }
     Entry {
-        uid: format!("event-{}@{tenant}.gd-hub", m.id),
+        uid: format!("event-{}@{tenant}.talyon-hub", m.id),
         title,
         description,
         location,
@@ -140,7 +140,7 @@ pub fn calendar(name: &str, entries: &[Entry], now: i64) -> String {
     for l in [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
-        "PRODID:-//gd-hub//events//EN",
+        "PRODID:-//talyon-hub//events//EN",
         "CALSCALE:GREGORIAN",
         "METHOD:PUBLISH",
     ] {
@@ -320,7 +320,7 @@ mod tests {
     #[test]
     fn a_calendar_has_one_vevent_per_entry_and_marks_cancellations() {
         let e = |cancelled| Entry {
-            uid: "event-1@tmt.gd-hub".into(),
+            uid: "event-1@tmt.talyon-hub".into(),
             title: "Meet-up, London".into(),
             description: String::new(),
             location: "1 Gold St".into(),
