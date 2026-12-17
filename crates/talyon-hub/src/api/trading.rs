@@ -614,15 +614,15 @@ pub async fn proxy(
         url.push_str(query);
     }
     // No forwarding caller headers, tokens, destinations or automatic mutation retries.
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|_| {
-            ApiError(
-                StatusCode::BAD_GATEWAY,
-                "trading connection unavailable".into(),
-            )
-        })?;
+    // Reuse a shared no-redirect HTTP client so local desk proxies keep TCP connections pooled.
+    static PROXY_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    let client = PROXY_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .pool_max_idle_per_host(16)
+            .build()
+            .expect("trading proxy http client")
+    });
     let request = client
         .request(method.clone(), url)
         .bearer_auth(token)

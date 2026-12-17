@@ -526,6 +526,8 @@ export function ChartPage() {
         sl: p.sl,
         tp: p.tp,
         pnl: p.profit + p.swap + p.commission,
+        tickSize: coreState.specs[p.symbol]?.tick_size,
+        tickValue: coreState.specs[p.symbol]?.tick_value,
       }));
     const ords: LiveChartTrade[] = coreState.orders
       .filter((o) => o.symbol.toUpperCase() === symUp)
@@ -538,6 +540,9 @@ export function ChartPage() {
         sl: o.sl,
         tp: o.tp,
         pnl: 0,
+        kind: o.kind,
+        tickSize: coreState.specs[o.symbol]?.tick_size,
+        tickValue: coreState.specs[o.symbol]?.tick_value,
       }));
     return [...pos, ...ords];
   }, [coreState, symbol]);
@@ -574,6 +579,27 @@ export function ChartPage() {
             ? `Updated #${ticket} ${role.toUpperCase()} → ${rounded}`
             : `Refused: ${res.error || "broker rejected edit"}`,
         );
+        await refreshCore();
+      } catch (e) {
+        setTradeNotice(friendlyError(e));
+      }
+    },
+    [coreState, trading, refreshCore],
+  );
+
+  const handleCloseTrade = useCallback(
+    async (ticket: number) => {
+      if (!coreState) return;
+      const trade =
+        coreState.positions.find((p) => p.ticket === ticket) ??
+        coreState.orders.find((o) => o.ticket === ticket);
+      if (!trade) {
+        setTradeNotice(`#${ticket} is no longer open.`);
+        return;
+      }
+      try {
+        const result = await runGroup(trading, coreState, [trade], { action: "close" });
+        setTradeNotice(groupResultWords(result, 1));
         await refreshCore();
       } catch (e) {
         setTradeNotice(friendlyError(e));
@@ -940,7 +966,7 @@ export function ChartPage() {
         {
           id: "act-close-win",
           category: "Action",
-          title: "Close All Winning Positions",
+          title: "Close all in profit",
           onSelect: () => void handleBatchAction("close_winners"),
         },
       );
@@ -1063,6 +1089,8 @@ export function ChartPage() {
       activeAtmId={workspace.activeAtmId}
       onSelectAtm={handleSelectAtm}
       onModifyTradeLine={connectedHere ? handleModifyTradeLine : undefined}
+      onCloseTrade={connectedHere ? handleCloseTrade : undefined}
+      accountCurrency={coreState?.currency}
       tradePanel={connectedHere && coreState ? (
         <MergedTrades api={trading} state={coreState} ready={coreState.engine.armed} refresh={refreshCore}
           report={(e) => setTradeNotice(friendlyError(e))} symbol={symbol} />

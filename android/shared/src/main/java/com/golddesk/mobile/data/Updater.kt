@@ -253,6 +253,8 @@ class Updater(private val context: Context) {
         return offer
     }
 
+    private val releaseJson = Json { ignoreUnknownKeys = true }
+
     /**
      * A downloaded release still waiting in cache that is newer than the running
      * build. Used so backing out of Android's install confirmation or resuming
@@ -261,7 +263,7 @@ class Updater(private val context: Context) {
     fun cachedOffer(): AppRelease? {
         if (!selfUpdates()) return null
         val raw = context.getSharedPreferences("gold-desk-update", Context.MODE_PRIVATE).getString(KEY_CACHED_RELEASE, null) ?: return null
-        val release = runCatching { Json { ignoreUnknownKeys = true }.decodeFromString(AppRelease.serializer(), raw) }.getOrNull() ?: return null
+        val release = runCatching { releaseJson.decodeFromString(AppRelease.serializer(), raw) }.getOrNull() ?: return null
         val apk = File(File(context.cacheDir, "updates"), "talyon.apk")
         if (!readyFor(release, apk)) return null
         return release.takeIf { offered(it, context.packageName, BuildConfig.BUILD_STAMP, BuildConfig.APP_VERSION_CODE, installId()) }

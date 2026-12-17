@@ -633,6 +633,8 @@ pub struct Engine {
     day_equity_ms: Mutex<i64>,
     rule_state: Mutex<RuleState>,
     daily_latch: Mutex<DailyTargetLatch>,
+    /// When "close all when in profit" last fired (ms), until its basket is gone.
+    close_in_profit_fired: Mutex<Option<i64>>,
     builders: Mutex<HashMap<String, LiveBarBuilder>>,
     levels: RwLock<HashMap<String, Vec<f64>>>,
     markup_cache: RwLock<HashMap<(String, String), (usize, i64, Markup)>>,
@@ -766,6 +768,7 @@ impl Engine {
             day_equity_ms: Mutex::new(0),
             rule_state: Mutex::new(rule_state),
             daily_latch: Mutex::new(daily_latch),
+            close_in_profit_fired: Mutex::new(None),
             builders: Mutex::new(HashMap::new()),
             levels: RwLock::new(HashMap::new()),
             markup_cache: RwLock::new(HashMap::new()),
@@ -1390,6 +1393,76 @@ impl Engine {
         })
     }
 
+    /// "Close all when in profit": once per trigger, close every position in
+    /// scope when together they reach the target. The latch clears when none
+    /// of them is left open, so the next basket can trigger again.
+    async fn run_close_in_profit(&self, snap: &AccountSnapshot) {
+        let rule = self.settings().close_in_profit;
+        if !rule.enabled || !self.armed() {
+            *self.close_in_profit_fired.lock().unwrap() = None;
+            return;
+        }
+        if rules::close_in_profit::in_scope(&rule, &snap.positions).is_empty() {
+            *self.close_in_profit_fired.lock().unwrap() = None;
+            return;
+        }
+        let fired = {
+            let mut latch = self.close_in_profit_fired.lock().unwrap();
+            if latch.is_some() {
+                return;
+            }
+            let cmds = rules::close_in_profit::close_in_profit(&rule, &snap.positions, snap.equity);
+            if cmds.is_empty() {
+                return;
+            }
+            let at = now_ms();
+            *latch = Some(at);
+            (at, cmds)
+        };
+        let (at, cmds) = fired;
+        let net: f64 = rules::close_in_profit::in_scope(&rule, &snap.positions)
+            .iter()
+            .map(|p| rules::daily_target::net_open(p))
+            .sum();
+        let scope = if rule.symbol.trim().is_empty() {
+            "all trades".to_string()
+        } else {
+            rule.symbol.trim().to_string()
+        };
+        self.emit(Event::Warning {
+            message: format!(
+                "close all when in profit: {scope} up {net:+.2} {}, closing {} trade(s)",
+                snap.currency,
+                cmds.len()
+            ),
+        });
+        let account = short_hash(&format!("{}@{}", snap.login, snap.server));
+        for cmd in cmds {
+            let ticket = cmd.target().map(|t| t.1).unwrap_or_default();
+            let id = format!("cip:{account}:{at}:{ticket}");
+            match self
+                .mutate_inner(
+                    MutateRequest {
+                        client_mutation_id: id,
+                        command: cmd,
+                        risk_cash: None,
+                    },
+                    true,
+                    false,
+                )
+                .await
+            {
+                Ok(r) if r.ok => {}
+                Ok(r) => self.emit(Event::Warning {
+                    message: format!("close all when in profit: could not close {ticket}: {}", r.error),
+                }),
+                Err(e) => self.emit(Event::Warning {
+                    message: format!("close all when in profit: could not close {ticket}: {e}"),
+                }),
+            }
+        }
+    }
+
     pub fn daily_target_state(&self) -> Option<DailyTargetState> {
         let rule = self.settings().daily_target;
         if !rule.enabled {
@@ -1642,8 +1715,7 @@ impl Engine {
                             || (p.equity - snap.equity).abs() > 1e-9
                     })
                     .unwrap_or(true);
-                let mut pruned_risk = false;
-                {
+                let pruned_risk = {
                     let mut st = self.rule_state.lock().unwrap();
                     self.load_layered(&mut st, &snap);
                     let before = st.layered.len();
@@ -1652,8 +1724,8 @@ impl Engine {
                     if st.layered.len() != before {
                         self.save_layered(&st);
                     }
-                    pruned_risk = st.layer_risk.len() != risk_before;
-                }
+                    st.layer_risk.len() != risk_before
+                };
                 if pruned_risk {
                     self.save_layer_risk();
                 }
@@ -1743,6 +1815,7 @@ impl Engine {
                 self.update_stream();
                 self.note_day_equity(snap.equity);
                 let _ = self.evaluate_daily_target(&snap).await;
+                self.run_close_in_profit(&snap).await;
                 self.modular_on_snapshot(&snap).await;
                 Ok(())
             }
@@ -2970,9 +3043,10 @@ impl Engine {
                     .map_err(EngineError::from)?;
             }
             // "Pause around big news": global news blackout OR per-strategy `pause_on_news` flag.
+            // Strategy client_mutation_ids are `st:<id>:<sym>:<tf>:<ts>` and comments are `st:<id>#<hash>`.
             let strat_news_pause = id
                 .strip_prefix("st:")
-                .and_then(|rest| rest.split('#').next())
+                .and_then(|rest| rest.split(&[':', '#'][..]).next())
                 .is_some_and(|sid| {
                     settings
                         .strategies
@@ -4353,6 +4427,41 @@ impl Engine {
                 markup::periods::daily_until(&daily, w.last().map(|b| b.time).unwrap_or(0)),
             )
         };
+        // Pre-fetch closed bars for any correlated peer symbols referenced by Entry::Smt.
+        let mut peer_bar_cache: std::collections::HashMap<String, Vec<Bar>> =
+            std::collections::HashMap::new();
+        for st in &candidates {
+            for e in std::iter::once(&st.entry).chain(st.also.iter()) {
+                if let rules::strategy::Entry::Smt { peer, .. } = e {
+                    let key = peer.trim().to_uppercase();
+                    if key.is_empty() || peer_bar_cache.contains_key(&key) {
+                        continue;
+                    }
+                    // Match exact or broker-suffixed symbol in snapshot specs (e.g. USDJPY -> USDJPY.a).
+                    let broker_peer = snap
+                        .specs
+                        .keys()
+                        .find(|s| s.eq_ignore_ascii_case(&key))
+                        .or_else(|| snap.specs.keys().find(|s| s.to_uppercase().starts_with(&key)))
+                        .cloned()
+                        .unwrap_or_else(|| peer.trim().to_string());
+                    if let Ok(pb) = self
+                        .get_bars(&broker_peer, tf, wanted, Some(bar.time.saturating_add(1)))
+                        .await
+                    {
+                        let closed_peer = crate::execution::closed_window(pb, bar);
+                        if !closed_peer.is_empty() {
+                            peer_bar_cache.insert(key, closed_peer);
+                        }
+                    }
+                }
+            }
+        }
+        let peer_lookup = |p: &str| -> Option<&[Bar]> {
+            peer_bar_cache
+                .get(&p.trim().to_uppercase())
+                .map(|v| v.as_slice())
+        };
         for st in candidates {
             let gap_blocks = history_gap && std::iter::once(&st.entry).chain(st.also.iter())
                 .any(|e| matches!(e, rules::strategy::Entry::H1Breakout { model } if model.continuous));
@@ -4362,6 +4471,17 @@ impl Engine {
                     .unwrap()
                     .strategy_blocked
                     .insert(st.id.clone(), "HistoryGap".into());
+                continue;
+            }
+            let missing_peer = std::iter::once(&st.entry)
+                .chain(st.also.iter())
+                .any(|e| matches!(e, rules::strategy::Entry::Smt { peer, .. } if peer_lookup(peer).is_none()));
+            if missing_peer {
+                self.rule_state
+                    .lock()
+                    .unwrap()
+                    .strategy_blocked
+                    .insert(st.id.clone(), "WaitingForPeerBars".into());
                 continue;
             }
             // Triggers, `also`/`combine` and confirmations, as the replays
@@ -4377,9 +4497,17 @@ impl Engine {
                     .insert(st.id.clone(), rules::live_flow::WAITING_TEXT.into());
                 continue;
             }
+            if !rules::strategy::volatility_regime_ok(&st, &bars) {
+                self.rule_state
+                    .lock()
+                    .unwrap()
+                    .strategy_blocked
+                    .insert(st.id.clone(), "VolatilityRegime".into());
+                continue;
+            }
             let live = |from: i64, to: i64| self.live_flow.delta(symbol, from, to, now_ms());
             let live_ref: rules::live_flow::LiveDelta = &live;
-            let sig = rules::strategy::decide_live(
+            let sig = rules::strategy::decide_live_with_peer(
                 &st,
                 &rules::strategy::Inputs {
                     bars: &bars,
@@ -4389,6 +4517,7 @@ impl Engine {
                     markup_at: &markup_at,
                 },
                 uses_flow.then_some(live_ref),
+                Some(&peer_lookup),
             );
             let Some(sig) = sig else {
                 self.rule_state
@@ -4514,8 +4643,25 @@ impl Engine {
                 },
                 ..guards
             };
+            // Drawdown-scaled risk throttle: match backtest simulator parity when configured.
+            let eff_st = if st.drawdown_throttle_r > 0.0 && snap.equity > 0.0 && st.risk_pct > 0.0 {
+                let pnls = rules::strategy::closed_position_pnls(&st, &deals);
+                let unit_risk = snap.equity * (st.risk_pct / 100.0);
+                let dd_r = rules::strategy::rolling_drawdown_r_from_pnls(&pnls, unit_risk);
+                let throttled = rules::correlated_risk::drawdown_throttled_risk(
+                    st.risk_pct,
+                    dd_r,
+                    st.drawdown_throttle_r,
+                    st.drawdown_throttle_mult,
+                );
+                let mut cloned = st.clone();
+                cloned.risk_pct = throttled;
+                std::borrow::Cow::Owned(cloned)
+            } else {
+                std::borrow::Cow::Borrowed(&st)
+            };
             let planned =
-                rules::strategy::plan_markup(&st, &sig, bar, &spec, markup.atr, &guards, &markup);
+                rules::strategy::plan_markup(&eff_st, &sig, bar, &spec, markup.atr, &guards, &markup);
             if planned.is_ok() && st.exits.is_some() {
                 // The exit plan trails by the ATR this trade was planned with.
                 self.rule_state

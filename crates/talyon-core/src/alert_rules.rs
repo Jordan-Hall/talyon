@@ -1172,6 +1172,7 @@ pub fn webhook_payload(
 
 /// Posts a firing to the alert's webhook, off the tick path; a failure is logged, never retried.
 pub fn post_webhook(rule: &AlertRule, title: &str, body: &str, price: f64, at_ms: i64) {
+    static WEBHOOK_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     let url = rule.webhook_url.trim().to_string();
     if url.is_empty() {
         return;
@@ -1180,20 +1181,23 @@ pub fn post_webhook(rule: &AlertRule, title: &str, body: &str, price: f64, at_ms
         return;
     };
     let payload = webhook_payload(rule, title, body, price, at_ms);
+    let client = WEBHOOK_CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(10))
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new())
+        })
+        .clone();
     handle.spawn(async move {
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(10))
-            .build();
-        if let Ok(client) = client {
-            if let Err(e) = client
-                .post(&url)
-                .json(&payload)
-                .send()
-                .await
-                .and_then(|r| r.error_for_status())
-            {
-                tracing::warn!("price alert webhook failed: {e}");
-            }
+        if let Err(e) = client
+            .post(&url)
+            .json(&payload)
+            .send()
+            .await
+            .and_then(|r| r.error_for_status())
+        {
+            tracing::warn!("price alert webhook failed: {e}");
         }
     });
 }

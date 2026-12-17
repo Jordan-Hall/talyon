@@ -50,6 +50,17 @@ desktop/macos/build/
 deploy/windows/stage/
 deploy/windows/dist/
 
+# Stray root deploy logs and local research datasets/models/backtest outputs
+/*.log
+/apps.version
+data/macro/
+data/models/
+reports/ict-od/out/
+reports/multi-asset/out/
+reports/multi-asset/raw/
+reports/multi-asset/stale/
+reports/multi-asset/portfolio/*.err
+
 # Local runtime state & databases (anchored to repo root so source folders like .../data/ are never ignored)
 /state/
 /logs/

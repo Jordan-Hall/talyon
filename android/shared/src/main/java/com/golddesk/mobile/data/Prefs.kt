@@ -107,6 +107,11 @@ class Prefs(context: Context) {
      * account with Keep running stays connected beside the one on screen,
      * armed or not on its own (engine/SeveralAccounts.kt).
      */
+    /** The risk disclaimer version accepted on this device (0: never). */
+    var disclaimerAccepted: Int
+        get() = prefs.getInt("risk_disclaimer_accepted", 0)
+        set(value) = prefs.edit().putInt("risk_disclaimer_accepted", value).apply()
+
     var runSeveralAccounts: Boolean
         get() = prefs.getBoolean("run_several_accounts", false)
         set(value) = prefs.edit().putBoolean("run_several_accounts", value).apply()

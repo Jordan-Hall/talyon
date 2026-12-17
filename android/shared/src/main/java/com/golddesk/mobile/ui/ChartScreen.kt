@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.golddesk.mobile.chart.ChartCanvas
 import com.golddesk.mobile.chart.ChartModel
+import com.golddesk.mobile.chart.TradeTags
 import com.golddesk.mobile.chart.ChartPane
 import com.golddesk.mobile.chart.SplitLayout
 import com.golddesk.mobile.chart.CrosshairLink
@@ -402,6 +403,8 @@ fun ChartScreen(
     var orderFlowSettingsOpen by remember { mutableStateOf(false) }
     var footprintOpen by remember { mutableStateOf(false) }
     var lineMenu by remember { mutableStateOf<TradeLine?>(null) }
+    /** A trade tag's x was tapped: asks before closing the position or cancelling the order. */
+    var tagCloseAsk by remember { mutableStateOf<TradeLine?>(null) }
     var tradesExpanded by remember { mutableStateOf(false) }
     var showOrderBar by remember { mutableStateOf(prefs.showOrderBar) }
     // Top (under the toolbar, MT5-style) unless the owner chose Bottom (above the tabs).
@@ -626,6 +629,7 @@ fun ChartScreen(
         val s = session.state ?: return@LaunchedEffect
         model.serverOffsetSeconds = s.serverUtcOffsetSeconds ?: 0L
         model.positions = s.positions; model.orders = s.orders
+        model.accountCurrency = s.currency
         model.spec = s.specs[model.symbol] ?: com.golddesk.mobile.data.CoreSpec(tickValue = 0.0)
         model.touch()
     }
@@ -1138,6 +1142,7 @@ fun ChartScreen(
                     },
                     onDrawingTapped = { drawingEditorId = it.id },
                     onTradeLineTapped = { line -> lineMenu = line },
+                    onTagClose = { line -> tagCloseAsk = line },
                     autoConfirmDrag = prefs.dragAutoConfirm,
                     onNeedOlder = ::loadOlder,
                     // Holding the chart reads a level; it does not open a ticket.
@@ -2308,6 +2313,32 @@ fun ChartScreen(
         }
     }
 
+    tagCloseAsk?.let { line ->
+        val pos = if (line.isOrder) null else model.positions.firstOrNull { it.ticket == line.ticket }
+        val ord = if (line.isOrder) model.orders.firstOrNull { it.ticket == line.ticket } else null
+        if (pos == null && ord == null) { tagCloseAsk = null; return@let }
+        val what = if (pos != null) TradeTags.positionTagText(pos.isBuy, pos.volume, pos.net, session.state?.currency)
+            else TradeTags.pendingTagText(ord!!.kind, ord.isBuy, ord.volume)
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { tagCloseAsk = null },
+            title = { Text(if (pos != null) "Close this position?" else "Cancel this order?") },
+            text = { Text("${model.symbol} $what") },
+            confirmButton = {
+                TextButton(onClick = {
+                    tagCloseAsk = null
+                    if (model.selectedTicket == line.ticket) model.selectedTicket = null
+                    val cmd = if (pos != null) CoreCommands.close(pos.ticket) else CoreCommands.cancel(ord!!.ticket)
+                    val done = if (pos != null) "Position closed" else "Order cancelled"
+                    scope.launch {
+                        runCatching { session.client.mutate(cmd) }
+                            .onSuccess { r -> if (r.ok) onInfo(done) else onError(IllegalStateException(r.error)); session.refresh() }
+                            .onFailure(onError)
+                    }
+                }) { Text(if (pos != null) "Close position" else "Cancel order", color = LossRed) }
+            },
+            dismissButton = { TextButton(onClick = { tagCloseAsk = null }) { Text("Keep") } },
+        )
+    }
     // A partial line, pressed: the way to remove it (dragging moves it).
     partialMenu?.let { line ->
         val priceText = String.format(Locale.UK, "%.${model.spec.digits}f", line.price)

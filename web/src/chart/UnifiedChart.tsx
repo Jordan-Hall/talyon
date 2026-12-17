@@ -37,6 +37,7 @@ import {
 import { buildTpoProfile } from "./orderflow-calc";
 import { barCountdown, indexOfTime, niceTimeStep, openAt, timeAxisTicks, timeOfIndex } from "./timeAxis";
 import { AXIS_LINE_HEIGHT, fallbackDigits, formatPrice, priceAxis } from "./priceAxis";
+import { formatLots, levelTagText, moneyAtLevel, pendingTagText, positionTagText, stackTags, targetLabels } from "./tradeTags";
 import {
   summarizeViewIndicators,
   type SavedChartView,
@@ -55,6 +56,11 @@ export interface LiveChartTrade {
   sl: number;
   tp: number;
   pnl: number;
+  /** The broker's order kind for a pending order, e.g. "buy_limit". */
+  kind?: string | undefined;
+  /** The broker's tick size and tick value for this market; without both, levels show no money. */
+  tickSize?: number | undefined;
+  tickValue?: number | undefined;
 }
 
 export interface PineVisualOverlay {
@@ -113,6 +119,10 @@ export interface UnifiedChartProps {
   activeAtmId?: string | undefined;
   onSelectAtm?: ((id: string) => void) | undefined;
   onModifyTradeLine?: ((ticket: number, role: "sl" | "tp", newPrice: number) => Promise<void>) | undefined;
+  /** Closes a position or cancels a pending order, after the owner confirms on the chart. */
+  onCloseTrade?: ((ticket: number) => Promise<void>) | undefined;
+  /** The account currency, for money on the trade tags. */
+  accountCurrency?: string | undefined;
   /** Merged trades on this market, under the quick buttons. */
   tradePanel?: ReactNode;
   onBatchAction?: ((action: "be_winners" | "close_winners" | "flatten_symbol") => Promise<void>) | undefined;
@@ -243,6 +253,8 @@ export function UnifiedChart({
   onBatchAction,
   tradeNotice = "",
   onPlaceFromBox,
+  onCloseTrade,
+  accountCurrency,
 }: UnifiedChartProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // Colours come from the design tokens, for this theme and the member's palette.
@@ -311,6 +323,8 @@ export function UnifiedChart({
 
   // Pointer & pinch tracking for true 2-axis mobile & desktop control
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const tagHitsRef = useRef<{ ticket: number; x: number; y: number; w: number; h: number }[]>([]);
+  const [closingTicket, setClosingTicket] = useState<number | null>(null);
   const dragRef = useRef<
     | { kind: "plot"; startX: number; startY: number; startOffset: number; startMin: number; startMax: number }
     | { kind: "y-axis"; startY: number; startMin: number; startMax: number }
@@ -423,6 +437,7 @@ export function UnifiedChart({
   // Every price on this chart is printed with the symbol's own digits, as on Android.
   const guessedDigits = useMemo(() => (digits === undefined ? digitsFromBars(bars) : 0), [digits, bars]);
   const priceDigits = digits ?? guessedDigits;
+  const closingTrade = closingTicket === null ? null : (liveTrades.find((t) => t.ticket === closingTicket) ?? null);
   const fmtPrice = useCallback((p: number) => formatPrice(p, priceDigits), [priceDigits]);
 
   const activeBars = useMemo(() => {
@@ -1486,77 +1501,105 @@ export function UnifiedChart({
       ctx.restore();
     }
 
-    // Live MT5 Position & Pending Order Lines (Entry / SL / TP) + Drag Preview
+    // Live MT5 position and pending order lines (entry / SL / TP), drag preview and trade tags
+    tagHitsRef.current = [];
     if (liveTrades.length > 0) {
       ctx.save();
-      ctx.font = "bold 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+      const tagFont = "bold 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.font = tagFont;
+      const tagH = 16;
+      const closeW = 16;
+      const tpNames = targetLabels(liveTrades);
+      type Tag = { y: number; text: string; fill: string; ticket: number; closable: boolean; flag: boolean; lineCol: string };
+      const tags: Tag[] = [];
+      const drawLevelLine = (y: number, col: string, dash: number[], width: number) => {
+        ctx.strokeStyle = col;
+        ctx.setLineDash(dash);
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(plotW, y);
+        ctx.stroke();
+      };
       for (const tr of liveTrades) {
         const entryY = priceToY(tr.entry, minP, maxP, plotH, scaleMode);
+        const entryCol = tr.side === "buy" ? up : down;
         if (entryY >= 0 && entryY <= plotH) {
-          const entryCol = tr.side === "buy" ? up : down;
-          ctx.strokeStyle = entryCol;
-          ctx.setLineDash(tr.isPending ? [6, 4] : []);
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.moveTo(0, entryY);
-          ctx.lineTo(plotW, entryY);
-          ctx.stroke();
-          const pnlTxt = tr.isPending
-            ? `PEND ${tr.side.toUpperCase()} ${tr.volume}`
-            : `${tr.side.toUpperCase()} ${tr.volume} · ${tr.pnl >= 0 ? "+" : ""}${tr.pnl.toFixed(2)}`;
-          const badgeW = Math.max(122, pnlTxt.length * 6.4 + 12);
-          ctx.fillStyle = entryCol;
-          ctx.fillRect(6, entryY - 16, badgeW, 15);
-          ctx.fillStyle = c.onDirection;
-          ctx.fillText(pnlTxt, 11, entryY - 5);
+          drawLevelLine(entryY, entryCol, tr.isPending ? [6, 4] : [], 1.4);
+          tags.push(
+            tr.isPending
+              ? { y: entryY, text: pendingTagText(tr.kind, tr.side, tr.volume), fill: entryCol, ticket: tr.ticket, closable: !!onCloseTrade, flag: true, lineCol: entryCol }
+              : {
+                  y: entryY,
+                  text: positionTagText(tr.side, tr.volume, tr.pnl, accountCurrency),
+                  fill: tr.pnl >= 0 ? up : down,
+                  ticket: tr.ticket,
+                  closable: !!onCloseTrade,
+                  flag: false,
+                  lineCol: entryCol,
+                },
+          );
         }
-
-        const effectiveSl =
-          dragTradePreview?.ticket === tr.ticket && dragTradePreview.role === "sl"
-            ? dragTradePreview.price
-            : tr.sl;
-        if (effectiveSl > 0) {
-          const slY = priceToY(effectiveSl, minP, maxP, plotH, scaleMode);
-          if (slY >= 0 && slY <= plotH) {
-            ctx.strokeStyle = down;
-            ctx.setLineDash([5, 3]);
-            ctx.lineWidth = dragTradePreview?.ticket === tr.ticket && dragTradePreview.role === "sl" ? 2.2 : 1.3;
-            ctx.beginPath();
-            ctx.moveTo(0, slY);
-            ctx.lineTo(plotW, slY);
-            ctx.stroke();
-            const txt = `#${tr.ticket} SL ${fmtPrice(effectiveSl)} ↕`;
-            const bw = Math.max(108, txt.length * 6.3 + 12);
-            ctx.fillStyle = down;
-            ctx.fillRect(plotW - bw - 6, slY - 15, bw, 14);
-            ctx.fillStyle = c.onDirection;
-            ctx.fillText(txt, plotW - bw - 1, slY - 5);
-          }
-        }
-
-        const effectiveTp =
-          dragTradePreview?.ticket === tr.ticket && dragTradePreview.role === "tp"
-            ? dragTradePreview.price
-            : tr.tp;
-        if (effectiveTp > 0) {
-          const tpY = priceToY(effectiveTp, minP, maxP, plotH, scaleMode);
-          if (tpY >= 0 && tpY <= plotH) {
-            ctx.strokeStyle = up;
-            ctx.setLineDash([5, 3]);
-            ctx.lineWidth = dragTradePreview?.ticket === tr.ticket && dragTradePreview.role === "tp" ? 2.2 : 1.3;
-            ctx.beginPath();
-            ctx.moveTo(0, tpY);
-            ctx.lineTo(plotW, tpY);
-            ctx.stroke();
-            const txt = `#${tr.ticket} TP ${fmtPrice(effectiveTp)} ↕`;
-            const bw = Math.max(108, txt.length * 6.3 + 12);
-            ctx.fillStyle = up;
-            ctx.fillRect(plotW - bw - 6, tpY - 15, bw, 14);
-            ctx.fillStyle = c.onDirection;
-            ctx.fillText(txt, plotW - bw - 1, tpY - 5);
-          }
+        for (const role of ["sl", "tp"] as const) {
+          const dragging = dragTradePreview?.ticket === tr.ticket && dragTradePreview.role === role;
+          const level = dragging ? dragTradePreview.price : tr[role];
+          if (!(level > 0)) continue;
+          const y = priceToY(level, minP, maxP, plotH, scaleMode);
+          if (y < 0 || y > plotH) continue;
+          const col = role === "sl" ? down : up;
+          drawLevelLine(y, col, [5, 3], dragging ? 2.2 : 1.3);
+          const label = role === "sl" ? "SL" : (tpNames.get(tr.ticket) ?? "TP");
+          const money = moneyAtLevel(tr.side, tr.entry, level, tr.volume, tr.tickSize, tr.tickValue);
+          const text = `${levelTagText(label, money, accountCurrency)}${dragging ? ` ${fmtPrice(level)}` : ""} ↕`;
+          tags.push({ y, text, fill: col, ticket: tr.ticket, closable: false, flag: false, lineCol: col });
         }
       }
+      const placed = stackTags(tags.map((t) => ({ y: t.y, h: tagH })), plotH);
+      ctx.setLineDash([]);
+      tags.forEach((t, i) => {
+        const cy = placed[i]!;
+        const textW = ctx.measureText(t.text).width;
+        const w = textW + 12 + (t.closable ? closeW : 0) + (t.flag ? 6 : 0);
+        const x = plotW - w - 6;
+        const top = cy - tagH / 2;
+        if (Math.abs(cy - t.y) > 1) {
+          // Moved off its line to stay clear of another tag: a short leader shows whose it is.
+          ctx.strokeStyle = t.lineCol;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x - 8, t.y);
+          ctx.lineTo(x, cy);
+          ctx.stroke();
+        }
+        ctx.fillStyle = t.fill;
+        if (t.flag) {
+          // Pending order: a flag with a notch on its left edge.
+          ctx.beginPath();
+          ctx.moveTo(x, top);
+          ctx.lineTo(x + w, top);
+          ctx.lineTo(x + w, top + tagH);
+          ctx.lineTo(x, top + tagH);
+          ctx.lineTo(x + 6, cy);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.fillRect(x, top, w, tagH);
+        }
+        ctx.fillStyle = c.onDirection;
+        ctx.fillText(t.text, x + 6 + (t.flag ? 6 : 0), cy + 3.5);
+        if (t.closable) {
+          const bx = x + w - closeW;
+          ctx.strokeStyle = c.onDirection;
+          ctx.globalAlpha = 0.5;
+          ctx.beginPath();
+          ctx.moveTo(bx, top + 2);
+          ctx.lineTo(bx, top + tagH - 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          ctx.fillText("×", bx + 5, cy + 3.5);
+          tagHitsRef.current.push({ ticket: t.ticket, x: bx, y: top, w: closeW, h: tagH });
+        }
+      });
       ctx.restore();
     }
 
@@ -1828,6 +1871,8 @@ export function UnifiedChart({
     liveQuote,
     liveTrades,
     dragTradePreview,
+    onCloseTrade,
+    accountCurrency,
     priceDigits,
     fmtPrice,
     replayActive,
@@ -2326,6 +2371,38 @@ export function UnifiedChart({
             </div>
           )}
 
+          {closingTrade && onCloseTrade && (
+            <div className="uc-drag-confirm" role="dialog" aria-label={closingTrade.isPending ? "Cancel pending order" : "Close position"}>
+              <span>
+                {closingTrade.isPending
+                  ? `Cancel pending order #${closingTrade.ticket}: ${pendingTagText(closingTrade.kind, closingTrade.side, closingTrade.volume)} at ${fmtPrice(closingTrade.entry)}`
+                  : `Close position #${closingTrade.ticket}: ${positionTagText(closingTrade.side, closingTrade.volume, closingTrade.pnl, accountCurrency)}`}
+              </span>
+              <button
+                type="button"
+                className="uc-chip uc-chip-primary"
+                disabled={tradeBusy}
+                onClick={() => {
+                  const ticket = closingTrade.ticket;
+                  setTradeBusy(true);
+                  void onCloseTrade(ticket).finally(() => {
+                    setTradeBusy(false);
+                    setClosingTicket(null);
+                  });
+                }}
+              >
+                {tradeBusy
+                  ? "Sending…"
+                  : closingTrade.isPending
+                    ? "Cancel this order"
+                    : `Close ${formatLots(closingTrade.volume)} lots at market`}
+              </button>
+              <button type="button" className="uc-chip" disabled={tradeBusy} onClick={() => setClosingTicket(null)}>
+                Keep it as it is
+              </button>
+            </div>
+          )}
+
           {/* Axis Corner Box (Auto-Scale Toggle + Fit Reset — Zero Overlap with Candles!) */}
           <div className="uc-axis-corner" aria-label="Axis controls">
             <button
@@ -2428,6 +2505,15 @@ export function UnifiedChart({
               if (tool !== "move") {
                 placePointAt(x, y);
                 return;
+              }
+
+              // The × on a trade tag asks before closing or cancelling.
+              if (onCloseTrade && !tradeBusy) {
+                const hit = tagHitsRef.current.find((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
+                if (hit) {
+                  setClosingTicket(hit.ticket);
+                  return;
+                }
               }
 
               // Hit-test live MT5 SL / TP horizontal lines for direct drag-to-modify
@@ -2687,17 +2773,21 @@ export function UnifiedChart({
               >
                 BE Winners
               </button>
-              <button
-                type="button"
-                className="uc-chip uc-btn-buy"
-                disabled={tradeBusy}
-                onClick={() => {
-                  setTradeBusy(true);
-                  void onBatchAction("close_winners").finally(() => setTradeBusy(false));
-                }}
-              >
-                Close Winners
-              </button>
+              {liveTrades.some((t) => !t.isPending && t.pnl > 0) && (
+                <button
+                  type="button"
+                  className="uc-chip uc-btn-buy"
+                  disabled={tradeBusy}
+                  onClick={() => {
+                    const n = liveTrades.filter((t) => !t.isPending && t.pnl > 0).length;
+                    if (!window.confirm(`Close all in profit (${n})?`)) return;
+                    setTradeBusy(true);
+                    void onBatchAction("close_winners").finally(() => setTradeBusy(false));
+                  }}
+                >
+                  Close all in profit
+                </button>
+              )}
               <button
                 type="button"
                 className="uc-chip uc-btn-danger"

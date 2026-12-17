@@ -328,6 +328,12 @@ pub fn row(i: &WatchInput) -> WatchRow {
             out.line = "Watching custom Pine script".into();
             None
         }
+        Entry::Smt { peer, inverted, .. } => {
+            out.state = "waiting".into();
+            let rel = if *inverted { "inverse" } else { "correlated" };
+            out.line = format!("Watching SMT divergence against {rel} {peer}");
+            None
+        }
         // Other entries have no single line to measure from yet.
         _ => None,
     };

@@ -258,6 +258,7 @@ struct AppSection: View {
             if let desk, desk.available, !model.brand.customerApp {
                 KeyValueRow(key: "Desk Android build", value: desk.versionName.isEmpty ? String(desk.versionCode) : desk.versionName)
             }
+            RiskDisclaimerText(brand: model.brand.name).padding(.vertical, 8)
         } header: {
             Text("App")
         } footer: {

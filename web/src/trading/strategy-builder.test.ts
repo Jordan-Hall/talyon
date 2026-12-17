@@ -83,8 +83,11 @@ describe('confirmations', () => {
     expect(label('htf_bias')).toBe('Bigger picture agrees (H1 bias)');
     expect(label('near_level')).toBe('Near a level (a day/week/month level within 0.5 ATR)');
     expect(label('away_from_level')).toBe('Room to run (no day/week/month level within 1 ATR ahead)');
+    expect(confirmationLabel(defaultConfirmation('away_from_opposing_fvg', 'H4'), 'H4')).toContain('Clear of opposing FVG');
     expect(label('candle')).toBe('Candle pattern (engulfing)');
     expect(confirmationLabel({kind: 'candle', pattern: 'strong_close'}, tf)).toBe('Candle pattern (strong close)');
+    expect(confirmationLabel({kind: 'candle', pattern: 'full_engulfing'}, tf)).toBe('Candle pattern (full engulfing (body + wick))');
+    expect(entryLabel(defaultEntry('smt'))).toContain('SMT divergence vs inverse USDJPY');
     expect(confirmationLabel({kind: 'near_level', levels: 'fvg', max_atr: 0.5}, tf)).toBe('Near a level (a fair value gap (FVG) within 0.5 ATR)');
     expect(label('when_near')).toContain('Confirm when near');
     expect(label('when_near')).toContain('fair value gap (FVG)');

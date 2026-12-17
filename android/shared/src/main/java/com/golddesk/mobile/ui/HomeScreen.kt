@@ -24,11 +24,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -454,7 +454,7 @@ private fun WaitingCard(hasEngine: Boolean, pending: List<CorePending>?, label: 
 /** Open trades, one compact row each: side, market, lots and money, then where the stop and target stand. */
 @Composable
 private fun OpenTradesCard(session: CoreSession?, state: CoreState?, label: (String) -> String, onClick: () -> Unit) {
-    SectionCard("Open trades", Icons.Filled.List, Modifier.fillMaxWidth(), onClick = onClick) {
+    SectionCard("Open trades", Icons.AutoMirrored.Filled.List, Modifier.fillMaxWidth(), onClick = onClick) {
         when {
             state == null -> Hint("Open positions and pending orders show here once an account is connected.")
             state.positions.isEmpty() && state.orders.isEmpty() -> Hint("Nothing open. A trade shows here the moment the broker fills it.")
@@ -677,7 +677,7 @@ private fun HomeMiniChartCard(
     val down = LossRed
     val grid = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
     val scheme = MaterialTheme.colorScheme
-    SectionCard(marketName(label), Icons.Filled.ShowChart, Modifier.fillMaxWidth().testTag("home-mini-chart"), onClick = onOpenChart) {
+    SectionCard(marketName(label), Icons.AutoMirrored.Filled.ShowChart, Modifier.fillMaxWidth().testTag("home-mini-chart"), onClick = onOpenChart) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             Column(Modifier.weight(1f)) {
                 Text(

@@ -34,7 +34,7 @@ class StrategyLabTourTest {
             mtLogin = 1, mtServer = "Sim", connectionMode = ConnectionMode.REMOTE)
         val client = CoreClient(base, account.engineToken, account)
         check(client.state().server == "Sim") { "This tour may only change the local simulated broker" }
-        Prefs(context).apply { accounts = listOf(account); useAccount(account.id) }
+        Prefs(context).apply { disclaimerAccepted = com.golddesk.mobile.ui.RiskDisclaimer.VERSION; accounts = listOf(account); useAccount(account.id) }
 
         // A strategy of your own, and the BTC preset on, each with a trade.
         val own = StrategyBuilder.toStrategy(StrategyBuilder.draft("pullback", "XAUUSD", "M15", "Gold")).copy(id = "stour01", enabled = true)

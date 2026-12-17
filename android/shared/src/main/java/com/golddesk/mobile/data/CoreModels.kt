@@ -344,6 +344,18 @@ data class DailyTargetRule(
     @SerialName("lock_target") val lockTarget: Boolean = true,
 )
 
+/** Close every open position in scope once together they are up by the target. Off by default. */
+@Serializable
+data class CloseInProfitRule(
+    val enabled: Boolean = false,
+    /** Account currency; 0 = unused. */
+    @SerialName("target_cash") val targetCash: Double = 0.0,
+    /** % of equity; 0 = unused. */
+    @SerialName("target_pct") val targetPct: Double = 0.0,
+    /** One symbol, or empty for every open position. */
+    val symbol: String = "",
+)
+
 @Serializable
 data class SymbolRules(
     val breakeven: BreakevenRule = BreakevenRule(),
@@ -383,6 +395,7 @@ data class CoreSettings(
     @SerialName("default_rules") val defaultRules: SymbolRules = SymbolRules(),
     val rules: Map<String, SymbolRules> = emptyMap(),
     @SerialName("daily_target") val dailyTarget: DailyTargetRule = DailyTargetRule(),
+    @SerialName("close_in_profit") val closeInProfit: CloseInProfitRule = CloseInProfitRule(),
     @SerialName("reversal_guard") val reversalGuard: ReversalGuardRule = ReversalGuardRule(),
     @SerialName("signal_channels") val signalChannels: List<SignalChannel> = emptyList(),
     /** Let signal trades place even when they exceed the account risk cap. */
@@ -461,6 +474,16 @@ data class Entry(
     val source: String? = null,
     /** pine: optional input.* parameter overrides for the custom Pine script. */
     val inputs: JsonObject? = null,
+    /** smt: correlated peer symbol (e.g. USDJPY, GBPUSD, USDCAD). */
+    val peer: String? = null,
+    /** smt: true for negatively correlated pairs (e.g. EURUSD or XAUUSD vs USDJPY). */
+    val inverted: Boolean? = null,
+    /** smt: require strict full-range engulfing confirmation (close beyond prior high/low). */
+    @SerialName("require_full_engulfing") val requireFullEngulfing: Boolean? = null,
+    /** smt: use 2-swing SMT invalidation stop placement. */
+    @SerialName("two_swing_stop") val twoSwingStop: Boolean? = null,
+    /** smt: require the SMT bar to touch an active higher-timeframe FVG (IRL). */
+    @SerialName("require_htf_irl") val requireHtfIrl: Boolean? = null,
 )
 
 /**

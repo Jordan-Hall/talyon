@@ -42,6 +42,7 @@ export const ENTRY_KINDS: {kind: string; label: string; mainOnly?: boolean}[] = 
   {kind: 'vwap', label: 'VWAP'},
   {kind: 'order_block', label: 'Order block retest'},
   {kind: 'ma_cross', label: 'Moving averages cross'},
+  {kind: 'smt', label: 'SMT divergence (FX & Gold)'},
   {kind: 'double_pattern', label: 'M and W (double top or bottom)', mainOnly: true},
   {kind: 'deterministic', label: 'Fixed model', mainOnly: true},
 ];
@@ -53,6 +54,13 @@ const NOT_OFFERED: readonly string[] = ['deterministic', 'liquidity_sweep', 'pul
 export function offered<T extends readonly [string, string]>(choices: readonly T[], current: string): T[] {
   return choices.filter(([value]) => value === current || !NOT_OFFERED.includes(value));
 }
+export const SMT_PEERS = [
+  ['USDJPY', 'USD/JPY'],
+  ['GBPUSD', 'GBP/USD'],
+  ['USDCAD', 'USD/CAD'],
+  ['GBPJPY', 'GBP/JPY'],
+  ['DXY', 'US Dollar Index (DXY)'],
+] as const;
 export const VWAP_ANCHORS = [['day', 'Daily VWAP'], ['week', 'Weekly VWAP']] as const;
 export const MW_WAYS = [['second_top', 'At the second top'], ['break', 'On the break of the middle line'], ['retest', 'On the retest of the middle line']] as const;
 export const VWAP_MODES = [['pullback', 'Pullback to VWAP, with the trend'], ['fade', 'Fade a band, back to VWAP']] as const;
@@ -188,6 +196,7 @@ export function defaultEntry(kind: string): Doc {
     case 'vwap': return {kind, anchor: 'day', band: 2, mode: 'fade'};
     case 'order_block': return {kind, pivot: 2, max_age: 120, fresh: true};
     case 'ma_cross': return {kind, fast: 9, fast_ma: 'ema', slow: 21, slow_ma: 'ema', buy: true, sell: true};
+    case 'smt': return {kind, peer: 'USDJPY', inverted: true, lookback: 20, require_full_engulfing: true, two_swing_stop: true, require_htf_irl: true};
     case 'double_pattern': return {kind, way: 'break', tolerance_atr: 0.3, depth_atr: 1, lookback: 60, pivot: 3};
     default: return {kind: 'structure_break', kinds: ['bos', 'choch']};
   }
@@ -223,6 +232,7 @@ export function entryLabel(entry: Doc): string {
     }
     case 'failed_break': return 'Failed break of a previous high or low';
     case 'level_cluster': return 'Level cluster reversal';
+    case 'smt': return `SMT divergence vs ${entry.inverted ? 'inverse ' : ''}${str(entry.peer) || 'USDJPY'} (${num(entry.lookback, 20)} bars)`;
     case 'pine': return 'Custom Pine Script strategy';
     default: return kind || 'No trigger';
   }
@@ -275,7 +285,7 @@ export function setWithinBars(strategy: Doc, bars: number): Doc {
 
 export const CONFIRMATION_KINDS = [
   ['ema_trend', 'Trend agrees'], ['rsi', 'Momentum agrees'], ['atr_band', 'Market moving enough'], ['htf_bias', 'Bigger picture agrees'],
-  ['near_level', 'Near a zone'], ['away_from_level', 'Room to run'], ['candle', 'Candle pattern'],
+  ['near_level', 'Near a zone'], ['away_from_level', 'Room to run'], ['away_from_opposing_fvg', 'Clear of opposing FVG'], ['candle', 'Candle pattern'],
   ['vwap_side', 'Right side of VWAP'], ['flow', 'Order flow agrees'], ['volume', 'Volume spike'], ['in_order_block', 'In an order block'],
   ['rsi_divergence', 'RSI divergence'],
   ['when_near', 'Confirm when near zone'],
@@ -287,7 +297,13 @@ export const LEVEL_KINDS = [
   ['sr_levels', 'support or resistance zone'],
   ['session', 'session high or low'],
 ] as const;
-export const CANDLE_PATTERNS = [['engulfing', 'engulfing'], ['pin_bar', 'pin bar'], ['inside_bar_break', 'inside bar break'], ['strong_close', 'strong close']] as const;
+export const CANDLE_PATTERNS = [
+  ['engulfing', 'engulfing'],
+  ['full_engulfing', 'full engulfing (body + wick)'],
+  ['pin_bar', 'pin bar'],
+  ['inside_bar_break', 'inside bar break'],
+  ['strong_close', 'strong close'],
+] as const;
 
 /** The next timeframe up from the strategy's, for a new "bigger picture" check. */
 export function higherTimeframe(timeframe: string): string {
@@ -302,6 +318,7 @@ export function defaultConfirmation(kind: string, strategyTimeframe: string): Do
     case 'htf_bias': return {kind, timeframe: higherTimeframe(strategyTimeframe)};
     case 'near_level': return {kind, levels: 'period_levels', max_atr: 0.5};
     case 'away_from_level': return {kind, max_atr: 1};
+    case 'away_from_opposing_fvg': return {kind, max_atr: 1.5, timeframe: higherTimeframe(strategyTimeframe)};
     case 'candle': return {kind, pattern: 'engulfing'};
     case 'vwap_side': return {kind, anchor: 'day'};
     case 'flow': return {kind, bars: 3};
@@ -331,6 +348,10 @@ export function confirmationLabel(c: Doc, strategyTimeframe: string): string {
       return `Near a level (a ${kind} within ${num(c.max_atr)} ATR)`;
     }
     case 'away_from_level': return `Room to run (no day/week/month level within ${num(c.max_atr)} ATR ahead)`;
+    case 'away_from_opposing_fvg': {
+      const tf = str(c.timeframe);
+      return `Clear of opposing FVG (no unmitigated opposing FVG within ${num(c.max_atr, 1.5)} ATR${tf ? ` incl. ${tf}` : ''})`;
+    }
     case 'candle': return `Candle pattern (${CANDLE_PATTERNS.find(([v]) => v === c.pattern)?.[1] ?? str(c.pattern)})`;
     case 'vwap_side': return `Right side of VWAP (${c.anchor === 'week' ? 'weekly' : 'daily'})`;
     case 'flow': return `Order flow agrees (last ${num(c.bars, 3)} candles of live Bitcoin order flow)`;
@@ -419,6 +440,11 @@ export function confirmationProblem(c: Doc, strategyTimeframe: string): string |
     case 'near_level': case 'away_from_level': {
       const max = num(c.max_atr, NaN);
       return max > 0 && max <= 20 ? null : 'Use a distance above 0 and at most 20 ATR.';
+    }
+    case 'away_from_opposing_fvg': {
+      const max = num(c.max_atr, NaN);
+      if (!(max > 0 && max <= 20)) return 'Use a distance above 0 and at most 20 ATR.';
+      return tfProblem(str(c.timeframe));
     }
     case 'candle': case 'vwap_side': return null;
     case 'flow': { const n = num(c.bars, 3); return Number.isInteger(n) && n >= 1 && n <= 50 ? null : 'Add up 1 to 50 candles.'; }

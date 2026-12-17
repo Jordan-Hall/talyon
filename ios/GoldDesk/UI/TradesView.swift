@@ -10,6 +10,9 @@ struct TradesView: View {
     @State private var pendingTab = false
     @State private var symbol = ""
     @State private var sheet: TradeSheetItem?
+    @State private var confirmCloseInProfit = false
+    @State private var closingInProfit = false
+    @State private var closeInProfitNote: String?
 
     var body: some View {
         let state = model.state
@@ -28,6 +31,23 @@ struct TradesView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
                 summary(state, positions: positions)
+                let inProfit = positions.filter { $0.net > 0 }
+                if !inProfit.isEmpty {
+                    Button(role: .destructive) { confirmCloseInProfit = true } label: {
+                        Text(closingInProfit ? "Closing…" : "Close all in profit (\(inProfit.count))…")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(locked != nil || closingInProfit)
+                    .confirmationDialog("Close all in profit (\(inProfit.count))?", isPresented: $confirmCloseInProfit, titleVisibility: .visible) {
+                        Button("Close \(inProfit.count) at market", role: .destructive) { closeAllInProfit(inProfit) }
+                        Button("Keep them", role: .cancel) {}
+                    } message: {
+                        Text("Every open position with net profit above zero closes at market.")
+                    }
+                }
+                if let note = closeInProfitNote {
+                    Text(note).textRole(.labelM).foregroundStyle(Theme.textMuted)
+                }
                 PendingBrokerRequestsView()
                 ChoiceBar(options: [(value: false, label: "Positions (\(positions.count))"),
                                     (value: true, label: "Pending (\(orders.count))")],
@@ -88,6 +108,35 @@ struct TradesView: View {
             TradeActionSheet(item: item, spec: model.state?.specs[item.trade.symbol])
                 .environmentObject(model)
                 .presentationDetents([.large])
+        }
+    }
+
+    /// Close each position in profit at market, one request per ticket,
+    /// through the same trade-action path the close sheet uses.
+    private func closeAllInProfit(_ picked: [CorePosition]) {
+        guard !closingInProfit, let client = model.client, let state = model.state else { return }
+        let account = MobileAccount(state)
+        closingInProfit = true
+        closeInProfitNote = nil
+        Task {
+            var closed = 0
+            var problems: [String] = []
+            for p in picked {
+                do {
+                    let body = try TradeActionRequest(account: account, trade: ManagedTrade(position: p), operation: .close).json()
+                    let result = try await client.tradeAction(body)
+                    if result.ok { closed += 1 } else { problems.append(result.error.isEmpty ? "no reason given" : result.error) }
+                } catch let e as DeskError {
+                    problems.append(TradeWords.problem(e))
+                } catch {
+                    problems.append(error.localizedDescription)
+                }
+            }
+            closeInProfitNote = problems.isEmpty
+                ? "Closed \(closed) of \(picked.count). The broker took the closes."
+                : "Closed \(closed) of \(picked.count). Not closed: \(problems.joined(separator: "; ")). Refresh before trying again."
+            closingInProfit = false
+            await model.refresh()
         }
     }
 

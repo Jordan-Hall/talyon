@@ -64,6 +64,8 @@ fun ChartCanvas(
     onDrawingCreated: (Drawing) -> Unit,
     onTradeLineDragged: (TradeLine, Double) -> Unit,
     onTradeLineTapped: (TradeLine) -> Unit = {},
+    /** The close button on a trade tag was tapped: a position's entry (close) or a pending order's (cancel). */
+    onTagClose: (TradeLine) -> Unit = {},
     onNeedOlder: () -> Unit,
     onDrawingTapped: (Drawing) -> Unit = {},
     onLongPressPrice: (Double, Long) -> Unit = { _, _ -> },
@@ -323,7 +325,11 @@ fun ChartCanvas(
                             lastTapMs[0] = nowTap
                             lastTapPos[0] = start
                             val tool = model.tool
-                            if (tool != null) {
+                            val tagClose = if (tool == null) model.tagCloseAt(start.x, start.y) else null
+                            if (tagClose != null) {
+                                // The tag's x: asks first, then closes or cancels.
+                                onTagClose(tagClose)
+                            } else if (tool != null) {
                                 val p = Pt(model.timeAt(start.x), snappedWithHaptic(model, start.x, start.y))
                                 val pts = model.pendingPoints + p
                                 if (pts.size >= tool.points) {
@@ -807,11 +813,14 @@ private fun DrawScope.drawPineOverlays(model: ChartModel, paint: Paint) {
                 drawRect(col, Offset(x - bw / 2f, min(yO, yC)), Size(bw, max(1.5f, abs(yC - yO))))
             }
         }
-        for (hl in ov.hlines) {
-            val y = st.yOf(hl.price)
-            if (y < 0f || y > st.plotHeight) continue
-            val col = Color(parsePineColor(hl.colorHex, 0xFF7FA8D9))
-            drawLine(col.copy(alpha = 0.7f), Offset(0f, y), Offset(st.plotWidth, y), 1.2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+        if (ov.hlines.isNotEmpty()) {
+            val hlineDash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+            for (hl in ov.hlines) {
+                val y = st.yOf(hl.price)
+                if (y < 0f || y > st.plotHeight) continue
+                val col = Color(parsePineColor(hl.colorHex, 0xFF7FA8D9))
+                drawLine(col.copy(alpha = 0.7f), Offset(0f, y), Offset(st.plotWidth, y), 1.2f, pathEffect = hlineDash)
+            }
         }
         for (pl in ov.plots) {
             if (!pl.overlay || pl.points.isEmpty()) continue
@@ -838,21 +847,23 @@ private fun DrawScope.drawPineOverlays(model: ChartModel, paint: Paint) {
             bx.bgHex?.let { drawRect(Color(parsePineColor(it, 0x334DA3FF)), Offset(l, t), sz) }
             drawRect(Color(parsePineColor(bx.borderHex, 0xFF4DA3FF)), Offset(l, t), sz, style = Stroke(1.2f))
         }
-        for (sh in ov.shapes) {
-            val x = st.xOfTime(sh.time) + st.barWidthPx.toFloat() / 2f
-            if (x < -10f || x > st.plotWidth + 10f) continue
-            val y = st.yOf(sh.price)
-            val col = Color(parsePineColor(sh.colorHex, 0xFF3FBF7F))
+        if (ov.shapes.isNotEmpty()) {
+            val tri = Path()
             val r = 5.dp.toPx()
-            val up = sh.shape.contains("up", true) || sh.location.contains("below", true)
-            val dir = if (up) -1f else 1f
-            val tri = Path().apply {
-                moveTo(x, y + dir * r * 1.4f); lineTo(x - r, y - dir * r * 0.6f); lineTo(x + r, y - dir * r * 0.6f); close()
-            }
-            drawPath(tri, col)
-            if (sh.text.isNotBlank()) {
-                paint.color = col.toArgbInt()
-                drawContext.canvas.nativeCanvas.drawText(sh.text, x - paint.measureText(sh.text) / 2f, y + (if (up) r * 2.6f else -r * 1.8f), paint)
+            for (sh in ov.shapes) {
+                val x = st.xOfTime(sh.time) + st.barWidthPx.toFloat() / 2f
+                if (x < -10f || x > st.plotWidth + 10f) continue
+                val y = st.yOf(sh.price)
+                val col = Color(parsePineColor(sh.colorHex, 0xFF3FBF7F))
+                val up = sh.shape.contains("up", true) || sh.location.contains("below", true)
+                val dir = if (up) -1f else 1f
+                tri.reset()
+                tri.moveTo(x, y + dir * r * 1.4f); tri.lineTo(x - r, y - dir * r * 0.6f); tri.lineTo(x + r, y - dir * r * 0.6f); tri.close()
+                drawPath(tri, col)
+                if (sh.text.isNotBlank()) {
+                    paint.color = col.toArgbInt()
+                    drawContext.canvas.nativeCanvas.drawText(sh.text, x - paint.measureText(sh.text) / 2f, y + (if (up) r * 2.6f else -r * 1.8f), paint)
+                }
             }
         }
         for (lb in ov.labels) {
@@ -1247,7 +1258,7 @@ private fun DrawScope.drawTradeLines(model: ChartModel, paint: Paint) {
     val pip = model.spec.pipSize
     // Nearest-first, so when two levels almost touch the closer one wins the tag.
     var lastTagY = Float.NEGATIVE_INFINITY
-    var lastNameY = Float.NEGATIVE_INFINITY
+    val tagLines = mutableListOf<Pair<TradeLine, Float>>()
     val offscreen = mutableListOf<Triple<TradeLine, Double, Boolean>>()
 
     for (line in model.tradeLines().sortedBy { st.yOf(model.displayPrice(it)) }) {
@@ -1287,29 +1298,7 @@ private fun DrawScope.drawTradeLines(model: ChartModel, paint: Paint) {
             drawCircle(color.copy(alpha = 0.35f), 13f, Offset(st.plotWidth - 14f, y))
         }
 
-        // left: what this line is
-        val name = when (line.role) {
-            "sl" -> "SL"
-            "tp" -> "TP"
-            else -> (if (line.isOrder) line.role.uppercase() else if (line.isBuy) "BUY" else "SELL") +
-                " " + String.format(Locale.UK, "%.2f", line.volume)
-        }
-        val detail = when (line.role) {
-            "sl", "tp" -> {
-                val from = model.positions.firstOrNull { it.ticket == line.ticket }?.priceOpen
-                    ?: model.orders.firstOrNull { it.ticket == line.ticket }?.price
-                if (from != null && pip > 0) String.format(Locale.UK, "  %+.0f pips", (price - from) / pip * (if (line.isBuy) 1 else -1)) else ""
-            }
-            else -> model.positions.firstOrNull { it.ticket == line.ticket }
-                ?.let { String.format(Locale.UK, "  %+.2f", it.net) } ?: ""
-        }
-        // Two trades a few points apart wrote their names on top of each
-        // other; the nearer one wins, exactly as the price tags do.
-        if (y - lastNameY > paint.textSize + 3f) {
-            paint.color = color.toArgbInt()
-            drawContext.canvas.nativeCanvas.drawText(name + detail, 6f, y - 5f, paint)
-            lastNameY = y
-        }
+        tagLines += line to y
 
         // right: the price, on the axis, only when it will not sit on top of the
         // tag above it
@@ -1323,6 +1312,8 @@ private fun DrawScope.drawTradeLines(model: ChartModel, paint: Paint) {
         }
         paint.color = android.graphics.Color.WHITE
     }
+
+    drawTradeTags(model, paint, tagLines)
 
     // The levels that are not on screen, stacked down the right-hand side and
     // clear of the header, so two of them never land on the same pixels.
@@ -1362,6 +1353,83 @@ private fun DrawScope.drawTradeLines(model: ChartModel, paint: Paint) {
         }
         paint.color = android.graphics.Color.WHITE
     }
+}
+
+/**
+ * TradingView-style tags at the right edge of the plot, one per on-screen
+ * trade level: a position's side, lots and live net P&L with a close button;
+ * a pending order's kind and lots with a cancel button; SL / TP / TP1-3 with
+ * the money at that level only when the broker's tick terms are known. Tags
+ * are stacked so none overlap, with a leader back to the line when moved.
+ */
+private fun DrawScope.drawTradeTags(model: ChartModel, paint: Paint, lines: List<Pair<TradeLine, Float>>) {
+    val st = model.state
+    if (lines.isEmpty()) { model.tagCloseHits = emptyList(); return }
+    val cur = model.accountCurrency.ifEmpty { null }
+    val spec = model.spec
+    val termsKnown = (spec.symbol.isEmpty() || spec.symbol.equals(model.symbol, ignoreCase = true)) && spec.tickSize > 0 && spec.tickValue > 0
+    val tickSize = if (termsKnown) spec.tickSize else null
+    val tickValue = if (termsKnown) spec.tickValue else null
+    val mine = model.positions.filter { it.symbol == model.symbol }
+    val myOrders = model.orders.filter { it.symbol == model.symbol }
+    val tpNames = TradeTags.targetLabels(
+        mine.map { TradeTags.TargetTrade(it.ticket, false, it.isBuy, it.priceOpen, it.tp) } +
+            myOrders.map { TradeTags.TargetTrade(it.ticket, true, it.isBuy, it.price, it.tp) },
+    )
+    class T(val line: TradeLine, val y: Float, val text: String, val fg: Color, val close: Boolean)
+    val tags = lines.mapNotNull { (line, y) ->
+        val pos = if (line.isOrder) null else mine.firstOrNull { it.ticket == line.ticket }
+        val ord = if (line.isOrder) myOrders.firstOrNull { it.ticket == line.ticket } else null
+        if (pos == null && ord == null) return@mapNotNull null
+        val entry = pos?.priceOpen ?: ord!!.price
+        when (line.role) {
+            "entry" -> if (pos != null) {
+                T(line, y, TradeTags.positionTagText(pos.isBuy, pos.volume, pos.net, cur), if (pos.net >= 0) UpColor else DownColor, true)
+            } else {
+                T(line, y, "⚑ " + TradeTags.pendingTagText(ord!!.kind, ord.isBuy, ord.volume), if (ord.isBuy) UpColor else DownColor, true)
+            }
+            "sl", "tp" -> {
+                val label = if (line.role == "sl") "SL" else tpNames[line.ticket] ?: "TP"
+                val money = TradeTags.moneyAtLevel(line.isBuy, entry, model.displayPrice(line), line.volume, tickSize, tickValue)
+                T(line, y, TradeTags.levelTagText(label, money, cur), if (line.role == "sl") StopColor else TargetColor, false)
+            }
+            else -> null
+        }
+    }
+    val h = paint.textSize * 1.45f
+    val centres = TradeTags.stackTags(tags.map { TradeTags.Tag(it.y, h) }, st.plotHeight, 3f)
+    val hits = ArrayList<Pair<android.graphics.RectF, TradeLine>>()
+    val pad = paint.textSize * 0.4f
+    val closeW = h
+    // Clear of the drag handle drawn at the right edge of a selected line.
+    val right = st.plotWidth - 30f
+    val native = drawContext.canvas.nativeCanvas
+    tags.forEachIndexed { i, t ->
+        val cy = centres[i]
+        val textW = paint.measureText(t.text)
+        val w = textW + pad * 2 + (if (t.close) closeW else 0f)
+        val left = (right - w).coerceAtLeast(4f)
+        val top = cy - h / 2
+        if (abs(cy - t.y) > 1f) {
+            drawLine(t.fg.copy(alpha = 0.7f), Offset(left, cy), Offset(left - 10f, t.y), 1.2f)
+            drawCircle(t.fg, 2.5f, Offset(left - 10f, t.y))
+        }
+        drawRect(AxisBackground.copy(alpha = 0.92f), Offset(left, top), Size(w, h))
+        drawRect(t.fg.copy(alpha = 0.9f), Offset(left, top), Size(w, h), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f))
+        paint.color = t.fg.toArgbInt()
+        native.drawText(t.text, left + pad, cy + paint.textSize * 0.36f, paint)
+        if (t.close) {
+            val cx0 = left + pad * 2 + textW
+            drawLine(t.fg.copy(alpha = 0.5f), Offset(cx0, top), Offset(cx0, top + h), 1f)
+            val m = closeW * 0.3f
+            val c = Color(0xFFE0E0E0)
+            drawLine(c, Offset(cx0 + m, top + m), Offset(cx0 + closeW - m, top + h - m), 1.6f)
+            drawLine(c, Offset(cx0 + closeW - m, top + m), Offset(cx0 + m, top + h - m), 1.6f)
+            hits += android.graphics.RectF(cx0, top, cx0 + closeW, top + h) to t.line
+        }
+    }
+    paint.color = android.graphics.Color.WHITE
+    model.tagCloseHits = hits
 }
 
 private fun Color.toArgbInt(): Int = android.graphics.Color.argb(
@@ -1797,12 +1865,18 @@ private fun DrawScope.drawRustStudies(model: ChartModel, paint: Paint) {
         }
         fun line(role: String) = out.roles.indexOf(role).takeIf { it >= 0 }?.let { out.lines.getOrNull(it)?.values }
         val a = line("cloud_a"); val b = line("cloud_b")
-        if (a != null && b != null) for (i in from until to) {
-            val a0 = a.getOrNull(i) ?: continue; val b0 = b.getOrNull(i) ?: continue
-            val a1 = a.getOrNull(i + 1) ?: continue; val b1 = b.getOrNull(i + 1) ?: continue
-            val x0 = st.xOf(i.toDouble() + 0.5); val x1 = st.xOf(i.toDouble() + 1.5)
-            val cloud = Path().apply { moveTo(x0, st.yOf(a0)); lineTo(x1, st.yOf(a1)); lineTo(x1, st.yOf(b1)); lineTo(x0, st.yOf(b0)); close() }
-            drawPath(cloud, (if (a0 >= b0) UpColor else DownColor).copy(alpha = 0.12f))
+        if (a != null && b != null) {
+            val upCloud = Path(); val downCloud = Path()
+            var hasUp = false; var hasDown = false
+            for (i in from until to) {
+                val a0 = a.getOrNull(i) ?: continue; val b0 = b.getOrNull(i) ?: continue
+                val a1 = a.getOrNull(i + 1) ?: continue; val b1 = b.getOrNull(i + 1) ?: continue
+                val x0 = st.xOf(i.toDouble() + 0.5); val x1 = st.xOf(i.toDouble() + 1.5)
+                val target = if (a0 >= b0) { hasUp = true; upCloud } else { hasDown = true; downCloud }
+                target.moveTo(x0, st.yOf(a0)); target.lineTo(x1, st.yOf(a1)); target.lineTo(x1, st.yOf(b1)); target.lineTo(x0, st.yOf(b0)); target.close()
+            }
+            if (hasUp) drawPath(upCloud, UpColor.copy(alpha = 0.12f))
+            if (hasDown) drawPath(downCloud, DownColor.copy(alpha = 0.12f))
         }
         out.lines.forEachIndexed { n, l ->
             fun at(i: Int) = l.values.getOrNull(i)?.takeIf { it.isFinite() }
@@ -1815,12 +1889,19 @@ private fun DrawScope.drawRustStudies(model: ChartModel, paint: Paint) {
                         drawLine(side(i), Offset(x(i), st.yOf(v0)), Offset(x(i + 1), st.yOf(v1)), 2.2f)
                 }
                 "dots" -> for (i in from..to) at(i)?.let { drawCircle(side(i), 2.2f, Offset(x(i), st.yOf(it))) }
-                "mark_up", "mark_down" -> for (i in from..to) at(i)?.let {
-                    // Outside the candle and pointing at it.
+                "mark_up", "mark_down" -> {
                     val up = role == "mark_up"
                     val d = if (up) 1f else -1f
-                    val y = st.yOf(it) + d * 6f
-                    drawPath(Path().apply { moveTo(x(i), y); lineTo(x(i) - 7f, y + d * 12f); lineTo(x(i) + 7f, y + d * 12f); close() }, if (up) UpColor else DownColor)
+                    val marks = Path()
+                    var hasMarks = false
+                    for (i in from..to) at(i)?.let {
+                        // Outside the candle and pointing at it.
+                        val xi = x(i)
+                        val y = st.yOf(it) + d * 6f
+                        marks.moveTo(xi, y); marks.lineTo(xi - 7f, y + d * 12f); marks.lineTo(xi + 7f, y + d * 12f); marks.close()
+                        hasMarks = true
+                    }
+                    if (hasMarks) drawPath(marks, if (up) UpColor else DownColor)
                 }
                 else -> {
                     val col = when (role) {

@@ -3263,3 +3263,37 @@ fn carry_is_validated_and_trades_only_the_side_the_live_swap_pays() {
         "the short side pays swap here"
     );
 }
+
+#[test]
+fn volatility_regime_and_rolling_drawdown_r_match_live_and_backtest() {
+    let mut bars = Vec::new();
+    // 40 calm bars (range = 2), followed by 20 high-volatility bars (range = 10)
+    for i in 0..40 {
+        bars.push(bar(i * 3600, 2000.0, 2001.0, 1999.0, 2000.0));
+    }
+    for i in 40..60 {
+        bars.push(bar(i * 3600, 2000.0, 2005.0, 1995.0, 2000.0));
+    }
+    let quiet_only = Strategy {
+        max_atr_percentile: 50.0,
+        ..Default::default()
+    };
+    let active_only = Strategy {
+        min_atr_percentile: 70.0,
+        ..Default::default()
+    };
+    assert!(
+        !volatility_regime_ok(&quiet_only, &bars),
+        "high-vol spike exceeds max_atr_percentile"
+    );
+    assert!(
+        volatility_regime_ok(&active_only, &bars),
+        "high-vol spike passes min_atr_percentile"
+    );
+
+    // Peak +200 (+2R), then two -150 losses (-3R) -> rolling drawdown is 3.0R
+    let dd = rolling_drawdown_r_from_pnls(&[100.0, 100.0, -150.0, -150.0], 100.0);
+    assert!((dd - 3.0).abs() < 1e-9, "got {dd}");
+    assert_eq!(rolling_drawdown_r_from_pnls(&[100.0, 50.0], 100.0), 0.0);
+    assert_eq!(rolling_drawdown_r_from_pnls(&[-100.0], 0.0), 0.0);
+}

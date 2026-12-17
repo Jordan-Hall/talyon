@@ -72,6 +72,7 @@ class MergedTradesDeviceTest {
         check(before.server == "Sim" && before.login == 1L && before.engine.transport == "sim") { "Simulated broker only" }
         check(before.positions.isEmpty() && before.orders.isEmpty()) { "Use a flat verification account" }
         val prefs = Prefs(instrumentation.targetContext)
+        prefs.disclaimerAccepted = com.golddesk.mobile.ui.RiskDisclaimer.VERSION
         prefs.accounts = listOf(account)
         prefs.useAccount(account.id)
         val run = "merge-${UUID.randomUUID()}"

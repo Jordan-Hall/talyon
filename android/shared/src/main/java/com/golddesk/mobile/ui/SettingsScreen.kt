@@ -847,7 +847,8 @@ private fun ColumnScope.AboutPage(
     Gap(8)
     SectionTitle("Licences & notice")
     Hint("Titles are set in Fraunces under the SIL Open Font License 1.1. Powered by the native Rust trading core and open-source libraries.")
-    Hint("Trading carries risk. Signals and indicators are not financial advice.")
+    Gap(8)
+    RiskDisclaimerText(BuildConfig.BRAND_NAME)
 
     if (BuildConfig.DEVELOPER_OPTIONS) {
         var open by remember { mutableStateOf(false) }
@@ -866,6 +867,7 @@ internal fun protectionsSummary(p: Protections): String = listOfNotNull(
     if (p.accountRiskCapPct > 0) "risk cap ${plainNumber(p.accountRiskCapPct)}%" else "no risk cap",
     if (p.signalDailyLossPct > 0) "daily loss stop ${plainNumber(p.signalDailyLossPct)}%" else "no daily loss stop",
     if (p.dailyTargetEnabled) "daily target ${plainNumber(p.dailyTargetPct)}%" else null,
+    if (p.closeInProfitEnabled) "closes all when in profit" else null,
     if (p.newsBlackoutEnabled) "pauses around big news" else null,
 ).joinToString(" · ").replaceFirstChar { it.uppercase() }
 
@@ -937,6 +939,18 @@ internal fun ProtectionsEditor(
     }
     if (d.dailyTargetEnabled) StepperLine("Target", d.dailyTargetPct, step = 0.5, min = 0.5, max = 100.0, unit = "%", enabled = editable) {
         edit(d.copy(dailyTargetPct = it))
+    }
+
+    SwitchLine("Close all when in profit", "Close every open trade once together they are up this much, after swap and commission. A target of 0 is not used; with both set, whichever comes first.", d.closeInProfitEnabled, editable) {
+        edit(d.copy(closeInProfitEnabled = it))
+    }
+    if (d.closeInProfitEnabled) {
+        StepperLine("Target ($)", d.closeInProfitCash, step = 5.0, min = 0.0, max = 1_000_000.0, enabled = editable) {
+            edit(d.copy(closeInProfitCash = it))
+        }
+        StepperLine("Target (% of equity)", d.closeInProfitPct, step = 0.5, min = 0.0, max = 100.0, unit = "%", enabled = editable) {
+            edit(d.copy(closeInProfitPct = it))
+        }
     }
 
     SwitchLine("Pause around big news", "No new entries around a high-impact release. Also shows news lines on your chart automatically.", d.newsBlackoutEnabled, editable) {

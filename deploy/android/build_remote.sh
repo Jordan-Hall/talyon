@@ -53,11 +53,21 @@ if [[ -n "$publish" ]]; then out="$APPS_DIR"; no_publish=; else out="$BASE/build
 ssh "$SERVER" "sudo mkdir -p $BASE/build-src $BASE/secrets/android $out && sudo chown -R \$(id -u):\$(id -g) $BASE/build-src"
 if [[ -z "$publish" ]]; then ssh "$SERVER" "sudo rm -rf $BASE/build-out/*"; fi
 
-echo "sending talyon source (+ ${BRAND_PACK_DIR} if present)"
-tar --exclude='*/build' --exclude='*/.gradle' --exclude='*/.cxx' --exclude='*/.kotlin' --exclude='*/target' --exclude='target' --exclude='.git' --exclude='*.log' \
-    --exclude='*/node_modules' --exclude='android/shared/src/main/jniLibs' --exclude='android/local.properties' \
-    -czf - "${sources[@]}" \
-  | ssh "$SERVER" "sudo rm -rf $BASE/build-src/* && tar -C $BASE/build-src -xzf -"
+if [[ -n "${TALYON_SOURCE_REF:-}" ]]; then
+  # Fast path on a slow upload link: the server clones the public repo itself,
+  # and only the private brand pack (a few MB) travels from here.
+  echo "cloning ${TALYON_SOURCE_REF} on the server (+ ${BRAND_PACK_DIR} sent from here)"
+  ssh "$SERVER" "sudo rm -rf $BASE/build-src/* $BASE/build-src/.[!.]* 2>/dev/null; git clone -q --depth 1 --branch '${TALYON_SOURCE_REF}' '${TALYON_REPO_URL:-https://github.com/Jordan-Hall/talyon.git}' $BASE/build-src && rm -rf $BASE/build-src/.git"
+  if [[ -d "$BRAND_PACK_DIR" ]]; then
+    tar -czf - "$BRAND_PACK_DIR" | ssh "$SERVER" "tar -C $BASE/build-src -xzf -"
+  fi
+else
+  echo "sending talyon source (+ ${BRAND_PACK_DIR} if present)"
+  tar --exclude='*/build' --exclude='*/.gradle' --exclude='*/.cxx' --exclude='*/.kotlin' --exclude='*/target' --exclude='target' --exclude='.git' --exclude='*.log' \
+      --exclude='*/node_modules' --exclude='android/shared/src/main/jniLibs' --exclude='android/local.properties' \
+      -czf - "${sources[@]}" \
+    | ssh "$SERVER" "sudo rm -rf $BASE/build-src/* && tar -C $BASE/build-src -xzf -"
+fi
 
 if [[ -f harness.env ]]; then
   grep -E '^MOBILE_HUB_URL=' harness.env | ssh "$SERVER" "cat > $BASE/build-src/harness.env"

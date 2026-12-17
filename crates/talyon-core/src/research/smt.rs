@@ -331,6 +331,150 @@ pub fn replay_smt(
     report
 }
 
+/// Live / single-bar closed-candle evaluator for multi-symbol SMT divergence.
+/// Shares the exact zero-look-ahead logic of [`replay_smt`]: checks whether
+/// the latest closed bar of `primary` (aligned by timestamp with `peer`)
+/// completes an SMT divergence (and optional full-range engulfing + 4x HTF IRL).
+pub fn smt_signal(
+    primary: &[Bar],
+    peer: &[Bar],
+    peer_symbol: &str,
+    cfg: SmtConfig,
+) -> Option<crate::rules::strategy::Signal> {
+    let last_p = primary.last()?;
+    let lb = cfg.lookback.max(3);
+    let peer_by_time: HashMap<i64, &Bar> = peer.iter().map(|c| (c.time, c)).collect();
+    let aligned: Vec<(&Bar, &Bar)> = primary
+        .iter()
+        .filter_map(|p| peer_by_time.get(&p.time).map(|q| (p, *q)))
+        .collect();
+    if aligned.len() <= lb + 1 {
+        return None;
+    }
+    let last_idx = aligned.len() - 1;
+    // Refuse stale peer history: the latest primary candle must align with a closed peer candle.
+    if aligned[last_idx].0.time != last_p.time {
+        return None;
+    }
+    let p_bars: Vec<Bar> = aligned.iter().map(|(p, _)| (*p).clone()).collect();
+    let step = p_bars.windows(2).map(|w| w[1].time - w[0].time).filter(|&d| d > 0).min().unwrap_or(3600);
+
+    let is_full_engulfing = |idx: usize, side: Side| -> bool {
+        if idx == 0 {
+            return false;
+        }
+        let prev = &p_bars[idx - 1];
+        let curr = &p_bars[idx];
+        match side {
+            Side::Buy => prev.close < prev.open && curr.close > curr.open && curr.close > prev.high,
+            Side::Sell => prev.close > prev.open && curr.close < curr.open && curr.close < prev.low,
+        }
+    };
+
+    let in_htf_irl = |idx: usize, side: Side| -> bool {
+        let htf_sec = step * 4;
+        let window_start = idx.saturating_sub(240);
+        let mut htf: Vec<Bar> = Vec::new();
+        for b in &p_bars[window_start..=idx] {
+            let bucket = b.time.div_euclid(htf_sec) * htf_sec;
+            match htf.last_mut() {
+                Some(x) if x.time == bucket => {
+                    x.high = x.high.max(b.high);
+                    x.low = x.low.min(b.low);
+                    x.close = b.close;
+                    x.volume += b.volume;
+                }
+                _ => htf.push(Bar { time: bucket, ..*b }),
+            }
+        }
+        if htf.len() < 4 {
+            return false;
+        }
+        htf.pop();
+        let fvgs = crate::markup::gaps::gaps(&htf, htf_sec, 0.0, 0);
+        let curr = &p_bars[idx];
+        let want_bull = side == Side::Buy;
+        fvgs.iter().any(|g| {
+            g.bullish == want_bull && !g.inverted && curr.low <= g.hi && curr.high >= g.lo
+        })
+    };
+
+    // Candidate sweep bar `i`: either the latest bar itself, or 1 bar prior if
+    // waiting for a next-bar strict full-range engulfing confirmation.
+    let candidates: &[usize] = if cfg.require_full_engulfing && last_idx > lb {
+        &[last_idx, last_idx - 1]
+    } else {
+        &[last_idx]
+    };
+
+    for &i in candidates {
+        if i < lb {
+            continue;
+        }
+        let (p, q) = aligned[i];
+        let p_prev_low = aligned[i - lb..i].iter().map(|(b, _)| b.low).fold(f64::INFINITY, f64::min);
+        let q_prev_low = aligned[i - lb..i].iter().map(|(_, b)| b.low).fold(f64::INFINITY, f64::min);
+        let p_prev_high = aligned[i - lb..i].iter().map(|(b, _)| b.high).fold(f64::NEG_INFINITY, f64::max);
+        let q_prev_high = aligned[i - lb..i].iter().map(|(_, b)| b.high).fold(f64::NEG_INFINITY, f64::max);
+
+        let (bull_swept, bull_stronger, bear_swept, bear_stronger) = if !cfg.inverted_peer {
+            let bs = p.low < p_prev_low && q.low > q_prev_low && p.close > p_prev_low;
+            let bhl = cfg.two_swing_stop && q.low < q_prev_low && p.low > p_prev_low && q.close > q_prev_low && p.close > p.open;
+            let ss = p.high > p_prev_high && q.high < q_prev_high && p.close < p_prev_high;
+            let slh = cfg.two_swing_stop && q.high > q_prev_high && p.high < p_prev_high && q.close < q_prev_high && p.close < p.open;
+            (bs, bhl, ss, slh)
+        } else {
+            let bs = p.low < p_prev_low && q.high < q_prev_high && p.close > p_prev_low;
+            let bhl = cfg.two_swing_stop && q.high > q_prev_high && p.low > p_prev_low && q.close < q_prev_high && p.close > p.open;
+            let ss = p.high > p_prev_high && q.low > q_prev_low && p.close < p_prev_high;
+            let slh = cfg.two_swing_stop && q.low < q_prev_low && p.high < p_prev_high && q.close > q_prev_low && p.close < p.open;
+            (bs, bhl, ss, slh)
+        };
+
+        let Some((side, primary_swept)) = (if bull_swept || bull_stronger {
+            Some((Side::Buy, bull_swept))
+        } else if bear_swept || bear_stronger {
+            Some((Side::Sell, bear_swept))
+        } else {
+            None
+        }) else {
+            continue;
+        };
+
+        if cfg.require_htf_irl && !in_htf_irl(i, side) {
+            continue;
+        }
+        if cfg.require_full_engulfing && !is_full_engulfing(last_idx, side) {
+            continue;
+        }
+        let stop_anchor = match side {
+            Side::Buy => {
+                if cfg.two_swing_stop && !primary_swept {
+                    p_prev_low.min(p.low).min(p_bars[last_idx].low)
+                } else {
+                    p.low.min(p_bars[last_idx].low)
+                }
+            }
+            Side::Sell => {
+                if cfg.two_swing_stop && !primary_swept {
+                    p_prev_high.max(p.high).max(p_bars[last_idx].high)
+                } else {
+                    p.high.max(p_bars[last_idx].high)
+                }
+            }
+        };
+        let rel = if cfg.inverted_peer { "inverse" } else { "correlated" };
+        let way = if side == Side::Buy { "bullish" } else { "bearish" };
+        return Some(crate::rules::strategy::Signal {
+            side,
+            stop_anchor,
+            target: None,
+            reason: format!("{way} SMT divergence vs {rel} {peer_symbol}"),
+        });
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -456,5 +600,24 @@ mod tests {
         assert_eq!(rep.trades, 1);
         assert_eq!(rep.wins, 1);
         assert_eq!(rep.sample[0].side, Side::Buy);
+        // Live single-bar evaluator agrees on the exact signal bar (index 20).
+        let live_sig = smt_signal(
+            &p[..=20],
+            &q[..=20],
+            "DXY",
+            SmtConfig {
+                lookback: 10,
+                stop_atr: 1.0,
+                target_r: 2.0,
+                spread: 0.0,
+                inverted_peer: true,
+                require_full_engulfing: true,
+                two_swing_stop: true,
+                require_htf_irl: false,
+            },
+        )
+        .expect("live smt_signal should trigger on bar 20");
+        assert_eq!(live_sig.side, Side::Buy);
+        assert!((live_sig.stop_anchor - 1.0975).abs() < 1e-6);
     }
 }

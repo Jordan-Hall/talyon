@@ -12,7 +12,7 @@ import {
   FLOW_BITCOIN_ONLY, FLOW_HINT, addConfirmation, addTrigger, confirmationKinds, flowAllowed, flowProblem, maxFlowBars, combineMode, confirmationLabel, defaultConfirmation, defaultEntry, entryLabel,
   exitOn, removeConfirmation, removeTrigger, runMode, setCombine, setExitField, setPyramidField, setRunMode, setTrigger,
   setWithinBars, stepProblems, strategyMarkets, strategySummary, toggleExit, triggers, updateConfirmation,
-  type Doc, type ExitPart, VWAP_ANCHORS, VWAP_MODES, MW_WAYS, MA_TYPES,
+  type Doc, type ExitPart, SMT_PEERS, VWAP_ANCHORS, VWAP_MODES, MW_WAYS, MA_TYPES,
   MAX_EXIT_CANDLES, MIN_EXIT_CANDLES, MIN_EXIT_AFTER, GUARD_FIELDS, ROLLOVER_LINE, guardsChanged, setGuardField, setupChoices, OPEN_MINUTES, SESSION_ZONES, SETUP_FIELDS, chooseSetup, openMinute, setModelField,
   startBalanceFor, parseStartBalance, startBalanceProblem, type BacktestMoney } from "./strategy-builder";
 
@@ -134,6 +134,14 @@ function TriggerFields({ entry, main, timeframe = "", symbols = [], onChange }: 
         <NumberField label="Swing size (candles each side)" min={1} max={20} step="1" value={num(entry.pivot, 2)} onChange={(n) => onChange({ ...entry, pivot: n })} />
         <label><input type="checkbox" checked={entry.fresh !== false} onChange={(e) => onChange({ ...entry, fresh: e.target.checked })} /> First return only</label>
       </>}
+      {kind === "smt" && <>
+        <Select label="Correlated peer" value={str(entry.peer) || "USDJPY"} options={SMT_PEERS} onChange={(v) => onChange({ ...entry, peer: v })} />
+        <NumberField label="Swing lookback (candles)" min={5} max={200} step="1" value={num(entry.lookback, 20)} onChange={(n) => onChange({ ...entry, lookback: n })} />
+        <label><input type="checkbox" checked={entry.inverted === true} onChange={(e) => onChange({ ...entry, inverted: e.target.checked })} /> Inverse correlation (e.g. EUR/USD or Gold vs USD/JPY)</label>
+        <label><input type="checkbox" checked={entry.require_full_engulfing !== false} onChange={(e) => onChange({ ...entry, require_full_engulfing: e.target.checked })} /> Require full engulfing candle</label>
+        <label><input type="checkbox" checked={entry.two_swing_stop !== false} onChange={(e) => onChange({ ...entry, two_swing_stop: e.target.checked })} /> Two-swing invalidation stop</label>
+        <label><input type="checkbox" checked={entry.require_htf_irl !== false} onChange={(e) => onChange({ ...entry, require_htf_irl: e.target.checked })} /> Require higher-timeframe FVG (IRL)</label>
+      </>}
     </div>
   );
 }
@@ -167,6 +175,10 @@ function ConfirmationFields({ c, strategy, timeframe, onChange }: { c: Doc; stra
         <NumberField label="Within (ATR)" max={20} value={num(c.max_atr)} onChange={(n) => set("max_atr", n)} />
       </>}
       {kind === "away_from_level" && <NumberField label="No level within (ATR)" max={20} value={num(c.max_atr)} onChange={(n) => set("max_atr", n)} />}
+      {kind === "away_from_opposing_fvg" && <>
+        <NumberField label="No opposing FVG within (ATR)" max={20} value={num(c.max_atr, 1.5)} onChange={(n) => set("max_atr", n)} />
+        <Select label="Also check timeframe" value={str(c.timeframe)} options={[["", "Strategy timeframe only"], ...frames]} onChange={(v) => set("timeframe", v)} />
+      </>}
       {kind === "candle" && (
         <Select label="Pattern" value={str(c.pattern)} options={CANDLE_PATTERNS.map(([v, w]) => [v, w.charAt(0).toUpperCase() + w.slice(1)] as const)} onChange={(v) => set("pattern", v)} />
       )}

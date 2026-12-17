@@ -44,7 +44,9 @@ internal object PositionsWords {
         }
         group("Close buys", positions.filter { it.isBuy })
         group("Close sells", positions.filter { !it.isBuy })
-        group("Close winners", positions.filter { it.net > 0 })
+        // Always offered when anything is in profit, even when every trade is.
+        val inProfit = positions.filter { it.net > 0 }
+        if (inProfit.isNotEmpty()) add("Close all in profit (${inProfit.size})…" to inProfit)
         group("Close losers", positions.filter { it.net < 0 })
         val markets = positions.groupBy { it.symbol }
         if (markets.size > 1) for ((symbol, picked) in markets.toSortedMap()) group("Close $symbol", picked)

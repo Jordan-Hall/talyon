@@ -201,6 +201,13 @@ class ChartModel(tfSeconds: Long) {
     }
     var positions by mutableStateOf<List<CorePosition>>(emptyList())
     var orders by mutableStateOf<List<CoreOrder>>(emptyList())
+    /** The account currency, for the money on the trade tags ("" when not known yet). */
+    var accountCurrency by mutableStateOf("")
+    /** Where each trade tag's close button was last drawn, so a tap on it can be answered. Not state: set while drawing. */
+    var tagCloseHits: List<Pair<android.graphics.RectF, TradeLine>> = emptyList()
+    /** The trade line whose tag close button is under a tap, if any. */
+    fun tagCloseAt(x: Float, y: Float, slop: Float = 8f): TradeLine? =
+        tagCloseHits.firstOrNull { (r, _) -> x >= r.left - slop && x <= r.right + slop && y >= r.top - slop && y <= r.bottom + slop }?.second
     /**
      * A pending order the user is placing by dragging its line: the side and
      * the price it currently sits at. The kind (limit or stop) follows from

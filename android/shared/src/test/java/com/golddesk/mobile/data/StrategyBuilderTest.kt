@@ -35,7 +35,7 @@ class StrategyBuilderTest {
                 assertTrue("${t.id} writes only the engine's keys: ${s.entry.model.keys}", modelKeys.containsAll(s.entry.model.keys))
                 assertFalse("research setups do not need the markup bias", s.withBiasOnly)
             }
-            assertTrue(s.entry.kind in setOf("research", "structure_break", "level_bounce", "trend_line_break", "failed_break", "level_cluster", "vwap", "order_block", "double_pattern", "ma_cross"))
+            assertTrue(s.entry.kind in setOf("research", "structure_break", "level_bounce", "trend_line_break", "failed_break", "level_cluster", "vwap", "order_block", "double_pattern", "ma_cross", "smt"))
         }
     }
 

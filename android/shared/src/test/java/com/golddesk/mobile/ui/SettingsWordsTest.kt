@@ -86,8 +86,8 @@ class SettingsWordsTest {
     fun bulkClosesOfferOnlyRealGroupsWithTheirCounts() {
         fun p(sym: String, side: String, net: Double) = com.golddesk.mobile.data.CorePosition(symbol = sym, side = side, profit = net)
         val groups = PositionsWords.closeGroups(listOf(p("XAUUSD", "buy", 5.0), p("XAUUSD", "sell", -2.0), p("BTCUSD", "buy", 1.0)))
-        assertEquals(listOf("Close all (3)…", "Close buys (2)…", "Close sells (1)…", "Close winners (2)…", "Close losers (1)…", "Close BTCUSD (1)…", "Close XAUUSD (2)…"), groups.map { it.first })
-        assertEquals(listOf("Close all (1)…"), PositionsWords.closeGroups(listOf(p("XAUUSD", "buy", 1.0))).map { it.first })
+        assertEquals(listOf("Close all (3)…", "Close buys (2)…", "Close sells (1)…", "Close all in profit (2)…", "Close losers (1)…", "Close BTCUSD (1)…", "Close XAUUSD (2)…"), groups.map { it.first })
+        assertEquals(listOf("Close all (1)…", "Close all in profit (1)…"), PositionsWords.closeGroups(listOf(p("XAUUSD", "buy", 1.0))).map { it.first })
         assertTrue(PositionsWords.closeGroups(emptyList()).isEmpty())
     }
     @Test

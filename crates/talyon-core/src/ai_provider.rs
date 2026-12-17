@@ -323,11 +323,14 @@ Never fabricate metrics. Keep nesting of when_near/any_of at most depth 2."
 }
 
 async fn call_llm(cfg: &AiProviderConfig, system: &str, user: &str) -> Result<String, String> {
+    static LLM_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     cfg.validate()?;
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(REQUEST_TIMEOUT_SECS))
-        .build()
-        .map_err(|e| format!("http client: {e}"))?;
+    let client = LLM_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(REQUEST_TIMEOUT_SECS))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    });
     let model = cfg.resolved_model();
     let base = cfg.resolved_base_url();
 

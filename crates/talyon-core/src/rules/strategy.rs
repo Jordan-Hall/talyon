@@ -118,12 +118,34 @@ pub enum Entry {
         #[serde(default)]
         inputs: std::collections::BTreeMap<String, serde_json::Value>,
     },
+    /// Multi-symbol Smart Money Technique (SMT) divergence against a correlated
+    /// `peer` symbol (for example `EURUSD` vs `USDJPY` with `inverted: true`, or
+    /// `EURUSD` vs `GBPUSD`). Evaluated on aligned closed candles.
+    Smt {
+        peer: String,
+        #[serde(default)]
+        inverted: bool,
+        #[serde(default = "d_smt_lookback")]
+        lookback: usize,
+        #[serde(default = "d_yes")]
+        require_full_engulfing: bool,
+        #[serde(default = "d_yes")]
+        two_swing_stop: bool,
+        #[serde(default = "d_yes")]
+        require_htf_irl: bool,
+    },
 }
 fn two() -> u32 {
     2
 }
 fn half() -> f64 {
     0.5
+}
+fn d_smt_lookback() -> usize {
+    20
+}
+fn d_yes() -> bool {
+    true
 }
 impl Default for Entry {
     fn default() -> Self {
@@ -774,6 +796,23 @@ impl Strategy {
                     ..
                 } => super::ma_cross::validate(*fast, *slow, *buy, *sell).map_err(named)?,
                 Entry::Pine { source, .. } => super::pine_entry::validate(source).map_err(named)?,
+                Entry::Smt { peer, lookback, .. } => {
+                    let p = peer.trim();
+                    if p.is_empty()
+                        || p.len() > 32
+                        || !p
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'))
+                    {
+                        return Err(named(
+                            "smt: choose a valid correlated peer symbol (e.g. USDJPY or GBPUSD)"
+                                .into(),
+                        ));
+                    }
+                    if !(5..=200).contains(lookback) {
+                        return Err(named("smt: lookback must be 5 to 200 candles".into()));
+                    }
+                }
                 _ => {}
             }
         }
@@ -904,6 +943,10 @@ impl Strategy {
                 Entry::Pine { .. } => {
                     n = n.max(super::pine_entry::bars_needed());
                 }
+                Entry::Smt { lookback, require_htf_irl, .. } => {
+                    let min_smt = if *require_htf_irl { 260 } else { lookback + 40 };
+                    n = n.max(min_smt);
+                }
                 _ => {}
             }
         }
@@ -1010,7 +1053,18 @@ pub fn decide_live(
     inp: &Inputs,
     live: Option<super::live_flow::LiveDelta>,
 ) -> Option<Signal> {
-    let sig = triggered(st, inp)?;
+    decide_live_with_peer(st, inp, live, None)
+}
+
+/// [`decide_live`] with an optional correlated-peer bar lookup for multi-symbol
+/// entries such as [`Entry::Smt`].
+pub fn decide_live_with_peer<'a>(
+    st: &Strategy,
+    inp: &Inputs,
+    live: Option<super::live_flow::LiveDelta>,
+    peer_bars: Option<&'a dyn Fn(&str) -> Option<&'a [Bar]>>,
+) -> Option<Signal> {
+    let sig = triggered_with_peer(st, inp, peer_bars)?;
     if st.confirmations.is_empty() {
         return Some(sig);
     }
@@ -1029,16 +1083,20 @@ pub fn decide_live(
         .then_some(sig)
 }
 
-fn triggered(st: &Strategy, inp: &Inputs) -> Option<Signal> {
+fn triggered_with_peer<'a>(
+    st: &Strategy,
+    inp: &Inputs,
+    peer_bars: Option<&'a dyn Fn(&str) -> Option<&'a [Bar]>>,
+) -> Option<Signal> {
     let offset = inp.server_offset;
     if st.also.is_empty() {
-        return entry_signal(st, &st.entry, inp.bars, inp.markup, offset);
+        return entry_signal_with_peer(st, &st.entry, inp.bars, inp.markup, offset, peer_bars);
     }
     let triggers: Vec<&Entry> = std::iter::once(&st.entry).chain(st.also.iter()).collect();
     if st.combine == Combine::Any {
         return triggers
             .iter()
-            .find_map(|e| entry_signal(st, e, inp.bars, inp.markup, offset));
+            .find_map(|e| entry_signal_with_peer(st, e, inp.bars, inp.markup, offset, peer_bars));
     }
     let n = inp.bars.len();
     let window = (st.within_bars.clamp(1, MAX_WITHIN_BARS) as usize).min(n);
@@ -1054,7 +1112,7 @@ fn triggered(st: &Strategy, inp: &Inputs) -> Option<Signal> {
             &earlier
         };
         for (j, e) in triggers.iter().enumerate() {
-            fired[j].push(entry_signal(st, e, bars, m, offset));
+            fired[j].push(entry_signal_with_peer(st, e, bars, m, offset, peer_bars));
         }
     }
     // A trigger on this bar decides the side; every trigger must have fired
@@ -1085,6 +1143,17 @@ fn entry_signal(
     bars: &[Bar],
     markup: &Markup,
     server_offset: i64,
+) -> Option<Signal> {
+    entry_signal_with_peer(st, entry, bars, markup, server_offset, None)
+}
+
+fn entry_signal_with_peer<'a>(
+    st: &Strategy,
+    entry: &Entry,
+    bars: &[Bar],
+    markup: &Markup,
+    server_offset: i64,
+    peer_bars: Option<&'a dyn Fn(&str) -> Option<&'a [Bar]>>,
 ) -> Option<Signal> {
     // Owns its trend test (H4 from the same bars); chart bias is not a veto.
     if let Entry::H1Breakout { model } = entry {
@@ -1250,6 +1319,32 @@ fn entry_signal(
                 },
                 target: None,
             }
+        }
+        Entry::Smt {
+            peer,
+            inverted,
+            lookback,
+            require_full_engulfing,
+            two_swing_stop,
+            require_htf_irl,
+        } => {
+            let lookup = peer_bars?;
+            let p_bars = lookup(peer)?;
+            crate::research::smt::smt_signal(
+                bars,
+                p_bars,
+                peer,
+                crate::research::smt::SmtConfig {
+                    lookback: *lookback,
+                    stop_atr: 1.0,
+                    target_r: st.tp_r.max(1.0),
+                    spread: 0.0,
+                    inverted_peer: *inverted,
+                    require_full_engulfing: *require_full_engulfing,
+                    two_swing_stop: *two_swing_stop,
+                    require_htf_irl: *require_htf_irl,
+                },
+            )?
         }
     };
     if st.with_bias_only
@@ -2426,41 +2521,7 @@ impl<'r> Replay<'r> {
     /// Volatility-regime filter: true when the current bar's ATR percentile over up to 100 bars
     /// sits inside `[min_atr_percentile, max_atr_percentile]`.
     fn volatility_regime_ok(&self, window: &[Bar]) -> bool {
-        let min_p = self.st.min_atr_percentile;
-        let max_p = self.st.max_atr_percentile;
-        if min_p <= 0.0 && max_p <= 0.0 {
-            return true;
-        }
-        if window.len() < 16 {
-            return true;
-        }
-        let start = window.len().saturating_sub(100);
-        let mut trs = Vec::with_capacity(window.len() - start);
-        for k in (start + 1)..window.len() {
-            let prev_c = window[k - 1].close;
-            let b = &window[k];
-            let tr = (b.high - b.low)
-                .max((b.high - prev_c).abs())
-                .max((b.low - prev_c).abs());
-            trs.push(tr);
-        }
-        if trs.len() < 14 {
-            return true;
-        }
-        let cur = trs[trs.len() - 14..].iter().sum::<f64>() / 14.0;
-        let mut rolling = Vec::with_capacity(trs.len() - 13);
-        for idx in 14..=trs.len() {
-            rolling.push(trs[idx - 14..idx].iter().sum::<f64>() / 14.0);
-        }
-        let below = rolling.iter().filter(|&&v| v <= cur).count();
-        let pct = (below as f64 / rolling.len() as f64) * 100.0;
-        if min_p > 0.0 && pct < min_p {
-            return false;
-        }
-        if max_p > 0.0 && pct > max_p {
-            return false;
-        }
-        true
+        volatility_regime_ok(&self.st, window)
     }
 
     /// Swap for the rollovers from what is counted so far to `until`.
@@ -3240,6 +3301,66 @@ pub fn backtest_group(
     }
     out.combined = combined;
     out
+}
+
+/// Volatility-regime filter shared by live execution and backtests: true when the current bar's
+/// 14-bar ATR percentile over the last 100 bars sits inside `[min_atr_percentile, max_atr_percentile]`.
+pub fn volatility_regime_ok(st: &Strategy, window: &[Bar]) -> bool {
+    let min_p = st.min_atr_percentile;
+    let max_p = st.max_atr_percentile;
+    if min_p <= 0.0 && max_p <= 0.0 {
+        return true;
+    }
+    if window.len() < 16 {
+        return true;
+    }
+    let start = window.len().saturating_sub(100);
+    let mut trs = Vec::with_capacity(window.len() - start);
+    for k in (start + 1)..window.len() {
+        let prev_c = window[k - 1].close;
+        let b = &window[k];
+        let tr = (b.high - b.low)
+            .max((b.high - prev_c).abs())
+            .max((b.low - prev_c).abs());
+        trs.push(tr);
+    }
+    if trs.len() < 14 {
+        return true;
+    }
+    // O(N) sliding window for 14-bar ATR.
+    let mut sum: f64 = trs[..14].iter().sum();
+    let mut rolling = Vec::with_capacity(trs.len() - 13);
+    rolling.push(sum / 14.0);
+    for idx in 14..trs.len() {
+        sum += trs[idx] - trs[idx - 14];
+        rolling.push(sum / 14.0);
+    }
+    let cur = *rolling.last().unwrap_or(&0.0);
+    let below = rolling.iter().filter(|&&v| v <= cur).count();
+    let pct = (below as f64 / rolling.len() as f64) * 100.0;
+    if min_p > 0.0 && pct < min_p {
+        return false;
+    }
+    if max_p > 0.0 && pct > max_p {
+        return false;
+    }
+    true
+}
+
+/// Current peak-to-trough rolling drawdown in R from chronological closed-position PnLs.
+pub fn rolling_drawdown_r_from_pnls(pnls: &[f64], unit_risk: f64) -> f64 {
+    if !(unit_risk.is_finite() && unit_risk > 0.0) {
+        return 0.0;
+    }
+    let mut eq = 0.0_f64;
+    let mut peak = 0.0_f64;
+    for &pnl in pnls {
+        eq += pnl / unit_risk;
+        if eq > peak {
+            peak = eq;
+        }
+    }
+    (peak - eq).max(0.0)
 }
 
 #[cfg(test)]

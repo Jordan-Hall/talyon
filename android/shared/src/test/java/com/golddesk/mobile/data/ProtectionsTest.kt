@@ -101,6 +101,23 @@ class ProtectionsTest {
         assertEquals("false", out["admission"]!!.jsonObject["require_walkforward"]!!.jsonPrimitive.content)
     }
 
+    @Test fun closeInProfitIsOffByDefaultAndKeepsItsSymbol() {
+        val d = ProtectionsJson.read(JsonObject(emptyMap()))
+        assertFalse(d.closeInProfitEnabled)
+        assertEquals(0.0, d.closeInProfitCash, 0.0)
+        assertEquals(0.0, d.closeInProfitPct, 0.0)
+        val existing = JsonObject(mapOf("close_in_profit" to JsonObject(mapOf("symbol" to JsonPrimitive("XAUUSD")))))
+        val out = ProtectionsJson.write(existing, Protections(closeInProfitEnabled = true, closeInProfitCash = 50.0, closeInProfitPct = 1.5))
+        val cip = out["close_in_profit"]!!.jsonObject
+        assertEquals("true", cip["enabled"]!!.jsonPrimitive.content)
+        assertEquals(50.0, cip["target_cash"]!!.jsonPrimitive.content.toDouble(), 0.0)
+        assertEquals(1.5, cip["target_pct"]!!.jsonPrimitive.content.toDouble(), 0.0)
+        assertEquals("XAUUSD", cip["symbol"]!!.jsonPrimitive.content)
+        val back = ProtectionsJson.read(out)
+        assertTrue(back.closeInProfitEnabled)
+        assertEquals(50.0, back.closeInProfitCash, 0.0)
+    }
+
     @Test fun driftMonitorIsOffByDefaultAndKeepsItsOtherKeys() {
         assertFalse(ProtectionsJson.read(JsonObject(emptyMap())).driftMonitorEnabled)
         val existing = JsonObject(mapOf("drift_monitor" to JsonObject(mapOf("min_trades" to JsonPrimitive(30), "enabled" to JsonPrimitive(false)))))

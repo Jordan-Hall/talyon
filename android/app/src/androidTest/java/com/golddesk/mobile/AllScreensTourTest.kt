@@ -131,7 +131,7 @@ class AllScreensTourTest {
         check(runBlocking { client.state() }.server == "Sim") { "This tour may only use the local simulated broker" }
         check(HubRuntime.hubUrl(context).let { it.contains("10.0.2.2") || it.contains("127.0.0.1") }) { "This tour may only use a local hub, not ${HubRuntime.hubUrl(context)}" }
         hubSignOut()
-        Prefs(context).apply { accounts = listOf(account); useAccount(account.id); onboarded = true }
+        Prefs(context).apply { disclaimerAccepted = com.golddesk.mobile.ui.RiskDisclaimer.VERSION; accounts = listOf(account); useAccount(account.id); onboarded = true }
         results.writeText("screen\tresult\tnote\n")
 
         ActivityScenario.launch(MainActivity::class.java).use {
@@ -219,7 +219,7 @@ class AllScreensTourTest {
         }
 
         // ---- 4. The owner with no MT5 account ----
-        Prefs(context).apply { accounts = emptyList() }
+        Prefs(context).apply { disclaimerAccepted = com.golddesk.mobile.ui.RiskDisclaimer.VERSION; accounts = emptyList() }
         ActivityScenario.launch(MainActivity::class.java).use {
             Thread.sleep(4000)
             screen("31-no-mt5-first-screen") { shot("31-no-mt5-first-screen") }
@@ -229,7 +229,7 @@ class AllScreensTourTest {
             } else record("32-price-alerts-hub-only", true, "no menu before an MT5 account is connected (first run)")
         }
         hubSignOut()
-        Prefs(context).apply { accounts = listOf(account); useAccount(account.id) }
+        Prefs(context).apply { disclaimerAccepted = com.golddesk.mobile.ui.RiskDisclaimer.VERSION; accounts = listOf(account); useAccount(account.id) }
         check(failures == 0) { "$failures screens failed; see results.tsv" }
     }
 

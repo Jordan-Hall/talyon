@@ -104,6 +104,12 @@ data class Protections(
     val maxQuoteAgeMs: Long = 60_000,
     val dailyTargetEnabled: Boolean = false,
     val dailyTargetPct: Double = 2.0,
+    /** Close all when in profit (close_in_profit). Off by default. */
+    val closeInProfitEnabled: Boolean = false,
+    /** Account currency; 0 = unused. */
+    val closeInProfitCash: Double = 0.0,
+    /** % of equity; 0 = unused. */
+    val closeInProfitPct: Double = 0.0,
     val newsBlackoutEnabled: Boolean = false,
     val newsMinutesBefore: Int = 15,
     val newsMinutesAfter: Int = 10,
@@ -123,7 +129,7 @@ data class Protections(
 /**
  * [Protections] read out of, and written into, the engine's raw settings
  * document. Only these keys change; everything else, including the other keys
- * of `daily_target`, `news_blackout`, `admission`, `auto_cull` and `drift_monitor`, is passed
+ * of `daily_target`, `close_in_profit`, `news_blackout`, `admission`, `auto_cull` and `drift_monitor`, is passed
  * through as it came.
  */
 object ProtectionsJson {
@@ -131,6 +137,7 @@ object ProtectionsJson {
         val d = Protections()
         val target = settings["daily_target"] as? JsonObject
         val news = settings["news_blackout"] as? JsonObject
+        val cip = settings["close_in_profit"] as? JsonObject
         val admission = settings["admission"] as? JsonObject
         val cull = settings["auto_cull"] as? JsonObject
         val drift = settings["drift_monitor"] as? JsonObject
@@ -147,6 +154,9 @@ object ProtectionsJson {
             maxQuoteAgeMs = whole(settings["max_quote_age_ms"]) ?: d.maxQuoteAgeMs,
             dailyTargetEnabled = bool(target?.get("enabled")) ?: d.dailyTargetEnabled,
             dailyTargetPct = num(target?.get("target_pct")) ?: d.dailyTargetPct,
+            closeInProfitEnabled = bool(cip?.get("enabled")) ?: d.closeInProfitEnabled,
+            closeInProfitCash = num(cip?.get("target_cash")) ?: d.closeInProfitCash,
+            closeInProfitPct = num(cip?.get("target_pct")) ?: d.closeInProfitPct,
             newsBlackoutEnabled = bool(news?.get("enabled")) ?: d.newsBlackoutEnabled,
             newsMinutesBefore = whole(news?.get("minutes_before"))?.toInt() ?: d.newsMinutesBefore,
             newsMinutesAfter = whole(news?.get("minutes_after"))?.toInt() ?: d.newsMinutesAfter,
@@ -170,6 +180,10 @@ object ProtectionsJson {
         out["signals_keep_all_layers"] = JsonPrimitive(p.signalsKeepAllLayers)
         out["max_quote_age_ms"] = JsonPrimitive(p.maxQuoteAgeMs.coerceIn(Protections.MIN_QUOTE_AGE_MS, Protections.MAX_QUOTE_AGE_MS))
         out["daily_target"] = merged(settings["daily_target"], "enabled" to JsonPrimitive(p.dailyTargetEnabled), "target_pct" to JsonPrimitive(p.dailyTargetPct))
+        out["close_in_profit"] = merged(settings["close_in_profit"],
+            "enabled" to JsonPrimitive(p.closeInProfitEnabled),
+            "target_cash" to JsonPrimitive(p.closeInProfitCash.coerceAtLeast(0.0)),
+            "target_pct" to JsonPrimitive(p.closeInProfitPct.coerceIn(0.0, 100.0)))
         out["news_blackout"] = merged(settings["news_blackout"],
             "enabled" to JsonPrimitive(p.newsBlackoutEnabled),
             "minutes_before" to JsonPrimitive(p.newsMinutesBefore.coerceAtLeast(0)),

@@ -6,9 +6,9 @@
 //! correlation groups and enforces `correlated_exposure_cap_pct` across open
 //! positions and pending orders.
 
-use crate::model::{AccountSnapshot, Position, Side};
+use crate::model::{AccountSnapshot, Position};
 
-/// Canonical correlation bucket for a broker symbol (strips suffixes like `m`, `.cash`, `+`).
+/// Canonical correlation bucket for a broker symbol (strips broker suffixes like `m`, `.cash`, `+`).
 pub fn correlated_group(symbol: &str) -> &'static str {
     let clean: String = symbol
         .trim()
@@ -16,17 +16,33 @@ pub fn correlated_group(symbol: &str) -> &'static str {
         .chars()
         .take_while(|c| c.is_ascii_alphanumeric())
         .collect();
-    let s = clean.trim_end_matches(|c| matches!(c, 'M' | 'C' | 'R'));
+    // Only strip trailing single-letter broker account suffixes (e.g. XAUUSDm, EURUSDc, US30r)
+    // when the base symbol is longer than 3 chars so canonical 3-letter codes like XBR survive.
+    let s = if clean.len() > 3
+        && matches!(clean.as_bytes().last(), Some(b'M' | b'C' | b'R'))
+        && !clean.ends_with("XBR")
+        && !clean.ends_with("EUR")
+        && !clean.ends_with("GER")
+    {
+        &clean[..clean.len() - 1]
+    } else {
+        clean.as_str()
+    };
     if s.starts_with("XAU")
         || s.starts_with("GOLD")
         || s.starts_with("XAG")
         || s.starts_with("SILVER")
+        || s.starts_with("XPT")
+        || s.starts_with("XPD")
         || s.starts_with("EURUSD")
         || s.starts_with("GBPUSD")
         || s.starts_with("AUDUSD")
         || s.starts_with("NZDUSD")
     {
         return "usd_inverse_metals_fx";
+    }
+    if s.starts_with("USDCHF") || s.starts_with("USDCAD") {
+        return "usd_direct_fx";
     }
     if s.starts_with("US30")
         || s.starts_with("DJ30")
@@ -38,10 +54,31 @@ pub fn correlated_group(symbol: &str) -> &'static str {
         || s.starts_with("SPX500")
         || s.starts_with("US500")
         || s.starts_with("SP500")
+        || s.starts_with("US2000")
+        || s.starts_with("RUT")
     {
         return "us_equity_indices";
     }
-    if s.starts_with("BTC") || s.starts_with("ETH") || s.starts_with("SOL") {
+    if s.starts_with("GER40")
+        || s.starts_with("DE40")
+        || s.starts_with("DAX")
+        || s.starts_with("UK100")
+        || s.starts_with("FTSE")
+        || s.starts_with("FRA40")
+        || s.starts_with("ESTX50")
+    {
+        return "eu_equity_indices";
+    }
+    if s.starts_with("BTC")
+        || s.starts_with("ETH")
+        || s.starts_with("SOL")
+        || s.starts_with("XRP")
+        || s.starts_with("ADA")
+        || s.starts_with("DOGE")
+        || s.starts_with("LTC")
+        || s.starts_with("AVAX")
+        || s.starts_with("BNB")
+    {
         return "crypto_majors";
     }
     if s.starts_with("USOIL")
@@ -144,16 +181,23 @@ pub fn drawdown_throttled_risk(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::SymbolSpec;
+    use crate::model::{Side, SymbolSpec};
     use std::collections::HashMap;
 
     #[test]
     fn groups_correlated_symbols_and_blocks_excess_bucket_risk() {
         assert_eq!(correlated_group("XAUUSDm"), "usd_inverse_metals_fx");
         assert_eq!(correlated_group("EURUSD.r"), "usd_inverse_metals_fx");
+        assert_eq!(correlated_group("USDCHF"), "usd_direct_fx");
+        assert_eq!(correlated_group("USDCADm"), "usd_direct_fx");
         assert_eq!(correlated_group("US30.cash"), "us_equity_indices");
         assert_eq!(correlated_group("NAS100+"), "us_equity_indices");
+        assert_eq!(correlated_group("GER40"), "eu_equity_indices");
+        assert_eq!(correlated_group("UK100"), "eu_equity_indices");
         assert_eq!(correlated_group("BTCUSD"), "crypto_majors");
+        assert_eq!(correlated_group("XRPUSD"), "crypto_majors");
+        assert_eq!(correlated_group("XBR"), "energy");
+        assert_eq!(correlated_group("XBRUSD"), "energy");
         assert_eq!(correlated_group("GBPJPY"), "jpy_crosses");
 
         let mut specs = HashMap::new();

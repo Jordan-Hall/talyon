@@ -37,6 +37,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+private val StrategyAiJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; isLenient = true }
+
 private val STRATEGY_AI_CHIPS: List<Pair<String, String>> = listOf(
     "Gold H1 BOS + confirm" to "Gold H1 BOS with strong close, room, higher timeframe bias, target 2.5R, breakeven at 1R",
     "Gold M30 sweep" to "Gold M30 liquidity sweep, strong close, target 2.5R, breakeven at 1R",
@@ -85,10 +87,9 @@ internal fun StrategyReadScreen(
                     val aiCfg = com.golddesk.mobile.engine.AiSettingsStore.load(context)
                     if (aiCfg.isExternal()) {
                         val raw = session.client.aiStrategy(src, aiCfg)
-                        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; isLenient = true }
-                        val obj = json.parseToJsonElement(raw).jsonObject
+                        val obj = StrategyAiJson.parseToJsonElement(raw).jsonObject
                         val parsed = obj["strategy"]?.takeIf { it !is kotlinx.serialization.json.JsonNull }
-                            ?.let { json.decodeFromJsonElement(Strategy.serializer(), it) }
+                            ?.let { StrategyAiJson.decodeFromJsonElement(Strategy.serializer(), it) }
                         if (parsed != null) {
                             strategy = parsed
                             readBack = listOf(StrategyReadWords.Line(obj["summary"]?.jsonPrimitive?.content ?: "Built via ${aiCfg.displayLabel()}", isDefault = false))

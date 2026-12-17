@@ -63,6 +63,7 @@ class OrderLifecycleTest {
         }
         check(before.positions.isEmpty() && before.orders.isEmpty()) { "Use a flat verification account" }
         val prefs = Prefs(context)
+        prefs.disclaimerAccepted = com.golddesk.mobile.ui.RiskDisclaimer.VERSION
         prefs.accounts = listOf(account)
         prefs.useAccount(account.id)
         prefs.historyRange = "today"

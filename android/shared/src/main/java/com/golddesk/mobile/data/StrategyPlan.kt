@@ -71,7 +71,13 @@ object StrategyPlan {
         "sr_levels" to "Support or resistance",
         "session" to "Session high or low",
     )
-    val PATTERNS = listOf("engulfing" to "Engulfing", "pin_bar" to "Pin bar", "inside_bar_break" to "Inside bar break", "strong_close" to "Strong close")
+    val PATTERNS = listOf(
+        "engulfing" to "Engulfing",
+        "full_engulfing" to "Full engulfing",
+        "pin_bar" to "Pin bar",
+        "inside_bar_break" to "Inside bar break",
+        "strong_close" to "Strong close",
+    )
 
     /** A longer timeframe [strategyTf] divides into, for the trend and bias checks; empty when there is none. */
     fun higherOf(strategyTf: String): String {

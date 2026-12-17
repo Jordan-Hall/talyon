@@ -537,6 +537,10 @@ private fun ConfirmStep(d: StrategyBuilder.Draft, onChange: (StrategyBuilder.Dra
                     StepperLine("Within (× ATR)", c.maxAtr ?: 0.5, 0.1, 0.1, 20.0) { put(i, c.copy(maxAtr = it)) }
                 }
                 "away_from_level" -> StepperLine("Room ahead (× ATR)", c.maxAtr ?: 1.0, 0.1, 0.1, 20.0) { put(i, c.copy(maxAtr = it)) }
+                "away_from_opposing_fvg" -> {
+                    StepperLine("Clear ahead (× ATR)", c.maxAtr ?: 1.5, 0.1, 0.1, 20.0) { put(i, c.copy(maxAtr = it)) }
+                    TimeframeChips(tfs, c.timeframe.orEmpty()) { put(i, c.copy(timeframe = it)) }
+                }
                 "candle" -> Segments(StrategyPlan.PATTERNS, c.pattern) { put(i, c.copy(pattern = it)) }
                 "vwap_side" -> Segments(StrategyPlan.ANCHORS, c.anchor ?: "day") { put(i, c.copy(anchor = it)) }
                 "flow" -> {
@@ -613,6 +617,7 @@ private fun ConfirmStep(d: StrategyBuilder.Draft, onChange: (StrategyBuilder.Dra
                     if (subChecks.size < 6) {
                         val quickOptions = listOf(
                             "Strong close" to com.golddesk.mobile.data.Confirmation("candle", pattern = "strong_close"),
+                            "Full engulfing" to com.golddesk.mobile.data.Confirmation("candle", pattern = "full_engulfing"),
                             "Engulfing" to com.golddesk.mobile.data.Confirmation("candle", pattern = "engulfing"),
                             "Pin bar" to com.golddesk.mobile.data.Confirmation("candle", pattern = "pin_bar"),
                             "Inside break" to com.golddesk.mobile.data.Confirmation("candle", pattern = "inside_bar_break"),

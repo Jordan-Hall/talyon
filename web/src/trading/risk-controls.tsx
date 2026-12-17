@@ -12,6 +12,7 @@ export type RiskField =
   | 'daily_target.enabled' | 'daily_target.target_pct' | 'daily_target.mode'
   | 'daily_target.reduced_risk_pct' | 'daily_target.trail_pct' | 'daily_target.step_pct' | 'daily_target.lock_target'
   | 'default_rules.layering.enabled' | 'default_rules.layering.count' | 'default_rules.layering.mode'
+  | 'close_in_profit.enabled' | 'close_in_profit.target_cash' | 'close_in_profit.target_pct'
   | 'drift_monitor.enabled';
 
 function object(value: Json | undefined): Settings {
@@ -49,6 +50,7 @@ export function validateRiskSettings(settings: Settings): void {
     ['currency_exposure_cap_pct', 100], ['account_max_leverage', 500],
     ['daily_target.target_pct', 100], ['daily_target.reduced_risk_pct', 100],
     ['daily_target.trail_pct', 50], ['daily_target.step_pct', 50],
+    ['close_in_profit.target_cash', Infinity], ['close_in_profit.target_pct', 100],
     ['default_rules.breakeven.trigger.value', Infinity], ['default_rules.breakeven.lock_pips', Infinity],
     ['default_rules.trailing.activate_after.value', Infinity], ['default_rules.trailing.distance_pips', Infinity], ['default_rules.trailing.step_pips', Infinity],
   ];
@@ -94,6 +96,7 @@ export function RiskControls({settings, disabled, onChange}: {settings: Settings
     <section className="trading-card"><h3>Auto breakeven</h3><p className="trading-muted">Moves the stop to entry, plus the lock, once a trade is this far ahead. Applies to every market without its own rule.</p>{toggle('default_rules.breakeven.enabled', 'Auto breakeven on')}<div className="trading-grid">{trigger('default_rules.breakeven.trigger.unit', 'default_rules.breakeven.trigger.value', 'Move stop to entry after')}{amount('default_rules.breakeven.lock_pips', 'Lock in (pips beyond entry)')}</div></section>
     <section className="trading-card"><h3>Trailing stop</h3><p className="trading-muted">Once started, the stop follows price at this distance, in steps. It only ever tightens.</p>{toggle('default_rules.trailing.enabled', 'Trailing stop on')}<div className="trading-grid">{trigger('default_rules.trailing.activate_after.unit', 'default_rules.trailing.activate_after.value', 'Start trailing after')}{amount('default_rules.trailing.distance_pips', 'Distance behind price (pips)')}{amount('default_rules.trailing.step_pips', 'Step (pips)')}</div></section>
     <LayeringSection settings={settings} onChange={onChange} toggle={toggle} amount={amount} />
+    <section className="trading-card"><h3>Close all when in profit</h3><p className="trading-muted">Close every open trade once together they are up this much, after swap and commission. 0 means not used; with both set, whichever comes first. Off by default.</p>{toggle('close_in_profit.enabled', 'Close all when in profit')}<div className="trading-grid">{amount('close_in_profit.target_cash', 'Target ($)', undefined, true)}{amount('close_in_profit.target_pct', 'Target (% of equity)', 100, true)}</div></section>
     <section className="trading-card"><h3>Daily target</h3><p className="trading-muted">Bank the day once it is up this much. It counts open profit, and once reached it holds for the rest of the broker day.</p>{toggle('daily_target.enabled', 'Daily target on')}<div className="trading-grid">{amount('daily_target.target_pct', 'Daily target %', 100)}<label>Once the target is reached<select value={typeof riskValue(settings, 'daily_target.mode') === 'string' ? String(riskValue(settings, 'daily_target.mode')) : 'stop'} onChange={event => onChange('daily_target.mode', event.target.value)}><option value="stop">Stop for today</option><option value="reduce">Trade smaller</option><option value="continue">Carry on</option></select></label>{amount('daily_target.reduced_risk_pct', 'Risk per automatic trade after the target %', 100)}{amount('daily_target.trail_pct', 'Trail behind price (% of price)', 50)}{amount('daily_target.step_pct', 'Step (% of price)', 50)}</div>{toggle('daily_target.lock_target', 'Lock in the target')}</section>
   </fieldset>;
 }

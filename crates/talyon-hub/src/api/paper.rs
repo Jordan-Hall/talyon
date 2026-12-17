@@ -179,6 +179,8 @@ pub async fn close_position(
     Json(req): Json<ClosePosReq>,
 ) -> ApiResult<Json<Value>> {
     let now_ms = hub.now_ms();
+    // Server always settles against authoritative live quotes; field kept for request compatibility.
+    let _ = req.exit_price;
     let live = hub.public_market_quotes(now_ms);
     let c = hub.db.lock().unwrap();
     let res = paper::close_position(

@@ -11,10 +11,18 @@ struct GoldDeskApp: App {
     @Environment(\.scenePhase) private var scenePhase
     /// "system", "light" or "dark", chosen on the Engine page.
     @AppStorage(Appearance.key) private var appearance = Appearance.system.rawValue
+    /// Nothing opens until the risk disclaimer is accepted (again when its version moves).
+    @AppStorage(RiskDisclaimer.key) private var disclaimerAccepted = 0
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            Group {
+                if disclaimerAccepted >= RiskDisclaimer.version {
+                    RootView()
+                } else {
+                    RiskDisclaimerGate(brand: Theme.brand.name) { disclaimerAccepted = RiskDisclaimer.version }
+                }
+            }
                 .environmentObject(model)
                 .environmentObject(hub)
                 .environmentObject(updater)

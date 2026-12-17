@@ -53,10 +53,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.DateRange
@@ -69,7 +70,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Videocam
 import kotlinx.coroutines.flow.first
-import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -202,10 +202,10 @@ private data class Tab(val screen: Screen, val label: String, val icon: androidx
  */
 private val TAB_CHOICES: Map<String, Tab> = linkedMapOf(
     "home" to Tab(Screen.Home, "Home", Icons.Filled.Home),
-    "quotes" to Tab(Screen.Markets, "Markets", Icons.Filled.List),
+    "quotes" to Tab(Screen.Markets, "Markets", Icons.AutoMirrored.Filled.List),
     "signals" to Tab(Screen.Signals, "Signals", Icons.Filled.Notifications),
-    "chart" to Tab(Screen.Chart, "Chart", Icons.Filled.ShowChart),
-    "trades" to Tab(Screen.Positions, "Trades", Icons.Filled.List),
+    "chart" to Tab(Screen.Chart, "Chart", Icons.AutoMirrored.Filled.ShowChart),
+    "trades" to Tab(Screen.Positions, "Trades", Icons.AutoMirrored.Filled.List),
     "history" to Tab(Screen.History, "History", Icons.Filled.History),
     "strategies" to Tab(Screen.Strategies, "Strategies", Icons.Filled.Bolt),
 )
@@ -224,6 +224,16 @@ fun DeskApp(activity: FragmentActivity) {
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+
+    // Nothing opens until the risk disclaimer is accepted (again when its version moves).
+    var disclaimerOk by remember { mutableStateOf(RiskDisclaimer.accepted(prefs.disclaimerAccepted)) }
+    if (!disclaimerOk) {
+        RiskDisclaimerGate(BuildConfig.BRAND_NAME) {
+            prefs.disclaimerAccepted = RiskDisclaimer.VERSION
+            disclaimerOk = true
+        }
+        return
+    }
 
     // First run shows Get started once; after that the app opens on Home (or
     // on the chart, for anyone who took Home off the bar), already pointed at

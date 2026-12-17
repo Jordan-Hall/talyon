@@ -15,6 +15,7 @@ pub mod backtest_sessions;
 pub mod breakeven;
 pub mod broker_terms;
 pub mod carry;
+pub mod close_in_profit;
 pub mod confirm;
 pub mod correlated_risk;
 pub mod currency_exposure;

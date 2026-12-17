@@ -287,6 +287,22 @@ impl Default for DailyTargetRule {
     }
 }
 
+/// Close all when in profit: once the open positions in scope are up by the
+/// target together (net of swap and commission), close them all. Off by
+/// default, like every protection. A zero target is unused; with both set,
+/// whichever is reached first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct CloseInProfitRule {
+    pub enabled: bool,
+    /// Target in the account currency; 0 = unused.
+    pub target_cash: f64,
+    /// Target as a percentage of equity; 0 = unused.
+    pub target_pct: f64,
+    /// One symbol, or empty for every open position.
+    pub symbol: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct SymbolRules {
@@ -390,6 +406,9 @@ pub struct Settings {
     pub rules: HashMap<String, SymbolRules>,
     /// Bank the day once it is up by a set amount. Account-wide, not per symbol.
     pub daily_target: DailyTargetRule,
+    /// Close every open position in scope once they are up by a target together.
+    #[serde(default)]
+    pub close_in_profit: CloseInProfitRule,
     /// Smart Reversal Protection default for manual trades, signals & strategies
     /// (can be overridden per strategy, per signal channel, or per open trade).
     #[serde(default)]
@@ -501,6 +520,7 @@ impl Default for Settings {
             default_rules: SymbolRules::default(),
             rules: HashMap::new(),
             daily_target: DailyTargetRule::default(),
+            close_in_profit: CloseInProfitRule::default(),
             reversal_guard: crate::rules::reversal_guard::ReversalGuardRule::default(),
             strategies: Vec::new(),
             strategies_use_account_management: false,
@@ -671,6 +691,13 @@ impl Settings {
         }
         if !(0.0..=50.0).contains(&dt.step_pct) {
             return Err("daily_target.step_pct must be between 0 and 50".into());
+        }
+        let cip = &self.close_in_profit;
+        if !(cip.target_cash >= 0.0 && cip.target_cash.is_finite()) {
+            return Err("close_in_profit.target_cash must be 0 or more".into());
+        }
+        if !(0.0..=100.0).contains(&cip.target_pct) {
+            return Err("close_in_profit.target_pct must be between 0 and 100".into());
         }
         for (name, r) in std::iter::once(("default", &self.default_rules))
             .chain(self.rules.iter().map(|(k, v)| (k.as_str(), v)))

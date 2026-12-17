@@ -154,6 +154,9 @@ object StrategyBuilder {
         it.id == current || (it.id !in NOT_OFFERED && (timeframe == null || markets == null || fits(it.id, timeframe, markets)))
     }
 
+    private val SMT_PEERS = listOf("USDJPY", "GBPUSD", "USDCAD", "GBPJPY", "DXY")
+    private val SMT_PEER_CHOICES = SMT_PEERS.mapIndexed { idx, s -> idx.toDouble() to s }
+
     val TEMPLATES: List<Template> = listOf(
         Template("breakout", "Breakout", "Buys a close above the last N candles' high; sells a close below their low.",
             Picture.BREAKOUT, listOf(lookback("Candles to look back"), htf, Knob("long_only", "Buy only", 0.0, switch = true)), StopMode("atr", padAtr = null, multiple = 1.5), 2.0),
@@ -262,6 +265,15 @@ object StrategyBuilder {
                 Knob("take_sells", "Take sells", 1.0, switch = true, hint = "When the fast average crosses below the slow one."),
                 bias.copy(default = 0.0),
             ), StopMode("last_swing", padAtr = 0.25), 2.0),
+        Template("smt", "SMT divergence (FX & Gold)", "Compares correlated FX or Gold pairs for a failed sweep confirmed by a full engulfing candle at an H4 FVG.",
+            Picture.SWEEP, listOf(
+                Knob("smt_peer", "Correlated peer", 0.0, choices = SMT_PEER_CHOICES),
+                Knob("smt_inverted", "Inverse correlation", 1.0, switch = true, hint = "On for inverse pairs like EUR/USD or Gold vs USD/JPY; off for EUR/USD vs GBP/USD."),
+                lookback("Swing lookback (candles)", 20.0),
+                Knob("smt_full_engulfing", "Full engulfing confirmation", 1.0, switch = true, hint = "Requires a close strictly beyond the prior candle's full high or low."),
+                Knob("smt_two_swing", "Two-swing invalidation stop", 1.0, switch = true),
+                Knob("smt_htf_irl", "Require higher-TF FVG (IRL)", 1.0, switch = true, hint = "Only enters when price touches an active 4× timeframe Fair Value Gap."),
+            ), StopMode("last_swing", padAtr = 0.1), 2.0),
     )
 
     private val mwKnobs: List<Knob> get() = listOf(
@@ -759,6 +771,15 @@ object StrategyBuilder {
                 depthAtr = values["depth_atr"] ?: 1.0, lookback = (values["lookback"] ?: 60.0).toInt(), pivot = 3)
             "ma_cross" -> Entry(kind = "ma_cross", fast = (values["ma_fast"] ?: 9.0).toInt(), fastMa = averageOf(values["fast_ma"]),
                 slow = (values["ma_slow"] ?: 21.0).toInt(), slowMa = averageOf(values["slow_ma"]), buy = on("take_buys"), sell = on("take_sells"))
+            "smt" -> Entry(
+                kind = "smt",
+                peer = SMT_PEERS.getOrElse((values["smt_peer"] ?: 0.0).toInt()) { "USDJPY" },
+                inverted = on("smt_inverted"),
+                lookback = (values["lookback"] ?: 20.0).toInt(),
+                requireFullEngulfing = on("smt_full_engulfing"),
+                twoSwingStop = on("smt_two_swing"),
+                requireHtfIrl = on("smt_htf_irl"),
+            )
             else -> Entry(kind = "trend_line_break", minScore = v(0))
         }
     }
@@ -785,6 +806,14 @@ object StrategyBuilder {
                 put("lookback", e.lookback ?: 60); put("pivot", e.pivot ?: 3) }
             "ma_cross" -> { put("fast", e.fast ?: 9); put("fast_ma", e.fastMa ?: "ema"); put("slow", e.slow ?: 21); put("slow_ma", e.slowMa ?: "ema")
                 put("buy", e.buy ?: true); put("sell", e.sell ?: true) }
+            "smt" -> {
+                put("peer", e.peer ?: "USDJPY")
+                put("inverted", e.inverted ?: true)
+                put("lookback", e.lookback ?: 20)
+                put("require_full_engulfing", e.requireFullEngulfing ?: true)
+                put("two_swing_stop", e.twoSwingStop ?: true)
+                put("require_htf_irl", e.requireHtfIrl ?: true)
+            }
             else -> put("model", e.model)
         }
     }
@@ -863,6 +892,17 @@ object StrategyBuilder {
                 "ma_slow" to (e.slow ?: 21).toDouble(), "slow_ma" to averageValue(e.slowMa),
                 "take_buys" to if (e.buy == false) 0.0 else 1.0, "take_sells" to if (e.sell == false) 0.0 else 1.0,
                 "with_bias_only" to if (withBias) 1.0 else 0.0)
+            "smt" -> {
+                val peerIdx = SMT_PEERS.indexOfFirst { it.equals(e.peer ?: "USDJPY", ignoreCase = true) }.coerceAtLeast(0)
+                "smt" to mapOf(
+                    "smt_peer" to peerIdx.toDouble(),
+                    "smt_inverted" to if (e.inverted == true) 1.0 else 0.0,
+                    "lookback" to (e.lookback ?: 20).toDouble(),
+                    "smt_full_engulfing" to if (e.requireFullEngulfing == false) 0.0 else 1.0,
+                    "smt_two_swing" to if (e.twoSwingStop == false) 0.0 else 1.0,
+                    "smt_htf_irl" to if (e.requireHtfIrl == false) 0.0 else 1.0,
+                )
+            }
             else -> null
         }
     }

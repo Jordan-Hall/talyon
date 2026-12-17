@@ -280,8 +280,15 @@ export function ModularCopierAndOcoPanel({
           <button type="button" disabled={busy} onClick={() => void batchAction("move_winners_to_be", "Move winners to BE")}>
             Winners → BE
           </button>
-          <button type="button" disabled={busy} onClick={() => void batchAction("close_winners", "Close winners")}>
-            Close winners
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (!window.confirm("Close all in profit?")) return;
+              void batchAction("close_winners", "Close all in profit");
+            }}
+          >
+            Close all in profit
           </button>
           <button type="button" disabled={busy} onClick={() => void batchAction("cancel_all_pending", "Cancel pending")}>
             Cancel all pending

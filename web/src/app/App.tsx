@@ -10,6 +10,7 @@ import { LicencesPage } from "../pages/licences";
 import { AffiliatesPage } from "../pages/affiliates";
 import { PartnersPage } from "../pages/partners";
 import { TermsPage } from "../pages/terms";
+import { DisclaimerGate } from "../legal/DisclaimerGate";
 import {
   CreateAccountPage,
   ResetPasswordPage,
@@ -648,6 +649,7 @@ export function App() {
           </>
         )}
 
+        {page !== "terms" && <DisclaimerGate brand={brand.name} />}
         <main
           id="main"
           tabIndex={-1}
@@ -674,7 +676,7 @@ export function App() {
             {siteOf(brand).partners && <Link to="/affiliates">Partners</Link>}
             {page !== "settings" && appearance}
             <p className="muted small">
-              Trading carries risk. Signals are not financial advice.
+              Trading carries a high risk of loss. The software is provided as is, may contain bugs, and is used entirely at your own risk; we accept no liability for any losses. Signals are not financial advice. <Link to="/terms">Read the full disclaimer</Link>.
             </p>
           </footer>
         )}

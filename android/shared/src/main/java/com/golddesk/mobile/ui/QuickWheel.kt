@@ -11,9 +11,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Create
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.Icon
@@ -70,7 +70,7 @@ fun QuickWheel(
         Spoke(null, Icons.Filled.Layers, false, onLayers),
         Spoke(null, Icons.Filled.Create, false, onDraw),
         Spoke(null, Icons.Filled.PushPin, magnet, onMagnet),
-        Spoke(null, Icons.Filled.KeyboardArrowRight, false, onLatest),
+        Spoke(null, Icons.AutoMirrored.Filled.KeyboardArrowRight, false, onLatest),
         Spoke("Fit", null, false, onAutoFit),
     )
     BackHandler(onBack = onDismiss)

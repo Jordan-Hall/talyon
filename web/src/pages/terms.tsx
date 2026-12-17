@@ -5,6 +5,7 @@
 import { useApp } from "../app/context";
 import { Link } from "../app/router";
 import { Page } from "../ui/ui";
+import { DisclaimerText } from "../legal/DisclaimerGate";
 
 export function TermsPage() {
   const { brand, user } = useApp();
@@ -14,6 +15,8 @@ export function TermsPage() {
       <p className="muted">
         Effective for all {brand.name} web, mobile, and desktop trading workspaces.
       </p>
+
+      <DisclaimerText brand={brand.name} />
 
       <h2>1. Risk Disclosure &amp; Platform Scope</h2>
       <p>
