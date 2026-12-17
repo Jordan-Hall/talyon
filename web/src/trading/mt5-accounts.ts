@@ -74,14 +74,37 @@ export function switchWords(leaving: string | null, to: string): SwitchWords {
 export const nativeProfileDecoder = object({ address: str, profile: unknownValue });
 export type NativeProfileBundle = Infer<typeof nativeProfileDecoder>;
 
-/** The broker's address and connection settings for one account, ready for the browser's own MT5 connection. */
-export function nativeConnection(bundle: NativeProfileBundle): { host: string; port: number; profileJson: string } {
-  const first = bundle.address.split(",")[0]?.trim() ?? "";
-  const cut = first.lastIndexOf(":");
-  const host = cut > 0 ? first.slice(0, cut) : "";
-  const port = cut > 0 ? Number(first.slice(cut + 1)) : NaN;
-  if (!host || !Number.isInteger(port) || port < 1 || port > 65535 || typeof bundle.profile !== "object" || bundle.profile === null) {
+export interface NativeEndpoint {
+  host: string;
+  port: number;
+  profileJson: string;
+}
+
+/** All valid broker addresses and connection settings for one account, in fallback order. */
+export function nativeConnections(bundle: NativeProfileBundle): NativeEndpoint[] {
+  if (typeof bundle.profile !== "object" || bundle.profile === null) {
     throw new Problem("This broker server is not set up for the web yet.");
   }
-  return { host, port, profileJson: JSON.stringify(bundle.profile) };
+  const profileJson = JSON.stringify(bundle.profile);
+  const endpoints: NativeEndpoint[] = [];
+  for (const part of bundle.address.split(",")) {
+    const trimmed = part.trim();
+    const cut = trimmed.lastIndexOf(":");
+    const host = cut > 0 ? trimmed.slice(0, cut).trim() : "";
+    const port = cut > 0 ? Number(trimmed.slice(cut + 1)) : NaN;
+    if (host && Number.isInteger(port) && port >= 1 && port <= 65535) {
+      if (!endpoints.some((e) => e.host === host && e.port === port)) {
+        endpoints.push({ host, port, profileJson });
+      }
+    }
+  }
+  if (endpoints.length === 0) {
+    throw new Problem("This broker server is not set up for the web yet.");
+  }
+  return endpoints;
+}
+
+/** The broker's primary address and connection settings for one account, ready for the browser's own MT5 connection. */
+export function nativeConnection(bundle: NativeProfileBundle): NativeEndpoint {
+  return nativeConnections(bundle)[0]!;
 }

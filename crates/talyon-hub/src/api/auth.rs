@@ -71,17 +71,36 @@ fn read_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 }
 
 /// Whether `requested_tenant` may fall back across active tenants by email.
-/// True when no tenant was specified or when `requested_tenant` is the active
-/// platform tenant (single-domain multi-brand hosting); false for dedicated
-/// non-platform white-label domains/apps.
+/// True when no tenant was specified, when `requested_tenant` is the active
+/// platform tenant (single-domain multi-brand hosting), or when it is the
+/// configured app tenant of the platform site (e.g. the shared platform mobile
+/// app); false for dedicated non-platform white-label domains/apps.
 pub(crate) fn allows_cross_tenant(
+    hub: &crate::hub::Hub,
     c: &crate::storage::Connection,
     requested_tenant: &str,
 ) -> store::Result<bool> {
-    if requested_tenant.trim().is_empty() {
+    let req = requested_tenant.trim();
+    if req.is_empty() {
         return Ok(true);
     }
-    Ok(store::tenant(c, requested_tenant)?.is_some_and(|t| t.active() && t.platform))
+    if store::tenant(c, req)?.is_some_and(|t| t.active() && t.platform) {
+        return Ok(true);
+    }
+    if let Ok(platform) = store::platform_tenant(c) {
+        if platform.active()
+            && hub
+                .cfg
+                .web
+                .sites
+                .get(&platform.id)
+                .and_then(|s| s.app.as_deref())
+                .is_some_and(|app| app.eq_ignore_ascii_case(req))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Build the HttpOnly cross-subdomain SSO cookie header.
@@ -366,7 +385,7 @@ pub async fn login(
     let (candidates, exists_elsewhere) = {
         let c = hub.db.lock().unwrap();
         let req_tenant_ok = store::tenant(&c, &req.tenant)?.is_some_and(|t| t.active());
-        let cross_tenant = allows_cross_tenant(&c, &req.tenant)?;
+        let cross_tenant = allows_cross_tenant(&hub, &c, &req.tenant)?;
         let mut candidates: Vec<(User, bool)> = Vec::new();
         if let Some(u) = store::user_by_email(&c, &req.tenant, &email)? {
             candidates.push((u, req_tenant_ok));
@@ -497,6 +516,17 @@ pub async fn login(
                 .filter(|s| !s.is_empty())
                 .or_else(|| (!req.tenant.trim().is_empty()).then_some(req.tenant.as_str()))
                 .unwrap_or(crate::db::PLATFORM_TENANT);
+            let audit_target = match user_id {
+                Some(uid) => format!("user:{uid}"),
+                None => format!(
+                    "email_hash:{}",
+                    a::sha256(email.as_bytes())
+                        .iter()
+                        .take(8)
+                        .map(|b| format!("{b:02x}"))
+                        .collect::<String>()
+                ),
+            };
             {
                 let c = hub.db.lock().unwrap();
                 let _ = store::audit(
@@ -504,7 +534,7 @@ pub async fn login(
                     audit_tenant,
                     user_id,
                     "user.login_failed",
-                    &format!("email:{email}"),
+                    &audit_target,
                     json!({
                         "reason": reason,
                         "ip": ip,
@@ -777,7 +807,7 @@ pub async fn sso_exchange(
         let u = store::user_by_id(&c, claims.sub)?
             .filter(User::active)
             .ok_or_else(ApiError::unauthorized)?;
-        let allow_cross = host_is_platform || allows_cross_tenant(&c, &tenant_id)?;
+        let allow_cross = host_is_platform || allows_cross_tenant(&hub, &c, &tenant_id)?;
         if u.tenant_id != tenant_id && !allow_cross {
             return Err(ApiError::unauthorized());
         }

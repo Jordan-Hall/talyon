@@ -156,7 +156,7 @@ pub async fn forgot(
                 targets.push(u);
             }
         }
-        if targets.is_empty() && super::auth::allows_cross_tenant(&c, &req.tenant)? {
+        if targets.is_empty() && super::auth::allows_cross_tenant(&hub, &c, &req.tenant)? {
             for u in store::users_by_email(&c, &email)? {
                 if u.active() && store::tenant(&c, &u.tenant_id)?.is_some_and(|t| t.active()) {
                     targets.push(u);
@@ -236,7 +236,7 @@ pub async fn reset(
                 candidates.push(u);
             }
         }
-        if super::auth::allows_cross_tenant(&c, &req.tenant)? {
+        if super::auth::allows_cross_tenant(&hub, &c, &req.tenant)? {
             for u in store::users_by_email(&c, &email)? {
                 if u.active()
                     && !candidates.iter().any(|existing| existing.id == u.id)

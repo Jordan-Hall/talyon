@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, it } from "vitest";
 
-import { BROKER_SERVERS, accountName, nativeConnection, switchWords } from "./mt5-accounts";
+import { BROKER_SERVERS, accountName, nativeConnection, nativeConnections, switchWords } from "./mt5-accounts";
 
 it("offers the same broker servers as the Android app, in its order", () => {
   const kotlin = readFileSync(resolve(__dirname, "../../../android/shared/src/main/java/com/golddesk/mobile/data/BrokerServers.kt"), "utf8");
@@ -26,8 +26,12 @@ it("asks before switching, naming the account being left", () => {
 it("turns the hub's connection details for an account into what the browser connects with", () => {
   const profile = { client_build: 6182, server_build: 5100, environment: {}, account: { login: 17, mode: "demo", server: "VantageMarkets-Demo" } };
   expect(nativeConnection({ address: "mt5.example.com:1950", profile })).toEqual({ host: "mt5.example.com", port: 1950, profileJson: JSON.stringify(profile) });
-  // Several addresses: the first is used.
+  // Several addresses: all valid endpoints are preserved in order; nativeConnection returns the first.
   expect(nativeConnection({ address: "a.example.com:1950, b.example.com:1951", profile }).host).toBe("a.example.com");
+  expect(nativeConnections({ address: "a.example.com:700, b.example.com:701, a.example.com:700", profile })).toEqual([
+    { host: "a.example.com", port: 700, profileJson: JSON.stringify(profile) },
+    { host: "b.example.com", port: 701, profileJson: JSON.stringify(profile) },
+  ]);
   expect(() => nativeConnection({ address: "no-port", profile })).toThrow();
   expect(() => nativeConnection({ address: "host:99999", profile })).toThrow();
   expect(() => nativeConnection({ address: "host:443", profile: null })).toThrow();

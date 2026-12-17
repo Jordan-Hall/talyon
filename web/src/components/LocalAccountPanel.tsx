@@ -5,7 +5,7 @@ import type {WebTerminalTimeframe} from '../api/webterminal-history';
 import {LocalCandleChart} from './LocalCandleChart';
 import type {Account} from '../api/types';
 import {HubError} from '../api/http';
-import {BROKER_SERVERS, accountName, nativeConnection, switchWords, type NativeProfileBundle} from '../trading/mt5-accounts';
+import {BROKER_SERVERS, accountName, nativeConnections, switchWords, type NativeProfileBundle} from '../trading/mt5-accounts';
 import {DEFAULT_MARKET} from '../trading/markets';
 const WEB_TIMEFRAMES = ['M1','M5','M15','M30','H1','H4','D1'] satisfies readonly WebTerminalTimeframe[];
 /** The words every view of this panel shows about the password. */
@@ -110,10 +110,29 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
         setPassword('');
         setOtp('');
         try {
-            const connection = nativeConnection(await directory.nativeProfile(account.id));
+            const endpoints = nativeConnections(await directory.nativeProfile(account.id));
             if (!current())
                 return;
-            await provider.connect({ engine: 'mt5-native', options: { host: connection.host, port: connection.port, login: String(account.login), password: secret, profileJson: connection.profileJson, ...(oneTime ? { otp: oneTime } : {}), ...(tunnelConnect ? { tunnelConnect } : {}) } }, sessionSignal);
+            let lastError: unknown = null;
+            for (const connection of endpoints) {
+                if (!current())
+                    return;
+                try {
+                    await provider.connect({ engine: 'mt5-native', options: { host: connection.host, port: connection.port, login: String(account.login), password: secret, profileJson: connection.profileJson, ...(oneTime ? { otp: oneTime } : {}), ...(tunnelConnect ? { tunnelConnect } : {}) } }, sessionSignal);
+                    lastError = null;
+                    break;
+                }
+                catch (err) {
+                    lastError = err;
+                    // Stop retrying other access points on explicit auth/password rejection or abort.
+                    const msg = err instanceof Error ? err.message.toLowerCase() : '';
+                    if (sessionSignal.aborted || msg.includes('password') || msg.includes('invalid account') || msg.includes('otp') || msg.includes('authori')) {
+                        throw err;
+                    }
+                }
+            }
+            if (lastError)
+                throw lastError;
             if (current())
                 setChosen(null);
         }
@@ -121,7 +140,9 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
             if (current())
                 setMessage(error instanceof HubError && error.status === 404
                     ? `${account.server} is not set up for logging in on the web yet. Use the app, or ask ${brandName} to add it.`
-                    : 'Could not log in. Check the MT5 password and try again.');
+                    : error instanceof HubError && error.message
+                        ? `Could not reach ${account.server}: ${error.message}`
+                        : 'Could not log in. Check the MT5 password and try again.');
         }
         finally {
             if (current())

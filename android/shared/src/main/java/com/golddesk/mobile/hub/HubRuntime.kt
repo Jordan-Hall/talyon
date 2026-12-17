@@ -284,7 +284,7 @@ class HubSession(private val context: Context, val baseUrl: String) {
      */
     private suspend fun accepted(tokens: HubTokens) {
         if (auth.signedIn) signOut()
-        auth.accept(tokens, tenant)
+        auth.accept(tokens, tokens.user.tenantId.ifBlank { tenant })
         HubRuntime.passwordChangeDue.value = tokens.user.mustChangePassword
         HubRuntime.touched()
         runCatching { HubPush.resume(context, this) }

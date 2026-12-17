@@ -173,7 +173,7 @@ pub fn valid_broker_host(host: &str) -> bool {
 }
 
 pub fn valid_broker_port(port: u16) -> bool {
-    port == 443 || port >= 1024
+    port == 443 || port == 444 || (700..=799).contains(&port) || port >= 1024
 }
 
 #[derive(Deserialize)]
@@ -196,7 +196,7 @@ pub async fn create_ticket(
     let host = req.host.trim();
     if !valid_broker_host(host) || !valid_broker_port(req.port) {
         return Err(ApiError::bad(
-            "Provide a valid public broker host and port (443 or 1024-65535).",
+            "Provide a valid public broker host and port (443, 444, 700-799, or 1024-65535).",
         ));
     }
     let resolved: Vec<SocketAddr> = tokio::time::timeout(
@@ -340,5 +340,15 @@ mod tests {
         drop(guards);
         let after = mgr.issue(7, addr);
         assert!(mgr.redeem(&after).is_some());
+    }
+
+    #[test]
+    fn valid_broker_port_allows_mt5_and_blocks_system_ports() {
+        for p in [443, 444, 700, 701, 705, 736, 745, 1024, 1950, 4430, 65535] {
+            assert!(valid_broker_port(p), "port {p} should be allowed");
+        }
+        for p in [0, 22, 25, 53, 80, 110, 143, 445, 587, 699, 800, 993, 1023] {
+            assert!(!valid_broker_port(p), "port {p} should be blocked");
+        }
     }
 }

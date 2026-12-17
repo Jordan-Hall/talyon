@@ -383,7 +383,10 @@ export function GetAppPage() {
           // fallback below
         }
       }
-      return { app: await hub.latestApp(), href: hub.appDownloadPath };
+      return {
+        app: await hub.latestApp(brand.id),
+        href: brand.id === hub.brand ? hub.appDownloadPath : `/v1/app/${encodeURIComponent(brand.id)}/app.apk`,
+      };
     },
     [hub, site.app, brand.id],
   );
