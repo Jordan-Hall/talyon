@@ -19,6 +19,7 @@ export function LocalTradingPage() {
     accounts: () => hub.accounts(),
     addAccount: account => hub.addAccount(account),
     nativeProfile: id => hub.nativeProfile(id),
+    searchMt5Servers: q => hub.searchMt5Servers(q),
   }), [hub]);
   const context = hub.session.reviewContext;
   const [owner, setOwner] = useState<{

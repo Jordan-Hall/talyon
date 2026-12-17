@@ -283,6 +283,27 @@ export class Hub {
     return this.authed(`/v1/accounts/${seg(id)}/native-profile`, nativeProfileDecoder);
   }
 
+  /** Live search of the global MT5 broker server directory. */
+  async searchMt5Servers(
+    query: string,
+  ): Promise<{ name: string; company: string; addresses: string[] }[]> {
+    const q = query.trim();
+    if (q.length < 2) return [];
+    const res = await this.authed(
+      `/v1/mt5/servers?q=${encodeURIComponent(q)}`,
+      object({
+        servers: array(
+          object({
+            name: str,
+            company: str,
+            addresses: array(str),
+          }),
+        ),
+      }),
+    );
+    return res.servers;
+  }
+
   async removeAccount(id: number): Promise<void> {
     await this.authed(`/v1/accounts/${seg(id)}`, ok, { method: "DELETE" });
   }

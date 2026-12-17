@@ -17,6 +17,7 @@ import { useApp, useSwitch } from "../app/context";
 import { useDark } from "../app/theme";
 import type { Bar } from "../api/types";
 import { cleanBars, type BarSource, type Timeframe } from "../chart/bars";
+import { evalFormulaBars, formulaSymbols, isFormulaExpression, parseFormula } from "../chart/formula";
 import { DEFAULT_ATM_TEMPLATES, planAtmOrder } from "../chart/atm";
 import {
   UnifiedChart,
@@ -370,18 +371,35 @@ export function ChartPage() {
     [persistWorkspace, workspace],
   );
 
-  const [chartBars] = useLoad(
-    () =>
+  const fetchSingleBars = useCallback(
+    (sym: string) =>
       connectedHere
         ? trading
             .core(
-              `/bars?symbol=${encodeURIComponent(symbol)}&tf=${timeframe}&count=500`,
+              `/bars?symbol=${encodeURIComponent(sym)}&tf=${timeframe}&count=500`,
               array(barDecoder),
             )
             .then(cleanBars)
-            .catch(() => source.bars(symbol, timeframe, 500).then(cleanBars))
-        : source.bars(symbol, timeframe, 500).then(cleanBars),
-    [connectedHere, trading, source, symbol, timeframe],
+            .catch(() => source.bars(sym, timeframe, 500).then(cleanBars))
+        : source.bars(sym, timeframe, 500).then(cleanBars),
+    [connectedHere, trading, source, timeframe],
+  );
+
+  const [chartBars] = useLoad(
+    async () => {
+      if (isFormulaExpression(symbol)) {
+        const expr = parseFormula(symbol);
+        const syms = formulaSymbols(expr);
+        const entries = await Promise.all(
+          syms.map(async (s) => [s, await fetchSingleBars(s)] as const),
+        );
+        const series: Record<string, Bar[]> = {};
+        for (const [s, b] of entries) series[s] = b;
+        return evalFormulaBars(expr, series);
+      }
+      return fetchSingleBars(symbol);
+    },
+    [fetchSingleBars, symbol],
   );
 
   useEffect(() => {

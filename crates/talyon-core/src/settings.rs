@@ -1073,7 +1073,10 @@ mod tests {
         let mut c = crate::signals::ChannelConfig::new(-1, "Desk");
         assert!(c.hours_allow(0), "no grid is every hour");
         let json = serde_json::to_string(&c).unwrap();
-        assert!(!json.contains("uk_hours"), "an unpainted channel saves as before");
+        assert!(
+            !json.contains("uk_hours"),
+            "an unpainted channel saves as before"
+        );
         // Weekdays 07-17 UK only.
         c.uk_hours = Some([0b110, 0b110, 0b110, 0b110, 0b110, 0, 0]);
         let back: crate::signals::ChannelConfig =
@@ -1084,7 +1087,10 @@ mod tests {
         assert!(!c.hours_allow(mon + 6 * 3600), "06:00 UK is off");
         assert!(c.hours_allow(mon + 9 * 3600), "09:00 UK is on");
         assert!(!c.hours_allow(mon + 18 * 3600), "18:00 UK is off");
-        assert!(!c.hours_allow(mon + 5 * 86_400 + 10 * 3600), "Saturday is off");
+        assert!(
+            !c.hours_allow(mon + 5 * 86_400 + 10 * 3600),
+            "Saturday is off"
+        );
         // Mon 7 Jul 2025 (summer): 06:30 UTC is 07:30 BST, so on.
         let jul = 1_751_846_400;
         assert!(c.hours_allow(jul + 6 * 3600 + 1800));

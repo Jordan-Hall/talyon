@@ -357,7 +357,12 @@ pub fn smt_signal(
         return None;
     }
     let p_bars: Vec<Bar> = aligned.iter().map(|(p, _)| (*p).clone()).collect();
-    let step = p_bars.windows(2).map(|w| w[1].time - w[0].time).filter(|&d| d > 0).min().unwrap_or(3600);
+    let step = p_bars
+        .windows(2)
+        .map(|w| w[1].time - w[0].time)
+        .filter(|&d| d > 0)
+        .min()
+        .unwrap_or(3600);
 
     let is_full_engulfing = |idx: usize, side: Side| -> bool {
         if idx == 0 {
@@ -394,9 +399,8 @@ pub fn smt_signal(
         let fvgs = crate::markup::gaps::gaps(&htf, htf_sec, 0.0, 0);
         let curr = &p_bars[idx];
         let want_bull = side == Side::Buy;
-        fvgs.iter().any(|g| {
-            g.bullish == want_bull && !g.inverted && curr.low <= g.hi && curr.high >= g.lo
-        })
+        fvgs.iter()
+            .any(|g| g.bullish == want_bull && !g.inverted && curr.low <= g.hi && curr.high >= g.lo)
     };
 
     // Candidate sweep bar `i`: either the latest bar itself, or 1 bar prior if
@@ -412,22 +416,50 @@ pub fn smt_signal(
             continue;
         }
         let (p, q) = aligned[i];
-        let p_prev_low = aligned[i - lb..i].iter().map(|(b, _)| b.low).fold(f64::INFINITY, f64::min);
-        let q_prev_low = aligned[i - lb..i].iter().map(|(_, b)| b.low).fold(f64::INFINITY, f64::min);
-        let p_prev_high = aligned[i - lb..i].iter().map(|(b, _)| b.high).fold(f64::NEG_INFINITY, f64::max);
-        let q_prev_high = aligned[i - lb..i].iter().map(|(_, b)| b.high).fold(f64::NEG_INFINITY, f64::max);
+        let p_prev_low = aligned[i - lb..i]
+            .iter()
+            .map(|(b, _)| b.low)
+            .fold(f64::INFINITY, f64::min);
+        let q_prev_low = aligned[i - lb..i]
+            .iter()
+            .map(|(_, b)| b.low)
+            .fold(f64::INFINITY, f64::min);
+        let p_prev_high = aligned[i - lb..i]
+            .iter()
+            .map(|(b, _)| b.high)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let q_prev_high = aligned[i - lb..i]
+            .iter()
+            .map(|(_, b)| b.high)
+            .fold(f64::NEG_INFINITY, f64::max);
 
         let (bull_swept, bull_stronger, bear_swept, bear_stronger) = if !cfg.inverted_peer {
             let bs = p.low < p_prev_low && q.low > q_prev_low && p.close > p_prev_low;
-            let bhl = cfg.two_swing_stop && q.low < q_prev_low && p.low > p_prev_low && q.close > q_prev_low && p.close > p.open;
+            let bhl = cfg.two_swing_stop
+                && q.low < q_prev_low
+                && p.low > p_prev_low
+                && q.close > q_prev_low
+                && p.close > p.open;
             let ss = p.high > p_prev_high && q.high < q_prev_high && p.close < p_prev_high;
-            let slh = cfg.two_swing_stop && q.high > q_prev_high && p.high < p_prev_high && q.close < q_prev_high && p.close < p.open;
+            let slh = cfg.two_swing_stop
+                && q.high > q_prev_high
+                && p.high < p_prev_high
+                && q.close < q_prev_high
+                && p.close < p.open;
             (bs, bhl, ss, slh)
         } else {
             let bs = p.low < p_prev_low && q.high < q_prev_high && p.close > p_prev_low;
-            let bhl = cfg.two_swing_stop && q.high > q_prev_high && p.low > p_prev_low && q.close < q_prev_high && p.close > p.open;
+            let bhl = cfg.two_swing_stop
+                && q.high > q_prev_high
+                && p.low > p_prev_low
+                && q.close < q_prev_high
+                && p.close > p.open;
             let ss = p.high > p_prev_high && q.low > q_prev_low && p.close < p_prev_high;
-            let slh = cfg.two_swing_stop && q.low < q_prev_low && p.high < p_prev_high && q.close > q_prev_low && p.close < p.open;
+            let slh = cfg.two_swing_stop
+                && q.low < q_prev_low
+                && p.high < p_prev_high
+                && q.close > q_prev_low
+                && p.close < p.open;
             (bs, bhl, ss, slh)
         };
 
@@ -463,8 +495,16 @@ pub fn smt_signal(
                 }
             }
         };
-        let rel = if cfg.inverted_peer { "inverse" } else { "correlated" };
-        let way = if side == Side::Buy { "bullish" } else { "bearish" };
+        let rel = if cfg.inverted_peer {
+            "inverse"
+        } else {
+            "correlated"
+        };
+        let way = if side == Side::Buy {
+            "bullish"
+        } else {
+            "bearish"
+        };
         return Some(crate::rules::strategy::Signal {
             side,
             stop_anchor,

@@ -18,14 +18,28 @@ const THRESHOLD_ATR: f64 = 0.25;
 const CLASSES: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Label { Buy, Sell, Flat }
+pub enum Label {
+    Buy,
+    Sell,
+    Flat,
+}
 
 impl Label {
     fn index(self) -> usize {
-        match self { Label::Buy => 0, Label::Sell => 1, Label::Flat => 2 }
+        match self {
+            Label::Buy => 0,
+            Label::Sell => 1,
+            Label::Flat => 2,
+        }
     }
     fn from_return(r: f64) -> Self {
-        if r > THRESHOLD_ATR { Label::Buy } else if r < -THRESHOLD_ATR { Label::Sell } else { Label::Flat }
+        if r > THRESHOLD_ATR {
+            Label::Buy
+        } else if r < -THRESHOLD_ATR {
+            Label::Sell
+        } else {
+            Label::Flat
+        }
     }
 }
 
@@ -92,14 +106,20 @@ fn sigmoid_stable(z: &[f64]) -> [f64; CLASSES] {
         e[i] = (z[i] - max).exp();
         sum += e[i];
     }
-    if sum == 0.0 { return [1.0 / 3.0; CLASSES]; }
-    for v in &mut e { *v /= sum; }
+    if sum == 0.0 {
+        return [1.0 / 3.0; CLASSES];
+    }
+    for v in &mut e {
+        *v /= sum;
+    }
     e
 }
 
 fn ema_last(values: &[f64], period: usize) -> Vec<f64> {
     let mut out = vec![f64::NAN; values.len()];
-    if values.len() < period || period == 0 { return out; }
+    if values.len() < period || period == 0 {
+        return out;
+    }
     let k = 2.0 / (period as f64 + 1.0);
     let mut prev = values[..period].iter().sum::<f64>() / period as f64;
     out[period - 1] = prev;
@@ -113,10 +133,16 @@ fn ema_last(values: &[f64], period: usize) -> Vec<f64> {
 fn atr_series(bars: &[Bar], period: usize) -> Vec<f64> {
     let n = bars.len();
     let mut out = vec![f64::NAN; n];
-    if n < period || period == 0 { return out; }
+    if n < period || period == 0 {
+        return out;
+    }
     let mut tr = vec![0.0; n];
     for k in 0..n {
-        let prev_c = if k == 0 { bars[0].close } else { bars[k - 1].close };
+        let prev_c = if k == 0 {
+            bars[0].close
+        } else {
+            bars[k - 1].close
+        };
         tr[k] = (bars[k].high - bars[k].low)
             .max((bars[k].high - prev_c).abs())
             .max((bars[k].low - prev_c).abs());
@@ -131,14 +157,22 @@ fn atr_series(bars: &[Bar], period: usize) -> Vec<f64> {
 }
 
 fn rsi_at(closes: &[f64], i: usize, period: usize) -> f64 {
-    if i < period { return f64::NAN; }
+    if i < period {
+        return f64::NAN;
+    }
     let mut gain = 0.0;
     let mut loss = 0.0;
     for k in (i + 1 - period)..=i {
         let d = closes[k] - closes[k - 1];
-        if d >= 0.0 { gain += d; } else { loss -= d; }
+        if d >= 0.0 {
+            gain += d;
+        } else {
+            loss -= d;
+        }
     }
-    if loss == 0.0 { return 100.0; }
+    if loss == 0.0 {
+        return 100.0;
+    }
     let rs = (gain / period as f64) / (loss / period as f64);
     100.0 - 100.0 / (1.0 + rs)
 }
@@ -165,8 +199,24 @@ impl Precomputed {
         let ema21 = ema_last(&closes, 21);
         let ema50_raw = ema_last(&closes, 50);
         let ema200_raw = ema_last(&closes, 200);
-        let ema50: Vec<f64> = (0..n).map(|i| if ema50_raw[i].is_finite() { ema50_raw[i] } else { ema21[i] }).collect();
-        let ema200: Vec<f64> = (0..n).map(|i| if ema200_raw[i].is_finite() { ema200_raw[i] } else { ema50[i] }).collect();
+        let ema50: Vec<f64> = (0..n)
+            .map(|i| {
+                if ema50_raw[i].is_finite() {
+                    ema50_raw[i]
+                } else {
+                    ema21[i]
+                }
+            })
+            .collect();
+        let ema200: Vec<f64> = (0..n)
+            .map(|i| {
+                if ema200_raw[i].is_finite() {
+                    ema200_raw[i]
+                } else {
+                    ema50[i]
+                }
+            })
+            .collect();
         let atr = atr_series(bars, 14);
 
         let mut atr_mean = vec![f64::NAN; n];
@@ -177,7 +227,9 @@ impl Precomputed {
                 run += atr[i];
                 q.push_back(atr[i]);
                 if q.len() > 100 {
-                    if let Some(old) = q.pop_front() { run -= old; }
+                    if let Some(old) = q.pop_front() {
+                        run -= old;
+                    }
                 }
                 atr_mean[i] = run / q.len() as f64;
             }
@@ -207,8 +259,12 @@ impl Precomputed {
                 cum_pv = 0.0;
                 cum_v = 0.0;
             } else {
-                if bars[i].high > day_hi { day_hi = bars[i].high; }
-                if bars[i].low < day_lo { day_lo = bars[i].low; }
+                if bars[i].high > day_hi {
+                    day_hi = bars[i].high;
+                }
+                if bars[i].low < day_lo {
+                    day_lo = bars[i].low;
+                }
             }
             let tp = (bars[i].high + bars[i].low + bars[i].close) / 3.0;
             let vol = bars[i].volume.max(1.0);
@@ -228,17 +284,25 @@ impl Precomputed {
             bear_fvgs.retain(|&(_, hi)| bars[i].high < hi);
             if bars[i].low > bars[i - 2].high {
                 bull_fvgs.push((bars[i - 2].high, bars[i].low));
-                if bull_fvgs.len() > 16 { bull_fvgs.remove(0); }
+                if bull_fvgs.len() > 16 {
+                    bull_fvgs.remove(0);
+                }
             }
             if bars[i].high < bars[i - 2].low {
                 bear_fvgs.push((bars[i].high, bars[i - 2].low));
-                if bear_fvgs.len() > 16 { bear_fvgs.remove(0); }
+                if bear_fvgs.len() > 16 {
+                    bear_fvgs.remove(0);
+                }
             }
             let ai = atr[i];
             if ai.is_finite() && ai > 0.0 {
                 let ci = bars[i].close;
-                let opp_bear = bear_fvgs.iter().any(|&(lo, _)| lo >= ci - 0.1 * ai && lo <= ci + 1.5 * ai);
-                let opp_bull = bull_fvgs.iter().any(|&(_, hi)| hi <= ci + 0.1 * ai && hi >= ci - 1.5 * ai);
+                let opp_bear = bear_fvgs
+                    .iter()
+                    .any(|&(lo, _)| lo >= ci - 0.1 * ai && lo <= ci + 1.5 * ai);
+                let opp_bull = bull_fvgs
+                    .iter()
+                    .any(|&(_, hi)| hi <= ci + 0.1 * ai && hi >= ci - 1.5 * ai);
                 let has_bull = !bull_fvgs.is_empty();
                 let has_bear = !bear_fvgs.is_empty();
                 fvg_bias[i] = if !opp_bear && has_bull && !has_bear {
@@ -255,18 +319,36 @@ impl Precomputed {
             }
         }
 
-        Self { closes, ema9, ema21, ema50, ema200, atr, atr_mean, vwap, pdh, pdl, fvg_bias }
+        Self {
+            closes,
+            ema9,
+            ema21,
+            ema50,
+            ema200,
+            atr,
+            atr_mean,
+            vwap,
+            pdh,
+            pdl,
+            fvg_bias,
+        }
     }
 
     fn features_at(&self, bars: &[Bar], i: usize) -> Option<[f64; FEATURES]> {
-        if i < 21 || i >= bars.len() { return None; }
+        if i < 21 || i >= bars.len() {
+            return None;
+        }
         let atr = self.atr[i];
         let atr_m = self.atr_mean[i];
-        if !(atr.is_finite() && atr > 0.0 && atr_m.is_finite() && atr_m > 0.0) || !self.ema21[i].is_finite() {
+        if !(atr.is_finite() && atr > 0.0 && atr_m.is_finite() && atr_m > 0.0)
+            || !self.ema21[i].is_finite()
+        {
             return None;
         }
         let rsi = rsi_at(&self.closes, i, 14);
-        if !rsi.is_finite() { return None; }
+        if !rsi.is_finite() {
+            return None;
+        }
         let ret = |n: usize| ((self.closes[i] - self.closes[i - n]) / atr).clamp(-8.0, 8.0);
         let r1 = ret(1);
         let r4 = ret(4);
@@ -316,56 +398,103 @@ impl Precomputed {
         let mut hh20 = f64::NEG_INFINITY;
         let mut ll20 = f64::INFINITY;
         for k in (i - 20)..=i {
-            if bars[k].high > hh20 { hh20 = bars[k].high; }
-            if bars[k].low < ll20 { ll20 = bars[k].low; }
+            if bars[k].high > hh20 {
+                hh20 = bars[k].high;
+            }
+            if bars[k].low < ll20 {
+                ll20 = bars[k].low;
+            }
         }
         let d20 = (self.closes[i] - ll20) / (hh20 - ll20).max(atr) - 0.5;
 
         let mut hh50 = f64::NEG_INFINITY;
         let mut ll50 = f64::INFINITY;
         for k in i.saturating_sub(49)..=i {
-            if bars[k].high > hh50 { hh50 = bars[k].high; }
-            if bars[k].low < ll50 { ll50 = bars[k].low; }
+            if bars[k].high > hh50 {
+                hh50 = bars[k].high;
+            }
+            if bars[k].low < ll50 {
+                ll50 = bars[k].low;
+            }
         }
         let d50 = (self.closes[i] - ll50) / (hh50 - ll50).max(atr) - 0.5;
 
         let h_u = ((bars[i].time.rem_euclid(86_400)) / 3600) as u32;
-        let sess_n = if (7..17).contains(&h_u) { 1.0 } else if (17..21).contains(&h_u) { 0.0 } else { -1.0 };
+        let sess_n = if (7..17).contains(&h_u) {
+            1.0
+        } else if (17..21).contains(&h_u) {
+            0.0
+        } else {
+            -1.0
+        };
         let mom_acc = (r4 - r16 * 0.25).clamp(-6.0, 6.0);
         let rng_exp = (range / atr - 1.0).clamp(-2.0, 4.0);
-        let vwap_sign = if self.closes[i] > self.vwap[i] { 1.0 } else if self.closes[i] < self.vwap[i] { -1.0 } else { 0.0 };
+        let vwap_sign = if self.closes[i] > self.vwap[i] {
+            1.0
+        } else if self.closes[i] < self.vwap[i] {
+            -1.0
+        } else {
+            0.0
+        };
         let vwap_mom = (vwap_sign * r4).clamp(-6.0, 6.0);
 
         Some([
-            r1, r4, r16,
+            r1,
+            r4,
+            r16,
             ((self.closes[i] - self.ema21[i]) / atr).clamp(-8.0, 8.0),
             (rsi - 50.0) / 50.0,
             body_pol,
             (hour / 23.0) * 2.0 - 1.0,
             ibs,
-            e9_21, e21_50, d_vwap, flow3, vol_reg, pd_pos, fvg_b, eng_wick,
-            e50_200, d_ema200, d20, d50, sess_n, mom_acc, rng_exp, vwap_mom,
+            e9_21,
+            e21_50,
+            d_vwap,
+            flow3,
+            vol_reg,
+            pd_pos,
+            fvg_b,
+            eng_wick,
+            e50_200,
+            d_ema200,
+            d20,
+            d50,
+            sess_n,
+            mom_acc,
+            rng_exp,
+            vwap_mom,
         ])
     }
 }
 
 /// Features known at the close of `i`. None until the averages have warmed up.
 pub fn features_at(bars: &[Bar], i: usize) -> Option<[f64; FEATURES]> {
-    if i < 21 || i >= bars.len() { return None; }
+    if i < 21 || i >= bars.len() {
+        return None;
+    }
     let pre = Precomputed::build(&bars[..=i]);
     pre.features_at(&bars[..=i], i)
 }
 
 pub fn samples_from_bars(bars: &[Bar]) -> Vec<Sample> {
-    if bars.len() <= 21 + HORIZON { return Vec::new(); }
+    if bars.len() <= 21 + HORIZON {
+        return Vec::new();
+    }
     let pre = Precomputed::build(bars);
     let mut out = Vec::with_capacity(bars.len() - 21 - HORIZON);
     for i in 21..bars.len() - HORIZON {
-        let Some(features) = pre.features_at(bars, i) else { continue };
+        let Some(features) = pre.features_at(bars, i) else {
+            continue;
+        };
         let atr = pre.atr[i];
-        if !(atr.is_finite() && atr > 0.0) { continue; }
+        if !(atr.is_finite() && atr > 0.0) {
+            continue;
+        }
         let forward = (bars[i + HORIZON].close - bars[i].close) / atr;
-        out.push(Sample { features, label: Label::from_return(forward) });
+        out.push(Sample {
+            features,
+            label: Label::from_return(forward),
+        });
     }
     out
 }
@@ -377,7 +506,10 @@ fn logloss(p: [f64; CLASSES], y: usize) -> f64 {
 impl TradeModel {
     pub fn fit(samples: &[Sample]) -> Result<Self, String> {
         if samples.len() < 60 {
-            return Err(format!("need at least 60 labelled bars, got {}", samples.len()));
+            return Err(format!(
+                "need at least 60 labelled bars, got {}",
+                samples.len()
+            ));
         }
         let cut = (samples.len() as f64 * 0.7) as usize;
         let cut = cut.clamp(40, samples.len() - 15);
@@ -386,19 +518,28 @@ impl TradeModel {
         let mut mean = [0.0; FEATURES];
         let n = train.len() as f64;
         for s in train {
-            for j in 0..FEATURES { mean[j] += s.features[j] / n; }
+            for j in 0..FEATURES {
+                mean[j] += s.features[j] / n;
+            }
         }
         let mut var = [0.0; FEATURES];
         for s in train {
-            for j in 0..FEATURES { var[j] += (s.features[j] - mean[j]).powi(2) / n; }
+            for j in 0..FEATURES {
+                var[j] += (s.features[j] - mean[j]).powi(2) / n;
+            }
         }
         let std: Vec<f64> = var.iter().map(|v| v.sqrt().max(1e-3)).collect();
         let mean_v = mean.to_vec();
-        let train_norm: Vec<([f64; FEATURES], usize)> = train.iter().map(|s| {
-            let mut x = [0.0; FEATURES];
-            for j in 0..FEATURES { x[j] = (s.features[j] - mean_v[j]) / std[j]; }
-            (x, s.label.index())
-        }).collect();
+        let train_norm: Vec<([f64; FEATURES], usize)> = train
+            .iter()
+            .map(|s| {
+                let mut x = [0.0; FEATURES];
+                for j in 0..FEATURES {
+                    x[j] = (s.features[j] - mean_v[j]) / std[j];
+                }
+                (x, s.label.index())
+            })
+            .collect();
         let mut w = vec![0.0; CLASSES * FEATURES];
         let mut b = vec![0.0; CLASSES];
         let lr = 0.12;
@@ -410,13 +551,17 @@ impl TradeModel {
                 let mut z = [0.0; CLASSES];
                 for c in 0..CLASSES {
                     z[c] = b[c];
-                    for j in 0..FEATURES { z[c] += w[c * FEATURES + j] * x[j]; }
+                    for j in 0..FEATURES {
+                        z[c] += w[c * FEATURES + j] * x[j];
+                    }
                 }
                 let p = sigmoid_stable(&z);
                 for c in 0..CLASSES {
                     let err = p[c] - if c == y { 1.0 } else { 0.0 };
                     gb[c] += err / n;
-                    for j in 0..FEATURES { gw[c * FEATURES + j] += err * x[j] / n; }
+                    for j in 0..FEATURES {
+                        gw[c * FEATURES + j] += err * x[j] / n;
+                    }
                 }
             }
             for c in 0..CLASSES {
@@ -451,7 +596,9 @@ impl TradeModel {
             baseline_logloss: 0.0,
         };
         let mut counts = [0.0; CLASSES];
-        for s in train { counts[s.label.index()] += 1.0; }
+        for s in train {
+            counts[s.label.index()] += 1.0;
+        }
         let base: [f64; CLASSES] = {
             let t = counts.iter().sum::<f64>().max(1.0);
             [counts[0] / t, counts[1] / t, counts[2] / t]
@@ -465,9 +612,15 @@ impl TradeModel {
         let hold_loss = hold_loss / hold.len() as f64;
         let base_loss = base_loss / hold.len() as f64;
         if !(hold_loss < base_loss - 1e-3) {
-            return Err(format!("holdout logloss {hold_loss:.3} did not beat the base rate {base_loss:.3}"));
+            return Err(format!(
+                "holdout logloss {hold_loss:.3} did not beat the base rate {base_loss:.3}"
+            ));
         }
-        Ok(TradeModel { holdout_logloss: hold_loss, baseline_logloss: base_loss, ..model })
+        Ok(TradeModel {
+            holdout_logloss: hold_loss,
+            baseline_logloss: base_loss,
+            ..model
+        })
     }
 
     pub fn fit_bars(bars: &[Bar]) -> Result<Self, String> {
@@ -477,7 +630,9 @@ impl TradeModel {
     pub fn load_installed(profile: &str) -> Option<Self> {
         let name = if profile == "scalp" { "scalp" } else { "swing" };
         let mut paths = Vec::with_capacity(2);
-        if let Ok(dir) = std::env::var("TALYON_MODELS_DIR").or_else(|_| std::env::var("GD_MODELS_DIR")) {
+        if let Ok(dir) =
+            std::env::var("TALYON_MODELS_DIR").or_else(|_| std::env::var("GD_MODELS_DIR"))
+        {
             let trimmed = dir.trim();
             if !trimmed.is_empty() {
                 paths.push(std::path::PathBuf::from(trimmed).join(format!("{name}.json")));
@@ -485,8 +640,12 @@ impl TradeModel {
         }
         paths.push(std::path::PathBuf::from(format!("data/models/{name}.json")));
         for path in paths {
-            let Ok(raw) = std::fs::read_to_string(&path) else { continue };
-            let Ok(model) = serde_json::from_str::<Self>(&raw) else { continue };
+            let Ok(raw) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let Ok(model) = serde_json::from_str::<Self>(&raw) else {
+                continue;
+            };
             if model.samples > 0 && model.holdout_logloss < model.baseline_logloss {
                 return Some(model);
             }
@@ -504,63 +663,95 @@ impl TradeModel {
             x[j] = (features[j] - self.mean[j]) / self.std[j].max(1e-3);
         }
         // 2-hidden-layer MLP (v3: feat_n -> H1 -> H2 -> C)
-        if !self.w1.is_empty() && !self.b1.is_empty() && !self.w2.is_empty() && !self.b2.is_empty() && !self.w3.is_empty() && !self.b3.is_empty() {
+        if !self.w1.is_empty()
+            && !self.b1.is_empty()
+            && !self.w2.is_empty()
+            && !self.b2.is_empty()
+            && !self.w3.is_empty()
+            && !self.b3.is_empty()
+        {
             let h1_n = self.b1.len();
             let h2_n = self.b2.len();
-            if self.w1.len() != h1_n * feat_n || self.w2.len() != h2_n * h1_n || self.w3.len() != CLASSES * h2_n || self.b3.len() != CLASSES {
+            if self.w1.len() != h1_n * feat_n
+                || self.w2.len() != h2_n * h1_n
+                || self.w3.len() != CLASSES * h2_n
+                || self.b3.len() != CLASSES
+            {
                 return [1.0 / 3.0; CLASSES];
             }
             let mut h1 = vec![0.0; h1_n];
             for i in 0..h1_n {
                 let mut z = self.b1[i];
-                for j in 0..feat_n { z += self.w1[i * feat_n + j] * x[j]; }
+                for j in 0..feat_n {
+                    z += self.w1[i * feat_n + j] * x[j];
+                }
                 h1[i] = z.max(0.0);
             }
             let mut h2 = vec![0.0; h2_n];
             for i in 0..h2_n {
                 let mut z = self.b2[i];
-                for j in 0..h1_n { z += self.w2[i * h1_n + j] * h1[j]; }
+                for j in 0..h1_n {
+                    z += self.w2[i * h1_n + j] * h1[j];
+                }
                 h2[i] = z.max(0.0);
             }
             let mut z = [0.0; CLASSES];
             for c in 0..CLASSES {
                 z[c] = self.b3[c];
-                for i in 0..h2_n { z[c] += self.w3[c * h2_n + i] * h2[i]; }
+                for i in 0..h2_n {
+                    z[c] += self.w3[c * h2_n + i] * h2[i];
+                }
             }
             return sigmoid_stable(&z);
         }
         // 1-hidden-layer MLP (v1/v2: feat_n -> H1 -> C)
-        if !self.w1.is_empty() && !self.b1.is_empty() && !self.w2.is_empty() && !self.b2.is_empty() {
+        if !self.w1.is_empty() && !self.b1.is_empty() && !self.w2.is_empty() && !self.b2.is_empty()
+        {
             let hidden_n = self.b1.len();
-            if self.w1.len() != hidden_n * feat_n || self.w2.len() != CLASSES * hidden_n || self.b2.len() != CLASSES {
+            if self.w1.len() != hidden_n * feat_n
+                || self.w2.len() != CLASSES * hidden_n
+                || self.b2.len() != CLASSES
+            {
                 return [1.0 / 3.0; CLASSES];
             }
             let mut hidden = vec![0.0; hidden_n];
             for i in 0..hidden_n {
                 let mut z = self.b1[i];
-                for j in 0..feat_n { z += self.w1[i * feat_n + j] * x[j]; }
+                for j in 0..feat_n {
+                    z += self.w1[i * feat_n + j] * x[j];
+                }
                 hidden[i] = z.max(0.0);
             }
             let mut z = [0.0; CLASSES];
             for c in 0..CLASSES {
                 z[c] = self.b2[c];
-                for i in 0..hidden_n { z[c] += self.w2[c * hidden_n + i] * hidden[i]; }
+                for i in 0..hidden_n {
+                    z[c] += self.w2[c * hidden_n + i] * hidden[i];
+                }
             }
             return sigmoid_stable(&z);
         }
         // Logistic regression fallback
-        if self.weights.len() != CLASSES * feat_n { return [1.0 / 3.0; CLASSES]; }
+        if self.weights.len() != CLASSES * feat_n {
+            return [1.0 / 3.0; CLASSES];
+        }
         let mut z = [0.0; CLASSES];
         for c in 0..CLASSES {
             z[c] = self.bias.get(c).copied().unwrap_or(0.0);
-            for j in 0..feat_n { z[c] += self.weights[c * feat_n + j] * x[j]; }
+            for j in 0..feat_n {
+                z[c] += self.weights[c * feat_n + j] * x[j];
+            }
         }
         sigmoid_stable(&z)
     }
 
     pub fn predict(&self, features: &[f64; FEATURES]) -> Probabilities {
         let p = self.predict_raw(features);
-        Probabilities { p_buy: p[0], p_sell: p[1], p_flat: p[2] }
+        Probabilities {
+            p_buy: p[0],
+            p_sell: p[1],
+            p_flat: p[2],
+        }
     }
 
     pub fn predict_bars(&self, bars: &[Bar]) -> Option<Probabilities> {
@@ -606,10 +797,19 @@ mod tests {
 
     #[test]
     fn an_uptrend_labels_buys_without_using_the_future_bar() {
-        let bars: Vec<Bar> = (0..80).map(|i| {
-            let c = 100.0 + i as f64;
-            Bar { time: 1_700_000_000 + i * 3600, open: c - 0.4, high: c + 0.2, low: c - 0.6, close: c, volume: 1.0 }
-        }).collect();
+        let bars: Vec<Bar> = (0..80)
+            .map(|i| {
+                let c = 100.0 + i as f64;
+                Bar {
+                    time: 1_700_000_000 + i * 3600,
+                    open: c - 0.4,
+                    high: c + 0.2,
+                    low: c - 0.6,
+                    close: c,
+                    volume: 1.0,
+                }
+            })
+            .collect();
         let samples = samples_from_bars(&bars);
         assert!(samples.len() > 40);
         let buys = samples.iter().filter(|s| s.label == Label::Buy).count();

@@ -90,7 +90,7 @@ const VALID_STYLE = new Set<ChartStyle>([
   "range",
   "tpo",
 ]);
-const VALID_SCALE = new Set<ScaleMode>(["linear", "log", "percent"]);
+const VALID_SCALE = new Set<ScaleMode>(["linear", "log", "percent", "indexed100", "inverted"]);
 const VALID_OSC = new Set<"none" | "rsi" | "macd" | "atr">(["none", "rsi", "macd", "atr"]);
 const VALID_VOL = new Set<"right" | "left" | "bottom" | "off">(["right", "left", "bottom", "off"]);
 

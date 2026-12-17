@@ -530,20 +530,28 @@ pub async fn status(AxState(hub): AxState<State>, caller: Caller) -> ApiResult<J
     let session = hub.fanout.trading.get(caller.user.id, &caller.claims.fam);
     if let Some(session) = session {
         if live(&hub, &session) {
-            return Ok(Json(session.status()));
+            return Ok(Json(
+                session
+                    .status()
+                    .with_server_trading(hub.cfg.allow_server_trading),
+            ));
         }
         hub.fanout
             .trading
             .disconnect_family(session.user, &session.family);
     }
-    Ok(Json(Status::disconnected()))
+    Ok(Json(
+        Status::disconnected().with_server_trading(hub.cfg.allow_server_trading),
+    ))
 }
 
 pub async fn disconnect(AxState(hub): AxState<State>, caller: Caller) -> ApiResult<Json<Status>> {
     hub.fanout
         .trading
         .disconnect_family(caller.user.id, &caller.claims.fam);
-    Ok(Json(Status::disconnected()))
+    Ok(Json(
+        Status::disconnected().with_server_trading(hub.cfg.allow_server_trading),
+    ))
 }
 
 pub async fn proxy(

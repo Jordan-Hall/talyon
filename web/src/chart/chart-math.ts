@@ -20,7 +20,7 @@ export type ChartStyle =
   | "range"
   | "tpo";
 
-export type ScaleMode = "linear" | "log" | "percent";
+export type ScaleMode = "linear" | "log" | "percent" | "indexed100" | "inverted";
 
 export type DrawingTool =
   | "move"
@@ -149,6 +149,9 @@ export function priceToY(
     return height - ((Math.log(price) - lMin) / (lMax - lMin)) * height;
   }
   const span = maxP > minP ? maxP - minP : 1;
+  if (scaleMode === "inverted") {
+    return ((price - minP) / span) * height;
+  }
   return height - ((price - minP) / span) * height;
 }
 
@@ -164,7 +167,28 @@ export function yToPrice(
     const lMax = Math.log(maxP);
     return Math.exp(lMin + ((height - y) / height) * (lMax - lMin));
   }
+  if (scaleMode === "inverted") {
+    return minP + (y / height) * (maxP - minP);
+  }
   return minP + ((height - y) / height) * (maxP - minP);
+}
+
+/** Format an axis label for the active ScaleMode (Percent %, Indexed 100, or standard price). */
+export function formatScaleLabel(
+  price: number,
+  basePrice: number,
+  scaleMode: ScaleMode,
+  fallbackText: string,
+): string {
+  const anchor = Math.abs(basePrice) > 1e-12 ? basePrice : 1;
+  if (scaleMode === "percent") {
+    const pct = ((price - anchor) / anchor) * 100;
+    return `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`;
+  }
+  if (scaleMode === "indexed100") {
+    return ((price / anchor) * 100).toFixed(2);
+  }
+  return fallbackText;
 }
 
 export function computeRiskReward(

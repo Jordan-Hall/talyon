@@ -34,6 +34,7 @@ pub mod computers;
 pub mod config;
 pub mod db;
 pub mod device_logs;
+pub mod domains;
 pub mod entitle;
 pub mod fanout;
 pub mod hub;

@@ -1454,7 +1454,10 @@ impl Engine {
             {
                 Ok(r) if r.ok => {}
                 Ok(r) => self.emit(Event::Warning {
-                    message: format!("close all when in profit: could not close {ticket}: {}", r.error),
+                    message: format!(
+                        "close all when in profit: could not close {ticket}: {}",
+                        r.error
+                    ),
                 }),
                 Err(e) => self.emit(Event::Warning {
                     message: format!("close all when in profit: could not close {ticket}: {e}"),
@@ -2630,21 +2633,22 @@ impl Engine {
             None
         };
         let saved = saved.or_else(|| self.saved_trade_model("trade_model", "swing"));
-        let view = saved
-            .as_ref()
-            .filter(|m| m.samples > 0)
-            .and_then(|m| {
-                m.predict_bars(&bars).map(|p| crate::decision::ModelView {
-                    p_buy: p.p_buy,
-                    p_sell: p.p_sell,
-                    p_flat: p.p_flat,
-                    samples: m.samples,
-                })
-            });
+        let view = saved.as_ref().filter(|m| m.samples > 0).and_then(|m| {
+            m.predict_bars(&bars).map(|p| crate::decision::ModelView {
+                p_buy: p.p_buy,
+                p_sell: p.p_sell,
+                p_flat: p.p_flat,
+                samples: m.samples,
+            })
+        });
         Ok(crate::decision::decide(&sight, view))
     }
 
-    fn saved_trade_model(&self, key: &str, profile: &str) -> Option<crate::trade_model::TradeModel> {
+    fn saved_trade_model(
+        &self,
+        key: &str,
+        profile: &str,
+    ) -> Option<crate::trade_model::TradeModel> {
         self.ledger
             .kv_get(key)
             .ok()
@@ -2662,9 +2666,12 @@ impl Engine {
     ) -> Result<crate::trade_model::TradeModel, EngineError> {
         let boundary = crate::candles::bucket(now_ms() / 1000, tf);
         let bars = self.get_bars(symbol, tf, 2000, Some(boundary)).await?;
-        let model = crate::trade_model::TradeModel::fit_bars(&bars).map_err(EngineError::Invalid)?;
-        self.ledger
-            .kv_set("trade_model", &serde_json::to_string(&model).unwrap_or_default())?;
+        let model =
+            crate::trade_model::TradeModel::fit_bars(&bars).map_err(EngineError::Invalid)?;
+        self.ledger.kv_set(
+            "trade_model",
+            &serde_json::to_string(&model).unwrap_or_default(),
+        )?;
         Ok(model)
     }
 
@@ -2687,7 +2694,7 @@ impl Engine {
         replies: &[String],
         auto: bool,
     ) -> Result<crate::decision::Review, EngineError> {
-        use crate::decision::{Ask, Source, GRAMMAR, MAX_LOOPS};
+        use crate::decision::{Ask, GRAMMAR, MAX_LOOPS, Source};
         let mut fetched: Vec<Source> = Vec::new();
         let mut asks = Vec::new();
         let mut reply_i = 0usize;
@@ -4442,7 +4449,11 @@ impl Engine {
                         .specs
                         .keys()
                         .find(|s| s.eq_ignore_ascii_case(&key))
-                        .or_else(|| snap.specs.keys().find(|s| s.to_uppercase().starts_with(&key)))
+                        .or_else(|| {
+                            snap.specs
+                                .keys()
+                                .find(|s| s.to_uppercase().starts_with(&key))
+                        })
                         .cloned()
                         .unwrap_or_else(|| peer.trim().to_string());
                     if let Ok(pb) = self
@@ -4660,8 +4671,9 @@ impl Engine {
             } else {
                 std::borrow::Cow::Borrowed(&st)
             };
-            let planned =
-                rules::strategy::plan_markup(&eff_st, &sig, bar, &spec, markup.atr, &guards, &markup);
+            let planned = rules::strategy::plan_markup(
+                &eff_st, &sig, bar, &spec, markup.atr, &guards, &markup,
+            );
             if planned.is_ok() && st.exits.is_some() {
                 // The exit plan trails by the ATR this trade was planned with.
                 self.rule_state
@@ -6234,10 +6246,13 @@ fn structure_labels(bars: &[Bar], m: &Markup, price: f64) -> Vec<crate::decision
             dist(a).total_cmp(&dist(b))
         })
         .map(|g| (g.bullish, g.inverted, g.lo, g.hi));
-    let premium = m
-        .fib
-        .as_ref()
-        .map(|f| if f.up { f.retraced < 0.5 } else { f.retraced >= 0.5 });
+    let premium = m.fib.as_ref().map(|f| {
+        if f.up {
+            f.retraced < 0.5
+        } else {
+            f.retraced >= 0.5
+        }
+    });
     let pattern =
         crate::rules::double_pattern::seen(bars, 0.3 * m.atr.max(0.0), m.atr.max(0.0), 60, 3)
             .map(|s| if s.sell { "M" } else { "W" });
@@ -6342,7 +6357,11 @@ fn nearest_high_news(
         }
         let away = e.timestamp as i64 - now_secs;
         let high = e.importance.eq_ignore_ascii_case("high");
-        if high && best_high.as_ref().is_none_or(|(secs, _)| away.abs() < secs.abs()) {
+        if high
+            && best_high
+                .as_ref()
+                .is_none_or(|(secs, _)| away.abs() < secs.abs())
+        {
             best_high = Some((away, e.name.clone()));
         }
         if best_any

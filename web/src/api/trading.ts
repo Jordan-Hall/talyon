@@ -104,11 +104,28 @@ export const stateDecoder = object({
   }),
 });
 export const resultDecoder = object({ ok: bool, error: withDefault(str, "") });
-export const statusDecoder = object({
+const baseStatusDecoder = object({
   connected: bool,
   account_id: nullable(coreIdentifier),
   transport: nullable(str),
 });
+export const statusDecoder: Decoder<
+  Infer<typeof baseStatusDecoder> & { server_trading_enabled?: boolean }
+> = (value, path) => {
+  const base = baseStatusDecoder(value, path);
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "server_trading_enabled" in value &&
+    typeof (value as { server_trading_enabled?: unknown }).server_trading_enabled === "boolean"
+  ) {
+    return {
+      ...base,
+      server_trading_enabled: (value as { server_trading_enabled: boolean }).server_trading_enabled,
+    };
+  }
+  return base;
+};
 const barShape = object({
   time: num,
   open: num,

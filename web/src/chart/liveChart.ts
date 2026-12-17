@@ -82,7 +82,13 @@ export function readLive(extra: Extra): LiveChart {
     volumeDock: ["right", "left", "bottom", "off"].includes(dock) ? (dock as LiveChart["volumeDock"]) : DEFAULT_LIVE.volumeDock,
     // line_chart decides between a line and candles; chart_style says which of each.
     style: line === isLine(saved) ? saved : line ? "line" : "candles",
-    scaleMode: extra.chart_scale === "log" || extra.chart_scale === "percent" ? extra.chart_scale : "linear",
+    scaleMode:
+      extra.chart_scale === "log" ||
+      extra.chart_scale === "percent" ||
+      extra.chart_scale === "indexed100" ||
+      extra.chart_scale === "inverted"
+        ? extra.chart_scale
+        : "linear",
     compare: typeof extra.chart_compare === "string" ? extra.chart_compare : "",
     studies: readStudies(extra),
   };

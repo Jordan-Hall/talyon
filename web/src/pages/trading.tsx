@@ -402,11 +402,13 @@ function TradingWorkspace({
               </div>
             </div>
           </div>
+          {status.server_trading_enabled !== false ? (
           <form onSubmit={connect} className="trading-connect">
             <div className="trading-connect-header">
               <h2>Saved MT5 accounts</h2>
               <p>
-                Logging in through our servers is switched off. Use Log in to MT5 above, or the app.
+                Choose a saved MT5 account below to connect, or use Log in to MT5 above for direct
+                in-browser execution.
               </p>
             </div>
             <label className="trading-connect-full">
@@ -452,6 +454,29 @@ function TradingWorkspace({
               </button>
             </div>
           </form>
+          ) : accounts.length > 0 ? (
+          <div className="trading-connect">
+            <div className="trading-connect-header">
+              <h2>Saved MT5 accounts ({accounts.length})</h2>
+              <p>
+                Open browser MT5 login to connect directly from this browser — your MT5 password
+                never touches our servers.
+              </p>
+            </div>
+            <ul>
+              {accounts.map((a) => (
+                <li key={a.id}>
+                  <strong>{a.login}</strong> · {a.server} ({a.mode})
+                </li>
+              ))}
+            </ul>
+            <div className="row-actions">
+              <Link to="/trade/local" className="button primary">
+                Connect in browser
+              </Link>
+            </div>
+          </div>
+          ) : null}
           <aside className="trading-connect-aside">
             <span className="trading-eyebrow">Workspace capabilities</span>
             <h3>One desk for manual and signal execution</h3>

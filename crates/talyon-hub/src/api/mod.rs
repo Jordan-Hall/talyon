@@ -160,6 +160,7 @@ pub fn routes(hub: Arc<Hub>) -> Routes {
         })
         .add(g.clone(), "/admin", Public, admin::page)
         .add(g.clone(), "/v1/site", Public, site::site)
+        .add(g.clone(), "/v1/tls/check", Public, site::tls_check)
         .add(g.clone(), "/v1/tenants/:tenant", Public, brand::brand)
         .add(g.clone(), "/v1/tenants/:tenant/logo", Public, brand::logo)
         .add(
@@ -1380,6 +1381,7 @@ pub fn routes(hub: Arc<Hub>) -> Routes {
             cap(C::TenantsManage),
             partners::address,
         )
+        .add(g.clone(), "/v1/mt5/servers", SelfUser, me::mt5_servers)
         .add(
             g.clone(),
             "/v1/platform/tenants",
@@ -1403,6 +1405,30 @@ pub fn routes(hub: Arc<Hub>) -> Routes {
             "/v1/platform/tenants/:tenant/users",
             cap(C::TenantsManage),
             platform::create_tenant_user,
+        )
+        .add(
+            g.clone(),
+            "/v1/platform/tenants/:tenant/domains",
+            cap(C::TenantsManage),
+            platform::list_tenant_domains,
+        )
+        .add(
+            p.clone(),
+            "/v1/platform/tenants/:tenant/domains",
+            cap(C::TenantsManage),
+            platform::add_tenant_domain,
+        )
+        .add(
+            p.clone(),
+            "/v1/platform/tenants/:tenant/domains/:host/verify",
+            cap(C::TenantsManage),
+            platform::verify_tenant_domain,
+        )
+        .add(
+            d.clone(),
+            "/v1/platform/tenants/:tenant/domains/:host",
+            cap(C::TenantsManage),
+            platform::delete_tenant_domain,
         )
         .add(
             u.clone(),
@@ -1907,6 +1933,7 @@ pub const OPEN_ROUTES: &[(&str, &str)] = &[
     ("GET", "/health"),
     ("GET", "/admin"),
     ("GET", "/v1/site"),
+    ("GET", "/v1/tls/check"),
     ("GET", "/v1/tenants/:tenant"),
     ("GET", "/v1/tenants/:tenant/logo"),
     ("GET", "/v1/partners/plans"),
@@ -1982,6 +2009,7 @@ pub const OPEN_ROUTES: &[(&str, &str)] = &[
     ("POST", "/v1/me/security/off"),
     ("POST", "/v1/me/security/recovery-codes"),
     ("GET", "/v1/accounts"),
+    ("GET", "/v1/mt5/servers"),
     ("POST", "/v1/trading/connect"),
     ("POST", "/v1/trading/tunnel-ticket"),
     ("GET", "/v1/trading/native-tunnel"),

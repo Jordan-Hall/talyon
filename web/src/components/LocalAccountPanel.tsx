@@ -19,6 +19,7 @@ export interface Mt5Directory {
     accounts(): Promise<Account[]>;
     addAccount(account: {login: number; server: string; mode: 'real' | 'demo'}): Promise<Account>;
     nativeProfile(id: number): Promise<NativeProfileBundle>;
+    searchMt5Servers?(query: string): Promise<{ name: string; company: string; addresses: string[] }[]>;
 }
 /**
  * Logging in to MT5 from this browser. With a directory (a signed-in member)
@@ -41,6 +42,8 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
     const [addLogin, setAddLogin] = useState('');
     const [addServer, setAddServer] = useState('');
     const [addOther, setAddOther] = useState('');
+    const [serverResults, setServerResults] = useState<{ name: string; company: string; addresses: string[] }[]>([]);
+    const [searchingServers, setSearchingServers] = useState(false);
     const [addMode, setAddMode] = useState<'demo' | 'real'>('demo');
     const [adding, setAdding] = useState(false);
     const [addNote, setAddNote] = useState('');
@@ -98,6 +101,28 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
         directory.accounts().then(list => { if (live) setAccounts(list); }, () => { if (live) setAccountsError('Your MT5 accounts did not load. Reload the page to try again.'); });
         return () => { live = false; };
     }, [directory]);
+    useEffect(() => {
+        if (addServer !== 'other' || !directory?.searchMt5Servers) {
+            setServerResults([]);
+            setSearchingServers(false);
+            return;
+        }
+        const q = addOther.trim();
+        if (q.length < 2) {
+            setServerResults([]);
+            setSearchingServers(false);
+            return;
+        }
+        let alive = true;
+        setSearchingServers(true);
+        const timer = window.setTimeout(() => {
+            void directory.searchMt5Servers?.(q).then(
+                rows => { if (alive) { setServerResults(rows); setSearchingServers(false); } },
+                () => { if (alive) { setServerResults([]); setSearchingServers(false); } },
+            );
+        }, 260);
+        return () => { alive = false; window.clearTimeout(timer); };
+    }, [addServer, addOther, directory]);
     /** Log in to a registered account: the hub says where the broker is, the member types only the password. */
     const logIn = async (event: FormEvent, account: Account) => {
         event.preventDefault();
@@ -446,7 +471,17 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
             {BROKER_SERVERS.map(server => <option key={server} value={server}>{server}</option>)}
             <option value="other">My server is not listed</option>
         </select></label>
-        {addServer === 'other' ? <label className="field">Server name, exactly as MT5 shows it<input value={addOther} onChange={event => setAddOther(event.target.value)} autoComplete="off" spellCheck={false}/></label> : null}
+        {addServer === 'other' ? <div className="field">
+            <label className="field">Server name, exactly as MT5 shows it<input value={addOther} onChange={event => setAddOther(event.target.value)} placeholder="Search any MT5 broker (e.g. Vantage, FTMO, ICMarkets…)" autoComplete="off" spellCheck={false}/></label>
+            {searchingServers ? <p className="muted small">Searching global MT5 broker directory…</p> : null}
+            {serverResults.length > 0 ? <ul className="mt5-accounts" aria-label="Matching MT5 servers">
+                {serverResults.slice(0, 8).map(srv => <li key={srv.name}>
+                    <button type="button" className="button" onClick={() => { setAddOther(srv.name); setServerResults([]); }}>
+                        {srv.name}{srv.company ? ` · ${srv.company}` : ''}
+                    </button>
+                </li>)}
+            </ul> : null}
+        </div> : null}
         <label className="field">Account type<select value={addMode} onChange={event => setAddMode(event.target.value === 'real' ? 'real' : 'demo')}>
             <option value="demo">Demo</option>
             <option value="real">Real money</option>

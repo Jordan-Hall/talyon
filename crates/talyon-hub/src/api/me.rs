@@ -1265,3 +1265,24 @@ pub async fn lease_holder(
             .map_err(lease_refused)?;
     Ok(Json(json!({"lease": held, "now_ms": now})))
 }
+
+#[derive(Deserialize)]
+pub struct Mt5ServerSearchQuery {
+    #[serde(default)]
+    q: String,
+}
+
+/// `GET /v1/mt5/servers?q=<query>`: live global MT5 broker server directory search
+/// so users on Web, Android, and Desktop can find and connect any MT5 broker server.
+pub async fn mt5_servers(
+    AxState(_hub): AxState<State>,
+    _caller: Caller,
+    Query(query): Query<Mt5ServerSearchQuery>,
+) -> ApiResult<Json<Value>> {
+    let q = query.q.trim();
+    if q.len() < 2 || q.len() > 80 {
+        return Ok(Json(json!({"servers": []})));
+    }
+    let servers = profiles::search_servers(q).await;
+    Ok(Json(json!({"servers": servers})))
+}

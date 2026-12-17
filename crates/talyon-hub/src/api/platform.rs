@@ -170,6 +170,169 @@ pub async fn create_tenant_user(
     ))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewDomainReq {
+    host: String,
+}
+
+/// Lists all custom CNAME domains (database + static config) attached to a brand.
+pub async fn list_tenant_domains(
+    AxState(hub): AxState<State>,
+    _a: Actor,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let c = hub.db.lock().unwrap();
+    store::tenant(&c, &id)?.ok_or_else(ApiError::not_found)?;
+    let domains = crate::domains::list_for_tenant(&c, &id)?;
+    let config_domains: Vec<String> = hub
+        .cfg
+        .web
+        .domains
+        .iter()
+        .filter(|(_, tid)| tid.as_str() == id)
+        .map(|(h, _)| h.clone())
+        .collect();
+    let platform = store::platform_tenant(&c)?.id;
+    let cname_target = hub
+        .cfg
+        .web
+        .domains
+        .iter()
+        .filter(|(_, tid)| tid.as_str() == platform)
+        .min_by_key(|(h, _)| h.len())
+        .map(|(h, _)| h.clone());
+    Ok(Json(json!({
+        "tenant_id": id,
+        "cname_target": cname_target,
+        "domains": domains,
+        "config_domains": config_domains,
+    })))
+}
+
+/// Attaches a custom CNAME domain to a brand without restarting the hub.
+pub async fn add_tenant_domain(
+    AxState(hub): AxState<State>,
+    a: Actor,
+    Path(id): Path<String>,
+    Json(req): Json<NewDomainReq>,
+) -> ApiResult<Json<Value>> {
+    let host = crate::domains::normalize_host(&req.host);
+    if !crate::partners::valid_host(&host) {
+        return Err(ApiError::bad(
+            "host must be a valid DNS hostname (e.g. app.yourbrand.com)",
+        ));
+    }
+    if let Some(owner) = hub.cfg.web.domains.get(&host) {
+        if owner != &id {
+            return Err(ApiError::conflict(
+                "that domain is already assigned to another brand",
+            ));
+        }
+    }
+    let now = hub.now_ms();
+    let c = hub.db.lock().unwrap();
+    store::tenant(&c, &id)?.ok_or_else(ApiError::not_found)?;
+    if let Some(existing) = crate::domains::get_domain(&c, &host)? {
+        if existing.tenant_id == id {
+            return Ok(Json(json!({"domain": existing})));
+        }
+        return Err(ApiError::conflict(
+            "that domain is already assigned to another brand",
+        ));
+    }
+    crate::domains::add_domain(&c, &host, &id, Some(a.id()), now)?;
+    store::audit(
+        &c,
+        &platform_id(&c)?,
+        Some(a.id()),
+        "tenant.domain.add",
+        &format!("tenant:{id}"),
+        json!({"host": host}),
+    )?;
+    let saved = crate::domains::get_domain(&c, &host)?;
+    Ok(Json(json!({"domain": saved})))
+}
+
+/// Checks live DNS resolution for a brand's custom CNAME domain and marks it verified.
+pub async fn verify_tenant_domain(
+    AxState(hub): AxState<State>,
+    a: Actor,
+    Path((id, raw_host)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let host = crate::domains::normalize_host(&raw_host);
+    {
+        let c = hub.db.lock().unwrap();
+        let existing = crate::domains::get_domain(&c, &host)?.ok_or_else(ApiError::not_found)?;
+        if existing.tenant_id != id {
+            return Err(ApiError::not_found());
+        }
+    }
+    let resolved: Vec<String> = match tokio::time::timeout(
+        std::time::Duration::from_secs(6),
+        tokio::net::lookup_host((host.as_str(), 443)),
+    )
+    .await
+    {
+        Ok(Ok(addrs)) => {
+            let mut ips: Vec<String> = addrs.map(|s| s.ip().to_string()).collect();
+            ips.sort();
+            ips.dedup();
+            ips
+        }
+        _ => Vec::new(),
+    };
+    if resolved.is_empty() {
+        return Ok(Json(json!({
+            "ok": false,
+            "host": host,
+            "verified_ms": null,
+            "resolved_ips": [],
+            "error": "DNS lookup returned no addresses yet. Point your CNAME record to the platform domain and retry.",
+        })));
+    }
+    let now = hub.now_ms();
+    let c = hub.db.lock().unwrap();
+    crate::domains::mark_verified(&c, &host, &id, now)?;
+    store::audit(
+        &c,
+        &platform_id(&c)?,
+        Some(a.id()),
+        "tenant.domain.verify",
+        &format!("tenant:{id}"),
+        json!({"host": host, "resolved_ips": resolved}),
+    )?;
+    Ok(Json(json!({
+        "ok": true,
+        "host": host,
+        "verified_ms": now,
+        "resolved_ips": resolved,
+    })))
+}
+
+/// Detaches a custom CNAME domain from a brand.
+pub async fn delete_tenant_domain(
+    AxState(hub): AxState<State>,
+    a: Actor,
+    Path((id, raw_host)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let host = crate::domains::normalize_host(&raw_host);
+    let c = hub.db.lock().unwrap();
+    let deleted = crate::domains::delete_domain(&c, &host, &id)?;
+    if deleted == 0 {
+        return Err(ApiError::not_found());
+    }
+    store::audit(
+        &c,
+        &platform_id(&c)?,
+        Some(a.id()),
+        "tenant.domain.delete",
+        &format!("tenant:{id}"),
+        json!({"host": host}),
+    )?;
+    Ok(Json(json!({"ok": true, "deleted": host})))
+}
+
 pub async fn channels(AxState(hub): AxState<State>, _a: Actor) -> ApiResult<Json<Value>> {
     let c = hub.db.lock().unwrap();
     Ok(Json(json!({"channels": store::list_channel_listings(&c)?})))

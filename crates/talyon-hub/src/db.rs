@@ -1210,6 +1210,17 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX access_tokens_user ON access_tokens(user_id);
     "#,
+    // 50: first-class custom CNAME domains for SaaS brands (domains.rs).
+    r#"
+    CREATE TABLE tenant_domains (
+        host        TEXT PRIMARY KEY,
+        tenant_id   TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        verified_ms INTEGER,
+        created_ms  INTEGER NOT NULL,
+        created_by  INTEGER
+    );
+    CREATE INDEX tenant_domains_tenant ON tenant_domains(tenant_id);
+    "#,
 ];
 
 /// The hub's SQLite file, migrated: `sqlite` mode, and SQLite's half of `dual`.
@@ -1586,8 +1597,8 @@ mod tests {
         let v: i64 = c
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(v, 49);
-        assert_eq!(super::MIGRATIONS.len(), 49);
+        assert_eq!(v, 50);
+        assert_eq!(super::MIGRATIONS.len(), 50);
         // 32: the existing meetup is in person and its RSVP holds a place.
         let kind: String = c
             .query_row("SELECT kind FROM meetups WHERE id=7", [], |r| r.get(0))

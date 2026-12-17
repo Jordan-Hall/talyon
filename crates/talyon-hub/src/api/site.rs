@@ -9,9 +9,10 @@
 use std::path::{Path, PathBuf};
 
 use axum::Json;
-use axum::extract::{Request, State as AxState};
+use axum::extract::{Query, Request, State as AxState};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
 use serde_json::Value;
 
 use super::{ApiError, ApiResult, State};
@@ -49,8 +50,11 @@ pub fn brand_for_host(hub: &Hub, host: &str) -> ApiResult<Option<store::Tenant>>
     let id = match hub.cfg.web.domains.get(host) {
         Some(id) => Some(id),
         None => {
-            // A partner's own address, given once the owner approved them.
+            // First-class SaaS custom CNAME domains (tenant_domains) or approved partner addresses.
             let c = hub.db.lock().unwrap();
+            if let Some(id) = crate::domains::brand_for_domain(&c, host)? {
+                return Ok(store::tenant(&c, &id)?.filter(|t| t.active()));
+            }
             if let Some(id) = crate::partners::brand_at(&c, host)? {
                 return Ok(store::tenant(&c, &id)?.filter(|t| t.active()));
             }
@@ -84,9 +88,10 @@ pub fn sso_cookie_domain(hub: &Hub, host: &str, tenant_id: &str) -> Option<Strin
     if host.is_empty() || host == "localhost" || host.parse::<std::net::IpAddr>().is_ok() {
         return None;
     }
-    // Shortest domain registered to this tenant that equals or suffixes `host`
-    // (must have at least one dot so we never set a TLD cookie).
-    hub.cfg
+    // Shortest domain registered to this tenant in config or DB (`tenant_domains`)
+    // that equals or suffixes `host` (must have at least one dot so we never set a TLD cookie).
+    let cfg_match = hub
+        .cfg
         .web
         .domains
         .iter()
@@ -99,7 +104,21 @@ pub fn sso_cookie_domain(hub: &Hub, host: &str, tenant_id: &str) -> Option<Strin
                         && host.as_bytes()[host.len() - domain.len() - 1] == b'.'))
         })
         .min_by_key(|(domain, _)| domain.len())
-        .map(|(domain, _)| domain.clone())
+        .map(|(domain, _)| domain.clone());
+
+    let db_match = {
+        let c = hub.db.lock().unwrap();
+        crate::domains::cookie_domain_for_tenant(&c, &host, tenant_id)
+            .ok()
+            .flatten()
+    };
+
+    match (cfg_match, db_match) {
+        (Some(a), Some(b)) => Some(if a.len() <= b.len() { a } else { b }),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
 }
 
 /// Resolve the SSO cookie's tenant namespace and optional shared Domain
@@ -123,6 +142,30 @@ pub fn sso_cookie_scope(hub: &Hub, host: &str, tenant_id: &str) -> (String, Opti
         }
     }
     (tenant_id.to_string(), None)
+}
+
+#[derive(Deserialize)]
+pub struct TlsCheckQuery {
+    domain: String,
+}
+
+/// `GET /v1/tls/check?domain=<host>`: on-demand TLS / reverse-proxy allow-list
+/// endpoint (Caddy `on_demand_tls.ask`, Traefik, or Cloudflare for SaaS).
+/// Returns 200 OK only when `domain` resolves to an active brand.
+pub async fn tls_check(
+    AxState(hub): AxState<State>,
+    Query(q): Query<TlsCheckQuery>,
+) -> ApiResult<Json<Value>> {
+    let host = crate::domains::normalize_host(&q.domain);
+    if !crate::partners::valid_host(&host) {
+        return Err(ApiError::not_found());
+    }
+    let t = brand_for_host(&hub, &host)?.ok_or_else(ApiError::not_found)?;
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "domain": host,
+        "tenant_id": t.id,
+    })))
 }
 
 /// `GET /v1/site`: the brand of the domain the site was loaded from, in the

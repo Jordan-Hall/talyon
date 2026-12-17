@@ -24,8 +24,12 @@ train on closed candles only\n\
 the model does not send an order\n\
 ";
 
-fn default_d() -> usize { DEFAULT_D }
-fn default_ctx() -> usize { DEFAULT_CTX }
+fn default_d() -> usize {
+    DEFAULT_D
+}
+fn default_ctx() -> usize {
+    DEFAULT_CTX
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TradeLm {
@@ -74,7 +78,9 @@ fn matvec(w: &[f64], x: &[f64], rows: usize, cols: usize) -> Vec<f64> {
     for r in 0..rows {
         let mut s = 0.0;
         let base = r * cols;
-        for c in 0..cols { s += w[base + c] * x[c]; }
+        for c in 0..cols {
+            s += w[base + c] * x[c];
+        }
         y[r] = s;
     }
     y
@@ -84,7 +90,9 @@ fn softmax(z: &[f64]) -> Vec<f64> {
     let max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let mut e: Vec<f64> = z.iter().map(|v| (v - max).exp()).collect();
     let sum = e.iter().sum::<f64>().max(1e-12);
-    for v in &mut e { *v /= sum; }
+    for v in &mut e {
+        *v /= sum;
+    }
     e
 }
 
@@ -129,7 +137,9 @@ impl TradeLm {
 
     pub fn load_installed() -> Option<Self> {
         let mut paths = Vec::with_capacity(2);
-        if let Ok(dir) = std::env::var("TALYON_MODELS_DIR").or_else(|_| std::env::var("GD_MODELS_DIR")) {
+        if let Ok(dir) =
+            std::env::var("TALYON_MODELS_DIR").or_else(|_| std::env::var("GD_MODELS_DIR"))
+        {
             let trimmed = dir.trim();
             if !trimmed.is_empty() {
                 paths.push(std::path::PathBuf::from(trimmed).join("trade_lm.json"));
@@ -137,8 +147,12 @@ impl TradeLm {
         }
         paths.push(std::path::PathBuf::from("data/models/trade_lm.json"));
         for path in paths {
-            let Ok(raw) = std::fs::read_to_string(&path) else { continue };
-            let Ok(lm) = serde_json::from_str::<Self>(&raw) else { continue };
+            let Ok(raw) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let Ok(lm) = serde_json::from_str::<Self>(&raw) else {
+                continue;
+            };
             if lm.samples > 0 && !lm.vocab.is_empty() && lm.loss < lm.start_loss {
                 return Some(lm);
             }
@@ -146,8 +160,20 @@ impl TradeLm {
         None
     }
 
-    fn d(&self) -> usize { if self.d_model > 0 { self.d_model } else { DEFAULT_D } }
-    fn ctx(&self) -> usize { if self.ctx_len > 0 { self.ctx_len } else { DEFAULT_CTX } }
+    fn d(&self) -> usize {
+        if self.d_model > 0 {
+            self.d_model
+        } else {
+            DEFAULT_D
+        }
+    }
+    fn ctx(&self) -> usize {
+        if self.ctx_len > 0 {
+            self.ctx_len
+        } else {
+            DEFAULT_CTX
+        }
+    }
 
     fn id(&self, word: &str) -> Option<usize> {
         self.vocab.iter().position(|w| w == word)
@@ -155,7 +181,12 @@ impl TradeLm {
 
     fn tokenize(text: &str) -> Vec<Vec<String>> {
         text.lines()
-            .map(|line| line.split_whitespace().map(clean_token).filter(|w| !w.is_empty()).collect())
+            .map(|line| {
+                line.split_whitespace()
+                    .map(clean_token)
+                    .filter(|w| !w.is_empty())
+                    .collect()
+            })
             .filter(|w: &Vec<String>| w.len() >= 2)
             .collect()
     }
@@ -172,7 +203,9 @@ impl TradeLm {
             let mut x = emb.to_vec();
             if has_pos {
                 let pe = &self.pos_embed[pos * d..(pos + 1) * d];
-                for j in 0..d { x[j] += pe[j]; }
+                for j in 0..d {
+                    x[j] += pe[j];
+                }
             }
             k.push(matvec(&self.wk, &x, d, d));
             v.push(matvec(&self.wv, &x, d, d));
@@ -188,10 +221,14 @@ impl TradeLm {
         let a = softmax(&scores);
         let mut h = vec![0.0; d];
         for j in 0..n {
-            for i in 0..d { h[i] += a[j] * v[j][i]; }
+            for i in 0..d {
+                h[i] += a[j] * v[j][i];
+            }
         }
         if self.use_residual {
-            for i in 0..d { h[i] += xs[last][i]; }
+            for i in 0..d {
+                h[i] += xs[last][i];
+            }
         }
         if self.ffn_dim > 0
             && self.wff1.len() == self.ffn_dim * d
@@ -200,9 +237,13 @@ impl TradeLm {
             && self.bff2.len() == d
         {
             let mut ff = matvec(&self.wff1, &h, self.ffn_dim, d);
-            for i in 0..self.ffn_dim { ff[i] = (ff[i] + self.bff1[i]).max(0.0); }
+            for i in 0..self.ffn_dim {
+                ff[i] = (ff[i] + self.bff1[i]).max(0.0);
+            }
             let delta = matvec(&self.wff2, &ff, d, self.ffn_dim);
-            for i in 0..d { h[i] += delta[i] + self.bff2[i]; }
+            for i in 0..d {
+                h[i] += delta[i] + self.bff2[i];
+            }
         }
         h
     }
@@ -216,7 +257,9 @@ impl TradeLm {
     fn logits(&self, hidden: &[f64]) -> Vec<f64> {
         let d = self.d();
         let mut z = matvec(&self.wo, hidden, self.vocab.len(), d);
-        for (i, b) in self.bias.iter().enumerate() { z[i] += b; }
+        for (i, b) in self.bias.iter().enumerate() {
+            z[i] += b;
+        }
         z
     }
 
@@ -245,11 +288,15 @@ impl TradeLm {
         let att = softmax(&scores);
         let mut mixed = vec![0.0; d];
         for j in 0..n {
-            for i in 0..d { mixed[i] += att[j] * vv[j][i]; }
+            for i in 0..d {
+                mixed[i] += att[j] * vv[j][i];
+            }
         }
         let z = {
             let mut z = matvec(&self.wo, &mixed, vlen, d);
-            for (i, b) in self.bias.iter().enumerate() { z[i] += b; }
+            for (i, b) in self.bias.iter().enumerate() {
+                z[i] += b;
+            }
             z
         };
         let p = softmax(&z);
@@ -269,11 +316,15 @@ impl TradeLm {
         let mut dv = vec![vec![0.0; d]; n];
         for j in 0..n {
             datt[j] = dmixed.iter().zip(&vv[j]).map(|(a, b)| a * b).sum();
-            for i in 0..d { dv[j][i] = att[j] * dmixed[i]; }
+            for i in 0..d {
+                dv[j][i] = att[j] * dmixed[i];
+            }
         }
         let dot = datt.iter().zip(&att).map(|(a, b)| a * b).sum::<f64>();
         let mut ds = vec![0.0; n];
-        for j in 0..n { ds[j] = att[j] * (datt[j] - dot); }
+        for j in 0..n {
+            ds[j] = att[j] * (datt[j] - dot);
+        }
         let mut dq_last = vec![0.0; d];
         let mut dk = vec![vec![0.0; d]; n];
         for j in 0..n {
@@ -284,7 +335,9 @@ impl TradeLm {
         }
         let mut dh = vec![vec![0.0; d]; n];
         for i in 0..d {
-            for c in 0..d { dh[last][c] += self.wq[i * d + c] * dq_last[i]; }
+            for c in 0..d {
+                dh[last][c] += self.wq[i * d + c] * dq_last[i];
+            }
         }
         for j in 0..n {
             for i in 0..d {
@@ -307,23 +360,35 @@ impl TradeLm {
                 }
             }
             let id = ctx[j];
-            for c in 0..d { self.embed[id * d + c] -= lr * dh[j][c]; }
+            for c in 0..d {
+                self.embed[id * d + c] -= lr * dh[j][c];
+            }
         }
         loss
     }
 
     pub fn train(extra: &str) -> Self {
-        let text = if extra.trim().is_empty() { CORPUS.to_string() } else { format!("{CORPUS}{extra}") };
+        let text = if extra.trim().is_empty() {
+            CORPUS.to_string()
+        } else {
+            format!("{CORPUS}{extra}")
+        };
         let lines = Self::tokenize(&text);
         let mut vocab = Vec::new();
         for line in &lines {
             for w in line {
-                if !vocab.contains(w) { vocab.push(w.clone()); }
+                if !vocab.contains(w) {
+                    vocab.push(w.clone());
+                }
             }
         }
         let mut lm = Self::new(vocab);
         let ctx_len = lm.ctx();
-        let ids: Vec<Vec<usize>> = lines.iter().map(|line| line.iter().filter_map(|w| lm.id(w)).collect()).filter(|ids: &Vec<usize>| ids.len() >= 2).collect();
+        let ids: Vec<Vec<usize>> = lines
+            .iter()
+            .map(|line| line.iter().filter_map(|w| lm.id(w)).collect())
+            .filter(|ids: &Vec<usize>| ids.len() >= 2)
+            .collect();
         let mut start = 0.0;
         let mut start_n = 0usize;
         for line in &ids {
@@ -348,16 +413,29 @@ impl TradeLm {
             }
         }
         lm.samples = n;
-        lm.start_loss = if start_n == 0 { 0.0 } else { start / start_n as f64 };
+        lm.start_loss = if start_n == 0 {
+            0.0
+        } else {
+            start / start_n as f64
+        };
         lm.loss = if n == 0 { 0.0 } else { last / n as f64 };
         lm
     }
 
     pub fn next_word(&self, words: &[&str]) -> Option<(String, f64)> {
-        let ctx: Vec<usize> = words.iter().filter_map(|w| self.id(&clean_token(w))).collect();
-        if ctx.is_empty() || self.vocab.is_empty() { return None; }
+        let ctx: Vec<usize> = words
+            .iter()
+            .filter_map(|w| self.id(&clean_token(w)))
+            .collect();
+        if ctx.is_empty() || self.vocab.is_empty() {
+            return None;
+        }
         let max_ctx = self.ctx();
-        let ctx = if ctx.len() > max_ctx { ctx[ctx.len() - max_ctx..].to_vec() } else { ctx };
+        let ctx = if ctx.len() > max_ctx {
+            ctx[ctx.len() - max_ctx..].to_vec()
+        } else {
+            ctx
+        };
         let hidden = self.forward_hidden(&ctx);
         let p = softmax(&self.logits(&hidden));
         let (i, best) = p.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1))?;
@@ -366,15 +444,27 @@ impl TradeLm {
 
     /// Greedy continuation, at most `max_new` words, stopping on `end` or `accept`.
     pub fn complete(&self, prompt: &str, max_new: usize) -> String {
-        let mut words: Vec<String> = prompt.split_whitespace().map(clean_token).filter(|w| !w.is_empty() && self.id(w).is_some()).collect();
-        if words.is_empty() { words.push("fetch".into()); }
+        let mut words: Vec<String> = prompt
+            .split_whitespace()
+            .map(clean_token)
+            .filter(|w| !w.is_empty() && self.id(w).is_some())
+            .collect();
+        if words.is_empty() {
+            words.push("fetch".into());
+        }
         let mut added = Vec::new();
         for _ in 0..max_new {
             let refs: Vec<&str> = words.iter().map(String::as_str).collect();
-            let Some((next, _)) = self.next_word(&refs) else { break };
-            if next == "end" { break; }
+            let Some((next, _)) = self.next_word(&refs) else {
+                break;
+            };
+            if next == "end" {
+                break;
+            }
             added.push(next.clone());
-            if next == "accept" { break; }
+            if next == "accept" {
+                break;
+            }
             words.push(next);
         }
         added.join(" ")
@@ -385,7 +475,11 @@ impl TradeLm {
     pub fn ask(&self, prompt: &str, max_new: usize) -> String {
         let trimmed = prompt.trim();
         let low = trimmed.to_ascii_lowercase();
-        let formatted = if !low.starts_with("state ") && !low.starts_with("q ") && self.id("q").is_some() && self.id("a").is_some() {
+        let formatted = if !low.starts_with("state ")
+            && !low.starts_with("q ")
+            && self.id("q").is_some()
+            && self.id("a").is_some()
+        {
             format!("q {trimmed} a")
         } else {
             trimmed.to_string()
@@ -402,7 +496,12 @@ mod tests {
     fn training_lowers_loss_and_stays_in_vocab() {
         let lm = TradeLm::train("");
         assert!(lm.samples > 0);
-        assert!(lm.loss < lm.start_loss, "loss {} did not fall from {}", lm.loss, lm.start_loss);
+        assert!(
+            lm.loss < lm.start_loss,
+            "loss {} did not fall from {}",
+            lm.loss,
+            lm.start_loss
+        );
         let (word, p) = lm.next_word(&["fetch"]).expect("a next word");
         assert!(lm.vocab.iter().any(|w| w == &word));
         assert!(p > 1.0 / lm.vocab.len() as f64);

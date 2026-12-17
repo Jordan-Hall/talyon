@@ -1165,6 +1165,16 @@ DEFINE INDEX OVERWRITE tenant_channels_pk ON tenant_channels FIELDS tenant_id, c
 -- CHECK (access IN ('grant','ib'))
 -- CHECK (trailing_allowed IN (0, 1))
 
+-- ---- tenant_domains (key: [host]) ----
+DEFINE TABLE OVERWRITE tenant_domains SCHEMAFULL;
+DEFINE FIELD OVERWRITE host ON tenant_domains TYPE string;
+DEFINE FIELD OVERWRITE tenant_id ON tenant_domains TYPE string;
+DEFINE FIELD OVERWRITE verified_ms ON tenant_domains TYPE option<int>;
+DEFINE FIELD OVERWRITE created_ms ON tenant_domains TYPE int;
+DEFINE FIELD OVERWRITE created_by ON tenant_domains TYPE option<int>;
+DEFINE INDEX OVERWRITE tenant_domains_pk ON tenant_domains FIELDS host UNIQUE;
+DEFINE INDEX OVERWRITE tenant_domains_tenant ON tenant_domains FIELDS tenant_id;
+
 -- ---- tenants (key: text record id) ----
 DEFINE TABLE OVERWRITE tenants SCHEMAFULL;
 DEFINE FIELD OVERWRITE name ON tenants TYPE string;
@@ -2035,6 +2045,12 @@ DEFINE EVENT OVERWRITE fk_tenant_channels_1 ON TABLE tenant_channels WHEN ($even
 };
 DEFINE EVENT OVERWRITE fk_tenant_channels_1_parent ON TABLE tenants WHEN $event = "DELETE" THEN {
     DELETE tenant_channels WHERE tenant_id = record::id($before.id);
+};
+DEFINE EVENT OVERWRITE fk_tenant_domains_0 ON TABLE tenant_domains WHEN ($event = "CREATE" OR ($event = "UPDATE" AND ($before.tenant_id != $after.tenant_id))) AND $after.tenant_id != NONE THEN {
+    IF count(SELECT VALUE id FROM tenants WHERE id = type::record('tenants', $after.tenant_id) LIMIT 1) = 0 { THROW "FOREIGN KEY constraint failed: tenant_domains.tenant_id -> tenants" };
+};
+DEFINE EVENT OVERWRITE fk_tenant_domains_0_parent ON TABLE tenants WHEN $event = "DELETE" THEN {
+    DELETE tenant_domains WHERE tenant_id = record::id($before.id);
 };
 DEFINE EVENT OVERWRITE fk_tenants_0 ON TABLE tenants WHEN ($event = "CREATE" OR ($event = "UPDATE" AND ($before.parent_id != $after.parent_id))) AND $after.parent_id != NONE THEN {
     IF count(SELECT VALUE id FROM tenants WHERE id = type::record('tenants', $after.parent_id) LIMIT 1) = 0 { THROW "FOREIGN KEY constraint failed: tenants.parent_id -> tenants" };

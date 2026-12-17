@@ -800,9 +800,9 @@ impl Strategy {
                     let p = peer.trim();
                     if p.is_empty()
                         || p.len() > 32
-                        || !p
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'))
+                        || !p.bytes().all(|b| {
+                            b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/')
+                        })
                     {
                         return Err(named(
                             "smt: choose a valid correlated peer symbol (e.g. USDJPY or GBPUSD)"
@@ -943,7 +943,11 @@ impl Strategy {
                 Entry::Pine { .. } => {
                     n = n.max(super::pine_entry::bars_needed());
                 }
-                Entry::Smt { lookback, require_htf_irl, .. } => {
+                Entry::Smt {
+                    lookback,
+                    require_htf_irl,
+                    ..
+                } => {
                     let min_smt = if *require_htf_irl { 260 } else { lookback + 40 };
                     n = n.max(min_smt);
                 }

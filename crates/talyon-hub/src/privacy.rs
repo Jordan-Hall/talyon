@@ -331,6 +331,10 @@ pub const NOT_EXPORTED: &[(&str, &str)] = &[
         "training_cms_courses",
         "staff-authored training courses: about content; the author id is cleared on erasure",
     ),
+    (
+        "tenant_domains",
+        "a brand's custom CNAME domains, configured by platform staff",
+    ),
 ];
 
 /// Everything about `user` in `tenant`, or None when there is no such user.

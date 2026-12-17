@@ -17,6 +17,7 @@ import {
   computeSMA,
   computeSuperTrend,
   computeVWAP,
+  formatScaleLabel,
   priceToY,
   yToPrice,
   type CandleBar,
@@ -25,6 +26,9 @@ import {
   type DrawingTool,
   type ScaleMode,
 } from "./chart-math";
+import { QuadBatch, WebGL2QuadRenderer } from "./gpuRenderer";
+import { effectiveMagnetMode, nextMagnetMode, snapToBarOhlc, type MagnetMode, type OhlcField } from "./magnet";
+import { isFormulaExpression } from "./formula";
 import { marketName } from "../signals/describe";
 import { PALETTE_LABEL, usePalette, type PaletteChoice } from "../app/palette";
 import { chartColours, withAlpha } from "./chartColours";
@@ -257,6 +261,12 @@ export function UnifiedChart({
   accountCurrency,
 }: UnifiedChartProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const gpuCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const gpuRendererRef = useRef<WebGL2QuadRenderer | null>(null);
+  const gpuBatchRef = useRef<QuadBatch>(new QuadBatch(4096));
+  const [gpuActive, setGpuActive] = useState(false);
+  const [magnetMode, setMagnetMode] = useState<MagnetMode>("off");
+  const [magnetSnap, setMagnetSnap] = useState<{ x: number; y: number; field: OhlcField; price: number } | null>(null);
   // Colours come from the design tokens, for this theme and the member's palette.
   const [palette, setPalette] = usePalette();
   const colours = useMemo(() => chartColours(dark, palette), [dark, palette]);
@@ -509,6 +519,19 @@ export function UnifiedChart({
   }, [replayActive, replayPlaying, replaySpeedMs, bars.length]);
 
   useEffect(() => {
+    const gpuCanvas = gpuCanvasRef.current;
+    if (!gpuCanvas) return;
+    const renderer = WebGL2QuadRenderer.create(gpuCanvas);
+    gpuRendererRef.current = renderer;
+    setGpuActive(Boolean(renderer?.isActive));
+    return () => {
+      renderer?.dispose();
+      gpuRendererRef.current = null;
+      setGpuActive(false);
+    };
+  }, []);
+
+  useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
     const update = () => {
@@ -555,6 +578,18 @@ export function UnifiedChart({
         setManualY(null);
         setBarsVisible(80);
         setRightOffset(4);
+      } else if (e.altKey && e.key.toLowerCase() === "l") {
+        e.preventDefault();
+        setScaleMode((m) => (m === "log" ? "linear" : "log"));
+      } else if (e.altKey && e.key.toLowerCase() === "p") {
+        e.preventDefault();
+        setScaleMode((m) => (m === "percent" ? "linear" : "percent"));
+      } else if (e.altKey && e.key.toLowerCase() === "i") {
+        e.preventDefault();
+        setScaleMode((m) => (m === "inverted" ? "linear" : "inverted"));
+      } else if (!e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        setMagnetMode((m) => nextMagnetMode(m));
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         setUndoStack((u) => {
@@ -687,7 +722,7 @@ export function UnifiedChart({
     };
   }, [activeBars, barSeconds, xOfIndex, xOfTime, minP, maxP, plotW, plotH, scaleMode]);
 
-  // Canvas2D HiDPI render
+  // Hybrid WebGL2 1-draw-call GPU Underlay + Canvas2D HiDPI Overlay render
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -708,13 +743,22 @@ export function UnifiedChart({
     const down = c.down;
     const accent = c.lastPrice;
 
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, width, height);
-
-    // Distinct subtle tint for interactive Y-axis and X-axis strips
-    ctx.fillStyle = axisBg;
-    ctx.fillRect(plotW, 0, axisW, height - timeH);
-    ctx.fillRect(0, plotH + oscH, plotW, timeH);
+    const gpu = gpuRendererRef.current;
+    const useGpu = Boolean(gpu?.isActive);
+    const gpuBatch = gpuBatchRef.current;
+    if (useGpu) {
+      gpuBatch.reset();
+      ctx.clearRect(0, 0, width, height);
+      gpuBatch.pushColor(plotW, 0, axisW, height - timeH, axisBg);
+      gpuBatch.pushColor(0, plotH + oscH, plotW, timeH, axisBg);
+    } else {
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, width, height);
+      // Distinct subtle tint for interactive Y-axis and X-axis strips
+      ctx.fillStyle = axisBg;
+      ctx.fillRect(plotW, 0, axisW, height - timeH);
+      ctx.fillRect(0, plotH + oscH, plotW, timeH);
+    }
 
     // Precompute live badge & crosshair Y positions so grid labels NEVER collide with them
     const latest = activeBars[activeBars.length - 1];
@@ -737,21 +781,22 @@ export function UnifiedChart({
       const p = tick.value;
       const y = priceToY(p, minP, maxP, plotH, scaleMode);
       if (!(y >= 0 && y <= plotH)) continue;
-      ctx.strokeStyle = grid;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(plotW, y);
-      ctx.stroke();
+      if (useGpu) {
+        gpuBatch.pushColor(0, y - 0.5, plotW, 1, grid);
+      } else {
+        ctx.strokeStyle = grid;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(plotW, y);
+        ctx.stroke();
+      }
 
       // Skip label if it would collide with the live price pill or crosshair pill
       if ((y > lastBadgeY - 15 && y < lastBadgeY + (countdown ? 15 + AXIS_FONT_PX : 15)) || Math.abs(y - crossBadgeY) < 15) continue;
       if (y < 10 || y > plotH - 6) continue;
       ctx.fillStyle = text;
-      const lbl =
-        scaleMode === "percent"
-          ? `${(((p - basePrice) / basePrice) * 100).toFixed(2)}%`
-          : tick.text;
+      const lbl = formatScaleLabel(p, basePrice, scaleMode, tick.text);
       ctx.fillText(lbl, plotW + 5, y + 3.5);
     }
 
@@ -778,25 +823,33 @@ export function UnifiedChart({
         lastRight = x + half;
       }
     }
-    ctx.strokeStyle = grid;
-    ctx.lineWidth = 1;
-    for (const t of timeTicks) {
+    if (useGpu) {
+      for (const t of timeTicks) {
+        gpuBatch.pushColor(t.x - 0.5, 0, 1, plotH, grid);
+      }
+      gpuBatch.pushColor(plotW - 0.5, 0, 1, height, axisBorder);
+      gpuBatch.pushColor(0, plotH - 0.5, width, 1, axisBorder);
+    } else {
+      ctx.strokeStyle = grid;
+      ctx.lineWidth = 1;
+      for (const t of timeTicks) {
+        ctx.beginPath();
+        ctx.moveTo(t.x, 0);
+        ctx.lineTo(t.x, plotH);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = axisBorder;
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(t.x, 0);
-      ctx.lineTo(t.x, plotH);
+      ctx.moveTo(plotW, 0);
+      ctx.lineTo(plotW, height);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, plotH);
+      ctx.lineTo(width, plotH);
       ctx.stroke();
     }
-
-    ctx.strokeStyle = axisBorder;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(plotW, 0);
-    ctx.lineTo(plotW, height);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, plotH);
-    ctx.lineTo(width, plotH);
-    ctx.stroke();
 
     // Clip to main price plot
     ctx.save();
@@ -821,8 +874,12 @@ export function UnifiedChart({
           if (!b) continue;
           const v = b.volume ?? 0;
           const h = (v / maxVol) * maxH;
-          ctx.fillStyle = b.close >= b.open ? withAlpha(up, 0.28) : withAlpha(down, 0.28);
-          ctx.fillRect(xOfIndex(i) - vw / 2, plotH - h, vw, h);
+          if (useGpu) {
+            gpuBatch.pushClippedColor(xOfIndex(i) - vw / 2, plotH - h, vw, h, 0, 0, plotW, plotH, b.close >= b.open ? up : down, 0.28);
+          } else {
+            ctx.fillStyle = b.close >= b.open ? withAlpha(up, 0.28) : withAlpha(down, 0.28);
+            ctx.fillRect(xOfIndex(i) - vw / 2, plotH - h, vw, h);
+          }
         }
       }
     } else if (volumeDock === "left" || volumeDock === "right") {
@@ -853,12 +910,17 @@ export function UnifiedChart({
         for (let k = 0; k < bins; k++) {
           const pLo = minP + k * step;
           const pHi = pLo + step;
-          const yTop = priceToY(pHi, minP, maxP, plotH, scaleMode);
-          const yBot = priceToY(pLo, minP, maxP, plotH, scaleMode);
-          const rowH = Math.max(1.5, yBot - yTop - 1);
+          const yA = priceToY(pHi, minP, maxP, plotH, scaleMode);
+          const yB = priceToY(pLo, minP, maxP, plotH, scaleMode);
+          const yTop = Math.min(yA, yB);
+          const rowH = Math.max(1.5, Math.abs(yB - yA) - 1);
           const w = (vols[k]! / maxB) * maxBarW;
-          ctx.fillStyle = withAlpha(accent, 0.22);
-          ctx.fillRect(volumeDock === "left" ? 0 : plotW - w, yTop, w, rowH);
+          if (useGpu) {
+            gpuBatch.pushClippedColor(volumeDock === "left" ? 0 : plotW - w, yTop, w, rowH, 0, 0, plotW, plotH, accent, 0.22);
+          } else {
+            ctx.fillStyle = withAlpha(accent, 0.22);
+            ctx.fillRect(volumeDock === "left" ? 0 : plotW - w, yTop, w, rowH);
+          }
         }
         const pocY = priceToY(minP + (pocIdx + 0.5) * step, minP, maxP, plotH, scaleMode);
         ctx.save();
@@ -989,7 +1051,7 @@ export function UnifiedChart({
       drawLineSeries(bb.lower, withAlpha(c.series.bollinger, 0.65), 1.1);
     }
 
-    // Price series
+    // Price series (candles/wicks/bars packed into the 1-draw-call WebGL2 QuadBatch when active)
     if (style === "tpo") {
       // Render faint candles + TPO Market Profile (POC, VAH, VAL, Initial Balance)
       const bodyW = Math.max(2, Math.min(14, barW * 0.55));
@@ -1001,14 +1063,22 @@ export function UnifiedChart({
         const yC = priceToY(b.close, minP, maxP, plotH, scaleMode);
         const yH = priceToY(b.high, minP, maxP, plotH, scaleMode);
         const yL = priceToY(b.low, minP, maxP, plotH, scaleMode);
-        ctx.strokeStyle = b.close >= b.open ? withAlpha(up, 0.45) : withAlpha(down, 0.45);
-        ctx.fillStyle = ctx.strokeStyle;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x, yH);
-        ctx.lineTo(x, yL);
-        ctx.stroke();
-        ctx.fillRect(x - bodyW / 2, Math.min(yO, yC), bodyW, Math.max(1.2, Math.abs(yC - yO)));
+        const col = b.close >= b.open ? up : down;
+        if (useGpu) {
+          const wTop = Math.min(yH, yL);
+          const wH = Math.max(1, Math.abs(yL - yH));
+          gpuBatch.pushClippedColor(x - 0.5, wTop, 1, wH, 0, 0, plotW, plotH, col, 0.45);
+          gpuBatch.pushClippedColor(x - bodyW / 2, Math.min(yO, yC), bodyW, Math.max(1.2, Math.abs(yC - yO)), 0, 0, plotW, plotH, col, 0.45);
+        } else {
+          ctx.strokeStyle = withAlpha(col, 0.45);
+          ctx.fillStyle = ctx.strokeStyle;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x, yH);
+          ctx.lineTo(x, yL);
+          ctx.stroke();
+          ctx.fillRect(x - bodyW / 2, Math.min(yO, yC), bodyW, Math.max(1.2, Math.abs(yC - yO)));
+        }
       }
       const tpo = buildTpoProfile(activeBars.slice(visStart, visEnd + 1));
       if (tpo) {
@@ -1092,35 +1162,59 @@ export function UnifiedChart({
         const yL = priceToY(b.low, minP, maxP, plotH, scaleMode);
         const isUp = b.close >= b.open;
         const col = isUp ? up : down;
-        ctx.strokeStyle = col;
-        ctx.fillStyle = col;
-        ctx.lineWidth = style === "bars" ? 1.5 : 1;
-        ctx.beginPath();
-        ctx.moveTo(x, yH);
-        ctx.lineTo(x, yL);
-        ctx.stroke();
-        if (style === "bars") {
-          const tick = Math.max(2, barW * 0.35);
+        if (useGpu) {
+          const wickW = style === "bars" ? 1.5 : 1;
+          const wTop = Math.min(yH, yL);
+          const wH = Math.max(1, Math.abs(yL - yH));
+          gpuBatch.pushClippedColor(x - wickW * 0.5, wTop, wickW, wH, 0, 0, plotW, plotH, col);
+          if (style === "bars") {
+            const tick = Math.max(2, barW * 0.35);
+            gpuBatch.pushClippedColor(x - tick, yO - 0.75, tick, 1.5, 0, 0, plotW, plotH, col);
+            gpuBatch.pushClippedColor(x, yC - 0.75, tick, 1.5, 0, 0, plotW, plotH, col);
+          } else if (!thin) {
+            const top = Math.min(yO, yC);
+            const h = Math.max(1, Math.abs(yC - yO));
+            if (style === "hollow" && isUp) {
+              gpuBatch.pushHollowClipped(x - bodyW / 2, top, bodyW, h, 1.4, 0, 0, plotW, plotH, bg, col);
+            } else {
+              gpuBatch.pushClippedColor(x - bodyW / 2, top, bodyW, h, 0, 0, plotW, plotH, col);
+            }
+          }
+        } else {
+          ctx.strokeStyle = col;
+          ctx.fillStyle = col;
+          ctx.lineWidth = style === "bars" ? 1.5 : 1;
           ctx.beginPath();
-          ctx.moveTo(x - tick, yO);
-          ctx.lineTo(x, yO);
-          ctx.moveTo(x, yC);
-          ctx.lineTo(x + tick, yC);
+          ctx.moveTo(x, yH);
+          ctx.lineTo(x, yL);
           ctx.stroke();
-        } else if (!thin) {
-          const top = Math.min(yO, yC);
-          const h = Math.max(1, Math.abs(yC - yO));
-          if (style === "hollow" && isUp) {
-            // The wick stops at the body so the outline stays empty.
-            ctx.fillStyle = bg;
-            ctx.fillRect(x - bodyW / 2, top, bodyW, h);
-            ctx.lineWidth = 1.4;
-            ctx.strokeRect(x - bodyW / 2, top, bodyW, h);
-          } else {
-            ctx.fillRect(x - bodyW / 2, top, bodyW, h);
+          if (style === "bars") {
+            const tick = Math.max(2, barW * 0.35);
+            ctx.beginPath();
+            ctx.moveTo(x - tick, yO);
+            ctx.lineTo(x, yO);
+            ctx.moveTo(x, yC);
+            ctx.lineTo(x + tick, yC);
+            ctx.stroke();
+          } else if (!thin) {
+            const top = Math.min(yO, yC);
+            const h = Math.max(1, Math.abs(yC - yO));
+            if (style === "hollow" && isUp) {
+              // The wick stops at the body so the outline stays empty.
+              ctx.fillStyle = bg;
+              ctx.fillRect(x - bodyW / 2, top, bodyW, h);
+              ctx.lineWidth = 1.4;
+              ctx.strokeRect(x - bodyW / 2, top, bodyW, h);
+            } else {
+              ctx.fillRect(x - bodyW / 2, top, bodyW, h);
+            }
           }
         }
       }
+    }
+
+    if (useGpu && gpu) {
+      gpu.render(width, height, dpr, bg, gpuBatch);
     }
 
     drawLineSeries(ema20, c.series.ema20, 1.5);
@@ -1616,6 +1710,14 @@ export function UnifiedChart({
       ctx.moveTo(0, crosshair.y);
       ctx.lineTo(plotW, crosshair.y);
       ctx.stroke();
+      if (magnetSnap) {
+        ctx.setLineDash([]);
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(magnetSnap.x, magnetSnap.y, 5.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -1638,13 +1740,13 @@ export function UnifiedChart({
 
     // Crosshair price pill on right axis
     if (crosshair && crosshair.x <= plotW && crosshair.y <= plotH) {
-      const cp = yToPrice(crosshair.y, minP, maxP, plotH, scaleMode);
+      const cp = magnetSnap ? magnetSnap.price : yToPrice(crosshair.y, minP, maxP, plotH, scaleMode);
       const tagH = AXIS_FONT_PX * 1.4;
       ctx.fillStyle = withAlpha(c.crosshair, 0.9);
       ctx.fillRect(plotW, crosshair.y - tagH / 2, axisW, tagH);
       ctx.fillStyle = c.onCrosshair;
       ctx.font = "10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.fillText(fmtPrice(cp), plotW + 5, crosshair.y + 3.5);
+      ctx.fillText(formatScaleLabel(cp, basePrice, scaleMode, fmtPrice(cp)), plotW + 5, crosshair.y + 3.5);
     }
 
     // Sub-chart Oscillator Pane
@@ -1881,6 +1983,8 @@ export function UnifiedChart({
     drawingGeometry,
     selectedId,
     compare,
+    gpuActive,
+    magnetSnap,
   ]);
 
   const latestBar = activeBars[activeBars.length - 1];
@@ -1945,13 +2049,29 @@ export function UnifiedChart({
     setDrawings((all) => all.map((d) => (d.id === next.id ? next : d)));
 
   /** Drags the selected drawing, or one of its points, to the pointer. */
-  function dragDrawing(drag: { from: ChartDrawing; point: number; startX: number; startY: number }, x: number, y: number) {
+  function dragDrawing(
+    drag: { from: ChartDrawing; point: number; startX: number; startY: number },
+    x: number,
+    y: number,
+    modifierHeld = false,
+  ) {
     const grabbed = drag.from.points[drag.point];
     if (grabbed) {
-      const idx = Math.max(0, Math.min(activeBars.length - 1, Math.floor(indexOfX(x))));
+      const mode = effectiveMagnetMode(magnetMode, modifierHeld);
+      const snap = snapToBarOhlc({
+        x,
+        y,
+        bars: activeBars,
+        indexOfX,
+        minP,
+        maxP,
+        plotH,
+        scaleMode,
+        mode,
+      });
+      const idx = snap.barIndex >= 0 ? snap.barIndex : Math.max(0, Math.min(activeBars.length - 1, Math.floor(indexOfX(x))));
       const time = activeBars[idx]?.time ?? grabbed.time;
-      const price = yToPrice(y, minP, maxP, plotH, scaleMode);
-      changeDrawing({ ...drag.from, points: drag.from.points.map((p) => (p === grabbed ? { time, price } : p)) });
+      changeDrawing({ ...drag.from, points: drag.from.points.map((p) => (p === grabbed ? { time, price: snap.price } : p)) });
       return;
     }
     const byY = y - drag.startY;
@@ -1962,12 +2082,23 @@ export function UnifiedChart({
     );
   }
 
-  function placePointAt(x: number, y: number) {
+  function placePointAt(x: number, y: number, modifierHeld = false) {
     if (x > plotW || y > plotH) return;
-    const idx = Math.max(0, Math.min(activeBars.length - 1, Math.floor(indexOfX(x))));
+    const mode = effectiveMagnetMode(magnetMode, modifierHeld);
+    const snap = snapToBarOhlc({
+      x,
+      y,
+      bars: activeBars,
+      indexOfX,
+      minP,
+      maxP,
+      plotH,
+      scaleMode,
+      mode,
+    });
+    const idx = snap.barIndex >= 0 ? snap.barIndex : Math.max(0, Math.min(activeBars.length - 1, Math.floor(indexOfX(x))));
     const t = activeBars[idx]?.time ?? Math.floor(Date.now() / 1000);
-    const p = yToPrice(y, minP, maxP, plotH, scaleMode);
-    const nextPts = [...pendingPts, { time: t, price: p }];
+    const nextPts = [...pendingPts, { time: t, price: snap.price }];
     const spec = TOOLS.find((item) => item.id === tool);
     if (spec && nextPts.length >= spec.pts) {
       finishDrawing(nextPts);
@@ -2116,6 +2247,15 @@ export function UnifiedChart({
                 {t.short}
               </button>
             ))}
+            <button
+              type="button"
+              className="uc-draw-btn"
+              title="OHLC Magnet snap (M to cycle, hold Ctrl/Cmd to toggle)"
+              aria-pressed={magnetMode !== "off"}
+              onClick={() => setMagnetMode((m) => nextMagnetMode(m))}
+            >
+              {magnetMode === "off" ? "Mag: Off" : magnetMode === "weak" ? "Mag: Weak" : "Mag: Strong"}
+            </button>
             <button
               type="button"
               className="uc-draw-btn"
@@ -2324,6 +2464,23 @@ export function UnifiedChart({
                   onChange={(e) => changeDrawing({ ...selected, color: e.target.value })}
                 />
               )}
+              {(selected.tool === "long_position" || selected.tool === "short_position") &&
+                selected.points.length === 3 &&
+                onPlaceFromBox && (() => {
+                  const isLong = selected.tool === "long_position";
+                  const [b0, b1, b2] = selected.points;
+                  if (!b0 || !b1 || !b2) return null;
+                  const rr = computeRiskReward(isLong, b0.price, b1.price, b2.price);
+                  return (
+                    <button
+                      type="button"
+                      className="uc-chip uc-chip-primary"
+                      onClick={() => onPlaceFromBox(isLong ? "buy" : "sell", rr.entry, rr.stop, rr.target)}
+                    >
+                      Place {isLong ? "Buy" : "Sell"} ({rr.rrRatio.toFixed(2)}R)
+                    </button>
+                  );
+                })()}
               <button type="button" className="uc-chip" onClick={() => deleteDrawing(selected.id)}>
                 Delete
               </button>
@@ -2503,7 +2660,7 @@ export function UnifiedChart({
               }
 
               if (tool !== "move") {
-                placePointAt(x, y);
+                placePointAt(x, y, e.ctrlKey || e.metaKey);
                 return;
               }
 
@@ -2600,7 +2757,7 @@ export function UnifiedChart({
                   setUndoStack((u) => [...u.slice(-49), drawings]);
                   setRedoStack([]);
                 }
-                dragDrawing(drag, x, y);
+                dragDrawing(drag, x, y, e.ctrlKey || e.metaKey);
                 return;
               }
               if (drag?.kind === "y-axis") {
@@ -2629,7 +2786,8 @@ export function UnifiedChart({
                 const dy = y - drag.startY;
                 if (!autoScaleY || Math.abs(dy) > 22) {
                   const span = drag.startMax - drag.startMin;
-                  const deltaPrice = (dy / Math.max(1, plotH)) * span;
+                  const dir = scaleMode === "inverted" ? -1 : 1;
+                  const deltaPrice = (dy / Math.max(1, plotH)) * span * dir;
                   if (autoScaleY && Math.abs(dy) > 22) setAutoScaleY(false);
                   setManualY({
                     min: drag.startMin + deltaPrice,
@@ -2639,8 +2797,36 @@ export function UnifiedChart({
                 return;
               }
 
-              if (x <= plotW && y <= plotH) setCrosshair({ x, y });
-              else setCrosshair(null);
+              if (x <= plotW && y <= plotH) {
+                const effMag = effectiveMagnetMode(magnetMode, e.ctrlKey || e.metaKey);
+                if (effMag !== "off") {
+                  const snap = snapToBarOhlc({
+                    x,
+                    y,
+                    bars: activeBars,
+                    indexOfX,
+                    minP,
+                    maxP,
+                    plotH,
+                    scaleMode,
+                    mode: effMag,
+                  });
+                  if (snap.snapped && snap.field) {
+                    const bx = xOfIndex(snap.barIndex);
+                    setCrosshair({ x: bx, y: snap.y });
+                    setMagnetSnap({ x: bx, y: snap.y, field: snap.field, price: snap.price });
+                  } else {
+                    setCrosshair({ x, y });
+                    setMagnetSnap(null);
+                  }
+                } else {
+                  setCrosshair({ x, y });
+                  if (magnetSnap) setMagnetSnap(null);
+                }
+              } else {
+                setCrosshair(null);
+                if (magnetSnap) setMagnetSnap(null);
+              }
             }}
             onPointerUp={(e) => {
               if (dragRef.current?.kind === "trade-line" && dragTradePreview) {
@@ -2670,9 +2856,13 @@ export function UnifiedChart({
               if (e.pointerType === "mouse") {
                 dragRef.current = null;
                 setCrosshair(null);
+                setMagnetSnap(null);
               }
             }}
           />
+          {typeof WebGL2RenderingContext !== "undefined" && (
+            <canvas ref={gpuCanvasRef} className="uc-canvas uc-gpu-canvas" aria-hidden="true" />
+          )}
         </div>
       </div>
 
@@ -2866,10 +3056,31 @@ export function UnifiedChart({
                   <input
                     type="search"
                     className="uc-market-search"
-                    placeholder="Filter symbol…"
+                    placeholder="Symbol or formula (e.g. XAUUSD/EURUSD)…"
                     value={marketFilter}
                     onChange={(e) => setMarketFilter(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && isFormulaExpression(marketFilter)) {
+                        e.preventDefault();
+                        onSymbolChange?.(marketFilter.trim().toUpperCase());
+                        setMarketFilter("");
+                        setDrawer("none");
+                      }
+                    }}
                   />
+                  {isFormulaExpression(marketFilter) && (
+                    <button
+                      type="button"
+                      className="uc-chip uc-chip-primary"
+                      onClick={() => {
+                        onSymbolChange?.(marketFilter.trim().toUpperCase());
+                        setMarketFilter("");
+                        setDrawer("none");
+                      }}
+                    >
+                      Open Formula
+                    </button>
+                  )}
                   <button type="button" className="uc-chip" onClick={() => setDrawer("none")}>
                     Done
                   </button>
@@ -3208,7 +3419,7 @@ export function UnifiedChart({
                 </div>
                 <div className="uc-sheet-row">
                   <span className="uc-sheet-label">Y-Axis</span>
-                  {(["linear", "log", "percent"] as ScaleMode[]).map((m) => (
+                  {(["linear", "log", "percent", "indexed100", "inverted"] as ScaleMode[]).map((m) => (
                     <button
                       key={m}
                       type="button"
@@ -3216,7 +3427,15 @@ export function UnifiedChart({
                       aria-pressed={scaleMode === m}
                       onClick={() => setScaleMode(m)}
                     >
-                      {m === "linear" ? "Linear" : m === "log" ? "Logarithmic" : "Percent %"}
+                      {m === "linear"
+                        ? "Linear"
+                        : m === "log"
+                          ? "Log (Alt+L)"
+                          : m === "percent"
+                            ? "Percent % (Alt+P)"
+                            : m === "indexed100"
+                              ? "Indexed 100"
+                              : "Inverted (Alt+I)"}
                     </button>
                   ))}
                   <button
@@ -3238,6 +3457,12 @@ export function UnifiedChart({
                   <button type="button" className="uc-ind-pill" onClick={resetAxes}>
                     Reset Both Axes
                   </button>
+                </div>
+                <div className="uc-sheet-row">
+                  <span className="uc-sheet-label">Renderer</span>
+                  <span className="uc-chip">
+                    {gpuActive ? "WebGL2 GPU (1-draw instanced)" : "Canvas 2D"}
+                  </span>
                 </div>
                 <div className="uc-sheet-row" role="group" aria-label="Colours for profit and loss">
                   <span className="uc-sheet-label">Colours for profit and loss</span>

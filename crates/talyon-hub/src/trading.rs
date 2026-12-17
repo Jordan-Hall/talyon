@@ -21,6 +21,7 @@ pub struct Status {
     pub connected: bool,
     pub account_id: Option<i64>,
     pub transport: Option<Mode>,
+    pub server_trading_enabled: bool,
 }
 impl Status {
     pub fn disconnected() -> Self {
@@ -28,7 +29,13 @@ impl Status {
             connected: false,
             account_id: None,
             transport: None,
+            server_trading_enabled: false,
         }
+    }
+
+    pub fn with_server_trading(mut self, enabled: bool) -> Self {
+        self.server_trading_enabled = enabled;
+        self
     }
 }
 
@@ -57,6 +64,7 @@ impl Session {
             connected: true,
             account_id: Some(self.account),
             transport: Some(self.mode),
+            server_trading_enabled: true,
         }
     }
     pub fn end(&self) {

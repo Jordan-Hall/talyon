@@ -149,12 +149,20 @@ pub struct ModelView {
 }
 
 fn clamp_unit(v: f64) -> f64 {
-    if !v.is_finite() { 0.0 } else { v.clamp(-1.0, 1.0) }
+    if !v.is_finite() {
+        0.0
+    } else {
+        v.clamp(-1.0, 1.0)
+    }
 }
 
 fn vote(factors: &mut Vec<Factor>, name: &'static str, points: i32, detail: String) {
     if points != 0 {
-        factors.push(Factor { name, points, detail });
+        factors.push(Factor {
+            name,
+            points,
+            detail,
+        });
     }
 }
 
@@ -164,8 +172,18 @@ pub fn decide(sight: &Sight, model: Option<ModelView>) -> Decision {
     let mut blocks = Vec::new();
 
     match sight.structure.as_str() {
-        "bullish" => vote(&mut factors, "structure", 28, "Swings are higher highs and higher lows.".into()),
-        "bearish" => vote(&mut factors, "structure", -28, "Swings are lower highs and lower lows.".into()),
+        "bullish" => vote(
+            &mut factors,
+            "structure",
+            28,
+            "Swings are higher highs and higher lows.".into(),
+        ),
+        "bearish" => vote(
+            &mut factors,
+            "structure",
+            -28,
+            "Swings are lower highs and lower lows.".into(),
+        ),
         _ => unseen.push("no clear swing structure".into()),
     }
 
@@ -173,7 +191,12 @@ pub fn decide(sight: &Sight, model: Option<ModelView>) -> Decision {
         Some(s) => {
             let points = (s.clamp(-100, 100) as i64 * 25 / 100) as i32;
             if points != 0 {
-                vote(&mut factors, "confluence", points, format!("Trend, averages and RSI score {s}."));
+                vote(
+                    &mut factors,
+                    "confluence",
+                    points,
+                    format!("Trend, averages and RSI score {s}."),
+                );
             }
         }
         None => unseen.push("confluence (needs about 30 closed candles)".into()),
@@ -181,35 +204,84 @@ pub fn decide(sight: &Sight, model: Option<ModelView>) -> Decision {
 
     if let Some(rsi) = sight.rsi.filter(|r| r.is_finite()) {
         if rsi >= 75.0 {
-            vote(&mut factors, "rsi", -8, format!("RSI {rsi:.0} is stretched on the upside."));
+            vote(
+                &mut factors,
+                "rsi",
+                -8,
+                format!("RSI {rsi:.0} is stretched on the upside."),
+            );
         } else if rsi <= 25.0 {
-            vote(&mut factors, "rsi", 8, format!("RSI {rsi:.0} is stretched on the downside."));
+            vote(
+                &mut factors,
+                "rsi",
+                8,
+                format!("RSI {rsi:.0} is stretched on the downside."),
+            );
         }
     }
 
     match sight.h4_dir {
-        1 => vote(&mut factors, "h4", 8, "The last four-hour candle closed up.".into()),
-        -1 => vote(&mut factors, "h4", -8, "The last four-hour candle closed down.".into()),
+        1 => vote(
+            &mut factors,
+            "h4",
+            8,
+            "The last four-hour candle closed up.".into(),
+        ),
+        -1 => vote(
+            &mut factors,
+            "h4",
+            -8,
+            "The last four-hour candle closed down.".into(),
+        ),
         _ => unseen.push("four-hour candle".into()),
     }
     match sight.sweep {
-        1 => vote(&mut factors, "sweep", 12, "Price swept a low and closed back above it.".into()),
-        -1 => vote(&mut factors, "sweep", -12, "Price swept a high and closed back below it.".into()),
+        1 => vote(
+            &mut factors,
+            "sweep",
+            12,
+            "Price swept a low and closed back above it.".into(),
+        ),
+        -1 => vote(
+            &mut factors,
+            "sweep",
+            -12,
+            "Price swept a high and closed back below it.".into(),
+        ),
         _ => {}
     }
     match sight.session_break {
-        1 => vote(&mut factors, "session", 8, "Price is above the last finished session.".into()),
-        -1 => vote(&mut factors, "session", -8, "Price is below the last finished session.".into()),
+        1 => vote(
+            &mut factors,
+            "session",
+            8,
+            "Price is above the last finished session.".into(),
+        ),
+        -1 => vote(
+            &mut factors,
+            "session",
+            -8,
+            "Price is below the last finished session.".into(),
+        ),
         _ => {}
     }
     if sight.squeeze {
-        factors.push(Factor { name: "squeeze", points: 0, detail: "Bollinger bands are inside Keltner channels: a squeeze, no direction.".into() });
+        factors.push(Factor {
+            name: "squeeze",
+            points: 0,
+            detail: "Bollinger bands are inside Keltner channels: a squeeze, no direction.".into(),
+        });
     }
 
     match sight.orderflow.map(clamp_unit) {
         Some(v) if v.abs() >= 0.2 => {
             let points = (v * 15.0).round() as i32;
-            vote(&mut factors, "orderflow", points, format!("Order flow {v:+.2} (positive means buyers lifting)."));
+            vote(
+                &mut factors,
+                "orderflow",
+                points,
+                format!("Order flow {v:+.2} (positive means buyers lifting)."),
+            );
         }
         Some(_) => {}
         None => unseen.push("order flow".into()),
@@ -217,7 +289,12 @@ pub fn decide(sight: &Sight, model: Option<ModelView>) -> Decision {
     match sight.macro_bias.map(clamp_unit) {
         Some(v) if v.abs() >= 0.2 => {
             let points = (v * 10.0).round() as i32;
-            vote(&mut factors, "macro", points, format!("Macro reading {v:+.2} for this symbol."));
+            vote(
+                &mut factors,
+                "macro",
+                points,
+                format!("Macro reading {v:+.2} for this symbol."),
+            );
         }
         Some(_) => {}
         None => unseen.push("macro (yields, dollar, positioning)".into()),
@@ -225,7 +302,12 @@ pub fn decide(sight: &Sight, model: Option<ModelView>) -> Decision {
     match sight.hour_expectancy_r.filter(|r| r.is_finite()) {
         Some(r) if r.abs() >= 0.15 => {
             let points = if r > 0.0 { 8 } else { -8 };
-            vote(&mut factors, "journal_hour", points, format!("This UTC hour's closed trades expectancy is {r:+.2}R."));
+            vote(
+                &mut factors,
+                "journal_hour",
+                points,
+                format!("This UTC hour's closed trades expectancy is {r:+.2}R."),
+            );
         }
         Some(_) => {}
         None => unseen.push("journal expectancy for this hour".into()),
@@ -249,26 +331,53 @@ pub fn decide(sight: &Sight, model: Option<ModelView>) -> Decision {
     if sight.news_high {
         if let (Some(name), Some(secs)) = (&sight.news_name, sight.news_seconds) {
             if secs.abs() <= 300 {
-                let when = if secs >= 0 { format!("in {} min", secs / 60) } else { format!("{} min ago", -secs / 60) };
+                let when = if secs >= 0 {
+                    format!("in {} min", secs / 60)
+                } else {
+                    format!("{} min ago", -secs / 60)
+                };
                 blocks.push(format!("High-impact news: {name} {when}."));
             }
         }
     } else if sight.news_name.is_none() && !sight.calendar_checked {
         unseen.push(UNSEEN_CALENDAR.into());
     } else if sight.news_name.is_none() && sight.calendar_checked {
-        factors.push(Factor { name: "calendar", points: 0, detail: "The calendar was read and had no events.".into() });
+        factors.push(Factor {
+            name: "calendar",
+            points: 0,
+            detail: "The calendar was read and had no events.".into(),
+        });
     }
     if !sight.headlines_checked {
         unseen.push(UNSEEN_HEADLINES.into());
     } else {
         let points = headline_points(&sight.symbol, &sight.headlines);
-        let listed = sight.headlines.iter().take(3).cloned().collect::<Vec<_>>().join("; ");
+        let listed = sight
+            .headlines
+            .iter()
+            .take(3)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("; ");
         if points != 0 {
-            vote(&mut factors, "headlines", points, format!("Headlines lean {points:+}: {listed}"));
+            vote(
+                &mut factors,
+                "headlines",
+                points,
+                format!("Headlines lean {points:+}: {listed}"),
+            );
         } else if listed.is_empty() {
-            factors.push(Factor { name: "headlines", points: 0, detail: "No headlines came back.".into() });
+            factors.push(Factor {
+                name: "headlines",
+                points: 0,
+                detail: "No headlines came back.".into(),
+            });
         } else {
-            factors.push(Factor { name: "headlines", points: 0, detail: format!("Headlines did not agree: {listed}") });
+            factors.push(Factor {
+                name: "headlines",
+                points: 0,
+                detail: format!("Headlines did not agree: {listed}"),
+            });
         }
     }
     if !sight.announcements_checked {
@@ -276,26 +385,53 @@ pub fn decide(sight: &Sight, model: Option<ModelView>) -> Decision {
     } else {
         let points = announcement_points(&sight.symbol, &sight.prints);
         if points != 0 {
-            let name = sight.prints.first().map(|p| p.name.as_str()).unwrap_or("release");
-            vote(&mut factors, "announcements", points, format!("{name} has printed (surprise vote {points:+})."));
+            let name = sight
+                .prints
+                .first()
+                .map(|p| p.name.as_str())
+                .unwrap_or("release");
+            vote(
+                &mut factors,
+                "announcements",
+                points,
+                format!("{name} has printed (surprise vote {points:+})."),
+            );
         } else {
-            factors.push(Factor { name: "announcements", points: 0, detail: "No fresh high-impact print.".into() });
+            factors.push(Factor {
+                name: "announcements",
+                points: 0,
+                detail: "No fresh high-impact print.".into(),
+            });
         }
     }
     if sight.day_loss_stops_all && sight.day_loss_limit_pct > 0.0 {
         if let Some(pnl) = sight.day_pnl_pct {
             if pnl <= -sight.day_loss_limit_pct {
-                blocks.push(format!("Day is {pnl:.2}%, past the {limit:.2}% loss limit.", pnl = pnl, limit = sight.day_loss_limit_pct));
+                blocks.push(format!(
+                    "Day is {pnl:.2}%, past the {limit:.2}% loss limit.",
+                    pnl = pnl,
+                    limit = sight.day_loss_limit_pct
+                ));
             }
         }
     }
     if sight.loss_streak >= 3 {
-        factors.push(Factor { name: "streak", points: 0, detail: format!("{} losses in a row today.", sight.loss_streak) });
+        factors.push(Factor {
+            name: "streak",
+            points: 0,
+            detail: format!("{} losses in a row today.", sight.loss_streak),
+        });
     }
 
     let headlines = sight.headlines.clone();
-    let announcements = sight.prints.iter().map(|p| format!("{} {} surprise {:+}", p.currency, p.name, p.surprise)).collect();
-    let Some(call) = model.filter(|m| m.samples > 0 && m.p_buy.is_finite() && m.p_sell.is_finite() && m.p_flat.is_finite()) else {
+    let announcements = sight
+        .prints
+        .iter()
+        .map(|p| format!("{} {} surprise {:+}", p.currency, p.name, p.surprise))
+        .collect();
+    let Some(call) = model.filter(|m| {
+        m.samples > 0 && m.p_buy.is_finite() && m.p_sell.is_finite() && m.p_flat.is_finite()
+    }) else {
         return Decision {
             symbol: sight.symbol.clone(),
             stance: Stance::Untrained,
@@ -304,7 +440,10 @@ pub fn decide(sight: &Sight, model: Option<ModelView>) -> Decision {
             factors,
             unseen,
             blocks,
-            summary: format!("{} has no trained trading model yet. Train it on this market's closed candles.", sight.symbol),
+            summary: format!(
+                "{} has no trained trading model yet. Train it on this market's closed candles.",
+                sight.symbol
+            ),
             caution: CAUTION,
             sends_orders: false,
             headlines,
@@ -326,7 +465,13 @@ pub fn decide(sight: &Sight, model: Option<ModelView>) -> Decision {
         }
     }
     let top = call.p_buy.max(call.p_sell).max(call.p_flat);
-    let second = if want_buy { call.p_sell.max(call.p_flat) } else if want_sell { call.p_buy.max(call.p_flat) } else { call.p_buy.max(call.p_sell) };
+    let second = if want_buy {
+        call.p_sell.max(call.p_flat)
+    } else if want_sell {
+        call.p_buy.max(call.p_flat)
+    } else {
+        call.p_buy.max(call.p_sell)
+    };
     let blocked = !blocks.is_empty();
     let called = top >= 0.45 && top - second >= 0.08;
     let stance = if blocked || !called {
@@ -339,12 +484,22 @@ pub fn decide(sight: &Sight, model: Option<ModelView>) -> Decision {
         Stance::StandAside
     };
     let score = ((call.p_buy - call.p_sell) * 100.0).round() as i32;
-    let confidence = if blocked { 0 } else { (top * 100.0).round().clamp(0.0, 100.0) as u8 };
+    let confidence = if blocked {
+        0
+    } else {
+        (top * 100.0).round().clamp(0.0, 100.0) as u8
+    };
     let summary = match stance {
         Stance::LeanBuy => format!("{} model buy {:.0}%.", sight.symbol, call.p_buy * 100.0),
         Stance::LeanSell => format!("{} model sell {:.0}%.", sight.symbol, call.p_sell * 100.0),
         Stance::StandAside if blocked => format!("{} stands aside: {}.", sight.symbol, blocks[0]),
-        Stance::StandAside => format!("{} model is flat (buy {:.0}%, sell {:.0}%, flat {:.0}%).", sight.symbol, call.p_buy * 100.0, call.p_sell * 100.0, call.p_flat * 100.0),
+        Stance::StandAside => format!(
+            "{} model is flat (buy {:.0}%, sell {:.0}%, flat {:.0}%).",
+            sight.symbol,
+            call.p_buy * 100.0,
+            call.p_sell * 100.0,
+            call.p_flat * 100.0
+        ),
         Stance::Untrained => format!("{} has no trained trading model yet.", sight.symbol),
     };
     Decision {
@@ -388,45 +543,91 @@ pub struct Seen {
 }
 
 fn px(v: f64) -> String {
-    let digits = if v.abs() >= 100.0 { 2 } else if v.abs() >= 20.0 { 3 } else { 5 };
+    let digits = if v.abs() >= 100.0 {
+        2
+    } else if v.abs() >= 20.0 {
+        3
+    } else {
+        5
+    };
     format!("{v:.digits$}")
 }
 
 pub fn structure_labels(seen: &Seen) -> Vec<ChartLabel> {
     let mut out = Vec::new();
     if let Some((kind, up, price)) = seen.structure {
-        let name = match kind { "choch" => "CHoCH", "mss" => "MSS", _ => "BOS" };
+        let name = match kind {
+            "choch" => "CHoCH",
+            "mss" => "MSS",
+            _ => "BOS",
+        };
         let way = if up { "up" } else { "down" };
-        out.push(ChartLabel { kind: kind.into(), text: format!("{name} {way} through {}", px(price)), price: Some(price) });
+        out.push(ChartLabel {
+            kind: kind.into(),
+            text: format!("{name} {way} through {}", px(price)),
+            price: Some(price),
+        });
     }
     if let Some((price, touches)) = seen.support {
-        out.push(ChartLabel { kind: "support".into(), text: format!("Support {} · {touches} touches", px(price)), price: Some(price) });
+        out.push(ChartLabel {
+            kind: "support".into(),
+            text: format!("Support {} · {touches} touches", px(price)),
+            price: Some(price),
+        });
     }
     if let Some((price, touches)) = seen.resistance {
-        out.push(ChartLabel { kind: "resistance".into(), text: format!("Resistance {} · {touches} touches", px(price)), price: Some(price) });
+        out.push(ChartLabel {
+            kind: "resistance".into(),
+            text: format!("Resistance {} · {touches} touches", px(price)),
+            price: Some(price),
+        });
     }
     if let Some((bull, hi, lo)) = seen.order_block {
         let side = if bull { "Bullish" } else { "Bearish" };
-        out.push(ChartLabel { kind: "order_block".into(), text: format!("{side} order block {}–{}", px(lo), px(hi)), price: Some((lo + hi) / 2.0) });
+        out.push(ChartLabel {
+            kind: "order_block".into(),
+            text: format!("{side} order block {}–{}", px(lo), px(hi)),
+            price: Some((lo + hi) / 2.0),
+        });
     }
     if let Some((bull, inverted, lo, hi)) = seen.fair_value_gap {
         let side = if bull { "Bullish" } else { "Bearish" };
         let extra = if inverted { " inverted" } else { "" };
-        out.push(ChartLabel { kind: "fair_value_gap".into(), text: format!("{side}{extra} fair value gap {}–{}", px(lo), px(hi)), price: Some((lo + hi) / 2.0) });
+        out.push(ChartLabel {
+            kind: "fair_value_gap".into(),
+            text: format!("{side}{extra} fair value gap {}–{}", px(lo), px(hi)),
+            price: Some((lo + hi) / 2.0),
+        });
     }
     if let Some(premium) = seen.premium {
         out.push(ChartLabel {
             kind: if premium { "premium" } else { "discount" }.into(),
-            text: if premium { "Price is in premium of the last swing".into() } else { "Price is in discount of the last swing".into() },
+            text: if premium {
+                "Price is in premium of the last swing".into()
+            } else {
+                "Price is in discount of the last swing".into()
+            },
             price: None,
         });
     }
     if let Some(name) = seen.pattern {
-        let text = if name == "M" { "M pattern (double top)" } else { "W pattern (double bottom)" };
-        out.push(ChartLabel { kind: "pattern".into(), text: text.into(), price: None });
+        let text = if name == "M" {
+            "M pattern (double top)"
+        } else {
+            "W pattern (double bottom)"
+        };
+        out.push(ChartLabel {
+            kind: "pattern".into(),
+            text: text.into(),
+            price: None,
+        });
     }
     if let Some(session) = &seen.session {
-        out.push(ChartLabel { kind: "session".into(), text: session.clone(), price: None });
+        out.push(ChartLabel {
+            kind: "session".into(),
+            text: session.clone(),
+            price: None,
+        });
     }
     out
 }
@@ -440,7 +641,11 @@ pub const MAX_LOOPS: usize = 3;
 pub const GRAMMAR: &str = "root ::= \"accept\" | \"fetch\" ws source\nws ::= \" \"\nsource ::= \"calendar\" | \"headlines\" | \"announcements\"\n";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Source { Calendar, Headlines, Announcements }
+pub enum Source {
+    Calendar,
+    Headlines,
+    Announcements,
+}
 
 impl Source {
     pub fn as_str(self) -> &'static str {
@@ -453,7 +658,10 @@ impl Source {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ask { Accept, Fetch(Source) }
+pub enum Ask {
+    Accept,
+    Fetch(Source),
+}
 
 impl Ask {
     pub fn words(self) -> String {
@@ -466,7 +674,12 @@ impl Ask {
 
 /// The on-device model's reply. Anything that is not a fetch is accept, so a ramble cannot loop.
 pub fn parse_ask(text: &str) -> Ask {
-    let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_ascii_lowercase();
+    let line = text
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("")
+        .to_ascii_lowercase();
     let line = line.trim_matches(|c: char| c == '"' || c == '`' || c == '.');
     match line {
         "fetch calendar" => Ask::Fetch(Source::Calendar),
@@ -483,8 +696,12 @@ pub fn fallback_ask(unseen: &[String], fetched: &[Source]) -> Ask {
         (Source::Headlines, UNSEEN_HEADLINES),
     ];
     for (src, key) in want {
-        if fetched.contains(&src) { continue; }
-        if unseen.iter().any(|u| u.contains(key)) { return Ask::Fetch(src); }
+        if fetched.contains(&src) {
+            continue;
+        }
+        if unseen.iter().any(|u| u.contains(key)) {
+            return Ask::Fetch(src);
+        }
     }
     Ask::Accept
 }
@@ -514,50 +731,113 @@ pub fn controller_prompt(decision: &Decision) -> String {
 /// Compact token state prompt for the local [`crate::trade_lm::TradeLm`] review controller.
 /// Fits cleanly inside its context window without trailing boilerplate.
 pub fn lm_state_prompt(decision: &Decision) -> String {
-    let sym: String = decision.symbol.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+    let sym: String = decision
+        .symbol
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_ascii_lowercase();
     let stance = match decision.stance {
         Stance::LeanBuy => "leanbuy",
         Stance::LeanSell => "leansell",
         Stance::StandAside => "standaside",
         Stance::Untrained => "untrained",
     };
-    let blocked = if decision.blocks.is_empty() { "no" } else { "yes" };
+    let blocked = if decision.blocks.is_empty() {
+        "no"
+    } else {
+        "yes"
+    };
     let mut missing = Vec::new();
-    if decision.unseen.iter().any(|u| u.contains(UNSEEN_CALENDAR)) { missing.push("calendar"); }
-    if decision.unseen.iter().any(|u| u.contains(UNSEEN_ANNOUNCEMENTS)) { missing.push("announcements"); }
-    if decision.unseen.iter().any(|u| u.contains(UNSEEN_HEADLINES)) { missing.push("headlines"); }
-    if missing.is_empty() { missing.push("none"); }
-    format!("state sym {} stance {} blocked {} unseen {} act", if sym.is_empty() { "xauusd" } else { &sym }, stance, blocked, missing.join(" "))
+    if decision.unseen.iter().any(|u| u.contains(UNSEEN_CALENDAR)) {
+        missing.push("calendar");
+    }
+    if decision
+        .unseen
+        .iter()
+        .any(|u| u.contains(UNSEEN_ANNOUNCEMENTS))
+    {
+        missing.push("announcements");
+    }
+    if decision.unseen.iter().any(|u| u.contains(UNSEEN_HEADLINES)) {
+        missing.push("headlines");
+    }
+    if missing.is_empty() {
+        missing.push("none");
+    }
+    format!(
+        "state sym {} stance {} blocked {} unseen {} act",
+        if sym.is_empty() { "xauusd" } else { &sym },
+        stance,
+        blocked,
+        missing.join(" ")
+    )
 }
 
 fn likes_strong_usd(symbol: &str) -> bool {
-    let up: String = symbol.chars().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().to_ascii_uppercase();
+    let up: String = symbol
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect::<String>()
+        .to_ascii_uppercase();
     matches!(up.as_str(), "USDJPY" | "USDCAD" | "USDCHF")
 }
 
 fn headline_tilt(title: &str) -> i32 {
     let t = title.to_ascii_lowercase();
-    let hawk = ["rate hike", "hikes rates", "yields rise", "yields rose", "dollar rises", "dollar firms", "stronger dollar", "hotter inflation", "cpi beats", "beats forecast"];
-    let dove = ["rate cut", "cuts rates", "yields fall", "yields fell", "dollar falls", "dollar weakens", "weaker dollar", "cooling inflation", "cpi misses", "misses forecast"];
+    let hawk = [
+        "rate hike",
+        "hikes rates",
+        "yields rise",
+        "yields rose",
+        "dollar rises",
+        "dollar firms",
+        "stronger dollar",
+        "hotter inflation",
+        "cpi beats",
+        "beats forecast",
+    ];
+    let dove = [
+        "rate cut",
+        "cuts rates",
+        "yields fall",
+        "yields fell",
+        "dollar falls",
+        "dollar weakens",
+        "weaker dollar",
+        "cooling inflation",
+        "cpi misses",
+        "misses forecast",
+    ];
     let mut n = 0;
-    if hawk.iter().any(|w| t.contains(w)) { n += 1; }
-    if dove.iter().any(|w| t.contains(w)) { n -= 1; }
+    if hawk.iter().any(|w| t.contains(w)) {
+        n += 1;
+    }
+    if dove.iter().any(|w| t.contains(w)) {
+        n -= 1;
+    }
     n
 }
 
 /// Signed points from headlines. Positive supports a long in `symbol`.
 pub fn headline_points(symbol: &str, titles: &[String]) -> i32 {
     let mut net = 0i32;
-    for title in titles.iter().take(8) { net += headline_tilt(title); }
+    for title in titles.iter().take(8) {
+        net += headline_tilt(title);
+    }
     let net = net.clamp(-2, 2);
-    if net.abs() < 2 { return 0; }
+    if net.abs() < 2 {
+        return 0;
+    }
     let signed = if likes_strong_usd(symbol) { net } else { -net };
     signed * 4
 }
 
 fn figure(raw: &str) -> Option<f64> {
     let t = raw.trim().trim_end_matches('%').replace(',', "");
-    if t.is_empty() { return None; }
+    if t.is_empty() {
+        return None;
+    }
     let (mult, bare) = if t.ends_with('K') || t.ends_with('k') {
         (1e3, &t[..t.len() - 1])
     } else if t.ends_with('M') || t.ends_with('m') {
@@ -565,35 +845,64 @@ fn figure(raw: &str) -> Option<f64> {
     } else {
         (1.0, t.as_str())
     };
-    bare.parse::<f64>().ok().filter(|n| n.is_finite()).map(|n| n * mult)
+    bare.parse::<f64>()
+        .ok()
+        .filter(|n| n.is_finite())
+        .map(|n| n * mult)
 }
 
 pub fn fresh_prints(events: &[crate::calendar::Event], symbol: &str, now_secs: i64) -> Vec<Print> {
     let currencies = crate::calendar::news_currencies(symbol);
     let mut out = Vec::new();
     for e in events {
-        if !e.importance.eq_ignore_ascii_case("high") { continue; }
+        if !e.importance.eq_ignore_ascii_case("high") {
+            continue;
+        }
         if let Some(list) = currencies.as_ref() {
-            if !list.iter().any(|c| e.currency.eq_ignore_ascii_case(c)) { continue; }
+            if !list.iter().any(|c| e.currency.eq_ignore_ascii_case(c)) {
+                continue;
+            }
         }
         let ago = now_secs - e.timestamp as i64;
-        if !(0..=6 * 3600).contains(&ago) { continue; }
-        let (Some(actual), Some(forecast)) = (e.actual.as_deref().and_then(figure), e.forecast.as_deref().and_then(figure)) else { continue };
+        if !(0..=6 * 3600).contains(&ago) {
+            continue;
+        }
+        let (Some(actual), Some(forecast)) = (
+            e.actual.as_deref().and_then(figure),
+            e.forecast.as_deref().and_then(figure),
+        ) else {
+            continue;
+        };
         let surprise = actual - forecast;
-        if surprise == 0.0 { continue; }
-        out.push(Print { name: e.name.clone(), currency: e.currency.clone(), surprise, seconds_ago: ago });
+        if surprise == 0.0 {
+            continue;
+        }
+        out.push(Print {
+            name: e.name.clone(),
+            currency: e.currency.clone(),
+            surprise,
+            seconds_ago: ago,
+        });
     }
     out
 }
 
 fn currency_pair_effect(symbol: &str, currency: &str) -> i32 {
-    let up: String = symbol.chars().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().to_ascii_uppercase();
+    let up: String = symbol
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect::<String>()
+        .to_ascii_uppercase();
     let cur = currency.trim().to_ascii_uppercase();
     if up.len() >= 6 && cur.len() == 3 {
         let base = &up[..3];
         let quote = &up[3..6];
-        if cur == base { return 1; }
-        if cur == quote { return -1; }
+        if cur == base {
+            return 1;
+        }
+        if cur == quote {
+            return -1;
+        }
     }
     if cur == "USD" {
         return if likes_strong_usd(symbol) { 1 } else { -1 };
@@ -616,28 +925,49 @@ pub fn rss_titles(xml: &str) -> Vec<String> {
     let mut rest = xml;
     while let Some(start) = rest.find("<title>") {
         rest = &rest[start + 7..];
-        let Some(end) = rest.find("</title>") else { break };
+        let Some(end) = rest.find("</title>") else {
+            break;
+        };
         let raw = &rest[..end];
         rest = &rest[end + 8..];
         let text = decode_xml(raw.trim());
-        if text.is_empty() || text.contains("Google News") { continue; }
+        if text.is_empty() || text.contains("Google News") {
+            continue;
+        }
         titles.push(text);
-        if titles.len() == 8 { break; }
+        if titles.len() == 8 {
+            break;
+        }
     }
     titles
 }
 
 fn decode_xml(s: &str) -> String {
-    s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">")
+    s.replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
 }
 
 fn query_for(symbol: &str) -> String {
-    let up: String = symbol.chars().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().to_ascii_uppercase();
-    if up.contains("XAU") || up == "GOLD" { "gold price Federal Reserve".into() }
-    else if up.contains("XAG") { "silver price Federal Reserve".into() }
-    else if up.contains("BTC") { "bitcoin price".into() }
-    else if up.is_empty() { "markets".into() }
-    else { format!("{up} market") }
+    let up: String = symbol
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect::<String>()
+        .to_ascii_uppercase();
+    if up.contains("XAU") || up == "GOLD" {
+        "gold price Federal Reserve".into()
+    } else if up.contains("XAG") {
+        "silver price Federal Reserve".into()
+    } else if up.contains("BTC") {
+        "bitcoin price".into()
+    } else if up.is_empty() {
+        "markets".into()
+    } else {
+        format!("{up} market")
+    }
 }
 
 fn encode_query(q: &str) -> String {
@@ -662,9 +992,21 @@ pub async fn fetch_headlines(symbol: &str) -> Result<Vec<String>, String> {
             .build()
             .unwrap_or_else(|_| reqwest::Client::new())
     });
-    let url = format!("https://news.google.com/rss/search?q={}&hl=en-GB&gl=GB&ceid=GB:en", encode_query(&query_for(symbol)));
-    let bytes = client.get(&url).send().await.map_err(|e| e.to_string())?.bytes().await.map_err(|e| e.to_string())?;
-    if bytes.len() > 200_000 { return Err("headlines too large".into()); }
+    let url = format!(
+        "https://news.google.com/rss/search?q={}&hl=en-GB&gl=GB&ceid=GB:en",
+        encode_query(&query_for(symbol))
+    );
+    let bytes = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .bytes()
+        .await
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > 200_000 {
+        return Err("headlines too large".into());
+    }
     Ok(rss_titles(&String::from_utf8_lossy(&bytes)))
 }
 
@@ -684,8 +1026,22 @@ pub struct Review {
 mod tests {
     use super::*;
 
-    fn bought() -> ModelView { ModelView { p_buy: 0.72, p_sell: 0.14, p_flat: 0.14, samples: 80 } }
-    fn sold() -> ModelView { ModelView { p_buy: 0.12, p_sell: 0.74, p_flat: 0.14, samples: 80 } }
+    fn bought() -> ModelView {
+        ModelView {
+            p_buy: 0.72,
+            p_sell: 0.14,
+            p_flat: 0.14,
+            samples: 80,
+        }
+    }
+    fn sold() -> ModelView {
+        ModelView {
+            p_buy: 0.12,
+            p_sell: 0.74,
+            p_flat: 0.14,
+            samples: 80,
+        }
+    }
 
     fn gold() -> Sight {
         Sight {
@@ -714,7 +1070,11 @@ mod tests {
         assert_eq!(d.model, "trade-softmax");
         assert!(d.score >= 28);
         assert!(!d.sends_orders);
-        assert!(d.factors.iter().any(|f| f.name == "structure" && f.points == 28));
+        assert!(
+            d.factors
+                .iter()
+                .any(|f| f.name == "structure" && f.points == 28)
+        );
     }
 
     #[test]
@@ -750,7 +1110,15 @@ mod tests {
 
     #[test]
     fn one_reading_is_not_enough() {
-        let s = Sight { symbol: "EURUSD".into(), price: 1.1, quote_age_ms: Some(100), spread_frac: Some(0.0001), structure: "bullish".into(), news_name: Some("none".into()), ..Sight::default() };
+        let s = Sight {
+            symbol: "EURUSD".into(),
+            price: 1.1,
+            quote_age_ms: Some(100),
+            spread_frac: Some(0.0001),
+            structure: "bullish".into(),
+            news_name: Some("none".into()),
+            ..Sight::default()
+        };
         let d = decide(&s, None);
         assert_eq!(d.stance, Stance::Untrained);
         assert_eq!(d.model, "untrained");
@@ -783,7 +1151,19 @@ mod tests {
             session: Some("Inside the London range".into()),
         });
         let kinds: Vec<_> = labels.iter().map(|l| l.kind.as_str()).collect();
-        assert_eq!(kinds, ["choch", "support", "resistance", "order_block", "fair_value_gap", "premium", "pattern", "session"]);
+        assert_eq!(
+            kinds,
+            [
+                "choch",
+                "support",
+                "resistance",
+                "order_block",
+                "fair_value_gap",
+                "premium",
+                "pattern",
+                "session"
+            ]
+        );
         assert!(labels[0].text.contains("CHoCH up"));
         assert!(labels[3].text.contains("Bullish order block"));
         assert!(labels[4].text.contains("inverted"));
@@ -798,31 +1178,62 @@ mod tests {
 
     #[test]
     fn gap_controller_asks_for_what_is_missing_then_stops() {
-        let unseen = vec![UNSEEN_CALENDAR.into(), UNSEEN_ANNOUNCEMENTS.into(), UNSEEN_HEADLINES.into()];
+        let unseen = vec![
+            UNSEEN_CALENDAR.into(),
+            UNSEEN_ANNOUNCEMENTS.into(),
+            UNSEEN_HEADLINES.into(),
+        ];
         assert_eq!(fallback_ask(&unseen, &[]), Ask::Fetch(Source::Calendar));
-        assert_eq!(fallback_ask(&unseen, &[Source::Calendar]), Ask::Fetch(Source::Announcements));
-        assert_eq!(fallback_ask(&unseen, &[Source::Calendar, Source::Announcements, Source::Headlines]), Ask::Accept);
+        assert_eq!(
+            fallback_ask(&unseen, &[Source::Calendar]),
+            Ask::Fetch(Source::Announcements)
+        );
+        assert_eq!(
+            fallback_ask(
+                &unseen,
+                &[Source::Calendar, Source::Announcements, Source::Headlines]
+            ),
+            Ask::Accept
+        );
     }
 
     #[test]
     fn two_hawkish_headlines_lean_against_gold() {
-        let titles = vec!["Dollar firms as yields rise before the Fed".into(), "Hotter inflation: CPI beats forecast".into()];
+        let titles = vec![
+            "Dollar firms as yields rise before the Fed".into(),
+            "Hotter inflation: CPI beats forecast".into(),
+        ];
         assert!(headline_points("XAUUSD", &titles) < 0);
-        assert_eq!(headline_points("XAUUSD", &["Gold steady on the day".into()]), 0);
+        assert_eq!(
+            headline_points("XAUUSD", &["Gold steady on the day".into()]),
+            0
+        );
     }
 
     #[test]
     fn rss_skips_the_feed_title_and_decodes() {
         let xml = "<channel><title>Google News</title><item><title>Gold slips &amp; yields rise</title></item></channel>";
-        assert_eq!(rss_titles(xml), vec!["Gold slips & yields rise".to_string()]);
+        assert_eq!(
+            rss_titles(xml),
+            vec!["Gold slips & yields rise".to_string()]
+        );
     }
 
     #[test]
     fn a_hot_usd_print_leans_against_gold() {
-        let prints = fresh_prints(&[crate::calendar::Event {
-            name: "CPI".into(), currency: "USD".into(), importance: "high".into(),
-            timestamp: 1_000.0, forecast: Some("0.2".into()), previous: None, actual: Some("0.4".into()),
-        }], "XAUUSD", 1_600);
+        let prints = fresh_prints(
+            &[crate::calendar::Event {
+                name: "CPI".into(),
+                currency: "USD".into(),
+                importance: "high".into(),
+                timestamp: 1_000.0,
+                forecast: Some("0.2".into()),
+                previous: None,
+                actual: Some("0.4".into()),
+            }],
+            "XAUUSD",
+            1_600,
+        );
         assert_eq!(prints.len(), 1);
         assert!(announcement_points("XAUUSD", &prints) < 0);
         assert!(announcement_points("USDJPY", &prints) > 0);
@@ -830,11 +1241,21 @@ mod tests {
 
     #[test]
     fn announcement_respects_base_and_quote_currency() {
-        let eur_hot = [Print { name: "ECB CPI".into(), currency: "EUR".into(), surprise: 0.3, seconds_ago: 600 }];
+        let eur_hot = [Print {
+            name: "ECB CPI".into(),
+            currency: "EUR".into(),
+            surprise: 0.3,
+            seconds_ago: 600,
+        }];
         assert!(announcement_points("EURUSD", &eur_hot) > 0);
         assert!(announcement_points("EURGBP", &eur_hot) > 0);
         assert_eq!(announcement_points("USDJPY", &eur_hot), 0);
-        let jpy_hot = [Print { name: "BOJ".into(), currency: "JPY".into(), surprise: 0.2, seconds_ago: 600 }];
+        let jpy_hot = [Print {
+            name: "BOJ".into(),
+            currency: "JPY".into(),
+            surprise: 0.2,
+            seconds_ago: 600,
+        }];
         assert!(announcement_points("USDJPY", &jpy_hot) < 0);
     }
 }

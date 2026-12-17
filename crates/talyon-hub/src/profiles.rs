@@ -151,6 +151,70 @@ pub fn native_addresses(access: &[String]) -> Option<String> {
     (check_address(&joined).is_ok()).then_some(joined)
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct DiscoveredServer {
+    pub name: String,
+    pub company: String,
+    pub addresses: Vec<String>,
+}
+
+/// Search the global MT5 broker server directory by broker or server name.
+/// Returns up to 40 deduplicated servers with public reachable TCP addresses.
+pub async fn search_servers(query: &str) -> Vec<DiscoveredServer> {
+    let q = query.trim();
+    if q.len() < 2 {
+        return Vec::new();
+    }
+    let dir = broker_wire_webterm::DirectoryConfig::from_env().unwrap_or_else(|_| {
+        broker_wire_webterm::DirectoryConfig::new(
+            "https://updates.metaquotes.net/public/mt5/network",
+            "mt5",
+            "MetaTrader 5 Terminal/5.5830 (Windows NT 10.0.22621; x64)",
+        )
+    });
+    let found = broker_wire_webterm::search::search_directory(q, &dir).await;
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for company in found {
+        let company_name = company
+            .get("company")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let Some(results) = company.get("results").and_then(Value::as_array) else {
+            continue;
+        };
+        for r in results {
+            let Some(name) = r.get("name").and_then(Value::as_str).map(str::trim) else {
+                continue;
+            };
+            if name.is_empty() || !seen.insert(name.to_ascii_lowercase()) {
+                continue;
+            }
+            let raw_access: Vec<String> = r
+                .get("access")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|a| a.as_str().map(str::to_string))
+                .collect();
+            let addresses: Vec<String> = native_addresses(&raw_access)
+                .map(|joined| joined.split(',').map(str::to_string).collect())
+                .unwrap_or_default();
+            out.push(DiscoveredServer {
+                name: name.to_string(),
+                company: company_name.clone(),
+                addresses,
+            });
+            if out.len() >= 40 {
+                return out;
+            }
+        }
+    }
+    out
+}
+
 /// Where a server can be reached natively, from the broker's published list.
 pub async fn discover(server: &str) -> Option<String> {
     let query = server.trim();
