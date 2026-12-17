@@ -116,6 +116,7 @@ function TradingWorkspace({
     [transport, setTransport] = useState("native");
   const [state, setState] = useState<CoreState | null>(null),
     [connected, setConnected] = useState(false),
+    [serverTradingEnabled, setServerTradingEnabled] = useState(true),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [tab, setTab] = useState<TradingSection>(initialTab);
@@ -170,6 +171,7 @@ function TradingWorkspace({
           setAccounts(a);
           const owned = a.find((account) => account.id === s.account_id);
           setConnected(s.connected && !!owned);
+          setServerTradingEnabled(s.server_trading_enabled !== false);
           const recovering = a.find((account) =>
             pendingIntent(intentKey(hub.brand, user.id, account.id)),
           );
@@ -402,7 +404,7 @@ function TradingWorkspace({
               </div>
             </div>
           </div>
-          {status.server_trading_enabled !== false ? (
+          {serverTradingEnabled ? (
           <form onSubmit={connect} className="trading-connect">
             <div className="trading-connect-header">
               <h2>Saved MT5 accounts</h2>

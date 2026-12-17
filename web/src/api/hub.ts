@@ -2,7 +2,7 @@
 // (android/.../hub/HubClient.kt), plus `GET /v1/site` and the history form of
 // `GET /v1/signals` (`before`, `channel`).
 
-import { array, object, unknownValue, type Decoder } from "./decode";
+import { array, object, str, unknownValue, type Decoder } from "./decode";
 import { HubError, imageDataUrl, request, requestText, seg, upload } from "./http";
 import { browserLock, localTokenStore, Session } from "./session";
 import { nativeProfileDecoder, type NativeProfileBundle } from "../trading/mt5-accounts";
