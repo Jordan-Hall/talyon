@@ -71,6 +71,9 @@ const ScriptsPage = lazy(() =>
 const TrainingPage = lazy(() =>
   import("../pages/training").then((m) => ({ default: m.TrainingPage })),
 );
+const AiDeskPage = lazy(() =>
+  import("../pages/ai-desk").then((m) => ({ default: m.AiDeskPage })),
+);
 const PaperPage = lazy(() =>
   import("../pages/paper").then((m) => ({ default: m.PaperPage })),
 );
@@ -86,6 +89,7 @@ const MEMBERS_ONLY = new Set<Route["page"]>([
   "profile",
   "trading",
   "local-trading",
+  "ai",
   "crm",
   "monitor",
   "shared-charts",
@@ -224,6 +228,12 @@ function MemberContent({ route, appearance }: { route: Route; appearance: ReactN
       return (
         <Suspense fallback={<Loading what="training platform" />}>
           <TrainingPage initialTab={route.tab ?? "curriculum"} initialSlug={route.slug} />
+        </Suspense>
+      );
+    case "ai":
+      return (
+        <Suspense fallback={<Loading what="AI trading desk" />}>
+          <AiDeskPage />
         </Suspense>
       );
     case "paper":

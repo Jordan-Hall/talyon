@@ -11,7 +11,7 @@ it("has the Android app's five tabs, in its order", () => {
 it("holds everything else in the menu's three groups, named as on Android", () => {
   expect(MENU.map((g) => g.title)).toEqual(["Trading tools", "Learn and connect", "Account and app"]);
   expect(MENU.map((g) => g.items.map((i) => i.label))).toEqual([
-    ["Trade management", "Price alerts", "Calendar & news", "Strategy lab", "Markets"],
+    ["AI Trading Desk", "Trade management", "Price alerts", "Calendar & news", "Strategy lab", "Markets"],
     ["Training", "Paper practice", "Live calls", "Hubs & events", "Traders"],
     ["Account", "Settings"],
   ]);

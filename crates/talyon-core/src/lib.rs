@@ -44,6 +44,7 @@ pub mod ios;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ledger;
 pub mod legacy_rules;
+pub mod market_models;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod market_read;
 pub mod market_review;

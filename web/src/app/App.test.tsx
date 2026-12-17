@@ -246,7 +246,7 @@ it("gives a member the Android app's five tabs and one menu in three groups, wit
   expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["Trading tools", "Learn and connect", "Account and app"]);
   // This brand has opened no community section, so Learn and connect holds only what every brand has.
   expect(groups.map((g) => within(g).getAllByRole("link").map((l) => l.textContent))).toEqual([
-    ["Trade management", "Price alerts", "Calendar & news", "Strategy lab", "Markets"],
+    ["AI Trading Desk", "Trade management", "Price alerts", "Calendar & news", "Strategy lab", "Markets"],
     ["Training", "Paper practice"],
     ["Account", "Settings"],
   ]);

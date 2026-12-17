@@ -355,11 +355,30 @@ pub async fn model_file(
     Path(file): Path<String>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    use tokio::io::{AsyncReadExt, AsyncSeekExt};
     if !plain_file_name(&file) {
         return Err(ApiError::not_found());
     }
-    let path = hub.cfg.data_dir.join("models").join(&file);
+    serve_model_path(hub.cfg.data_dir.join("models").join(&file), headers).await
+}
+
+/// Per-market 7-timeframe models and verified discovered rules (`data_dir/models/markets/<file>`).
+pub async fn market_model_file(
+    AxState(hub): AxState<State>,
+    Path(file): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    if !plain_file_name(&file) {
+        return Err(ApiError::not_found());
+    }
+    serve_model_path(
+        hub.cfg.data_dir.join("models").join("markets").join(&file),
+        headers,
+    )
+    .await
+}
+
+async fn serve_model_path(path: std::path::PathBuf, headers: HeaderMap) -> ApiResult<Response> {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
     let meta = tokio::fs::metadata(&path)
         .await
         .map_err(|_| ApiError::not_found())?;

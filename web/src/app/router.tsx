@@ -28,6 +28,7 @@ export type Route =
   | { page: "partners" }
   | { page: "affiliates" }
   | { page: "training"; tab?: "curriculum" | "drills" | "pine" | "tools"; slug?: string }
+  | { page: "ai" }
   | { page: "paper" }
   | { page: "local-trading" }
   | { page: "crm" }
@@ -98,6 +99,7 @@ const FIXED: Record<string, Route> = {
   "/training/tools": { page: "training", tab: "tools" },
   "/training/drills": { page: "training", tab: "drills" },
   "/training/pine": { page: "training", tab: "pine" },
+  "/ai": { page: "ai" },
   "/paper": { page: "paper" },
   "/crm": { page: "crm" },
   "/monitor": { page: "monitor" },

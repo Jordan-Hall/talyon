@@ -1,7 +1,7 @@
 {
   "name": "talyon-web",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "description": "Talyon multi-tenant SaaS trading & charting web platform, served by talyon-hub on the platform domain and custom CNAME domains.",
   "scripts": {

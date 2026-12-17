@@ -20,6 +20,7 @@ mod access_tokens;
 mod account_config;
 mod admin;
 mod affiliates;
+mod ai_desk;
 pub(crate) mod auth;
 mod brand;
 mod chart_workspace;
@@ -195,6 +196,22 @@ pub fn routes(hub: Arc<Hub>) -> Routes {
             brand::rn_test,
         )
         .add(g.clone(), "/v1/models/:file", Public, brand::model_file)
+        .add(
+            g.clone(),
+            "/v1/models/markets/:file",
+            Public,
+            brand::market_model_file,
+        )
+        .add(g.clone(), "/v1/ai/models", SelfUser, ai_desk::list_models)
+        .add(g.clone(), "/v1/ai/scan", SelfUser, ai_desk::scan_markets)
+        .add(p.clone(), "/v1/ai/decide", SelfUser, ai_desk::decide)
+        .add(p.clone(), "/v1/ai/ask", SelfUser, ai_desk::ask)
+        .add(
+            p.clone(),
+            "/v1/ai/paper-execute",
+            SelfUser,
+            ai_desk::paper_execute,
+        )
         .add(g.clone(), "/pkg/*path", Public, brand::pkg_file)
         .add(
             g.clone(),
@@ -1949,6 +1966,12 @@ pub const OPEN_ROUTES: &[(&str, &str)] = &[
     // Desktop installers and the Linux package repositories: public downloads, like the APK.
     ("GET", "/pkg/*path"),
     ("GET", "/v1/models/:file"),
+    ("GET", "/v1/models/markets/:file"),
+    ("GET", "/v1/ai/models"),
+    ("GET", "/v1/ai/scan"),
+    ("POST", "/v1/ai/decide"),
+    ("POST", "/v1/ai/ask"),
+    ("POST", "/v1/ai/paper-execute"),
     ("GET", "/v1/public/market/bars"),
     ("GET", "/v1/public/market/quotes"),
     ("GET", "/v1/public/market/ticks"),

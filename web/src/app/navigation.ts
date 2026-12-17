@@ -31,6 +31,7 @@ export const MENU: MenuGroup[] = [
   {
     title: "Trading tools",
     items: [
+      { label: "AI Trading Desk", to: "/ai", icon: "signals" },
       { label: "Trade management", to: "/trade-management", icon: "tune" },
       { label: "Price alerts", to: "/alerts", icon: "signals" },
       { label: "Calendar & news", to: "/calendar", icon: "events" },
@@ -103,6 +104,8 @@ export function destinationOf(route: Route): string | null {
       return "/markets";
     case "training":
       return "/training";
+    case "ai":
+      return "/ai";
     case "paper":
       return "/paper";
     case "live-calls":

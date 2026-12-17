@@ -667,6 +667,7 @@ pub async fn public_market_bars(
             | "SP500"
             | "SPX500"
             | "GER40"
+            | "UK100"
             | "USOIL"
     );
     let tf_ok = !tf.is_empty() && tf.len() <= 8 && tf.chars().all(|c| c.is_ascii_alphanumeric());
@@ -897,6 +898,7 @@ async fn fetch_standalone_public_bars(
         "NAS100" => "%5ENDX",
         "SPX500" => "%5EGSPC",
         "GER40" => "%5EGDAXI",
+        "UK100" => "%5EFTSE",
         "USOIL" => "CL=F",
         _ => return Err("unsupported public symbol".into()),
     };
@@ -1285,4 +1287,71 @@ pub async fn mt5_servers(
     }
     let servers = profiles::search_servers(q).await;
     Ok(Json(json!({"servers": servers})))
+}
+
+/// Internal helper for `/v1/ai/*` handlers: fetch live OHLC bars as `talyon_core::model::Bar`
+/// reusing the hub's 30s in-memory public cache (or desk fallback when enabled).
+pub(crate) async fn fetch_bars_for_ai(
+    hub: &crate::hub::Hub,
+    symbol: &str,
+    tf: &str,
+    count: usize,
+) -> Vec<talyon_core::model::Bar> {
+    let sym = symbol.trim().to_ascii_uppercase();
+    let canon = match sym.as_str() {
+        "GOLD" => "XAUUSD",
+        "SP500" => "SPX500",
+        other => other,
+    };
+    let count = count.clamp(30, 500);
+    let parse_bars = |vals: &[Value]| -> Vec<talyon_core::model::Bar> {
+        vals.iter()
+            .filter_map(|v| {
+                Some(talyon_core::model::Bar {
+                    time: v.get("time")?.as_i64()?,
+                    open: v.get("open")?.as_f64()?,
+                    high: v.get("high")?.as_f64()?,
+                    low: v.get("low")?.as_f64()?,
+                    close: v.get("close")?.as_f64()?,
+                    volume: v.get("volume").and_then(|x| x.as_f64()).unwrap_or(1.0),
+                })
+            })
+            .collect()
+    };
+
+    if hub.cfg.market_data.allow_desk_public_fallback {
+        let query = format!("symbol={canon}&tf={tf}&count={count}");
+        if let Ok((200, body)) = hub.market_bars(&query).await {
+            if let Ok(vals) = serde_json::from_str::<Vec<Value>>(&body) {
+                let bars = parse_bars(&vals);
+                if !bars.is_empty() {
+                    return bars;
+                }
+            }
+        }
+    }
+
+    let cache_key = format!("{canon}:{tf}:{count}");
+    let now_ms = hub.now_ms();
+    if let Some((at_ms, cached)) = hub.public_bars_cache.lock().unwrap().get(&cache_key) {
+        if now_ms - *at_ms < 30_000 {
+            if let Ok(vals) = serde_json::from_str::<Vec<Value>>(cached) {
+                return parse_bars(&vals);
+            }
+        }
+    }
+
+    if let Ok(vals) = fetch_standalone_public_bars(&hub.http, canon, tf, count).await {
+        if !vals.is_empty() {
+            if let Ok(body) = serde_json::to_string(&vals) {
+                let mut cache = hub.public_bars_cache.lock().unwrap();
+                if cache.len() > 256 {
+                    cache.retain(|_, (at, _)| now_ms - *at < 30_000);
+                }
+                cache.insert(cache_key, (now_ms, body));
+            }
+            return parse_bars(&vals);
+        }
+    }
+    Vec::new()
 }

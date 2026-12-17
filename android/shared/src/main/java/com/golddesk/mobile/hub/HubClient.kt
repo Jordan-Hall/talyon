@@ -1002,6 +1002,41 @@ class HubClient(
     suspend fun closePaperPosition(accountId: Long, posId: Long, payload: JsonObject): String =
         authedJson("/v1/paper/accounts/$accountId/positions/$posId/close", "POST", payload)
 
+    // ---- AI Trading, Scalping, Ask-AI & Discipline Desk ----
+
+    suspend fun aiModelsJson(): String = authed("/v1/ai/models")
+    suspend fun aiScanJson(): String = authed("/v1/ai/scan")
+    suspend fun aiDecideJson(symbol: String, mode: String = "auto"): String =
+        authedJson(
+            "/v1/ai/decide",
+            "POST",
+            buildJsonObject {
+                put("symbol", symbol)
+                put("mode", mode)
+            },
+        )
+    suspend fun aiAskJson(question: String, symbol: String? = null, mode: String = "auto"): String =
+        authedJson(
+            "/v1/ai/ask",
+            "POST",
+            buildJsonObject {
+                put("question", question)
+                if (!symbol.isNullOrBlank()) put("symbol", symbol)
+                put("mode", mode)
+            },
+        )
+    suspend fun aiPaperExecuteJson(accountId: Long, symbol: String, mode: String = "auto", lots: Double? = null): String =
+        authedJson(
+            "/v1/ai/paper-execute",
+            "POST",
+            buildJsonObject {
+                put("account_id", accountId)
+                put("symbol", symbol)
+                put("mode", mode)
+                if (lots != null && lots > 0.0) put("lots", lots)
+            },
+        )
+
     /** A signed-in upload of raw bytes (a screenshot, an avatar) with their own content type. */
     internal suspend fun sendBytes(path: String, method: String, bytes: ByteArray, contentType: String, refreshOn401:Boolean=true): String =
         authed(path, method, bytes.toRequestBody(contentType.toMediaType()),refreshOn401=refreshOn401)
