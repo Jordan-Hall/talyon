@@ -187,6 +187,8 @@ sealed interface Screen {
     data object Markets : Screen
     /** Unified Risk-First Training Platform (Step 0, 9 Tracks, Audio, Quizzes, Risk Calc, Coach). */
     data object Training : Screen
+    /** AI Trading, Scalping, Ask-AI & Discipline Desk (per-market 7-TF models + structure exits). */
+    data object AiDesk : Screen
     /** Hub-Backed Multi-Account Paper Practice Desk (PropGuard simulation, decoupled from MT5 demo expiry). */
     data object Paper : Screen
 }
@@ -937,6 +939,7 @@ fun DeskApp(activity: FragmentActivity) {
                     }
                     SectionTitle("Learn and connect", Modifier.padding(horizontal = 12.dp))
                     NavigationDrawerItem(label = { Text("Training") }, icon = { Icon(Icons.Filled.EditNote, null) }, selected = screen == Screen.Training, onClick = { go(Screen.Training) })
+                    NavigationDrawerItem(label = { Text("AI Trading Desk") }, icon = { Icon(Icons.Filled.AutoAwesome, null) }, selected = screen == Screen.AiDesk, onClick = { go(Screen.AiDesk) })
                     NavigationDrawerItem(label = { Text("Paper practice") }, icon = { Icon(Icons.Filled.AccountBalance, null) }, selected = screen == Screen.Paper, onClick = { go(Screen.Paper) })
                     if (sections.liveCalls) NavigationDrawerItem(label = { Text("Live calls") }, icon = { Icon(Icons.Filled.Videocam, null) }, selected = screen is Screen.LiveCalls, onClick = { go(Screen.LiveCalls()) })
                     if (sections.events) NavigationDrawerItem(label = { Text("Hubs & events") }, icon = { Icon(Icons.Filled.Event, null) }, selected = screen is Screen.Events, onClick = { go(Screen.Events()) })
@@ -1006,7 +1009,7 @@ fun DeskApp(activity: FragmentActivity) {
             if (screen !is Screen.Onboarding && screen !is Screen.FirstRun) Column {
             if (screen !is Screen.Chart) {
                 TopAppBar(
-                    title = { Text(when (screen) { Screen.Home -> "Home"; Screen.Positions -> "Trades"; Screen.History -> "History"; Screen.Rules -> "Trade management"; Screen.Strategies -> "Strategy lab"; Screen.Logs -> "Diagnostics"; Screen.Engine -> "Account"; Screen.Setup -> "MT5 accounts"; Screen.Settings -> "Settings"; Screen.Signals -> "Signals"; Screen.Calendar -> "Calendar & news"; Screen.Training -> "Training platform"; Screen.Paper -> "Paper practice desk"; Screen.Dashboard -> "Desk status"; Screen.Alerts -> "Price alerts"; Screen.Markets -> "Markets"; is Screen.Trade -> "Order ticket"; Screen.HubAccount -> "${BuildConfig.BRAND_NAME} account"; Screen.HubAdmin -> "Brand admin"; Screen.HubMonitor -> "Monitoring"; Screen.HubSecurity -> "Sign-in and security"; is Screen.Journal -> "Journal"; is Screen.LiveCalls -> "Live calls"; is Screen.Events -> "Hubs & events"; is Screen.Traders -> "Traders"; else -> "" }, style = DisplayType.section) },
+                    title = { Text(when (screen) { Screen.Home -> "Home"; Screen.Positions -> "Trades"; Screen.History -> "History"; Screen.Rules -> "Trade management"; Screen.Strategies -> "Strategy lab"; Screen.Logs -> "Diagnostics"; Screen.Engine -> "Account"; Screen.Setup -> "MT5 accounts"; Screen.Settings -> "Settings"; Screen.Signals -> "Signals"; Screen.Calendar -> "Calendar & news"; Screen.Training -> "Training platform"; Screen.AiDesk -> "AI trading desk"; Screen.Paper -> "Paper practice desk"; Screen.Dashboard -> "Desk status"; Screen.Alerts -> "Price alerts"; Screen.Markets -> "Markets"; is Screen.Trade -> "Order ticket"; Screen.HubAccount -> "${BuildConfig.BRAND_NAME} account"; Screen.HubAdmin -> "Brand admin"; Screen.HubMonitor -> "Monitoring"; Screen.HubSecurity -> "Sign-in and security"; is Screen.Journal -> "Journal"; is Screen.LiveCalls -> "Live calls"; is Screen.Events -> "Hubs & events"; is Screen.Traders -> "Traders"; else -> "" }, style = DisplayType.section) },
                     navigationIcon = { IconButton(onClick = ::openDrawer) { Icon(Icons.Filled.Menu, "Menu") } },
                     actions = {
                         if (prefs.accounts.isNotEmpty()) {
@@ -1233,6 +1236,13 @@ fun DeskApp(activity: FragmentActivity) {
                 )
                 current is Screen.Calendar -> coreSession?.let { CalendarScreen(it, padding, ::report) } ?: NeedsEngine(padding) { screen = Screen.Engine }
                 current is Screen.Training -> TrainingScreen(
+                    hub = hub,
+                    hubSignedIn = hubSignedIn,
+                    contentPadding = padding,
+                    onSignIn = { screen = Screen.HubAccount },
+                    onInfo = ::notify,
+                )
+                current is Screen.AiDesk -> AiDeskScreen(
                     hub = hub,
                     hubSignedIn = hubSignedIn,
                     contentPadding = padding,
