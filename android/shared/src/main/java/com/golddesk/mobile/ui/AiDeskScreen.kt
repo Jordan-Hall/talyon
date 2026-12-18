@@ -32,8 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.golddesk.mobile.hub.HubClient
 import com.golddesk.mobile.hub.HubJson
+import com.golddesk.mobile.hub.HubSession
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -73,12 +73,13 @@ private fun fmtPx(v: Double): String = when {
  */
 @Composable
 fun AiDeskScreen(
-    hub: HubClient,
+    hub: HubSession?,
     hubSignedIn: Boolean,
     contentPadding: PaddingValues,
     onSignIn: () -> Unit,
     onInfo: (String) -> Unit,
 ) {
+    val client = hub?.client
     val scope = rememberCoroutineScope()
     var symbol by remember { mutableStateOf("GER40") }
     var mode by remember { mutableStateOf("auto") }
@@ -95,12 +96,13 @@ fun AiDeskScreen(
     var errorText by remember { mutableStateOf<String?>(null) }
 
     fun loadDecision(sym: String, m: String) {
+        val c = client ?: return
         if (!hubSignedIn) return
         scope.launch {
             busyDecide = true
             errorText = null
             runCatching {
-                val raw = hub.aiDecideJson(sym, m)
+                val raw = c.aiDecideJson(sym, m)
                 HubJson.parseToJsonElement(raw).jsonObject["decision"]?.jsonObject
             }.onSuccess { d ->
                 decision = d
@@ -112,13 +114,14 @@ fun AiDeskScreen(
     }
 
     fun submitAsk(q: String) {
+        val c = client ?: return
         val trimmed = q.trim()
         if (!hubSignedIn || trimmed.isEmpty()) return
         scope.launch {
             busyAsk = true
             errorText = null
             runCatching {
-                val raw = hub.aiAskJson(trimmed, symbol, mode)
+                val raw = c.aiAskJson(trimmed, symbol, mode)
                 HubJson.parseToJsonElement(raw).jsonObject["answer"]?.jsonObject
             }.onSuccess { ans ->
                 if (ans != null) {
@@ -136,16 +139,17 @@ fun AiDeskScreen(
         }
     }
 
-    LaunchedEffect(hubSignedIn) {
+    LaunchedEffect(hubSignedIn, client) {
+        val c = client ?: return@LaunchedEffect
         if (!hubSignedIn) return@LaunchedEffect
         runCatching {
-            val raw = hub.aiModelsJson()
+            val raw = c.aiModelsJson()
             val obj = HubJson.parseToJsonElement(raw).jsonObject
             rules = obj["rules"]?.jsonArray?.mapNotNull { it as? JsonObject }.orEmpty()
             teachings = obj["teachings"]?.jsonArray?.mapNotNull { it as? JsonObject }.orEmpty()
         }
         runCatching {
-            val raw = hub.paperAccountsJson()
+            val raw = c.paperAccountsJson()
             val accounts = HubJson.parseToJsonElement(raw).jsonObject["accounts"]?.jsonArray
             paperAccountId = accounts?.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.longOrNull
         }
@@ -248,8 +252,9 @@ fun AiDeskScreen(
                         Button(
                             onClick = {
                                 scope.launch {
+                                    val c = client ?: return@launch
                                     busyExec = true
-                                    runCatching { hub.aiPaperExecuteJson(paperAccountId!!, symbol, mode) }
+                                    runCatching { c.aiPaperExecuteJson(paperAccountId!!, symbol, mode) }
                                         .onSuccess { raw ->
                                             val ok = HubJson.parseToJsonElement(raw).jsonObject["executed"]?.jsonPrimitive?.booleanOrNull == true
                                             onInfo(if (ok) "AI $action $symbol placed on Paper Account" else "Discipline Gate held trade (WAIT)")
