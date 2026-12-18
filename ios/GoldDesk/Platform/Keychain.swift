@@ -6,7 +6,7 @@ import Security
 /// never in UserDefaults. Readable only while the phone is unlocked, and
 /// never synced or restored to another device.
 struct Keychain: SecretStore {
-    var service = Bundle.main.bundleIdentifier ?? "com.golddesk.mobile"
+    var service = Bundle.main.bundleIdentifier ?? "com.talyon.mobile"
 
     private func query(_ key: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,

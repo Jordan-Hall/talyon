@@ -147,7 +147,7 @@ class BrandTokensTest {
         assertEquals(android["terminalBridge"]!!.jsonPrimitive.content.toBoolean(), BuildConfig.SUPPORTS_TERMINAL_BRIDGE)
         assertEquals(android["symbols"]!!.jsonArray.joinToString(",") { it.jsonPrimitive.content }, BuildConfig.BRAND_SYMBOLS)
         val expectedAppId = android["applicationId"]?.jsonPrimitive?.contentOrNull
-            ?: ("com.golddesk.mobile" + android["applicationIdSuffix"]?.jsonPrimitive?.contentOrNull.orEmpty())
+            ?: ("com.talyon.mobile" + android["applicationIdSuffix"]?.jsonPrimitive?.contentOrNull.orEmpty())
         assertEquals(expectedAppId, BuildConfig.NATIVE_APPLICATION_ID)
         // The brand's own feed, else its feed on the hub the build carries, else none.
         val own = android["updateFeedUrl"]?.jsonPrimitive?.contentOrNull

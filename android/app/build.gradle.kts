@@ -21,8 +21,8 @@ android {
     buildToolsVersion = providers.gradleProperty("reactNativeBuildToolsVersion").orNull ?: "37.0.0"
 
     defaultConfig {
-        // The id already installed on the owner's phone; changing it would orphan that install.
-        applicationId = "com.golddesk.mobile"
+        // Base application id for open-source Talyon; brand flavours override via explicitApplicationId or suffix.
+        applicationId = "com.talyon.mobile"
         minSdk = 26
         targetSdk = 35
         versionCode = rootProject.extra["appVersionCode"] as Int

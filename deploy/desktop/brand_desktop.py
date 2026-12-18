@@ -60,7 +60,7 @@ def build_brand_bundle(brand_id: str, out_dir: pathlib.Path, hub_url: str) -> di
     name = entry["name"]
     hub_tenant = entry.get("hubTenant") or bid
     suffix = (entry.get("android") or {}).get("applicationIdSuffix") or ""
-    app_id = f"com.golddesk.desktop{suffix}" if suffix else "com.golddesk.desktop"
+    app_id = f"com.talyon.desktop{suffix}" if suffix else "com.talyon.desktop"
     accent = entry["accent"]
     symbols = (entry.get("android") or {}).get("symbols") or ["XAUUSD", "BTCUSD", "EURUSD"]
 

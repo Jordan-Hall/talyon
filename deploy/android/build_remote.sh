@@ -104,12 +104,13 @@ for pair in $brands; do
   if ssh "$SERVER" "sudo test -f $BASE/tdlib/arm64-v8a/libtdjson.so"; then
     tdlib_mount="-v $BASE/tdlib:/tdlib:ro"
   fi
+  notes_b64="$(printf '%s' "$notes" | base64 -w0 2>/dev/null || printf '%s' "$notes" | base64 | tr -d '\n')"
   ssh "$SERVER" "sudo docker rm -f $name >/dev/null 2>&1; sudo docker run -d --name $name --memory 4g --cpus 2 \
       -v $BASE/build-src:/src -v $BASE/secrets/android:/keys:ro -v $out:/out $tdlib_mount \
       -v $GRADLE_VOL:/root/.gradle -v $CARGO_REG_VOL:/opt/cargo/registry -v $PNPM_VOL:/root/.local/share/pnpm \
       -e CARGO_TARGET_DIR=/cargo-target -v $CARGO_TARGET_VOL:/cargo-target \
-      -e GD_APP=native -e GD_CHANNEL=$channel -e GD_NO_PUBLISH=$no_publish -e GD_ROLLOUT=$rollout -e GD_MIN_VERSION=$min_version -e TALYON_SKIP_TESTS=${TALYON_SKIP_TESTS:-} -e GD_BUILD_REVISION=$(git rev-parse --short=8 HEAD 2>/dev/null || true) \
-      $IMAGE $flavour $tenant $version '${notes//\'/}' >/dev/null"
+      -e GD_APP=native -e GD_CHANNEL=$channel -e GD_NO_PUBLISH=$no_publish -e GD_ROLLOUT=$rollout -e GD_MIN_VERSION=$min_version -e GD_NOTES_B64=$notes_b64 -e TALYON_SKIP_TESTS=${TALYON_SKIP_TESTS:-} -e GD_BUILD_REVISION=$(git rev-parse --short=8 HEAD 2>/dev/null || true) \
+      $IMAGE $flavour $tenant $version >/dev/null"
   while [[ "$(ssh -o ConnectTimeout=30 "$SERVER" "sudo docker inspect -f '{{.State.Running}}' $name" 2>/dev/null | tr -d '[:space:]')" != "false" ]]; do sleep 20; done
   code="$(ssh "$SERVER" "sudo docker inspect -f '{{.State.ExitCode}}' $name")"
   ssh "$SERVER" "sudo docker logs --tail 10 $name 2>&1"

@@ -13,7 +13,7 @@ final class HubModel: ObservableObject {
     let brand: Brand
     private let store = HubKeychainStore()
     private let defaults = UserDefaults.standard
-    private let log = Logger(subsystem: "com.golddesk.mobile", category: "hub")
+    private let log = Logger(subsystem: "com.talyon.mobile", category: "hub")
 
     /// The address as saved; `setAddress` changes it.
     @Published private(set) var address: String

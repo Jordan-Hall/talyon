@@ -230,7 +230,7 @@ mod tests {
             key.clone(),
             "KEY1234567".into(),
             "TEAM123456".into(),
-            "com.golddesk.ios".into(),
+            "com.talyon.ios".into(),
             true,
             http.clone(),
         );
@@ -257,7 +257,7 @@ mod tests {
         p256::ecdsa::VerifyingKey::from(&key)
             .verify(input.as_bytes(), &sig)
             .unwrap();
-        assert_eq!(http_header(&calls[0].1, "apns-topic"), "com.golddesk.ios");
+        assert_eq!(http_header(&calls[0].1, "apns-topic"), "com.talyon.ios");
         let body: serde_json::Value = serde_json::from_slice(&calls[0].2).unwrap();
         assert_eq!(body["event_id"], 9);
     }

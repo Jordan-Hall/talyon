@@ -99,7 +99,7 @@ val brands: List<Map<String, Any?>> = entries.mapIndexed { index, e ->
     }
     val suffix = e.at("android.applicationIdSuffix") as? String
     val explicitAppId = e.at("android.applicationId") as? String
-    val effectiveAppId = explicitAppId ?: ("com.golddesk.mobile" + (suffix ?: ""))
+    val effectiveAppId = explicitAppId ?: ("com.talyon.mobile" + (suffix ?: ""))
     (e.at("hubTenant") as? String)?.let { if (!Regex("^[a-z0-9]{2,40}$").matches(it)) problems += "$id: hubTenant must be 2-40 lowercase letters or digits" }
     if (suffix != null && !Regex("^\\.[a-z][a-z0-9_]*$").matches(suffix)) problems += "$id: android.applicationIdSuffix must look like \".client\""
     val resRoot = brandPackResById[id] ?: File(flavourSources, "$id/res")

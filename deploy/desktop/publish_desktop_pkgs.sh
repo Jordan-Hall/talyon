@@ -68,7 +68,7 @@ cat > "$WORK/mac/Talyon.app/Contents/Info.plist" <<EOF
 <dict>
   <key>CFBundleName</key><string>Talyon</string>
   <key>CFBundleDisplayName</key><string>Talyon</string>
-  <key>CFBundleIdentifier</key><string>com.golddesk.desktop.tfg</string>
+  <key>CFBundleIdentifier</key><string>com.talyon.desktop</string>
   <key>CFBundleVersion</key><string>${VERSION}</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
   <key>CFBundlePackageType</key><string>APPL</string>

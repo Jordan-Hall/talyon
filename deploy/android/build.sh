@@ -17,6 +17,9 @@
 # hub's data/apps, or a scratch folder with GD_NO_PUBLISH).
 set -euo pipefail
 flavour="$1"; tenant="$2"; version="$3"; notes="${4:-}"
+if [[ -z "$notes" && -n "${GD_NOTES_B64:-}" ]]; then
+  notes="$(printf '%s' "$GD_NOTES_B64" | base64 -d 2>/dev/null || true)"
+fi
 app="${GD_APP:-native}"; channel="${GD_CHANNEL:-stable}"; no_publish="${GD_NO_PUBLISH:-}"
 name="1.0.$version"
 stamp="$(date +%s)"
@@ -107,6 +110,8 @@ if command -v zstd >/dev/null; then
   seen=" $sha256 "; made=0
   for from in "$dest/app.apk" $(ls -t "$dest"/app-1.0.*.apk 2>/dev/null); do
     [[ -f "$from" && "$made" -lt "${GD_PATCH_FROM:-3}" ]] || continue
+    from_app_id="$("$bt/aapt2" dump packagename "$from" 2>/dev/null || true)"
+    [[ -n "$from_app_id" && "$from_app_id" != "$app_id" ]] && continue
     from_sha="$(sha256sum "$from" | cut -d' ' -f1)"
     [[ "$seen" == *" $from_sha "* ]] && continue
     seen+="$from_sha "
