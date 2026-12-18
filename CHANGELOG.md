@@ -6,6 +6,12 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.2](https://github.com/Jordan-Hall/talyon/compare/v0.1.1...v0.1.2) - 2026-12-18
+
+### Added
+
+- *(ai,core,hub,web,mobile)* per-market 7-TF AI models, structure exits, deterministic code blueprint & Discipline Desk
+
 ## [0.1.0] - 2026-12-07
 
 ### Added
