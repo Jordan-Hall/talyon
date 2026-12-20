@@ -17,6 +17,8 @@ use tokio::sync::broadcast;
 pub const LEASE_TTL_S: i64 = 30;
 /// The account read's pace while nothing is open or pending at the broker.
 const IDLE_POLL_MS: u64 = 1_000;
+/// ...and not within this long of a command being sent.
+const RECENT_SEND_MS: i64 = 15_000;
 pub const HEARTBEAT_MS: u64 = 5_000;
 /// Said once the broker account has not answered for
 /// [`ACCOUNT_OUT_OF_REACH_AFTER`]; a single slow login is not worth a word.
@@ -619,6 +621,9 @@ pub struct Engine {
     /// Stream only the symbols something uses (a phone), rather than the
     /// whole list in settings (the desk, whose strategies read its prices).
     on_demand: AtomicBool,
+    /// When the last broker command went out (ms): the account is read at full pace for a
+    /// while after, so a fill is seen by the trade rules at once even with nothing open before.
+    sent_ms: std::sync::atomic::AtomicI64,
     /// When a chart or a client last asked for each symbol, unix ms.
     demand: Mutex<HashMap<String, i64>>,
     transport_up: AtomicBool,
@@ -758,6 +763,7 @@ impl Engine {
             session_stopped: Mutex::new(false),
             find_only: AtomicBool::new(false),
             on_demand: AtomicBool::new(false),
+            sent_ms: std::sync::atomic::AtomicI64::new(0),
             demand: Mutex::new(HashMap::new()),
             transport_up: AtomicBool::new(false),
             last_transport_error: Mutex::new(None),
@@ -3028,6 +3034,7 @@ impl Engine {
             MutationStart::Uncertain(reason) => return Err(EngineError::Uncertain(reason)),
             MutationStart::Fresh => {}
         }
+        self.sent_ms.store(now_ms(), Ordering::SeqCst);
         let checked: Result<Option<f64>, EngineError> = (|| {
             use crate::entry_preflight as preflight;
             preflight::declared_risk(req.risk_cash).map_err(EngineError::from)?;
@@ -5935,15 +5942,17 @@ impl Engine {
                     50
                 };
                 let poll = snap_engine.settings.read().unwrap().poll_ms.max(floor);
-                // Nothing open or pending: no stop, target or exit to watch, so the account
-                // is read once a second instead of five times (entries come from ticks and
-                // candle closes, not from this loop, and a send re-reads the account itself).
-                let idle = snap_engine
-                    .snapshot
-                    .read()
-                    .unwrap()
-                    .as_ref()
-                    .is_some_and(|s| s.positions.is_empty() && s.orders.is_empty());
+                // Nothing open or pending and no command sent lately: no stop, target or exit
+                // to watch, so the account is read once a second instead of five times
+                // (entries come from ticks and candle closes, not from this loop).
+                let quiet = now_ms() - snap_engine.sent_ms.load(Ordering::SeqCst) >= RECENT_SEND_MS;
+                let idle = quiet
+                    && snap_engine
+                        .snapshot
+                        .read()
+                        .unwrap()
+                        .as_ref()
+                        .is_some_and(|s| s.positions.is_empty() && s.orders.is_empty());
                 let poll = if idle { poll.max(IDLE_POLL_MS) } else { poll };
                 match snap_engine.refresh_snapshot().await {
                     Ok(()) => {

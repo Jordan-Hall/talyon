@@ -68,7 +68,6 @@ import com.golddesk.mobile.data.SignalChannel
 import com.golddesk.mobile.data.SignalsState
 import com.golddesk.mobile.data.SignalRecord
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 

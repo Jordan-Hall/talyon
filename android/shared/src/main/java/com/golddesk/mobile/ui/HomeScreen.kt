@@ -83,7 +83,6 @@ import com.golddesk.mobile.hub.JournalSummary
 import com.golddesk.mobile.hub.LiveNext
 import com.golddesk.mobile.hub.Trader
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import com.golddesk.mobile.data.DefaultMarkets

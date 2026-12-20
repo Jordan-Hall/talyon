@@ -258,8 +258,9 @@ object WidgetLive {
                 var state: CoreState = client.state()
                 push(app, state, connected = true)
                 client.events().collect { ev ->
-                    // Screen off: skip decoding every tick; the next snapshot after it comes on catches up.
-                    if (!screenOn(app)) return@collect
+                    // Screen off: skip decoding every tick (snapshots are still kept, so the
+                    // account is current the moment the screen comes on; push() draws nothing).
+                    if (ev.type == "tick" && !screenOn(app)) return@collect
                     when (ev.type) {
                         "snapshot" -> {
                             state = client.json.decodeFromJsonElement(CoreState.serializer(), ev.data)

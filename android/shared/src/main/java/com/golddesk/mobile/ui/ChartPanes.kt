@@ -51,7 +51,6 @@ import com.golddesk.mobile.data.CoreSession
 import com.golddesk.mobile.data.CoreSpec
 import com.golddesk.mobile.data.Markets
 import java.util.Locale
-import kotlinx.coroutines.delay
 
 /**
  * The chart area split into [SplitLayout.panes], stacked, with a divider to

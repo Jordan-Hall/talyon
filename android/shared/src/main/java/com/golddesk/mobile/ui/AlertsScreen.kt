@@ -51,7 +51,6 @@ import com.golddesk.mobile.data.PriceAlertSync
 import com.golddesk.mobile.data.PriceAlertWords
 import com.golddesk.mobile.hub.HubClient
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.golddesk.mobile.data.DefaultMarkets
 

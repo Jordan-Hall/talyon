@@ -39,7 +39,6 @@ import java.time.format.DateTimeFormatter
 import com.golddesk.mobile.data.CalendarView
 import com.golddesk.mobile.data.CoreSession
 import com.golddesk.mobile.data.NewsFilter
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

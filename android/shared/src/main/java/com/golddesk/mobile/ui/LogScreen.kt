@@ -29,7 +29,6 @@ import com.golddesk.mobile.data.ClientLog
 import com.golddesk.mobile.data.CoreSession
 import com.golddesk.mobile.data.Timing
 import androidx.compose.runtime.collectAsState
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

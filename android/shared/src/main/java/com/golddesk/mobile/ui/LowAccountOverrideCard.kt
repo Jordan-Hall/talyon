@@ -15,7 +15,6 @@ import androidx.compose.ui.unit.dp
 import com.golddesk.mobile.data.*
 import com.golddesk.mobile.trading.TradeMath
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject

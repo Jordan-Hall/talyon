@@ -81,7 +81,6 @@ import com.golddesk.mobile.data.MarketCatalog
 import com.golddesk.mobile.data.MarketCategory
 import com.golddesk.mobile.data.MyMarkets
 import com.golddesk.mobile.data.Prefs
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import com.golddesk.mobile.data.DefaultMarkets

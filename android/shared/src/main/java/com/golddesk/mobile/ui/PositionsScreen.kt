@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.unit.dp
 import com.golddesk.mobile.data.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject

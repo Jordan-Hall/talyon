@@ -33,7 +33,6 @@ import com.golddesk.mobile.data.CoreSession
 import com.golddesk.mobile.widget.WatchRow
 import com.golddesk.mobile.widget.WidgetData
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import java.util.Locale
 
 /** A market the chart should show next: set by a tap elsewhere (Today's watchlist), read once by the chart. */

@@ -82,7 +82,10 @@ class Reporter(private val context: Context) {
                         it.timestamp > seen && (
                             it.reason == android.app.ApplicationExitInfo.REASON_ANR ||
                                 it.reason == android.app.ApplicationExitInfo.REASON_CRASH ||
-                                it.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE
+                                it.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE ||
+                                // Closed by Android, not by a bug: too much background work, or memory.
+                                it.reason == android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE ||
+                                it.reason == android.app.ApplicationExitInfo.REASON_LOW_MEMORY
                             )
                     }
                 for (exit in exits.sortedBy { it.timestamp }) {
@@ -90,6 +93,8 @@ class Reporter(private val context: Context) {
                     val (kind, prefix) = when (exit.reason) {
                         android.app.ApplicationExitInfo.REASON_ANR -> "app_anr" to "App froze (not responding)"
                         android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "app_native_crash" to "Native crash"
+                        android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "app_killed" to "Closed by Android (too much background work)"
+                        android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "app_killed" to "Closed by Android (low memory)"
                         else -> "app_crash" to "Process crash"
                     }
                     val obj = buildJsonObject {
