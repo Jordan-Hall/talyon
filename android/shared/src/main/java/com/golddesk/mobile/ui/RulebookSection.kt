@@ -25,7 +25,7 @@ internal fun RulebookSection(session: com.golddesk.mobile.data.CoreSession, onEr
             // answers 404: the card stays away rather than showing an error every 15 s.
             try { book = session.client.rulebook() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }
             nowMs = System.currentTimeMillis()
-            kotlinx.coroutines.delay(15_000)
+            com.golddesk.mobile.engine.visibleDelay(15_000)
         }
     }
     val view = book ?: return

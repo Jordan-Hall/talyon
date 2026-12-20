@@ -184,7 +184,7 @@ fun CountdownCard(
             return@SectionCard
         }
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-        LaunchedEffect(session.id) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
+        LaunchedEffect(session.id) { while (true) { now = System.currentTimeMillis(); com.golddesk.mobile.engine.visibleDelay(1_000) } }
         val left = skew.msLeft(session.startsAtMs, now)
         val words = HomeWords.countdown(left, session.durationMinutes * 60_000L)
         Text(session.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)

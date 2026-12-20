@@ -155,7 +155,7 @@ internal fun WatchPane(
     LaunchedEffect(model) {
         while (true) {
             model.nowMs = System.currentTimeMillis(); model.touch()
-            delay(1_000)
+            com.golddesk.mobile.engine.visibleDelay(1_000)
         }
     }
     val quote = session.quotes[pane.symbol]

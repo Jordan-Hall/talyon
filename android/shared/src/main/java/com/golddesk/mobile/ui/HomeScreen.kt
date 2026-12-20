@@ -124,7 +124,7 @@ fun HomeScreen(
         if (!shown) return@LaunchedEffect
         while (true) {
             try { pending = s.client.signals().pending } catch (e: CancellationException) { throw e } catch (_: Exception) { }
-            delay(30_000)
+            com.golddesk.mobile.engine.visibleDelay(30_000)
         }
     }
 
@@ -143,7 +143,7 @@ fun HomeScreen(
                 // calendar screen itself reports the failure in full.
                 calendarError = "The engine did not answer for the calendar. Trying again in a few minutes."
             }
-            delay(5 * 60_000L)
+            com.golddesk.mobile.engine.visibleDelay(5 * 60_000L)
         }
     }
 
@@ -524,7 +524,7 @@ private fun rememberHomeCommunity(api: Community?, sections: Sections, shown: Bo
             read({ c.journal = it }, { c.journalError = it }) { a.summary(null, localTzMinutes()) }
             // Quiet on failure: the count is a nudge, not something to report.
             c.noNote = try { ClosedTradeLedger.entriesWithoutNote(a.journal(limit = 100).entries, weekStartMs()) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-            delay(5 * 60_000L)
+            com.golddesk.mobile.engine.visibleDelay(5 * 60_000L)
         }
     }
     LaunchedEffect(api, sections.liveCalls, shown) {
@@ -532,7 +532,7 @@ private fun rememberHomeCommunity(api: Community?, sections: Sections, shown: Bo
         if (!sections.liveCalls || !shown) return@LaunchedEffect
         while (true) {
             read({ n: LiveNext -> c.next = n; c.alertsOn = n.alerts; c.skew = ClockSkew.of(n.nowMs, System.currentTimeMillis()) }, { c.nextError = it }) { a.nextCall() }
-            delay(5 * 60_000L)
+            com.golddesk.mobile.engine.visibleDelay(5 * 60_000L)
         }
     }
     LaunchedEffect(api, sections.events, shown) {
@@ -589,7 +589,7 @@ private fun NewsCard(hasEngine: Boolean, view: CalendarView?, error: String?, on
             view == null -> { Hint("Loading the calendar…"); return@SectionCard }
         }
         var now by remember { mutableStateOf(System.currentTimeMillis()) }
-        LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
+        LaunchedEffect(Unit) { while (true) { com.golddesk.mobile.engine.visibleDelay(30_000); now = System.currentTimeMillis() } }
         val next = HomeWords.nextNews(view!!.events, now)
         if (next == null) Hint("No high-impact releases left on the calendar this week.")
         else Text(next.text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -668,7 +668,7 @@ private fun HomeMiniChartCard(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) { }
-            delay(30_000)
+            com.golddesk.mobile.engine.visibleDelay(30_000)
         }
     }
     val q = session.quotes[symbol]

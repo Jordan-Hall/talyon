@@ -147,7 +147,7 @@ fun MarketsScreen(
     LaunchedEffect(session, watchlist) {
         while (true) {
             if (watchlist.isNotEmpty()) runCatching { session.client.watch(watchlist) }
-            delay(35_000)
+            com.golddesk.mobile.engine.visibleDelay(35_000)
         }
     }
 

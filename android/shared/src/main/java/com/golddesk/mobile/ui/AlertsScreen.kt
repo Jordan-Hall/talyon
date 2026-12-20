@@ -157,7 +157,7 @@ fun AlertsScreen(
     LaunchedEffect(core, hub, lifecycle) {
         if (core == null && hub == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) { refresh(); delay(15_000) }
+            while (true) { refresh(); com.golddesk.mobile.engine.visibleDelay(15_000) }
         }
     }
 

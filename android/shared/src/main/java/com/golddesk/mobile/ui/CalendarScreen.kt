@@ -78,7 +78,7 @@ fun CalendarScreen(session: CoreSession, contentPadding: PaddingValues, onError:
                     loadError = "Could not reach the engine for news: ${it.message ?: it.javaClass.simpleName}. Retrying every minute."
                     onError(it)
                 }
-            delay(60_000)
+            com.golddesk.mobile.engine.visibleDelay(60_000)
         }
     }
 

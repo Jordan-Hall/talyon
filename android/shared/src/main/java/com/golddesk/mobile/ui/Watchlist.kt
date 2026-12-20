@@ -71,7 +71,7 @@ internal fun WatchlistCard(session: CoreSession?, symbols: List<String>, label: 
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { }
             }
             lines = next
-            delay(5 * 60_000L)
+            com.golddesk.mobile.engine.visibleDelay(5 * 60_000L)
         }
     }
     val scheme = MaterialTheme.colorScheme

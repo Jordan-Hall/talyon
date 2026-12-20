@@ -123,7 +123,7 @@ fun SignalsScreen(
         while (true) {
             runCatching { session.client.bars("XAUUSD", "M1", 800) }.onSuccess { xauM1 = it }
             runCatching { session.client.bars("BTCUSD", "M1", 800) }.onSuccess { btcM1 = it }
-            delay(30_000)
+            com.golddesk.mobile.engine.visibleDelay(30_000)
         }
     }
     var busy by remember(session) { mutableStateOf("") }
@@ -162,7 +162,7 @@ fun SignalsScreen(
     LaunchedEffect(session) {
         while (true) {
             refresh()
-            delay(5_000)
+            com.golddesk.mobile.engine.visibleDelay(5_000)
         }
     }
 

@@ -100,7 +100,7 @@ private fun DeskServicesPanel() {
         while (true) {
             runCatching { hub.client.services() }.onSuccess { services = it }
             runCatching { hub.client.speed(24) }.onSuccess { speed = it }
-            delay(30_000)
+            com.golddesk.mobile.engine.visibleDelay(30_000)
         }
     }
     if (services.isEmpty()) return
@@ -138,7 +138,7 @@ private fun DeskServicesPanel() {
 @Composable
 private fun SpeedPanel(session: CoreSession) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); com.golddesk.mobile.engine.visibleDelay(1000) } }
     val orders by Timing.orders.collectAsState()
     val signals by Timing.signals.collectAsState()
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
@@ -174,7 +174,7 @@ private fun BrokerStages(session: CoreSession) {
     LaunchedEffect(session) {
         while (true) {
             timings = runCatching { session.client.orderTimings() }.getOrNull()
-            delay(10_000)
+            com.golddesk.mobile.engine.visibleDelay(10_000)
         }
     }
     val t = timings ?: return

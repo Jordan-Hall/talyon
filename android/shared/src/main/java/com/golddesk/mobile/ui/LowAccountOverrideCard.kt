@@ -41,7 +41,7 @@ fun LowAccountOverrideCard(session: CoreSession) {
         }
     }
     LaunchedEffect(account, session.connected) {
-        while (isActive) { if (!busy) refresh(); delay(10_000) }
+        while (isActive) { if (!busy) refresh(); com.golddesk.mobile.engine.visibleDelay(10_000) }
     }
     fun save(strategy: LowAccountStrategy, enabled: Boolean) {
         if (busy || account == null) return

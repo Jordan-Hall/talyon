@@ -596,7 +596,7 @@ fun DeskApp(activity: FragmentActivity) {
             runCatching { client.status() }
                 .onSuccess { status = it; connectionError = null }
                 .onFailure { throwable -> connectionError = when (throwable) { is DeskError -> throwable.detail; else -> throwable.message ?: "cannot reach desk" } }
-            delay(POLL_INTERVAL_MS)
+            com.golddesk.mobile.engine.visibleDelay(POLL_INTERVAL_MS)
         }
     }
 
@@ -979,7 +979,7 @@ fun DeskApp(activity: FragmentActivity) {
     // is disarmed, the broker link is down or a held market's price has gone
     // stale, without having to open Engine to find out.
     var healthNow by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { healthNow = System.currentTimeMillis(); delay(5_000) } }
+    LaunchedEffect(Unit) { while (true) { healthNow = System.currentTimeMillis(); com.golddesk.mobile.engine.visibleDelay(5_000) } }
     val healthMarkets = rememberMarkets(coreSession)
     // The chart turned sideways is the chart alone: no tab bar, and the desk
     // strip only while something needs the owner.

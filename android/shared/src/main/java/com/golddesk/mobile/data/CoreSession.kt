@@ -55,7 +55,8 @@ class CoreSession(val client: CoreClient, private val scope: CoroutineScope, pri
         // missed or late update is never on screen for more than a few seconds.
         heal = scope.launch {
             while (isActive) {
-                delay(5_000)
+                // Off screen nobody sees a late update: no backstop reads until the app is back.
+                com.golddesk.mobile.engine.visibleDelay(5_000)
                 if (connected) refresh()
             }
         }

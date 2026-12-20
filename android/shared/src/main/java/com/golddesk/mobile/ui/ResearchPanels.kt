@@ -36,7 +36,7 @@ internal fun PerformancePanel(session: CoreSession, onError: (Throwable) -> Unit
         while (true) {
             loading = true
             try { report = session.client.performance() } catch (e: Exception) { onError(e) } finally { loading = false }
-            kotlinx.coroutines.delay(60_000)
+            com.golddesk.mobile.engine.visibleDelay(60_000)
         }
     }
     SectionTitle("Net performance · 30 days")

@@ -111,7 +111,7 @@ private fun LiveCallDetail(api: Community, id: Long, skew: ClockSkew, padding: a
     val context = LocalContext.current
     val (call, error, reload) = rememberLoad(id) { api.call(id) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(id) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
+    LaunchedEffect(id) { while (true) { now = System.currentTimeMillis(); com.golddesk.mobile.engine.visibleDelay(1_000) } }
     CommunityPage(padding) {
         item {
             Loaded(call, error, "this call", reload) { c ->

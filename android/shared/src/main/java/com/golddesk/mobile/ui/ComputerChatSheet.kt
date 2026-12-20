@@ -94,7 +94,7 @@ internal fun ComputerChatSheet(
             try { load(); error = null } catch (e: CancellationException) { throw e } catch (e: Exception) { error = HubWords.error(e, brand) }
             // A computer being switched on appears without reopening this sheet.
             if (chosen != null) break
-            delay(5_000)
+            com.golddesk.mobile.engine.visibleDelay(5_000)
         }
     }
     LaunchedEffect(chosen, thread) {

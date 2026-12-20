@@ -133,7 +133,7 @@ fun PositionsScreen(session: CoreSession, contentPadding: PaddingValues, onError
     var fastBusy by remember { mutableStateOf(false) }
     var propGuardSheetOpen by remember { mutableStateOf(false) }
     var copierSheetOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { while (isActive) { now = System.currentTimeMillis(); delay(1000) } }
+    LaunchedEffect(Unit) { while (isActive) { now = System.currentTimeMillis(); com.golddesk.mobile.engine.visibleDelay(1000) } }
     fun open(trade: ManagedTrade, operation: String) {
         selected = session.client.json.encodeToString(ManagedTrade.serializer(), trade); action = operation
     }
@@ -211,7 +211,7 @@ fun PositionsScreen(session: CoreSession, contentPadding: PaddingValues, onError
             runCatching { session.client.settings().strategies.associate { it.id to it.name } }.onSuccess { strategyNames = it }
             val wanted = signals.baskets.map { it.channelId }.distinct().filter { it !in rules }
             for (id in wanted) runCatching { session.client.channelRules(id) }.onSuccess { r -> if (r != null) rules[id] = r }
-            delay(15_000)
+            com.golddesk.mobile.engine.visibleDelay(15_000)
         }
     }
     val plans = remember(signals, rules.toMap()) {

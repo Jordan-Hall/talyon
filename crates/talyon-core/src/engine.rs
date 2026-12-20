@@ -15,6 +15,8 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 
 pub const LEASE_TTL_S: i64 = 30;
+/// The account read's pace while nothing is open or pending at the broker.
+const IDLE_POLL_MS: u64 = 1_000;
 pub const HEARTBEAT_MS: u64 = 5_000;
 /// Said once the broker account has not answered for
 /// [`ACCOUNT_OUT_OF_REACH_AFTER`]; a single slow login is not worth a word.
@@ -4099,19 +4101,28 @@ impl Engine {
         if !self.armed() {
             return;
         }
-        let (positions, orders) = match self.snapshot() {
-            Some(s) => match self
-                .ledger
-                .strategy_positions(s.login, &s.server, &s.positions)
-            {
-                Ok(positions) => (positions, s.orders),
-                Err(e) => {
-                    self.emit(Event::Warning {
-                        message: format!("strategy ownership unavailable: {e}"),
-                    });
-                    return;
+        // Only the account's positions and orders are needed here, on every tick: the whole
+        // snapshot (quotes, deals, history) was copied for them.
+        let held = self.snapshot.read().unwrap().as_ref().map(|s| {
+            (
+                s.login,
+                s.server.clone(),
+                s.positions.clone(),
+                s.orders.clone(),
+            )
+        });
+        let (positions, orders) = match held {
+            Some((login, server, positions, orders)) => {
+                match self.ledger.strategy_positions(login, &server, &positions) {
+                    Ok(positions) => (positions, orders),
+                    Err(e) => {
+                        self.emit(Event::Warning {
+                            message: format!("strategy ownership unavailable: {e}"),
+                        });
+                        return;
+                    }
                 }
-            },
+            }
             None => return,
         };
         self.refresh_trailing_locks();
@@ -5924,6 +5935,16 @@ impl Engine {
                     50
                 };
                 let poll = snap_engine.settings.read().unwrap().poll_ms.max(floor);
+                // Nothing open or pending: no stop, target or exit to watch, so the account
+                // is read once a second instead of five times (entries come from ticks and
+                // candle closes, not from this loop, and a send re-reads the account itself).
+                let idle = snap_engine
+                    .snapshot
+                    .read()
+                    .unwrap()
+                    .as_ref()
+                    .is_some_and(|s| s.positions.is_empty() && s.orders.is_empty());
+                let poll = if idle { poll.max(IDLE_POLL_MS) } else { poll };
                 match snap_engine.refresh_snapshot().await {
                     Ok(()) => {
                         out_of_reach_since = std::time::Instant::now();

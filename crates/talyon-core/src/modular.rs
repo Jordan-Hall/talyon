@@ -19,10 +19,37 @@ pub struct ModularState {
     pub tick_ring: Mutex<HashMap<String, VecDeque<talyon_studies::bars::PriceTick>>>,
     pub exec_samples: Mutex<VecDeque<talyon_exec_audit::ExecutionSample>>,
     pub peak_equity: Mutex<f64>,
+    /// The peak last written to the ledger and when (ms). A new high on every tick of a
+    /// rising account wrote SQLite on every pass; the live value above stays exact.
+    peak_saved: Mutex<(f64, i64)>,
     alert_m15_cache: Mutex<HashMap<String, (i64, Vec<talyon_studies::Bar>)>>,
 }
 
+/// The saved peak is refreshed at least this often while equity keeps making highs.
+const PEAK_SAVE_EVERY_MS: i64 = 30_000;
+/// ...or at once when the high is this far (as a fraction) above what was saved.
+const PEAK_SAVE_STEP: f64 = 0.001;
+
 impl ModularState {
+    /// Raise the live peak to [equity] if higher, saving it to the ledger only when it moved
+    /// enough or the last save is old. Returns the live peak.
+    pub fn raise_peak(&self, ledger: &Ledger, equity: f64, now: i64) -> f64 {
+        let mut p = self.peak_equity.lock().unwrap();
+        if equity.is_finite() && equity > *p {
+            *p = equity;
+            let mut saved = self.peak_saved.lock().unwrap();
+            let due = now - saved.1 >= PEAK_SAVE_EVERY_MS || now < saved.1;
+            if (due || equity > saved.0 * (1.0 + PEAK_SAVE_STEP))
+                && ledger
+                    .kv_set("modular_peak_equity", &equity.to_string())
+                    .is_ok()
+            {
+                *saved = (equity, now);
+            }
+        }
+        *p
+    }
+
     pub fn load(ledger: &Ledger) -> Self {
         let oco_groups = ledger
             .kv_get("modular_oco")
@@ -63,6 +90,7 @@ impl ModularState {
             tick_ring: Mutex::new(HashMap::new()),
             exec_samples: Mutex::new(exec_samples),
             peak_equity: Mutex::new(peak_equity),
+            peak_saved: Mutex::new((peak_equity, 0)),
             alert_m15_cache: Mutex::new(HashMap::new()),
         }
     }
@@ -192,14 +220,11 @@ impl Engine {
         _symbol: Option<&str>,
     ) -> talyon_propguard::AccountHealth {
         let day_start = self.day_start_equity(snap.equity);
-        let peak = {
-            let mut p = self.modular.peak_equity.lock().unwrap();
-            if snap.equity > *p {
-                *p = snap.equity;
-                let _ = self.ledger.kv_set("modular_peak_equity", &p.to_string());
-            }
-            (*p).max(snap.equity).max(snap.balance)
-        };
+        let peak = self
+            .modular
+            .raise_peak(&self.ledger, snap.equity, now_ms())
+            .max(snap.equity)
+            .max(snap.balance);
         let open_risk = self.ledger.reserved_total().unwrap_or(0.0);
         let now_sec = now_ms().div_euclid(1000);
         let utc_hour = ((now_sec.rem_euclid(86_400)) / 3600) as u8;
@@ -439,13 +464,7 @@ impl Engine {
 
     /// Called after each refreshed broker snapshot: updates peak equity & evaluates OCO sibling cancels.
     pub(crate) async fn modular_on_snapshot(&self, snap: &AccountSnapshot) {
-        {
-            let mut p = self.modular.peak_equity.lock().unwrap();
-            if snap.equity > *p {
-                *p = snap.equity;
-                let _ = self.ledger.kv_set("modular_peak_equity", &p.to_string());
-            }
-        }
+        self.modular.raise_peak(&self.ledger, snap.equity, now_ms());
         let open_pos: HashSet<i64> = snap.positions.iter().map(|p| p.ticket).collect();
         let pending_ord: HashSet<i64> = snap.orders.iter().map(|o| o.ticket).collect();
         let oco_actions = {
@@ -593,5 +612,34 @@ mod tests {
         assert_eq!(loaded.pending_guards.lock().unwrap().len(), 1);
         assert_eq!(loaded.pending_guards.lock().unwrap()[0].order_ticket, 201);
         assert!((*loaded.peak_equity.lock().unwrap() - 12345.67).abs() < 1e-6);
+    }
+    #[test]
+    fn the_live_peak_is_exact_and_the_saved_peak_is_throttled() {
+        let dir = tempfile::tempdir().unwrap();
+        let ledger = Ledger::open(&dir.path().join("ledger.sqlite")).unwrap();
+        let st = ModularState::load(&ledger);
+        let saved = || {
+            ledger
+                .kv_get("modular_peak_equity")
+                .unwrap()
+                .unwrap()
+                .parse::<f64>()
+                .unwrap()
+        };
+        assert_eq!(st.raise_peak(&ledger, 1000.0, 1_000), 1000.0);
+        assert_eq!(saved(), 1000.0);
+        // A small new high inside the gap: live now, saved later.
+        assert_eq!(st.raise_peak(&ledger, 1000.5, 2_000), 1000.5);
+        assert_eq!(saved(), 1000.0);
+        // Lower equity never lowers the peak.
+        assert_eq!(st.raise_peak(&ledger, 990.0, 3_000), 1000.5);
+        // A big jump is saved at once.
+        assert_eq!(st.raise_peak(&ledger, 1010.0, 4_000), 1010.0);
+        assert_eq!(saved(), 1010.0);
+        // After the gap, any new high is saved.
+        st.raise_peak(&ledger, 1010.2, 5_000);
+        assert_eq!(saved(), 1010.0);
+        st.raise_peak(&ledger, 1010.3, 4_000 + PEAK_SAVE_EVERY_MS);
+        assert_eq!(saved(), 1010.3);
     }
 }

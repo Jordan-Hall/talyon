@@ -287,7 +287,7 @@ fun ChartScreen(
                     model.htfOverlay = com.golddesk.mobile.chart.HtfOverlayCalculator.compute(tf, htfBars)
                     model.touch()
                 }
-            delay(60_000)
+            com.golddesk.mobile.engine.visibleDelay(60_000)
         }
     }
     // Another market laid over this one, on the same candle length.
@@ -308,7 +308,7 @@ fun ChartScreen(
                 model.touch()
             }
             compareFailed = model.compare == null
-            delay(30_000)
+            com.golddesk.mobile.engine.visibleDelay(30_000)
         }
     }
     // Interactive Bar Replay Practice playback ticker + synced HTF bars (zero look-ahead)
@@ -385,7 +385,7 @@ fun ChartScreen(
             .map { com.golddesk.mobile.chart.AlertLine(it.id, it.level!!, it.status == "paused") }
     }
     LaunchedEffect(session, model.symbol) {
-        while (true) { refreshAlertLines(); kotlinx.coroutines.delay(15_000) }
+        while (true) { refreshAlertLines(); com.golddesk.mobile.engine.visibleDelay(15_000) }
     }
     fun saveAlert(id: String?, draft: com.golddesk.mobile.data.AlertDraft, done: String) {
         scope.launch {
@@ -614,7 +614,7 @@ fun ChartScreen(
             model.touch()
             // cheap place to persist a dragged divider without a callback
             if (prefs.subChartFraction != model.state.subChartFraction) prefs.subChartFraction = model.state.subChartFraction
-            kotlinx.coroutines.delay(1_000)
+            com.golddesk.mobile.engine.visibleDelay(1_000)
         }
     }
     // The phone streams only the prices in use; while this chart is open its
@@ -622,7 +622,7 @@ fun ChartScreen(
     LaunchedEffect(session, model.symbol) {
         while (true) {
             runCatching { session.client.watch(listOf(model.symbol)) }
-            kotlinx.coroutines.delay(30_000)
+            com.golddesk.mobile.engine.visibleDelay(30_000)
         }
     }
     LaunchedEffect(model, session.state, model.symbol) {
@@ -833,7 +833,7 @@ fun ChartScreen(
                 val plan = try { session.client.tradePartials(ticket, isOrder) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                 plan?.let { Triple(ticket, isOrder, it) }
             }
-            delay(15_000)
+            com.golddesk.mobile.engine.visibleDelay(15_000)
         }
     }
     // The assistant (T8): chart-only actions run through the same calls the chart's own controls use, and say what they did, with Undo.
@@ -1014,7 +1014,7 @@ fun ChartScreen(
             if (trades != null) model.pastTrades = trades.filter { it.symbol == model.symbol }.map {
                 com.golddesk.mobile.chart.PastTrade(it.openTime, it.entry, it.closeTime, it.exit, it.side == "buy", it.net)
             }
-            delay(5 * 60_000L)
+            com.golddesk.mobile.engine.visibleDelay(5 * 60_000L)
         }
     }
     if (readOpen) MarketReadSheet(session, model.symbol, model.timeframe, markets.label(model.symbol),

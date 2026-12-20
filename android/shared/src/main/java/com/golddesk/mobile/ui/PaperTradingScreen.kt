@@ -111,7 +111,7 @@ fun PaperTradingScreen(
     LaunchedEffect(hub, hubSignedIn) {
         reload(silent = false)
         while (isActive) {
-            delay(2_500L)
+            com.golddesk.mobile.engine.visibleDelay(2_500L)
             reload(silent = true)
         }
     }

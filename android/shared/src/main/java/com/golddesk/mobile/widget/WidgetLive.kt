@@ -125,6 +125,14 @@ object WidgetLive {
      */
     fun push(context: Context, state: CoreState, connected: Boolean, ticks: Collection<CoreTick> = emptyList(), nowMs: Long = System.currentTimeMillis()) {
         val app = context.applicationContext
+        // Screen off: nobody can see a widget, so draw nothing (every Glance draw is a
+        // WorkManager job, and hours of them with the screen off cost battery and once
+        // tipped the system into "no response to onStopJob"). Still count as live, so the
+        // fallback worker stays idle; the first push after the screen comes on draws.
+        if (!screenOn(app, nowMs)) {
+            lastPushMs = nowMs
+            return
+        }
         if (wantedMs == 0L || nowMs - wantedMs !in 0 until WANTED_EVERY_MS) {
             wantedMs = nowMs
             wanted = runCatching { WidgetConfig.wantedSymbols(app) }.getOrDefault(emptySet()) +
@@ -182,6 +190,19 @@ object WidgetLive {
         WidgetData.refreshWidgets(app)
     }
 
+    @Volatile private var screenCheckedMs = 0L
+    @Volatile private var screenWasOn = true
+
+    /** Whether the screen is on, asked of the system at most once a second (pushes come per tick). */
+    fun screenOn(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (nowMs - screenCheckedMs in 0 until 1_000L) return screenWasOn
+        screenCheckedMs = nowMs
+        screenWasOn = runCatching {
+            (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
+        }.getOrDefault(true)
+        return screenWasOn
+    }
+
     /** Draw every widget again on the next push (a setting or the look changed). */
     fun redrawAll() = throttle.reset()
 
@@ -237,6 +258,8 @@ object WidgetLive {
                 var state: CoreState = client.state()
                 push(app, state, connected = true)
                 client.events().collect { ev ->
+                    // Screen off: skip decoding every tick; the next snapshot after it comes on catches up.
+                    if (!screenOn(app)) return@collect
                     when (ev.type) {
                         "snapshot" -> {
                             state = client.json.decodeFromJsonElement(CoreState.serializer(), ev.data)

@@ -17,6 +17,12 @@ pub type Result<T> = std::result::Result<T, rusqlite::Error>;
 
 pub struct Ledger {
     conn: Mutex<Connection>,
+    /// Strategy ownership already read, per (account, ticket): the tag, or
+    /// `None` for a ticket no strategy owns. A saved tag never changes (the
+    /// insert keeps the first one), so it is kept for good; a `None` is
+    /// dropped whenever a receipt may have tagged a ticket. Spares the tick
+    /// path a SQLite transaction per tick (it asked ~10 times a tick).
+    owners: Mutex<std::collections::HashMap<(String, i64), Option<String>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -193,6 +199,7 @@ impl Ledger {
         tx.commit()?;
         Ok(Self {
             conn: Mutex::new(conn),
+            owners: Mutex::new(std::collections::HashMap::new()),
         })
     }
 
@@ -364,6 +371,13 @@ impl Ledger {
             }
         }
         tx.commit()?;
+        if result.ok {
+            // A receipt can give a ticket read as unowned its strategy tag.
+            self.owners
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .retain(|_, tag| tag.is_some());
+        }
         Ok(())
     }
 
@@ -379,26 +393,61 @@ impl Ledger {
             return Ok(positions.to_vec());
         }
         let scope = account_scope(login, server);
-        let mut conn = self.lock();
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let mut out = positions.to_vec();
-        for p in &mut out {
+        let taggable = |p: &crate::model::Position| {
             let tag = p.comment.split('#').next().unwrap_or_default();
-            if p.ticket > 0 && tag.starts_with("st:") && tag.len() > 3 {
-                tx.execute("INSERT INTO strategy_positions(account_key,ticket,tag) VALUES(?1,?2,?3) ON CONFLICT(account_key,ticket) DO NOTHING", params![scope, p.ticket, tag])?;
-            }
-            let saved: Option<String> = tx
-                .query_row(
-                    "SELECT tag FROM strategy_positions WHERE account_key=?1 AND ticket=?2",
-                    params![scope, p.ticket],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if let Some(tag) = saved {
-                p.comment = tag;
+            p.ticket > 0 && tag.starts_with("st:") && tag.len() > 3
+        };
+        // Fast path: every ticket already read, and none newly carrying a tag
+        // that is not saved yet. Answers exactly what the database would.
+        {
+            let owners = self.owners.lock().unwrap_or_else(|e| e.into_inner());
+            let known = out
+                .iter()
+                .all(|p| match owners.get(&(scope.clone(), p.ticket)) {
+                    Some(Some(_)) => true,
+                    Some(None) => !taggable(p),
+                    None => false,
+                });
+            if known {
+                for p in &mut out {
+                    if let Some(Some(tag)) = owners.get(&(scope.clone(), p.ticket)) {
+                        p.comment = tag.clone();
+                    }
+                }
+                return Ok(out);
             }
         }
-        tx.commit()?;
+        let mut read = Vec::with_capacity(out.len());
+        {
+            let mut conn = self.lock();
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            for p in &mut out {
+                if taggable(p) {
+                    let tag = p.comment.split('#').next().unwrap_or_default();
+                    tx.execute("INSERT INTO strategy_positions(account_key,ticket,tag) VALUES(?1,?2,?3) ON CONFLICT(account_key,ticket) DO NOTHING", params![scope, p.ticket, tag])?;
+                }
+                let saved: Option<String> = tx
+                    .query_row(
+                        "SELECT tag FROM strategy_positions WHERE account_key=?1 AND ticket=?2",
+                        params![scope, p.ticket],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                read.push((p.ticket, saved.clone()));
+                if let Some(tag) = saved {
+                    p.comment = tag;
+                }
+            }
+            tx.commit()?;
+        }
+        let mut owners = self.owners.lock().unwrap_or_else(|e| e.into_inner());
+        if owners.len() > 20_000 {
+            owners.clear();
+        }
+        for (ticket, saved) in read {
+            owners.insert((scope.clone(), ticket), saved);
+        }
         Ok(out)
     }
 
@@ -856,6 +905,65 @@ mod tests {
             l.strategy_positions(7, "Broker-Live", &[rejected]).unwrap()[0]
                 .comment
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn an_unowned_read_is_not_cached_past_a_receipt() {
+        let l = Ledger::open_memory().unwrap();
+        l.activate_account(7, "Broker-Live").unwrap();
+        let blank = crate::model::Position {
+            ticket: 901,
+            comment: String::new(),
+            ..Default::default()
+        };
+        // Read (and cached) as unowned before the receipt lands.
+        for _ in 0..2 {
+            assert!(
+                l.strategy_positions(7, "Broker-Live", &[blank.clone()])
+                    .unwrap()[0]
+                    .comment
+                    .is_empty()
+            );
+        }
+        let pending = r#"{"type":"pending","symbol":"XAUUSD","kind":"buy_limit","volume":0.01,"price":1995.0,"comment":"st:det1#abcdefgh"}"#;
+        assert_eq!(
+            l.begin_mutation("p9", pending, 1).unwrap(),
+            MutationStart::Fresh
+        );
+        l.finish_mutation("p9", &ok_result(901), 2).unwrap();
+        for _ in 0..2 {
+            assert_eq!(
+                l.strategy_positions(7, "Broker-Live", &[blank.clone()])
+                    .unwrap()[0]
+                    .comment,
+                "st:det1"
+            );
+        }
+        // A tag first seen on the position itself is saved and kept.
+        let tagged = crate::model::Position {
+            ticket: 902,
+            comment: "st:abc#x".into(),
+            ..Default::default()
+        };
+        let untagged = crate::model::Position {
+            ticket: 902,
+            comment: String::new(),
+            ..Default::default()
+        };
+        assert!(
+            l.strategy_positions(7, "Broker-Live", &[untagged.clone()])
+                .unwrap()[0]
+                .comment
+                .is_empty()
+        );
+        assert_eq!(
+            l.strategy_positions(7, "Broker-Live", &[tagged]).unwrap()[0].comment,
+            "st:abc"
+        );
+        assert_eq!(
+            l.strategy_positions(7, "Broker-Live", &[untagged]).unwrap()[0].comment,
+            "st:abc"
         );
     }
 
