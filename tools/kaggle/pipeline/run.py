@@ -10,8 +10,8 @@
     python tools/kaggle/pipeline/run.py gate      # pass/fail table for what was fetched
     python tools/kaggle/pipeline/run.py publish   # gated copy to the hub's models dir (backup first)
 
-Needs `pip install kaggle` and a token in ~/.kaggle/kaggle.json (or
-KAGGLE_USERNAME / KAGGLE_KEY). A Kaggle session ends after about 12 hours;
+Needs `pip install kaggle` (>= 1.8) and a token: ~/.kaggle/access_token
+(Kaggle -> Settings -> API Tokens), kaggle.json, or KAGGLE_USERNAME / KAGGLE_KEY. A Kaggle session ends after about 12 hours;
 `resume` carries a long run ("pretraining days") on across sessions: every
 finished stage, and every finished market inside the markets stage, is kept.
 
@@ -49,7 +49,7 @@ OUTPUT = BUILD / "output"
 DATA_SLUG = "talyon-train-data"
 STATE_SLUG = "talyon-train-state"
 KERNEL_SLUG = "talyon-train"
-MARKETS = ["XAUUSD", "NAS100", "SPX500", "GER40", "UK100", "EURUSD", "GBPUSD",
+MARKETS = ["XAUUSD", "NAS100", "SPX500", "GER40", "EURUSD", "GBPUSD",
            "USDJPY", "USDCAD", "AUDUSD", "EURJPY", "GBPJPY"]
 HUB = os.environ.get("TALYON_SERVER", "ubuntu@40.160.141.82")
 HUB_MODELS = os.environ.get("TALYON_HUB_MODELS", "/opt/gd-hub/data/models")
@@ -75,6 +75,14 @@ def username() -> str:
               Path(os.environ.get("KAGGLE_CONFIG_DIR", "")) / "kaggle.json"]:
         if p.is_file():
             return json.loads(p.read_text())["username"]
+    # Newer access tokens (~/.kaggle/access_token) carry no username; the CLI resolves it.
+    view = kaggle("config", "view", check=False, capture=True)
+    for line in (view.stdout or "").splitlines():
+        if line.strip().startswith("- username:"):
+            name = line.split(":", 1)[1].strip()
+            if name and name != "None":
+                os.environ["KAGGLE_USERNAME"] = name
+                return name
     raise SystemExit("no Kaggle token: put kaggle.json in ~/.kaggle (Kaggle -> Settings -> API)")
 
 
@@ -107,6 +115,9 @@ def cmd_prepare(a) -> None:
         if a.since:
             args += ["--from", a.since]
         run(args)
+        if out.exists() and out.stat().st_size == 0:
+            out.unlink()
+            print(f"{sym}: no ticks in {a.archive / sym} - skipped (import its tick history first)")
     bars = ROOT / "data" / "bars"
     if bars.is_dir():
         shutil.copytree(bars, DATA / "bars", dirs_exist_ok=True)

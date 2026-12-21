@@ -56,8 +56,9 @@ def hours_left() -> float:
 
 
 def find_input(slug: str) -> Path | None:
-    """A dataset's mount: /kaggle/input/<slug>, or one level down on newer images."""
-    for p in [INPUT / slug, *INPUT.glob(f"*/{slug}")]:
+    """A dataset's mount: /kaggle/input/<slug>, or deeper on newer images
+    (/kaggle/input/datasets/<user>/<slug>)."""
+    for p in [INPUT / slug, *INPUT.glob(f"*/{slug}"), *INPUT.glob(f"*/*/{slug}")]:
         if p.is_dir():
             return p
     return None
@@ -97,15 +98,25 @@ def setup() -> None:
     if data is None:
         raise SystemExit("data dataset not attached (run.py upload, then push)")
     (REPO / "data").mkdir(exist_ok=True)
-    if (data / "bars").is_dir():
-        shutil.copytree(data / "bars", REPO / "data" / "bars", dirs_exist_ok=True)
-    for csv in data.glob("*.csv"):
+    bars = next((p.parent for p in data.rglob("*_h1_broker_time.csv")), None)
+    if bars is not None:
+        shutil.copytree(bars, REPO / "data" / "bars", dirs_exist_ok=True)
+    for csv in data.rglob("*_m5.csv"):
         shutil.copy2(csv, REPO / "data" / csv.name)
+    log(f"data from {data}: m1 in {m1_dir(data)}, bars in {bars}")
+
+
+def m1_dir(data: Path) -> Path:
+    """Where the 1-minute caches landed (a zipped folder may unpack one level deeper)."""
+    hit = next(data.rglob("*.f64"), None)
+    if hit is None:
+        raise SystemExit(f"no .f64 caches under {data}")
+    return hit.parent
 
 
 def stage_markets() -> None:
     data = find_input(CONFIG.get("data_slug", "talyon-train-data"))
-    cache = data / "m1"
+    cache = m1_dir(data)
     out = OUT / "markets"
     symbols = CONFIG.get("symbols") or sorted(p.stem for p in cache.glob("*.f64"))
     for sym in symbols:
