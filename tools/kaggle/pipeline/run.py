@@ -145,7 +145,7 @@ def cmd_push(a) -> None:
         "data_slug": DATA_SLUG, "state_slug": STATE_SLUG,
     }
     src = (Path(__file__).parent / "kernel.py").read_text(encoding="utf-8")
-    src = src.replace("CONFIG = {}  # replaced by run.py push", "CONFIG = " + json.dumps(config), 1)
+    src = src.replace("CONFIG = {}  # replaced by run.py push", "CONFIG = " + repr(config), 1)
     (KERNEL / "kernel.py").write_text(src, encoding="utf-8")
     sources = [f"{user}/{DATA_SLUG}"]
     if a.with_state:
@@ -159,7 +159,10 @@ def cmd_push(a) -> None:
     if a.accelerator:
         meta["machine_shape"] = a.accelerator
     (KERNEL / "kernel-metadata.json").write_text(json.dumps(meta, indent=2))
-    kaggle("kernels", "push", "-p", str(KERNEL))
+    r = kaggle("kernels", "push", "-p", str(KERNEL), capture=True)
+    print((r.stdout or "") + (r.stderr or ""))
+    if "error" in ((r.stdout or "") + (r.stderr or "")).lower():
+        raise SystemExit("Kaggle refused the push (see above). With GPU sessions busy, --cpu still runs the markets stage.")
     print(f"started https://www.kaggle.com/code/{user}/{KERNEL_SLUG}")
 
 
