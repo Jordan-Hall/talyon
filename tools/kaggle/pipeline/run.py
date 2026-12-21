@@ -19,7 +19,7 @@ push options:
   --stages markets swing scalp trade_lm coach   (default: all but coach)
   --coach smol|qwen        coach base model (SmolLM2-360M ~250 MB, Qwen2.5-1.5B ~950 MB on device)
   --hours 11               stop starting stages after this long (Kaggle's limit is 12)
-  --cpu                    no accelerator (the markets stage needs none)
+  --cpu                    never ask for a GPU (only the coach stage asks for one by default)
   --accelerator NAME       Kaggle machine shape, for paid or bigger GPUs (e.g. NvidiaTeslaT4, NvidiaL4)
   --ref master             git ref of the public repo the kernel clones
 
@@ -153,7 +153,9 @@ def cmd_push(a) -> None:
     meta = {
         "id": f"{user}/{KERNEL_SLUG}", "title": KERNEL_SLUG, "code_file": "kernel.py",
         "language": "python", "kernel_type": "script", "is_private": True,
-        "enable_gpu": not a.cpu, "enable_internet": True,
+        # Only the coach trains on a GPU; the rest is NumPy, and a GPU
+        # session would spend the weekly quota on nothing.
+        "enable_gpu": not a.cpu and (bool(a.accelerator) or "coach" in a.stages), "enable_internet": True,
         "dataset_sources": sources, "competition_sources": [], "kernel_sources": [],
     }
     if a.accelerator:
