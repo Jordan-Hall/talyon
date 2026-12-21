@@ -76,6 +76,88 @@ def evaluate_model_on_splits(vp, up, vy, uy, vts, uts, vlr, vsr, ulr, usr, sym: 
     return vll, ull, best_thr, best_vst, ust
 
 
+def year_ts(year: int) -> int:
+    return int(dt.datetime(year, 1, 1, tzinfo=dt.timezone.utc).timestamp())
+
+
+def fit_linear(kind: str, Xn, ty, Vn, vy):
+    """The same C search the exported model uses: best validation log-loss wins."""
+    grid = [0.001, 0.003, 0.01, 0.03] if kind == "l1" else [0.0005, 0.003, 0.02, 0.1]
+    best = None
+    for C in grid:
+        if kind == "l1":
+            clf = LogisticRegression(C=C, solver="saga", l1_ratio=1.0, max_iter=250, random_state=42)
+        else:
+            clf = LogisticRegression(C=C, solver="lbfgs", max_iter=300, random_state=42)
+        clf.fit(Xn, ty)
+        vp = clf.predict_proba(Vn)
+        vll = float(-np.log(np.maximum(vp[np.arange(len(vy)), vy], 1e-12)).mean())
+        if best is None or vll < best[0]:
+            best = (vll, clf, vp)
+    return best[1], best[2]
+
+
+def walk_forward(kind: str, X, Y, lr_, sr_, ts, sym: str, cooldown: int, first_year: int):
+    """Rolling yearly walk-forward of the whole training procedure.
+
+    For each test year Y: fit on everything before Y-1, pick C and the call
+    thresholds on year Y-1 only, then trade year Y once. Nothing from Y or later
+    is ever seen while choosing. The last fold (train < 2025, pick on 2025,
+    trade 2026) is exactly the model that ships.
+    """
+    last_year = dt.datetime.fromtimestamp(int(ts[-1]), tz=dt.timezone.utc).year
+    folds = []
+    for year in range(first_year, last_year + 1):
+        v0, t0, t1 = year_ts(year - 1), year_ts(year), year_ts(year + 1)
+        m_tr, m_va, m_te = ts < v0, (ts >= v0) & (ts < t0), (ts >= t0) & (ts < t1)
+        if m_tr.sum() < 1500 or m_va.sum() < 500 or m_te.sum() < 300:
+            continue
+        tx, ty = X[m_tr], Y[m_tr]
+        mean = tx.mean(axis=0)
+        std = np.maximum(tx.std(axis=0), 1e-3)
+        Xn, Vn, Un = (tx - mean) / std, (X[m_va] - mean) / std, (X[m_te] - mean) / std
+        vy, uy = Y[m_va], Y[m_te]
+        clf, vp = fit_linear(kind, Xn, ty, Vn, vy)
+        up = clf.predict_proba(Un)
+        _, _, thr, _, ust = evaluate_model_on_splits(
+            vp, up, vy, uy, ts[m_va], ts[m_te], lr_[m_va], sr_[m_va], lr_[m_te], sr_[m_te], sym, cooldown
+        )
+        folds.append(dict(
+            label=str(year), calls=int(ust["calls"]), net_r=round(float(ust["net_r"]), 2),
+            pf=round(float(ust["pf"]), 3), gross_win=round(float(ust["gross_win"]), 3),
+            gross_loss=round(float(ust["gross_loss"]), 3), win_rate=round(float(ust["wr"]), 4),
+            gate_prob=thr[0], gate_gap=thr[1],
+        ))
+        print(f"    walk-forward {year}: {ust['calls']:>4}t {ust['net_r']:>+7.1f}R PF={ust['pf']:.2f}")
+    return folds
+
+
+def gate(calls: int, pf: float, net_r: float, months_pos, folds) -> tuple[bool, str]:
+    """Mirror of talyon-core market_models::evidence_gate (keep the two in step)."""
+    MIN_CALLS, MIN_PF = 50, 1.10
+    if folds:
+        calls = sum(f["calls"] for f in folds)
+        gw = sum(f["gross_win"] for f in folds)
+        gl = sum(f["gross_loss"] for f in folds)
+        net_r = sum(f["net_r"] for f in folds)
+        pf = gw / gl if gl > 1e-9 else (9.99 if gw > 0 else 0.0)
+        up, total = sum(1 for f in folds if f["net_r"] > 0), len(folds)
+        breadth = (up, total, 3 * up >= 2 * total, "years")
+    elif len(months_pos) >= 2 and months_pos[1] > 0:
+        breadth = (months_pos[0], months_pos[1], 2 * months_pos[0] >= months_pos[1], "months")
+    else:
+        breadth = None
+    if calls < MIN_CALLS:
+        return False, f"made only {calls} unseen trades (needs {MIN_CALLS})"
+    if net_r <= 0 or pf < 1.0:
+        return False, f"lost money on unseen data ({net_r:+.1f}R, PF {pf:.2f})"
+    if pf < MIN_PF:
+        return False, f"edge too thin (PF {pf:.2f}, needs {MIN_PF:.2f})"
+    if breadth and not breadth[2]:
+        return False, f"profitable in only {breadth[0]} of {breadth[1]} unseen {breadth[3]}"
+    return True, f"passed: {calls} trades, {net_r:+.1f}R, PF {pf:.2f}"
+
+
 def export_per_market_json(
     sym: str, cand: dict, mean: np.ndarray, std: np.ndarray,
     decision_tf: int, horizon: int, sl_mult: float, tp_mult: float,
@@ -117,7 +199,8 @@ def export_per_market_json(
     return payload
 
 
-def run_single_market(fp: Path, decision_tf: int, horizon: int, sl_mult: float, tp_mult: float, out_dir: Path | None):
+def run_single_market(fp: Path, decision_tf: int, horizon: int, sl_mult: float, tp_mult: float, out_dir: Path | None,
+                      wf_from: int | None = None):
     sym = fp.stem
     res = mtf.build_symbol_dataset(fp, decision_tf, horizon, sl_mult, tp_mult)
     if res is None:
@@ -255,6 +338,16 @@ def run_single_market(fp: Path, decision_tf: int, horizon: int, sl_mult: float, 
         out_dir.mkdir(parents=True, exist_ok=True)
         # Always export the best low-capacity linear model per market
         payload = export_per_market_json(sym, best_lin, mean, std, decision_tf, horizon, sl_mult, tp_mult, len(tx), len(vx), len(ux), ubase)
+        if wf_from is not None:
+            kind = "l1" if best_lin["name"].startswith("SparseL1") else "l2"
+            folds = walk_forward(kind, X, Y, lr_, sr_, ts, sym, cooldown, wf_from)
+            if folds:
+                payload["walk_forward"] = {"folds": folds}
+        ok, why = gate(payload["unseen_calls"], payload["unseen_pf"], payload["unseen_net_r"],
+                       payload["unseen_months_pos"], payload.get("walk_forward", {}).get("folds"))
+        payload["gate_pass"] = ok
+        payload["gate_reason"] = why
+        print(f"  GATE {sym}: {'PASS' if ok else 'FAIL'} - {why}")
         (out_dir / f"{sym}.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
     return dict(sym=sym, best=best_c, best_lin=best_lin, deep=cands[-1], rule=best_rule, vbase=vbase, ubase=ubase)
@@ -269,6 +362,8 @@ def main():
     ap.add_argument("--sl-mult", type=float, default=1.5)
     ap.add_argument("--tp-mult", type=float, default=2.25)
     ap.add_argument("--symbols", nargs="*", default=None)
+    ap.add_argument("--walk-forward-from", type=int, default=None,
+                    help="first test year of the rolling yearly walk-forward (e.g. 2021); written into each model JSON")
     args = ap.parse_args()
 
     order = args.symbols or ["XAUUSD", "NAS100", "SPX500", "GER40", "UK100", "EURUSD", "GBPUSD", "USDJPY", "USDCAD", "AUDUSD", "EURJPY", "GBPJPY"]
@@ -278,7 +373,8 @@ def main():
         if not fp.exists():
             print(f"MISSING cache: {fp}")
             continue
-        s = run_single_market(fp, args.decision_tf, args.horizon, args.sl_mult, args.tp_mult, args.out_dir)
+        s = run_single_market(fp, args.decision_tf, args.horizon, args.sl_mult, args.tp_mult, args.out_dir,
+                              args.walk_forward_from)
         if s:
             summaries.append(s)
 

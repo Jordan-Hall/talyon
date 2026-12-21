@@ -357,7 +357,7 @@ def sim_signals(pred_dir: np.ndarray, mask_call: np.ndarray, ts: np.ndarray, sym
             else:
                 i += 1
     if not trades_r:
-        return dict(calls=0, wr=0.0, net_r=0.0, pf=0.0, max_dd=0.0, avg_r=0.0,
+        return dict(calls=0, wr=0.0, net_r=0.0, pf=0.0, max_dd=0.0, avg_r=0.0, gross_win=0.0, gross_loss=0.0,
                     months_pos=(0, 0), weeks_pos=(0, 0), days_pos=(0, 0), syms_pos=(0, 0), by_class={})
 
     order = np.argsort(trades_ts)
@@ -398,6 +398,8 @@ def sim_signals(pred_dir: np.ndarray, mask_call: np.ndarray, ts: np.ndarray, sym
         net_r=float(tr.sum()),
         avg_r=float(tr.mean()),
         pf=pf,
+        gross_win=gw,
+        gross_loss=gl,
         max_dd=max_dd,
         months_pos=(sum(1 for v in months.values() if v > 0), len(months)),
         weeks_pos=(sum(1 for v in weeks.values() if v > 0), len(weeks)),

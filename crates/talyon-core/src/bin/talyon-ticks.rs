@@ -151,8 +151,14 @@ fn run() -> Result<(), String> {
             println!("exported {} {} bars to {out_path}", bars.len(), symbol);
             Ok(())
         }
+        "export-m1" => {
+            let out_path = need(&a, "out")?;
+            let n = export_m1(&store, &symbol, BrokerZone::NewYorkServer, &a, out_path)?;
+            println!("exported {n} {symbol} minutes to {out_path}");
+            Ok(())
+        }
         _ => Err(
-            "usage: talyon-ticks info|fill|replay|portfolio|export-bars --store DIR ... (see the source header)"
+            "usage: talyon-ticks info|fill|replay|portfolio|export-bars|export-m1 --store DIR ... (see the source header)"
                 .into(),
         ),
     }
@@ -336,6 +342,124 @@ fn bars_from_store(
     }
     eprintln!("{} {tf} candles built from the held ticks", out.len());
     Ok(out)
+}
+
+/// One UTC minute of ticks, as the model trainers read it
+/// (`tools/discover_mtf_spot_strategies.py::build_symbol_dataset`).
+#[derive(Default)]
+struct Minute {
+    ts: i64,
+    open: f64,
+    high: f64,
+    low: f64,
+    close: f64,
+    ticks: f64,
+    up: f64,
+    down: f64,
+    abs_move: f64,
+    spread_sum: f64,
+    spread_max: f64,
+}
+
+impl Minute {
+    fn row(&self) -> [f64; 11] {
+        [
+            self.ts as f64,
+            self.open,
+            self.high,
+            self.low,
+            self.close,
+            self.ticks,
+            self.up,
+            self.down,
+            self.abs_move,
+            self.spread_sum / self.ticks.max(1.0),
+            self.spread_max,
+        ]
+    }
+}
+
+/// Writes every held day as 1-minute rows of 11 little-endian f64:
+/// UTC minute start, bid open/high/low/close, ticks, bid upticks, downticks,
+/// summed absolute bid moves, mean and max spread (ask - bid, price units).
+/// `--from`/`--to` (YYYY-MM-DD, broker days) narrow it. Returns the minutes written.
+fn export_m1(
+    store: &TickStore,
+    symbol: &str,
+    zone: BrokerZone,
+    a: &HashMap<String, String>,
+    out_path: &str,
+) -> Result<usize, String> {
+    use std::io::Write;
+    let days = store.days(symbol);
+    let first = a.get("from").and_then(|d| ticks::parse_day(d));
+    let last = a.get("to").and_then(|d| ticks::parse_day(d));
+    let part = format!("{out_path}.part");
+    let mut file =
+        std::io::BufWriter::new(std::fs::File::create(&part).map_err(|e| format!("{part}: {e}"))?);
+    let mut written = 0usize;
+    let mut cur: Option<Minute> = None;
+    let mut prev_bid: Option<f64> = None;
+    let mut emit =
+        |m: &Minute, file: &mut std::io::BufWriter<std::fs::File>| -> Result<(), String> {
+            for v in m.row() {
+                file.write_all(&v.to_le_bytes())
+                    .map_err(|e| e.to_string())?;
+            }
+            written += 1;
+            Ok(())
+        };
+    for day in days
+        .into_iter()
+        .filter(|d| first.is_none_or(|f| *d >= f) && last.is_none_or(|l| *d < l))
+    {
+        let held = store.load_day(symbol, day)?.unwrap_or_default();
+        let offset = broker_offset(day * 86_400, zone);
+        for t in &held {
+            let utc_s = t.time_ms.div_euclid(1000) - offset;
+            let minute = utc_s.div_euclid(60) * 60;
+            let spread = (t.ask - t.bid).max(0.0);
+            let m = match cur.as_mut() {
+                Some(m) if m.ts == minute => m,
+                Some(m) if minute < m.ts => continue, // never step back in time
+                _ => {
+                    if let Some(done) = cur.take() {
+                        emit(&done, &mut file)?;
+                    }
+                    cur.insert(Minute {
+                        ts: minute,
+                        open: t.bid,
+                        high: t.bid,
+                        low: t.bid,
+                        ..Minute::default()
+                    })
+                }
+            };
+            m.high = m.high.max(t.bid);
+            m.low = m.low.min(t.bid);
+            m.close = t.bid;
+            m.ticks += 1.0;
+            if let Some(p) = prev_bid {
+                let d = t.bid - p;
+                if d > 0.0 {
+                    m.up += 1.0;
+                } else if d < 0.0 {
+                    m.down += 1.0;
+                }
+                m.abs_move += d.abs();
+            }
+            m.spread_sum += spread;
+            m.spread_max = m.spread_max.max(spread);
+            prev_bid = Some(t.bid);
+        }
+    }
+    if let Some(done) = cur.take() {
+        emit(&done, &mut file)?;
+    }
+    file.flush().map_err(|e| e.to_string())?;
+    drop(file);
+    std::fs::rename(&part, out_path).map_err(|e| format!("{out_path}: {e}"))?;
+    Ok(written)
 }
 
 /// The offset at broker-clock second `broker`.
