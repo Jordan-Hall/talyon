@@ -135,6 +135,144 @@ pub struct PerMarketModel {
     pub unseen_weeks_pos: Vec<usize>,
     #[serde(default)]
     pub unseen_days_pos: Vec<usize>,
+    /// Rolling yearly walk-forward results, when the trainer wrote them.
+    #[serde(default)]
+    pub walk_forward: Option<WalkForward>,
+}
+
+/// One walk-forward test period: trained on everything before it, thresholds
+/// picked on the year before it, then traded once on it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WalkForwardFold {
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub calls: usize,
+    #[serde(default)]
+    pub net_r: f64,
+    #[serde(default)]
+    pub pf: f64,
+    #[serde(default)]
+    pub gross_win: f64,
+    #[serde(default)]
+    pub gross_loss: f64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WalkForward {
+    #[serde(default)]
+    pub folds: Vec<WalkForwardFold>,
+}
+
+/// Fewest unseen trades before a profit factor means anything.
+pub const GATE_MIN_CALLS: usize = 50;
+/// Unseen profit factor a model or rule needs to be allowed to call trades.
+pub const GATE_MIN_PF: f64 = 1.10;
+
+/// Whether a model or rule has earned the right to call trades.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EvidenceGate {
+    pub pass: bool,
+    /// "verified" (passes), "watch" (roughly break-even) or "research" (loses or too few trades).
+    pub status: &'static str,
+    /// Plain-English reason, for the explanation shown to the trader.
+    pub reason: String,
+}
+
+/// The one test every model and rule must pass before it may call a trade:
+/// at least [`GATE_MIN_CALLS`] trades on data it never saw, profit factor of
+/// at least [`GATE_MIN_PF`], net profit, and profit in most periods (walk-forward
+/// folds when the trainer wrote them, otherwise unseen months).
+pub fn evidence_gate(
+    calls: usize,
+    pf: f64,
+    net_r: f64,
+    months_pos: &[usize],
+    walk_forward: Option<&WalkForward>,
+) -> EvidenceGate {
+    let folds = walk_forward
+        .map(|w| w.folds.as_slice())
+        .filter(|f| !f.is_empty());
+    let (calls, pf, net_r, breadth) = match folds {
+        Some(folds) => {
+            let calls: usize = folds.iter().map(|f| f.calls).sum();
+            let gw: f64 = folds.iter().map(|f| f.gross_win).sum();
+            let gl: f64 = folds.iter().map(|f| f.gross_loss).sum();
+            let net: f64 = folds.iter().map(|f| f.net_r).sum();
+            let pf = if gl > 1e-9 {
+                gw / gl
+            } else if gw > 0.0 {
+                9.99
+            } else {
+                0.0
+            };
+            let up = folds.iter().filter(|f| f.net_r > 0.0).count();
+            // Two thirds of the walk-forward years must make money.
+            (
+                calls,
+                pf,
+                net,
+                Some((up, folds.len(), 3 * up >= 2 * folds.len())),
+            )
+        }
+        None => {
+            let breadth = match months_pos {
+                [up, total, ..] if *total > 0 => Some((*up, *total, 2 * up >= *total)),
+                _ => None,
+            };
+            (calls, pf, net_r, breadth)
+        }
+    };
+    let periods = if folds.is_some() { "years" } else { "months" };
+    let fail = if calls < GATE_MIN_CALLS {
+        Some(format!(
+            "made only {calls} trades on unseen data (needs {GATE_MIN_CALLS})"
+        ))
+    } else if net_r <= 0.0 || pf < 1.0 {
+        Some(format!(
+            "lost money on unseen data ({net_r:+.1}R, profit factor {pf:.2})"
+        ))
+    } else if pf < GATE_MIN_PF {
+        Some(format!(
+            "showed too thin an edge on unseen data (profit factor {pf:.2}, needs {GATE_MIN_PF:.2})"
+        ))
+    } else if let Some((up, total, false)) = breadth {
+        Some(format!(
+            "was profitable in only {up} of {total} unseen {periods}"
+        ))
+    } else {
+        None
+    };
+    match fail {
+        None => EvidenceGate {
+            pass: true,
+            status: "verified",
+            reason: format!(
+                "passed the unseen-data test: {calls} trades, {net_r:+.1}R, profit factor {pf:.2}"
+            ),
+        },
+        Some(reason) => EvidenceGate {
+            pass: false,
+            status: if calls >= GATE_MIN_CALLS && pf >= 1.0 && net_r > 0.0 {
+                "watch"
+            } else {
+                "research"
+            },
+            reason,
+        },
+    }
+}
+
+impl PerMarketModel {
+    pub fn gate(&self) -> EvidenceGate {
+        evidence_gate(
+            self.unseen_calls,
+            self.unseen_pf,
+            self.unseen_net_r,
+            &self.unseen_months_pos,
+            self.walk_forward.as_ref(),
+        )
+    }
 }
 
 fn default_tf_min() -> u32 {
@@ -204,6 +342,20 @@ pub struct DiscoveredRule {
     pub unseen_months_pos: Vec<usize>,
     #[serde(default)]
     pub unseen_weeks_pos: Vec<usize>,
+    #[serde(default)]
+    pub walk_forward: Option<WalkForward>,
+}
+
+impl DiscoveredRule {
+    pub fn gate(&self) -> EvidenceGate {
+        evidence_gate(
+            self.unseen_calls,
+            self.unseen_pf,
+            self.unseen_net_r,
+            &self.unseen_months_pos,
+            self.walk_forward.as_ref(),
+        )
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -793,6 +945,7 @@ pub fn builtin_verified_rules() -> Vec<DiscoveredRule> {
             unseen_max_dd: 8.5,
             unseen_months_pos: vec![8, 11],
             unseen_weeks_pos: vec![19, 30],
+            walk_forward: None,
         },
         DiscoveredRule {
             symbol: "USDJPY".into(),
@@ -835,6 +988,7 @@ pub fn builtin_verified_rules() -> Vec<DiscoveredRule> {
             unseen_max_dd: 8.0,
             unseen_months_pos: vec![5, 6],
             unseen_weeks_pos: vec![11, 14],
+            walk_forward: None,
         },
         DiscoveredRule {
             symbol: "EURJPY".into(),
@@ -878,6 +1032,7 @@ pub fn builtin_verified_rules() -> Vec<DiscoveredRule> {
             unseen_max_dd: 7.3,
             unseen_months_pos: vec![6, 10],
             unseen_weeks_pos: vec![15, 24],
+            walk_forward: None,
         },
         DiscoveredRule {
             symbol: "NAS100".into(),
@@ -914,6 +1069,7 @@ pub fn builtin_verified_rules() -> Vec<DiscoveredRule> {
             unseen_max_dd: 31.5,
             unseen_months_pos: vec![3, 10],
             unseen_weeks_pos: vec![19, 42],
+            walk_forward: None,
         },
         DiscoveredRule {
             symbol: "EURJPY".into(),
@@ -956,6 +1112,7 @@ pub fn builtin_verified_rules() -> Vec<DiscoveredRule> {
             unseen_max_dd: 5.6,
             unseen_months_pos: vec![4, 5],
             unseen_weeks_pos: vec![8, 11],
+            walk_forward: None,
         },
         DiscoveredRule {
             symbol: "GBPJPY".into(),
@@ -999,6 +1156,7 @@ pub fn builtin_verified_rules() -> Vec<DiscoveredRule> {
             unseen_max_dd: 4.3,
             unseen_months_pos: vec![2, 6],
             unseen_weeks_pos: vec![2, 8],
+            walk_forward: None,
         },
         DiscoveredRule {
             symbol: "XAUUSD".into(),
@@ -1041,6 +1199,7 @@ pub fn builtin_verified_rules() -> Vec<DiscoveredRule> {
             unseen_max_dd: 3.7,
             unseen_months_pos: vec![2, 4],
             unseen_weeks_pos: vec![2, 7],
+            walk_forward: None,
         },
     ]
 }
@@ -1064,6 +1223,37 @@ pub fn load_verified_rules(models_dir: &Path) -> Vec<DiscoveredRule> {
         }
     }
     builtin_verified_rules()
+}
+
+/// The evidence gate for a global swing/scalp model file: its holdout trades,
+/// and its holdout log-loss must beat always guessing the base rates.
+pub fn global_gate(v: &serde_json::Value) -> EvidenceGate {
+    let f = |k: &str| v.get(k).and_then(|x| x.as_f64()).unwrap_or(0.0);
+    trade_model_gate(
+        v.get("holdout_calls").and_then(|x| x.as_u64()).unwrap_or(0) as usize,
+        f("holdout_pf"),
+        f("holdout_net_r"),
+        f("holdout_logloss"),
+        f("baseline_logloss"),
+    )
+}
+
+fn trade_model_gate(
+    calls: usize,
+    pf: f64,
+    net_r: f64,
+    logloss: f64,
+    baseline: f64,
+) -> EvidenceGate {
+    let gate = evidence_gate(calls, pf, net_r, &[], None);
+    if gate.pass && !(logloss > 0.0 && logloss < baseline) {
+        return EvidenceGate {
+            pass: false,
+            status: "research",
+            reason: "predicts no better than base rates on unseen data".into(),
+        };
+    }
+    gate
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1102,11 +1292,7 @@ pub fn list_model_catalogue(models_dir: &Path) -> Vec<ModelCatalogueEntry> {
                     unseen_pf: pf,
                     unseen_max_dd: 0.0,
                     unseen_months_pos: Vec::new(),
-                    status: if pf >= 1.05 {
-                        "verified".into()
-                    } else {
-                        "baseline".into()
-                    },
+                    status: global_gate(&v).status.into(),
                 });
             }
         }
@@ -1125,13 +1311,7 @@ pub fn list_model_catalogue(models_dir: &Path) -> Vec<ModelCatalogueEntry> {
         for p in files {
             if let Ok(raw) = std::fs::read_to_string(&p) {
                 if let Ok(m) = serde_json::from_str::<PerMarketModel>(&raw) {
-                    let status = if m.unseen_pf >= 1.10 && m.unseen_net_r > 0.0 {
-                        "verified".into()
-                    } else if m.unseen_pf >= 1.0 {
-                        "watch".into()
-                    } else {
-                        "research".into()
-                    };
+                    let status = m.gate().status.to_string();
                     out.push(ModelCatalogueEntry {
                         id: format!("market:{}", m.symbol),
                         symbol: m.symbol,
@@ -1530,6 +1710,14 @@ pub fn compile_deterministic_strategy(rule: &DiscoveredRule) -> DeterministicStr
 /// Evaluate a symbol using per-market 7-TF models + verified discovered rules + global fallback,
 /// then pass the result through Market-Structure Exits & the Discipline Gate.
 #[cfg(not(target_arch = "wasm32"))]
+fn no_model_gate() -> EvidenceGate {
+    EvidenceGate {
+        pass: false,
+        status: "research",
+        reason: "has no trained model installed".into(),
+    }
+}
+
 pub fn decide_trade(
     models_dir: &Path,
     symbol: &str,
@@ -1578,9 +1766,10 @@ pub fn decide_trade(
 
     // 1) Check verified per-market discovered rules first
     let rules = load_verified_rules(models_dir);
+    // Only rules that passed the unseen-data test may fire.
     let matched_rule = rules
         .iter()
-        .find(|r| normalize_symbol(&r.symbol) == sym && r.matches(&feats))
+        .find(|r| normalize_symbol(&r.symbol) == sym && r.gate().pass && r.matches(&feats))
         .cloned();
 
     // 2) Load dedicated per-market 7-TF model, else fallback to global swing/scalp TradeModel
@@ -1596,6 +1785,7 @@ pub fn decide_trade(
         tp_mult,
         gate_p,
         gate_g,
+        model_gate,
     ) = if let Some(ref mm) = market_model {
         let (p, dr) = mm.predict_features(&feats);
         (
@@ -1609,6 +1799,7 @@ pub fn decide_trade(
             mm.tp_mult,
             mm.gate_prob,
             mm.gate_gap,
+            mm.gate(),
         )
     } else {
         let prof = if mode.eq_ignore_ascii_case("scalp") {
@@ -1634,6 +1825,13 @@ pub fn decide_trade(
                         tpm,
                         0.45,
                         0.08,
+                        trade_model_gate(
+                            tm.holdout_calls,
+                            tm.holdout_pf,
+                            tm.holdout_net_r,
+                            tm.holdout_logloss,
+                            tm.baseline_logloss,
+                        ),
                     )
                 } else {
                     (
@@ -1647,6 +1845,7 @@ pub fn decide_trade(
                         2.25,
                         0.45,
                         0.08,
+                        no_model_gate(),
                     )
                 }
             } else {
@@ -1661,6 +1860,7 @@ pub fn decide_trade(
                     2.25,
                     0.45,
                     0.08,
+                    no_model_gate(),
                 )
             }
         } else {
@@ -1675,6 +1875,7 @@ pub fn decide_trade(
                 2.25,
                 0.45,
                 0.08,
+                no_model_gate(),
             )
         }
     };
@@ -1704,7 +1905,7 @@ pub fn decide_trade(
         sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         let top = sorted[2];
         let sec = sorted[1];
-        if top >= gate_p && (top - sec) >= gate_g {
+        if model_gate.pass && top >= gate_p && (top - sec) >= gate_g {
             if probs[0] >= probs[1] && probs[0] >= probs[2] {
                 raw_signal = "BUY".into();
                 confidence = probs[0];
@@ -1767,6 +1968,14 @@ pub fn decide_trade(
                 discipline.checklist.len()
             )
         }
+    } else if !model_gate.pass {
+        format!(
+            "WAIT on {sym}: the {model_used} model is research-only and may not call trades — it {}. Buy {:.1}% / Sell {:.1}% / Flat {:.1}% shown for information.",
+            model_gate.reason,
+            probs[0] * 100.0,
+            probs[1] * 100.0,
+            probs[2] * 100.0
+        )
     } else if final_action == "WAIT" && raw_signal != "WAIT" {
         format!(
             "Model leaned {raw_signal} ({:.1}% conf via {model_used}), but Discipline Gate blocked execution: {}",
@@ -2139,6 +2348,98 @@ mod tests {
             detect_symbol_in_question("Any setup on nasdaq?"),
             Some("NAS100".into())
         );
+    }
+
+    #[test]
+    fn evidence_gate_needs_enough_profitable_unseen_trades() {
+        // Live hub figures, Dec 2026: USDCAD passes, AUDUSD and UK100 do not.
+        assert!(evidence_gate(66, 1.13, 5.1, &[6, 10], None).pass);
+        let audusd = evidence_gate(1183, 0.70, -239.6, &[0, 10], None);
+        assert!(!audusd.pass);
+        assert_eq!(audusd.status, "research");
+        assert!(!evidence_gate(18, 1.21, 1.8, &[1, 1], None).pass);
+        let eurusd = evidence_gate(1082, 1.0, 0.26, &[4, 10], None);
+        assert!(!eurusd.pass);
+        assert_eq!(eurusd.status, "watch");
+        assert!(!evidence_gate(200, 1.3, 20.0, &[3, 10], None).pass);
+    }
+
+    #[test]
+    fn walk_forward_folds_override_the_single_holdout() {
+        let fold = |net_r: f64, gw: f64, gl: f64| WalkForwardFold {
+            label: String::new(),
+            calls: 40,
+            net_r,
+            pf: gw / gl,
+            gross_win: gw,
+            gross_loss: gl,
+        };
+        let good = WalkForward {
+            folds: vec![
+                fold(6.0, 30.0, 24.0),
+                fold(4.0, 28.0, 24.0),
+                fold(-1.0, 22.0, 23.0),
+            ],
+        };
+        // A losing single holdout is ignored once walk-forward years exist.
+        assert!(evidence_gate(10, 0.5, -3.0, &[], Some(&good)).pass);
+        let bad = WalkForward {
+            folds: vec![
+                fold(12.0, 40.0, 28.0),
+                fold(-1.0, 22.0, 23.0),
+                fold(-1.0, 22.0, 23.0),
+            ],
+        };
+        let g = evidence_gate(500, 1.5, 50.0, &[10, 10], Some(&bad));
+        assert!(!g.pass);
+        assert!(g.reason.contains("1 of 3 unseen years"), "{}", g.reason);
+    }
+
+    fn write_model(dir: &Path, sym: &str, calls: usize, pf: f64, net_r: f64) {
+        let mkt = dir.join("markets");
+        std::fs::create_dir_all(&mkt).unwrap();
+        // Weights that always lean hard to BUY, so only the gate can say WAIT.
+        let weights = vec![0.0; 3 * MTF_FEATURES];
+        let m = serde_json::json!({
+            "symbol": sym, "mean": vec![0.0; MTF_FEATURES], "std": vec![1.0; MTF_FEATURES],
+            "weights": weights, "bias": [4.0, 0.0, 0.0], "model_name": "test",
+            "unseen_calls": calls, "unseen_pf": pf, "unseen_net_r": net_r,
+            "unseen_months_pos": [6, 10],
+        });
+        std::fs::write(mkt.join(format!("{sym}.json")), m.to_string()).unwrap();
+        std::fs::write(
+            mkt.join("discovered_rules.json"),
+            r#"{"schema":"t","verified_rules":[{"symbol":"NONE","side":"LONG","rule_text":"x","conditions":[]}]}"#,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_model_that_failed_unseen_data_only_waits() {
+        let tmp = std::env::temp_dir().join(format!("mm-gate-{}", std::process::id()));
+        let bars = synth_bars(240);
+        let cfg = DisciplineConfig::default();
+        write_model(&tmp, "AUDUSD", 1183, 0.70, -239.6);
+        let d = decide_trade(&tmp, "AUDUSD", "auto", &bars, None, &cfg);
+        assert_eq!(d.raw_signal, "WAIT");
+        assert_eq!(d.action, "WAIT");
+        assert!(d.explanation.contains("research-only"), "{}", d.explanation);
+        assert!(d.p_buy > 0.9);
+        write_model(&tmp, "USDCAD", 66, 1.13, 5.1);
+        let d = decide_trade(&tmp, "USDCAD", "auto", &bars, None, &cfg);
+        assert_eq!(d.raw_signal, "BUY");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn a_rule_that_failed_unseen_data_never_fires() {
+        // The built-in GER40 rule: 123 unseen trades, PF 1.31, 8 of 11 months up.
+        let mut rule = builtin_verified_rules().remove(0);
+        assert!(rule.gate().pass);
+        rule.unseen_calls = 15;
+        assert!(!rule.gate().pass);
+        rule.unseen_calls = 123;
+        assert!(rule.gate().pass);
     }
 
     #[test]
