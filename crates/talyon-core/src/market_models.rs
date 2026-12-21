@@ -1235,6 +1235,9 @@ pub fn global_gate(v: &serde_json::Value) -> EvidenceGate {
         f("holdout_net_r"),
         f("holdout_logloss"),
         f("baseline_logloss"),
+        v.get("walk_forward")
+            .and_then(|w| serde_json::from_value::<WalkForward>(w.clone()).ok())
+            .as_ref(),
     )
 }
 
@@ -1244,8 +1247,9 @@ fn trade_model_gate(
     net_r: f64,
     logloss: f64,
     baseline: f64,
+    walk_forward: Option<&WalkForward>,
 ) -> EvidenceGate {
-    let gate = evidence_gate(calls, pf, net_r, &[], None);
+    let gate = evidence_gate(calls, pf, net_r, &[], walk_forward);
     if gate.pass && !(logloss > 0.0 && logloss < baseline) {
         return EvidenceGate {
             pass: false,
@@ -1835,6 +1839,7 @@ pub fn decide_trade(
                                 tm.holdout_net_r,
                                 tm.holdout_logloss,
                                 tm.baseline_logloss,
+                                tm.walk_forward.as_ref(),
                             ),
                         )
                     } else {
@@ -2471,6 +2476,34 @@ mod tests {
         let d = decide_trade(&tmp, "AUDUSD", "auto", &bars, None, &cfg);
         assert!(d.model_used.starts_with("AUDUSD"), "{}", d.model_used);
         assert_eq!(d.raw_signal, "WAIT");
+        // A global model whose single holdout passed, but whose year-by-year
+        // walk-forward lost money, keeps the market model too.
+        let mut v: serde_json::Value =
+            serde_json::from_str(&global(486, 1.152, 37.2)).unwrap();
+        let fold = |label: &str, calls: usize, net: f64, gw: f64, gl: f64| {
+            serde_json::json!({"label": label, "calls": calls, "net_r": net,
+                               "gross_win": gw, "gross_loss": gl})
+        };
+        v["walk_forward"] = serde_json::json!({"folds": [
+            fold("2022", 630, -30.6, 340.0, 370.6),
+            fold("2023", 228, 31.6, 144.0, 112.4),
+            fold("2024", 621, -16.7, 330.0, 346.7),
+        ]});
+        assert!(!global_gate(&v).pass);
+        std::fs::write(tmp.join("swing.json"), v.to_string()).unwrap();
+        let d = decide_trade(&tmp, "AUDUSD", "auto", &bars, None, &cfg);
+        assert!(d.model_used.starts_with("AUDUSD"), "{}", d.model_used);
+        assert_eq!(d.raw_signal, "WAIT");
+        // Folds that hold up let it trade again.
+        v["walk_forward"] = serde_json::json!({"folds": [
+            fold("2022", 300, 30.0, 200.0, 170.0),
+            fold("2023", 300, 25.0, 190.0, 165.0),
+            fold("2024", 300, -5.0, 160.0, 165.0),
+        ]});
+        assert!(global_gate(&v).pass, "{}", global_gate(&v).reason);
+        std::fs::write(tmp.join("swing.json"), v.to_string()).unwrap();
+        let d = decide_trade(&tmp, "AUDUSD", "auto", &bars, None, &cfg);
+        assert_eq!(d.model_used, "global:swing");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

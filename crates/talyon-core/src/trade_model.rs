@@ -89,6 +89,10 @@ pub struct TradeModel {
     pub holdout: usize,
     pub holdout_logloss: f64,
     pub baseline_logloss: f64,
+    /// Year-by-year unseen results, when the trainer ran a walk-forward test.
+    /// The evidence gate then needs most years to be profitable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub walk_forward: Option<crate::market_models::WalkForward>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -594,6 +598,7 @@ impl TradeModel {
             holdout: hold.len(),
             holdout_logloss: 0.0,
             baseline_logloss: 0.0,
+            walk_forward: None,
         };
         let mut counts = [0.0; CLASSES];
         for s in train {
@@ -619,6 +624,7 @@ impl TradeModel {
         Ok(TradeModel {
             holdout_logloss: hold_loss,
             baseline_logloss: base_loss,
+            walk_forward: None,
             ..model
         })
     }
@@ -843,6 +849,7 @@ mod tests {
             holdout: 300,
             holdout_logloss: 0.9,
             baseline_logloss: 1.0,
+            walk_forward: None,
         };
         let p = m2.predict(&[0.5; FEATURES]);
         let sum = p.p_buy + p.p_sell + p.p_flat;
@@ -872,6 +879,7 @@ mod tests {
             holdout: 300,
             holdout_logloss: 0.96,
             baseline_logloss: 0.97,
+            walk_forward: None,
         };
         let pl = legacy.predict(&[0.2; FEATURES]);
         assert!(((pl.p_buy + pl.p_sell + pl.p_flat) - 1.0).abs() < 1e-9);

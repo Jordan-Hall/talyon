@@ -228,6 +228,8 @@ def compute_features_and_triple_barrier(
         & np.isfinite(atr_mean[idx]) & (atr_mean[idx] > 0.0)
     )
     idx = idx[ok]
+    # Bar index of each sample, for callers that need its time (walk-forward folds).
+    compute_features_and_triple_barrier.last_idx = idx
     if len(idx) == 0:
         empty = np.empty(0, dtype=np.float64)
         return np.empty((0, F), np.float32), np.empty(0, np.int32), empty, empty, empty
