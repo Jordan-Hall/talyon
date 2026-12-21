@@ -1772,7 +1772,9 @@ pub fn decide_trade(
         .find(|r| normalize_symbol(&r.symbol) == sym && r.gate().pass && r.matches(&feats))
         .cloned();
 
-    // 2) Load dedicated per-market 7-TF model, else fallback to global swing/scalp TradeModel
+    // 2) Use the dedicated per-market 7-TF model when it passed the unseen-data gate,
+    //    otherwise the global swing/scalp TradeModel. A failing market model is kept
+    //    only when the global model fails too, so the gate then answers WAIT.
     let market_model = load_per_market_model(models_dir, &sym);
     let (
         probs,
@@ -1786,53 +1788,70 @@ pub fn decide_trade(
         gate_p,
         gate_g,
         model_gate,
-    ) = if let Some(ref mm) = market_model {
-        let (p, dr) = mm.predict_features(&feats);
-        (
-            p,
-            dr,
-            format!("{}:{}", mm.symbol, mm.model_name),
-            mm.params,
-            mm.unseen_pf,
-            mm.unseen_net_r,
-            mm.sl_mult,
-            mm.tp_mult,
-            mm.gate_prob,
-            mm.gate_gap,
-            mm.gate(),
-        )
-    } else {
-        let prof = if mode.eq_ignore_ascii_case("scalp") {
-            "scalp"
-        } else {
-            "swing"
-        };
-        let gpath = models_dir.join(format!("{prof}.json"));
-        if let Ok(raw) = std::fs::read_to_string(&gpath) {
-            if let Ok(tm) = serde_json::from_str::<TradeModel>(&raw) {
-                if let Some(f24) = crate::trade_model::features_at(bars, bars.len() - 1) {
-                    let pr = tm.predict(&f24);
-                    let slm = if prof == "scalp" { 1.8 } else { 1.5 };
-                    let tpm = if prof == "scalp" { 2.7 } else { 2.25 };
-                    (
-                        [pr.p_buy, pr.p_sell, pr.p_flat],
-                        Vec::new(),
-                        format!("global:{prof}"),
-                        tm.weights.len() + tm.w1.len() + tm.w2.len() + tm.w3.len(),
-                        tm.holdout_pf,
-                        tm.holdout_net_r,
-                        slm,
-                        tpm,
-                        0.45,
-                        0.08,
-                        trade_model_gate(
-                            tm.holdout_calls,
+    ) = {
+        let market_choice = market_model.as_ref().map(|mm| {
+            let (p, dr) = mm.predict_features(&feats);
+            (
+                p,
+                dr,
+                format!("{}:{}", mm.symbol, mm.model_name),
+                mm.params,
+                mm.unseen_pf,
+                mm.unseen_net_r,
+                mm.sl_mult,
+                mm.tp_mult,
+                mm.gate_prob,
+                mm.gate_gap,
+                mm.gate(),
+            )
+        });
+        let global_choice = || {
+            let prof = if mode.eq_ignore_ascii_case("scalp") {
+                "scalp"
+            } else {
+                "swing"
+            };
+            let gpath = models_dir.join(format!("{prof}.json"));
+            if let Ok(raw) = std::fs::read_to_string(&gpath) {
+                if let Ok(tm) = serde_json::from_str::<TradeModel>(&raw) {
+                    if let Some(f24) = crate::trade_model::features_at(bars, bars.len() - 1) {
+                        let pr = tm.predict(&f24);
+                        let slm = if prof == "scalp" { 1.8 } else { 1.5 };
+                        let tpm = if prof == "scalp" { 2.7 } else { 2.25 };
+                        (
+                            [pr.p_buy, pr.p_sell, pr.p_flat],
+                            Vec::new(),
+                            format!("global:{prof}"),
+                            tm.weights.len() + tm.w1.len() + tm.w2.len() + tm.w3.len(),
                             tm.holdout_pf,
                             tm.holdout_net_r,
-                            tm.holdout_logloss,
-                            tm.baseline_logloss,
-                        ),
-                    )
+                            slm,
+                            tpm,
+                            0.45,
+                            0.08,
+                            trade_model_gate(
+                                tm.holdout_calls,
+                                tm.holdout_pf,
+                                tm.holdout_net_r,
+                                tm.holdout_logloss,
+                                tm.baseline_logloss,
+                            ),
+                        )
+                    } else {
+                        (
+                            [1.0 / 3.0; 3],
+                            Vec::new(),
+                            "none".into(),
+                            0,
+                            0.0,
+                            0.0,
+                            1.5,
+                            2.25,
+                            0.45,
+                            0.08,
+                            no_model_gate(),
+                        )
+                    }
                 } else {
                     (
                         [1.0 / 3.0; 3],
@@ -1863,20 +1882,16 @@ pub fn decide_trade(
                     no_model_gate(),
                 )
             }
-        } else {
-            (
-                [1.0 / 3.0; 3],
-                Vec::new(),
-                "none".into(),
-                0,
-                0.0,
-                0.0,
-                1.5,
-                2.25,
-                0.45,
-                0.08,
-                no_model_gate(),
-            )
+        };
+        match market_choice {
+            Some(m) if m.10.pass => m,
+            m => {
+                let g = global_choice();
+                match m {
+                    Some(m) if !g.10.pass => m,
+                    _ => g,
+                }
+            }
         }
     };
 
@@ -2428,6 +2443,34 @@ mod tests {
         write_model(&tmp, "USDCAD", 66, 1.13, 5.1);
         let d = decide_trade(&tmp, "USDCAD", "auto", &bars, None, &cfg);
         assert_eq!(d.raw_signal, "BUY");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn a_failing_market_model_falls_back_to_a_passing_global_model() {
+        let tmp = std::env::temp_dir().join(format!("mm-fallback-{}", std::process::id()));
+        let bars = synth_bars(240);
+        let cfg = DisciplineConfig::default();
+        write_model(&tmp, "AUDUSD", 1183, 0.70, -239.6);
+        let n = crate::trade_model::FEATURES;
+        let global = |calls: usize, pf: f64, net: f64| {
+            serde_json::json!({
+                "mean": vec![0.0; n], "std": vec![1.0; n], "weights": vec![0.0; 3 * n],
+                "bias": [4.0, 0.0, 0.0], "profile": "swing", "samples": 1000, "holdout": 400,
+                "holdout_calls": calls, "holdout_pf": pf, "holdout_net_r": net,
+                "holdout_logloss": 1.0, "baseline_logloss": 1.05
+            })
+            .to_string()
+        };
+        std::fs::write(tmp.join("swing.json"), global(486, 1.152, 37.2)).unwrap();
+        let d = decide_trade(&tmp, "AUDUSD", "auto", &bars, None, &cfg);
+        assert_eq!(d.model_used, "global:swing");
+        assert_eq!(d.raw_signal, "BUY");
+        // A global model that also fails keeps the market model, which only waits.
+        std::fs::write(tmp.join("swing.json"), global(486, 0.80, -50.0)).unwrap();
+        let d = decide_trade(&tmp, "AUDUSD", "auto", &bars, None, &cfg);
+        assert!(d.model_used.starts_with("AUDUSD"), "{}", d.model_used);
+        assert_eq!(d.raw_signal, "WAIT");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
