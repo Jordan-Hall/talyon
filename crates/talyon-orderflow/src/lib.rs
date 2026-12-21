@@ -27,6 +27,7 @@ extern crate alloc;
 
 pub mod book;
 pub mod crc32;
+pub mod crypto;
 pub mod detect;
 pub mod divergence;
 pub mod dom;

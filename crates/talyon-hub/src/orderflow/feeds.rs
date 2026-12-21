@@ -1,4 +1,6 @@
-//! The three public BTC feeds: sockets, reconnects, snapshots, resyncs.
+//! The three public crypto feeds (Bitcoin, and the coins in
+//! `talyon_orderflow::crypto::COINS`): sockets, reconnects, snapshots, resyncs.
+//! Each coin has its own sockets, engine task and flow.
 //!
 //! One task per venue owns its socket and sends raw text, stamped with the
 //! time it arrived, to one engine task. The engine task owns the readers and
@@ -16,7 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::{SinkExt, StreamExt};
-use talyon_orderflow::engine::btc_three_venues;
+use talyon_orderflow::crypto::{self, Coin};
 use talyon_orderflow::venues::BtcFeeds;
 use talyon_orderflow::{BookMsg, Normalized, VenueId};
 use tokio::sync::mpsc;
@@ -38,62 +40,78 @@ enum FeedMsg {
     Snapshot(String, i64),
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Venue {
     name: &'static str,
-    url: &'static str,
-    subscribe: &'static [&'static str],
+    /// Which coin, for logs.
+    coin: &'static str,
+    url: String,
+    subscribe: Vec<String>,
+    /// The update-id venue's REST snapshot; empty for the others.
+    snapshot_url: String,
 }
 
-const VENUES: [Venue; 3] = [
-    Venue {
-        name: "coinbase",
-        url: "wss://advanced-trade-ws.coinbase.com",
-        subscribe: &[
-            r#"{"type":"subscribe","product_ids":["BTC-USD"],"channel":"level2"}"#,
-            r#"{"type":"subscribe","product_ids":["BTC-USD"],"channel":"market_trades"}"#,
-            r#"{"type":"subscribe","product_ids":["BTC-USD"],"channel":"heartbeats"}"#,
-        ],
-    },
-    Venue {
-        name: "kraken",
-        url: "wss://ws.kraken.com/v2",
-        subscribe: &[
-            r#"{"method":"subscribe","params":{"channel":"book","symbol":["BTC/USD"],"depth":100,"snapshot":true},"req_id":1}"#,
-            r#"{"method":"subscribe","params":{"channel":"trade","symbol":["BTC/USD"],"snapshot":false},"req_id":2}"#,
-        ],
-    },
-    Venue {
-        name: "binance",
-        // Binance.US: Binance.com refuses the server's address ("restricted location", 14 Nov 2026).
-        url: "wss://stream.binance.us:9443/stream?streams=btcusdt@depth@100ms/btcusdt@trade",
-        subscribe: &[],
-    },
-];
-const SNAPSHOT_URL: &str = "https://api.binance.us/api/v3/depth?symbol=BTCUSDT&limit=1000";
+/// Internal feed names, numbered as the engine numbers the venues.
+const NAMES: [&str; 3] = ["coinbase", "kraken", "binance"];
 
-/// Start BTC order flow when `[orderflow] btc = true`.
+fn venues(c: &Coin) -> [Venue; 3] {
+    [
+        Venue {
+            name: NAMES[0],
+            coin: c.unit,
+            url: "wss://advanced-trade-ws.coinbase.com".into(),
+            subscribe: c.coinbase_subscribe(),
+            snapshot_url: String::new(),
+        },
+        Venue {
+            name: NAMES[1],
+            coin: c.unit,
+            url: "wss://ws.kraken.com/v2".into(),
+            subscribe: c.kraken_subscribe(),
+            snapshot_url: String::new(),
+        },
+        Venue {
+            name: NAMES[2],
+            coin: c.unit,
+            // Binance.US: Binance.com refuses the server's address ("restricted location", 14 Nov 2026).
+            url: c.binance_url(),
+            subscribe: Vec::new(),
+            snapshot_url: c.binance_snapshot_url(),
+        },
+    ]
+}
+
+/// Start crypto order flow when `[orderflow] btc = true`: Bitcoin and every
+/// other coin in `crypto::COINS`. Bitcoin keeps `keep_mb` of history; each
+/// other coin half of it. Members' order-flow alerts follow Bitcoin only.
 pub fn spawn(hub: &Arc<Hub>) {
     if !hub.cfg.orderflow.btc {
         return;
     }
-    let limits = Limits {
-        bytes: hub.cfg.orderflow.keep_mb.max(8) * 1024 * 1024,
-        keep_ms: hub.cfg.orderflow.keep_minutes.max(5) * 60_000,
-    };
-    let flow = Flow::new(btc_three_venues("BTCUSD"), limits);
-    hub.orderflow.add(flow.clone());
-    let (tx, rx) = mpsc::channel::<FeedMsg>(QUEUE);
-    let mut resyncs = Vec::new();
-    for (i, v) in VENUES.iter().enumerate() {
-        let (rtx, rrx) = mpsc::channel::<()>(4);
-        resyncs.push(rtx);
-        tokio::spawn(venue_task(i, *v, tx.clone(), rrx, hub.http.clone()));
+    let keep_ms = hub.cfg.orderflow.keep_minutes.max(5) * 60_000;
+    let mb = hub.cfg.orderflow.keep_mb.max(8);
+    for coin in crypto::COINS {
+        let btc = coin == crypto::BTC;
+        let limits = Limits {
+            bytes: if btc { mb } else { (mb / 2).max(8) } * 1024 * 1024,
+            keep_ms,
+        };
+        let flow = Flow::new(coin.three_venues(coin.sym), limits);
+        hub.orderflow.add(flow.clone());
+        let (tx, rx) = mpsc::channel::<FeedMsg>(QUEUE);
+        let mut resyncs = Vec::new();
+        for (i, v) in venues(&coin).into_iter().enumerate() {
+            let (rtx, rrx) = mpsc::channel::<()>(4);
+            resyncs.push(rtx);
+            tokio::spawn(venue_task(i, v, tx.clone(), rrx, hub.http.clone()));
+        }
+        if btc {
+            tokio::spawn(alert_task(hub.clone(), flow.clone()));
+            tokio::spawn(pause_task(hub.clone(), flow.clone()));
+        }
+        tokio::spawn(engine_task(coin, flow, rx, resyncs));
+        tracing::info!(coin = coin.unit, "order flow: crypto feeds started");
     }
-    tokio::spawn(alert_task(hub.clone(), flow.clone()));
-    tokio::spawn(pause_task(hub.clone(), flow.clone()));
-    tokio::spawn(engine_task(flow, rx, resyncs));
-    tracing::info!("order flow: BTC feeds started");
 }
 
 /// Large trades, sweeps and icebergs on Bitcoin, for members' order-flow
@@ -241,11 +259,12 @@ async fn gold_task(flow: Arc<Flow>, root: String, url: String, token: String, te
 }
 
 async fn engine_task(
+    coin: Coin,
     flow: Arc<Flow>,
     mut rx: mpsc::Receiver<FeedMsg>,
     resyncs: Vec<mpsc::Sender<()>>,
 ) {
-    let mut feeds = BtcFeeds::default();
+    let mut feeds = BtcFeeds::for_coin(&coin);
     let mut msgs = Vec::new();
     let mut tick = tokio::time::interval(Duration::from_millis(250));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -261,14 +280,15 @@ async fn engine_task(
                     let _ = flow.push(VenueId(i as u8), Normalized::Book(BookMsg::Reset), crate::db::now_ms());
                     Vec::new()
                 }
-                Some(FeedMsg::Text(i, text, at)) => read(&flow, &mut feeds, &mut msgs, VENUES[i].name, &text, at, &mut bad),
+                Some(FeedMsg::Text(i, text, at)) => read(&flow, &mut feeds, &mut msgs, NAMES[i], &text, at, &mut bad),
                 Some(FeedMsg::Snapshot(text, at)) => read(&flow, &mut feeds, &mut msgs, "binance_rest", &text, at, &mut bad),
             },
             _ = tick.tick() => flow.advance(crate::db::now_ms()),
         };
         for (venue, gap) in gaps {
             tracing::warn!(
-                venue = VENUES.get(venue.0 as usize).map(|v| v.name).unwrap_or("?"),
+                coin = coin.unit,
+                venue = NAMES.get(venue.0 as usize).copied().unwrap_or("?"),
                 ?gap,
                 "order flow: book gap, resyncing"
             );
@@ -317,15 +337,15 @@ async fn venue_task(
     let mut backoff = Duration::from_secs(1);
     let mut last_snapshot: Option<tokio::time::Instant> = None;
     loop {
-        match tokio_tungstenite::connect_async(v.url).await {
+        match tokio_tungstenite::connect_async(v.url.as_str()).await {
             Ok((mut ws, _)) => {
-                tracing::info!(feed = v.name, "order flow: connected");
+                tracing::info!(feed = v.name, coin = v.coin, "order flow: connected");
                 if tx.send(FeedMsg::Connected(i)).await.is_err() {
                     return;
                 }
                 let mut ok = true;
-                for s in v.subscribe {
-                    if ws.send(Message::Text(s.to_string())).await.is_err() {
+                for s in &v.subscribe {
+                    if ws.send(Message::Text(s.clone())).await.is_err() {
                         ok = false;
                         break;
                     }
@@ -339,7 +359,7 @@ async fn venue_task(
                             Ok(Some(Ok(Message::Text(t)))) => {
                                 let at = crate::db::now_ms();
                                 if tx.try_send(FeedMsg::Text(i, t, at)).is_err() {
-                                    tracing::warn!(feed = v.name, "order flow: engine behind, resetting this feed");
+                                    tracing::warn!(feed = v.name, coin = v.coin, "order flow: engine behind, resetting this feed");
                                     ok = false;
                                 }
                             }
@@ -360,7 +380,7 @@ async fn venue_task(
                         want_snapshot = false;
                         last_snapshot = Some(tokio::time::Instant::now());
                         match http
-                            .get(SNAPSHOT_URL)
+                            .get(v.snapshot_url.as_str())
                             .send()
                             .await
                             .and_then(|r| r.error_for_status())
@@ -387,10 +407,10 @@ async fn venue_task(
                         }
                     }
                 }
-                tracing::info!(feed = v.name, "order flow: disconnected");
+                tracing::info!(feed = v.name, coin = v.coin, "order flow: disconnected");
                 backoff = Duration::from_secs(1);
             }
-            Err(e) => tracing::warn!(feed = v.name, %e, "order flow: connect failed"),
+            Err(e) => tracing::warn!(feed = v.name, coin = v.coin, %e, "order flow: connect failed"),
         }
         tokio::time::sleep(backoff + Duration::from_millis(rand::random::<u64>() % 1000)).await;
         backoff = (backoff * 2).min(Duration::from_secs(60));

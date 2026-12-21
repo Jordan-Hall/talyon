@@ -117,44 +117,7 @@ impl Config {
 /// in USD (the reference), venue 1 carries a checksum (100 levels, prices to
 /// 0.1), venue 2 uses update ids and is quoted in USDT, so it follows venue 0.
 pub fn btc_three_venues(symbol: &str) -> Config {
-    use crate::book::SyncRule;
-    let spec = |rule, depth| BookSpec {
-        rule,
-        depth,
-        price_decimals: 2,
-        qty_decimals: 8,
-    };
-    Config::btc(
-        symbol,
-        vec![
-            VenueConfig {
-                id: VenueId(0),
-                book: spec(SyncRule::FeedSequence, None),
-                follow_basis: false,
-                label: None,
-            },
-            VenueConfig {
-                id: VenueId(1),
-                book: spec(
-                    SyncRule::Checksum {
-                        levels: 10,
-                        price_decimals: 1,
-                        qty_decimals: 8,
-                    },
-                    Some(100),
-                ),
-                follow_basis: false,
-                label: None,
-            },
-            VenueConfig {
-                id: VenueId(2),
-                book: spec(SyncRule::UpdateIds, None),
-                follow_basis: true,
-                label: None,
-            },
-        ],
-        Some(VenueId(0)),
-    )
+    crate::crypto::BTC.three_venues(symbol)
 }
 
 /// The COMEX (CME Globex) session opens at 18:00 New York: 23:00 UTC in

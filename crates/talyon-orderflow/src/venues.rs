@@ -474,6 +474,22 @@ impl Default for BtcFeeds {
 }
 
 impl BtcFeeds {
+    /// The three readers for `coin` (Bitcoin's are [`BtcFeeds::default`]).
+    pub fn for_coin(coin: &crate::crypto::Coin) -> Self {
+        let u = Units {
+            price_decimals: coin.price_decimals,
+            qty_decimals: 8,
+        };
+        BtcFeeds {
+            sequenced: SequencedFeed::new(VenueId(0), u, coin.coinbase),
+            checksum: ChecksumFeed::new(VenueId(1), u, coin.kraken),
+            update_ids: UpdateIdFeed {
+                venue: VenueId(2),
+                units: u,
+            },
+        }
+    }
+
     /// Read one message; returns the venue it belongs to.
     pub fn read(
         &mut self,
