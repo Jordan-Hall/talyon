@@ -52,6 +52,7 @@ pub mod tick_fill;
 pub mod tick_record;
 pub mod ticks;
 pub mod trailing;
+pub mod vol_model;
 pub mod watch;
 
 pub use breakeven::breakeven;
