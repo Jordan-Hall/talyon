@@ -25,7 +25,12 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- The assistant's on-device speech: the phone's recogniser and voice engine must be visible to bind. -->
+    <!-- Moving an install to a new application id (data/AppHandoff.kt): removing the old app. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
     <queries>
+        <!-- The app this one hands its settings to, or takes them from (data/AppHandoff.kt). -->
+        <package android:name="${handoffPeer}" />
         <intent><action android:name="android.speech.RecognitionService" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
@@ -218,6 +223,12 @@
                 <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
             </intent-filter>
         </service>
+        <!-- The bridge build's settings, for its successor only: the provider checks the caller's id and signature. -->
+        <provider
+            android:name=".data.HandoffProvider"
+            android:authorities="${applicationId}.handoff"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates"

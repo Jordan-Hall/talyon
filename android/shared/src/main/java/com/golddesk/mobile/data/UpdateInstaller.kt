@@ -62,12 +62,13 @@ object InstallGate {
  * [InstallResultReceiver] shows Android's own confirmation.
  */
 object SessionInstaller {
-    fun install(context: Context, apk: File) {
+    /** [packageName]: the package [apk] is; another than this app's only for the bridge build (AppHandoff.kt). */
+    fun install(context: Context, apk: File, packageName: String = context.packageName) {
         val installer = context.packageManager.packageInstaller
         // A session left from an earlier try (declined, or the phone restarted) is dropped first.
         installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-            setAppPackageName(context.packageName)
+            setAppPackageName(packageName)
             setSize(apk.length())
             setInstallReason(android.content.pm.PackageManager.INSTALL_REASON_USER)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -105,7 +106,16 @@ class InstallResultReceiver : BroadcastReceiver() {
                 val shown = com.golddesk.mobile.engine.AppVisibility.foreground && runCatching { context.startActivity(confirm) }.isSuccess
                 if (!shown) com.golddesk.mobile.engine.EngineAlerts(context).notifyUpdateConfirm(confirm)
             }
-            PackageInstaller.STATUS_SUCCESS -> Unit // This process is replaced; the new build says hello on its own.
+            PackageInstaller.STATUS_SUCCESS -> {
+                // This process is replaced and the new build says hello on its own, unless the
+                // install was another app: the bridge's successor (AppHandoff.kt), opened here.
+                val installed = intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME)
+                if (installed != null && installed != context.packageName) runCatching {
+                    context.packageManager.getLaunchIntentForPackage(installed)?.let {
+                        context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+            }
             else -> {
                 val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
                 android.util.Log.w("Updater", "install failed ($status): $why")

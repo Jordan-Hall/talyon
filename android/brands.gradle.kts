@@ -134,6 +134,9 @@ val brands: List<Map<String, Any?>> = entries.mapIndexed { index, e ->
         "symbols" to (e.at("android.symbols") as? List<*>).orEmpty().map { it.toString() },
         "updateFeedUrl" to (e.at("android.updateFeedUrl") as? String),
         "signing" to (e.at("android.signing") as? String),
+        // The id this brand's app was installed under before (com.golddesk.mobile): the new
+        // app takes its settings over on first start (AppHandoff.kt).
+        "legacyApplicationId" to (e.at("android.legacyApplicationId") as? String),
         // The brand's tenant id on talyon-hub (docs/HUB.md); the flavour id unless the tokens say otherwise.
         "hubTenant" to (e.at("hubTenant") as? String ?: id),
     )

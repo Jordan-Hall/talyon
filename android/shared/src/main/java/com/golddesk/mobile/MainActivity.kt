@@ -41,7 +41,12 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // First start under a new application id: take the old app's settings before anything reads them.
+        com.golddesk.mobile.data.AppHandoff.importIfNeeded(applicationContext)
         super.onCreate(savedInstanceState)
+        // The old app after the move hands over to the new one.
+        if (com.golddesk.mobile.data.AppHandoff.openSuccessorInstead(this)) { finish(); return }
+        if (savedInstanceState == null) com.golddesk.mobile.data.AppHandoff.askToRemoveLegacy(this)
         // Installed before any UI, so a crash on the first frame is still spooled
         // and previous crashes/ANRs are uploaded straight to the hub on next start.
         Reporter(applicationContext).apply {

@@ -129,6 +129,12 @@ android {
             buildConfigField("String", "BRAND_ID", quoted(b["id"] as String))
             // The native app's id for this brand, as :app sets it. BrandTokensTest checks it.
             buildConfigField("String", "NATIVE_APPLICATION_ID", quoted(b["applicationId"] as String))
+            // Moving an install to a new application id (AppHandoff.kt). The bridge build
+            // (-PbridgeApplicationId, the old id) hands its settings to SUCCESSOR_APP_ID and
+            // offers it as its update; the new app takes them from LEGACY_APP_ID.
+            val bridge = providers.gradleProperty("bridgeApplicationId").orNull?.takeIf { it.isNotBlank() }
+            buildConfigField("String", "SUCCESSOR_APP_ID", quoted(if (bridge != null) b["applicationId"] as String else ""))
+            buildConfigField("String", "LEGACY_APP_ID", quoted(if (bridge != null) "" else (b["legacyApplicationId"] as String?).orEmpty()))
             // The brand's tenant on talyon-hub, sent with every sign-in.
             buildConfigField("String", "HUB_TENANT", quoted(b["hubTenant"] as String))
             // BrandTokensTest checks Theme.kt reads these as the tokens say.

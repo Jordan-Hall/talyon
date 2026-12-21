@@ -122,6 +122,30 @@ class CredentialVault(private val store: VaultStore, private val cipher: SecretC
         return if (out.isEmpty()) VaultRead.Empty else VaultRead.Found(GoldCredentials(p, out))
     }
 
+    /**
+     * Every stored field, decrypted, by its key: only for handing this
+     * phone's vault to the same brand's app under a new id (AppHandoff.kt),
+     * whose own Keystore key encrypts it again in [importPlain]. A field that
+     * no longer decrypts is left out.
+     */
+    fun exportPlain(): Map<String, String> = store.keys().filter { it.startsWith("cred.") }.mapNotNull { name ->
+        val stored = store.get(name) ?: return@mapNotNull null
+        runCatching {
+            require(stored.startsWith(VERSION))
+            val blob = Base64.getDecoder().decode(stored.substring(VERSION.length))
+            name to String(cipher.decrypt(blob, name.toByteArray(Charsets.UTF_8)), Charsets.UTF_8)
+        }.getOrNull()
+    }.toMap()
+
+    /** What [exportPlain] gave, encrypted with this app's key. */
+    fun importPlain(fields: Map<String, String>) {
+        for ((name, v) in fields) {
+            if (!name.startsWith("cred.") || v.isEmpty()) continue
+            val blob = cipher.encrypt(v.toByteArray(Charsets.UTF_8), name.toByteArray(Charsets.UTF_8))
+            store.put(name, VERSION + Base64.getEncoder().encodeToString(blob))
+        }
+    }
+
     fun has(p: GoldProvider): Boolean = p.fields.any { store.get(keyFor(p, it.key)) != null }
 
     fun clear(p: GoldProvider) {

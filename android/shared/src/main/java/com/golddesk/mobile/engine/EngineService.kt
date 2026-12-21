@@ -839,6 +839,8 @@ class EngineService : Service() {
             WorkManager.getInstance(context).cancelUniqueWork(WATCHDOG)
         }
         fun start(context: Context, userInitiated: Boolean = true, reconnect: Boolean = false) {
+            // The bridge build after the move: its successor trades now, never both (AppHandoff.kt).
+            if (com.golddesk.mobile.data.AppHandoff.handedOff(context)) return
             val store = lifecycle(context)
             if (!userInitiated && !ServiceStartPolicy.allowBackgroundStart(Build.VERSION.SDK_INT, store.getBoolean(PAUSED, false))) {
                 val what = if (com.golddesk.mobile.data.Prefs(context).engineMode == "phone") "to connect your MT5 account" else "to keep watching for signals and trades"

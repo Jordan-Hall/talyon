@@ -39,13 +39,20 @@ android {
             isDefault = b["isDefault"] == true
             val appId = b["applicationId"] as String
             val explicitId = b["explicitApplicationId"] as String?
-            if (explicitId != null) {
+            // The bridge build (-PbridgeApplicationId): this brand under the id it used to have,
+            // so an old install updates in place and then moves to the new id (AppHandoff.kt).
+            val bridgeId = providers.gradleProperty("bridgeApplicationId").orNull?.takeIf { it.isNotBlank() }
+            if (bridgeId != null) {
+                applicationId = bridgeId
+            } else if (explicitId != null) {
                 applicationId = explicitId
             } else {
                 (b["applicationIdSuffix"] as String?)?.let { applicationIdSuffix = it }
             }
             // shortcuts.xml cannot read the application id by itself: its capabilities must name this brand's package.
-            resValue("string", "assistant_package", appId)
+            resValue("string", "assistant_package", bridgeId ?: appId)
+            // The other side of a move to a new id (AppHandoff.kt), for the manifest's <queries>; else itself.
+            manifestPlaceholders["handoffPeer"] = if (bridgeId != null) appId else (b["legacyApplicationId"] as String?) ?: appId
             // Release signing: the brand's own properties file when the tokens
             // name one, else the shared keystore.properties. The debug build
             // type keeps the debug key, which takes precedence over a flavour's.

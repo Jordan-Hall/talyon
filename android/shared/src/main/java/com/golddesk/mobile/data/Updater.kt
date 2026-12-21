@@ -42,6 +42,13 @@ data class AppRelease(
     @SerialName("min_version_code") val minVersionCode: Long = 0,
     /** Per cent of phones offered this release (1-100). Left out: every phone. See [Updater.inRollout]. */
     @SerialName("rollout_percent") val rolloutPercent: Int = 100,
+    /**
+     * The same brand's releases for its other application ids. While a
+     * brand moves to a new id, the top of its feed is for the phones still
+     * on the old one (which read only the top), and the new id's release is
+     * here. See [Updater.pick].
+     */
+    val releases: List<AppRelease> = emptyList(),
 )
 
 /** Where this app's updates come from. */
@@ -224,8 +231,13 @@ class Updater(private val context: Context) {
      * fetcher drops those of any other release.
      */
     private fun clearInstalled() {
-        val downloaded = context.getSharedPreferences("gold-desk-update", Context.MODE_PRIVATE).getLong(KEY_STAMP, 0L)
-        if (downloaded <= BuildConfig.BUILD_STAMP) {
+        val prefs = context.getSharedPreferences("gold-desk-update", Context.MODE_PRIVATE)
+        val downloaded = prefs.getLong(KEY_STAMP, 0L)
+        // The bridge's download is the successor, whose stamp says nothing about this build: kept until it is installed.
+        val successor = BuildConfig.SUCCESSOR_APP_ID
+        val forSuccessor = successor.isNotBlank() && prefs.getString(KEY_CACHED_RELEASE, null)?.contains("\"$successor\"") == true
+        if (forSuccessor && !AppHandoff.installed(context, successor)) return
+        if (forSuccessor || downloaded <= BuildConfig.BUILD_STAMP) {
             runCatching { File(File(context.cacheDir, "updates"), "talyon.apk").delete() }
         }
     }
@@ -244,7 +256,7 @@ class Updater(private val context: Context) {
             // Network unreachable or transient glitch: keep offering any verified APK already cached on disk.
             return cachedOffer()
         }
-        val offer = release.takeIf { offered(it, context.packageName, BuildConfig.BUILD_STAMP, BuildConfig.APP_VERSION_CODE, installId()) }
+        val offer = forThisApp(release)
         // Nothing to offer (the update is in): drop a notification left from before, the required one stays put otherwise.
         if (offer == null) {
             clearCachedRelease()
@@ -266,7 +278,26 @@ class Updater(private val context: Context) {
         val release = runCatching { releaseJson.decodeFromString(AppRelease.serializer(), raw) }.getOrNull() ?: return null
         val apk = File(File(context.cacheDir, "updates"), "talyon.apk")
         if (!readyFor(release, apk)) return null
-        return release.takeIf { offered(it, context.packageName, BuildConfig.BUILD_STAMP, BuildConfig.APP_VERSION_CODE, installId()) }
+        return forThisApp(release)
+    }
+
+    /**
+     * The release in [feed] this app should install, when it is newer: its
+     * own, or (the bridge build) the app it moves to. The successor's id is
+     * the one it is checked against, so it can never be another brand's.
+     */
+    private fun forThisApp(feed: AppRelease): AppRelease? {
+        val successor = BuildConfig.SUCCESSOR_APP_ID
+        if (successor.isNotBlank()) {
+            // The bridge build: its one job is the move. Once the successor is
+            // there it offers nothing; until then the successor's release,
+            // whatever its stamp next to this build's (they are built apart).
+            if (AppHandoff.installed(context, successor)) return null
+            pick(feed, context.packageName, successor).takeIf { it.appId == successor }?.let { next ->
+                return next.takeIf { offered(it, successor, 0L, BuildConfig.APP_VERSION_CODE, installId()) }
+            }
+        }
+        return pick(feed, context.packageName).takeIf { offered(it, context.packageName, BuildConfig.BUILD_STAMP, BuildConfig.APP_VERSION_CODE, installId()) }
     }
 
     /** Whether [release] must be installed: this build is below its minimum. */
@@ -321,7 +352,7 @@ class Updater(private val context: Context) {
             writesInFlight = WritesInFlight.count,
         )
         val alerts = com.golddesk.mobile.engine.EngineAlerts(context)
-        if (step == InstallStep.Install && readyFor(release, apk) && runCatching { SessionInstaller.install(context, apk) }.isSuccess) {
+        if (step == InstallStep.Install && readyFor(release, apk) && runCatching { SessionInstaller.install(context, apk, installsAs(release)) }.isSuccess) {
             alerts.cancelUpdate()
         } else {
             alerts.notifyUpdate(release, downloaded = readyFor(release, apk))
@@ -343,7 +374,7 @@ class Updater(private val context: Context) {
             delay(1_000); waited++
         }
         try {
-            SessionInstaller.install(context, apk)
+            SessionInstaller.install(context, apk, installsAs(release))
         } catch (e: Exception) {
             android.util.Log.w("Updater", "session install failed, opening the installer: ${e.message}")
             val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
@@ -354,6 +385,9 @@ class Updater(private val context: Context) {
             context.startActivity(intent)
         }
     }
+
+    /** The package [release] installs: this app, or the one the bridge build moves to. */
+    private fun installsAs(release: AppRelease): String = release.appId.ifBlank { context.packageName }
 
     /** The APK this app runs from, when it is one file (a sideloaded build; never split). */
     private fun installedApk(): File? = runCatching {
@@ -425,6 +459,18 @@ class Updater(private val context: Context) {
         /** Whether [actual] is the published checksum [expected], ignoring case and surrounding space. A blank [expected] never matches; callers skip the check for it. */
         internal fun matches(expected: String, actual: String): Boolean =
             expected.isNotBlank() && expected.trim().equals(actual.trim(), ignoreCase = true)
+
+        /**
+         * Which of a feed's releases is for this app. The top one, unless it
+         * names another id and [AppRelease.releases] has one for this app.
+         * The bridge build (an old id moving to [successor]) takes the
+         * successor's release until the successor is installed.
+         */
+        fun pick(feed: AppRelease, packageName: String, successor: String = "", successorInstalled: Boolean = false): AppRelease {
+            val all = listOf(feed.copy(releases = emptyList())) + feed.releases.map { it.copy(available = feed.available, releases = emptyList()) }
+            if (successor.isNotBlank() && !successorInstalled) all.firstOrNull { it.appId == successor }?.let { return it }
+            return all.firstOrNull { it.appId == packageName } ?: all.firstOrNull { it.appId.isBlank() } ?: all.first()
+        }
 
         /**
          * Whether a release is one to offer: newer than the build running, and
