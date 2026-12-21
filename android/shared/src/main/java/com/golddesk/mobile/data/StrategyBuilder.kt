@@ -433,12 +433,13 @@ object StrategyBuilder {
         val gapGuardAtr: Double = 0.0,
         val volTargetPct: Double = 0.0,
         val volMaxLeverage: Double = 0.0,
+        val tickVolGuardK: Double = 0.0,
     ) {
         /** How many differ from off. */
-        val changed: Int get() = listOf(spreadGuardK > 0, rolloverGuard, openGuardMinutes > 0, gapGuardAtr > 0, volTargetPct > 0, volMaxLeverage > 0).count { it }
+        val changed: Int get() = listOf(spreadGuardK > 0, rolloverGuard, openGuardMinutes > 0, gapGuardAtr > 0, volTargetPct > 0, volMaxLeverage > 0, tickVolGuardK > 0).count { it }
 
         companion object {
-            fun of(s: Strategy) = EntryGuards(s.spreadGuardK, s.rolloverGuard, s.openGuardMinutes, s.gapGuardAtr, s.volTargetPct, s.volMaxLeverage)
+            fun of(s: Strategy) = EntryGuards(s.spreadGuardK, s.rolloverGuard, s.openGuardMinutes, s.gapGuardAtr, s.volTargetPct, s.volMaxLeverage, s.tickVolGuardK)
         }
     }
 
@@ -451,6 +452,7 @@ object StrategyBuilder {
         if (bad(x.gapGuardAtr, 0.1, 20.0)) return "Skip after a gap: 0.1 to 20 × ATR, or 0 for off"
         if (bad(x.volTargetPct, 0.1, 100.0)) return "Size to volatility: 0.1% to 100% a year, or 0 for off"
         if (bad(x.volMaxLeverage, 0.1, 100.0)) return "Most leverage for volatility sizing: 0.1 to 100 times, or 0 for off"
+        if (bad(x.tickVolGuardK, 1.0, 20.0)) return "Skip a tick burst: 1 to 20 times the usual volatility, or 0 for off"
         return null
     }
 
@@ -702,6 +704,7 @@ object StrategyBuilder {
         return made.copy(
             spreadGuardK = g.spreadGuardK, rolloverGuard = g.rolloverGuard, openGuardMinutes = g.openGuardMinutes,
             gapGuardAtr = g.gapGuardAtr, volTargetPct = g.volTargetPct, volMaxLeverage = g.volMaxLeverage,
+            tickVolGuardK = g.tickVolGuardK,
             also = also.ifEmpty { null },
             // How triggers combine means nothing without a second one, so it is left out then.
             combine = if (also.isNotEmpty() && d.combine == "any") "any" else null,

@@ -544,6 +544,10 @@ pub struct Strategy {
     /// Leverage cap on one entry: notional at most this many times equity (0 = off).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub vol_max_leverage: f64,
+    /// Tick-spike guard: skip an entry while the last half hour of ticks is
+    /// moving more than this many times the candles' volatility (0 = off).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub tick_vol_guard_k: f64,
 }
 
 fn is_zero_f64(v: &f64) -> bool {
@@ -637,6 +641,7 @@ impl Default for Strategy {
             open_guard_minutes: 0,
             gap_guard_atr: 0.0,
             vol_target_pct: 0.0,
+            tick_vol_guard_k: 0.0,
             vol_max_leverage: 0.0,
         }
     }
@@ -871,6 +876,9 @@ impl Strategy {
         }
         if !within(self.vol_max_leverage, 0.1, 100.0) {
             return Err("vol_max_leverage: 0 (off) or 0.1 to 100".into());
+        }
+        if !within(self.tick_vol_guard_k, 1.0, 20.0) {
+            return Err("tick_vol_guard_k: 0 (off) or 1 to 20 times the usual volatility".into());
         }
         Ok(())
     }
@@ -1394,6 +1402,9 @@ pub struct Guards {
     pub reopen: Option<super::entry_guards::Reopen>,
     /// The market's annualised realised volatility, for volatility targeting.
     pub realised_vol: Option<f64>,
+    /// The same measured on the last half hour of ticks: sizing takes the
+    /// larger of the two, and the tick-spike guard compares them.
+    pub tick_vol: Option<f64>,
 }
 #[derive(Debug, Clone, PartialEq)]
 pub enum Blocked {
@@ -1420,6 +1431,8 @@ pub enum Blocked {
     /// A carry setup whose side the broker's swap does not pay, or whose
     /// swap is not known from the broker.
     NoCarry,
+    /// The ticks are moving far more than the candles' usual volatility.
+    TickSpike,
 }
 
 impl Blocked {
@@ -1448,6 +1461,7 @@ impl Blocked {
             Blocked::Rollover => "it is the daily rollover (16:55-17:10 New York), when spreads widen".into(),
             Blocked::MarketReopen => "the market has only just reopened, or reopened with a wide gap".into(),
             Blocked::NoCarry => "the broker's swap does not pay this side, or the swap is not known yet".into(),
+            Blocked::TickSpike => format!("the market is moving more than {}x its usual volatility right now", st.tick_vol_guard_k),
             Blocked::SpreadTooWide => match g.quote { Some((b, a)) => format!("the spread ({:.2}) is too wide for this setup", a - b), None => "the spread is too wide for this setup".into() },
         }
     }
@@ -1571,6 +1585,9 @@ fn plan_with(
     }
     if super::entry_guards::spread_too_wide(st.spread_guard_k, g.spread_now, g.spread_median) {
         return Err(Blocked::SpreadTooWide);
+    }
+    if super::entry_guards::tick_spike(st.tick_vol_guard_k, g.realised_vol, g.tick_vol) {
+        return Err(Blocked::TickSpike);
     }
     if is_carry(st) && !spec.swap_per_lot_night(sig.side).is_some_and(|m| m > 0.0) {
         return Err(Blocked::NoCarry);
@@ -1717,7 +1734,7 @@ fn plan_with(
         spec,
         entry,
         g.equity,
-        g.realised_vol,
+        super::entry_guards::sizing_vol(g.realised_vol, g.tick_vol),
         st.vol_target_pct,
         st.vol_max_leverage,
     )
@@ -2755,8 +2772,13 @@ impl<'r> Replay<'r> {
         } else {
             None
         };
-        let realised_vol = if eg.vol_target_pct > 0.0 {
+        let realised_vol = if eg.vol_target_pct > 0.0 || eg.tick_vol_guard_k > 0.0 {
             super::entry_guards::realised_vol(window, 100)
+        } else {
+            None
+        };
+        let tick_vol = if eg.vol_target_pct > 0.0 || eg.tick_vol_guard_k > 0.0 {
+            self.tick_vol_at(i)
         } else {
             None
         };
@@ -2790,6 +2812,7 @@ impl<'r> Replay<'r> {
             spread_median,
             reopen,
             realised_vol,
+            tick_vol,
         };
         let sized = self.st.vol_target_pct > 0.0 || self.st.vol_max_leverage > 0.0;
         match plan_markup(&eff_strategy, &sig, bar, spec, markup.atr, &guards, &markup) {
@@ -2909,6 +2932,15 @@ impl<'r> Replay<'r> {
                 .and_then(|t| t.first().copied()),
             _ => None,
         }
+    }
+
+    /// Tick volatility over the half hour up to candle `i`'s close, where
+    /// ticks cover it (the live engine reads the same half hour).
+    fn tick_vol_at(&self, i: usize) -> Option<f64> {
+        let src = self.opts.ticks?;
+        let end = self.bar_end(i);
+        let ticks = src.ticks(end - super::entry_guards::TICK_VOL_WINDOW_S, end)?;
+        super::entry_guards::tick_realised_vol(&ticks, end * 1000)
     }
 
     /// Keeps candle `i`'s median real spread (from its ticks) for its hour.

@@ -744,6 +744,7 @@ export const GUARD_FIELDS: GuardField[] = [
   {key: 'gap_guard_atr', label: 'Skip after a reopening gap over (ATR)', line: 'No entries soon after the market reopens with a gap this wide. 0 is off.', lo: 0.1, max: 20, step: 0.1},
   {key: 'vol_target_pct', label: 'Size to a yearly swing of (% of equity)', line: "Sizes trades from the market's recent swings instead of the risk percent. 0 is off.", lo: 0.1, max: 100, step: 0.5},
   {key: 'vol_max_leverage', label: 'Largest trade (times equity)', line: 'Caps one trade at this many times your equity. 0 is off.', lo: 0.1, max: 100, step: 0.5},
+  {key: 'tick_vol_guard_k', label: 'Skip a tick burst over (times usual swing)', line: 'Skips an entry while the last half hour of ticks moves this many times the usual. 0 is off.', lo: 1, max: 20, step: 0.5},
 ];
 export const ROLLOVER_LINE = 'No entries from 16:55 to 17:10 New York time, when spreads widen at the daily rollover.';
 /** One guard: 0 (or the rollover switch off) is left out, as gd-core leaves it out. */

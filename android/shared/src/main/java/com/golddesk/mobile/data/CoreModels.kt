@@ -602,6 +602,10 @@ data class Strategy(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     @SerialName("vol_max_leverage") val volMaxLeverage: Double = 0.0,
+    /** Skip an entry while ticks move this many times the usual volatility; 0 is off. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("tick_vol_guard_k") val tickVolGuardK: Double = 0.0,
     /** The latest walk-forward result the engine wrote; kept as it came so a save never drops it. */
     val evidence: JsonElement? = null,
     /**

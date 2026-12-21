@@ -377,6 +377,10 @@ private fun GuardsEditor(g: StrategyBuilder.EntryGuards, onChange: (StrategyBuil
     StepperLine("Most leverage for that sizing", g.volMaxLeverage, 0.5, 0.0, 100.0, sentence = "Times equity. 0 is off.", unit = "x") {
         onChange(g.copy(volMaxLeverage = it))
     }
+    StepperLine("Skip a tick burst above", g.tickVolGuardK, 0.5, 0.0, 20.0, sentence = "Times the usual volatility, from the last half hour of ticks. 0 is off.", unit = "x") {
+        // 1 is the least the engine takes: a step below it is off, a step up from off is 1.
+        onChange(g.copy(tickVolGuardK = if (it > 0 && it < 1) (if (g.tickVolGuardK >= 1) 0.0 else 1.0) else it))
+    }
 }
 
 /** The entry templates as cards with their picture; the chosen one opens its few settings under it. */

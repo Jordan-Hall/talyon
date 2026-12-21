@@ -2993,6 +2993,44 @@ fn entry_guards_are_off_by_default_and_refuse_when_turned_on() {
     )
     .unwrap();
     assert!(lots(&vt) > 0.0 && lots(&vt) != lots(&plain));
+    // Ticks moving more than the candles' volatility: sizing reads the
+    // ticks (smaller lots), and a calm tick reading never makes lots bigger.
+    let with_ticks = |t: f64| Guards {
+        tick_vol: Some(t),
+        ..wide
+    };
+    let vt_of = |g: &Guards| {
+        plan(
+            &Strategy {
+                vol_target_pct: 10.0,
+                ..base.clone()
+            },
+            &sig,
+            &last,
+            &spec(),
+            2.0,
+            g,
+        )
+        .unwrap()
+    };
+    assert!(lots(&vt_of(&with_ticks(0.3))) < lots(&vt));
+    assert_eq!(lots(&vt_of(&with_ticks(0.05))), lots(&vt));
+    let guarded = |k: f64, t: f64| {
+        plan(
+            &Strategy {
+                tick_vol_guard_k: k,
+                ..base.clone()
+            },
+            &sig,
+            &last,
+            &spec(),
+            2.0,
+            &with_ticks(t),
+        )
+    };
+    assert_eq!(guarded(2.0, 0.6), Err(Blocked::TickSpike));
+    assert!(guarded(4.0, 0.6).is_ok(), "under the multiple");
+    assert!(plan(&base, &sig, &last, &spec(), 2.0, &with_ticks(0.6)).is_ok(), "off");
 }
 
 #[test]
@@ -3004,6 +3042,7 @@ fn new_guard_settings_round_trip_and_old_files_load_with_them_off() {
         gap_guard_atr: 2.0,
         vol_target_pct: 10.0,
         vol_max_leverage: 5.0,
+        tick_vol_guard_k: 3.0,
         ..Default::default()
     };
     let back: Strategy = serde_json::from_str(&serde_json::to_string(&st).unwrap()).unwrap();

@@ -8,7 +8,14 @@
 //!   market reopens from the weekend (or a holiday), and none for a while
 //!   after a reopening gap wider than a number of ATRs;
 //! - volatility targeting: lots sized so the position's annualised
-//!   volatility is a set share of equity, with a leverage cap.
+//!   volatility is a set share of equity, with a leverage cap;
+//! - tick volatility: the last 30 minutes of ticks measure how much the
+//!   market is moving now. Sizing reads the larger of it and the candles'
+//!   volatility, so a sudden burst cuts size and never raises it, and a
+//!   tick-spike guard can skip entries while the burst lasts. The tick
+//!   experiment (tools/tick_experiment.py) found tick volatility predicts the
+//!   next 5-30 minutes well across markets and years, while direction from
+//!   ticks earned nothing after the spread.
 //!
 //! Everything here reads only prices it is given: no spread, candle or rate
 //! is assumed. Without enough real samples a guard lets the entry through
@@ -267,6 +274,111 @@ pub fn vol_target_lots(
         .then_some((rounded * 1e8).round() / 1e8)
 }
 
+/// Seconds of ticks the tick volatility reads (the experiment's half hour).
+pub const TICK_VOL_WINDOW_S: i64 = 1800;
+/// The mid is sampled on this grid, so bid-ask bounce between ticks does not
+/// count as movement.
+const TICK_VOL_STEP_MS: i64 = 5_000;
+/// Fewest 5-second returns (10 minutes) before a tick volatility is given.
+const TICK_VOL_MIN_RETURNS: usize = 120;
+/// Ticks are measured in trading time; candle volatility runs over the
+/// calendar with the weekend gap inside it. A 24/5 market trades 5 days of 7.
+const TRADING_SHARE: f64 = 5.0 / 7.0;
+
+/// Annualised realised volatility of the mid over the ticks in the half hour
+/// up to `now_ms`, comparable with [`realised_vol`]. `None` with less than
+/// ten minutes of ticks.
+pub fn tick_realised_vol(ticks: &[super::ticks::Tick], now_ms: i64) -> Option<f64> {
+    let start = now_ms - TICK_VOL_WINDOW_S * 1000;
+    let first = ticks.partition_point(|t| t.time_ms <= start);
+    let mut idx = first;
+    let mut prev: Option<f64> = (first > 0).then(|| mid(&ticks[first - 1])).flatten();
+    let (mut sum, mut n) = (0.0, 0usize);
+    let mut g = start + TICK_VOL_STEP_MS;
+    while g <= now_ms {
+        let mut cur = None;
+        while idx < ticks.len() && ticks[idx].time_ms <= g {
+            if let Some(m) = mid(&ticks[idx]) {
+                cur = Some(m);
+            }
+            idx += 1;
+        }
+        let at = cur.or(prev);
+        if let (Some(a), Some(b)) = (prev, at) {
+            let r = (b / a).ln();
+            sum += r * r;
+            n += 1;
+        }
+        prev = at;
+        g += TICK_VOL_STEP_MS;
+    }
+    if n < TICK_VOL_MIN_RETURNS {
+        return None;
+    }
+    let per_second = sum / (n as f64 * TICK_VOL_STEP_MS as f64 / 1000.0);
+    let vol = (per_second * 365.25 * 86_400.0 * TRADING_SHARE).sqrt();
+    (vol.is_finite() && vol > 0.0).then_some(vol)
+}
+
+fn mid(t: &super::ticks::Tick) -> Option<f64> {
+    let m = (t.bid + t.ask) / 2.0;
+    (m.is_finite() && m > 0.0 && t.ask >= t.bid).then_some(m)
+}
+
+/// The volatility sizing uses: the larger of the candles' and the ticks'.
+/// Ticks only ever make a position smaller.
+pub fn sizing_vol(bars: Option<f64>, ticks: Option<f64>) -> Option<f64> {
+    match (bars, ticks) {
+        (Some(b), Some(t)) => Some(b.max(t)),
+        (b, t) => b.or(t),
+    }
+}
+
+/// Tick-spike guard: skip an entry while tick volatility is above `k` times
+/// the candles' (`k` 0 = off; either one unknown lets the entry through).
+pub fn tick_spike(k: f64, bars: Option<f64>, ticks: Option<f64>) -> bool {
+    match (k > 0.0, bars, ticks) {
+        (true, Some(b), Some(t)) => b > 0.0 && t > k * b,
+        _ => false,
+    }
+}
+
+/// The last half hour of live ticks for each market, for [`tick_realised_vol`].
+#[derive(Debug, Default)]
+pub struct TickWindow {
+    by_symbol: std::collections::HashMap<String, std::collections::VecDeque<super::ticks::Tick>>,
+}
+
+impl TickWindow {
+    /// Keeps a tick; older ones than the window, and any out of order, go.
+    pub fn record(&mut self, symbol: &str, tick: super::ticks::Tick) {
+        let q = match self.by_symbol.get_mut(symbol) {
+            Some(q) => q,
+            None => self.by_symbol.entry(symbol.to_string()).or_default(),
+        };
+        if q.back().is_some_and(|b| tick.time_ms < b.time_ms) {
+            return;
+        }
+        q.push_back(tick);
+        let cut = tick.time_ms - TICK_VOL_WINDOW_S * 1000 - TICK_VOL_STEP_MS;
+        while q.front().is_some_and(|f| f.time_ms < cut) {
+            q.pop_front();
+        }
+    }
+
+    /// The market's tick volatility, measured up to its latest tick.
+    pub fn vol(&self, symbol: &str) -> Option<f64> {
+        let q = self.by_symbol.get(symbol)?;
+        let now = q.back()?.time_ms;
+        let (a, b) = q.as_slices();
+        if b.is_empty() {
+            tick_realised_vol(a, now)
+        } else {
+            tick_realised_vol(&q.iter().copied().collect::<Vec<_>>(), now)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -395,6 +507,84 @@ mod tests {
         // daily stdev ~1%, x sqrt(365.25) ~ 0.19
         assert!(v > 0.15 && v < 0.25, "{v}");
         assert_eq!(realised_vol(&bars[..10], 50), None);
+    }
+
+    fn ticks_with_moves(step: f64, every_ms: i64, minutes: i64) -> Vec<super::super::ticks::Tick> {
+        let n = minutes * 60_000 / every_ms;
+        (0..n)
+            .map(|i| {
+                let m = 1.1 + if i % 2 == 0 { 0.0 } else { step };
+                super::super::ticks::Tick {
+                    time_ms: i * every_ms,
+                    bid: m - 0.00005,
+                    ask: m + 0.00005,
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn tick_vol_needs_ten_minutes_and_grows_with_the_moves() {
+        let short = ticks_with_moves(0.0001, 5_000, 8);
+        assert_eq!(
+            tick_realised_vol(&short, short.last().unwrap().time_ms),
+            None
+        );
+        let calm = ticks_with_moves(0.0001, 5_000, 30);
+        let wild = ticks_with_moves(0.0004, 5_000, 30);
+        let now = calm.last().unwrap().time_ms;
+        let (c, w) = (
+            tick_realised_vol(&calm, now).unwrap(),
+            tick_realised_vol(&wild, now).unwrap(),
+        );
+        assert!(
+            (w / c - 4.0).abs() < 0.05,
+            "vol scales with the move: {c} {w}"
+        );
+        // A flat half hour has no volatility to give.
+        let flat = ticks_with_moves(0.0, 5_000, 30);
+        assert_eq!(tick_realised_vol(&flat, now), None);
+    }
+
+    #[test]
+    fn tick_vol_ignores_bounce_inside_the_five_second_grid() {
+        // Bouncing every second but back where it was at each 5-second mark.
+        let bounce: Vec<_> = (0..1800)
+            .map(|i| {
+                let m = 1.1 + if i % 5 == 0 { 0.0 } else { 0.001 };
+                super::super::ticks::Tick {
+                    time_ms: i * 1000,
+                    bid: m,
+                    ask: m,
+                }
+            })
+            .collect();
+        assert_eq!(tick_realised_vol(&bounce, 1_799_000), None);
+    }
+
+    #[test]
+    fn sizing_reads_the_larger_vol_and_the_spike_guard_compares_them() {
+        assert_eq!(sizing_vol(Some(0.08), Some(0.2)), Some(0.2));
+        assert_eq!(sizing_vol(Some(0.08), Some(0.05)), Some(0.08));
+        assert_eq!(sizing_vol(None, Some(0.05)), Some(0.05));
+        assert_eq!(sizing_vol(None, None), None);
+        assert!(tick_spike(2.0, Some(0.1), Some(0.25)));
+        assert!(!tick_spike(2.0, Some(0.1), Some(0.15)));
+        assert!(!tick_spike(0.0, Some(0.1), Some(0.9)), "off");
+        assert!(!tick_spike(2.0, None, Some(0.9)), "nothing to compare with");
+    }
+
+    #[test]
+    fn tick_window_keeps_half_an_hour_and_reads_like_the_slice() {
+        let mut w = TickWindow::default();
+        let ticks = ticks_with_moves(0.0002, 1_000, 50);
+        for t in &ticks {
+            w.record("EURUSD", *t);
+        }
+        let now = ticks.last().unwrap().time_ms;
+        assert_eq!(w.vol("EURUSD"), tick_realised_vol(&ticks, now));
+        assert!(w.by_symbol["EURUSD"].len() <= 1_806);
+        assert_eq!(w.vol("GBPUSD"), None);
     }
 }
 

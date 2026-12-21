@@ -671,6 +671,9 @@ pub struct Engine {
     symbols_tx: tokio::sync::watch::Sender<Vec<String>>,
     /// Keeps streamed ticks in the tick store when `record_ticks` is on.
     tick_recorder: rules::tick_record::TickRecorder,
+    /// The last half hour of ticks per market, for tick-volatility sizing
+    /// and the tick-spike guard (rules::entry_guards::TickWindow).
+    tick_window: Mutex<rules::entry_guards::TickWindow>,
     /// Live exchange order flow pushed by the host, and the notices of
     /// strategies switched off without it (rules::live_flow).
     pub live_flow: rules::live_flow::LiveFlow,
@@ -792,6 +795,7 @@ impl Engine {
             overdue_rx: Mutex::new(Some(overdue_rx)),
             symbols_tx,
             tick_recorder,
+            tick_window: Mutex::new(rules::entry_guards::TickWindow::default()),
             live_flow,
             modular,
         });
@@ -2093,6 +2097,16 @@ impl Engine {
                 bar: *bar,
                 closed: *closed,
             });
+        }
+        if tick.ask >= tick.bid && tick.bid > 0.0 {
+            self.tick_window.lock().unwrap().record(
+                &tick.symbol,
+                rules::ticks::Tick {
+                    time_ms: tick.time_ms,
+                    bid: tick.bid,
+                    ask: tick.ask,
+                },
+            );
         }
         self.check_alerts(&tick);
         self.modular_on_tick(&tick);
@@ -4665,8 +4679,13 @@ impl Engine {
                 } else {
                     None
                 },
-                realised_vol: if st.vol_target_pct > 0.0 {
+                realised_vol: if st.vol_target_pct > 0.0 || st.tick_vol_guard_k > 0.0 {
                     rules::entry_guards::realised_vol(&bars, 100)
+                } else {
+                    None
+                },
+                tick_vol: if st.vol_target_pct > 0.0 || st.tick_vol_guard_k > 0.0 {
+                    self.tick_window.lock().unwrap().vol(symbol)
                 } else {
                     None
                 },
