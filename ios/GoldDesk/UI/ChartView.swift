@@ -183,7 +183,7 @@ struct ChartView: View {
 
     private var studyPane: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(pane == "Volume" ? "Broker volume" : pane == "RSI" ? "RSI \(rsiPeriod) · 30 / 70" : "MACD 12 / 26 / 9")
+            Text(pane == "Volume" ? "Broker volume" : pane == "RSI" ? "RSI \(rsiPeriod) Â· 30 / 70" : "MACD 12 / 26 / 9")
                 .font(.caption).foregroundStyle(Theme.textMuted)
             Chart {
                 if pane == "Volume" {
