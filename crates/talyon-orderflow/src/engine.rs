@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::book::{Applied, BookSpec, BookState, Gap, VenueBook};
 use crate::detect::{
     AbsorptionDetector, DetectConfig, LevelDetector, Mark, PrintDetector, WallDetector,
-    neighbour_stats,
+    neighbour_stats, neighbourhood,
 };
 use crate::dom::{Dom, DomRow, TradedAtPrice};
 use crate::fixed::{ceil_to, floor_to};
@@ -471,6 +471,9 @@ pub struct Engine {
     absorb: AbsorptionDetector,
     marks: Vec<Mark>,
     speed: SpeedGauge,
+    /// Look at every wall on every message: what the shortcut must equal.
+    #[cfg(test)]
+    check_every_wall: bool,
 }
 
 impl Engine {
@@ -508,6 +511,8 @@ impl Engine {
             prints: Vec::new(),
             marks: Vec::new(),
             speed: SpeedGauge::default(),
+            #[cfg(test)]
+            check_every_wall: false,
             cfg,
         }
     }
@@ -562,7 +567,17 @@ impl Engine {
             _ => Vec::new(),
         };
         let was = v.book.state();
-        match v.book.apply(m) {
+        // A diff moves only the levels it names; a snapshot, or a venue whose
+        // book is cut to a depth, can move any.
+        let named = matches!(m, BookMsg::Diff { .. }) && was == BookState::Live;
+        let local = named && v.cfg.book.depth.is_none();
+        let applied = v.book.apply(m);
+        if !local || matches!(applied, Applied::Gap(_)) {
+            if !matches!(applied, Applied::Skipped | Applied::Buffered) {
+                v.walls.touch_all();
+            }
+        }
+        match applied {
             Applied::Gap(g) => {
                 out.push(Output::Resync(v.cfg.id, g));
                 self.next_status = Some(now_ms);
@@ -578,6 +593,10 @@ impl Engine {
                     if new != old {
                         v.levels
                             .on_level(side, price - shift, old, new, now_ms, &mut self.marks);
+                        if local {
+                            let (lo, hi) = neighbourhood(&v.book, side, price, v.walls.band());
+                            v.walls.touch(side, lo, hi);
+                        }
                         v.wall_check(side, price, now_ms, &mut self.marks);
                     }
                 }
@@ -700,7 +719,11 @@ impl Engine {
         }
         for v in self.venues.iter_mut().flatten() {
             // A wall is marked once it has held long enough, which needs no new book update.
-            for (side, price) in v.walls.candidates() {
+            #[cfg(test)]
+            if self.check_every_wall {
+                v.walls.touch_all();
+            }
+            for (side, price) in v.walls.take_due(now_ms) {
                 v.wall_check(side, price, now_ms, &mut self.marks);
             }
             if let Some(p) = v.joiner.flush(now_ms) {
@@ -1080,4 +1103,97 @@ pub fn levels(pairs: &[(i64, i64)]) -> Vec<Level> {
         .iter()
         .map(|&(price, qty)| Level { price, qty })
         .collect()
+}
+
+#[cfg(test)]
+mod wall_tests {
+    use super::*;
+    use crate::types::Level;
+
+    /// A small repeatable generator (xorshift).
+    struct Rng(u64);
+    impl Rng {
+        fn below(&mut self, n: i64) -> i64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 % n as u64) as i64
+        }
+    }
+
+    /// Only walls whose surroundings changed are looked at again. Over random
+    /// books, diffs, resets and pauses on every kind of venue, the output must
+    /// be the same as looking at every wall on every message.
+    #[test]
+    fn skipping_unchanged_walls_changes_nothing() {
+        let mut walls = 0;
+        for seed in 1..=5 {
+            let mut r = Rng(0x9E37_79B9_7F4A_7C15_u64.wrapping_mul(seed));
+            let mut quick = Engine::new(btc_three_venues("BTCUSD"));
+            let mut full = quick.clone();
+            full.check_every_wall = true;
+            let (mut a, mut b) = (Vec::new(), Vec::new());
+            let (mut now, mut id) = (1_800_000_000_000, 0u64);
+            for step in 0..1_500 {
+                now += match r.below(100) {
+                    0 => 12_000,
+                    1..=4 => 900,
+                    5..=30 => 40,
+                    n => n % 4,
+                };
+                let venue = VenueId(r.below(3) as u8);
+                // Prices close together, so diffs keep landing near walls.
+                let mut side = |base: i64, sign: i64, n: i64| -> Vec<Level> {
+                    (0..n)
+                        .map(|_| Level {
+                            price: base + sign * r.below(160) * 10,
+                            qty: match r.below(12) {
+                                0..=3 => 0,
+                                4 => 50_000_000 + r.below(9) * 100_000_000,
+                                _ => 1_000_000 + r.below(9_000_000),
+                            },
+                        })
+                        .collect()
+                };
+                let first = step < 3 || step % 500 < 3;
+                let n = if first { 300 } else { 4 };
+                let (bids, asks) = (side(8_000_000, -1, n), side(8_000_010, 1, n));
+                let msg = if first {
+                    BookMsg::Snapshot {
+                        seq: id,
+                        bids,
+                        asks,
+                    }
+                } else if r.below(400) == 0 {
+                    BookMsg::Reset
+                } else {
+                    id += 1;
+                    BookMsg::Diff {
+                        first: id,
+                        last: id,
+                        checksum: None,
+                        bids,
+                        asks,
+                    }
+                };
+                let venue = if first {
+                    VenueId((step % 500) as u8)
+                } else {
+                    venue
+                };
+                quick.push(venue, Normalized::Book(msg.clone()), now, &mut a);
+                full.push(venue, Normalized::Book(msg), now, &mut b);
+                assert_eq!(a, b, "seed {seed} step {step}");
+                walls += a
+                    .iter()
+                    .filter(
+                        |o| matches!(o, Output::Mark(m) if m.kind == crate::detect::MarkKind::Wall),
+                    )
+                    .count();
+                a.clear();
+                b.clear();
+            }
+        }
+        assert!(walls > 20, "the scenario must make walls: {walls}");
+    }
 }
