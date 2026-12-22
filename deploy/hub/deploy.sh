@@ -42,7 +42,8 @@ tar --exclude='*/target' --exclude='target' --exclude='*/node_modules' --exclude
   | ssh "$SERVER" "rm -rf $DIR/src/* && tar -C $DIR/src -xzf -"
 
 echo "building $IMAGE_TAG on $SERVER"
-ssh "$SERVER" "cd $DIR/src && sudo docker build -q -f deploy/hub/Dockerfile --build-arg CARGO_JOBS=$CARGO_JOBS -t $IMAGE_TAG . >/dev/null"
+# The build is silent for minutes: without keepalives the connection can drop and the deploy hangs.
+ssh -o ServerAliveInterval=30 "$SERVER" "cd $DIR/src && sudo docker build -q -f deploy/hub/Dockerfile --build-arg CARGO_JOBS=$CARGO_JOBS -t $IMAGE_TAG . >/dev/null"
 echo "built $IMAGE_TAG"
 
 if [[ -n "${TALYON_HUB_TOML:-}" && -f "$ROOT/$TALYON_HUB_TOML" ]]; then
