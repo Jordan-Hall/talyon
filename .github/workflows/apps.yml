@@ -14,6 +14,8 @@ on:
       - "desktop/macos/**"
       - "desktop/linux/**"
       - "ios/**"
+      - "deploy/desktop/**"
+      - "deploy/linux/**"
       - "crates/talyon-core/**"
       - "crates/talyon-desktop-ffi/**"
       - "crates/talyon-chart-gpu/**"
@@ -74,6 +76,27 @@ jobs:
           app="$(ls -d desktop/macos/build/*.xcarchive/Products/Applications/*.app | head -1)"
           ditto -c -k --keepParent "$app" Talyon-macOS.zip
           shasum -a 256 Talyon-macOS.zip
+      # A client's app is this one with a brand put on it afterwards, outside this
+      # public repository. An invented brand proves such an app still starts.
+      - name: Does a branded copy start?
+        run: |
+          curl -fsSL -o rcodesign.tgz "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-macos-universal.tar.gz"
+          echo "d98372d5524226ccf9dc0eda03d4e4f5826182dabb2fc3f2bd303ed9113a748d  rcodesign.tgz" | shasum -a 256 -c -
+          mkdir -p rcodesign branded && tar -xzf rcodesign.tgz -C rcodesign --strip-components 1
+          cat > brand.json <<'JSON'
+          {"id": "acme", "name": "Acme Desk", "publisher": "Acme", "hub_tenant": "acme",
+           "hub_url": "https://hub.example.invalid", "app_id": "com.example.acme.desktop",
+           "accent_dark": "#D9A441", "on_accent_dark": "#0B0F14", "accent_light": "#8A6212", "on_accent_light": "#FFFFFF",
+           "app_version": "1.2.3", "app_version_code": 10203}
+          JSON
+          python3 deploy/desktop/brand_macos_app.py --app Talyon-macOS.zip --brand-json brand.json --rcodesign rcodesign/rcodesign --out branded
+          ditto -xk branded/AcmeDesk-macOS.zip branded
+          codesign --verify --deep --strict --verbose=2 "branded/Acme Desk.app"
+          "branded/Acme Desk.app/Contents/MacOS/AcmeDesk" > branded.log 2>&1 &
+          pid=$!
+          sleep 10
+          if ! kill -0 $pid; then cat branded.log; echo "the branded app exited within 10 seconds of starting"; exit 1; fi
+          kill $pid
       - uses: actions/upload-artifact@v4
         with:
           name: Talyon-macOS
@@ -174,10 +197,50 @@ jobs:
           path: Talyon-linux-x86_64.tar.gz
           if-no-files-found: error
 
+  # The packages a brand's users install, built with an invented brand and then
+  # installed and started on clean systems.
+  packages:
+    name: Linux packages
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Talyon-linux
+      - name: Build the packages
+        run: |
+          mkdir -p in keys site/pkg
+          tar -xzf Talyon-linux-x86_64.tar.gz -C in --strip-components 1
+          cp deploy/linux/icon-example.svg in/icon.svg
+          cat > in/brand.json <<'JSON'
+          {"id": "acme", "name": "Acme Desk", "publisher": "Acme", "hub_tenant": "acme", "website_url": "https://acme.example",
+           "hub_url": "http://localhost:8000", "app_id": "com.example.acme.desktop",
+           "accent_dark": "#D9A441", "on_accent_dark": "#0B0F14", "accent_light": "#8A6212", "on_accent_light": "#FFFFFF",
+           "app_version": "1.2.3", "app_version_code": 10203}
+          JSON
+          export GNUPGHOME="$(mktemp -d)"
+          gpg --batch --quiet --passphrase '' --quick-generate-key 'Throwaway test key <test@acme.example>' rsa3072 sign never
+          gpg --batch --armor --export-secret-keys > keys/private.asc
+          docker run --rm -v "$PWD/in:/in:ro" -v "$PWD/keys:/keys:ro" -v "$PWD/deploy/linux:/deploy:ro" -v "$PWD/site/pkg:/out" \
+            debian:bookworm-slim bash /deploy/build_packages.sh
+      - name: Install and start them on Ubuntu, Fedora and Arch
+        run: |
+          python3 -m http.server 8000 --directory site > /dev/null 2>&1 &
+          try() { docker run --rm --network host -v "$PWD/deploy/linux:/deploy:ro" -w /tmp "$1" sh /deploy/try_package.sh http://localhost:8000/pkg > "$2.log" 2>&1; }
+          try ubuntu:24.04 ubuntu & a=$!
+          try fedora:latest fedora & b=$!
+          try archlinux:latest arch & c=$!
+          failed=0
+          wait $a || failed=1; wait $b || failed=1; wait $c || failed=1
+          for f in ubuntu fedora arch; do echo "=== $f"; tail -60 "$f.log"; done
+          exit $failed
+
   release:
     name: GitHub release
     if: startsWith(github.ref, 'refs/tags/apps-v')
-    needs: [macos, ios, linux]
+    needs: [macos, ios, linux, packages]
     runs-on: ubuntu-latest
     permissions:
       contents: write
