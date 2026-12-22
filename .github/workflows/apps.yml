@@ -26,7 +26,7 @@ permissions:
 
 concurrency:
   group: apps-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -83,7 +83,7 @@ jobs:
           key: ios-app
       - run: brew install xcodegen
       - name: Engine (talyon-core)
-        run: ios/scripts/build-xcframework.sh
+        run: bash ios/scripts/build-xcframework.sh
       - name: Generate the project
         working-directory: ios
         run: xcodegen generate
