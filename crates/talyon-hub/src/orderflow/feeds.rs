@@ -107,7 +107,7 @@ async fn alert_task(hub: Arc<Hub>, flow: Arc<Flow>) {
     loop {
         match rx.recv().await {
             Ok(item) => {
-                if let talyon_orderflow::engine::Output::Mark(m) = &item.out {
+                if let Some(m) = item.mark() {
                     hub.check_flow_alerts(
                         m.kind.code(),
                         m.price as f64 / price_scale,
