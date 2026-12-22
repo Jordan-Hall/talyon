@@ -25,6 +25,7 @@ pub(crate) mod auth;
 mod brand;
 mod chart_workspace;
 mod charts;
+mod companies;
 mod computers;
 mod cors;
 mod journal;
@@ -716,6 +717,7 @@ pub fn routes(hub: Arc<Hub>) -> Routes {
         .add(g.clone(), "/v1/stream", SelfUser, stream::websocket)
         .add(g.clone(), "/v1/stream/sse", SelfUser, stream::sse)
         // Order flow (crate::orderflow): gated by the brand switch in the handler.
+        .add(g.clone(), "/v1/market-info", SelfUser, companies::market_info)
         .add(g.clone(), "/v1/orderflow", SelfUser, orderflow::list)
         .add(
             g.clone(),
@@ -2082,6 +2084,8 @@ pub const OPEN_ROUTES: &[(&str, &str)] = &[
     ("GET", "/v1/stream/sse"),
     // Checked in the handler: the brand switch and the member in good standing.
     ("GET", "/v1/orderflow"),
+    // Public filings; nothing of anyone's.
+    ("GET", "/v1/market-info"),
     ("GET", "/v1/orderflow/history"),
     ("GET", "/v1/orderflow/live"),
     // The brand switch is checked in the handler; the caller's own answers.

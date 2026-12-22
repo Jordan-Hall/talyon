@@ -861,6 +861,10 @@ class HubClient(
     /** `/v1/me` whole: the user with their provider flag, and the brand with its switches. */
     suspend fun meWithBrand(): HubMe = decode(HubMe.serializer(), authed("/v1/me"))
 
+    /** `GET /v1/market-info`: the company behind [symbol], from its public filings. */
+    suspend fun marketInfo(symbol: String): com.golddesk.mobile.data.MarketInfo =
+        decode(com.golddesk.mobile.data.MarketInfo.serializer(), authed("/v1/market-info?symbol=${seg(symbol)}"))
+
     /** `GET /v1/orderflow` as text: `{"enabled":bool,"symbols":[...]}` (docs/ORDERFLOW.md, Hub interface). */
     suspend fun orderflow(): String = authed("/v1/orderflow")
 

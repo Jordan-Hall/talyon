@@ -30,6 +30,7 @@ pub mod caps;
 pub mod chart_workspace;
 pub mod charts;
 pub mod community;
+pub mod companies;
 pub mod computers;
 pub mod config;
 pub mod db;
@@ -267,6 +268,7 @@ pub fn build(
             .expect("http client"),
         snapshots: snapshot::Snapshots::new(fetcher),
         orderflow: Default::default(),
+        companies: Default::default(),
         alert_watch: Default::default(),
         flow_pause: Default::default(),
         btc_users,

@@ -9,11 +9,15 @@
 //! - Discipline sits at the core of every decision: mandatory SL/TP, spread guard,
 //!   daily-loss limit, consecutive-loss circuit breaker, and minimum R:R verification.
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::file_cache::FileCache;
 use crate::model::Bar;
 use crate::trade_model::TradeModel;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::{Arc, LazyLock};
 
 pub const MTF_FEATURES: usize = 38;
 
@@ -1205,24 +1209,35 @@ pub fn builtin_verified_rules() -> Vec<DiscoveredRule> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn load_per_market_model(models_dir: &Path, symbol: &str) -> Option<PerMarketModel> {
+pub fn load_per_market_model(models_dir: &Path, symbol: &str) -> Option<Arc<PerMarketModel>> {
     let sym = normalize_symbol(symbol);
-    let path = models_dir.join("markets").join(format!("{sym}.json"));
-    let raw = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str::<PerMarketModel>(&raw).ok()
+    MARKET_MODELS.get(&models_dir.join("markets").join(format!("{sym}.json")))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn load_verified_rules(models_dir: &Path) -> Vec<DiscoveredRule> {
-    let path = models_dir.join("markets").join("discovered_rules.json");
-    if let Ok(raw) = std::fs::read_to_string(path) {
-        if let Ok(parsed) = serde_json::from_str::<DiscoveredRulesFile>(&raw) {
-            if !parsed.verified_rules.is_empty() {
-                return parsed.verified_rules;
-            }
-        }
+static MARKET_MODELS: FileCache<PerMarketModel> = FileCache::new();
+#[cfg(not(target_arch = "wasm32"))]
+static RULES: FileCache<DiscoveredRulesFile> = FileCache::new();
+#[cfg(not(target_arch = "wasm32"))]
+static GLOBAL_MODELS: FileCache<TradeModel> = FileCache::new();
+
+/// The rules that apply now: the installed file's, or the built-in ones.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct VerifiedRules(Option<Arc<DiscoveredRulesFile>>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl std::ops::Deref for VerifiedRules {
+    type Target = [DiscoveredRule];
+    fn deref(&self) -> &[DiscoveredRule] {
+        static BUILTIN: LazyLock<Vec<DiscoveredRule>> = LazyLock::new(builtin_verified_rules);
+        self.0.as_ref().map_or(&BUILTIN, |f| &f.verified_rules)
     }
-    builtin_verified_rules()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn load_verified_rules(models_dir: &Path) -> VerifiedRules {
+    let path = models_dir.join("markets").join("discovered_rules.json");
+    VerifiedRules(RULES.get(&path).filter(|f| !f.verified_rules.is_empty()))
 }
 
 /// The evidence gate for a global swing/scalp model file: its holdout trades,
@@ -1313,29 +1328,27 @@ pub fn list_model_catalogue(models_dir: &Path) -> Vec<ModelCatalogueEntry> {
             .collect();
         files.sort();
         for p in files {
-            if let Ok(raw) = std::fs::read_to_string(&p) {
-                if let Ok(m) = serde_json::from_str::<PerMarketModel>(&raw) {
-                    let status = m.gate().status.to_string();
-                    out.push(ModelCatalogueEntry {
-                        id: format!("market:{}", m.symbol),
-                        symbol: m.symbol,
-                        kind: m.model_name,
-                        horizon: if m.horizon_tag.is_empty() {
-                            format!("{}m", m.decision_tf_min)
-                        } else {
-                            m.horizon_tag
-                        },
-                        params: m.params,
-                        active_features: m.active_features,
-                        unseen_calls: m.unseen_calls,
-                        unseen_win_rate: m.unseen_win_rate,
-                        unseen_net_r: m.unseen_net_r,
-                        unseen_pf: m.unseen_pf,
-                        unseen_max_dd: m.unseen_max_dd,
-                        unseen_months_pos: m.unseen_months_pos,
-                        status,
-                    });
-                }
+            if let Some(m) = MARKET_MODELS.get(&p) {
+                let status = m.gate().status.to_string();
+                out.push(ModelCatalogueEntry {
+                    id: format!("market:{}", m.symbol),
+                    symbol: m.symbol.clone(),
+                    kind: m.model_name.clone(),
+                    horizon: if m.horizon_tag.is_empty() {
+                        format!("{}m", m.decision_tf_min)
+                    } else {
+                        m.horizon_tag.clone()
+                    },
+                    params: m.params,
+                    active_features: m.active_features,
+                    unseen_calls: m.unseen_calls,
+                    unseen_win_rate: m.unseen_win_rate,
+                    unseen_net_r: m.unseen_net_r,
+                    unseen_pf: m.unseen_pf,
+                    unseen_max_dd: m.unseen_max_dd,
+                    unseen_months_pos: m.unseen_months_pos.clone(),
+                    status,
+                });
             }
         }
     }
@@ -1816,47 +1829,31 @@ pub fn decide_trade(
                 "swing"
             };
             let gpath = models_dir.join(format!("{prof}.json"));
-            if let Ok(raw) = std::fs::read_to_string(&gpath) {
-                if let Ok(tm) = serde_json::from_str::<TradeModel>(&raw) {
-                    if let Some(f24) = crate::trade_model::features_at(bars, bars.len() - 1) {
-                        let pr = tm.predict(&f24);
-                        let slm = if prof == "scalp" { 1.8 } else { 1.5 };
-                        let tpm = if prof == "scalp" { 2.7 } else { 2.25 };
-                        (
-                            [pr.p_buy, pr.p_sell, pr.p_flat],
-                            Vec::new(),
-                            format!("global:{prof}"),
-                            tm.weights.len() + tm.w1.len() + tm.w2.len() + tm.w3.len(),
+            if let Some(tm) = GLOBAL_MODELS.get(&gpath) {
+                if let Some(f24) = crate::trade_model::features_at(bars, bars.len() - 1) {
+                    let pr = tm.predict(&f24);
+                    let slm = if prof == "scalp" { 1.8 } else { 1.5 };
+                    let tpm = if prof == "scalp" { 2.7 } else { 2.25 };
+                    (
+                        [pr.p_buy, pr.p_sell, pr.p_flat],
+                        Vec::new(),
+                        format!("global:{prof}"),
+                        tm.weights.len() + tm.w1.len() + tm.w2.len() + tm.w3.len(),
+                        tm.holdout_pf,
+                        tm.holdout_net_r,
+                        slm,
+                        tpm,
+                        0.45,
+                        0.08,
+                        trade_model_gate(
+                            tm.holdout_calls,
                             tm.holdout_pf,
                             tm.holdout_net_r,
-                            slm,
-                            tpm,
-                            0.45,
-                            0.08,
-                            trade_model_gate(
-                                tm.holdout_calls,
-                                tm.holdout_pf,
-                                tm.holdout_net_r,
-                                tm.holdout_logloss,
-                                tm.baseline_logloss,
-                                tm.walk_forward.as_ref(),
-                            ),
-                        )
-                    } else {
-                        (
-                            [1.0 / 3.0; 3],
-                            Vec::new(),
-                            "none".into(),
-                            0,
-                            0.0,
-                            0.0,
-                            1.5,
-                            2.25,
-                            0.45,
-                            0.08,
-                            no_model_gate(),
-                        )
-                    }
+                            tm.holdout_logloss,
+                            tm.baseline_logloss,
+                            tm.walk_forward.as_ref(),
+                        ),
+                    )
                 } else {
                     (
                         [1.0 / 3.0; 3],
@@ -2478,8 +2475,7 @@ mod tests {
         assert_eq!(d.raw_signal, "WAIT");
         // A global model whose single holdout passed, but whose year-by-year
         // walk-forward lost money, keeps the market model too.
-        let mut v: serde_json::Value =
-            serde_json::from_str(&global(486, 1.152, 37.2)).unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(&global(486, 1.152, 37.2)).unwrap();
         let fold = |label: &str, calls: usize, net: f64, gw: f64, gl: f64| {
             serde_json::json!({"label": label, "calls": calls, "net_r": net,
                                "gross_win": gw, "gross_loss": gl})

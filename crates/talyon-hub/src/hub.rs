@@ -162,6 +162,8 @@ pub struct Hub {
     pub mirror: crate::surreal::Mirror,
     /// Order flow per instrument; empty unless `[orderflow]` turns a feed on.
     pub orderflow: crate::orderflow::OrderFlow,
+    /// What listed companies earn (`[companies]`), kept half a day each.
+    pub companies: crate::companies::Companies,
     /// The price-alert backstop's memory between quotes; see `price_alerts`.
     pub alert_watch: crate::price_alerts::Watch,
     /// Whether order-flow alerts are paused for a stopped live feed.

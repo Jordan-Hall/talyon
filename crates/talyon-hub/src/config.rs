@@ -79,6 +79,9 @@ pub struct Config {
     /// `btc = true`, so tests and local runs never open exchange sockets.
     #[serde(default)]
     pub orderflow: OrderflowConfig,
+    /// Company figures from US filings (`[companies]`). Off without a contact.
+    #[serde(default)]
+    pub companies: crate::companies::CompaniesConfig,
     /// Which database the hub keeps its data in (`[database]`). SQLite unless
     /// the owner switches; see docs/HANDOVER.md for the move to SurrealDB.
     #[serde(default)]

@@ -413,6 +413,7 @@ fun ChartScreen(
     var sheetOpen by remember { mutableStateOf(false) }
     var tradeDefaults by remember(model.symbol) { mutableStateOf(prefs.quickTrade(model.symbol)) }
     var showTradeSettings by remember { mutableStateOf(false) }
+    var infoOpen by remember { mutableStateOf(false) }
     var readOpen by remember { mutableStateOf(false) }
     var oneClick by remember { mutableStateOf(prefs.oneClick) }
     var attachProtection by remember { mutableStateOf(prefs.quickTradeProtection) }
@@ -1017,6 +1018,7 @@ fun ChartScreen(
             com.golddesk.mobile.engine.visibleDelay(5 * 60_000L)
         }
     }
+    if (infoOpen) MarketInfoSheet(remember { alertHub() }, model.symbol, markets.label(model.symbol), model.bid) { infoOpen = false }
     if (readOpen) MarketReadSheet(session, model.symbol, model.timeframe, markets.label(model.symbol),
         marked = readMarks.isNotEmpty(), onMark = { readMarks = it.orEmpty() }) { readOpen = false }
     // A market picked elsewhere (Today's watchlist) opens here, once.
@@ -1084,6 +1086,7 @@ fun ChartScreen(
                         onInfo(htfTf?.let { "$it FVG, Order Blocks & EMA-50 overlay enabled" } ?: "HTF overlay off")
                     },
                     ToolbarAction("Pending order…") { toolsTab = "Trade" },
+                    ToolbarAction("Market data") { infoOpen = true },
                     ToolbarAction("What the chart is showing") { readOpen = true },
                     ToolbarAction("Positions on this chart") { sheetOpen = true },
                     ToolbarAction("One-tap size, stop and target") { showTradeSettings = true },
@@ -1954,6 +1957,7 @@ fun ChartScreen(
                             )
                             if (split.panes.size > 1) TextButton(onClick = { split = split.equalHeights() }, modifier = Modifier.heightIn(min = MinTap)) { Text("Equal heights") }
                         }
+                        SettingsLink("Market data", "Sales, profit, price check and news for this market", onClick = { toolsTab = null; infoOpen = true })
                         SettingsLink("Saved views", "Save this chart, or open one you saved on any of your apps", onClick = { toolsTab = null; savedViewsOpen = true })
                         SettingsLink("Ask your computer's AI", "Use the AI on your own computer with this chart", onClick = {
                             val hub = alertHub()
