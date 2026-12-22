@@ -190,7 +190,7 @@ pub async fn native_profile(
     span.set_attr("mt5.login", acct.login);
     span.set_attr("mt5.server", &acct.server);
     span.set_attr("mt5.mode", &acct.mode);
-    let profiles::Connection {
+    let profiles::Route {
         template,
         address,
         server,
@@ -212,10 +212,6 @@ pub async fn native_profile(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "profile unavailable".into(),
             ));
-        }
-        Err(profiles::Unresolved::Store(e)) => {
-            failed(span, "store");
-            return Err(e.into());
         }
     };
     span.set_attr("mt5.profile_source", source);

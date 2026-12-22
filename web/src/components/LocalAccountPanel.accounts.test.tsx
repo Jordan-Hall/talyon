@@ -214,6 +214,15 @@ it("lets a server the list lacks be typed", async () => {
   expect(within(add).getByLabelText<HTMLSelectElement>("Account type").value).toBe("demo");
 });
 
+it("asks for more letters instead of saying a broker does not exist", async () => {
+  fixture();
+  const add = await screen.findByRole("form", { name: "Add an MT5 account" });
+  fireEvent.change(within(add).getByLabelText("Broker or server"), { target: { value: "zz" } });
+  expect(await within(add).findByText("Type at least 3 letters.")).toBeTruthy();
+  fireEvent.change(within(add).getByLabelText("Broker or server"), { target: { value: "zzz" } });
+  expect(await within(add).findByText(/^No broker by that name/)).toBeTruthy();
+});
+
 /** Each login ends as a session's would: at that step, or not at all. */
 async function logInWith(failures: (LoginFailure | null)[]) {
   address = "a.example:1950,b.example:443,c.example:443";

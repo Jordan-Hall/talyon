@@ -107,7 +107,7 @@ pub async fn connect(
             server: account.server.clone(),
         },
         Mode::Native => {
-            let profiles::Connection {
+            let profiles::Route {
                 template,
                 address,
                 server,
@@ -122,7 +122,6 @@ pub async fn connect(
                     profiles::Unresolved::Unreadable(_) => {
                         ApiError::bad("native broker profile unavailable")
                     }
-                    profiles::Unresolved::Store(e) => e.into(),
                 })?;
             let profile_path = dir.join("native-profile.json");
             let profile =

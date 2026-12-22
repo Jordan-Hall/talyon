@@ -5,6 +5,9 @@
 //!   gd-hub create-user   [--config FILE] --email E [--name N] [--tenant ID] [--role KEY]
 //!                        default: an owner of Talyon, the platform tenant (a platform owner);
 //!                        password from GD_HUB_USER_PASSWORD or one line on stdin; never echoed
+//!   gd-hub copy-connection [--config FILE] --to ID [--from ID]
+//!                        give a brand its own copy of the broker connection settings of
+//!                        another (the platform by default); keeps any it already has
 //!   gd-hub reset-2fa     [--config FILE] --email E [--tenant ID]
 //!                        turn off a user's two-step sign-in and end their sessions (a lost
 //!                        phone); the only way for a platform owner
@@ -79,6 +82,7 @@ fn main() {
         Some("init") => init(&cfg),
         Some("create-tenant") => create_tenant(&cfg, &args),
         Some("create-user") => create_user(&cfg, &args),
+        Some("copy-connection") => copy_connection(&cfg, &args),
         Some("reset-2fa") => reset_two_factor(&cfg, &args),
         Some("require-password-change") => require_password_change(&cfg, &args),
         Some("retire-strategy-channels") => retire_strategy_channels(&cfg),
@@ -93,7 +97,7 @@ fn main() {
         Some("migrate-to-surreal") => migrate_to_surreal(&cfg, &args),
         Some("surreal-preflight") => surreal_preflight(&cfg, &args),
         Some("copy-back-from-surreal") => copy_back_from_surreal(&cfg, &args),
-        _ => Err("usage: talyon-hub init | create-tenant --id ID --name N [--accent #rrggbb] | create-user --email E [--name N] [--tenant ID] [--role KEY] | reset-2fa --email E [--tenant ID] | require-password-change --email E [--tenant ID] | retire-strategy-channels | remove-channels --ids ID,ID | name-topics --channel ID [--file F] | mail-check [--provider smtp|ses] | mail-test --to ADDRESS [--provider smtp] | vapid-keygen | migrate-to-surreal [--from F] [--dry-run | --into URL] [--verify-only] [--samples N] | surreal-preflight [--into URL] | serve   [--config FILE]".into()),
+        _ => Err("usage: talyon-hub init | create-tenant --id ID --name N [--accent #rrggbb] | create-user --email E [--name N] [--tenant ID] [--role KEY] | copy-connection --to ID [--from ID] | reset-2fa --email E [--tenant ID] | require-password-change --email E [--tenant ID] | retire-strategy-channels | remove-channels --ids ID,ID | name-topics --channel ID [--file F] | mail-check [--provider smtp|ses] | mail-test --to ADDRESS [--provider smtp] | vapid-keygen | migrate-to-surreal [--from F] [--dry-run | --into URL] [--verify-only] [--samples N] | surreal-preflight [--into URL] | serve   [--config FILE]".into()),
     };
     if let Err(e) = result {
         fail(&e);
@@ -161,6 +165,27 @@ fn create_tenant(cfg: &Config, args: &[String]) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
     println!("tenant {id} created");
+    Ok(())
+}
+
+/// A brand uses only its own broker connection settings; this starts it off
+/// with a copy of another brand's.
+fn copy_connection(cfg: &Config, args: &[String]) -> Result<(), String> {
+    let to = arg(args, "--to").ok_or("--to is required")?;
+    let key = auth::load_or_create_key(&cfg.secret(talyon_hub::PROFILE_KEY))
+        .map_err(|e| e.to_string())?;
+    let c = open_db(cfg)?;
+    let from = match arg(args, "--from") {
+        Some(f) => f,
+        None => store::platform_tenant(&c).map_err(|e| e.to_string())?.id,
+    };
+    for id in [&from, &to] {
+        store::tenant(&c, id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("no tenant {id}"))?;
+    }
+    let copied = talyon_hub::profiles::copy(&c, &key, &from, &to)?;
+    println!("{to}: copied {} from {from} {copied:?}", copied.len());
     Ok(())
 }
 

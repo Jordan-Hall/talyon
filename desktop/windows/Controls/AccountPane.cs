@@ -788,6 +788,8 @@ public sealed class AccountPane : UserControl
                 server.ItemsSource = found.Servers.Count > 0 ? found.Servers.Cast<object>().ToList() : found.Suggested.Cast<object>().ToList();
                 server.IsSuggestionListOpen = server.FocusState != FocusState.Unfocused;
                 serverWhy.Text = query.Length == 0 ? ServerHint
+                    // Two letters find only a broker whose whole name that is, like XM.
+                    : found.Servers.Count == 0 && query.Length < 3 ? "Type at least 3 letters."
                     : found.Servers.Count == 0 ? $"No MT5 server found for “{query}”. Try the broker's company name, or the exact server name from its email."
                     : found.Truncated ? "Many matches. Type more of the name to narrow them."
                     : ServerHint;

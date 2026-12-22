@@ -1222,8 +1222,8 @@ only server, broker and when it changed.
 An upload is **optional**. For a server with none, the hub looks the name up in
 MetaQuotes' public MT5 directory and builds the connection from its access
 points and the built-in client metadata. The order is: this brand's profile for
-the server, this brand's `*`, the platform's `*`, then the built-in one. The
-platform's profile for one exact server is never handed to another brand. The bundle always carries the broker's own spelling
+the server, this brand's `*`, then the built-in one. Another brand's profile is
+never used; `talyon-hub copy-connection --to ID` gives a brand its own copy. The bundle always carries the broker's own spelling
 of the server name, because the login compares it character for character.
 
 `GET /v1/mt5/servers?q=` is the search behind the broker pickers (signed in,

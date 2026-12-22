@@ -20,8 +20,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Android account already saved with the web terminal keeps it until re-added.
 
 ### Fixed
-- The platform's native profile for one exact server is no longer handed to
-  other brands.
+- A brand uses only its own native profiles, never another brand's.
 - A refused password is no longer repeated on every access point, which could
   lock the account, and login errors say what went wrong.
 

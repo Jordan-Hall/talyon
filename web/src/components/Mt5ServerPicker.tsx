@@ -81,6 +81,8 @@ export function Mt5ServerPicker({ search, picked, onPick }: {
         {query.length < 2 ? null
           : failed ? "The broker list did not load."
           : !answer ? "Looking up servers…"
+          // Two letters find only a broker whose whole name that is, like XM.
+          : answer.brokers.length === 0 && query.length < 3 ? "Type at least 3 letters."
           : answer.brokers.length === 0 ? "No broker by that name. Check the spelling, or use the server name shown in MT5."
           : answer.truncated ? "Showing the closest matches. Type more of the name to narrow it." : null}
       </div>

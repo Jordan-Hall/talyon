@@ -532,6 +532,8 @@ private fun ServerChoices(value: String, onPick: (String, String) -> Unit) {
             }
         } else if (query.trim().length > 1 && problem == null) when {
             answer == null -> Text("Looking up servers…", style = MaterialTheme.typography.bodySmall, color = muted)
+            // Two letters find only a broker whose whole name that is, like XM.
+            answer.brokers.isEmpty() && query.trim().length < 3 -> Hint("Type at least 3 letters.")
             answer.brokers.isEmpty() -> Hint("No broker by that name. Check the spelling, or use the server name shown in MT5.")
             answer.truncated -> Hint("Showing the closest matches. Type more of the name to narrow it.")
         }
