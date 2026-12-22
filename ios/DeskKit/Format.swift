@@ -23,13 +23,17 @@ public enum Tone: Equatable {
 /// decimals, no grouping), fixed regardless of the phone's region, to match
 /// the Android app and keep tests deterministic.
 public enum Format {
-    private static let posix = Locale(identifier: "en_GB")
+    /// Dates in British words.
+    private static let uk = Locale(identifier: "en_GB")
+    /// Numbers. A region's locale, British included, groups thousands
+    /// ("2,650.50"), and a price put in a text box that way cannot be read back.
+    static let plain = Locale(identifier: "en_US_POSIX")
 
     /// `value` to `digits` places; an em dash when it is not a number.
     public static func number(_ value: Double, digits: Int = 2) -> String {
         guard value.isFinite else { return "—" }
         let d = min(max(digits, 0), 8)
-        let text = String(format: "%.\(d)f", locale: posix, value)
+        let text = String(format: "%.\(d)f", locale: plain, value)
         // "-0.00" is not a loss.
         return text.hasPrefix("-") && Double(text) == 0 ? String(text.dropFirst()) : text
     }
@@ -92,7 +96,7 @@ public enum Format {
     /// A time on the broker's clock, which is how the desk and the Android app show trades.
     public static func brokerTime(_ unixSeconds: Int64, offsetSeconds: Int64?, pattern: String = "d MMM HH:mm") -> String {
         let f = DateFormatter()
-        f.locale = posix
+        f.locale = uk
         f.timeZone = TimeZone(secondsFromGMT: Int(offsetSeconds ?? 0)) ?? TimeZone(identifier: "UTC")!
         f.dateFormat = pattern
         return f.string(from: Date(timeIntervalSince1970: TimeInterval(unixSeconds)))

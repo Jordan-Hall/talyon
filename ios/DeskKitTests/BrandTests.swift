@@ -60,28 +60,29 @@ final class BrandSymbolsTests: XCTestCase {
 }
 
 final class BrandTests: XCTestCase {
+    /// Client brands are added outside this repository, so this uses whatever the tokens list.
     func testEachTargetNamesItsBrandByIdAndTheTokensSupplyTheRest() {
-        let tmt = Brand(info: ["GDBrandId": "tmt", "GDBrandSymbols": "XAUUSD, BTCUSD,DXY", "GDSupportsTerminalBridge": "NO"])
-        XCTAssertEqual(tmt.id, "tmt")
-        XCTAssertEqual(tmt.name, "Partner Brand")
-        XCTAssertEqual(tmt.symbols, ["XAUUSD", "BTCUSD", "DXY"])
-        XCTAssertTrue(tmt.customerApp)
-        XCTAssertFalse(tmt.supportsTerminalBridge)
-        XCTAssertEqual(tmt.theme.accentDark, 0xE8C46A)
-        XCTAssertEqual(tmt.theme.onAccentDark, 0x0B0F14)
-        XCTAssertEqual(tmt.theme.accentLight, 0x7A5A0E)
-        XCTAssertEqual(tmt.theme.onAccentLight, 0xFFFFFF)
+        for theme in Tokens.brands {
+            let b = Brand(info: ["GDBrandId": theme.id, "GDBrandSymbols": "XAUUSD, BTCUSD,DXY", "GDSupportsTerminalBridge": "NO"])
+            XCTAssertEqual(b.id, theme.id)
+            XCTAssertEqual(b.name, theme.name)
+            XCTAssertEqual(b.theme, theme)
+            XCTAssertEqual(b.customerApp, theme.customerApp)
+            XCTAssertEqual(b.hubTenant, theme.hubTenant)
+            XCTAssertEqual(b.symbols, ["XAUUSD", "BTCUSD", "DXY"])
+            XCTAssertFalse(b.supportsTerminalBridge)
+        }
     }
 
     func testMissingOrUnknownIdsFallBackToTalyon() {
         let b = Brand(info: [:])
         XCTAssertEqual(b, .fallback)
-        XCTAssertEqual(b.id, "golddesk")
+        XCTAssertEqual(b.id, "talyon")
         XCTAssertEqual(b.name, "Talyon")
         XCTAssertEqual(b.symbols, ["XAUUSD", "BTCUSD", "DXY"])
         XCTAssertFalse(b.supportsTerminalBridge)
         XCTAssertEqual(b.theme.accentDark, 0xD9A441)
-        XCTAssertEqual(Brand(info: ["GDBrandId": "nobody"]).id, "golddesk")
+        XCTAssertEqual(Brand(info: ["GDBrandId": "nobody"]).id, "talyon")
     }
 }
 
