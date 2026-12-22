@@ -112,8 +112,8 @@ function TradingWorkspace({
     api = useMemo(() => new Trading(hub), [hub]);
   const [accounts, setAccounts] = useState<Account[]>([]),
     [accountId, setAccountId] = useState(0),
-    [password, setPassword] = useState(""),
-    [transport, setTransport] = useState("native");
+    [password, setPassword] = useState("");
+
   const [state, setState] = useState<CoreState | null>(null),
     [connected, setConnected] = useState(false),
     [serverTradingEnabled, setServerTradingEnabled] = useState(true),
@@ -266,7 +266,7 @@ function TradingWorkspace({
       await api.call("/connect", jsonObjectDecoder, "POST", {
         account_id: accountId,
         password: secret,
-        transport,
+        transport: "native",
       });
       setState(null);
       setExecution(null);
@@ -436,16 +436,6 @@ function TradingWorkspace({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
-            </label>
-            <label>
-              Broker connection
-              <select
-                value={transport}
-                onChange={(e) => setTransport(e.target.value)}
-              >
-                <option value="native">Native MT5</option>
-                <option value="webterm">MT5 web terminal</option>
-              </select>
             </label>
             <div className="trading-connect-submit">
               <span className="trading-muted">

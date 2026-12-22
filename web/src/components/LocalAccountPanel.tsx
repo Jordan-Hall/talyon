@@ -54,11 +54,8 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
     const [addMode, setAddMode] = useState<'demo' | 'real'>('demo');
     const [adding, setAdding] = useState(false);
     const [addNote, setAddNote] = useState('');
-    const [engine, setEngine] = useState<'' | 'mt5-native' | 'mt5-webterminal'>('');
     const [login, setLogin] = useState('');
     const [password, setPassword] = useState('');
-    const [server, setServer] = useState('');
-    const [endpoint, setEndpoint] = useState('');
     const [host, setHost] = useState('');
     const [port, setPort] = useState('443');
     const [profile, setProfile] = useState('');
@@ -91,7 +88,7 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
                     setHistory(null);
             }
         });
-        const clear = () => { ++revision.current; sending.current = false; readingNow.current = false; setState({ kind: 'disconnected' }); setPassword(''); setOtp(''); setProfile(''); setLogin(''); setServer(''); setEndpoint(''); setHost(''); setSymbol(''); setTimeframe('M1'); setDate(''); setFrom(''); setTo(''); setHistory(null); setReading(false); setChosen(null); void provider.disconnect(); };
+        const clear = () => { ++revision.current; sending.current = false; readingNow.current = false; setState({ kind: 'disconnected' }); setPassword(''); setOtp(''); setProfile(''); setLogin(''); setHost(''); setSymbol(''); setTimeframe('M1'); setDate(''); setFrom(''); setTo(''); setHistory(null); setReading(false); setChosen(null); void provider.disconnect(); };
         const hidden = () => {
             if (document.visibilityState !== 'visible')
                 clear();
@@ -198,7 +195,7 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
     };
     const connect = async (event: FormEvent) => {
         event.preventDefault();
-        if (!current() || sending.current || !engine)
+        if (!current() || sending.current)
             return;
         sending.current = true;
         setMessage('');
@@ -208,10 +205,7 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
         setOtp('');
         setProfile('');
         try {
-            if (engine === 'mt5-native')
-                await provider.connect({ engine, options: { host, port: Number(port), login, password: secret, profileJson: compatibilityProfile, ...(oneTime ? { otp: oneTime } : {}), ...(tunnelConnect ? { tunnelConnect } : {}) } }, sessionSignal);
-            else
-                await provider.connect({ engine, options: { endpoint, login, password: secret, server } }, sessionSignal);
+            await provider.connect({ engine: 'mt5-native', options: { host, port: Number(port), login, password: secret, profileJson: compatibilityProfile, ...(oneTime ? { otp: oneTime } : {}), ...(tunnelConnect ? { tunnelConnect } : {}) } }, sessionSignal);
         }
         catch {
             if (current())
@@ -463,30 +457,9 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
         </div> : <details className="mt5-advanced"><summary>Advanced</summary>
         <p className="muted small">Sign in to log in with only your MT5 password. Without signing in, enter the connection details your provider gave you.</p>
         <form className="trading-grid" onSubmit={event => { void connect(event); }}>
-        <label className="field">Connection<select value={engine} onChange={event => {
-                if (!current())
-                    return;
-                const value = event.target.value;
-                if (value !== '' && value !== 'mt5-native' && value !== 'mt5-webterminal')
-                    return;
-                ++revision.current;
-                sending.current = false;
-                readingNow.current = false;
-                setReading(false);
-                void provider.disconnect();
-                setEngine(value);
-                setPassword('');
-                setOtp('');
-                setProfile('');
-                setMessage('');
-            }}>
-        <option value="">Choose a connection</option>
-        <option value="mt5-native">MT5</option>
-        <option value="mt5-webterminal">MT5 web terminal</option>
-        </select>
-        </label>{engine ? <>{field('Account number', login, setLogin)}
+            {field('Account number', login, setLogin)}
             {field('MT5 password', password, setPassword, 'password')}
-                {engine === 'mt5-native' ? <>{field('Server address', host, setHost)}
+                {field('Server address', host, setHost)}
                 {field('Port', port, setPort)}
                 {field('One-time code, if required', otp, setOtp, 'password')}<details open><summary>Connection settings (needed)</summary><label className="field">Connection settings<textarea required value={profile} onChange={event => {
                         if (current())
@@ -494,9 +467,8 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
                     }} disabled={reading} autoComplete="off" spellCheck={false}/>
                 </label>
                 <p className="muted small">Paste the connection settings your provider gave you for this server.</p></details>
-                </> : <>{field('Web terminal address', endpoint, setEndpoint)}
-                {field('Server', server, setServer)}</>}<button disabled={state.kind === 'connecting' || !password || !login || (engine === 'mt5-native' && (!profile.trim() || !host.trim()))}>{state.kind === 'connecting' ? 'Logging in…' : 'Log in'}</button>
-            </> : null}</form></details>}
+                <button disabled={state.kind === 'connecting' || !password || !login || !profile.trim() || !host.trim()}>{state.kind === 'connecting' ? 'Logging in…' : 'Log in'}</button>
+            </form></details>}
  {state.kind === 'failed' ? <p role="alert">{state.message}</p> : null}
     {message ? <p role="alert">{message}</p> : null}
         {history ? <>

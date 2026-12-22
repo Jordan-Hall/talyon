@@ -16,7 +16,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Native MT5 accepts any supported broker server build, not only the build a
   profile was made for (`vendor/broker-wire-codec`).
 - Access points are tried side by side and the fastest is used.
-- The account screens on Android, iOS and Windows offer native MT5 only. An
+- The account screens on the web, Android, iOS and Windows offer native MT5 only. An
   Android account already saved with the web terminal keeps it until re-added.
 
 ### Fixed
