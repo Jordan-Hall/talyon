@@ -153,9 +153,21 @@ fn compression() -> tower_http::compression::CompressionLayer<impl Predicate> {
     CompressionLayer::new().compress_when(
         DefaultPredicate::new()
             .and(SizeAbove::new(1024))
-            .and(NotForContentType::const_new("application/vnd.android.package-archive"))
+            .and(NotForContentType::const_new(
+                "application/vnd.android.package-archive",
+            ))
             .and(NotForContentType::const_new("application/octet-stream"))
             .and(NotForContentType::const_new("application/zip"))
+            .and(NotForContentType::const_new(
+                "application/vnd.debian.binary-package",
+            ))
+            .and(NotForContentType::const_new("application/x-rpm"))
+            .and(NotForContentType::const_new(
+                "application/x-apple-diskimage",
+            ))
+            .and(NotForContentType::const_new(
+                "application/vnd.microsoft.portable-executable",
+            ))
             .and(NotForContentType::const_new("font/")),
     )
 }

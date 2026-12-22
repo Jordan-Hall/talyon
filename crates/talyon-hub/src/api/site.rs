@@ -433,10 +433,10 @@ pub async fn fallback(AxState(hub): AxState<State>, req: Request) -> Response {
     let Some(host) = request_host(req.uri(), req.headers()) else {
         return not_found();
     };
-    let info;
+    let own_name;
     let brand = match brand_for_host(&hub, &host) {
         Ok(Some(mut t)) => {
-            info = site_info(&hub, &t);
+            own_name = t.name.clone();
             if let Some(name) = hub.cfg.web.sites.get(&t.id).and_then(|s| s.name.clone()) {
                 t.name = name;
             }
@@ -504,7 +504,10 @@ pub async fn fallback(AxState(hub): AxState<State>, req: Request) -> Response {
         return not_found();
     };
     let bytes = if file.file_name().is_some_and(|n| n == "index.html") {
-        brand_page(bytes, &brand, &host, &info)
+        // As `GET /v1/site` answers: under the brand's own name.
+        let mut t = brand.clone();
+        t.name = own_name;
+        brand_page(bytes, &brand, &host, &site_info(&hub, &t))
     } else {
         bytes
     };
