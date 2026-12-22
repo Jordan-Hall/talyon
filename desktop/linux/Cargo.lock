@@ -175,6 +175,59 @@ dependencies = [
 ]
 
 [[package]]
+name = "broker-wire-codec"
+version = "1.0.0"
+dependencies = [
+ "aes",
+ "cbc",
+ "flate2",
+ "hmac",
+ "serde",
+ "serde_json",
+ "sha2",
+ "wasm-bindgen",
+ "zeroize",
+]
+
+[[package]]
+name = "broker-wire-session"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1b55e024011e90cfb00bd7f604e5a8ee1243309916f28039e5479e82ef18666"
+dependencies = [
+ "broker-wire-codec",
+ "getrandom 0.2.17",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
+name = "broker-wire-webterm"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f66d7ffa6ec39ad5669f511674bf946ac509091a78c91de786f1a1d3f4a2c2ad"
+dependencies = [
+ "aes",
+ "cbc",
+ "cipher",
+ "flate2",
+ "futures-util",
+ "getrandom 0.2.17",
+ "md-5",
+ "rand 0.8.8",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tokio",
+ "tokio-tungstenite",
+ "url",
+ "wasm-bindgen",
+ "zeroize",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -411,6 +464,7 @@ checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer",
  "crypto-common",
+ "subtle",
 ]
 
 [[package]]
@@ -584,206 +638,6 @@ dependencies = [
  "memchr",
  "pin-project-lite",
  "slab",
-]
-
-[[package]]
-name = "gd-ai-harness"
-version = "0.1.0"
-dependencies = [
- "futures",
- "gd-pine",
- "gd-propguard",
- "gd-sizing",
- "gd-studies",
- "reqwest",
- "rusqlite",
- "serde",
- "serde_json",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "gd-alerts"
-version = "0.1.0"
-dependencies = [
- "gd-studies",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "gd-analytics"
-version = "0.1.0"
-dependencies = [
- "gd-propguard",
- "gd-studies",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "gd-chart-gpu"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "gd-orderflow",
- "gd-sizing",
- "gd-studies",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "gd-copier"
-version = "0.1.0"
-dependencies = [
- "gd-propguard",
- "gd-sizing",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "gd-core"
-version = "0.1.0"
-dependencies = [
- "android_logger",
- "async-trait",
- "axum",
- "bytes",
- "cc",
- "futures",
- "gd-alerts",
- "gd-analytics",
- "gd-copier",
- "gd-exec-audit",
- "gd-orderflow",
- "gd-orders",
- "gd-pine",
- "gd-positions",
- "gd-propguard",
- "gd-scanner",
- "gd-sizing",
- "gd-studies",
- "jni",
- "log",
- "mt5_webterm",
- "rand 0.8.8",
- "reqwest",
- "rhai",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 1.0.69",
- "tokio",
- "tokio-stream",
- "toml 0.8.23",
- "tracing",
- "tracing-subscriber",
- "uuid",
- "wasm-bindgen",
-]
-
-[[package]]
-name = "gd-desktop-ffi"
-version = "0.1.0"
-dependencies = [
- "gd-ai-harness",
- "gd-alerts",
- "gd-analytics",
- "gd-chart-gpu",
- "gd-copier",
- "gd-core",
- "gd-exec-audit",
- "gd-orderflow",
- "gd-orders",
- "gd-pine",
- "gd-positions",
- "gd-propguard",
- "gd-scanner",
- "gd-sizing",
- "gd-studies",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "gd-exec-audit"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "gd-orderflow"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "gd-orders"
-version = "0.1.0"
-dependencies = [
- "gd-sizing",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "gd-pine"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "gd-positions"
-version = "0.1.0"
-dependencies = [
- "gd-propguard",
- "gd-sizing",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "gd-propguard"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "gd-scanner"
-version = "0.1.0"
-dependencies = [
- "gd-studies",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "gd-sizing"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "gd-studies"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -1116,6 +970,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
+name = "hex"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
+name = "hmac"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
+dependencies = [
+ "digest",
+]
+
+[[package]]
 name = "http"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1412,19 +1281,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kedge-desktop-linux"
-version = "1.0.0"
-dependencies = [
- "gd-chart-gpu",
- "gd-desktop-ffi",
- "gd-studies",
- "gtk4",
- "libadwaita",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1561,30 +1417,6 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "mt5_webterm"
-version = "0.1.0"
-dependencies = [
- "aes",
- "cbc",
- "cipher",
- "flate2",
- "futures-util",
- "getrandom 0.2.17",
- "md-5",
- "rand 0.8.8",
- "reqwest",
- "rustls",
- "serde",
- "serde_json",
- "thiserror 1.0.69",
- "tokio",
- "tokio-tungstenite",
- "url",
- "wasm-bindgen",
- "zeroize",
 ]
 
 [[package]]
@@ -1877,6 +1709,7 @@ checksum = "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147"
 dependencies = [
  "base64 0.22.1",
  "bytes",
+ "futures-channel",
  "futures-core",
  "futures-util",
  "http",
@@ -2293,6 +2126,225 @@ dependencies = [
  "pkg-config",
  "toml 1.2.3+spec-1.1.0",
  "version-compare",
+]
+
+[[package]]
+name = "talyon-ai-harness"
+version = "0.1.1"
+dependencies = [
+ "futures",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "talyon-pine",
+ "talyon-propguard",
+ "talyon-sizing",
+ "talyon-studies",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "talyon-alerts"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "talyon-studies",
+]
+
+[[package]]
+name = "talyon-analytics"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "talyon-propguard",
+ "talyon-studies",
+]
+
+[[package]]
+name = "talyon-chart-gpu"
+version = "0.1.1"
+dependencies = [
+ "bytemuck",
+ "serde",
+ "serde_json",
+ "talyon-orderflow",
+ "talyon-sizing",
+ "talyon-studies",
+]
+
+[[package]]
+name = "talyon-copier"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "talyon-propguard",
+ "talyon-sizing",
+]
+
+[[package]]
+name = "talyon-core"
+version = "0.1.1"
+dependencies = [
+ "android_logger",
+ "async-trait",
+ "axum",
+ "broker-wire-session",
+ "broker-wire-webterm",
+ "bytes",
+ "cc",
+ "futures",
+ "jni",
+ "log",
+ "rand 0.8.8",
+ "reqwest",
+ "rhai",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "talyon-alerts",
+ "talyon-analytics",
+ "talyon-copier",
+ "talyon-exec-audit",
+ "talyon-orderflow",
+ "talyon-orders",
+ "talyon-pine",
+ "talyon-positions",
+ "talyon-propguard",
+ "talyon-scanner",
+ "talyon-sizing",
+ "talyon-studies",
+ "thiserror 1.0.69",
+ "tokio",
+ "tokio-stream",
+ "toml 0.8.23",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "talyon-desktop-ffi"
+version = "0.1.1"
+dependencies = [
+ "hex",
+ "reqwest",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "talyon-ai-harness",
+ "talyon-alerts",
+ "talyon-analytics",
+ "talyon-chart-gpu",
+ "talyon-copier",
+ "talyon-core",
+ "talyon-exec-audit",
+ "talyon-orderflow",
+ "talyon-orders",
+ "talyon-pine",
+ "talyon-positions",
+ "talyon-propguard",
+ "talyon-scanner",
+ "talyon-sizing",
+ "talyon-studies",
+ "tokio",
+]
+
+[[package]]
+name = "talyon-desktop-linux"
+version = "0.1.0"
+dependencies = [
+ "gtk4",
+ "libadwaita",
+ "serde",
+ "serde_json",
+ "talyon-chart-gpu",
+ "talyon-desktop-ffi",
+ "talyon-studies",
+]
+
+[[package]]
+name = "talyon-exec-audit"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "talyon-orderflow"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "talyon-orders"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "talyon-propguard",
+ "talyon-sizing",
+]
+
+[[package]]
+name = "talyon-pine"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "talyon-positions"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "talyon-propguard",
+ "talyon-sizing",
+]
+
+[[package]]
+name = "talyon-propguard"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "talyon-scanner"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "talyon-studies",
+]
+
+[[package]]
+name = "talyon-sizing"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "talyon-studies"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

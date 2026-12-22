@@ -1,0 +1,161 @@
+# Builds the desktop and iPhone apps nobody here has a machine for. Unbranded
+# Talyon only: this repository, its logs and its artifacts are public.
+#
+# A tag apps-v1.2.3 also attaches the Mac and Linux builds to a GitHub release.
+# (Tags v* belong to release-plz.)
+name: Apps
+
+on:
+  push:
+    branches: [master, "ci/apps"]
+    tags: ["apps-v*"]
+    paths:
+      - ".github/workflows/apps.yml"
+      - "desktop/macos/**"
+      - "desktop/linux/**"
+      - "ios/**"
+      - "crates/talyon-core/**"
+      - "crates/talyon-desktop-ffi/**"
+      - "crates/talyon-chart-gpu/**"
+      - "vendor/**"
+      - "Cargo.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  macos:
+    name: macOS app
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-app
+      - run: brew install xcodegen
+      - name: Build (universal, signed ad hoc)
+        run: bash desktop/macos/scripts/build-macos.sh
+      - name: Does it start?
+        run: |
+          app="$(ls -d desktop/macos/build/*.xcarchive/Products/Applications/*.app | head -1)"
+          bin="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
+          lipo -archs "$bin"
+          codesign --verify --deep --strict "$app"
+          "$bin" > start.log 2>&1 &
+          pid=$!
+          sleep 10
+          if ! kill -0 $pid; then cat start.log; echo "the app exited within 10 seconds of starting"; exit 1; fi
+          kill $pid
+      - name: Package
+        run: |
+          app="$(ls -d desktop/macos/build/*.xcarchive/Products/Applications/*.app | head -1)"
+          ditto -c -k --keepParent "$app" Talyon-macOS.zip
+          shasum -a 256 Talyon-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Talyon-macOS
+          path: Talyon-macOS.zip
+          if-no-files-found: error
+
+  ios:
+    name: iPhone app
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios-app
+      - run: brew install xcodegen
+      - name: Engine (talyon-core)
+        run: ios/scripts/build-xcframework.sh
+      - name: Generate the project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build and test on a simulator
+        working-directory: ios
+        run: |
+          udid="$(xcrun simctl list devices available -j | python3 scripts/pick_simulator.py)"
+          xcodebuild test -project Talyon.xcodeproj -scheme Talyon -destination "id=$udid" \
+            -resultBundlePath build/tests.xcresult CODE_SIGNING_ALLOWED=NO
+      - name: Build for a real iPhone (unsigned)
+        working-directory: ios
+        run: |
+          xcodebuild build -project Talyon.xcodeproj -scheme Talyon -configuration Release \
+            -destination "generic/platform=iOS" -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO
+      # Apple installs an app only when a paid membership has signed it, so this
+      # proves the app builds; it is not something a phone will accept.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Talyon-iPhone-unsigned
+          path: ios/build/device/Build/Products/Release-iphoneos/Talyon.app
+          if-no-files-found: error
+
+  linux:
+    name: Linux app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-app
+          workspaces: |
+            .
+            desktop/linux
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libssl-dev pkg-config xvfb
+      - name: Build
+        run: bash desktop/linux/packaging/build-linux.sh
+      - name: Does it start?
+        run: |
+          bin="$(find desktop/linux/target/release target/release -maxdepth 1 -type f -perm -u+x \( -name 'kedge-desktop-linux' -o -name 'talyon-desktop-linux' \) 2>/dev/null | head -1)"
+          test -n "$bin"
+          echo "APP_BIN=$bin" >> "$GITHUB_ENV"
+          code=0; timeout 10 xvfb-run -a dbus-run-session -- "$bin" > start.log 2>&1 || code=$?
+          cat start.log
+          # 124: still running when the ten seconds were up.
+          test "$code" = 124
+      - name: Package
+        run: |
+          mkdir talyon-desktop && cp "$APP_BIN" talyon-desktop/talyon-desktop
+          tar -czf Talyon-linux-x86_64.tar.gz talyon-desktop
+          sha256sum Talyon-linux-x86_64.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Talyon-linux
+          path: Talyon-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    if: startsWith(github.ref, 'refs/tags/apps-v')
+    needs: [macos, ios, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Talyon apps ${TAG#apps-v}" --generate-notes \
+            out/Talyon-macOS/* out/Talyon-linux/*
