@@ -109,25 +109,11 @@ pub async fn connect(
         Mode::Native => {
             let (template, specific) = {
                 let db = hub.db.lock().unwrap();
-                let platform = store::platform_tenant(&db)?.id;
-                let mut found = None;
-                for (tenant, server) in [
-                    (&account.tenant_id, account.server.as_str()),
-                    (&account.tenant_id, profiles::ANY_SERVER),
-                    (&platform, account.server.as_str()),
-                    (&platform, profiles::ANY_SERVER),
-                ] {
-                    if let Some((nonce, ciphertext)) = store::get_profile(&db, tenant, server)? {
-                        let template =
-                            profiles::open(&hub.profile_key, tenant, server, &nonce, &ciphertext)
-                                .map_err(|_| ApiError::bad("native broker profile unavailable"))?;
-                        found = Some((template, server != profiles::ANY_SERVER));
-                        break;
-                    }
-                }
-                found.ok_or_else(|| {
-                    ApiError::bad("native trading is not configured for this broker")
-                })?
+                profiles::find(&db, &hub.profile_key, &account.tenant_id, &account.server)
+                    .map_err(|_| ApiError::bad("native broker profile unavailable"))?
+                    .ok_or_else(|| {
+                        ApiError::bad("native trading is not configured for this broker")
+                    })?
             };
             let address = if specific {
                 template.address.clone()

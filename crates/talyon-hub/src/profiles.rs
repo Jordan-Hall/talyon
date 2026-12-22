@@ -19,6 +19,9 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::storage::Connection;
+use crate::store;
+
 pub const CLIENT_BUILD: u64 = 6182;
 /// The template for every server of the brand's broker that has none of its
 /// own. Its address is ignored: each server's comes from the broker's
@@ -324,6 +327,56 @@ pub fn open(
     serde_json::from_slice(&plain).map_err(|_| "stored profile is damaged".into())
 }
 
+/// A brand's template for a server: the server's own (true), else the one the
+/// brand keeps for any server (false). Only ever the brand's.
+pub fn find(
+    c: &Connection,
+    key: &[u8; 32],
+    tenant: &str,
+    server: &str,
+) -> Result<Option<(Template, bool)>, String> {
+    for s in [server, ANY_SERVER] {
+        if let Some((nonce, ct)) = store::get_profile(c, tenant, s).map_err(|e| e.to_string())? {
+            return Ok(Some((open(key, tenant, s, &nonce, &ct)?, s != ANY_SERVER)));
+        }
+    }
+    Ok(None)
+}
+
+/// Give brand `to` its own copy of every template brand `from` has, sealed as
+/// its own and read back. One it already has is kept. Returns the servers copied.
+pub fn copy(c: &Connection, key: &[u8; 32], from: &str, to: &str) -> Result<Vec<String>, String> {
+    let mut copied = Vec::new();
+    for p in store::list_profiles(c, from).map_err(|e| e.to_string())? {
+        let get = |tenant: &str| {
+            let (nonce, ct) = store::get_profile(c, tenant, &p.server)
+                .map_err(|e| e.to_string())?
+                .ok_or("the template is gone")?;
+            open(key, tenant, &p.server, &nonce, &ct)
+        };
+        let t = get(from)?;
+        let (nonce, ct) = seal(key, to, &p.server, &t)?;
+        let new = store::put_profile_reviewed(
+            c,
+            to,
+            &p.server,
+            &p.broker,
+            &nonce,
+            &ct,
+            p.updated_by,
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+        if new {
+            if serde_json::to_value(get(to)?).ok() != serde_json::to_value(&t).ok() {
+                return Err(format!("{to}'s copy for {} does not match", p.server));
+            }
+            copied.push(p.server);
+        }
+    }
+    Ok(copied)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -400,6 +453,35 @@ mod tests {
         v["address"] = json!("http://x/y");
         assert!(from_upload(&v).is_err());
         assert!(from_upload(&json!({"address": "a:1"})).is_err());
+    }
+
+    #[test]
+    fn a_brand_uses_only_its_own_templates_until_given_a_copy() {
+        let c = crate::db::open_in_memory().unwrap();
+        let key = [4u8; 32];
+        let main = store::platform_tenant(&c).unwrap().id;
+        store::create_tenant(&c, "other", "Other", "#D9A441").unwrap();
+        let (_, mut t) = from_upload(&upload()).unwrap();
+        let (n, ct) = seal(&key, &main, ANY_SERVER, &t).unwrap();
+        store::put_profile_reviewed(&c, &main, ANY_SERVER, "B", &n, &ct, 1, None).unwrap();
+        assert!(!find(&c, &key, &main, "Live").unwrap().unwrap().1);
+        assert!(find(&c, &key, "other", "Live").unwrap().is_none());
+
+        assert_eq!(copy(&c, &key, &main, "other").unwrap(), [ANY_SERVER]);
+        let got = find(&c, &key, "other", "Live").unwrap().unwrap();
+        assert_eq!(
+            (got.0.environment.as_str(), got.1),
+            ("opaque-metadata", false)
+        );
+
+        // Its own from now on: a second copy never replaces it.
+        t.environment = "changed".into();
+        let (n, ct) = seal(&key, &main, ANY_SERVER, &t).unwrap();
+        let at = store::list_profiles(&c, &main).unwrap()[0].updated_ms;
+        store::put_profile_reviewed(&c, &main, ANY_SERVER, "B", &n, &ct, 1, Some(at)).unwrap();
+        assert!(copy(&c, &key, &main, "other").unwrap().is_empty());
+        let got = find(&c, &key, "other", "Live").unwrap().unwrap();
+        assert_eq!(got.0.environment, "opaque-metadata");
     }
 
     #[test]

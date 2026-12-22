@@ -157,7 +157,7 @@ pub async fn delete_account(
 /// the caller's own tenant's profiles.
 ///
 /// The server's own template wins; otherwise the brand's template for any
-/// server, then the platform's, with the address looked up by server name.
+/// server, with the address looked up by server name. Never another brand's.
 pub async fn native_profile(
     AxState(hub): AxState<State>,
     caller: Caller,
@@ -185,37 +185,24 @@ pub async fn native_profile(
         span.set_attr("mt5.login", acct.login);
         span.set_attr("mt5.server", &acct.server);
         span.set_attr("mt5.mode", &acct.mode);
-        let platform = store::platform_tenant(&c)?.id;
-        let mut found = None;
-        for (tenant, server, label) in [
-            (&acct.tenant_id, acct.server.as_str(), "tenant_exact"),
-            (&acct.tenant_id, profiles::ANY_SERVER, "tenant_wildcard"),
-            (&platform, acct.server.as_str(), "platform_exact"),
-            (&platform, profiles::ANY_SERVER, "platform_wildcard"),
-        ] {
-            if let Some((nonce, ct)) = store::get_profile(&c, tenant, server)? {
-                let t = match profiles::open(&hub.profile_key, tenant, server, &nonce, &ct) {
-                    Ok(t) => t,
-                    Err(e) => {
-                        tracing::error!(server = %server, "native profile unreadable: {e}");
-                        super::telemetry::emit_hub_span(
-                            &hub,
-                            span.error(format!("native profile unreadable: {e}")),
-                            &caller.user.tenant_id,
-                            Some(caller.user.id),
-                            Some(&caller.user.email),
-                        );
-                        return Err(ApiError(
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            "profile unavailable".into(),
-                        ));
-                    }
-                };
-                found = Some((t, server != profiles::ANY_SERVER, label));
-                break;
+        let found = match profiles::find(&c, &hub.profile_key, &acct.tenant_id, &acct.server) {
+            Ok(f) => f,
+            Err(e) => {
+                tracing::error!(server = %acct.server, "native profile unreadable: {e}");
+                super::telemetry::emit_hub_span(
+                    &hub,
+                    span.error(format!("native profile unreadable: {e}")),
+                    &caller.user.tenant_id,
+                    Some(caller.user.id),
+                    Some(&caller.user.email),
+                );
+                return Err(ApiError(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "profile unavailable".into(),
+                ));
             }
-        }
-        let Some((t, own, label)) = found else {
+        };
+        let Some((t, own)) = found else {
             super::telemetry::emit_hub_span(
                 &hub,
                 span.error("native MT5 is not set up for this broker yet"),
@@ -227,6 +214,11 @@ pub async fn native_profile(
                 StatusCode::NOT_FOUND,
                 "native MT5 is not set up for this broker yet".into(),
             ));
+        };
+        let label = if own {
+            "tenant_exact"
+        } else {
+            "tenant_wildcard"
         };
         (acct, t, own, label)
     };
