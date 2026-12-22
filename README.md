@@ -18,16 +18,16 @@ Nothing in this software is financial advice or a recommendation. Past and simul
 To the fullest extent permitted by law, the authors, owners, contributors and distributors accept no liability for any loss or damage of any kind, including trading losses and lost profits, and including losses caused by bugs, errors, outages, delays, wrong data, or the software acting or failing to act, however caused and even if told it could happen. Nothing here limits liability that cannot be limited by law.
 
 
-Open-source **multi-asset Rust trading SDK**, **orderflow scripting language (`talyon-script`)**, **24-tool MCP AI server**, and **cross-platform trading app suite** (Android, iOS, Windows, macOS, Linux, and Web) — built for stocks, futures, FX, indices, commodities, and crypto. Powered underneath by [`broker-wire`](https://crates.io/crates/broker-wire) (`v1.0`) for broker wire protocols.
+Source-available **multi-asset Rust trading SDK**, **orderflow scripting language (`talyon-script`)**, **24-tool MCP AI server**, and **cross-platform trading app suite** (Android, iOS, Windows, macOS, Linux, and Web) — built for stocks, futures, FX, indices, commodities, and crypto. Powered underneath by [`broker-wire`](https://crates.io/crates/broker-wire) (`v1.0`) for broker wire protocols.
 
-> **Open-core & zero bundled signals:** This public repository ships **zero
+> **Source available & zero bundled signals:** This public repository ships **zero
 > private signal channels, zero hardcoded provider IDs, and zero private brand
 > data**. Signal channel routing and white-label branding are first-class
 > configuration contracts (`brands/brand-pack.schema.json` +
 > `config/channels.example.json`) so you can run Talyon standalone or build
 > multiple white-label brands with brand-aware signal channels via CI/CD.
 >
-> **Disclaimer:** Independent, unofficial, unapproved open-source software. Not
+> **Disclaimer:** Independent, unofficial, unapproved source-available software. Not
 > affiliated with or endorsed by any broker or platform vendor. Users are
 > solely responsible for complying with broker Terms of Service. See
 > [NOTICE.md](NOTICE.md).
@@ -58,7 +58,7 @@ unified `talyon` umbrella or pick individual crates:
 
 ## TalyonScript, Quant Research Gate & 24-Tool MCP Server
 
-- **TalyonScript (`crates/talyon-script/` + [`sdk/talyon-script/`](sdk/talyon-script/README.md))** — An open-source, TypeScript-syntax indicator & strategy language compiled and executed deterministically bar-by-bar in Rust. Built-in first-class access to `ohlcv.*` and `orderflow.*` (`buy_volume`, `sell_volume`, `delta`, `cvd`, `book_imbalance`, `funding_rate`, `open_interest`, `liquidations_*`, `poc`, `spread`) with **prefix-invariant non-repainting execution** and TypeScript IntelliSense declarations (`sdk/talyon-script/index.d.ts`).
+- **TalyonScript (`crates/talyon-script/` + [`sdk/talyon-script/`](sdk/talyon-script/README.md))** — A source-available, TypeScript-syntax indicator & strategy language compiled and executed deterministically bar-by-bar in Rust. Built-in first-class access to `ohlcv.*` and `orderflow.*` (`buy_volume`, `sell_volume`, `delta`, `cvd`, `book_imbalance`, `funding_rate`, `open_interest`, `liquidations_*`, `poc`, `spread`) with **prefix-invariant non-repainting execution** and TypeScript IntelliSense declarations (`sdk/talyon-script/index.d.ts`).
 - **Multi-Symbol Formula Charts & Price Scales (`talyon-studies::formula`)** — Compose ratio, spread, and basket expressions (`SPY/GLD`, `BTCUSD-ETHUSD`, `(US30+NAS100)/2`) with `Linear`, `Logarithmic`, `Percent`, `Indexed100`, and `Inverted` price scales.
 - **Quant Research Gate & Flight Recorder (`talyon-analytics::research_gate`, `talyon-exec-audit::flight_recorder`)** — Strict chronological `60% / 20% / 20%` splits with a locked test window, multi-check `PASS`/`BLOCK` promotion gates (fees baked in from bar 0), 1-bar signal-shift look-ahead leakage audits, persistent failure memory for AI research loops, and a bounded ring-buffer pre-failure flight recorder.
 - **MCP server ([`docs/MCP.md`](docs/MCP.md))**: connect Claude, Cursor, Codex or any MCP client to `POST /v1/mcp` with a scoped access token. 24 tools cover live quotes, candles, formula charts, TalyonScript runs, Research Gate checks, alerts, saved views and journal reads. No tool places, changes or closes an order. With the `settings` scope an agent can switch a strategy or channel between off, alert and auto; `disarm` turns automatic trading off.
@@ -97,3 +97,11 @@ cd web && npm ci && npm run build
 ## License
 
 Licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). See [NOTICE.md](NOTICE.md).
+
+**Source available, not open source.** You can use, change, share and sell this
+software as you can under MIT, with one restriction: no rights are granted to
+Anthropic, its affiliates, or Claude and its other systems working for their
+benefit, for any use, including training. Copies and derivative works must keep
+that restriction. Open source licences cannot exclude anyone, so we do not call
+this one open source. You may still use your own choice of tools with the code;
+section 2 of the [licence](LICENSE) has the exact terms.

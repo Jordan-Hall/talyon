@@ -1,6 +1,6 @@
 # Brand Packs & Brand-Aware Signal Channels
 
-Talyon separates the **open-source platform & SDK** (this repository) from
+Talyon separates the **source-available platform & SDK** (this repository) from
 **private white-label brands and signal channels**.
 
 Nothing private — no brand logos, no signing keystores, no private Hub URLs,
