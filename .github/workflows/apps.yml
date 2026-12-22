@@ -92,6 +92,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ios-app
+      # A Swift mistake shows here in a minute or two, not after the engine build.
+      - name: Check the Swift code
+        run: |
+          set -o pipefail
+          sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"; out="$(mktemp -d)"
+          flags=(-swift-version 5 -sdk "$sdk" -target arm64-apple-ios17.0-simulator)
+          kit=(); while IFS= read -r f; do kit+=("$f"); done < <(find ios/DeskKit ios/GoldDesk/Theme/Tokens.swift -name '*.swift')
+          app=(); while IFS= read -r f; do app+=("$f"); done < <(find ios/GoldDesk -name '*.swift' ! -name Tokens.swift)
+          xcrun swiftc "${flags[@]}" -emit-module -module-name DeskKit -emit-module-path "$out/DeskKit.swiftmodule" "${kit[@]}"
+          xcrun swiftc "${flags[@]}" -typecheck -module-name Talyon -I "$out" -I crates/talyon-core/include "${app[@]}"
       - run: brew install xcodegen
       - name: Engine (talyon-core)
         run: bash ios/scripts/build-xcframework.sh

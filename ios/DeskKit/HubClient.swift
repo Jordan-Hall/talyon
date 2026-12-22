@@ -518,7 +518,7 @@ public final class HubClient {
     }
 
     public func memberCrmListJSON(_ query: String) async throws -> Data {
-        try memberCrmResponse(await authed("GET","/v1/admin/members?q=\(Self.seg(query))"))
+        try memberCrmResponse(await authed("GET","/v1/admin/members?q=\(Self.component(query))"))
     }
     public func saveMemberCrmJSON(_ id: Int64?, payload: Data) async throws -> Data {
         guard id==nil || id!>0,payload.count<=2*1024*1024,let fields=try JSONSerialization.jsonObject(with:payload) as? [String:Any] else {throw HubError(status:400,message:"Invalid member fields.")}
@@ -624,7 +624,7 @@ public final class HubClient {
         s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s
     }
 
-    static func json(_ object: [String: String]) throws -> Data {
+    static func json(_ object: [String: Any]) throws -> Data {
         try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     }
 
