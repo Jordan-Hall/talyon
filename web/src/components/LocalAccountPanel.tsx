@@ -366,7 +366,7 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
         <dd>{snapshot.account.balance}
         {snapshot.engine === 'mt5-webterminal' ? ` ${snapshot.account.currency}` : ''}</dd>
         <dt>Connection</dt>
-        <dd>{snapshot.engine === 'mt5-native' ? 'MT5, direct from this browser' : 'MT5 web terminal, direct from this browser'}</dd>
+        <dd>{snapshot.engine === 'mt5-native' ? 'Native MT5' : 'MT5 web terminal, direct from this browser'}</dd>
         <dt>Open now</dt>
         <dd>{snapshot.engine === 'mt5-native' ? `${snapshot.liveBook.positions.length} positions - ${snapshot.liveBook.orders.length} orders` : snapshot.liveBook.state === 'seeded' ? `${snapshot.liveBook.positions.length} positions - ${snapshot.liveBook.orders.length} orders` : 'Awaiting the initial book'}.</dd>
         </dl>
