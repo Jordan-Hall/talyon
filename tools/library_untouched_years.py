@@ -26,6 +26,10 @@ Everything here was fixed before the first run:
     python tools/library_untouched_years.py run    --ticks TALYON-TICKS --store ~/tick-archive --market XAUUSD
     python tools/library_untouched_years.py report --store ~/tick-archive
 
+A cell that passes is then tried on a market the library never had, same rules
+and same pass test (`run --confirm`, `report --confirm`): fixed before that run,
+the one bitcoin pass on ether since 2017, at a 1 dollar spread.
+
 `run` keeps each cell's trades in build/untouched/ and carries on where it
 stopped. The store allows one replay at a time.
 """
@@ -45,19 +49,23 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 RULES = ROOT / "crates/talyon-core/src/rules"
 OUT = ROOT / "build/untouched"
-MARKETS = {"XAUUSD": "2009-01-01", "GER40": "2010-11-01", "NAS100": "2010-11-01", "BTCUSD": "2017-08-01"}
-SPREAD = {"BTCUSD": 17.0}
+MARKETS = {"XAUUSD": "2009-01-01", "GER40": "2010-11-01", "NAS100": "2010-11-01", "BTCUSD": "2017-08-01", "ETHUSD": "2017-08-01"}
+SPREAD = {"BTCUSD": 17.0, "ETHUSD": 1.0}
+CONFIRM = [dict(strategy="lib_turtle55_intraday", symbol="ETHUSD", tf="H1", seen_trades=0, seen_pf=0.0,
+                until=dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc).timestamp())]
 OLD = dt.datetime(2018, 1, 1, tzinfo=dt.timezone.utc).timestamp()
 
 
 def cells() -> list[dict]:
+    if "--confirm" in sys.argv:
+        return CONFIRM
     res = json.loads((RULES / "strategy_library_results.json").read_text(encoding="utf-8"))["results"]
     start = dt.datetime(2024, 1, 1, tzinfo=dt.timezone.utc).timestamp() - 7 * 86_400
     return [dict(strategy=k, symbol=m["symbol"], tf=m["timeframe"], until=m["from"], seen_trades=m["trades"],
                  seen_pf=m["profit_factor"])
             for k, v in res.items() for m in v
             if m["verdict"] == "holds" and m["trades"] >= 50 and m["profit_factor"] > 1.15
-            and m["symbol"] in MARKETS and m["from"] >= start]
+            and m["symbol"] in MARKETS and m["symbol"] != "ETHUSD" and m["from"] >= start]
 
 
 def day(t: float) -> str:
@@ -108,7 +116,7 @@ def control(trades: list[dict], ts: np.ndarray, px: np.ndarray) -> np.ndarray:
     return np.array(out)
 
 
-def report(store: Path) -> None:
+def report(store: Path) -> tuple[list[dict], int]:
     sys.path.insert(0, str(ROOT / "tools"))
     import train_per_market_mtf as tm
 
@@ -118,7 +126,7 @@ def report(store: Path) -> None:
     rows = []
     for c in todo:
         p = OUT / f"{c['symbol']}_{c['tf']}_{c['strategy']}.json"
-        if not p.exists():
+        if not p.exists() or c["symbol"] not in price:
             print(f"NOT RUN {p.name}")
             continue
         tr = [t for t in json.loads(p.read_text())["trades"] if t["entered"] < c["until"]]
@@ -135,7 +143,7 @@ def report(store: Path) -> None:
         if ok and not passed:
             why = "lost before 2018" if old <= 0 else "no better than drift"
         loss = sum(f["gross_loss"] for f in folds)
-        rows.append(dict(cell=f"{c['symbol']} {c['tf']} {c['strategy']}", trades=len(r), net=float(r.sum()), mean=mean,
+        rows.append(dict(strategy=c["strategy"], symbol=c["symbol"], timeframe=c["tf"], until=day(c["until"]), cell=f"{c['symbol']} {c['tf']} {c['strategy']}", trades=len(r), net=float(r.sum()), mean=mean,
                          t=mean / se, pf=sum(f["gross_win"] for f in folds) / loss if loss else 0.0,
                          years=f"{sum(f['net_r'] > 0 for f in folds)}/{len(folds)}", before_2018=old, control=ctl,
                          seen_pf=c["seen_pf"], passed=passed, proven=passed and mean / se > z, why="" if passed else why))
@@ -145,21 +153,37 @@ def report(store: Path) -> None:
         print(f"{x['cell']:<48} {x['trades']:>5} trades {x['net']:+8.1f}R  each {x['mean']:+.3f} (drift {x['control']:+.3f})  "
               f"PF {x['pf']:.2f} (was {x['seen_pf']:.2f})  t {x['t']:+.1f}  years {x['years']:>5}  "
               f"{'PROVEN' if x['proven'] else 'PASS' if x['passed'] else 'fail: ' + x['why']}")
-    (OUT / "report.json").write_text(json.dumps(rows, indent=1))
+    (OUT / ("confirm.json" if "--confirm" in sys.argv else "report.json")).write_text(json.dumps(rows, indent=1))
+    return rows, len(todo)
+
+
+def emit(store: Path) -> None:
+    """Write what the app reads; only when every cell has run."""
+    rows, want = report(store)
+    if len(rows) != want:
+        sys.exit("not every cell has run: nothing written")
+    out = [dict(strategy=x["strategy"], symbol=x["symbol"], timeframe=x["timeframe"], to=x["until"], trades=x["trades"],
+                total_r=round(x["net"], 2), profit_factor=round(x["pf"], 2), passed=x["passed"],
+                **{"from": MARKETS[x["symbol"]]}, **({"reason": x["why"]} if x["why"] else {}))
+           for x in sorted(rows, key=lambda x: (x["strategy"], x["symbol"], x["timeframe"]))]
+    (RULES / "strategy_library_older_years.json").write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["run", "report", "list"])
+    ap.add_argument("what", choices=["run", "report", "list", "emit"])
     ap.add_argument("--ticks", default="talyon-ticks")
     ap.add_argument("--store", type=Path, default=Path.home() / "tick-archive")
     ap.add_argument("--market")
     ap.add_argument("--tf")
+    ap.add_argument("--confirm", action="store_true")
     a = ap.parse_args()
     if a.what == "list":
         for x in cells():
             print(x)
     elif a.what == "run":
         run(a.ticks, str(a.store), a.market, a.tf)
+    elif a.what == "emit":
+        emit(a.store)
     else:
         report(a.store)
