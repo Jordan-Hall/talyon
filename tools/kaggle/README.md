@@ -32,6 +32,20 @@ python tools/kaggle/pipeline/run.py publish --yes    # back up and install on th
 - **Checkpoints.** Each stage writes `done/` markers. `resume` re-uploads the previous output as the `talyon-train-state` dataset, so a run that hit the session limit continues from where it stopped.
 - **Publish.** Market models are always installed (failing ones only WAIT). Swing/scalp are installed only if they pass the gate. The coach GGUF is installed only with `--coach`.
 
+- **Speed.** Markets train one per CPU core: all 11 took 6.5 minutes on 22 Dec 2026, against 24.2 one at a time, and every model came out identical.
+
+## Why the market models WAIT
+
+`tools/market_edge_check.py` scores the same unseen-year trades (2021 to 2026) with and without the spread. Run on 22 Dec 2026, 11 markets, average result per trade in units of the amount risked:
+
+| Decisions every | Trades | Before costs | After costs | Pass the gate |
+|---|---|---|---|---|
+| 15 min (what ships) | 26,814 | +0.031 | -0.101 | 0 of 11 |
+| 1 hour | 16,521 | +0.011 | -0.037 | 0 of 11 |
+| 4 hours | 4,143 | +0.037 | +0.013 | 1 of 11 |
+
+There is next to nothing to find at 15 minutes and the spread is several times larger, so training longer on these features will not help. The 4-hour average is within chance and leaves out overnight swap. Its one pass (GER40) rests on 187 trades over two years, one of 33 combinations tried, so it is not evidence enough to ship.
+
 ## Local Dataset Verification (No GPU)
 
 ```bash
