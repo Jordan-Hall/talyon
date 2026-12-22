@@ -36,6 +36,7 @@ pub mod fixed;
 pub mod footprint;
 pub mod frame;
 pub mod markets;
+pub mod packed;
 pub mod profile;
 pub mod roll;
 pub mod scale;

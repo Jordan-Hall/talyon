@@ -375,19 +375,48 @@ pub fn neighbour_stats(
         .fold((0i64, 0i64), |(s, n), (_, q)| (s.saturating_add(q), n + 1))
 }
 
+/// The prices of the `band`-th level below and above `price` on `side` (the
+/// last there is when there are fewer): the levels that count `price` among
+/// their nearest `band`.
+pub fn neighbourhood(
+    book: &crate::book::VenueBook,
+    side: Side,
+    price: i64,
+    band: u32,
+) -> (i64, i64) {
+    let band = band as usize;
+    let lo = book
+        .range(side, i64::MIN, price - 1)
+        .rev()
+        .take(band)
+        .last();
+    let hi = book.range(side, price + 1, i64::MAX).take(band).last();
+    (lo.map_or(price, |l| l.0), hi.map_or(price, |l| l.0))
+}
+
 #[derive(Debug, Clone, Copy)]
 struct WallWatch {
     since_ms: i64,
     marked: bool,
+    /// The level or a neighbour changed since the last look.
+    stale: bool,
 }
 
 /// Resting walls for one venue's book: a level that stays well above its
 /// neighbours for a while. One mark per episode; pulling the level ends it.
+///
+/// A deep book holds thousands of such levels, and the host asks on every
+/// message, so only what can have changed is looked at again: a level whose
+/// neighbourhood changed ([`WallDetector::touch`]), or one whose hold is up.
 #[derive(Debug, Clone)]
 pub struct WallDetector {
     cfg: DetectConfig,
     venue: VenueId,
     watches: BTreeMap<(Side, i64), WallWatch>,
+    /// Some watch is stale.
+    any_stale: bool,
+    /// No unmarked watch has been held long enough before this time.
+    next_due_ms: i64,
 }
 
 impl WallDetector {
@@ -396,6 +425,8 @@ impl WallDetector {
             cfg,
             venue,
             watches: BTreeMap::new(),
+            any_stale: false,
+            next_due_ms: i64::MAX,
         }
     }
 
@@ -406,6 +437,44 @@ impl WallDetector {
     /// Levels that currently qualify and are waiting to be held long enough or already marked.
     pub fn candidates(&self) -> Vec<(Side, i64)> {
         self.watches.keys().copied().collect()
+    }
+
+    /// The levels of `side` from `lo` to `hi` have a changed neighbourhood.
+    pub fn touch(&mut self, side: Side, lo: i64, hi: i64) {
+        for (_, w) in self.watches.range_mut((side, lo)..=(side, hi)) {
+            w.stale = true;
+            self.any_stale = true;
+        }
+    }
+
+    /// The whole book changed.
+    pub fn touch_all(&mut self) {
+        self.any_stale = !self.watches.is_empty();
+        self.watches.values_mut().for_each(|w| w.stale = true);
+    }
+
+    /// The candidates worth another look at `now_ms`, in order; the caller
+    /// passes each to [`WallDetector::observe`]. Every other candidate would
+    /// be judged exactly as it was last time.
+    pub fn take_due(&mut self, now_ms: i64) -> Vec<(Side, i64)> {
+        if !self.any_stale && now_ms < self.next_due_ms {
+            return Vec::new();
+        }
+        self.any_stale = false;
+        self.next_due_ms = i64::MAX;
+        let hold = self.cfg.wall_hold_ms;
+        let mut due = Vec::new();
+        for (key, w) in self.watches.iter_mut() {
+            let ripe = !w.marked && now_ms - w.since_ms >= hold;
+            if w.stale || ripe {
+                due.push(*key);
+            }
+            if !w.marked && !ripe {
+                self.next_due_ms = self.next_due_ms.min(w.since_ms + hold);
+            }
+            w.stale = false;
+        }
+        due
     }
 
     /// Look at one level: its resting `qty` now, and the `nsum` over `ncount`
@@ -432,7 +501,11 @@ impl WallDetector {
         let w = self.watches.entry(key).or_insert(WallWatch {
             since_ms: now_ms,
             marked: false,
+            stale: false,
         });
+        if !w.marked {
+            self.next_due_ms = self.next_due_ms.min(w.since_ms + self.cfg.wall_hold_ms);
+        }
         if !w.marked && now_ms - w.since_ms >= self.cfg.wall_hold_ms {
             w.marked = true;
             out.push(Mark {

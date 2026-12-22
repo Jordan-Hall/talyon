@@ -12,14 +12,20 @@
 //! per instrument; a member who falls behind loses order-flow frames (and is
 //! told with a `gap` frame), never signals: the signal queue is separate and
 //! is always served first.
+use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use serde_json::{Value, json};
 use talyon_orderflow::book::Gap;
+use talyon_orderflow::detect::Mark;
+use talyon_orderflow::dom::DomRow;
 use talyon_orderflow::engine::{Config as EngineConfig, Output, TradeColumn, downsample_heat};
+use talyon_orderflow::footprint::Bar;
 use talyon_orderflow::frame::{Encoder, Kinds};
+use talyon_orderflow::packed::PackedHeat;
+use talyon_orderflow::tape::Print;
 use talyon_orderflow::{Engine, MAX_VENUES, Normalized, VenueId, VenueMask};
 use tokio::sync::broadcast;
 
@@ -45,42 +51,129 @@ pub const MAX_HISTORY_FRAMES: usize = 20_000;
 /// every second on three venues, so a minute of silence is a stopped feed.
 pub const LIVE_MS: i64 = 60_000;
 
-/// One engine output, encoded at most once for each choice of venues.
+/// An engine output as it is kept: four hours of them are the hub's largest
+/// use of memory, so the heat columns (one a second, several KB each) are
+/// packed and the common kinds do not pay for the size of the largest.
+enum Kept {
+    Heat(PackedHeat),
+    Trades(TradeColumn),
+    Prints(Vec<Print>),
+    Mark(Mark),
+    Other(Box<Output>),
+}
+
+/// One engine output, as the window keeps it.
 pub struct Item {
     pub at_ms: i64,
-    pub out: Output,
+    kept: Kept,
+    kind: u8,
     bytes: usize,
-    encoded: [OnceLock<Option<Arc<str>>>; 1 << MAX_VENUES],
 }
 
 impl Item {
     fn new(at_ms: i64, out: Output) -> Item {
-        let bytes = 96
-            + match &out {
-                Output::Heat(h) => h.cells.iter().map(|c| c.len() * 4).sum::<usize>(),
-                Output::Trades(t) => t.rows.len() * 72,
-                Output::Bar(b, _) => b.levels.len() * 72,
-                Output::Dom(d) => d.rows.len() * 200,
-                Output::Prints(p) => p.len() * 96,
-                _ => 64,
-            };
+        let kind = Kinds::of(&out);
+        let kept = match out {
+            Output::Heat(h) => Kept::Heat(PackedHeat::pack(&h)),
+            Output::Trades(t) => Kept::Trades(t),
+            Output::Prints(p) => Kept::Prints(p),
+            Output::Mark(m) => Kept::Mark(m),
+            o => Kept::Other(Box::new(o)),
+        };
+        let heap = match &kept {
+            Kept::Heat(h) => h.bytes(),
+            Kept::Trades(t) => t.rows.len() * 72,
+            Kept::Prints(p) => p.len() * size_of::<Print>(),
+            Kept::Mark(_) => 0,
+            Kept::Other(o) => {
+                size_of::<Output>()
+                    + match &**o {
+                        Output::Bar(b, _) => b.levels.len() * 72,
+                        Output::Dom(d) => d.rows.len() * size_of::<DomRow>(),
+                        _ => 64,
+                    }
+            }
+        };
         Item {
             at_ms,
-            out,
-            bytes,
-            encoded: Default::default(),
+            kept,
+            kind,
+            bytes: size_of::<Item>() + heap,
         }
     }
 
     pub fn kind(&self) -> u8 {
-        Kinds::of(&self.out)
+        self.kind
     }
 
-    /// The frame for `mask`, encoded on first use and shared after.
+    /// The output itself (a packed or unboxed one is rebuilt).
+    pub fn output(&self) -> Cow<'_, Output> {
+        match &self.kept {
+            Kept::Heat(h) => Cow::Owned(Output::Heat(h.unpack())),
+            Kept::Trades(t) => Cow::Owned(Output::Trades(t.clone())),
+            Kept::Prints(p) => Cow::Owned(Output::Prints(p.clone())),
+            Kept::Mark(m) => Cow::Owned(Output::Mark(*m)),
+            Kept::Other(o) => Cow::Borrowed(o),
+        }
+    }
+
+    /// The mark, when it is one.
+    pub fn mark(&self) -> Option<&Mark> {
+        match &self.kept {
+            Kept::Mark(m) => Some(m),
+            _ => None,
+        }
+    }
+
+    /// The finished bar, when it is one.
+    pub fn finished_bar(&self) -> Option<&Bar> {
+        match &self.kept {
+            Kept::Other(o) => match &**o {
+                Output::Bar(b, true) => Some(b),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The frame for `mask`.
+    pub fn encode(&self, enc: &Encoder, mask: VenueMask) -> Option<Arc<str>> {
+        enc.encode(&self.output(), mask, self.at_ms).map(Arc::from)
+    }
+}
+
+/// An item on its way to the live subscribers, encoded at most once for each
+/// choice of venues. The window keeps the bare [`Item`]: frames kept there
+/// would outweigh it, uncounted, for as long as anyone watched.
+pub struct Sent {
+    item: Arc<Item>,
+    encoded: Mutex<Vec<(u8, Option<Arc<str>>)>>,
+}
+
+impl std::ops::Deref for Sent {
+    type Target = Item;
+    fn deref(&self) -> &Item {
+        &self.item
+    }
+}
+
+impl Sent {
+    fn new(item: Arc<Item>) -> Sent {
+        Sent {
+            item,
+            encoded: Mutex::default(),
+        }
+    }
+
+    /// The frame for `mask`, shared between the live subscribers who want it.
     pub fn frame(&self, enc: &Encoder, mask: VenueMask) -> Option<Arc<str>> {
-        self.encoded[mask.0 as usize & ((1 << MAX_VENUES) - 1)]
-            .get_or_init(|| enc.encode(&self.out, mask, self.at_ms).map(Arc::from))
-            .clone()
+        let mut made = self.encoded.lock().unwrap();
+        if let Some((_, f)) = made.iter().find(|(m, _)| *m == mask.0) {
+            return f.clone();
+        }
+        let f = self.encode(enc, mask);
+        made.push((mask.0, f.clone()));
+        f
     }
 }
 
@@ -108,7 +201,7 @@ pub struct Flow {
     meta: Arc<str>,
     engine: Mutex<Engine>,
     window: Mutex<Window>,
-    tx: broadcast::Sender<Arc<Item>>,
+    tx: broadcast::Sender<Arc<Sent>>,
     limits: Limits,
     /// When the last exchange message arrived, unix ms (0: never).
     last_msg_ms: AtomicI64,
@@ -166,23 +259,23 @@ impl Flow {
                 resync.push((v, g));
                 continue;
             }
+            let closes = matches!(o, Output::Bar(_, true));
+            let kind = Kinds::of(&o);
             let item = Arc::new(Item::new(now_ms, o));
-            match &item.out {
-                Output::Bar(_, false) => w.partial_bar = Some(item.clone()),
-                Output::Dom(_) => w.dom = Some(item.clone()),
-                Output::Status(..) => w.status = Some(item.clone()),
-                Output::Bar(_, true) => {
-                    w.partial_bar = None;
-                    w.bytes += item.bytes;
-                    w.items.push_back(item.clone());
-                }
+            match kind {
+                Kinds::BAR if !closes => w.partial_bar = Some(item.clone()),
+                Kinds::DOM => w.dom = Some(item.clone()),
+                Kinds::STATUS => w.status = Some(item.clone()),
                 _ => {
+                    if closes {
+                        w.partial_bar = None;
+                    }
                     w.bytes += item.bytes;
                     w.items.push_back(item.clone());
                 }
             }
             // No subscriber is not an error.
-            let _ = self.tx.send(item);
+            let _ = self.tx.send(Arc::new(Sent::new(item)));
         }
         let cut = now_ms - self.limits.keep_ms;
         while let Some(f) = w.items.front() {
@@ -195,7 +288,7 @@ impl Flow {
         resync
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<Arc<Item>> {
+    pub fn subscribe(&self) -> broadcast::Receiver<Arc<Sent>> {
         self.tx.subscribe()
     }
 
@@ -242,7 +335,7 @@ impl Flow {
         let res = res_ms.max(self.cfg.heat_ms);
         let mut frames = Vec::new();
         if res == self.cfg.heat_ms {
-            frames.extend(items.iter().filter_map(|i| i.frame(&self.enc, mask)));
+            frames.extend(items.iter().filter_map(|i| i.encode(&self.enc, mask)));
         } else {
             // Group heat and trade columns by their coarse bucket; pass the rest through.
             let mut heat: BTreeMap<i64, Vec<talyon_orderflow::engine::HeatColumn>> =
@@ -251,11 +344,15 @@ impl Flow {
                 BTreeMap::new();
             let mut rest = Vec::new();
             for i in &items {
-                match &i.out {
+                if i.kind() & (Kinds::HEAT | Kinds::TRADES) == 0 {
+                    rest.push(i.clone());
+                    continue;
+                }
+                match i.output().into_owned() {
                     Output::Heat(h) => heat
                         .entry(h.t_ms.div_euclid(res) * res)
                         .or_default()
-                        .push(h.clone()),
+                        .push(h),
                     Output::Trades(t) => {
                         let e = trades.entry(t.t_ms.div_euclid(res) * res).or_default();
                         for (p, b, s) in &t.rows {
@@ -266,7 +363,7 @@ impl Flow {
                             }
                         }
                     }
-                    _ => rest.push(i.clone()),
+                    _ => {}
                 }
             }
             for (t, cols) in heat {
@@ -288,7 +385,7 @@ impl Flow {
                     frames.push(Arc::from(f));
                 }
             }
-            frames.extend(rest.iter().filter_map(|i| i.frame(&self.enc, mask)));
+            frames.extend(rest.iter().filter_map(|i| i.encode(&self.enc, mask)));
         }
         let truncated = frames.len() > MAX_HISTORY_FRAMES;
         if truncated {
@@ -319,14 +416,13 @@ impl Flow {
         let w = self.window.lock().unwrap();
         w.items
             .iter()
-            .filter_map(|i| match &i.out {
-                Output::Bar(b, true) if b.start_ms >= since_ms => {
-                    let (buy, sell) = b.levels.values().fold((0i64, 0i64), |(bu, se), (bv, sv)| {
-                        (bu + bv.iter().sum::<i64>(), se + sv.iter().sum::<i64>())
-                    });
-                    Some((b.start_ms, buy as f64, sell as f64))
-                }
-                _ => None,
+            .filter_map(|i| i.finished_bar())
+            .filter(|b| b.start_ms >= since_ms)
+            .map(|b| {
+                let (buy, sell) = b.levels.values().fold((0i64, 0i64), |(bu, se), (bv, sv)| {
+                    (bu + bv.iter().sum::<i64>(), se + sv.iter().sum::<i64>())
+                });
+                (b.start_ms, buy as f64, sell as f64)
             })
             .collect()
     }
@@ -385,13 +481,13 @@ impl OrderFlow {
 /// What a member asked for on the stream.
 pub struct Subscription {
     pub flow: Arc<Flow>,
-    pub rx: broadcast::Receiver<Arc<Item>>,
+    pub rx: broadcast::Receiver<Arc<Sent>>,
     pub mask: VenueMask,
     pub kinds: Kinds,
 }
 
 impl Subscription {
-    pub fn frame(&self, item: &Item) -> Option<Arc<str>> {
+    pub fn frame(&self, item: &Sent) -> Option<Arc<str>> {
         if self.kinds.0 & item.kind() == 0 {
             return None;
         }
@@ -476,6 +572,20 @@ pub fn refused(sym: &str, reason: &str) -> String {
 
 pub fn backlog_end(sym: &str) -> String {
     json!({"type": "orderflow", "v": talyon_orderflow::frame::VERSION, "sym": sym, "k": "backlog_end"}).to_string()
+}
+
+/// Frames as one event's text: a line each, raw deflate, base64. About a
+/// fifth of the JSON; a browser undoes it with `DecompressionStream`.
+pub fn deflated(frames: &[Arc<str>]) -> String {
+    use base64::Engine as _;
+    use std::io::Write;
+    let mut z = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    for f in frames {
+        // Writing to a Vec cannot fail.
+        let _ = z.write_all(f.as_bytes());
+        let _ = z.write_all(b"\n");
+    }
+    base64::engine::general_purpose::STANDARD.encode(z.finish().unwrap_or_default())
 }
 
 pub fn gap(sym: &str, dropped: u64) -> String {
@@ -579,7 +689,8 @@ pub fn open(
     first.extend(
         flow.backlog(now_ms, req.back_s)
             .iter()
-            .filter_map(|i| sub.frame(i)),
+            .filter(|i| sub.kinds.0 & i.kind() != 0)
+            .filter_map(|i| i.encode(&flow.enc, sub.mask)),
     );
     first.push(Arc::from(backlog_end(&req.sym)));
     Ok((sub, first))
@@ -662,22 +773,19 @@ mod tests {
         let kinds: Vec<u8> = back.iter().map(|i| i.kind()).collect();
         assert!(kinds.iter().filter(|k| **k == Kinds::HEAT).count() >= 129);
         assert_eq!(
-            back.iter()
-                .filter(|i| matches!(i.out, Output::Bar(_, true)))
-                .count(),
+            back.iter().filter(|i| i.finished_bar().is_some()).count(),
             2,
             "two finished minutes"
         );
         assert_eq!(
-            back.iter()
-                .filter(|i| matches!(i.out, Output::Dom(_)))
-                .count(),
+            back.iter().filter(|i| i.kind() == Kinds::DOM).count(),
             1,
             "only the latest ladder"
         );
         // The same item encodes once per venue choice and is shared.
-        let a = back[0].frame(&f.enc, VenueMask::ALL).unwrap();
-        let b = back[0].frame(&f.enc, VenueMask::ALL).unwrap();
+        let sent = Sent::new(back[0].clone());
+        let a = sent.frame(&f.enc, VenueMask::ALL).unwrap();
+        let b = sent.frame(&f.enc, VenueMask::ALL).unwrap();
         assert!(Arc::ptr_eq(&a, &b));
     }
 
