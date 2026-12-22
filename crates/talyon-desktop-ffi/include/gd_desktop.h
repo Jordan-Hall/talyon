@@ -48,6 +48,10 @@ int gd_desktop_arm_with_biometric(int biometric_verified, const char *reason);
 int gd_desktop_disarm(const char *reason);
 int gd_desktop_subscribe_events(gd_event_callback_t callback, void *user_data);
 
+/* --- MT5 accounts (Mac, Linux): one JSON request, one JSON answer. Free the answer with
+ * gd_desktop_string_free. It may wait on the network: never call it on the main thread. --- */
+char *gd_accounts_call(const char *request_json);
+
 /* --- Pure modular crate direct in-process calls (zero HTTP overhead) --- */
 char *gd_desktop_compute_studies(const char *request_json);
 char *gd_desktop_compute_profile(const char *request_json);

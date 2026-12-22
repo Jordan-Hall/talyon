@@ -4,7 +4,7 @@ runtime-version: '47'
 sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
-command: kedge-desktop-linux
+command: talyon-desktop-linux
 finish-args:
   - --share=ipc
   - --share=network
@@ -20,7 +20,7 @@ modules:
       append-path: /usr/lib/sdk/rust-stable/bin
     build-commands:
       - cargo build --manifest-path desktop/linux/Cargo.toml --release --features native-gtk
-      - install -Dm755 desktop/linux/target/release/kedge-desktop-linux /app/bin/kedge-desktop-linux
+      - install -Dm755 desktop/linux/target/release/talyon-desktop-linux /app/bin/talyon-desktop-linux
     sources:
       - type: dir
         path: ../../..

@@ -108,7 +108,7 @@ def build_brand_bundle(brand_id: str, out_dir: pathlib.Path, hub_url: str) -> di
         "Type=Application\n"
         f"Name={name}\n"
         f"Comment={name} Native Trading Desktop\n"
-        "Exec=kedge-desktop-linux\n"
+        "Exec=talyon-desktop-linux\n"
         f"Icon={desktop_slug}\n"
         "Categories=Finance;Office;\n"
         "Terminal=false\n"

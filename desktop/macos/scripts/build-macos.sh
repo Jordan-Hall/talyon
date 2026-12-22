@@ -24,12 +24,12 @@ echo "==> Generating Xcode project & archiving native macOS app"
 cd "$ROOT/desktop/macos"
 xcodegen generate
 xcodebuild -project KedgeDesktop.xcodeproj -scheme KedgeDesktop -configuration Release \
-  -archivePath "$OUT/Kedge.xcarchive" archive
+  -archivePath "$OUT/Kedge.xcarchive" archive CODE_SIGNING_ALLOWED=NO
 
 if [[ -n "$BRAND_DIR" && -d "$BRAND_DIR" ]]; then
   echo "==> Stamping white-label brand overlay from $BRAND_DIR"
-  APP_RES="$OUT/Kedge.xcarchive/Products/Applications/Kedge.app/Contents/Resources"
-  APP_PLIST="$OUT/Kedge.xcarchive/Products/Applications/Kedge.app/Contents/Info.plist"
+  APP_RES="$OUT/Kedge.xcarchive/Products/Applications/Talyon.app/Contents/Resources"
+  APP_PLIST="$OUT/Kedge.xcarchive/Products/Applications/Talyon.app/Contents/Info.plist"
   mkdir -p "$APP_RES"
   for f in brand.json brand-logo.png brand-wordmark.png; do
     [[ -f "$BRAND_DIR/$f" ]] && cp "$BRAND_DIR/$f" "$APP_RES/$f"
@@ -41,5 +41,10 @@ if [[ -n "$BRAND_DIR" && -d "$BRAND_DIR" ]]; then
     /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BUNDLE_ID" "$APP_PLIST" || true
   fi
 fi
+
+# Last, because changing anything inside the app breaks its signature. "-" is an
+# ad hoc signature: Apple Silicon runs nothing unsigned, and a Developer ID needs
+# the paid membership (docs/SIGNING.md).
+codesign --force --deep --options runtime --sign "${MAC_SIGN_IDENTITY:--}" "$OUT/Kedge.xcarchive/Products/Applications/Talyon.app"
 
 echo "==> Native macOS build complete (universal arm64+x86_64, zero WebView)."

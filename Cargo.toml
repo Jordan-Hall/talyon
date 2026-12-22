@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-exclude = ["vendor"]
+exclude = ["vendor", "desktop/linux"]
 members = [
     "crates/talyon",
     "crates/talyon-pine",

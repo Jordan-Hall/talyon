@@ -19,4 +19,4 @@ if [[ -n "$BRAND_DIR" && -d "$BRAND_DIR" ]]; then
   done
   cp "$BRAND_DIR"/*.desktop "$BIN_DIR/" 2>/dev/null || true
 fi
-echo "==> Native Linux binary ready at $BIN_DIR/kedge-desktop-linux (zero WebView)."
+echo "==> Native Linux binary ready at $BIN_DIR/talyon-desktop-linux (zero WebView)."
