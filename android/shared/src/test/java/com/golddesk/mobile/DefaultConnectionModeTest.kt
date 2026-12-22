@@ -30,6 +30,6 @@ class DefaultConnectionModeTest {
         assertFalse(words, words.contains("web terminal", ignoreCase = true))
         assertFalse(emulatorUnavailable("S", "B", null as String?).contains("null"))
         val missing = emulatorUnavailable("Broker-Live", "Talyon", com.golddesk.mobile.hub.HubError(404, "not found"))
-        assertTrue(missing, missing.contains("Talyon has no MT5 emulator connection for Broker-Live yet."))
+        assertTrue(missing, missing.contains("No MT5 server called Broker-Live was found"))
     }
 }

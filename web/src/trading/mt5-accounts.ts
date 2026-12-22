@@ -2,49 +2,24 @@
 // switching account, and the connection details the hub holds for an account.
 // Nothing here ever sees an MT5 password.
 
-import { object, str, unknownValue, type Infer } from "../api/decode";
+import { array, bool, object, oneOf, str, unknownValue, type Infer } from "../api/decode";
 import { Problem } from "../api/http";
 
-/**
- * The broker's MT5 servers, offered as a list so nobody has to type one. One
- * wrong character in a server name looks exactly like a wrong password.
- *
- * The same list as the Android app (android/.../data/BrokerServers.kt,
- * `BrokerServers.vantage`), in the same order; a test holds the two together.
- */
-export const BROKER_SERVERS: readonly string[] = [
-  "VantageMarkets-Demo",
-  "VantageMarkets-Live",
-  "VantageMarkets-Live 2",
-  "VantageMarkets-Live 3",
-  "VantageMarkets-Live 4",
-  "VantageMarkets-Live 5",
-  "VantageMarkets-Live 6",
-  "VantageMarkets-Live 7",
-  "VantageMarkets-Live 8",
-  "VantageMarkets-Live 9",
-  "VantageMarkets-Live 10",
-  "VantageMarkets-Live 11",
-  "VantageMarkets-Live 12",
-  "VantageMarkets-Live 13",
-  "VantageMarkets-Live 14",
-  "VantageMarkets-Live 15",
-  "VantageMarkets-Live 17",
-  "VantageMarkets-Live 19",
-  "VantageMarkets-Live 21",
-  "VantageGlobalPrimeAU-Demo",
-  "VantageGlobalPrimeAU-Live",
-  "VantageGlobalPrimeLLP-Demo",
-  "VantageGlobalPrimeLLP-Live",
-  "VantageGlobalPrimeLLP-Live 2",
-  "VantageMarketsFutures-Demo",
-  "VantageMarketsFutures-Live",
-  "VantageMarketsMU-Demo",
-  "VantageMarketsMU-Live",
-  "VantageTradingLtd-Demo",
-  "VantageTradingLtd-Live",
-  "VantageTradingLtd-Live 2",
-];
+const mt5ServerDecoder = object({ name: str, company: str, mode: oneOf(["demo", "real"]), addresses: array(str) });
+export type Mt5Server = Infer<typeof mt5ServerDecoder>;
+
+/** What `GET /v1/mt5/servers` sends: brokers best match first, each with its servers. */
+export const mt5SearchDecoder = object({
+  brokers: array(object({ company: str, servers: array(mt5ServerDecoder) })),
+  suggested: array(object({ name: str, query: str })),
+  truncated: bool,
+});
+export type Mt5Search = Infer<typeof mt5SearchDecoder>;
+
+/** Demo or real money by the broker's own naming; the hub's rule, for a name that was typed. */
+export function serverMode(server: string): "demo" | "real" {
+  return /demo|trial|contest/i.test(server) ? "demo" : "real";
+}
 
 /** How an account is named wherever one is picked or left. */
 export function accountName(account: { login: number | string; server: string }): string {

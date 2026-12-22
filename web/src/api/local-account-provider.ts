@@ -1,3 +1,4 @@
+import { loginFailure, type LoginFailure } from './native-session';
 import { BrowserNativeReadRuntime, type BrowserNativeReadState } from './browser-runtime';
 import { BrowserWebTerminalReadRuntime, type BrowserWebTerminalReadState } from './browser-webterminal-runtime';
 import { Problem } from './http';
@@ -83,6 +84,10 @@ export type LocalTradeResult =
     | { readonly engine: 'mt5-webterminal'; readonly value: { code: number; command: number } };
 
 const cancelled = () => new DOMException('The local account operation was cancelled.', 'AbortError');
+/** Only how far the login got, never what the broker or the browser said about it. */
+export class LocalConnectionProblem extends Problem {
+    constructor(readonly failure: LoginFailure | undefined) { super(CONNECTION_FAILURE); }
+}
 const CONNECTION_FAILURE = 'The local account could not connect. Review the selected broker connection and try again.';
 /** Owns only the selected broker read session. It never routes credentials or trading to Hub. */
 export class LocalAccountProvider {
@@ -157,7 +162,7 @@ export class LocalAccountProvider {
                     void this.disconnect();
             });
         }
-        catch {
+        catch (error) {
             if (opened)
                 await Promise.resolve(opened.runtime.close()).catch(() => undefined);
             if (epoch !== this.epoch || controller.signal.aborted || signal?.aborted)
@@ -166,7 +171,7 @@ export class LocalAccountProvider {
             this.controller = undefined;
             controller.abort();
             this.publish({ kind: 'failed', message: CONNECTION_FAILURE });
-            throw new Problem(CONNECTION_FAILURE);
+            throw new LocalConnectionProblem(loginFailure(error));
         }
     }
     readSnapshot(): BrowserNativeReadState | BrowserWebTerminalReadState {

@@ -156,8 +156,8 @@ pub async fn delete_account(
 /// The native connection bundle for one of the caller's own accounts, from
 /// the caller's own tenant's profiles.
 ///
-/// The server's own template wins; otherwise the brand's template for any
-/// server, then the platform's, with the address looked up by server name.
+/// See [`profiles::resolve`]: a broker nobody has set up works too. The
+/// bundle's server name is the broker's own spelling, which the login needs.
 pub async fn native_profile(
     AxState(hub): AxState<State>,
     caller: Caller,
@@ -167,88 +167,58 @@ pub async fn native_profile(
         talyon_otel::SpanBuilder::start("hub.mt5.native_profile", talyon_otel::SpanKind::Server)
             .attr("mt5.account_id", id)
             .attr("tenant.id", &caller.user.tenant_id);
-    let (acct, template, own, source_label) = {
+    let failed = |span: talyon_otel::SpanBuilder, why: &str| {
+        super::telemetry::emit_hub_span(
+            &hub,
+            span.error(why),
+            &caller.user.tenant_id,
+            Some(caller.user.id),
+            Some(&caller.user.email),
+        );
+    };
+    let owned = {
         let c = hub.db.lock().unwrap();
-        let acct = match own_account(&c, &caller, id) {
-            Ok(a) => a,
-            Err(e) => {
-                super::telemetry::emit_hub_span(
-                    &hub,
-                    span.error(&e.1),
-                    &caller.user.tenant_id,
-                    Some(caller.user.id),
-                    Some(&caller.user.email),
-                );
-                return Err(e);
-            }
-        };
-        span.set_attr("mt5.login", acct.login);
-        span.set_attr("mt5.server", &acct.server);
-        span.set_attr("mt5.mode", &acct.mode);
-        let platform = store::platform_tenant(&c)?.id;
-        let mut found = None;
-        for (tenant, server, label) in [
-            (&acct.tenant_id, acct.server.as_str(), "tenant_exact"),
-            (&acct.tenant_id, profiles::ANY_SERVER, "tenant_wildcard"),
-            (&platform, acct.server.as_str(), "platform_exact"),
-            (&platform, profiles::ANY_SERVER, "platform_wildcard"),
-        ] {
-            if let Some((nonce, ct)) = store::get_profile(&c, tenant, server)? {
-                let t = match profiles::open(&hub.profile_key, tenant, server, &nonce, &ct) {
-                    Ok(t) => t,
-                    Err(e) => {
-                        tracing::error!(server = %server, "native profile unreadable: {e}");
-                        super::telemetry::emit_hub_span(
-                            &hub,
-                            span.error(format!("native profile unreadable: {e}")),
-                            &caller.user.tenant_id,
-                            Some(caller.user.id),
-                            Some(&caller.user.email),
-                        );
-                        return Err(ApiError(
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            "profile unavailable".into(),
-                        ));
-                    }
-                };
-                found = Some((t, server != profiles::ANY_SERVER, label));
-                break;
-            }
+        own_account(&c, &caller, id)
+    };
+    let acct = match owned {
+        Ok(a) => a,
+        Err(e) => {
+            failed(span, &e.1);
+            return Err(e);
         }
-        let Some((t, own, label)) = found else {
-            super::telemetry::emit_hub_span(
-                &hub,
-                span.error("native MT5 is not set up for this broker yet"),
-                &caller.user.tenant_id,
-                Some(caller.user.id),
-                Some(&caller.user.email),
+    };
+    span.set_attr("mt5.login", acct.login);
+    span.set_attr("mt5.server", &acct.server);
+    span.set_attr("mt5.mode", &acct.mode);
+    let profiles::Connection {
+        template,
+        address,
+        server,
+        source,
+    } = match profiles::resolve(&hub, &acct).await {
+        Ok(found) => found,
+        Err(profiles::Unresolved::NoAddress) => {
+            let msg = format!(
+                "no MT5 server called {} was found; pick it from the broker's list",
+                acct.server
             );
+            failed(span, &msg);
+            return Err(ApiError(StatusCode::NOT_FOUND, msg));
+        }
+        Err(profiles::Unresolved::Unreadable(e)) => {
+            tracing::error!(server = %acct.server, "native profile unreadable: {e}");
+            failed(span, &format!("native profile unreadable: {e}"));
             return Err(ApiError(
-                StatusCode::NOT_FOUND,
-                "native MT5 is not set up for this broker yet".into(),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "profile unavailable".into(),
             ));
-        };
-        (acct, t, own, label)
-    };
-    span.set_attr("mt5.profile_source", source_label);
-    let address = if own {
-        template.address.clone()
-    } else {
-        match profiles::discover(&acct.server).await {
-            Some(addr) => addr,
-            None => {
-                let msg = format!("the broker lists no native address for {}", acct.server);
-                super::telemetry::emit_hub_span(
-                    &hub,
-                    span.error(&msg),
-                    &caller.user.tenant_id,
-                    Some(caller.user.id),
-                    Some(&caller.user.email),
-                );
-                return Err(ApiError(StatusCode::NOT_FOUND, msg));
-            }
+        }
+        Err(profiles::Unresolved::Store(e)) => {
+            failed(span, "store");
+            return Err(e.into());
         }
     };
+    span.set_attr("mt5.profile_source", source);
     span.set_attr("mt5.resolved_address", &address);
     span.set_attr("mt5.client_build", template.client_build);
     span.set_attr("mt5.server_build", template.server_build);
@@ -259,7 +229,7 @@ pub async fn native_profile(
         Some(caller.user.id),
         "native_profile.fetch",
         &format!("account:{id}"),
-        json!({"server": acct.server, "address": address}),
+        json!({"server": server, "address": address, "source": source}),
     )?;
     super::telemetry::emit_hub_span(
         &hub,
@@ -268,7 +238,7 @@ pub async fn native_profile(
         Some(caller.user.id),
         Some(&caller.user.email),
     );
-    let body = template.bundle(&address, acct.login, &acct.server, &acct.mode);
+    let body = template.bundle(&address, acct.login, &server, &acct.mode);
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response())
 }
 
@@ -1274,19 +1244,40 @@ pub struct Mt5ServerSearchQuery {
     q: String,
 }
 
-/// `GET /v1/mt5/servers?q=<query>`: live global MT5 broker server directory search
-/// so users on Web, Android, and Desktop can find and connect any MT5 broker server.
+/// `GET /v1/mt5/servers?q=<broker or server name>`: MT5 brokers and the
+/// servers each one runs, so an account is added by picking and not typing.
+///
+/// `brokers` groups the servers by company, best match first; `servers` is the
+/// same list flat. Without `q`, only `suggested` is filled: brokers to offer
+/// before anything is typed, each with the `query` that finds its servers.
 pub async fn mt5_servers(
-    AxState(_hub): AxState<State>,
-    _caller: Caller,
+    AxState(hub): AxState<State>,
+    caller: Caller,
     Query(query): Query<Mt5ServerSearchQuery>,
 ) -> ApiResult<Json<Value>> {
-    let q = query.q.trim();
-    if q.len() < 2 || q.len() > 80 {
-        return Ok(Json(json!({"servers": []})));
+    if !hub
+        .limits
+        .mt5_search_user
+        .allow(&caller.user.id.to_string())
+    {
+        return Err(ApiError::too_many());
     }
-    let servers = profiles::search_servers(q).await;
-    Ok(Json(json!({"servers": servers})))
+    let found = hub.mt5_directory.search(&query.q).await;
+    let servers: Vec<_> = found.brokers.iter().flat_map(|b| &b.servers).collect();
+    let suggested: Vec<Value> = if query.q.trim().is_empty() {
+        crate::mt5_directory::SUGGESTED
+            .iter()
+            .map(|(name, query)| json!({"name": name, "query": query}))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Ok(Json(json!({
+        "servers": servers,
+        "brokers": found.brokers,
+        "truncated": found.truncated,
+        "suggested": suggested,
+    })))
 }
 
 /// Internal helper for `/v1/ai/*` handlers: fetch live OHLC bars as `talyon_core::model::Bar`

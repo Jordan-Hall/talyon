@@ -6,8 +6,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { Hub } from "../api/hub";
+import { failedAt, type LoginFailure } from "../api/native-session";
 import { LocalAccountProvider, type LocalAccountConnectors } from "../api/local-account-provider";
-import { BROKER_SERVERS, switchWords } from "../trading/mt5-accounts";
+import { switchWords } from "../trading/mt5-accounts";
 import { LocalAccountPanel, type Mt5Directory } from "./LocalAccountPanel";
 
 const SECRET = "PRIVATE-MT5-PASSWORD";
@@ -24,9 +25,23 @@ interface Sent {
   headers: string;
 }
 let sent: Sent[] = [];
+let address = "";
+const icMarkets = {
+  company: "Raw Trading Ltd",
+  servers: [
+    { name: "ICMarketsSC-Demo", company: "Raw Trading Ltd", mode: "demo", addresses: ["203.0.113.3:443"] },
+    { name: "ICMarketsSC-MT5-2", company: "Raw Trading Ltd", mode: "real", addresses: ["203.0.113.2:443"] },
+    { name: "ICMarketsSC-Old", company: "Raw Trading Ltd", mode: "real", addresses: [] },
+  ],
+};
+function servers(q: string) {
+  const brokers = q === "IC Markets" ? [icMarkets] : [];
+  return { brokers, servers: brokers.flatMap((b) => b.servers), truncated: false, suggested: q ? [] : [{ name: "IC Markets", query: "IC Markets" }] };
+}
 
 beforeEach(() => {
   sent = [];
+  address = "mt5.broker.example:1950";
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   vi.stubGlobal(
     "fetch",
@@ -40,7 +55,9 @@ beforeEach(() => {
           : method === "POST" && url === "/v1/accounts"
             ? { account: { id: 14, login: 555, server: "VantageMarkets-Live 3", broker: "", mode: "real", created_ms: 0 } }
             : method === "GET" && /^\/v1\/accounts\/\d+\/native-profile$/.test(url)
-              ? { address: "mt5.broker.example:1950", profile }
+              ? { address, profile }
+              : method === "GET" && url.startsWith("/v1/mt5/servers?q=")
+                ? servers(decodeURIComponent(url.split("q=")[1] ?? ""))
               : null;
       return reply
         ? new Response(JSON.stringify(reply), { status: 200 })
@@ -66,6 +83,7 @@ function fixture() {
     accounts: () => hub.accounts(),
     addAccount: (account) => hub.addAccount(account),
     nativeProfile: (id) => hub.nativeProfile(id),
+    searchMt5Servers: (q) => hub.searchMt5Servers(q),
   };
   const native = vi.fn(async (options: Parameters<LocalAccountConnectors["native"]>[0]) => {
     const server = accounts.find((a) => String(a.login) === options.login)?.server ?? "";
@@ -116,7 +134,7 @@ it("offers Log in on each registered account and asks only for the MT5 password"
     profileJson: JSON.stringify(profile),
   });
   // The hub was asked for the account list and that account's connection details: no password in any request.
-  expect(sent.map((r) => `${r.method} ${r.url}`)).toEqual(["GET /v1/accounts", "GET /v1/accounts/12/native-profile"]);
+  expect(sent.filter((r) => !r.url.startsWith("/v1/mt5/servers")).map((r) => `${r.method} ${r.url}`)).toEqual(["GET /v1/accounts", "GET /v1/accounts/12/native-profile"]);
   for (const request of sent) {
     expect(request.url).not.toContain(SECRET);
     expect(request.body).not.toContain(SECRET);
@@ -167,22 +185,67 @@ it("switches account only after a confirmation that names the account being left
   expect(await within(await screen.findByRole("region", { name: "Switch account" })).findByText("88 on VantageMarkets-Live 9")).toBeTruthy();
 });
 
-it("adds an account by picking its server from the list, with no password, host or port", async () => {
+it("adds an account by picking a broker and then its server, with no password, host or port", async () => {
   fixture();
   await screen.findByRole("listitem", { name: "17 on VantageMarkets-Demo" });
   const add = screen.getByRole("form", { name: "Add an MT5 account" });
-  const server = within(add).getByLabelText<HTMLSelectElement>("Server");
-  expect(server.tagName).toBe("SELECT");
-  expect([...server.options].map((o) => o.value).filter(Boolean)).toEqual([...BROKER_SERVERS, "other"]);
   expect(within(add).queryByLabelText(/password/i)).toBeNull();
   fireEvent.change(within(add).getByLabelText("Account number"), { target: { value: "555" } });
-  fireEvent.change(server, { target: { value: "VantageMarkets-Live 3" } });
-  fireEvent.change(within(add).getByLabelText("Account type"), { target: { value: "real" } });
+  fireEvent.click(await within(add).findByRole("button", { name: "IC Markets" }));
+  const list = await within(add).findByRole("region", { name: "Raw Trading Ltd" });
+  expect(within(list).getByRole("button", { name: /ICMarketsSC-Old/ })).toHaveProperty("disabled", true);
+  fireEvent.click(within(list).getByRole("button", { name: /ICMarketsSC-MT5-2/ }));
+  // The kind of account follows the server; it stays the member's to change.
+  expect(within(add).getByLabelText<HTMLSelectElement>("Account type").value).toBe("real");
   fireEvent.click(within(add).getByRole("button", { name: "Add account" }));
   await waitFor(() => expect(sent.some((r) => r.method === "POST")).toBe(true));
   const post = sent.find((r) => r.method === "POST");
-  expect(post?.url).toBe("/v1/accounts");
-  expect(JSON.parse(post?.body ?? "{}")).toEqual({ login: 555, server: "VantageMarkets-Live 3", mode: "real" });
+  expect(JSON.parse(post?.body ?? "{}")).toEqual({ login: 555, server: "ICMarketsSC-MT5-2", mode: "real", broker: "Raw Trading Ltd" });
   // The new account is in the list, ready for its password.
   expect(await screen.findByRole("listitem", { name: "555 on VantageMarkets-Live 3" })).toBeTruthy();
+});
+
+it("lets a server the list lacks be typed", async () => {
+  fixture();
+  const add = await screen.findByRole("form", { name: "Add an MT5 account" });
+  fireEvent.change(within(add).getByLabelText("Broker or server"), { target: { value: "Tiny-Demo" } });
+  fireEvent.click(await within(add).findByRole("button", { name: /Use “Tiny-Demo”/ }));
+  expect(within(add).getByText("Tiny-Demo")).toBeTruthy();
+  expect(within(add).getByLabelText<HTMLSelectElement>("Account type").value).toBe("demo");
+});
+
+/** Each login ends as a session's would: at that step, or not at all. */
+async function logInWith(failures: (LoginFailure | null)[]) {
+  address = "a.example:1950,b.example:443,c.example:443";
+  const made = fixture();
+  const works = made.native.getMockImplementation()!;
+  for (const failure of failures) made.native.mockImplementationOnce(async (o) => { if (failure) throw failedAt(new Error("closed"), failure); return works(o); });
+  const row = await screen.findByRole("listitem", { name: "17 on VantageMarkets-Demo" });
+  fireEvent.click(within(row).getByRole("button", { name: "Log in" }));
+  fireEvent.change(within(row).getByLabelText("MT5 password"), { target: { value: SECRET } });
+  await act(async () => { fireEvent.click(within(within(row).getByRole("form")).getByRole("button", { name: "Log in" })); });
+  return made.native;
+}
+
+it("tries the broker's next access point when one does not answer", async () => {
+  const native = await logInWith(["unreachable", null]);
+  await waitFor(() => expect(native).toHaveBeenCalledTimes(2));
+  expect(native.mock.calls.map((c) => c[0].host)).toEqual(["a.example", "b.example"]);
+  expect(await screen.findByRole("region", { name: "Switch account" })).toBeTruthy();
+});
+
+it("sends a refused password once, however many access points the broker has", async () => {
+  const native = await logInWith(["refused"]);
+  expect(await screen.findByText("Could not log in. Check the MT5 password and try again.")).toBeTruthy();
+  expect(native).toHaveBeenCalledTimes(1);
+});
+
+it("does not blame the password when the account would not open or nothing answered", async () => {
+  const native = await logInWith(["account"]);
+  expect(await screen.findByText(/accepted the login, but the account could not be opened/)).toBeTruthy();
+  expect(native).toHaveBeenCalledTimes(1);
+  cleanup();
+  const all = await logInWith(["unreachable", "unreachable", "unreachable"]);
+  expect(await screen.findByText(/did not answer/)).toBeTruthy();
+  expect(all).toHaveBeenCalledTimes(3);
 });

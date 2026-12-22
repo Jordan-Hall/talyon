@@ -46,6 +46,7 @@ pub mod mail;
 pub mod meetups;
 pub mod members;
 pub mod mfa;
+pub mod mt5_directory;
 pub mod native_tunnel;
 pub mod ops;
 pub mod orderflow;
@@ -274,6 +275,7 @@ pub fn build(
         btc_users,
         refresh_retries: Mutex::new(Default::default()),
         computers: Default::default(),
+        mt5_directory: Default::default(),
         native_tunnels: Default::default(),
         public_bars_cache: Mutex::new(Default::default()),
         otel: talyon_otel::OtelExporter::from_env("talyon-hub", env!("CARGO_PKG_VERSION")),
@@ -338,5 +340,6 @@ fn for_tests_cfg(
         Some("test-vapid-key".into()),
         vec!["https://push.example.com".into()],
     );
+    hub.mt5_directory.set_config(None);
     (hub, outbox)
 }

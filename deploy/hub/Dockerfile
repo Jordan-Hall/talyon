@@ -15,6 +15,7 @@ FROM rust:1-bookworm AS build
 WORKDIR /work
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ ./crates/
+COPY vendor/ ./vendor/
 ARG CARGO_JOBS=2
 ENV CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_BUILD_JOBS=${CARGO_JOBS}
 RUN cargo build --release -p talyon-hub --no-default-features

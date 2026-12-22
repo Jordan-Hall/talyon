@@ -298,23 +298,10 @@ final class HubModel: ObservableObject {
     func nativeBundle(for account: HubAccount) async throws -> NativeBundle {
         guard let client else { throw ConnectionProblem("Set the server address first.") }
         let bundle = try NativeBundle.parse(try await client.nativeProfile(account.id))
-        guard bundle.login == account.login, bundle.server == account.server else {
+        guard bundle.login == account.login, bundle.server.caseInsensitiveCompare(account.server) == .orderedSame else {
             throw ConnectionProblem("The profile \(brandName) sent is for another account")
         }
         return bundle
-    }
-
-    /// How a hub account connects when used on this phone, as its owner
-    /// chose: Native MT5 unless they picked the web terminal. Stored per
-    /// account; nothing changes it for them.
-    func connection(for account: HubAccount) -> BrokerKind {
-        defaults.string(forKey: "hubMode.\(account.id)") == BrokerKind.webterm.rawValue ? .webterm : .native
-    }
-
-    func setConnection(_ kind: BrokerKind, for account: HubAccount) {
-        guard kind == .native || kind == .webterm else { return }
-        defaults.set(kind.rawValue, forKey: "hubMode.\(account.id)")
-        objectWillChange.send()
     }
 
     func removeAccount(_ account: HubAccount) async -> String? {

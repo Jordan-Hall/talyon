@@ -483,27 +483,15 @@ private fun SignedIn(
         accounts == null -> Hint("Loading your accounts…")
         accounts!!.isEmpty() -> Hint("No accounts yet. Add the MT5 account you trade with $name.")
     }
-    val prefs = remember { Prefs(context) }
     for (a in accounts.orEmpty()) {
-        // One way to connect (owner, 29 Nov): an older choice of the web terminal no longer applies.
-        val mode = ConnectionMode.NATIVE
+        // One way to connect: native, straight to the broker.
         HubAccountRow(a, name, busy = fetching == a.id, onUse = {
-            // Each account connects the way its owner chose. A missing native
-            // profile is an error to read, never a quiet web-terminal login.
-            if (mode == ConnectionMode.WEBTERM) {
-                HubRuntime.pendingFromHub.value = TradingAccount(
-                    id = Accounts.newId(), name = "${a.login} · ${a.server}", connectionMode = ConnectionMode.WEBTERM,
-                    mtLogin = a.login, mtServer = a.server,
-                )
-                onUseOnPhone()
-            } else {
-                fetching = a.id
-                scope.launch {
-                    runCatching { ConnectionConfig.importNative(hub.client.nativeProfile(a.id)) }
-                        .onSuccess { HubRuntime.pendingFromHub.value = it; onUseOnPhone() }
-                        .onFailure { error = emulatorUnavailable(a.server, name, it) }
-                    fetching = null
-                }
+            fetching = a.id
+            scope.launch {
+                runCatching { ConnectionConfig.importNative(hub.client.nativeProfile(a.id)) }
+                    .onSuccess { HubRuntime.pendingFromHub.value = it; onUseOnPhone() }
+                    .onFailure { error = emulatorUnavailable(a.server, name, it) }
+                fetching = null
             }
         }, onRemove = { removing = a })
     }
@@ -674,15 +662,14 @@ private fun AddHubAccountForm(brand: String, onCancel: () -> Unit, onAdd: suspen
     val scope = rememberCoroutineScope()
     var login by remember { mutableStateOf("") }
     var server by remember { mutableStateOf("") }
-    var broker by remember { mutableStateOf("Vantage") }
+    var broker by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf("real") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
         OutlinedTextField(login, { login = it.filter(Char::isDigit) }, label = { Text("MT5 login") }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-        ServerPicker(server) { server = it }
-        OutlinedTextField(broker, { broker = it }, label = { Text("Broker") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        ServerPicker(server) { name, company -> server = name; broker = company; mode = if (looksReal(name)) "real" else "demo" }
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             listOf("real" to "Real money", "demo" to "Demo").forEachIndexed { i, (m, label) ->
                 SegmentedButton(selected = mode == m, onClick = { mode = m }, shape = SegmentedButtonDefaults.itemShape(i, 2), modifier = Modifier.heightIn(min = MinTap)) { Text(label) }

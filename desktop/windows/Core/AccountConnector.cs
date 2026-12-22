@@ -26,7 +26,7 @@ public static class ConnectFlow
     /// registered with the hub first if it is not there yet: login, server,
     /// broker and mode only. The password is not a parameter here and cannot be sent.
     /// </summary>
-    public static async Task<TradingAccount> NativeAccountAsync(IHubAccounts hub, string brand, long login, string server, string name, bool viewOnly, ConnectLog log)
+    public static async Task<TradingAccount> NativeAccountAsync(IHubAccounts hub, string brand, long login, string server, string name, bool viewOnly, ConnectLog log, string broker = "")
     {
         if (!hub.SignedIn) throw new InvalidOperationException(AccountWords.NeedsSignIn(brand));
         var mode = AccountWords.LooksReal(server) ? "real" : "demo";
@@ -37,7 +37,7 @@ public static class ConnectFlow
         {
             var existing = (await hub.AccountsAsync().ConfigureAwait(false))
                 .FirstOrDefault(a => a.Login == login && string.Equals(a.Server, server, StringComparison.OrdinalIgnoreCase));
-            registered = existing ?? await hub.AddAccountAsync(new NewHubAccount(login, server, "Vantage", mode)).ConfigureAwait(false);
+            registered = existing ?? await hub.AddAccountAsync(new NewHubAccount(login, server, broker, mode)).ConfigureAwait(false);
             log.Report("mt5.hub.account_ready", true, new Dictionary<string, string>(fields) { ["mt5.account_id"] = registered.Id.ToString() });
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -171,7 +171,7 @@ public sealed class AccountConnector
     public bool HasSavedPassword(string accountId) => !string.IsNullOrEmpty(_vault.LoadPassword(accountId));
 
     /// <summary>Connects a new MT5 account: details from the hub, the password to the vault, then the engine.</summary>
-    public async Task<TradingAccount> ConnectNewAsync(IHubAccounts hub, long login, string server, string password, string name, bool viewOnly)
+    public async Task<TradingAccount> ConnectNewAsync(IHubAccounts hub, long login, string server, string password, string name, bool viewOnly, string broker = "")
     {
         _log.Scrubber.Add(password);
         server = server.Trim();
@@ -187,7 +187,7 @@ public sealed class AccountConnector
             if (login <= 0) throw new InvalidOperationException("Enter your MT5 account number");
             if (server.Length == 0) throw new InvalidOperationException("Choose your server");
             if (password.Length == 0) throw new InvalidOperationException("Enter your MT5 password");
-            var account = await ConnectFlow.NativeAccountAsync(hub, _brand, login, server, name, readOnly, _log).ConfigureAwait(false);
+            var account = await ConnectFlow.NativeAccountAsync(hub, _brand, login, server, name, readOnly, _log, broker).ConfigureAwait(false);
             // The same login and server again is the same row, not a second one.
             var saved = Book.Accounts.FirstOrDefault(a => a.MtLogin == account.MtLogin && string.Equals(a.MtServer, account.MtServer, StringComparison.OrdinalIgnoreCase));
             if (saved is not null) account = account with { Id = saved.Id, Name = string.IsNullOrWhiteSpace(name) ? saved.Name : account.Name };

@@ -721,9 +721,11 @@ public sealed class AccountPane : UserControl
 
     // ── Connect an MT5 account ──────────────────────────────────────────────
 
+    private const string ServerHint = "Type your broker's name and pick the server. It is in the email from your broker, and in MT5 under your account name.";
+
     /// <summary>
-    /// The form: account number, server (pick from the list, or type one that is
-    /// not on it), password with show and hide, View only for a live server, and
+    /// The form: account number, server (search by broker and pick it, or type one that is
+    /// not listed), password with show and hide, View only for a live server, and
     /// a nickname. One way to connect: straight to the broker from this PC.
     /// </summary>
     private StackPanel BuildConnectForm(bool signedIn, Action? onConnected, out Func<Task<bool>> submit)
@@ -734,11 +736,14 @@ public sealed class AccountPane : UserControl
         var login = new TextBox { Header = "MT5 account number", PlaceholderText = "For example 50123456", InputScope = Scope(Microsoft.UI.Xaml.Input.InputScopeNameValue.Number), MaxLength = 18 };
         login.BeforeTextChanging += (_, e) => e.Cancel = e.NewText.Any(ch => !char.IsAsciiDigit(ch));
 
-        // The broker's servers, already in the list (the Android app's list): pick one. One wrong character in a
-        // server name reads as a wrong password, so it is only typed when the list lacks it.
-        var server = new ComboBox { Header = "Server", IsEditable = true, PlaceholderText = "Choose your server", HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 360 };
-        foreach (var s in BrokerServers.Vantage) server.Items.Add(s);
-        AutomationProperties.SetName(server, "Server");
+        // Type the broker's name and pick the server. One wrong character in a server name reads as a wrong
+        // password, so the name is taken from the broker's own list, and only typed when the list lacks it.
+        var server = new AutoSuggestBox { Header = "Broker or server", PlaceholderText = "Type your broker, for example IC Markets", HorizontalAlignment = HorizontalAlignment.Stretch, MaxSuggestionListHeight = 360, TextMemberPath = "Name" };
+        var serverWhy = Text(ServerHint, "KReason");
+        AutomationProperties.SetLiveSetting(serverWhy, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        Mt5Server? picked = null;
+        var lookup = 0;
+        AutomationProperties.SetName(server, "Broker or server");
 
         var password = PasswordField(out var passwordRow, "MT5 password", "the MT5 password");
 
@@ -746,7 +751,7 @@ public sealed class AccountPane : UserControl
 
         form.Children.Add(TwoUp(
             Cell(login, Text("The number your broker gave you.", "KReason")),
-            Cell(server, Text("Pick it from the list. It is in the email from your broker, and in MT5 under your account name. Type it only if the list lacks it.", "KReason")),
+            Cell(server, serverWhy),
             Cell(passwordRow, Text($"Stays on this PC, encrypted. {Brand} never sees it.", "KReason")),
             Cell(name, Text("For example Main, Demo or Challenge. Left blank, it shows the account number and server.", "KReason"))));
 
@@ -756,15 +761,69 @@ public sealed class AccountPane : UserControl
         form.Children.Add(viewOnly);
         form.Children.Add(viewOnlyWhy);
 
-        string ServerText() => (server.Text ?? server.SelectedItem as string ?? "").Trim();
+        string ServerText() => (server.Text ?? "").Trim();
+        // What the list said counts only while the box still holds that server.
+        Mt5Server? Picked() => picked?.Name == ServerText() ? picked : null;
         void ShowViewOnly()
         {
-            var live = ServerText().Length > 0 && AccountWords.LooksReal(ServerText());
+            var live = ServerText().Length > 0 && (Picked() is { } p ? !p.Demo : AccountWords.LooksReal(ServerText()));
             viewOnly.Visibility = viewOnlyWhy.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
             if (!live) viewOnly.IsChecked = false;
         }
-        server.SelectionChanged += (_, _) => DispatcherQueue.TryEnqueue(ShowViewOnly);
-        server.TextSubmitted += (_, _) => DispatcherQueue.TryEnqueue(ShowViewOnly);
+        async Task Look(string query, int wait)
+        {
+            var mine = ++lookup;
+            if (wait > 0) await Task.Delay(wait);
+            if (mine != lookup) return;
+            if (!Account.Auth.SignedIn)
+            {
+                serverWhy.Text = $"Sign in to {Brand} to search brokers.";
+                return;
+            }
+            if (query.Length > 0) serverWhy.Text = "Searching…";
+            try
+            {
+                var found = await Account.Hub.SearchMt5ServersAsync(query);
+                if (mine != lookup) return;
+                server.ItemsSource = found.Servers.Count > 0 ? found.Servers.Cast<object>().ToList() : found.Suggested.Cast<object>().ToList();
+                server.IsSuggestionListOpen = server.FocusState != FocusState.Unfocused;
+                serverWhy.Text = query.Length == 0 ? ServerHint
+                    : found.Servers.Count == 0 ? $"No MT5 server found for “{query}”. Try the broker's company name, or the exact server name from its email."
+                    : found.Truncated ? "Many matches. Type more of the name to narrow them."
+                    : ServerHint;
+            }
+            catch (Exception e)
+            {
+                if (mine == lookup) serverWhy.Text = $"Could not search brokers: {e.Message} You can type the exact server name.";
+            }
+        }
+        // The first look, with nothing typed, only offers brokers to start from.
+        server.GotFocus += (_, _) => { if (ServerText().Length == 0 && server.ItemsSource is null) _ = Look("", 0); };
+        server.TextChanged += (box, e) =>
+        {
+            if (e.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+            picked = null;
+            ShowViewOnly();
+            var typed = ServerText();
+            if (typed.Length is 0 or >= 2) _ = Look(typed, typed.Length == 0 ? 0 : 300);
+        };
+        server.QuerySubmitted += (box, e) =>
+        {
+            switch (e.ChosenSuggestion)
+            {
+                case SuggestedBroker broker:
+                    server.Text = broker.Name;
+                    _ = Look(broker.Query, 0);
+                    break;
+                case Mt5Server found:
+                    lookup++;
+                    picked = found;
+                    server.Text = found.Name;
+                    serverWhy.Text = found.Reachable ? $"{found.Company} · {(found.Demo ? "Demo" : "Real money")}" : $"{found.Company} lists no address for this server, so it may not connect.";
+                    break;
+            }
+            ShowViewOnly();
+        };
         server.LostFocus += (_, _) => ShowViewOnly();
 
         var leaving = Account.Active;
@@ -788,7 +847,7 @@ public sealed class AccountPane : UserControl
             {
                 try
                 {
-                    var account = await Account.ConnectNewAsync(long.Parse(login.Text), ServerText(), password.Password, name.Text, viewOnly.IsChecked == true);
+                    var account = await Account.ConnectNewAsync(long.Parse(login.Text), ServerText(), password.Password, name.Text, viewOnly.IsChecked == true, Picked()?.Company ?? "");
                     password.Password = "";
                     Notice?.Invoke($"Account saved on this PC. Logging in to the broker… ({account.Name})");
                     onConnected?.Invoke();

@@ -107,41 +107,26 @@ pub async fn connect(
             server: account.server.clone(),
         },
         Mode::Native => {
-            let (template, specific) = {
-                let db = hub.db.lock().unwrap();
-                let platform = store::platform_tenant(&db)?.id;
-                let mut found = None;
-                for (tenant, server) in [
-                    (&account.tenant_id, account.server.as_str()),
-                    (&account.tenant_id, profiles::ANY_SERVER),
-                    (&platform, account.server.as_str()),
-                    (&platform, profiles::ANY_SERVER),
-                ] {
-                    if let Some((nonce, ciphertext)) = store::get_profile(&db, tenant, server)? {
-                        let template =
-                            profiles::open(&hub.profile_key, tenant, server, &nonce, &ciphertext)
-                                .map_err(|_| ApiError::bad("native broker profile unavailable"))?;
-                        found = Some((template, server != profiles::ANY_SERVER));
-                        break;
+            let profiles::Connection {
+                template,
+                address,
+                server,
+                ..
+            } = tokio::time::timeout(Duration::from_secs(15), profiles::resolve(&hub, &account))
+                .await
+                .map_err(|_| ApiError::bad("the MT5 server list did not answer; try again"))?
+                .map_err(|e| match e {
+                    profiles::Unresolved::NoAddress => ApiError::bad(
+                        "no MT5 server with that name was found; pick it from the broker's list",
+                    ),
+                    profiles::Unresolved::Unreadable(_) => {
+                        ApiError::bad("native broker profile unavailable")
                     }
-                }
-                found.ok_or_else(|| {
-                    ApiError::bad("native trading is not configured for this broker")
-                })?
-            };
-            let address = if specific {
-                template.address.clone()
-            } else {
-                tokio::time::timeout(Duration::from_secs(15), profiles::discover(&account.server))
-                    .await
-                    .ok()
-                    .flatten()
-                    .ok_or_else(|| ApiError::bad("native broker address unavailable"))?
-            };
+                    profiles::Unresolved::Store(e) => e.into(),
+                })?;
             let profile_path = dir.join("native-profile.json");
-            let profile = template.bundle(&address, account.login, &account.server, &account.mode)
-                ["profile"]
-                .clone();
+            let profile =
+                template.bundle(&address, account.login, &server, &account.mode)["profile"].clone();
             std::fs::write(
                 &profile_path,
                 serde_json::to_vec(&profile)
@@ -154,7 +139,7 @@ pub async fn connect(
                 password: req.password,
                 client_build: template.client_build as u16,
                 login_profile_path: profile_path.to_string_lossy().into_owned(),
-                server: account.server.clone(),
+                server,
             }
         }
     };

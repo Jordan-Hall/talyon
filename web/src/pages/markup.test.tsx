@@ -160,4 +160,4 @@ it('refreshes remote drawings while preserving a draft, then clears it after acc
   expect(screen.queryByText(/Remote support/)).toBeNull();
   view.unmount();
   expect(stop).toHaveBeenCalled();
-}, 15000);
+});

@@ -1,0 +1,306 @@
+//! Connection metadata and the expected account identity.
+//! Challenge answers are computed from each authentication response.
+
+use crate::auth::AuthResult;
+use crate::challenge::{self, Version};
+use crate::error::{ProtocolError, Result};
+use serde::Deserialize;
+
+/// The oldest server build whose synchronization records this codec reads.
+pub const MIN_SERVER_BUILD: i16 = 4072;
+
+/// Native login profile: build numbers, terminal compatibility metadata and
+/// the expected account identity, loaded from JSON with [`Self::from_json`].
+///
+/// The `Debug` output shows only the build numbers.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LoginProfile {
+    /// Client build number the profile was prepared for.
+    pub client_build: u16,
+    /// Server build number last seen for this broker. A hint only: brokers run
+    /// different builds and upgrade on their own, so [`Self::answers`] uses the
+    /// build the broker reports, never this one.
+    pub server_build: u16,
+    environment: String,
+    account: ProfileAccount,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProfileAccount {
+    login: u64,
+    mode: String,
+    server: String,
+    #[serde(default)]
+    read_only: bool,
+}
+
+impl LoginProfile {
+    /// Parse and validate a profile from JSON.
+    ///
+    /// The JSON must have `client_build`, `server_build`, `environment` and an
+    /// `account` object (`login`, `mode`, `server`, optional `read_only`);
+    /// unknown fields are rejected.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the JSON is malformed, `environment` is empty or
+    /// over 16 KiB, `login` is zero, `mode` is not `demo`, `contest` or
+    /// `real`, or `server` is empty, over 127 UTF-16 units or contains control
+    /// characters.
+    pub fn from_json(input: &str) -> Result<Self> {
+        let profile: Self = serde_json::from_str(input)
+            .map_err(|_| ProtocolError::new("invalid native login profile JSON"))?;
+        if profile.environment.is_empty() || profile.environment.len() > 16 * 1024 {
+            return Err(ProtocolError::new(
+                "profile requires bounded terminal compatibility metadata",
+            ));
+        }
+        let account = &profile.account;
+        if account.login == 0
+            || !matches!(account.mode.as_str(), "demo" | "contest" | "real")
+            || account.server.is_empty()
+            || account.server.encode_utf16().count() > 127
+            || account.server.chars().any(char::is_control)
+        {
+            return Err(ProtocolError::new("invalid expected account identity"));
+        }
+        Ok(profile)
+    }
+
+    /// Validate the configured login before dialing any broker endpoint.
+    ///
+    /// Returns the profile's account mode (`demo`, `contest` or `real`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `login` differs from the profile's account.
+    pub fn account_mode(&self, login: u64) -> Result<&str> {
+        if self.account.login != login {
+            return Err(ProtocolError::new(
+                "native profile belongs to a different account",
+            ));
+        }
+        Ok(&self.account.mode)
+    }
+
+    /// Check that both `login` and `server` match the profile's account.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if either differs.
+    pub fn validate_account(&self, login: u64, server: &str) -> Result<()> {
+        self.account_mode(login)?;
+        if self.account.server != server {
+            return Err(ProtocolError::new(
+                "native profile belongs to a different server",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Reject unsupported or mismatched client builds before opening a connection.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error unless `client_build` equals both the supported build
+    /// ([`challenge::CLIENT_BUILD`]) and the profile's `client_build`.
+    pub fn validate_client_build(&self, client_build: u16) -> Result<()> {
+        if client_build != challenge::CLIENT_BUILD || self.client_build != client_build {
+            return Err(ProtocolError::new(format!(
+                "native profile requires supported client build {}; configured {client_build}, profile {}",
+                challenge::CLIENT_BUILD,
+                self.client_build,
+            )));
+        }
+        Ok(())
+    }
+
+    /// Expected broker server name.
+    pub fn server(&self) -> &str {
+        &self.account.server
+    }
+
+    /// Opaque terminal compatibility metadata string from the profile.
+    pub fn environment(&self) -> &str {
+        &self.environment
+    }
+
+    /// Whether the profile marks account `login` as read-only.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `login` differs from the profile's account.
+    pub fn read_only(&self, login: u64) -> Result<bool> {
+        self.account_mode(login)?;
+        Ok(self.account.read_only)
+    }
+
+    /// Compute the two login challenge answers (tags 28 and 35) from an
+    /// authentication response.
+    ///
+    /// Returns `(answer_28, answer_35)`. The response must carry exactly one
+    /// tag-0 entry equal to the expected server name (UTF-16LE) and exactly one
+    /// each of tags 28 and 35.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the server identity does not match, the client
+    /// build is unsupported, the server or record build in `result` is older
+    /// than [`MIN_SERVER_BUILD`], a required tag is missing or duplicated, or a
+    /// challenge program cannot be solved.
+    pub fn answers(&self, client_build: u16, result: &AuthResult) -> Result<(u64, u64)> {
+        let expected: Vec<u8> = self
+            .account
+            .server
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let mut names = result.tlvs.iter().filter(|(tag, _)| *tag == 0);
+        if names.next().map(|(_, bytes)| bytes) != Some(&expected) || names.next().is_some() {
+            return Err(ProtocolError::new(
+                "native login profile does not match the server identity",
+            ));
+        }
+        self.validate_client_build(client_build)?;
+        // The login values and the record layouts both follow the build the
+        // broker reports; what has to hold is that this codec can read it.
+        for build in [result.server_build, result.secondary_build] {
+            if build < MIN_SERVER_BUILD {
+                return Err(ProtocolError::new(format!(
+                    "unsupported broker server build {build}; {MIN_SERVER_BUILD} or newer is required"
+                )));
+            }
+        }
+        let answer = |tag, version| {
+            let mut values = result.tlvs.iter().filter(|(t, _)| *t == tag);
+            let (_, program) = values
+                .next()
+                .ok_or_else(|| ProtocolError::new(format!("missing authentication tag {tag}")))?;
+            if values.next().is_some() {
+                return Err(ProtocolError::new(format!(
+                    "duplicate authentication tag {tag}"
+                )));
+            }
+            challenge::solve(version, program, challenge::LOGIN_SEED)
+        };
+        Ok((answer(28, Version::Tag28)?, answer(35, Version::Tag35)?))
+    }
+}
+
+impl std::fmt::Debug for LoginProfile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoginProfile")
+            .field("client_build", &self.client_build)
+            .field("server_build", &self.server_build)
+            .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config() -> serde_json::Value {
+        serde_json::json!({
+            "client_build":6182,"server_build":5830,"environment":"synthetic",
+            "account":{"login":12345,"mode":"demo","server":"SyntheticBroker-Demo"}
+        })
+    }
+
+    fn authentication() -> AuthResult {
+        let mut bytes = vec![0; 44];
+        bytes[24..26].copy_from_slice(&5830i16.to_le_bytes());
+        bytes[26..28].copy_from_slice(&5830i16.to_le_bytes());
+        bytes.extend(crate::tlv::encode_tlvs(&[
+            (
+                0,
+                "SyntheticBroker-Demo"
+                    .encode_utf16()
+                    .flat_map(u16::to_le_bytes)
+                    .collect(),
+            ),
+            (28, vec![0; 24]),
+            (35, vec![0; 24]),
+        ]));
+        crate::auth::parse_auth_result(&bytes).unwrap()
+    }
+
+    #[test]
+    fn identity_is_required_and_cached_answers_are_not_configuration() {
+        let profile = LoginProfile::from_json(&config().to_string()).unwrap();
+        assert!(
+            profile
+                .validate_account(12345, "SyntheticBroker-Demo")
+                .is_ok()
+        );
+        assert!(
+            profile
+                .validate_account(12346, "SyntheticBroker-Demo")
+                .is_err()
+        );
+        assert!(
+            profile
+                .validate_account(12345, "SyntheticBroker-Live")
+                .is_err()
+        );
+        let mut value = config();
+        value.as_object_mut().unwrap().remove("account");
+        assert!(LoginProfile::from_json(&value.to_string()).is_err());
+        let mut value = config();
+        value["account"].as_object_mut().unwrap().remove("server");
+        assert!(LoginProfile::from_json(&value.to_string()).is_err());
+        let mut value = config();
+        value["f28"] = 123.into();
+        assert!(LoginProfile::from_json(&value.to_string()).is_err());
+    }
+
+    #[test]
+    fn changed_program_is_computed_without_enrollment() {
+        let profile = LoginProfile::from_json(&config().to_string()).unwrap();
+        let mut auth = authentication();
+        let initial = profile.answers(6182, &auth).unwrap();
+        let program = &mut auth.tlvs.iter_mut().find(|(tag, _)| *tag == 28).unwrap().1;
+        program[..8].copy_from_slice(&(113u64 << 11).to_le_bytes());
+        program[8..16].copy_from_slice(&123u64.to_le_bytes());
+        program[16..].copy_from_slice(&456u64.to_le_bytes());
+        let changed = profile.answers(6182, &auth).unwrap();
+        assert_eq!(changed.0, 579);
+        assert_ne!(initial.0, changed.0);
+        assert_eq!(initial.1, changed.1);
+    }
+
+    #[test]
+    fn wrong_build_missing_duplicate_or_malformed_fields_are_rejected() {
+        let profile = LoginProfile::from_json(&config().to_string()).unwrap();
+        assert!(profile.answers(6181, &authentication()).is_err());
+        for tag in [0, 28, 35] {
+            let mut auth = authentication();
+            let field = auth.tlvs.iter().find(|(t, _)| *t == tag).unwrap().clone();
+            auth.tlvs.push(field);
+            assert!(profile.answers(6182, &auth).is_err());
+            auth.tlvs.retain(|(t, _)| *t != tag);
+            assert!(profile.answers(6182, &auth).is_err());
+            auth.tlvs.push((tag, vec![1]));
+            assert!(profile.answers(6182, &auth).is_err());
+        }
+    }
+
+    #[test]
+    fn any_supported_server_build_is_accepted_whatever_the_profile_was_made_for() {
+        let profile = LoginProfile::from_json(&config().to_string()).unwrap();
+        let expected = profile.answers(6182, &authentication()).unwrap();
+        for (server, record) in [(5500, 5499), (4072, 4072), (5830, 5831), (6100, 6100)] {
+            let mut auth = authentication();
+            (auth.server_build, auth.secondary_build) = (server, record);
+            assert_eq!(profile.answers(6182, &auth).unwrap(), expected);
+        }
+        for (server, record) in [(4071, 5830), (5830, 4071), (0, 5830), (-1, -1)] {
+            let mut auth = authentication();
+            (auth.server_build, auth.secondary_build) = (server, record);
+            let error = profile.answers(6182, &auth).unwrap_err().to_string();
+            assert!(error.contains("unsupported broker server build"), "{error}");
+        }
+    }
+}

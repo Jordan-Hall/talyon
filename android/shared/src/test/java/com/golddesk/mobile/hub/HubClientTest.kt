@@ -236,6 +236,18 @@ class HubClientTest {
     }
 
     @Test
+    fun theBrokerListComesGroupedByBroker() = runBlocking {
+        val (client, _) = signedIn()
+        server.enqueue(json("""{"servers":[],"truncated":false,"suggested":[],"brokers":[{"company":"Raw Trading Ltd","servers":[
+            {"name":"ICMarketsSC-Demo","company":"Raw Trading Ltd","mode":"demo","addresses":["203.0.113.3:443"]}]}]}"""))
+        val found = client.searchMt5Servers(" IC Markets ")
+        assertEquals("/v1/mt5/servers?q=IC+Markets", server.takeRequest().path)
+        assertEquals(listOf("ICMarketsSC-Demo"), found.brokers.single().servers.map { it.name })
+        assertTrue(found.lists("icmarketssc-demo"))
+        assertEquals("demo", found.brokers.single().servers.single().mode)
+    }
+
+    @Test
     fun signInIsPublicAndNamesTheBrand() = runBlocking {
         val client = HubClient(server.url("/").toString())
         server.enqueue(json(fixture("tokens.json")))

@@ -1,14 +1,14 @@
 // The member's account: who they are, and the MT5 account numbers they have
 // linked. Only the number and server are ever sent; there is no password box.
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 import { Problem } from "../api/http";
 import { dataFileName, DELETE_WORD, Privacy } from "../api/privacy";
 import type { Account } from "../api/types";
 import { useApp } from "../app/context";
 import { ArmedAccounts } from "../trading/ArmedAccounts";
-import { BROKER_SERVERS } from "../trading/mt5-accounts";
+import { Mt5ServerPicker, type PickedServer } from "../components/Mt5ServerPicker";
 import { navigate } from "../app/router";
 import { Link } from "../app/router";
 import {
@@ -56,22 +56,23 @@ function AddAccount({ onAdded }: { onAdded: () => void }) {
   const [login, setLogin] = useState("");
   const [server, setServer] = useState("");
   const [mode, setMode] = useState<"real" | "demo">("real");
+  const [picked, setPicked] = useState<PickedServer | null>(null);
+  const search = useCallback((q: string) => hub.searchMt5Servers(q), [hub]);
   const { busy, error, submit } = useSubmit(async () => {
-    const parsed = parseNewAccount(login, server, mode);
+    const parsed = parseNewAccount(login, protocol === "MT5" ? (picked?.name ?? "") : server, mode);
     await hub.addAccount({
       ...parsed,
-      ...(protocol === "MT5" ? {} : { broker: protocol }),
+      ...(protocol !== "MT5" ? { broker: protocol } : picked?.company ? { broker: picked.company } : {}),
     });
     setLogin("");
     setServer("");
+    setPicked(null);
     onAdded();
   });
   const serverHint =
     protocol === "FIX-4.4"
       ? "FIX 4.4 / 5.0 SP2 endpoint & TargetCompID, e.g. fix-trade.broker.com:5201"
-      : protocol === "cTrader"
-        ? "cTrader Open API host, e.g. live.ctraderapi.com:5035 or demo.ctraderapi.com:5035"
-        : "Choose it from the list, or type it as MT5 shows it, for example VantageMarkets-Live 6.";
+      : "cTrader Open API host, e.g. live.ctraderapi.com:5035 or demo.ctraderapi.com:5035";
   const loginLabel =
     protocol === "FIX-4.4"
       ? "Account / Sender ID (digits)"
@@ -115,20 +116,25 @@ function AddAccount({ onAdded }: { onAdded: () => void }) {
         value={login}
         onValue={setLogin}
       />
-      <Field
-        label={protocol === "MT5" ? "Server" : "Broker endpoint"}
-        autoComplete="off"
-        required
-        hint={serverHint}
-        value={server}
-        onValue={setServer}
-        list={protocol === "MT5" ? "mt5-servers" : undefined}
-      />
-      <datalist id="mt5-servers">
-        {BROKER_SERVERS.map((s) => (
-          <option key={s} value={s} />
-        ))}
-      </datalist>
+      {protocol === "MT5" ? (
+        <Mt5ServerPicker
+          search={search}
+          picked={picked}
+          onPick={(s) => {
+            setPicked(s);
+            if (s) setMode(s.mode);
+          }}
+        />
+      ) : (
+        <Field
+          label="Broker endpoint"
+          autoComplete="off"
+          required
+          hint={serverHint}
+          value={server}
+          onValue={setServer}
+        />
+      )}
       <fieldset className="choices">
         <legend>Account type</legend>
         <label className="choice">
@@ -158,7 +164,7 @@ function AddAccount({ onAdded }: { onAdded: () => void }) {
       <button
         className="primary"
         type="submit"
-        disabled={busy || !login || !server}
+        disabled={busy || !login || (protocol === "MT5" ? !picked : !server)}
       >
         {busy ? "Linking…" : `Link ${protocol} account`}
       </button>

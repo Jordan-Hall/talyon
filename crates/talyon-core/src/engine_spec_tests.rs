@@ -2575,11 +2575,15 @@ async fn a_send_in_doubt_is_chased_until_its_late_receipt_settles_it() {
             .await
         })
     };
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert!(
-        broker.asked.load(Ordering::SeqCst) >= 3,
-        "looked for at once and then again, not once per 10 s"
-    );
+    // Waits for the third look, not a fixed time: a busy machine is late, but
+    // a chase that looked only every 10 s would still not get there.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while broker.asked.load(Ordering::SeqCst) < 3 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("looked for at once and then again, not once per 10 s");
     assert_eq!(
         e.ledger.mutation_status("partial").unwrap().as_deref(),
         Some("uncertain")

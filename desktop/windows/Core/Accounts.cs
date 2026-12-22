@@ -157,44 +157,21 @@ public sealed class AccountBook
 }
 
 /// <summary>
-/// The broker's MT5 servers, offered as a list so nobody has to type one: one
-/// wrong character in a server name reads as a wrong password. The same list
-/// as the Android app (data/BrokerServers.kt); the field stays free text too.
+/// One MT5 server from the hub's broker list. <see cref="Name"/> is exactly as
+/// the broker spells it, which the login compares character for character.
 /// </summary>
-public static class BrokerServers
+public sealed record Mt5Server(string Name, string Company, bool Demo, bool Reachable)
 {
-    public static readonly IReadOnlyList<string> Vantage = new[]
-    {
-        "VantageMarkets-Demo",
-        "VantageMarkets-Live",
-        "VantageMarkets-Live 2",
-        "VantageMarkets-Live 3",
-        "VantageMarkets-Live 4",
-        "VantageMarkets-Live 5",
-        "VantageMarkets-Live 6",
-        "VantageMarkets-Live 7",
-        "VantageMarkets-Live 8",
-        "VantageMarkets-Live 9",
-        "VantageMarkets-Live 10",
-        "VantageMarkets-Live 11",
-        "VantageMarkets-Live 12",
-        "VantageMarkets-Live 13",
-        "VantageMarkets-Live 14",
-        "VantageMarkets-Live 15",
-        "VantageMarkets-Live 17",
-        "VantageMarkets-Live 19",
-        "VantageMarkets-Live 21",
-        "VantageGlobalPrimeAU-Demo",
-        "VantageGlobalPrimeAU-Live",
-        "VantageGlobalPrimeLLP-Demo",
-        "VantageGlobalPrimeLLP-Live",
-        "VantageGlobalPrimeLLP-Live 2",
-        "VantageMarketsFutures-Demo",
-        "VantageMarketsFutures-Live",
-        "VantageMarketsMU-Demo",
-        "VantageMarketsMU-Live",
-        "VantageTradingLtd-Demo",
-        "VantageTradingLtd-Live",
-        "VantageTradingLtd-Live 2",
-    };
+    /// <summary>What a list row says.</summary>
+    public string Label => $"{Name} · {Company} · {(!Reachable ? "Not reachable" : Demo ? "Demo" : "Real money")}";
+
+    public override string ToString() => Label;
 }
+
+/// <summary>A broker offered before anything is typed, and what to search for to list its servers.</summary>
+public sealed record SuggestedBroker(string Name, string Query)
+{
+    public override string ToString() => Name;
+}
+
+public sealed record Mt5Search(IReadOnlyList<Mt5Server> Servers, IReadOnlyList<SuggestedBroker> Suggested, bool Truncated);

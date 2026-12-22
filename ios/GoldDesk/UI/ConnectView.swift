@@ -58,32 +58,16 @@ struct ConnectView: View {
                 }
             } else {
                 Section {
-                    // Two separate ways to reach the broker; the owner picks
-                    // one and the app never swaps in the other.
-                    ChoiceBar(options: kinds.map { (value: $0.rawValue, label: $0.label) }, selection: $model.brokerKind)
-                        .listRowInsets(EdgeInsets(top: Theme.Space.s, leading: Theme.Space.l, bottom: Theme.Space.s, trailing: Theme.Space.l))
-                    if let kind = BrokerKind(rawValue: model.brokerKind) {
-                        Text(kind.explanation).font(.footnote).foregroundStyle(Theme.textMuted)
-                    } else {
-                        Text("Choose Native MT5 or MT5 web terminal.").font(.footnote).foregroundStyle(Theme.textMuted)
-                    }
+                    Text(BrokerKind.native.explanation).font(.footnote).foregroundStyle(Theme.textMuted)
                     switch BrokerKind(rawValue: model.brokerKind) {
-                    case .bridge? where model.brand.supportsTerminalBridge:
-                        TextField("Bridge URL", text: $model.bridgeURL)
-                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        SecureField("Bridge token", text: $bridgeToken)
                     case .native?:
                         if let bundle = model.nativeBundle {
                             LabeledContent("Account", value: "\(String(bundle.login)) \u{00B7} \(bundle.server)")
                             SecureField("MT5 password", text: $password)
                         } else {
-                            Text("No connection profile yet. In your \(hub.brandName) account, choose Native MT5 for the account and tap Use on this phone.")
+                            Text("No connection profile yet. In your \(hub.brandName) account, tap Use on this phone beside the MT5 account.")
                                 .font(.footnote)
                         }
-                    case .webterm?:
-                        TextField("MT5 login", text: $model.mtLogin).keyboardType(.numberPad)
-                        TextField("Server", text: $model.mtServer).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        SecureField("MT5 password", text: $password)
                     default:
                         EmptyView()
                     }
@@ -113,14 +97,12 @@ struct ConnectView: View {
         }
         .navigationTitle("Connect")
         .onAppear {
+            // The only way to connect: a web terminal choice saved by an older version no longer applies.
+            model.brokerKind = BrokerKind.native.rawValue
             token = model.deskToken
             password = model.mtPassword
             bridgeToken = model.bridgeToken
         }
-    }
-
-    private var kinds: [BrokerKind] {
-        [.native, .webterm]
     }
 
     private func save() {

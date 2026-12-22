@@ -57,6 +57,8 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}"],
     restoreMocks: true,
     setupFiles: ["src/test/slow-machine.ts"],
+    // Whole screens on a machine busy with builds take longer than the default 5 s.
+    testTimeout: 30_000,
     // Threads start faster than processes on a busy machine.
     pool: "threads",
     maxWorkers: 2,

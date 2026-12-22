@@ -219,8 +219,8 @@ gd-core engine with a shorter life:
 Stops and targets are always held at the broker, so open trades keep their
 protection while the app is closed. Trailing, breakeven and layering run only
 while the app is open. That is why the owner's desk remains the main engine.
-For the broker connection, the web terminal (login, server and password) is
-available on both brands. The MT5 terminal bridge is Talyon only. Passwords
+The broker connection is native MT5 on both brands: the phone connects straight
+to the broker with a login, server and password. Passwords
 and tokens are kept in the Keychain as this-device-only items.
 
 ## Signing in to gd-hub
@@ -248,20 +248,15 @@ What exists:
   token is a Keychain item (this device only).
 - **MT5 accounts:** add login, server, broker and account type. There is no
   password field: the password never leaves the phone. Each account shows
-  its broker and kind (demo, contest or real money). Each account has its own choice of how this
-  phone connects to it, "Native MT5" or "MT5 web terminal", with a line on
-  what each means; it is stored per hub account. "Use on this phone"
-  follows it: Native MT5 fetches the account's profile
-  (`/v1/accounts/{id}/native-profile`), checks it is for that login and
-  server and sets Connect to Native MT5; the MT5 web terminal fills in
-  login and server. A server with no native profile yet is reported as
-  such and never turned into a web-terminal login. The password is typed
-  on Connect and stays on the phone.
-- **Connect** offers "Native MT5" and "MT5 web terminal" (and "MT5 bridge"
-  where the brand has one) as separate choices. An unknown or unavailable
-  saved choice is an error, not a fallback. Changing it stops the running
-  in-app engine before starting the chosen one, and each connection and
-  account has its own engine data directory. The in-app engine is built with
+  its broker and kind (demo, contest or real money). "Use on this phone"
+  fetches the account's profile (`/v1/accounts/{id}/native-profile`), checks
+  it is for that login and server (whatever case the server was typed in) and
+  sets up Connect. A server the broker directory does not list is reported as
+  such. The password is typed on Connect and stays on the phone. The server
+  name is still typed: iOS does not have the broker search
+  (`/v1/mt5/servers`) yet.
+- **Connect** is native MT5 only. Each account has its own engine data
+  directory. The in-app engine is built with
   `ios-ffi` and `mt5-native-transport` (`ios/scripts/build-xcframework.sh`).
   The native session crate checks clean for `aarch64-apple-ios`; the full
   library needs Xcode's clang for `ring` and SQLite whatever the features,

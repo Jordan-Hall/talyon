@@ -128,12 +128,12 @@ public static class AccountWords
     /// <summary><see cref="Unavailable(string,string,string?)"/> for a hub failure: a 404 means the brand has no connection for that server yet.</summary>
     public static string Unavailable(string server, string brand, Exception failure) =>
         Unavailable(server, brand, failure is HubError { Code: 404 }
-            ? $"{brand} has no connection details for {server} yet."
+            ? $"No MT5 server called {server} was found; pick it from the broker's list."
             : HubWords.Error(failure, brand));
 
     /// <summary>Real money, going by the broker's own server naming.</summary>
     public static bool LooksReal(string server) =>
-        !server.Contains("demo", StringComparison.OrdinalIgnoreCase) && !server.Contains("contest", StringComparison.OrdinalIgnoreCase);
+        !new[] { "demo", "trial", "contest" }.Any(w => server.Contains(w, StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>

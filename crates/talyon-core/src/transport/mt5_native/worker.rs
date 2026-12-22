@@ -90,9 +90,8 @@ impl Worker {
         std::thread::Builder::new()
             .name("mt5-native".into())
             .spawn(move || {
-                let mut endpoints = EndpointPool::new(&address).map_err(error);
-                let mut connect = || {
-                    let endpoints = endpoints.as_mut().map_err(|error| error.clone())?;
+                let mut endpoints: Option<EndpointPool> = None;
+                let mut connect = |failures: u32| {
                     let profile = std::fs::read_to_string(&profile_path).map_err(|_| {
                         TransportError::Unavailable("cannot read native login profile".into())
                     })?;
@@ -102,7 +101,18 @@ impl Worker {
                         address: address.clone(), login, password: password.clone(), client_build,
                         profile,
                     };
+                    // Measured for the first login and again when logins keep
+                    // failing; a dropped session goes straight back to the
+                    // access point it was on.
+                    if endpoints.is_none() || failures.is_multiple_of(3) && failures > 0 {
+                        let learned: Vec<String> = endpoints.as_ref()
+                            .map(|pool| pool.addresses().map(str::to_string).collect()).unwrap_or_default();
+                        endpoints = Some(EndpointPool::new(&super::dial::rank(&address, &learned)).map_err(error)?);
+                    }
+                    let endpoints = endpoints.as_mut().expect("made above");
+                    let started = Instant::now();
                     let mut client = Client::connect_with_endpoints(&config, endpoints).map_err(error)?;
+                    tracing::info!(target: "talyon_core::native", "native login took {} ms", started.elapsed().as_millis());
                     unsupported_seen.lock().unwrap().clear();
                     let mut symbols: Vec<_> = desired.lock().unwrap().iter().cloned().collect();
                     symbols.extend(client.state.positions.iter().map(|p| p.symbol.clone()));
@@ -178,7 +188,7 @@ impl Worker {
                         && deferring_since.get_or_insert_with(Instant::now).elapsed() < DEFER_AT_MOST;
                     if first_ready { deferring_since = None; }
                     if client.is_none() && needed && Instant::now() >= retry_at && !held {
-                        match connect() {
+                        match connect(failures) {
                             Ok(mut connected) => {
                                 for pending in unresolved.drain(..) {
                                     // Same account and server by construction; a
@@ -372,10 +382,24 @@ pub fn error(error: broker_wire_session::protocol::ProtocolError) -> TransportEr
         format!("connection to the broker dropped ({detail})")
     } else if detail.contains("sent nothing") {
         format!("connection went silent ({detail})")
+    } else if rejected_status(&detail) == Some(SESSION_LIMIT) {
+        format!("the broker is not taking another login for this account yet ({detail})")
     } else if detail.contains("authentication rejected") || detail.contains("challenge rejected") {
         format!("login refused; check the account number, password and server ({detail})")
-    } else if detail.contains("different account") || detail.contains("server name") {
-        format!("login profile does not match this account ({detail})")
+    } else if detail.contains("unsupported broker server build") {
+        format!("this broker runs an MT5 version the app cannot connect to ({detail})")
+    } else if detail.contains("different account")
+        || detail.contains("different server")
+        || detail.contains("server name")
+        || detail.contains("server identity")
+    {
+        format!(
+            "login profile does not match this account; pick the server from the broker's list again ({detail})"
+        )
+    } else if detail.contains("certificate authentication") {
+        format!(
+            "this account needs a certificate to log in, which the app does not support ({detail})"
+        )
     } else {
         detail
     };
@@ -390,16 +414,30 @@ fn retry_delay(failures: u32) -> Duration {
     Duration::from_secs(STEPS[(failures as usize).min(STEPS.len() - 1)])
 }
 
+/// The broker already has as many sessions for the account as it allows.
+const SESSION_LIMIT: u32 = 11;
+
+/// The status in "authentication rejected with status N".
+fn rejected_status(detail: &str) -> Option<u32> {
+    let (_, tail) = detail.split_once("rejected with status ")?;
+    let end = tail
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(tail.len());
+    tail[..end].parse().ok()
+}
+
 fn refusal_delay(failures: u32, error: &TransportError) -> Duration {
     let detail = error.to_string();
-    let refused = detail
-        .split_once("status ")
-        .is_some_and(|(_, tail)| tail.split(|c: char| !c.is_ascii_digit()).next() == Some("11"));
-    if refused {
-        Duration::from_secs(300 * (1u64 << failures.saturating_sub(1).min(3)))
-    } else {
-        retry_delay(failures)
+    if rejected_status(&detail) == Some(SESSION_LIMIT) {
+        return Duration::from_secs(300 * (1u64 << failures.saturating_sub(1).min(3)));
     }
+    // The broker said no to this login. Asking again every few seconds cannot
+    // help and is what gets an account locked, so after two quick tries (a
+    // broker restarting refuses too) it waits minutes.
+    if detail.contains("login refused") && failures > 2 {
+        return Duration::from_secs(300 * (1u64 << (failures - 3).min(3)));
+    }
+    retry_delay(failures)
 }
 
 #[cfg(test)]
@@ -426,6 +464,36 @@ mod tests {
         assert_eq!(retry_delay(0), Duration::from_secs(1));
         assert!(retry_delay(2) < retry_delay(4));
         assert_eq!(retry_delay(50), Duration::from_secs(60));
+    }
+
+    #[test]
+    fn a_refused_login_stops_being_repeated_after_two_quick_tries() {
+        let refused = error(ProtocolError::new("authentication rejected with status 64"));
+        assert_eq!(refusal_delay(1, &refused), retry_delay(1));
+        assert_eq!(refusal_delay(2, &refused), retry_delay(2));
+        assert_eq!(refusal_delay(3, &refused), Duration::from_secs(300));
+        assert_eq!(refusal_delay(40, &refused), Duration::from_secs(2400));
+        let dropped = error(ProtocolError::new("server closed the connection"));
+        assert_eq!(refusal_delay(40, &dropped), Duration::from_secs(60));
+    }
+
+    #[test]
+    fn what_is_wrong_is_said_and_not_blamed_on_the_password() {
+        let e = |m: &str| error(ProtocolError::new(m)).to_string();
+        for (raw, said) in [
+            (
+                "unsupported broker server build 3900; 4072 or newer is required",
+                "MT5 version",
+            ),
+            (
+                "native login profile does not match the server identity",
+                "pick the server",
+            ),
+            ("authentication rejected with status 11", "another login"),
+        ] {
+            assert!(e(raw).contains(said), "{}", e(raw));
+            assert!(!e(raw).contains("password"), "{}", e(raw));
+        }
     }
 
     #[test]

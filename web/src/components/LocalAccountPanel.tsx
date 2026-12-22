@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { LocalAccountProvider, type LocalAccountState, type LocalHistoryResult } from '../api/local-account-provider';
 import type { NativeTunnelConnector } from '../api/native-socket';
 import type {WebTerminalTimeframe} from '../api/webterminal-history';
 import {LocalCandleChart} from './LocalCandleChart';
 import type {Account} from '../api/types';
 import {HubError} from '../api/http';
-import {BROKER_SERVERS, accountName, nativeConnections, switchWords, type NativeProfileBundle} from '../trading/mt5-accounts';
+import {LocalConnectionProblem} from '../api/local-account-provider';
+import {Mt5ServerPicker, type PickedServer} from './Mt5ServerPicker';
+import {accountName, nativeConnections, switchWords, type Mt5Search, type NativeProfileBundle} from '../trading/mt5-accounts';
 import {DEFAULT_MARKET} from '../trading/markets';
 const WEB_TIMEFRAMES = ['M1','M5','M15','M30','H1','H4','D1'] satisfies readonly WebTerminalTimeframe[];
 /** The words every view of this panel shows about the password. */
@@ -17,9 +19,17 @@ export const PASSWORD_PROMISE = 'Your MT5 password stays in this browser and is 
  */
 export interface Mt5Directory {
     accounts(): Promise<Account[]>;
-    addAccount(account: {login: number; server: string; mode: 'real' | 'demo'}): Promise<Account>;
+    addAccount(account: {login: number; server: string; mode: 'real' | 'demo'; broker?: string}): Promise<Account>;
     nativeProfile(id: number): Promise<NativeProfileBundle>;
-    searchMt5Servers?(query: string): Promise<{ name: string; company: string; addresses: string[] }[]>;
+    searchMt5Servers(query: string): Promise<Mt5Search>;
+}
+/** Why a login failed, without blaming the password for what it did not do. */
+function loginProblem(error: unknown, server: string): string {
+    switch (error instanceof LocalConnectionProblem ? error.failure : undefined) {
+        case 'unreachable': return `${server} did not answer. The broker may be down for maintenance. Try again in a few minutes.`;
+        case 'account': return `${server} accepted the login, but the account could not be opened here. Try the app, or log in again later.`;
+        default: return 'Could not log in. Check the MT5 password and try again.';
+    }
 }
 /**
  * Logging in to MT5 from this browser. With a directory (a signed-in member)
@@ -40,10 +50,7 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
     /** The account whose password is being asked for: to log in, or to switch to. */
     const [chosen, setChosen] = useState<number | null>(null);
     const [addLogin, setAddLogin] = useState('');
-    const [addServer, setAddServer] = useState('');
-    const [addOther, setAddOther] = useState('');
-    const [serverResults, setServerResults] = useState<{ name: string; company: string; addresses: string[] }[]>([]);
-    const [searchingServers, setSearchingServers] = useState(false);
+    const [addServer, setAddServer] = useState<PickedServer | null>(null);
     const [addMode, setAddMode] = useState<'demo' | 'real'>('demo');
     const [adding, setAdding] = useState(false);
     const [addNote, setAddNote] = useState('');
@@ -101,28 +108,7 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
         directory.accounts().then(list => { if (live) setAccounts(list); }, () => { if (live) setAccountsError('Your MT5 accounts did not load. Reload the page to try again.'); });
         return () => { live = false; };
     }, [directory]);
-    useEffect(() => {
-        if (addServer !== 'other' || !directory?.searchMt5Servers) {
-            setServerResults([]);
-            setSearchingServers(false);
-            return;
-        }
-        const q = addOther.trim();
-        if (q.length < 2) {
-            setServerResults([]);
-            setSearchingServers(false);
-            return;
-        }
-        let alive = true;
-        setSearchingServers(true);
-        const timer = window.setTimeout(() => {
-            void directory.searchMt5Servers?.(q).then(
-                rows => { if (alive) { setServerResults(rows); setSearchingServers(false); } },
-                () => { if (alive) { setServerResults([]); setSearchingServers(false); } },
-            );
-        }, 260);
-        return () => { alive = false; window.clearTimeout(timer); };
-    }, [addServer, addOther, directory]);
+    const searchServers = useCallback((query: string) => directory ? directory.searchMt5Servers(query) : Promise.reject(new Error('Signed out')), [directory]);
     /** Log in to a registered account: the hub says where the broker is, the member types only the password. */
     const logIn = async (event: FormEvent, account: Account) => {
         event.preventDefault();
@@ -149,11 +135,11 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
                 }
                 catch (err) {
                     lastError = err;
-                    // Stop retrying other access points on explicit auth/password rejection or abort.
-                    const msg = err instanceof Error ? err.message.toLowerCase() : '';
-                    if (sessionSignal.aborted || msg.includes('password') || msg.includes('invalid account') || msg.includes('otp') || msg.includes('authori')) {
+                    // Only an access point that never got as far as the
+                    // password is passed over for the next. A refused login
+                    // repeated on every one can get the account locked.
+                    if (sessionSignal.aborted || !(err instanceof LocalConnectionProblem) || err.failure !== 'unreachable')
                         throw err;
-                    }
                 }
             }
             if (lastError)
@@ -164,10 +150,10 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
         catch (error) {
             if (current())
                 setMessage(error instanceof HubError && error.status === 404
-                    ? `${account.server} is not set up for logging in on the web yet. Use the app, or ask ${brandName} to add it.`
+                    ? `No MT5 server called ${account.server} was found. Remove this account and add it again, picking its server from the list. If it is there, ask ${brandName} for help.`
                     : error instanceof HubError && error.message
                         ? `Could not reach ${account.server}: ${error.message}`
-                        : 'Could not log in. Check the MT5 password and try again.');
+                        : loginProblem(error, account.server));
         }
         finally {
             if (current())
@@ -178,19 +164,18 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
     const addAccount = async (event: FormEvent) => {
         event.preventDefault();
         const login = Number(addLogin.trim());
-        const server = (addServer === 'other' ? addOther : addServer).trim();
         if (!directory || adding)
             return;
         if (!Number.isSafeInteger(login) || login <= 0) { setAddNote('Enter your MT5 account number: digits only.'); return; }
-        if (!server) { setAddNote('Choose your server.'); return; }
+        if (!addServer) { setAddNote('Choose your server.'); return; }
         setAdding(true);
         setAddNote('');
         try {
-            const made = await directory.addAccount({ login, server, mode: addMode });
+            const made = await directory.addAccount({ login, server: addServer.name, mode: addMode, ...(addServer.company ? { broker: addServer.company } : {}) });
             if (!alive.current)
                 return;
             setAccounts(list => [...(list ?? []).filter(a => a.id !== made.id), made]);
-            setAddLogin(''); setAddServer(''); setAddOther('');
+            setAddLogin(''); setAddServer(null);
             setPassword('');
             setChosen(made.id);
         }
@@ -466,22 +451,7 @@ export function LocalAccountPanel({ provider, sessionSignal, tunnelConnect, dire
         <form className="mt5-add" aria-label="Add an MT5 account" onSubmit={event => { void addAccount(event); }}>
         <h3>Add an MT5 account</h3>
         <label className="field">Account number<input inputMode="numeric" value={addLogin} onChange={event => setAddLogin(event.target.value)} autoComplete="off" spellCheck={false}/></label>
-        <label className="field">Server<select value={addServer} onChange={event => setAddServer(event.target.value)}>
-            <option value="">Choose your server</option>
-            {BROKER_SERVERS.map(server => <option key={server} value={server}>{server}</option>)}
-            <option value="other">My server is not listed</option>
-        </select></label>
-        {addServer === 'other' ? <div className="field">
-            <label className="field">Server name, exactly as MT5 shows it<input value={addOther} onChange={event => setAddOther(event.target.value)} placeholder="Search any MT5 broker (e.g. Vantage, FTMO, ICMarkets…)" autoComplete="off" spellCheck={false}/></label>
-            {searchingServers ? <p className="muted small">Searching global MT5 broker directory…</p> : null}
-            {serverResults.length > 0 ? <ul className="mt5-accounts" aria-label="Matching MT5 servers">
-                {serverResults.slice(0, 8).map(srv => <li key={srv.name}>
-                    <button type="button" className="button" onClick={() => { setAddOther(srv.name); setServerResults([]); }}>
-                        {srv.name}{srv.company ? ` · ${srv.company}` : ''}
-                    </button>
-                </li>)}
-            </ul> : null}
-        </div> : null}
+        <Mt5ServerPicker search={searchServers} picked={addServer} onPick={server => { setAddServer(server); setAddNote(''); if (server) setAddMode(server.mode); }}/>
         <label className="field">Account type<select value={addMode} onChange={event => setAddMode(event.target.value === 'real' ? 'real' : 'demo')}>
             <option value="demo">Demo</option>
             <option value="real">Real money</option>

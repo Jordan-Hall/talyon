@@ -582,8 +582,6 @@ dependencies = [
 [[package]]
 name = "broker-wire-codec"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edc6dd6a5e11937034ed9b16c02497f84d09480cfe1dfb10dc84b0f1bc9dd53a"
 dependencies = [
  "aes 0.8.4",
  "cbc",

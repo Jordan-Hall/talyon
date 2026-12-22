@@ -111,6 +111,8 @@ public class AccountWordsTests
     [InlineData("VantageMarkets-Live 3", true)]
     [InlineData("VantageMarkets-Demo", false)]
     [InlineData("Some-CONTEST", false)]
+    [InlineData("Exness-MT5Trial8", false)]
+    [InlineData("FTMO-Server3", true)]
     public void Real_money_goes_by_the_brokers_server_name(string server, bool real) => Assert.Equal(real, AccountWords.LooksReal(server));
 
     [Theory]
@@ -124,11 +126,16 @@ public class AccountWordsTests
         Assert.Equal(expected, Money.Format(value, currency, signed));
 
     [Fact]
-    public void The_server_list_is_the_one_the_android_app_offers()
+    public void A_server_row_says_whose_it_is_and_what_kind()
     {
-        Assert.Equal(31, BrokerServers.Vantage.Count);
-        Assert.Equal("VantageMarkets-Demo", BrokerServers.Vantage[0]);
-        Assert.Contains("VantageMarkets-Live 21", BrokerServers.Vantage);
-        Assert.Equal("VantageTradingLtd-Live 2", BrokerServers.Vantage[^1]);
+        var found = HubClient.ReadServers("""
+            {"servers":[{"name":"ICMarketsSC-Demo","company":"Raw Trading Ltd","mode":"demo","addresses":["203.0.113.3:443"]},
+                        {"name":"ICMarketsSC-Old","company":"Raw Trading Ltd","mode":"real","addresses":[]}],
+             "suggested":[{"name":"XM","query":"XMGlobal"}],"truncated":true}
+            """);
+        Assert.Equal(new[] { "ICMarketsSC-Demo · Raw Trading Ltd · Demo", "ICMarketsSC-Old · Raw Trading Ltd · Not reachable" }, found.Servers.Select(s => s.Label));
+        Assert.Equal(new SuggestedBroker("XM", "XMGlobal"), found.Suggested.Single());
+        Assert.True(found.Truncated);
+        Assert.Throws<HubError>(() => HubClient.ReadServers("{}"));
     }
 }

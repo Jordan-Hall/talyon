@@ -1,0 +1,57 @@
+.mt5-picker {
+  display: grid;
+  gap: 10px;
+}
+.mt5-picker input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.mt5-picked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.mt5-brokers {
+  max-height: 340px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+}
+.mt5-brokers h4 {
+  position: sticky;
+  top: 0;
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.mt5-brokers ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mt5-brokers li > button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.mt5-brokers li > button:hover:not(:disabled),
+.mt5-brokers li > button:focus-visible {
+  background: color-mix(in srgb, var(--brand) 10%, var(--surface));
+}
+.mt5-brokers li > button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}

@@ -257,8 +257,8 @@ internal sealed class AccountService : IDisposable
 
     // ── Accounts ────────────────────────────────────────────────────────────
 
-    public Task<TradingAccount> ConnectNewAsync(long login, string server, string password, string name, bool viewOnly) =>
-        Connector.ConnectNewAsync(Hub, login, server, password, name, viewOnly);
+    public Task<TradingAccount> ConnectNewAsync(long login, string server, string password, string name, bool viewOnly, string broker = "") =>
+        Connector.ConnectNewAsync(Hub, login, server, password, name, viewOnly, broker);
 
     public Task<TradingAccount> LogInAsync(TradingAccount account, string typedPassword) =>
         Connector.LogInAsync(Hub, account, typedPassword);

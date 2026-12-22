@@ -145,7 +145,7 @@ public class SecrecyTests : IDisposable
     public async Task Connecting_sends_the_hub_the_login_and_server_and_never_the_password()
     {
         var (connector, engine, hub, client) = Build();
-        var account = await connector.ConnectNewAsync(client, Login, Server, Password, "Main", viewOnly: false);
+        var account = await connector.ConnectNewAsync(client, Login, Server, Password, "Main", viewOnly: false, broker: "Vantage");
 
         Assert.Equal("Main", account.Name);
         Assert.Equal(account.Id, connector.Book.ActiveId);
@@ -213,7 +213,7 @@ public class SecrecyTests : IDisposable
     {
         var (connector, engine, _, client) = Build(c => c.Path == "/v1/accounts" ? (200, "{\"accounts\":[{\"id\":41,\"login\":50123456,\"server\":\"example-live 2\"}]}") : (404, "{\"error\":\"native MT5 is not set up for this broker yet\"}"));
         var e = await Assert.ThrowsAsync<InvalidOperationException>(() => connector.ConnectNewAsync(client, Login, Server, Password, "", viewOnly: false));
-        Assert.Equal("Talyon cannot connect to Example-Live 2 yet. Talyon has no connection details for Example-Live 2 yet. Try again later, or ask Talyon to add Example-Live 2.", e.Message);
+        Assert.Equal("Talyon cannot connect to Example-Live 2 yet. No MT5 server called Example-Live 2 was found; pick it from the broker's list. Try again later, or ask Talyon to add Example-Live 2.", e.Message);
         Assert.Empty(engine.Configs);
         Assert.Empty(connector.Book.Accounts);
         Assert.All(_lines, line => Assert.DoesNotContain("Zq7!example", line));

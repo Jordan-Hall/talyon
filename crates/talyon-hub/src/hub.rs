@@ -41,6 +41,10 @@ pub struct Limits {
     /// Trader profile, path and avatar changes, per user.
     pub traders_user: RateLimiter,
     pub trading_user: RateLimiter,
+    /// Browser broker tunnels, per user (native_tunnel.rs).
+    pub tunnel_user: RateLimiter,
+    /// MT5 broker searches, per user: typing a name asks several times.
+    pub mt5_search_user: RateLimiter,
     /// Price alert writes and claims, per user.
     pub alerts_user: RateLimiter,
     /// Data downloads and account deletion attempts, per user (privacy.rs).
@@ -93,6 +97,11 @@ impl Default for Limits {
             ),
             traders_user: RateLimiter::new(30, Duration::from_secs(60)),
             trading_user: RateLimiter::new(6, Duration::from_secs(60)),
+            tunnel_user: RateLimiter::new(
+                crate::native_tunnel::TICKETS_PER_MINUTE,
+                Duration::from_secs(60),
+            ),
+            mt5_search_user: RateLimiter::new(60, Duration::from_secs(60)),
             alerts_user: RateLimiter::new(
                 crate::price_alerts::WRITES_PER_MINUTE,
                 Duration::from_secs(60),
@@ -179,6 +188,8 @@ pub struct Hub {
     /// Zero-knowledge blind WebSocket-to-TCP relay manager for browser WASM mt5-native clients.
     /// Members' own computers that are connected; see `computers`.
     pub computers: crate::computers::Computers,
+    /// MT5 brokers and their servers, looked up and kept.
+    pub mt5_directory: crate::mt5_directory::Directory,
     pub native_tunnels: Arc<crate::native_tunnel::TunnelManager>,
     /// Short 30s cache for standalone public market bars (`/v1/public/market/bars`),
     /// completely decoupled from the owner's personal `gd-desk`.

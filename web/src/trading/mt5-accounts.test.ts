@@ -1,16 +1,10 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { expect, it } from "vitest";
 
-import { BROKER_SERVERS, accountName, nativeConnection, nativeConnections, switchWords } from "./mt5-accounts";
+import { accountName, nativeConnection, nativeConnections, serverMode, switchWords } from "./mt5-accounts";
 
-it("offers the same broker servers as the Android app, in its order", () => {
-  const kotlin = readFileSync(resolve(__dirname, "../../../android/shared/src/main/java/com/golddesk/mobile/data/BrokerServers.kt"), "utf8");
-  const android = [...kotlin.slice(kotlin.indexOf("listOf(")).matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-  expect(android.length).toBeGreaterThan(20);
-  expect([...BROKER_SERVERS]).toEqual(android);
-  expect(BROKER_SERVERS).toContain("VantageMarkets-Demo");
-  expect(new Set(BROKER_SERVERS).size).toBe(BROKER_SERVERS.length);
+it("reads practice servers from the broker's naming and treats the rest as real money", () => {
+  expect(["ICMarketsSC-Demo", "Exness-MT5Trial8", "Broker-Contest"].map(serverMode)).toEqual(["demo", "demo", "demo"]);
+  expect(["VantageMarkets-Live 3", "FTMO-Server3"].map(serverMode)).toEqual(["real", "real"]);
 });
 
 it("asks before switching, naming the account being left", () => {

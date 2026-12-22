@@ -359,6 +359,8 @@ async fn start_full(
             h.cfg.data_dir = d;
         }
     }
+    // Tests ask no outside service; one that needs brokers sets a stand-in.
+    hub.mt5_directory.set_config(None);
     {
         let c = hub.db.lock().unwrap();
         store::create_tenant(&c, TMT, "Partner Brand", "#3366FF").unwrap();
@@ -2559,6 +2561,69 @@ async fn market_info_needs_a_sign_in_and_is_off_without_a_contact() {
             .0,
         400
     );
+}
+
+/// A broker no one has uploaded a profile for: the member finds its server in
+/// the public directory, and the hub builds the connection from that.
+#[tokio::test]
+async fn any_brokers_server_can_be_found_and_used_without_an_uploaded_profile() {
+    let t = start().await;
+    let (_, a) = t.user(JT, "a@x.io", "customer").await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let answer = json!({"result": [{"company": "Raw Trading Ltd", "results": [
+        {"name": "ICMarketsSC-Demo", "access": ["a3.example.net:443", "a4.example.net:1950"]},
+        {"name": "ICMarketsSC-Old", "access": []}]}]})
+    .to_string();
+    let app = axum::Router::new().route("/", axum::routing::post(move || async move { answer }));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    t.hub
+        .mt5_directory
+        .set_config(Some(talyon_hub::mt5_directory::DirectoryConfig::new(
+            url, "mt5", "test",
+        )));
+
+    let search = "/v1/mt5/servers?q=IC%20Markets";
+    assert_eq!(t.call("GET", search, None, None).await.0, 401);
+    let (s, found) = t.call("GET", search, Some(&a), None).await;
+    assert_eq!(s, 200, "{found}");
+    assert_eq!(found["brokers"][0]["company"], "Raw Trading Ltd");
+    let server = &found["servers"][0];
+    assert_eq!(server["name"], "ICMarketsSC-Demo");
+    assert_eq!(server["mode"], "demo");
+    let (_, blank) = t.call("GET", "/v1/mt5/servers?q=", Some(&a), None).await;
+    assert!(!blank["suggested"].as_array().unwrap().is_empty());
+    assert_eq!(blank["servers"], json!([]));
+
+    let mut ids = Vec::new();
+    for (login, server) in [
+        (7001, "icmarketssc-demo"),
+        (7002, "ICMarketsSC-Old"),
+        (7003, "Nobody-Demo"),
+    ] {
+        let (_, r) = t
+            .call(
+                "POST",
+                "/v1/accounts",
+                Some(&a),
+                Some(json!({"login": login, "server": server, "mode": "demo"})),
+            )
+            .await;
+        ids.push(r["account"]["id"].as_i64().unwrap());
+    }
+    let profile = |id: i64| format!("/v1/accounts/{id}/native-profile");
+    let (s, bundle) = t.call("GET", &profile(ids[0]), Some(&a), None).await;
+    assert_eq!(s, 200, "{bundle}");
+    assert_eq!(
+        bundle["profile"]["account"],
+        json!({"login": 7001, "mode": "demo", "server": "ICMarketsSC-Demo"}),
+        "the broker's own spelling, which its login compares exactly"
+    );
+    assert!(bundle.to_string().contains("a4.example.net:1950"), "{bundle}");
+    for id in [ids[1], ids[2]] {
+        let (s, r) = t.call("GET", &profile(id), Some(&a), None).await;
+        assert!((400..600).contains(&s), "{s} {r}");
+    }
 }
 
 #[tokio::test]

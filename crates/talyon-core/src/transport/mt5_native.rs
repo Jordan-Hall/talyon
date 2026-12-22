@@ -7,6 +7,8 @@ use crate::{
 use async_trait::async_trait;
 
 #[cfg(feature = "mt5-native-transport")]
+mod dial;
+#[cfg(feature = "mt5-native-transport")]
 mod mapping;
 #[cfg(feature = "mt5-native-transport")]
 mod worker;
@@ -54,6 +56,15 @@ struct NativeDepth {
 /// renewed, which is the only way to end a depth subscription.
 #[cfg(feature = "mt5-native-transport")]
 const DEPTH_IDLE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// What the client says about itself at login when no profile was made for the
+/// broker: the client and its build, nothing about the machine or any terminal.
+#[cfg(feature = "mt5-native-transport")]
+pub fn builtin_environment() -> String {
+    broker_wire_session::protocol::metadata::environment_metadata(
+        broker_wire_session::protocol::challenge::CLIENT_BUILD.into(),
+    )
+}
 
 pub(super) fn now() -> i64 {
     std::time::SystemTime::now()
@@ -433,18 +444,32 @@ impl Transport for Mt5NativeTransport {
         }
         let to = before.unwrap_or_else(now);
         let mut span = (count as i64 * tf.seconds() * 2).max(7 * 86400);
+        // Older bars are asked for on their own and put in front: what has
+        // already arrived is never downloaded again.
+        let mut bars: Vec<Bar> = Vec::new();
+        let mut end = to;
         for _ in 0..8 {
-            let mut bars = self.history(symbol, tf, (to - span).max(0), to).await?;
-            if bars.len() >= count || to - span <= 0 {
-                let keep = bars.len().saturating_sub(count);
-                bars.drain(..keep);
-                return Ok(bars);
+            let start = (to - span).max(0);
+            let mut older = self.history(symbol, tf, start, end).await?;
+            older.retain(|b| bars.first().is_none_or(|first| b.time < first.time));
+            older.append(&mut bars);
+            bars = older;
+            if bars.len() >= count || start == 0 {
+                break;
             }
+            end = bars.first().map_or(start, |b| b.time);
             span = span.saturating_mul(2);
         }
-        Err(TransportError::Unavailable(
-            "insufficient native history within requested lookback".into(),
-        ))
+        if bars.is_empty() && to - span > 0 {
+            return Err(TransportError::Unavailable(
+                "insufficient native history within requested lookback".into(),
+            ));
+        }
+        // A market the broker only lately listed has fewer bars than asked
+        // for: those are its history.
+        let keep = bars.len().saturating_sub(count);
+        bars.drain(..keep);
+        Ok(bars)
     }
 
     async fn deals(&self, from: i64, to: i64) -> Result<Vec<Deal>, TransportError> {

@@ -5,7 +5,7 @@ export class NativeFrameDecoder {
     free(): void;
     [Symbol.dispose](): void;
     close(): void;
-    feed(raw: Uint8Array): number;
+    feed(raw: Uint8Array | number[]): number;
     finish(): void;
     constructor();
     next(): NativePacket | undefined;
@@ -24,16 +24,16 @@ export class NativePacket {
 export class NativeReadSession {
     free(): void;
     [Symbol.dispose](): void;
-    accept(command: number, sequence: number, flags: number, body: Uint8Array): NativePacket | undefined;
+    accept(command: number, sequence: number, flags: number, body: Uint8Array | number[]): NativePacket | undefined;
     account_json(): string;
-    auth(challenge: Uint8Array, nonce: number, otp?: string | null): Uint8Array<ArrayBuffer>;
+    auth(challenge: Uint8Array | number[], nonce: number, otp?: string | null): Uint8Array<ArrayBuffer>;
     close(): void;
     hello(nonce: number, random: number): Uint8Array<ArrayBuffer>;
     initial_snapshot_json(): string;
     live_book_json(): string;
     constructor(login: string, password: string, profile_json: string);
     quote_prices_json(): string;
-    read(command: number, body: Uint8Array): Uint8Array<ArrayBuffer>;
+    read(command: number, body: Uint8Array | number[]): Uint8Array<ArrayBuffer>;
     sync(unix_seconds: number): Uint8Array<ArrayBuffer>;
     /**
      * Final trade results since the last call: `[{request_id, status, order,
@@ -49,13 +49,13 @@ export class NativeReadSession {
     readonly phase: string;
 }
 
-export function native_bar_history_json(body: Uint8Array, symbol: string): string;
+export function native_bar_history_json(body: Uint8Array | number[], symbol: string): string;
 
 export function native_bar_month_request(symbol: string, year: number, month: number, day: number): Uint8Array<ArrayBuffer>;
 
-export function native_frame(command: number, sequence: number, flags: number, payload: Uint8Array): Uint8Array<ArrayBuffer>;
+export function native_frame(command: number, sequence: number, flags: number, payload: Uint8Array | number[]): Uint8Array<ArrayBuffer>;
 
-export function native_quote_observations_json(body: Uint8Array, command: number): string;
+export function native_quote_observations_json(body: Uint8Array | number[], command: number): string;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
@@ -91,10 +91,13 @@ export interface InitOutput {
     readonly nativereadsession_sync: (a: number, b: number, c: number) => void;
     readonly nativereadsession_take_trade_results_json: (a: number, b: number) => void;
     readonly nativereadsession_trade: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+    readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
     readonly __wbindgen_export: (a: number, b: number) => number;
-    readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
-    readonly __wbindgen_export3: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_export2: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_export3: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_export4: (a: number) => void;
+    readonly __wbindgen_start: () => void;
 }
 
 export type SyncInitInput = BufferSource | WebAssembly.Module;

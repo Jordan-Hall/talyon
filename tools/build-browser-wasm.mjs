@@ -37,10 +37,8 @@ function run(command, args, capture = false, cwd = coreWorkspace) {
 }
 
 const release = process.argv.includes('--release');
-if (process.argv.slice(2).some(argument => argument !== '--release')) {
-  throw new Error('Usage: node tools/build-browser-wasm.mjs [--release]');
-}
-for (const group of [
+const only = process.argv.slice(2).filter(argument => argument !== '--release');
+const groups = [
   {
     cwd: coreWorkspace,
     packages: ['talyon-core'],
@@ -48,7 +46,21 @@ for (const group of [
     releaseArgs: ['--release'],
     releaseDir: 'release',
   },
-]) {
+  {
+    // The MT5 wire codec, from the patched copy the Rust apps also build with.
+    // It has its own lock, so it needs the wasm-bindgen that lock pins.
+    cwd: join(root, 'vendor', 'broker-wire-codec'),
+    packages: ['broker-wire-codec'],
+    modules: [{ crate: 'broker_wire_codec', outName: 'mt5_native' }],
+    releaseArgs: ['--release'],
+    releaseDir: 'release',
+  },
+];
+const names = groups.flatMap(group => group.modules.map(module => module.outName));
+if (only.some(name => !names.includes(name))) {
+  throw new Error(`Usage: node tools/build-browser-wasm.mjs [--release] [${names.join('] [')}]`);
+}
+for (const group of groups.filter(group => !only.length || group.modules.some(module => only.includes(module.outName)))) {
   const bindgen = bindgenFor(group.cwd);
   run(cargo, ['build', '--locked', '--target', 'wasm32-unknown-unknown', '--lib',
     ...group.packages.flatMap(name => ['-p', name]), '--jobs', '1', ...(release ? group.releaseArgs : [])], false, group.cwd);

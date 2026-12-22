@@ -30,6 +30,9 @@ public interface IHubAccounts
 
     /// <summary>The native connection bundle for one of your accounts, as text for <see cref="ConnectionConfig.ImportNative"/>.</summary>
     Task<string> NativeProfileAsync(long accountId);
+
+    /// <summary>MT5 servers by broker or server name, best match first. Blank: only the brokers to offer first.</summary>
+    Task<Mt5Search> SearchMt5ServersAsync(string query);
 }
 
 /// <summary>An account one of the member's devices trades now.</summary>
@@ -46,7 +49,7 @@ public sealed record ArmedAccount(long Login, string Server, string DeviceName, 
 public static class HubAddress
 {
     /// <summary>The hub every brand uses unless a build names another (Android: BuildConfig.HUB_URL; web: DEFAULT_HUB_ORIGIN).</summary>
-    public const string Default = "";
+    public const string Default = "https://api.talyon.example";
 
     public static string BaseUrl(string? brandHubUrl) =>
         string.IsNullOrWhiteSpace(brandHubUrl) ? Default : brandHubUrl.Trim().TrimEnd('/');
@@ -318,6 +321,21 @@ public sealed class HubClient : IHubAccounts
     }
 
     public Task<string> NativeProfileAsync(long accountId) => AuthedAsync(HttpMethod.Get, $"/v1/accounts/{accountId}/native-profile");
+
+    public async Task<Mt5Search> SearchMt5ServersAsync(string query) =>
+        ReadServers(await AuthedAsync(HttpMethod.Get, $"/v1/mt5/servers?q={Uri.EscapeDataString(query.Trim())}").ConfigureAwait(false));
+
+    public static Mt5Search ReadServers(string json)
+    {
+        var root = JsonNode.Parse(json) as JsonObject;
+        if (root?["servers"] is not JsonArray servers) throw new HubError(0, "the server's answer had no broker servers");
+        static string Of(JsonObject o, string key) => o[key]?.GetValue<string>() ?? "";
+        return new Mt5Search(
+            servers.OfType<JsonObject>().Where(o => Of(o, "name").Length > 0)
+                .Select(o => new Mt5Server(Of(o, "name"), Of(o, "company"), Of(o, "mode") == "demo", o["addresses"] is JsonArray { Count: > 0 })).ToList(),
+            (root["suggested"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Select(o => new SuggestedBroker(Of(o, "name"), Of(o, "query"))).ToList(),
+            root["truncated"]?.GetValue<bool>() == true);
+    }
 
     /// <summary>What trades for the member now, on any of their devices.</summary>
     public async Task<List<ArmedAccount>> ArmedAccountsAsync() =>

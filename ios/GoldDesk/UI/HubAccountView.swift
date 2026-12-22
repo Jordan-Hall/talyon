@@ -174,7 +174,6 @@ struct HubAccountView: View {
             }
             ForEach(hub.accounts) { a in
                 HubAccountRow(account: a, brand: hub.brandName,
-                              connection: Binding(get: { hub.connection(for: a) }, set: { hub.setConnection($0, for: a) }),
                               onUse: { useOnThisPhone(a) }, onRemove: { removing = a })
             }
             NavigationLink {
@@ -233,20 +232,9 @@ struct HubAccountView: View {
         }
     }
 
-    /// Sets the account up on Connect the way its owner chose for it: Native
-    /// MT5 with the profile fetched from the hub, or the MT5 web terminal with
-    /// its login and server. A missing native profile is reported, never
-    /// turned into a web-terminal login. The password is typed on this phone.
+    /// Sets the account up on Connect with the native profile fetched from the
+    /// hub. The password is typed on this phone.
     private func useOnThisPhone(_ a: HubAccount) {
-        let kind = hub.connection(for: a)
-        guard kind == .native else {
-            model.mode = .inApp
-            model.brokerKind = BrokerKind.webterm.rawValue
-            model.mtLogin = String(a.login)
-            model.mtServer = a.server
-            notice = "MT5 web terminal set up on Connect for \(String(a.login)) \u{00B7} \(a.server). Enter its MT5 password there; it stays on this phone."
-            return
-        }
         Task {
             do {
                 let bundle = try await hub.nativeBundle(for: a)
@@ -257,7 +245,7 @@ struct HubAccountView: View {
                 model.mtServer = bundle.server
                 notice = "Native MT5 set up on Connect for \(String(a.login)) \u{00B7} \(a.server). Enter its MT5 password there; it stays on this phone."
             } catch {
-                notice = "\(HubWords.problem(error, brand: hub.brandName)) Native MT5 needs this server's connection profile; to connect without one, choose MT5 web terminal for this account."
+                notice = "\(HubWords.problem(error, brand: hub.brandName))"
             }
         }
     }
@@ -267,8 +255,6 @@ struct HubAccountView: View {
 struct HubAccountRow: View {
     var account: HubAccount
     var brand: String
-    /// How this account connects when used on this phone.
-    @Binding var connection: BrokerKind
     var onUse: () -> Void
     var onRemove: () -> Void
 
@@ -277,11 +263,6 @@ struct HubAccountRow: View {
             Text("\(String(account.login)) \u{00B7} \(account.server)").textRole(.titleM).figures()
             Text(HubWords.accountKind(account))
                 .textRole(.bodyS).foregroundStyle(Theme.textMuted)
-            Text("On this phone, connect by").textRole(.labelL)
-            ChoiceBar(options: [(value: BrokerKind.native, label: BrokerKind.native.label),
-                                (value: BrokerKind.webterm, label: BrokerKind.webterm.label)],
-                      selection: $connection)
-            Text(connection.explanation).textRole(.bodyS).foregroundStyle(Theme.textMuted)
             HStack(spacing: Theme.Space.s) {
                 Button(action: onUse) {
                     Text("Use on this phone").textRole(.labelL).frame(maxWidth: .infinity, minHeight: Theme.minTap)

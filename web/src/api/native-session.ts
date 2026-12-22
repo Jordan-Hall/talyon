@@ -70,9 +70,25 @@ function sanitized(error: unknown, phase: Phase): Error {
   return problem(phase === 'connection' ? 'The native broker connection failed. Check Direct Sockets permission and the broker address.' : `The native broker ${phase === 'sync' ? 'synchronization' : 'session'} reply was refused. Reconnect before reading the account.`);
 }
 
+/**
+ * How far a login got before it failed. `unreachable`: nothing that proves the
+ * password was sent, so another of the broker's access points may be tried.
+ * `refused`: the broker said no to the login; repeating it anywhere can get
+ * the account locked. `account`: logged in, but the account did not open.
+ */
+export type LoginFailure = 'unreachable' | 'refused' | 'account';
+const loginFailures = new WeakMap<Error, LoginFailure>();
+/** Marks how far the login behind this error got. */
+export function failedAt<E extends Error>(error: E, failure: LoginFailure): E { loginFailures.set(error, failure); return error; }
+export function loginFailure(error: unknown): LoginFailure | undefined {
+  return error instanceof Error ? loginFailures.get(error) : undefined;
+}
+
 /** Browser-owned read-only TCP session. Never installs or arms a trading provider. */
 export class BrowserNativeSession {
   private phase: Phase = 'connection';
+  /** The last step a login started, kept after a failure closes the session. */
+  private reached: Phase = 'connection';
   private socket: InstalledNativeSocket | undefined;
   private current: NativeAccount | undefined;
   private baseline: NativeReadSnapshot | undefined;
@@ -131,11 +147,12 @@ export class BrowserNativeSession {
       return session;
     } catch (error) {
       await session.stop(sanitized(error, session.phase));
+      if (session.error.name !== 'AbortError') failedAt(session.error, session.reached === 'connection' || session.reached === 'hello' ? 'unreachable' : session.reached === 'auth' ? 'refused' : 'account');
       throw session.error;
     }
   }
   private async advance(phase: 'hello' | 'auth' | 'sync', readyPhase: string, request: () => Uint8Array): Promise<void> {
-    this.phase = phase;
+    this.phase = this.reached = phase;
     const socket = this.socket;
     if (!socket) throw problem('The native connection is unavailable.');
     const operation = (async () => {

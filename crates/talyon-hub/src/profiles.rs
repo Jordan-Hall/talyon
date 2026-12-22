@@ -82,6 +82,18 @@ pub fn check_server(server: &str) -> Result<(), String> {
 }
 
 impl Template {
+    /// Works for any broker and carries nothing captured from anyone's
+    /// terminal: the client says what it is. `server_build` is only a hint;
+    /// the session follows the build the broker reports.
+    pub fn builtin() -> Self {
+        Self {
+            address: String::new(),
+            client_build: CLIENT_BUILD,
+            server_build: 5830,
+            environment: talyon_core::transport::mt5_native::builtin_environment(),
+        }
+    }
+
     pub fn check(&self) -> Result<(), String> {
         if self.client_build != CLIENT_BUILD {
             return Err(format!(
@@ -113,137 +125,140 @@ impl Template {
     }
 }
 
-/// The native addresses among a server's published access points: dedicated
-/// non-443 ports on public hosts win when a broker publishes them, and we fall
-/// back to public port-443 endpoints for brokers (such as FTMO, Exness, XM)
-/// that serve native MT5 directly on 443. Private/loopback hosts are skipped.
+/// Access points kept per server: enough to survive several dead ones, well
+/// inside the 16 the apps accept.
+const MAX_ADDRESSES: usize = 8;
+
+/// The native addresses among a server's published access points, in the order
+/// to try them. Ports other than 443 come first, since some brokers put only
+/// their web gateway on 443; the 443 ones follow, because most brokers serve
+/// MT5 itself there and a network may block everything else. Within each, a
+/// second port on the same host waits until every host has had its first.
+/// Private and loopback hosts are the broker's own network and are skipped.
 pub fn native_addresses(access: &[String]) -> Option<String> {
-    let mut dedicated: Vec<&str> = Vec::new();
-    let mut port443: Vec<&str> = Vec::new();
+    let mut dedicated: Vec<(&str, &str)> = Vec::new();
+    let mut port443: Vec<(&str, &str)> = Vec::new();
     for item in access {
         let trimmed = item.trim();
         let Some((host, port)) = trimmed.rsplit_once(':') else {
             continue;
         };
-        let Ok(port) = port.parse::<u16>() else {
-            continue;
-        };
-        let private = host
-            .parse::<std::net::Ipv4Addr>()
-            .is_ok_and(|ip| ip.is_private() || ip.is_loopback());
-        if port == 0 || host.is_empty() || private {
+        let private = host.eq_ignore_ascii_case("localhost")
+            || host
+                .trim_matches(['[', ']'])
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| !crate::native_tunnel::is_public_broker_ip(ip));
+        if private || check_address(trimmed).is_err() {
             continue;
         }
-        if port == 443 {
-            if port443.len() < 4 && !port443.contains(&trimmed) {
-                port443.push(trimmed);
-            }
-        } else if dedicated.len() < 4 && !dedicated.contains(&trimmed) {
-            dedicated.push(trimmed);
+        let group = if port.parse() == Ok(443u16) {
+            &mut port443
+        } else {
+            &mut dedicated
+        };
+        if !group.iter().any(|(_, kept)| *kept == trimmed) {
+            group.push((host, trimmed));
         }
     }
-    let chosen = if !dedicated.is_empty() {
-        dedicated
-    } else {
-        port443
+    let spread = |group: Vec<(&str, &str)>| -> Vec<String> {
+        let mut seen = std::collections::HashMap::<String, usize>::new();
+        let mut turns: Vec<(usize, String)> = group
+            .into_iter()
+            .map(|(host, address)| {
+                let turn = seen.entry(host.to_lowercase()).or_default();
+                *turn += 1;
+                (*turn, address.to_string())
+            })
+            .collect();
+        turns.sort_by_key(|(turn, _)| *turn);
+        turns.into_iter().map(|(_, address)| address).collect()
     };
-    let joined = chosen.join(",");
-    (check_address(&joined).is_ok()).then_some(joined)
+    let mut dedicated = spread(dedicated);
+    let mut port443 = spread(port443);
+    // Both kinds keep a place when a broker publishes many of each.
+    let half = MAX_ADDRESSES / 2;
+    dedicated.truncate(MAX_ADDRESSES - port443.len().min(half));
+    port443.truncate(MAX_ADDRESSES - dedicated.len());
+    dedicated.append(&mut port443);
+    let joined = dedicated.join(",");
+    check_address(&joined).is_ok().then_some(joined)
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct DiscoveredServer {
-    pub name: String,
-    pub company: String,
-    pub addresses: Vec<String>,
+/// What an account connects with, and where it came from.
+pub struct Connection {
+    pub template: Template,
+    pub address: String,
+    /// The server as the broker spells it, whatever the account was saved with.
+    pub server: String,
+    /// `tenant_exact`, `tenant_wildcard`, `platform_wildcard` or `builtin`.
+    pub source: &'static str,
 }
 
-/// Search the global MT5 broker server directory by broker or server name.
-/// Returns up to 40 deduplicated servers with public reachable TCP addresses.
-pub async fn search_servers(query: &str) -> Vec<DiscoveredServer> {
-    let q = query.trim();
-    if q.len() < 2 {
-        return Vec::new();
-    }
-    let dir = broker_wire_webterm::DirectoryConfig::from_env().unwrap_or_else(|_| {
-        broker_wire_webterm::DirectoryConfig::new(
-            "https://updates.metaquotes.net/public/mt5/network",
-            "mt5",
-            "MetaTrader 5 Terminal/5.5830 (Windows NT 10.0.22621; x64)",
-        )
-    });
-    let found = broker_wire_webterm::search::search_directory(q, &dir).await;
-    let mut out = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for company in found {
-        let company_name = company
-            .get("company")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        let Some(results) = company.get("results").and_then(Value::as_array) else {
-            continue;
-        };
-        for r in results {
-            let Some(name) = r.get("name").and_then(Value::as_str).map(str::trim) else {
-                continue;
-            };
-            if name.is_empty() || !seen.insert(name.to_ascii_lowercase()) {
-                continue;
-            }
-            let raw_access: Vec<String> = r
-                .get("access")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|a| a.as_str().map(str::to_string))
-                .collect();
-            let addresses: Vec<String> = native_addresses(&raw_access)
-                .map(|joined| joined.split(',').map(str::to_string).collect())
-                .unwrap_or_default();
-            out.push(DiscoveredServer {
-                name: name.to_string(),
-                company: company_name.clone(),
-                addresses,
-            });
-            if out.len() >= 40 {
-                return out;
+pub enum Unresolved {
+    /// The directory lists no reachable address for this server name.
+    NoAddress,
+    Unreadable(String),
+    Store(crate::storage::Error),
+}
+
+/// How to reach `account`'s broker: the brand's own template for that exact
+/// server, else its template for any server, then the platform's for any
+/// server, and last the built-in one, so a broker nobody has set up still
+/// connects. The platform's template for one exact server is its own brand's
+/// and is never handed to another.
+pub async fn resolve(
+    hub: &crate::hub::Hub,
+    account: &crate::store::Account,
+) -> Result<Connection, Unresolved> {
+    use crate::store;
+    let found = {
+        let db = hub.db.lock().unwrap();
+        let platform = store::platform_tenant(&db).map_err(Unresolved::Store)?.id;
+        let exact = account.server.as_str();
+        let mut found = None;
+        for (tenant, server, source) in [
+            (&account.tenant_id, exact, "tenant_exact"),
+            (&account.tenant_id, ANY_SERVER, "tenant_wildcard"),
+            (&platform, ANY_SERVER, "platform_wildcard"),
+        ] {
+            if let Some((nonce, ct)) =
+                store::get_profile(&db, tenant, server).map_err(Unresolved::Store)?
+            {
+                let template = open(&hub.profile_key, tenant, server, &nonce, &ct)
+                    .map_err(Unresolved::Unreadable)?;
+                found = Some((template, server != ANY_SERVER, source));
+                break;
             }
         }
+        found
+    };
+    match found {
+        // Staff set this server up themselves: their address stands.
+        Some((template, true, source)) => Ok(Connection {
+            address: template.address.clone(),
+            server: account.server.clone(),
+            template,
+            source,
+        }),
+        other => {
+            let (template, source) = match other {
+                Some((template, _, source)) => (template, source),
+                None => (Template::builtin(), "builtin"),
+            };
+            let server = hub
+                .mt5_directory
+                .find(&account.server)
+                .await
+                .filter(|s| !s.addresses.is_empty())
+                .ok_or(Unresolved::NoAddress)?;
+            Ok(Connection {
+                address: server.addresses.join(","),
+                server: server.name,
+                template,
+                source,
+            })
+        }
     }
-    out
-}
-
-/// Where a server can be reached natively, from the broker's published list.
-pub async fn discover(server: &str) -> Option<String> {
-    let query = server.trim();
-    if query.is_empty() {
-        return None;
-    }
-    let target = query.to_lowercase();
-    let dir = broker_wire_webterm::DirectoryConfig::from_env().unwrap_or_else(|_| {
-        broker_wire_webterm::DirectoryConfig::new(
-            "https://updates.metaquotes.net/public/mt5/network",
-            "mt5",
-            "MetaTrader 5 Terminal/5.5830 (Windows NT 10.0.22621; x64)",
-        )
-    });
-    let found = broker_wire_webterm::search::search_directory(query, &dir).await;
-    let access: Vec<String> = found
-        .iter()
-        .filter_map(|company| company.get("results")?.as_array())
-        .flatten()
-        .filter(|r| {
-            r.get("name")
-                .and_then(Value::as_str)
-                .is_some_and(|n| n.trim().to_lowercase() == target)
-        })
-        .filter_map(|r| r.get("access")?.as_array())
-        .flatten()
-        .filter_map(|a| a.as_str().map(str::to_string))
-        .collect();
-    native_addresses(&access)
 }
 
 /// broker-host:port, or several separated by commas.
@@ -362,33 +377,53 @@ mod tests {
         assert_eq!(b["address"], "a.example.net:700");
     }
 
+    fn native(access: &[&str]) -> Option<String> {
+        native_addresses(&access.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+
     #[test]
-    fn native_addresses_prefer_dedicated_ports_and_fall_back_to_public_443() {
-        let access: Vec<String> = [
-            "g.example.com:700",
-            "g.example.com:701",
-            "g.example.com:701",
-            "18.210.228.251:443",
-            "10.30.17.85:443",
-            "10.1.1.1:700",
-            "bare-host",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+    fn native_addresses_try_dedicated_ports_first_and_keep_public_443_behind_them() {
         assert_eq!(
-            native_addresses(&access).as_deref(),
-            Some("g.example.com:700,g.example.com:701")
+            native(&[
+                "g.example.com:700",
+                "g.example.com:701",
+                "g.example.com:701",
+                "h.example.com:700",
+                "18.210.228.251:443",
+                "10.30.17.85:443",
+                "10.1.1.1:700",
+                "169.254.169.254:700",
+                "bare-host",
+            ])
+            .as_deref(),
+            Some("g.example.com:700,h.example.com:700,g.example.com:701,18.210.228.251:443")
         );
         assert_eq!(
-            native_addresses(&["10.0.0.1:443".to_string(), "x.example.com:443".to_string()])
-                .as_deref(),
+            native(&["10.0.0.1:443", "x.example.com:443"]).as_deref(),
             Some("x.example.com:443")
         );
-        assert_eq!(
-            native_addresses(&["10.0.0.1:443".to_string(), "127.0.0.1:443".to_string()]),
-            None
-        );
+        assert_eq!(native(&["10.0.0.1:443", "127.0.0.1:443"]), None);
+    }
+
+    #[test]
+    fn a_broker_with_many_access_points_keeps_some_of_each_kind() {
+        let many: Vec<String> = (1..=30)
+            .flat_map(|i| [format!("a{i}.example.net:443"), format!("a{i}.example.net:1950")])
+            .collect();
+        let kept = native_addresses(&many).unwrap();
+        let kept: Vec<_> = kept.split(',').collect();
+        assert_eq!(kept.len(), MAX_ADDRESSES);
+        assert_eq!(kept.iter().filter(|a| a.ends_with(":443")).count(), 4);
+        assert!(kept[0].ends_with(":1950"));
+    }
+
+    #[test]
+    fn the_builtin_template_is_a_complete_one() {
+        let mut t = Template::builtin();
+        t.address = "a.example.net:443".into();
+        t.check().unwrap();
+        let b = t.bundle(&t.address, 7, "Any-Live", "real");
+        assert_eq!(b["profile"].as_object().unwrap().len(), 4);
     }
 
     #[test]

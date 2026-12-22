@@ -88,20 +88,6 @@ class Prefs(context: Context) {
         set(value) = prefs.edit().putString(KEY_CORE_TOKEN, value.trim()).apply()
 
     /**
-     * How a hub account connects when it is used on this phone: Native MT5 or
-     * the MT5 web terminal. The owner picks it per account; nothing changes it
-     * behind their back, and a missing native profile does not turn into a
-     * web-terminal login.
-     */
-    fun hubAccountMode(hubAccountId: Long): ConnectionMode =
-        if (prefs.getString("hub_mode_$hubAccountId", null) == ConnectionMode.WEBTERM.name) ConnectionMode.WEBTERM else ConnectionMode.NATIVE
-
-    fun setHubAccountMode(hubAccountId: Long, mode: ConnectionMode) {
-        require(mode == ConnectionMode.NATIVE || mode == ConnectionMode.WEBTERM) { "A hub account connects by Native MT5 or the MT5 web terminal" }
-        prefs.edit().putString("hub_mode_$hubAccountId", mode.name).apply()
-    }
-
-    /**
      * Run several accounts at once (Settings, Account). Off by default: one
      * account is connected, and switching disarms the one you leave. On, each
      * account with Keep running stays connected beside the one on screen,

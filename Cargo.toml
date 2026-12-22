@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+exclude = ["vendor"]
 members = [
     "crates/talyon",
     "crates/talyon-pine",
@@ -56,3 +57,8 @@ categories = ["finance", "algorithms"]
 strip = true
 lto = "thin"
 codegen-units = 1
+
+# One change over 1.0.0: any supported broker server build may log in, not only
+# the one a profile was made for. See vendor/broker-wire-codec/PATCHED.md.
+[patch.crates-io]
+broker-wire-codec = { path = "vendor/broker-wire-codec" }

@@ -2,10 +2,10 @@
 // (android/.../hub/HubClient.kt), plus `GET /v1/site` and the history form of
 // `GET /v1/signals` (`before`, `channel`).
 
-import { array, object, str, unknownValue, type Decoder } from "./decode";
+import { array, object, unknownValue, type Decoder } from "./decode";
 import { HubError, imageDataUrl, request, requestText, seg, upload } from "./http";
 import { browserLock, localTokenStore, Session } from "./session";
-import { nativeProfileDecoder, type NativeProfileBundle } from "../trading/mt5-accounts";
+import { mt5SearchDecoder, nativeProfileDecoder, type Mt5Search, type NativeProfileBundle } from "../trading/mt5-accounts";
 import {
   accountDecoder,
   appReleaseDecoder,
@@ -283,25 +283,15 @@ export class Hub {
     return this.authed(`/v1/accounts/${seg(id)}/native-profile`, nativeProfileDecoder);
   }
 
-  /** Live search of the global MT5 broker server directory. */
-  async searchMt5Servers(
-    query: string,
-  ): Promise<{ name: string; company: string; addresses: string[] }[]> {
-    const q = query.trim();
-    if (q.length < 2) return [];
-    const res = await this.authed(
-      `/v1/mt5/servers?q=${encodeURIComponent(q)}`,
-      object({
-        servers: array(
-          object({
-            name: str,
-            company: str,
-            addresses: array(str),
-          }),
-        ),
-      }),
+  /**
+   * MT5 brokers and the servers each one runs, by broker or server name.
+   * Nothing typed: only `suggested`, the brokers to offer first.
+   */
+  searchMt5Servers(query: string): Promise<Mt5Search> {
+    return this.authed(
+      `/v1/mt5/servers?q=${encodeURIComponent(query.trim())}`,
+      mt5SearchDecoder,
     );
-    return res.servers;
   }
 
   async removeAccount(id: number): Promise<void> {

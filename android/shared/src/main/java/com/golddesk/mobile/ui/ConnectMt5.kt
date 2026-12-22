@@ -121,11 +121,11 @@ fun emulatorUnavailable(server: String, brand: String, reason: String?): String 
 /** [emulatorUnavailable] for a hub failure: a 404 means the brand has no connection for that server yet. */
 fun emulatorUnavailable(server: String, brand: String, failure: Throwable): String =
     emulatorUnavailable(server, brand,
-        if (failure is com.golddesk.mobile.hub.HubError && failure.code == 404) "$brand has no MT5 emulator connection for $server yet."
+        if (failure is com.golddesk.mobile.hub.HubError && failure.code == 404) "No MT5 server called $server was found; pick it from the broker's list."
         else HubWords.error(failure, brand))
 
 /** Real money, going by the broker's own server naming. */
-fun looksReal(server: String) = !server.contains("demo", ignoreCase = true) && !server.contains("contest", ignoreCase = true)
+fun looksReal(server: String) = listOf("demo", "trial", "contest").none { server.contains(it, ignoreCase = true) }
 
 /**
  * The MT5 emulator's connection details come from the brand's hub: it holds
@@ -141,6 +141,7 @@ suspend fun emulatorAccount(
     name: String,
     viewOnly: Boolean,
     traceId: String = OtelReporter.newTraceId(),
+    broker: String = "",
 ): TradingAccount {
     val hub = HubRuntime.session(context)
     val signedIn = hub?.auth?.state?.value is HubAuthState.SignedIn
@@ -149,7 +150,7 @@ suspend fun emulatorAccount(
     val registered = runCatching {
         val existing = hub.client.accounts()
             .firstOrNull { it.login == login && it.server.equals(server, ignoreCase = true) }
-        existing ?: hub.client.addAccount(NewHubAccount(login = login, server = server, broker = "Vantage", mode = if (looksReal(server)) "real" else "demo"))
+        existing ?: hub.client.addAccount(NewHubAccount(login = login, server = server, broker = broker, mode = if (looksReal(server)) "real" else "demo"))
     }.onSuccess { acct ->
         OtelReporter.emit(
             context,
@@ -250,15 +251,14 @@ internal fun ConnectMt5Form(
     val hub = remember(hubChanges) { HubRuntime.session(context) }
     val hubAuth = hub?.auth?.state?.collectAsState()?.value
     val signedIn = hubAuth is HubAuthState.SignedIn
-    // The MT5 emulator (native) is the default, because it is the connection
-    // that places trades; the web terminal is for watching an account. The
-    // emulator needs a brand sign-in: without one the form says so plainly
-    // and never switches itself to the web terminal.
+    // Native is the only way to connect an MT5 account. It needs a brand
+    // sign-in: without one the form says so plainly.
     var mode by remember(preset) {
         mutableStateOf(defaultConnectionMode())
     }
     var login by remember(preset) { mutableStateOf(preset?.mtLogin?.takeIf { it > 0 }?.toString().orEmpty()) }
     var server by remember(preset) { mutableStateOf(preset?.mtServer.orEmpty()) }
+    var broker by remember(preset) { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var viewOnly by remember { mutableStateOf(false) }
@@ -292,9 +292,7 @@ internal fun ConnectMt5Form(
                     val number = login.toLongOrNull() ?: error("Enter your MT5 login number")
                     require(server.isNotBlank()) { "Choose your server" }
                     require(password.isNotEmpty()) { "Enter your MT5 password" }
-                    if (mode == ConnectionMode.NATIVE) emulatorAccount(context, number, server, password, name, viewOnly && looksReal(server), traceId = traceId)
-                    else TradingAccount(Accounts.newId(), name.ifBlank { "$number · $server" }, connectionMode = ConnectionMode.WEBTERM,
-                        mtLogin = number, mtServer = server, mtPassword = password)
+                    emulatorAccount(context, number, server, password, name, viewOnly && looksReal(server), traceId = traceId, broker = broker)
                 }
                 switchToAccount(context, prefs, session, account)
                 OtelReporter.emit(
@@ -379,7 +377,7 @@ internal fun ConnectMt5Form(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
             )
-            ServerPicker(server) { server = it; error = null }
+            ServerPicker(server) { name, company -> server = name; broker = company; error = null }
             OutlinedTextField(
                 password, { password = it; error = null },
                 label = { Text("MT5 password") },
@@ -460,93 +458,102 @@ private fun ModeTile(glyph: String, title: String, detail: String, selected: Boo
 }
 
 /**
- * The broker's servers as a list to pick from: one wrong character in a
- * server name reads as a wrong password, so it is never typed unless the
- * list lacks it.
+ * Pick a broker, then one of its servers: one wrong character in a server
+ * name reads as a wrong password, so it is typed only when the list lacks it.
+ * [onChange] gets the server's name and the broker's company ("" when typed).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ServerPicker(value: String, onChange: (String) -> Unit) {
+fun ServerPicker(value: String, onChange: (server: String, company: String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val haptic = rememberHaptic()
     Surface(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(Radius.control)).clickable { open = true },
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(Radius.control)).clickable(role = Role.Button) { open = true },
         shape = RoundedCornerShape(Radius.control), color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     ) {
         Row(Modifier.padding(horizontal = Space.l, vertical = Space.m), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Server", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(value.ifBlank { "Choose your server" }, style = MaterialTheme.typography.bodyLarge,
+                Text("Broker and server", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(value.ifBlank { "Choose your broker" }, style = MaterialTheme.typography.bodyLarge,
                     color = if (value.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
             }
-            Text("Change", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(if (value.isBlank()) "Choose" else "Change", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
     }
     if (open) ModalBottomSheet(onDismissRequest = { open = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        var filter by remember { mutableStateOf("") }
-        var remoteResults by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-        var searchingRemote by remember { mutableStateOf(false) }
-        val context = LocalContext.current
-        LaunchedEffect(filter) {
-            val q = filter.trim()
-            if (q.length < 2) {
-                remoteResults = emptyList()
-                searchingRemote = false
-                return@LaunchedEffect
-            }
-            kotlinx.coroutines.delay(280)
-            val hub = HubRuntime.session(context)
-            if (hub?.auth?.state?.value !is HubAuthState.SignedIn) {
-                remoteResults = emptyList()
-                searchingRemote = false
-                return@LaunchedEffect
-            }
-            searchingRemote = true
-            remoteResults = runCatching { hub.client.searchMt5Servers(q) }.getOrDefault(emptyList())
-            searchingRemote = false
+        ServerChoices(value) { name, company -> onChange(name, company); open = false }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ServerChoices(value: String, onPick: (String, String) -> Unit) {
+    val context = LocalContext.current
+    val haptic = rememberHaptic()
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var typed by remember { mutableStateOf("") }
+    // What is asked for: what was typed, or a suggested broker's own search.
+    var query by remember { mutableStateOf("") }
+    var suggested by remember { mutableStateOf<List<SuggestedBroker>>(emptyList()) }
+    var found by remember { mutableStateOf<Mt5Search?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(query, attempt) {
+        found = null; problem = null
+        val hub = HubRuntime.session(context)
+        if (hub?.auth?.state?.value !is HubAuthState.SignedIn) {
+            problem = "Sign in to ${BuildConfig.BRAND_NAME} to see every broker's servers."
+            return@LaunchedEffect
         }
-        val all = BrokerServers.vantage
-        val localShown = all.filter { it.contains(filter.trim(), ignoreCase = true) }
-        val merged = remember(localShown, remoteResults) {
-            val seen = HashSet<String>()
-            val out = ArrayList<Pair<String, String>>()
-            for (name in localShown) {
-                if (seen.add(name.lowercase())) out.add(name to "")
-            }
-            for ((name, company) in remoteResults) {
-                if (seen.add(name.lowercase())) out.add(name to company)
-            }
-            out
+        val asked = query.trim()
+        if (asked.length == 1) return@LaunchedEffect
+        if (asked.isNotEmpty()) kotlinx.coroutines.delay(280)
+        try {
+            val answer = hub.client.searchMt5Servers(asked)
+            if (asked.isEmpty()) suggested = answer.suggested else found = answer
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            problem = HubWords.error(e, BuildConfig.BRAND_NAME)
         }
-        Column(Modifier.padding(horizontal = Space.l).padding(bottom = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-            Text("Your server", style = MaterialTheme.typography.headlineSmall)
-            Hint("Search any MT5 broker globally (e.g. Vantage, FTMO, ICMarkets, Exness) or pick from the list.")
-            OutlinedTextField(filter, { filter = it }, label = { Text("Search any MT5 broker or server") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            if (searchingRemote) {
-                Text("Searching global MT5 directory…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Column(Modifier.padding(horizontal = Space.l).padding(bottom = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.s)) {
+        Text("Your broker", style = MaterialTheme.typography.headlineSmall)
+        OutlinedTextField(typed, { typed = it; query = it }, label = { Text("Broker or server name") },
+            placeholder = { Text("e.g. IC Markets or FTMO-Server3") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        val answer = found
+        problem?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = { attempt++ }, modifier = Modifier.heightIn(min = MinTap)) { Text("Try again") }
+        }
+        if (query.isBlank()) FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            suggested.forEach { b ->
+                SuggestionChip(onClick = { haptic(Haptic.Tick); typed = b.name; query = b.query }, label = { Text(b.name) }, modifier = Modifier.heightIn(min = MinTap))
             }
-            LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                items(merged) { (name, company) ->
+        } else if (query.trim().length > 1 && problem == null) when {
+            answer == null -> Text("Looking up servers…", style = MaterialTheme.typography.bodySmall, color = muted)
+            answer.brokers.isEmpty() -> Hint("No broker by that name. Check the spelling, or use the server name shown in MT5.")
+            answer.truncated -> Hint("Showing the closest matches. Type more of the name to narrow it.")
+        }
+        LazyColumn(Modifier.heightIn(max = 420.dp)) {
+            answer?.brokers?.forEach { broker ->
+                item { Text(broker.company, style = MaterialTheme.typography.titleSmall, color = muted, modifier = Modifier.padding(top = Space.m, bottom = Space.xs)) }
+                items(broker.servers) { s ->
+                    val reachable = s.addresses.isNotEmpty()
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = MinTap).clickable { haptic(Haptic.Tick); onChange(name); open = false }.padding(horizontal = Space.s),
+                        Modifier.fillMaxWidth().heightIn(min = MinTap)
+                            .selectable(selected = s.name == value, enabled = reachable, role = Role.RadioButton) { haptic(Haptic.Tick); onPick(s.name, s.company) }
+                            .padding(horizontal = Space.s),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(if (name == value) "● " else "", color = MaterialTheme.colorScheme.primary)
-                        Column(Modifier.weight(1f)) {
-                            Text(name, style = MaterialTheme.typography.bodyLarge)
-                            if (company.isNotEmpty()) {
-                                Text(company, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+                        Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = if (reachable) MaterialTheme.colorScheme.onSurface else muted)
+                        Text(if (!reachable) "Not reachable" else if (s.mode == "demo") "Demo" else "Real money", style = MaterialTheme.typography.bodySmall, color = muted)
                     }
                 }
-                val typed = filter.trim()
-                if (typed.isNotEmpty() && merged.none { it.first.equals(typed, ignoreCase = true) }) item {
-                    TextButton(onClick = { onChange(typed); open = false }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) {
-                        Text("Use “$typed”")
-                    }
-                }
+            }
+            val name = typed.trim()
+            if (name.length >= 3 && (problem != null || answer?.lists(name) == false)) item {
+                TextButton(onClick = { onPick(name, "") }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) { Text("Use “$name” as the server name") }
             }
         }
     }

@@ -1033,6 +1033,7 @@ fitting status. Unknown fields are refused (422).
 | GET, POST | `/v1/accounts` | list / add `{login, server, broker?, mode?}` |
 | DELETE | `/v1/accounts/{id}` | |
 | GET | `/v1/accounts/{id}/native-profile` | the bundle for that account (`Cache-Control: no-store`) |
+| GET | `/v1/mt5/servers?q=` | MT5 brokers and their servers, by broker or server name |
 | GET | `/v1/me/account-lease?login=&server=&device_id=` | which device trades that MT5 account now: `{lease or null, now_ms}` ([Account lease](#account-lease)) |
 | POST | `/v1/me/account-lease/take`, `/renew` | `{login, server, device_id, device_name?}`; `{granted, lease, now_ms, heartbeat_ms, ttl_ms}` |
 | POST | `/v1/me/account-lease/release` | `{login, server, device_id}`; `{released}` |
@@ -1217,6 +1218,31 @@ and server names are bound in as associated data). When a customer fetches
 it for one of their own accounts, the hub stamps that account's login,
 server and mode into it. The profile is never logged, and a listing shows
 only server, broker and when it changed.
+
+An upload is **optional**. For a server with none, the hub looks the name up in
+MetaQuotes' public MT5 directory and builds the connection from its access
+points and the built-in client metadata. The order is: this brand's profile for
+the server, this brand's `*`, the platform's `*`, then the built-in one. The
+platform's profile for one exact server is never handed to another brand. The bundle always carries the broker's own spelling
+of the server name, because the login compares it character for character.
+
+`GET /v1/mt5/servers?q=` is the search behind the broker pickers (signed in,
+60 a minute). It answers
+
+```json
+{"servers": [{"name": "ICMarketsSC-Demo", "company": "Raw Trading Ltd",
+              "mode": "demo", "addresses": ["203.0.113.3:443"]}],
+ "brokers": [{"company": "Raw Trading Ltd", "servers": []}],
+ "suggested": [{"name": "IC Markets", "query": "IC Markets"}],
+ "truncated": false}
+```
+
+`servers` is the flat list and `brokers` the same servers by company, best
+match first. A blank `q` asks nobody and returns only `suggested`: show the
+`name`, search for the `query`. `mode` is read from the server's name and is
+only a hint. An empty `addresses` means the broker publishes no way in.
+Answers are kept for six hours, and for up to a week if the directory is down.
+The directory gets only the search text, never a login or who is asking.
 
 ## Push
 

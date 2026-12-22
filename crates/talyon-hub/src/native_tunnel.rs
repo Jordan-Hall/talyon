@@ -30,9 +30,12 @@ use tokio::net::TcpStream;
 use crate::api::{ApiError, ApiResult, Caller, State};
 
 const TICKET_TTL: Duration = Duration::from_secs(60);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
+/// Short, because a login tries the next access point when one does not answer.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const MAX_TUNNELS_PER_USER: usize = 4;
+/// One login may try each of a server's access points in turn, a ticket each.
+pub const TICKETS_PER_MINUTE: u32 = 24;
 const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024 + 9;
 
 #[derive(Clone)]
@@ -190,7 +193,7 @@ pub async fn create_ticket(
     caller: Caller,
     Json(req): Json<TicketReq>,
 ) -> ApiResult<Json<Value>> {
-    if !hub.limits.trading_user.allow(&caller.user.id.to_string()) {
+    if !hub.limits.tunnel_user.allow(&caller.user.id.to_string()) {
         return Err(ApiError::too_many());
     }
     let host = req.host.trim();
