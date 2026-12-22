@@ -9,7 +9,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 - Native MT5 can connect to brokers nobody has uploaded a profile for: servers
   and access points come from MetaQuotes' public directory.
-- Broker and server search on the web, Android and Windows
+- Broker and server search on the web, Android, iOS and Windows
   (`GET /v1/mt5/servers`), in place of a fixed list of one broker's servers.
 
 ### Changed

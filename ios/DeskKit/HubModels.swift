@@ -193,6 +193,78 @@ public struct HubAccount: Decodable, Equatable, Identifiable {
     }
 }
 
+/// One MT5 server in the hub's broker list (`GET /v1/mt5/servers`).
+public struct HubMt5Server: Decodable, Equatable, Identifiable {
+    /// Exactly as the broker spells it: the login compares it character for character.
+    public var name: String
+    public var company: String
+    /// "demo" or "real", going by the server's name.
+    public var mode: String
+    /// Empty when the broker publishes no address this phone could reach.
+    public var addresses: [String]
+
+    public var id: String { name }
+    public var reachable: Bool { !addresses.isEmpty }
+
+    enum CodingKeys: String, CodingKey { case name, company, mode, addresses }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.value(.name, "")
+        company = try c.value(.company, "")
+        mode = try c.value(.mode, "real")
+        addresses = try c.value(.addresses, [])
+    }
+}
+
+public struct HubMt5Broker: Decodable, Equatable {
+    public var company: String
+    public var servers: [HubMt5Server]
+
+    enum CodingKeys: String, CodingKey { case company, servers }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        company = try c.value(.company, "")
+        servers = try c.value(.servers, [])
+    }
+}
+
+/// A broker to offer before anything is typed, and what to search for to list its servers.
+public struct HubSuggestedBroker: Decodable, Equatable {
+    public var name: String
+    public var query: String
+
+    enum CodingKeys: String, CodingKey { case name, query }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.value(.name, "")
+        query = try c.value(.query, "")
+    }
+}
+
+public struct HubMt5Search: Decodable, Equatable {
+    public var brokers: [HubMt5Broker]
+    public var suggested: [HubSuggestedBroker]
+    /// More matched than is listed.
+    public var truncated: Bool
+
+    enum CodingKeys: String, CodingKey { case brokers, suggested, truncated }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        brokers = try c.value(.brokers, [])
+        suggested = try c.value(.suggested, [])
+        truncated = try c.value(.truncated, false)
+    }
+
+    public func lists(_ server: String) -> Bool {
+        let wanted = server.trimmingCharacters(in: .whitespaces)
+        return brokers.contains { $0.servers.contains { $0.name.caseInsensitiveCompare(wanted) == .orderedSame } }
+    }
+}
+
 /// `POST /v1/accounts`. Exactly these four fields: the hub refuses a body with
 /// any key that looks like a password, and this type cannot carry one.
 public struct NewHubAccount: Encodable, Equatable {

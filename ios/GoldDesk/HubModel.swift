@@ -279,10 +279,15 @@ final class HubModel: ObservableObject {
         }
     }
 
+    func searchMt5Servers(_ query: String) async throws -> HubMt5Search {
+        guard let client else { throw ConnectionProblem("Set the server address first.") }
+        return try await client.searchMt5Servers(query)
+    }
+
     func addAccount(login: String, server: String, broker: String, mode: String) async -> String? {
         guard let client else { return "Set the server address first." }
         guard let number = Int64(login.trimmingCharacters(in: .whitespaces)), number > 0 else { return "Enter the MT5 login, a number." }
-        guard !server.trimmingCharacters(in: .whitespaces).isEmpty else { return "Enter the MT5 server, as MT5 shows it." }
+        guard !server.trimmingCharacters(in: .whitespaces).isEmpty else { return "Choose your broker's server." }
         do {
             _ = try await client.addAccount(NewHubAccount(login: number, server: server, broker: broker, mode: mode))
             accounts = try await client.accounts()

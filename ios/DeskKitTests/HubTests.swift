@@ -357,6 +357,23 @@ final class HubClientTests: XCTestCase {
         XCTAssertEqual(body["server"] as? String, "VantageInternational-Demo")
     }
 
+    func testABrokerSearchAsksByNameAndReadsServers() async throws {
+        let reply = Data(#"{"servers":[],"brokers":[{"company":"Raw Trading Ltd","servers":[{"name":"ICMarketsSC-Demo","company":"Raw Trading Ltd","mode":"demo","addresses":["mt5.example.net:443"]},{"name":"ICMarketsSC-Old","addresses":[]}]}],"suggested":[],"truncated":true}"#.utf8)
+        let transport = FakeHubTransport([(200, reply)])
+        let auth = HubAuth(store: MemoryTokenStore()) { _ in hubTokens(2) }
+        await auth.accept(hubTokens(1))
+        let client = HubClient(baseURL: base, transport: transport, auth: auth)
+        let found = try await client.searchMt5Servers("A&B +1")
+        let sent = try XCTUnwrap(transport.requests.first?.url?.absoluteString)
+        XCTAssertTrue(sent.hasSuffix("/v1/mt5/servers?q=A%26B%20%2B1"), sent)
+        let servers = try XCTUnwrap(found.brokers.first).servers
+        XCTAssertEqual(servers.map(\.reachable), [true, false])
+        XCTAssertEqual(servers[1].mode, "real")
+        XCTAssertTrue(found.truncated)
+        XCTAssertTrue(found.lists(" icmarketssc-demo "))
+        XCTAssertFalse(found.lists("ICMarketsSC-Live"))
+    }
+
     func testA403CarriesTheServersReason() async throws {
         let transport = FakeHubTransport([(403, try HubFixture.data("forbidden"))])
         let auth = HubAuth(store: MemoryTokenStore()) { _ in hubTokens(2) }

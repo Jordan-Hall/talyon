@@ -201,6 +201,14 @@ public final class HubClient {
 
     public func deleteAccount(_ id: Int64) async throws { _ = try await authed("DELETE", "/v1/accounts/\(id)") }
 
+    /// MT5 brokers and their servers by broker or server name. An empty
+    /// `query` returns only brokers to suggest.
+    public func searchMt5Servers(_ query: String) async throws -> HubMt5Search {
+        // Alphanumerics only: `&`, `+` and `#` are legal in a URL but would change the query.
+        let q = query.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        return try decode(try await authed("GET", "/v1/mt5/servers?q=\(q)"))
+    }
+
     /// The native connection bundle for one of the caller's accounts,
     /// as the Android app imports it. Never cached.
     public func nativeProfile(_ id: Int64) async throws -> Data { try await authed("GET", "/v1/accounts/\(id)/native-profile") }

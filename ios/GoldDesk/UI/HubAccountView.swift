@@ -294,8 +294,16 @@ struct HubAddAccountView: View {
         Form {
             Section {
                 TextField("MT5 login", text: $login).keyboardType(.numberPad)
-                TextField("Server, as MT5 shows it", text: $server).textInputAutocapitalization(.never).autocorrectionDisabled()
-                TextField("Broker (optional)", text: $broker)
+                NavigationLink {
+                    Mt5ServerPicker { name, company, kind in
+                        server = name
+                        broker = company
+                        mode = kind
+                    }
+                } label: {
+                    SettingsLinkLabel(title: server.isEmpty ? "Choose your broker and server" : server,
+                                      summary: server.isEmpty ? "Search by broker or server name" : broker.isEmpty ? "Typed by you" : broker)
+                }
                 ChoiceBar(options: [(value: "real", label: "Real money"), (value: "demo", label: "Demo")], selection: $mode)
                     .listRowInsets(EdgeInsets(top: Theme.Space.s, leading: Theme.Space.l, bottom: Theme.Space.s, trailing: Theme.Space.l))
             } footer: {
@@ -320,6 +328,130 @@ struct HubAddAccountView: View {
             }
         }
         .navigationTitle("Add an MT5 account")
+    }
+}
+
+/// Pick a broker, then one of its servers: one wrong character in a server
+/// name reads as a wrong password, so it is typed only when the list lacks it.
+/// `onPick` gets the server's name, the broker's company ("" when typed) and
+/// "demo" or "real".
+struct Mt5ServerPicker: View {
+    var onPick: (_ server: String, _ company: String, _ mode: String) -> Void
+
+    @EnvironmentObject private var hub: HubModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var typed = ""
+    /// A suggested broker's own search, until something else is typed.
+    @State private var chosen: HubSuggestedBroker?
+    @State private var suggested: [HubSuggestedBroker] = []
+    @State private var found: HubMt5Search?
+    @State private var problem: String?
+    @State private var attempt = 0
+
+    init(onPick: @escaping (_ server: String, _ company: String, _ mode: String) -> Void) {
+        self.onPick = onPick
+    }
+
+    private var name: String { typed.trimmingCharacters(in: .whitespaces) }
+    private var query: String {
+        if let chosen, chosen.name == typed { return chosen.query }
+        return name
+    }
+
+    var body: some View {
+        List {
+            Section {
+                TextField("For example IC Markets or FTMO-Server3", text: $typed)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                if let problem {
+                    Text(problem).textRole(.bodyM).foregroundStyle(Theme.caution)
+                    Button("Try again") { attempt += 1 }.frame(minHeight: Theme.minTap)
+                } else if let line = statusLine {
+                    Text(line).textRole(.bodyS).foregroundStyle(Theme.textMuted)
+                }
+            } header: {
+                Text("Broker or server")
+            }
+            if query.isEmpty {
+                if !suggested.isEmpty {
+                    Section("Popular brokers") {
+                        ForEach(suggested, id: \.name) { b in
+                            Button(b.name) {
+                                chosen = b
+                                typed = b.name
+                            }
+                            .frame(minHeight: Theme.minTap)
+                        }
+                    }
+                }
+            } else if let found {
+                ForEach(found.brokers, id: \.company) { broker in
+                    Section(broker.company) {
+                        ForEach(broker.servers) { s in serverRow(s) }
+                    }
+                }
+            }
+            if name.count >= 3 && (problem != nil || found?.lists(name) == false) {
+                Section {
+                    Button("Use \u{201C}\(name)\u{201D} as the server name") {
+                        let practice = ["demo", "trial", "contest"].contains { name.lowercased().contains($0) }
+                        pick(name, "", practice ? "demo" : "real")
+                    }
+                    .frame(minHeight: Theme.minTap)
+                }
+            }
+        }
+        .navigationTitle("Your broker")
+        // Runs again, and drops the search under way, whenever what to ask for changes.
+        .task(id: "\(attempt) \(query)") { await look() }
+    }
+
+    private var statusLine: String? {
+        guard query.count > 1 else { return nil }
+        guard let found else { return "Looking up servers\u{2026}" }
+        if found.brokers.isEmpty {
+            // Two letters find only a broker whose whole name that is, like XM.
+            return query.count < 3 ? "Type at least 3 letters."
+                : "No broker by that name. Check the spelling, or use the server name shown in MT5."
+        }
+        return found.truncated ? "Showing the closest matches. Type more of the name to narrow it." : nil
+    }
+
+    private func serverRow(_ s: HubMt5Server) -> some View {
+        Button {
+            pick(s.name, s.company, s.mode)
+        } label: {
+            HStack {
+                Text(s.name).textRole(.bodyM)
+                Spacer()
+                Text(!s.reachable ? "Not reachable" : s.mode == "demo" ? "Demo" : "Real money")
+                    .textRole(.bodyS).foregroundStyle(Theme.textMuted)
+            }
+            .frame(minHeight: Theme.minTap)
+        }
+        .disabled(!s.reachable)
+    }
+
+    private func pick(_ server: String, _ company: String, _ mode: String) {
+        onPick(server, company, mode)
+        dismiss()
+    }
+
+    private func look() async {
+        found = nil
+        problem = nil
+        let asked = query
+        if asked.count == 1 { return }
+        do {
+            // A pause in typing, so not every letter is a search.
+            if !asked.isEmpty { try await Task.sleep(nanoseconds: 280_000_000) }
+            let answer = try await hub.searchMt5Servers(asked)
+            if Task.isCancelled { return }
+            if asked.isEmpty { suggested = answer.suggested } else { found = answer }
+        } catch {
+            if Task.isCancelled { return }
+            problem = HubWords.problem(error, brand: hub.brandName)
+        }
     }
 }
 

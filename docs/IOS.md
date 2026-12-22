@@ -253,8 +253,8 @@ What exists:
   it is for that login and server (whatever case the server was typed in) and
   sets up Connect. A server the broker directory does not list is reported as
   such. The password is typed on Connect and stays on the phone. The server
-  name is still typed: iOS does not have the broker search
-  (`/v1/mt5/servers`) yet.
+  is picked by searching for the broker (`/v1/mt5/servers`), or typed when the
+  list lacks it.
 - **Connect** is native MT5 only. Each account has its own engine data
   directory. The in-app engine is built with
   `ios-ffi` and `mt5-native-transport` (`ios/scripts/build-xcframework.sh`).
