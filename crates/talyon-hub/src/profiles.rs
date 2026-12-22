@@ -408,7 +408,12 @@ mod tests {
     #[test]
     fn a_broker_with_many_access_points_keeps_some_of_each_kind() {
         let many: Vec<String> = (1..=30)
-            .flat_map(|i| [format!("a{i}.example.net:443"), format!("a{i}.example.net:1950")])
+            .flat_map(|i| {
+                [
+                    format!("a{i}.example.net:443"),
+                    format!("a{i}.example.net:1950"),
+                ]
+            })
             .collect();
         let kept = native_addresses(&many).unwrap();
         let kept: Vec<_> = kept.split(',').collect();

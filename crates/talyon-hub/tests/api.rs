@@ -2619,7 +2619,10 @@ async fn any_brokers_server_can_be_found_and_used_without_an_uploaded_profile() 
         json!({"login": 7001, "mode": "demo", "server": "ICMarketsSC-Demo"}),
         "the broker's own spelling, which its login compares exactly"
     );
-    assert!(bundle.to_string().contains("a4.example.net:1950"), "{bundle}");
+    assert!(
+        bundle.to_string().contains("a4.example.net:1950"),
+        "{bundle}"
+    );
     for id in [ids[1], ids[2]] {
         let (s, r) = t.call("GET", &profile(id), Some(&a), None).await;
         assert!((400..600).contains(&s), "{s} {r}");

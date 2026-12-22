@@ -22,6 +22,9 @@ const STALE: Duration = Duration::from_secs(7 * 86_400);
 /// The directory answers nothing both for "no such broker" and for a failed
 /// request, so an empty answer is asked again soon.
 const EMPTY_FRESH: Duration = Duration::from_secs(20);
+/// After a failed refresh the last answer is served without asking again for
+/// this long, so an outage makes nobody wait for a timeout that just happened.
+const RETRY: Duration = Duration::from_secs(60);
 const MAX_ENTRIES: usize = 1024;
 /// Servers returned by one search. The largest brokers run about 40.
 pub const MAX_SERVERS: usize = 200;
@@ -77,6 +80,8 @@ pub struct Found {
 
 struct Entry {
     at: Instant,
+    /// When a refresh of this answer last failed.
+    failed: Option<Instant>,
     companies: Arc<Vec<Value>>,
 }
 
@@ -283,7 +288,8 @@ impl Directory {
     fn kept(&self, key: &str, stale: bool) -> Option<Arc<Vec<Value>>> {
         let entries = self.entries.lock().unwrap();
         let entry = entries.get(key)?;
-        let limit = match (stale, entry.companies.is_empty()) {
+        let waiting = entry.failed.is_some_and(|f| f.elapsed() < RETRY);
+        let limit = match (stale || waiting, entry.companies.is_empty()) {
             (true, _) => STALE,
             (false, true) => EMPTY_FRESH,
             (false, false) => FRESH,
@@ -312,11 +318,15 @@ impl Directory {
             Some(config) => broker_wire_webterm::search::search_directory(query, config).await,
             None => Vec::new(),
         };
-        self.turns.lock().unwrap().remove(&key);
+        let done = || self.turns.lock().unwrap().remove(&key);
         if found.is_empty()
             && let Some(old) = self.kept(&key, true).filter(|old| !old.is_empty())
         {
             tracing::warn!("MT5 broker directory gave nothing; serving the last answer");
+            if let Some(entry) = self.entries.lock().unwrap().get_mut(&key) {
+                entry.failed = Some(Instant::now());
+            }
+            done();
             return old;
         }
         let companies = Arc::new(found);
@@ -333,12 +343,15 @@ impl Directory {
             }
         }
         entries.insert(
-            key,
+            key.clone(),
             Entry {
                 at: Instant::now(),
+                failed: None,
                 companies: companies.clone(),
             },
         );
+        drop(entries);
+        done();
         companies
     }
 
@@ -509,12 +522,16 @@ mod tests {
         let past = Instant::now().checked_sub(FRESH + Duration::from_secs(1));
         if let Some(past) = past {
             d.entries.lock().unwrap().get_mut("ic markets").unwrap().at = past;
-            assert_eq!(
-                d.search("IC Markets").await.brokers.len(),
-                3,
+            let asked = futures::future::join_all((0..8).map(|_| d.search("IC Markets"))).await;
+            assert!(
+                asked.iter().all(|f| f.brokers.len() == 3),
                 "stale beats nothing"
             );
-            assert_eq!(hits.load(Ordering::SeqCst), 2);
+            assert_eq!(
+                hits.load(Ordering::SeqCst),
+                2,
+                "one failed refresh, not one per person asking"
+            );
         }
         assert!(d.search("Unknown Broker").await.brokers.is_empty());
         assert!(
