@@ -29,7 +29,6 @@ targets:
       - sdk: Metal.framework
       - sdk: MetalKit.framework
       - sdk: QuartzCore.framework
-      - sdk: LocalAuthentication.framework
       - sdk: Security.framework
       - sdk: SystemConfiguration.framework
     info:

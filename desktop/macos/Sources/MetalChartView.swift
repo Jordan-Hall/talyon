@@ -70,6 +70,9 @@ final class MetalChartMTKView: MTKView, MTKViewDelegate {
                     gd_chart_create(sym, tf, Float(max(bounds.width, 320)), Float(max(bounds.height, 200)), scale)
                 }
             }
+            // What arrived before there was a chart to draw it on.
+            if !bars.isEmpty { loadBars(json: bars) }
+            if !studies.isEmpty { applyStudies(specsJSON: studies) }
             setNeedsDisplay(bounds)
         }
     }
@@ -78,13 +81,27 @@ final class MetalChartMTKView: MTKView, MTKViewDelegate {
         if chartId > 0 { gd_chart_destroy(chartId) }
     }
 
-    func loadBars(json: String) {
+    private var bars = ""
+    private var studies = ""
+
+    /// Called on every screen update: only something new is loaded. Studies are
+    /// drawn from the candles, so new candles need them again.
+    func load(bars newBars: String, studies newStudies: String) {
+        let fresh = newBars != bars
+        let changed = newStudies != studies
+        bars = newBars
+        studies = newStudies
+        if fresh && !bars.isEmpty { loadBars(json: bars) }
+        if (fresh || changed) && !studies.isEmpty { applyStudies(specsJSON: studies) }
+    }
+
+    private func loadBars(json: String) {
         guard chartId > 0 else { return }
         json.withCString { _ = gd_chart_set_bars_json(chartId, $0) }
         setNeedsDisplay(bounds)
     }
 
-    func applyStudies(specsJSON: String) {
+    private func applyStudies(specsJSON: String) {
         guard chartId > 0 else { return }
         specsJSON.withCString { _ = gd_chart_set_studies_json(chartId, $0) }
         setNeedsDisplay(bounds)
@@ -196,8 +213,7 @@ struct MetalChartView: NSViewRepresentable {
     func updateNSView(_ nsView: MetalChartMTKView, context: Context) {
         nsView.symbol = symbol
         nsView.timeframe = timeframe
-        if !barsJSON.isEmpty { nsView.loadBars(json: barsJSON) }
-        if !studiesJSON.isEmpty { nsView.applyStudies(specsJSON: studiesJSON) }
+        nsView.load(bars: barsJSON, studies: studiesJSON)
         nsView.setDom(rowsJSON: "[]", visible: domVisible)
     }
 }

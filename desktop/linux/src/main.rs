@@ -8,7 +8,7 @@ use talyon_chart_gpu::{
 };
 use talyon_desktop_ffi::{
     active_brand_profile, ai_harness, ai_runtime_handle, arm_with_biometric, disarm_host,
-    talyon_ai_harness, runtime_info, start_demo_host, stop_host, workspace_hub, DesktopBrandProfile,
+    talyon_ai_harness, runtime_info, stop_host, workspace_hub, DesktopBrandProfile,
 };
 
 pub struct LinuxWorkspaceController {
@@ -16,7 +16,6 @@ pub struct LinuxWorkspaceController {
     pub chart: ChartSurfaceEngine,
     pub hotkeys: HotkeyConfig,
     pub armed: bool,
-    pub local_port: Option<u16>,
     pub link_group: String,
     pub status_banner: String,
 }
@@ -30,20 +29,12 @@ impl LinuxWorkspaceController {
             chart: ChartSurfaceEngine::new(symbol, timeframe, width, height, dpi),
             hotkeys: HotkeyConfig::default(),
             armed: false,
-            local_port: None,
             link_group: "amber".into(),
             status_banner,
         }
     }
 
-    pub fn boot_local_demo(&mut self, data_dir: &str) -> Result<u16, String> {
-        let port = start_demo_host(data_dir)?;
-        self.local_port = Some(port);
-        self.status_banner = format!("In-process Rust Core on loopback :{port} · Disarmed");
-        Ok(port)
-    }
-
-    /// Arm live broker execution after Linux Polkit / PAM / fingerprint confirmation.
+    /// The library refuses this for a broker account.
     pub fn arm_after_polkit(&mut self, polkit_verified: bool) -> Result<(), String> {
         let ok = arm_with_biometric(polkit_verified, "linux_polkit")?;
         self.armed = ok;
@@ -141,168 +132,68 @@ impl LinuxWorkspaceController {
         talyon_desktop_ffi::gd_desktop_string_free(ptr);
         s
     }
+}
 
-    /// Checks the active brand's Linux release feed (`latest.json`) for a newer version.
-    pub fn check_for_update(&self) -> Result<talyon_desktop_ffi::updater::UpdateCheckResult, String> {
-        let feed_url = if !self.brand.update_feed_url.trim().is_empty() {
-            self.brand.update_feed_url.clone()
-        } else if !self.brand.hub_url.trim().is_empty() {
-            format!("{}/pkg/linux/latest.json", self.brand.hub_url.trim_end_matches('/'))
-        } else {
-            return Err("no Linux update feed configured".into());
-        };
-        talyon_desktop_ffi::updater::check_for_update(
-            &feed_url,
-            &self.brand.app_version,
-            self.brand.app_version_code,
+/// Checks the brand's Linux release feed for a newer version.
+#[cfg_attr(not(feature = "native-gtk"), allow(dead_code))]
+pub fn check_for_update(
+    brand: &DesktopBrandProfile,
+) -> Result<talyon_desktop_ffi::updater::UpdateCheckResult, String> {
+    let feed_url = if !brand.update_feed_url.trim().is_empty() {
+        brand.update_feed_url.clone()
+    } else if !brand.hub_url.trim().is_empty() {
+        format!(
+            "{}/pkg/linux/latest.json",
+            brand.hub_url.trim_end_matches('/')
         )
-    }
+    } else {
+        return Err("no Linux update feed configured".into());
+    };
+    talyon_desktop_ffi::updater::check_for_update(
+        &feed_url,
+        &brand.app_version,
+        brand.app_version_code,
+    )
+}
 
-    /// Downloads, SHA-256 verifies, and applies a Linux AppImage update (or advises package manager upgrade).
-    pub fn download_and_apply_update(
-        &self,
-        manifest: &talyon_desktop_ffi::updater::DesktopReleaseManifest,
-    ) -> Result<(), String> {
-        let dest_dir = std::env::var("XDG_CACHE_HOME")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|_| std::env::temp_dir())
-            .join(&self.brand.id)
-            .join("updates");
-        let downloaded = talyon_desktop_ffi::updater::download_and_verify(manifest, &dest_dir)?;
-        talyon_desktop_ffi::updater::apply_downloaded_update(
-            std::path::Path::new(&downloaded.path),
-            &downloaded.installer_type,
-        )
-    }
+/// Downloads, verifies and applies an AppImage update. An app installed by a
+/// package manager is updated by it instead, and this says so.
+#[cfg_attr(not(feature = "native-gtk"), allow(dead_code))]
+pub fn download_and_apply_update(
+    brand: &DesktopBrandProfile,
+    manifest: &talyon_desktop_ffi::updater::DesktopReleaseManifest,
+) -> Result<(), String> {
+    let dest_dir = std::env::var("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join(&brand.id)
+        .join("updates");
+    let downloaded = talyon_desktop_ffi::updater::download_and_verify(manifest, &dest_dir)?;
+    talyon_desktop_ffi::updater::apply_downloaded_update(
+        std::path::Path::new(&downloaded.path),
+        &downloaded.installer_type,
+    )
 }
 
 #[cfg(feature = "native-gtk")]
-mod gtk_ui {
-    use super::*;
-    use gtk4::prelude::*;
-    use libadwaita as adw;
-    use std::cell::RefCell;
-    use std::rc::Rc;
+mod desk;
 
-    pub fn run() {
-        let active_brand = active_brand_profile();
-        let app = adw::Application::builder()
-            .application_id(&active_brand.app_id)
-            .build();
-
-        let brand_name = active_brand.name.clone();
-        app.connect_activate(move |app| {
-            let mut initial = LinuxWorkspaceController::new("XAUUSD", "M15", 1080.0, 680.0, 1.0);
-            let data_dir = std::env::var("XDG_DATA_HOME")
-                .map(|d| format!("{d}/kedge-desktop/engine"))
-                .unwrap_or_else(|_| "/tmp/kedge-desktop-engine".into());
-            let _ = initial.boot_local_demo(&data_dir);
-            let ctrl = Rc::new(RefCell::new(initial));
-
-            let header = adw::HeaderBar::new();
-            let title_label = gtk4::Label::new(Some(&format!("{brand_name} Desktop")));
-            header.set_title_widget(Some(&title_label));
-            let update_btn = gtk4::Button::with_label("Update Ready");
-            update_btn.add_css_class("suggested-action");
-            update_btn.set_visible(false);
-            let arm_btn = gtk4::Button::with_label("Arm (Polkit)");
-            let flatten_btn = gtk4::Button::with_label("Flatten All");
-            flatten_btn.add_css_class("destructive-action");
-            header.pack_end(&flatten_btn);
-            header.pack_end(&arm_btn);
-            header.pack_start(&update_btn);
-
-            // Background Linux auto-update check (AppImage / APT / DNF / Pacman feed)
-            let pending_manifest: Rc<RefCell<Option<talyon_desktop_ffi::updater::DesktopReleaseManifest>>> =
-                Rc::new(RefCell::new(None));
-            if let Ok(check) = ctrl.borrow().check_for_update() {
-                if check.update_available {
-                    if let Some(m) = check.manifest {
-                        update_btn.set_label(&format!("Update v{}", m.version));
-                        update_btn.set_visible(true);
-                        *pending_manifest.borrow_mut() = Some(m);
-                    }
-                }
-            }
-            let ctrl_upd = Rc::clone(&ctrl);
-            let pending_upd = Rc::clone(&pending_manifest);
-            update_btn.connect_clicked(move |btn| {
-                if let Some(m) = pending_upd.borrow().clone() {
-                    btn.set_sensitive(false);
-                    match ctrl_upd.borrow().download_and_apply_update(&m) {
-                        Ok(()) => std::process::exit(0),
-                        Err(_) => {
-                            btn.set_label("Run system update (apt/dnf/pacman)");
-                            btn.set_sensitive(true);
-                        }
-                    }
-                }
-            });
-
-            let area = gtk4::DrawingArea::new();
-            area.set_hexpand(true);
-            area.set_vexpand(true);
-            let ctrl_draw = Rc::clone(&ctrl);
-            area.set_draw_func(move |_area, cr, w, h| {
-                let mut c = ctrl_draw.borrow_mut();
-                c.chart.resize(w as f32, h as f32, 1.0);
-                let rgba = c.render_frame_rgba();
-                if let Ok(mut surf) = gtk4::cairo::ImageSurface::create(gtk4::cairo::Format::ARgb32, w.max(1), h.max(1)) {
-                    if let Ok(mut data) = surf.data() {
-                        for (src, dst) in rgba.chunks_exact(4).zip(data.chunks_exact_mut(4)) {
-                            dst[0] = src[2]; dst[1] = src[1]; dst[2] = src[0]; dst[3] = src[3];
-                        }
-                    }
-                    let _ = cr.set_source_surface(&surf, 0.0, 0.0);
-                    let _ = cr.paint();
-                }
-            });
-
-            // Right-hand native GTK4 Order Ticket & Study Controls sidebar
-            let sidebar = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
-            sidebar.set_width_request(280);
-            sidebar.set_margin_top(12);
-            sidebar.set_margin_bottom(12);
-            sidebar.set_margin_start(12);
-            sidebar.set_margin_end(12);
-            sidebar.append(&gtk4::Label::new(Some("Order Ticket")));
-            let buy_btn = gtk4::Button::with_label("Buy Market");
-            buy_btn.add_css_class("suggested-action");
-            let sell_btn = gtk4::Button::with_label("Sell Market");
-            sell_btn.add_css_class("destructive-action");
-            let be_btn = gtk4::Button::with_label("Move Winners → BE");
-            sidebar.append(&buy_btn);
-            sidebar.append(&sell_btn);
-            sidebar.append(&be_btn);
-            sidebar.append(&gtk4::Label::new(Some("Hotkeys: Shift+B/S/E · Ctrl+Shift+X")));
-
-            let body = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-            body.append(&area);
-            body.append(&sidebar);
-
-            let root = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-            root.append(&header);
-            root.append(&body);
-
-            let win = adw::ApplicationWindow::builder()
-                .application(app)
-                .title("Kedge Desktop — Native GTK4 + Direct GPU 240fps")
-                .default_width(1280)
-                .default_height(780)
-                .content(&root)
-                .build();
-            win.present();
-        });
-
-        app.run();
-        stop_host();
-    }
+#[cfg(feature = "native-gtk")]
+fn run() {
+    use libadwaita::prelude::*;
+    let brand = active_brand_profile();
+    let app = libadwaita::Application::builder()
+        .application_id(&brand.app_id)
+        .build();
+    app.connect_activate(move |app| desk::open(app, &brand.name, &brand.symbols));
+    app.run();
+    stop_host();
 }
 
 fn main() {
     #[cfg(feature = "native-gtk")]
     {
-        gtk_ui::run();
+        run();
     }
     #[cfg(not(feature = "native-gtk"))]
     {

@@ -28,24 +28,13 @@ final class GDDesktopClient: @unchecked Sendable {
         takeString(gd_desktop_last_error())
     }
 
-    func startEngine(configJSON: String) -> Int32 {
-        configJSON.withCString { gd_desktop_start($0) }
-    }
-
-    func stopEngine() {
-        gd_desktop_stop()
+    /// MT5 accounts: one JSON request, one JSON answer. It may wait on the network.
+    func accountsCall(_ json: String) -> String {
+        json.withCString { takeString(gd_accounts_call($0)) }
     }
 
     func statusJSON() -> String {
         takeString(gd_desktop_status())
-    }
-
-    func armWithBiometric(verified: Bool, reason: String) -> Bool {
-        reason.withCString { gd_desktop_arm_with_biometric(verified ? 1 : 0, $0) == 1 }
-    }
-
-    func disarm(reason: String) {
-        reason.withCString { _ = gd_desktop_disarm($0) }
     }
 
     func evaluateHotkey(key: String, ctrl: Bool, shift: Bool, alt: Bool, armed: Bool) -> String {

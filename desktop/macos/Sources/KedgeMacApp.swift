@@ -5,12 +5,11 @@ struct KedgeMacApp: App {
     @StateObject private var core = DeskCoreService()
     @StateObject private var updater = AutoUpdaterService(brand: DesktopBrandProfile.loadActive())
     private let brand = DesktopBrandProfile.loadActive()
-    @State private var armed = false
     @State private var symbol = DesktopBrandProfile.loadActive().symbols.first ?? "XAUUSD"
     @State private var timeframe = "M15"
     @State private var studiesJSON = ""
     @State private var domVisible = false
-    @State private var banner = "Account Guardian: Off · Starting Rust core..."
+    @State private var showAccounts = false
 
     var body: some Scene {
         WindowGroup("\(brand.name) Desktop") {
@@ -18,22 +17,19 @@ struct KedgeMacApp: App {
                 core: core,
                 updater: updater,
                 brand: brand,
-                armed: $armed,
                 symbol: $symbol,
                 timeframe: $timeframe,
                 studiesJSON: $studiesJSON,
                 domVisible: $domVisible,
-                banner: $banner
+                showAccounts: $showAccounts
             )
             .tint(brand.accentColor)
             .frame(minWidth: 1080, minHeight: 680)
             .task {
-                core.bootLocalDemo()
-                banner = core.statusLine
                 updater.startBackgroundChecks()
-                await core.loadBars(symbol: symbol, timeframe: timeframe)
+                await core.run { (symbol, timeframe) }
             }
-            .onDisappear { GDDesktopClient.shared.stopEngine() }
+            .sheet(isPresented: $showAccounts) { AccountsView(core: core) }
         }
         .commands {
             CommandGroup(after: .appInfo) {
@@ -41,35 +37,9 @@ struct KedgeMacApp: App {
                     Task { await updater.checkNow(silent: false) }
                 }
             }
-            CommandMenu("Trading") {
-                Button("Arm Live Execution (Touch ID)") {
-                    Task {
-                        let (ok, msg) = await TouchIDGate.verifyForArm()
-                        if ok && GDDesktopClient.shared.armWithBiometric(verified: true, reason: "touch_id") {
-                            armed = true
-                            banner = "ARMED via Touch ID · Single Broker Writer active"
-                        } else {
-                            banner = msg
-                        }
-                    }
-                }
-                .keyboardShortcut("a", modifiers: [.command, .shift])
-
-                Button("Disarm Engine") {
-                    GDDesktopClient.shared.disarm(reason: "menu")
-                    armed = false
-                    banner = "Disarmed · Read-only charting active"
-                }
-
-                Divider()
-
-                Button("Emergency Flatten & Disarm") {
-                    Task { await core.runBatch(kind: "emergency_flatten_and_disarm") }
-                    GDDesktopClient.shared.disarm(reason: "emergency_flatten")
-                    armed = false
-                    banner = "EMERGENCY FLATTEN & DISARMED"
-                }
-                .keyboardShortcut("x", modifiers: [.control, .shift])
+            CommandMenu("Account") {
+                Button("MT5 Accounts...") { showAccounts = true }
+                    .keyboardShortcut("a", modifiers: [.command, .shift])
             }
             CommandMenu("Studies") {
                 Button("SuperTrend (10, 3.0)") { studiesJSON = "[{\"kind\":\"supertrend\",\"period\":10,\"multiplier\":3.0}]" }
@@ -91,18 +61,11 @@ private struct WorkspaceRootView: View {
     @ObservedObject var core: DeskCoreService
     @ObservedObject var updater: AutoUpdaterService
     let brand: DesktopBrandProfile
-    @Binding var armed: Bool
     @Binding var symbol: String
     @Binding var timeframe: String
     @Binding var studiesJSON: String
     @Binding var domVisible: Bool
-    @Binding var banner: String
-
-    @State private var riskPct: Double = 1.0
-    @State private var stopPips: Double = 25.0
-    @State private var rrMultiple: Double = 2.0
-    @State private var ocoEnabled = false
-    @State private var cancelIfTpHit = true
+    @Binding var showAccounts: Bool
 
     private var symbols: [String] { brand.symbols.isEmpty ? ["XAUUSD", "BTCUSD", "EURUSD", "US100", "GER40"] : brand.symbols }
     private let timeframes = ["S5", "S15", "M1", "M5", "M15", "H1", "H4", "D1"]
@@ -146,21 +109,14 @@ private struct WorkspaceRootView: View {
                 .onChange(of: timeframe) { _, next in
                     Task { await core.loadBars(symbol: symbol, timeframe: next) }
                 }
-                Text(banner).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                if let quote = core.live?.quote {
+                    Text("Sell \(quote.bid.formatted(.number.grouping(.never).precision(.significantDigits(1...9))))  Buy \(quote.ask.formatted(.number.grouping(.never).precision(.significantDigits(1...9))))")
+                        .monospacedDigit()
+                }
                 Spacer()
                 Button("Pop-out Chart") { openWindow(id: "detached-chart") }
-                Button(armed ? "Armed" : "Arm (Touch ID)") {
-                    Task {
-                        let (ok, msg) = await TouchIDGate.verifyForArm()
-                        if ok && GDDesktopClient.shared.armWithBiometric(verified: true, reason: "touch_id") {
-                            armed = true
-                            banner = "ARMED via Touch ID"
-                        } else {
-                            banner = msg
-                        }
-                    }
-                }
-                .buttonStyle(.borderedProminent)
+                Button(core.accounts?.active?.name ?? "Add an MT5 account") { showAccounts = true }
+                    .buttonStyle(.borderedProminent)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
@@ -173,52 +129,37 @@ private struct WorkspaceRootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 Form {
-                    Section("Order Ticket") {
-                        HStack {
-                            Button("Buy Market") {
-                                Task {
-                                    guard armed else { banner = "Arm with Touch ID first"; return }
-                                    banner = await core.placeMarket(symbol: symbol, isBuy: true, lots: 0.10, sl: 0, tp: 0)
-                                }
-                            }.tint(.green).buttonStyle(.borderedProminent)
-                            Button("Sell Market") {
-                                Task {
-                                    guard armed else { banner = "Arm with Touch ID first"; return }
-                                    banner = await core.placeMarket(symbol: symbol, isBuy: false, lots: 0.10, sl: 0, tp: 0)
-                                }
-                            }.tint(.red).buttonStyle(.borderedProminent)
-                        }
-                        Stepper("Risk %: \(riskPct, specifier: "%.2f")%", value: $riskPct, in: 0.25...5.0, step: 0.25)
-                        Stepper("Stop: \(Int(stopPips)) pips", value: $stopPips, in: 5...500, step: 5)
-                        Stepper("Target: 1:\(rrMultiple, specifier: "%.1f")", value: $rrMultiple, in: 0.5...10.0, step: 0.5)
-                        Toggle("OCO Straddle Pair", isOn: $ocoEnabled)
-                        Toggle("Cancel pending if TP1 hit", isOn: $cancelIfTpHit)
-                        Button("Move Winners → Breakeven") {
-                            Task { await core.runBatch(kind: "move_winners_to_be"); banner = "Moved winners to breakeven" }
-                        }
-                    }
+                    accountSection
                     Section("AI Agent Harness") {
                         AiHarnessView(symbol: symbol, timeframe: timeframe)
-                    }
-                    Section("Hardware Hotkeys") {
-                        Text("⇧B Buy · ⇧S Sell · ⇧E BE · ⇧1/2 25%/50% · ⌃⇧X Flatten")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
                 }
                 .formStyle(.grouped)
                 .frame(minWidth: 320, maxWidth: 400)
             }
+        }
+    }
 
-            Divider()
-            HStack {
-                Text("Direct Metal MSL Instanced 120Hz/240Hz · Zero wgpu · Zero WebView · Kedge Open-Core")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
+    private var accountSection: some View {
+        Section("Account") {
+            if let live = core.live {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(live.status.title).font(.headline)
+                    if let account = core.accounts?.active {
+                        Text(account.detail).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text(live.status.detail)
+                }
+                if let equity = live.equity { LabeledContent("Equity", value: equity) }
+                if let positions = live.positions {
+                    if positions.isEmpty { Text("No open trades.").foregroundStyle(.secondary) }
+                    ForEach(positions) { p in
+                        LabeledContent("\(p.side) \(p.volume.formatted()) \(p.symbol)", value: p.profitWords)
+                    }
+                }
+            } else {
+                ProgressView()
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
         }
     }
 }

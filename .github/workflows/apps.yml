@@ -44,6 +44,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: macos-app
+      # A Swift mistake shows here in a minute, not after the whole Rust build.
+      - name: Check the Swift code
+        run: |
+          swiftc -typecheck -swift-version 6 -parse-as-library -target arm64-apple-macos14.0 \
+            -I crates/talyon-desktop-ffi/include desktop/macos/Sources/*.swift
       - run: brew install xcodegen
       - name: Build (universal, signed ad hoc)
         run: bash desktop/macos/scripts/build-macos.sh
@@ -58,6 +63,12 @@ jobs:
           sleep 10
           if ! kill -0 $pid; then cat start.log; echo "the app exited within 10 seconds of starting"; exit 1; fi
           kill $pid
+      - name: Accounts and the Keychain
+        run: |
+          t="cargo test -p talyon-desktop-ffi --lib --release --target aarch64-apple-darwin"
+          $t
+          $t the_system_store_saves -- --ignored
+          $t the_system_store_still_has_it -- --ignored
       - name: Package
         run: |
           app="$(ls -d desktop/macos/build/*.xcarchive/Products/Applications/*.app | head -1)"
@@ -119,7 +130,7 @@ jobs:
           workspaces: |
             .
             desktop/linux
-      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libssl-dev pkg-config xvfb
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libssl-dev pkg-config xvfb gnome-keyring
       - name: Build
         run: bash desktop/linux/packaging/build-linux.sh
       - name: Does it start?
@@ -131,6 +142,17 @@ jobs:
           cat start.log
           # 124: still running when the ten seconds were up.
           test "$code" = 124
+      - name: Accounts and the password store
+        run: |
+          cat > store.sh <<'SH'
+          set -e
+          printf '\n' | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+          t="cargo test -p talyon-desktop-ffi --lib --release"
+          $t
+          $t the_system_store_saves -- --ignored
+          $t the_system_store_still_has_it -- --ignored
+          SH
+          dbus-run-session -- bash store.sh
       - name: Package
         run: |
           mkdir talyon-desktop && cp "$APP_BIN" talyon-desktop/talyon-desktop
