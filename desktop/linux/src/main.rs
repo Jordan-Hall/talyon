@@ -4,11 +4,11 @@
 use talyon_chart_gpu::{
     hotkeys::{evaluate_hotkey, HotkeyAction, HotkeyConfig, HotkeyOutcome, KeyChord},
     scene::GpuQuad,
-    ChartPointerEvent, ChartSurfaceEngine, MultiMonitorLink,
+    ChartSurfaceEngine, MultiMonitorLink,
 };
 use talyon_desktop_ffi::{
     active_brand_profile, ai_harness, ai_runtime_handle, arm_with_biometric, disarm_host,
-    talyon_ai_harness, runtime_info, stop_host, workspace_hub, DesktopBrandProfile,
+    talyon_ai_harness, stop_host, workspace_hub, DesktopBrandProfile,
 };
 
 pub struct LinuxWorkspaceController {
@@ -197,7 +197,7 @@ fn main() {
     }
     #[cfg(not(feature = "native-gtk"))]
     {
-        let info = runtime_info();
+        let info = talyon_desktop_ffi::runtime_info();
         println!(
             "{} Linux Native Controller ready ({} / {}, renderer={}, webview_used={}). Rebuild with `--features native-gtk` on Linux GTK4/Libadwaita.",
             info.project, info.os, info.arch, info.renderer_mode, info.webview_used
@@ -209,6 +209,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use talyon_chart_gpu::ChartPointerEvent;
 
     #[test]
     fn linux_controller_instanced_quads_and_polkit_arming() {

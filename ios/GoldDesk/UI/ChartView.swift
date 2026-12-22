@@ -36,7 +36,7 @@ struct ChartView: View {
 
     private static let timeframes = ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"]
 
-    private var displays: [String] { let live = model.state.map { Array(private var displays: [String] { model.brand.symbols.isEmpty ? ["XAUUSD", "BTCUSD", "DXY"] : model.brand.symbols }.specs.keys).sorted().prefix(16) }.map(Array.init) ?? []; return model.brand.symbols.isEmpty ? (live.isEmpty ? ["XAUUSD", "BTCUSD", "EURUSD", "GBPUSD", "US500", "DXY"] : live) : model.brand.symbols }
+    private var displays: [String] { let live = model.state.map { Array($0.specs.keys).sorted().prefix(16) }.map(Array.init) ?? []; return model.brand.symbols.isEmpty ? (live.isEmpty ? ["XAUUSD", "BTCUSD", "EURUSD", "GBPUSD", "US500", "DXY"] : live) : model.brand.symbols }
     private var brokerSymbol: String { model.markets.broker(display) ?? display }
     private struct LoadKey: Equatable {
         let client: ObjectIdentifier?

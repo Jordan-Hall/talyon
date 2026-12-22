@@ -16,9 +16,11 @@ pub trait SecretStore: Send + Sync {
 }
 
 /// Kept until the app closes: tests, and systems with no store wired up here.
+#[cfg(any(test, not(any(target_os = "macos", target_os = "linux"))))]
 #[derive(Default)]
 pub struct MemoryStore(Mutex<HashMap<String, String>>);
 
+#[cfg(any(test, not(any(target_os = "macos", target_os = "linux"))))]
 impl SecretStore for MemoryStore {
     fn get(&self, key: &str) -> Result<Option<String>, String> {
         Ok(super::lock(&self.0).get(key).cloned())
