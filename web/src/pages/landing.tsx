@@ -994,7 +994,7 @@ export function LandingPage() {
             <h2 id="downloads-title">Get the {publicBrandName} app on every device.</h2>
             <p>
               {site.package
-                ? "Install it on Android, or open it in its own window on Windows, macOS or Linux."
+                ? "Install it on Android, or get the charts app for Windows, macOS or Linux."
                 : "Install it on Android, or use it in your browser."}
             </p>
           </div>
