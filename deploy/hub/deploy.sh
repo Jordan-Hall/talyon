@@ -38,7 +38,7 @@ ssh "$SERVER" "sudo python3 -c \"import sqlite3,time,os; p='$DIR/data/hub.db'; o
 ssh "$SERVER" "sudo mkdir -p $DIR/src $DIR/data $DIR/secrets && sudo chown -R \$(id -u):\$(id -g) $DIR/src"
 echo "sending talyon source to $SERVER:$DIR/src"
 tar --exclude='*/target' --exclude='target' --exclude='*/node_modules' --exclude='web/dist' --exclude='.git' --exclude='*.log' \
-    -czf - Cargo.toml Cargo.lock crates web design fixtures deploy/hub/Dockerfile \
+    -czf - Cargo.toml Cargo.lock crates vendor web design fixtures deploy/hub/Dockerfile \
   | ssh "$SERVER" "rm -rf $DIR/src/* && tar -C $DIR/src -xzf -"
 
 echo "building $IMAGE_TAG on $SERVER"

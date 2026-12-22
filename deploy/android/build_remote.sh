@@ -46,7 +46,7 @@ version="${1:?usage: build_remote.sh [--channel stable|test] [--no-publish] <ver
 notes="${2:-}"
 brands="${3:-${TALYON_BRANDS:-talyon:talyon}}"
 
-sources=(android design fixtures config Cargo.toml Cargo.lock crates)
+sources=(android design fixtures config Cargo.toml Cargo.lock crates vendor)
 if [[ -d "$BRAND_PACK_DIR" ]]; then
   sources+=("$BRAND_PACK_DIR")
 fi
