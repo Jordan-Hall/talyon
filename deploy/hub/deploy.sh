@@ -72,6 +72,7 @@ if [[ -n "${TALYON_COOLIFY_SERVICE:-}" ]]; then
 fi
 
 echo "verifying https://$HUB_HOST/health"
-curl -fsS "https://$HUB_HOST/health"
+# The proxy answers 503 until the first health check passes, 30 s after the start.
+curl -fsS --retry 24 --retry-delay 5 --retry-all-errors "https://$HUB_HOST/health"
 echo
 echo "done: https://$HUB_HOST/health"
