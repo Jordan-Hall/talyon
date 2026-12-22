@@ -3,7 +3,6 @@
 // address they typed. In development `?brand=slug` picks one; that code is
 // compiled out of production builds.
 
-import { siteOf } from "../api/types";
 import { request, seg } from "../api/http";
 import { brandDecoder, type Brand } from "../api/types";
 
@@ -68,12 +67,11 @@ export function textOn(accent: string): "#000000" | "#ffffff" {
   return contrast(accent, "#000000") >= contrast(accent, "#ffffff") ? "#000000" : "#ffffff";
 }
 
-/** Put the brand's colour and name on the page. */
+/** Put the brand's colour on the page. Each page sets its own title. */
 export function applyBrand(brand: Brand, root: HTMLElement = document.documentElement): void {
   const accent = accentColour(brand.accent);
   if (accent) {
     root.style.setProperty("--brand", accent);
     root.style.setProperty("--on-brand", textOn(accent));
   }
-  document.title = siteOf(brand).name;
 }

@@ -31,9 +31,9 @@ export function resolveRouteSeo(route: Route, brandName: string, hostname: strin
     case "home":
       if (isTrainingHost) {
         return {
-          title: `Structured Risk-First Trading Training & Free Risk Calculators · ${brandName}`,
+          title: `Free Trading Training That Starts With Risk · ${brandName}`,
           description:
-            `Master risk management, position sizing, market structure, order flow, PropGuard discipline, and Pine Script v6 with interactive chart drills, bar-by-bar replay, and free risk calculators on ${brandName}.`,
+            `Nine free tracks from position size to psychology, with quizzes, chart drills, candle-by-candle replay and risk calculators. No sign-up needed to read.`,
           canonicalPath: "/",
           indexable: true,
         };
@@ -41,9 +41,9 @@ export function resolveRouteSeo(route: Route, brandName: string, hostname: strin
       return {
         title: isLiveHost
           ? `Live Trading Terminal · ${brandName}`
-          : `${brandName} — Live charts, signals and MT5 trading`,
+          : `${brandName}: trading rules that say no`,
         description:
-          `Trade your own MT5 account with ${brandName}: live charts, your signal channels, tested strategies and stops that always sit with your broker. Web and Android, with native desktop apps on the way.`,
+          `Write your trading rules in plain words and ${brandName} checks every order you place through it against them. Live charts and your own MT5 account, on the web and Android.`,
         canonicalPath: "/",
         indexable: !isLiveHost,
       };
@@ -60,30 +60,30 @@ export function resolveRouteSeo(route: Route, brandName: string, hostname: strin
       return {
         title: route.slug
           ? `${route.slug.replaceAll("-", " ")} Training Track · ${brandName}`
-          : `Unified Trading Training — 9 Risk-First Tracks, Chart Drills & Replay · ${brandName}`,
+          : `Free Trading Training That Starts With Risk · ${brandName}`,
         description:
-          `Complete Step 0 Risk & Vulnerability safeguarding, 9 structured trading tracks, interactive chart & bar-by-bar replay drills, Pine Script v6 lab, and journal-driven coaching on ${brandName}.`,
+          `Nine free tracks from position size to psychology, with quizzes, chart drills, candle-by-candle replay and risk calculators. No sign-up needed to read.`,
         canonicalPath: route.slug ? `/training/course/${route.slug}` : "/training",
         indexable: true,
       };
     case "app":
       return {
-        title: `Download Mobile & Native Desktop Apps · ${brandName}`,
+        title: `Get the app · ${brandName}`,
         description:
-          `Install ${brandName} natively on Android (direct APK with 6 MB delta updates), Windows (WinUI 3 Direct3D), macOS (SwiftUI Metal), and Linux (GTK4), or launch the zero-install Web Trading Terminal.`,
+          `Open ${brandName} in any browser, or see which apps are ready for your phone and computer.`,
         canonicalPath: "/app",
         indexable: true,
       };
     case "partners":
       return {
         title: `White-label trading platform · ${brandName}`,
-        description: `Run the ${brandName} platform under your own name, logo and colour. Plans, prices and how to apply.`,
+        description: `Run ${brandName} under your own name, logo and colour. The software is free; see what hosting costs and contact us.`,
         canonicalPath: "/partners",
         indexable: true,
       };
     case "affiliates":
       return {
-        title: `Partners · ${brandName}`,
+        title: `Earn commission · ${brandName}`,
         description: `Introduce white-label brands to ${brandName} and earn commission on what they pay.`,
         canonicalPath: "/affiliates",
         indexable: true,
@@ -99,21 +99,21 @@ export function resolveRouteSeo(route: Route, brandName: string, hostname: strin
     case "licences":
       return {
         title: `Licences & Open Attribution · ${brandName}`,
-        description: `Software and font licences used by the ${brandName} native charting and execution platform.`,
+        description: `Software and font licences used by ${brandName}.`,
         canonicalPath: "/licences",
         indexable: true,
       };
     case "sign-in":
       return {
         title: `Sign In · ${brandName}`,
-        description: `Sign in to your ${brandName} trading workspace, charts, alerts, and trade journal.`,
+        description: `Sign in to your ${brandName} charts, rules, accounts and trade journal.`,
         canonicalPath: "/sign-in",
         indexable: false,
       };
     case "create-account":
       return {
         title: `Create Account · ${brandName}`,
-        description: `Create your ${brandName} account for web, Android, and native desktop trading and training.`,
+        description: `Create your ${brandName} account. The same login works on the website and in the apps.`,
         canonicalPath: "/create-account",
         indexable: false,
       };

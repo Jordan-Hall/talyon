@@ -54,22 +54,24 @@ function page(partners: boolean) {
   );
 }
 
-it("shows the hub's plans and sends an application once the code is entered", async () => {
+it("shows the hub's plans and sends a message once the code is entered", async () => {
   const sent = stub();
   page(true);
   expect(await screen.findByText("£399 a month")).toBeTruthy();
   expect(screen.getByText(/£499 once to set up/)).toBeTruthy();
-  fireEvent.click(screen.getByLabelText(/Yearly/));
+  fireEvent.click(screen.getByRole("button", { name: "Yearly" }));
   expect(screen.getByText("£3,990 a year")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Choose Pro" }));
+  fireEvent.click(screen.getByRole("button", { name: "Contact us about Pro" }));
   const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-  type(/Brand name/, "Acme Gold");
+  // The example name in the preview is never what is sent.
+  expect((screen.getByLabelText(/^Brand name/) as HTMLInputElement).value).toBe("");
+  type(/^Brand name/, "Acme Gold");
   type(/Your name/, "Sam");
   type(/^Email/, "sam@example.com");
   fireEvent.click(screen.getByRole("button", { name: "Email me a code" }));
   type((await screen.findByLabelText(/Code/)) && /Code/, "12345678");
-  fireEvent.click(screen.getByRole("button", { name: "Send application" }));
-  expect(await screen.findByText(/Your application is in/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  expect(await screen.findByText(/We have your message/)).toBeTruthy();
   expect(sent["/v1/partners/apply"]).toMatchObject({ brand: "Acme Gold", plan: "pro", billing: "annual", company_fax: "" });
   expect(sent["/v1/partners/confirm"]).toEqual({ token: "tok", code: "12345678" });
 });
@@ -78,7 +80,7 @@ it("offers nothing on a brand without partners", () => {
   stub();
   page(false);
   expect(screen.getByText("Field Guide does not offer white-label brands here.")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /Choose/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Contact us/ })).toBeNull();
 });
 
 it("creates a brand only after the owner confirms the approval", async () => {
@@ -107,8 +109,9 @@ it("a partner joins free, and pay is tied to white-label sales only", async () =
       <AffiliatesPage />
     </AppProvider>,
   );
-  expect(await screen.findByText(/Commission comes only from white-label sales/)).toBeTruthy();
-  expect(screen.queryByLabelText(/introduced you/)).toBeNull();
+  expect(await screen.findByText(/Commission only comes from white-label sales/)).toBeTruthy();
+  expect(screen.getByText(/On the £399 plan that’s £59.85 a month/)).toBeTruthy();
+  expect(screen.queryByLabelText(/partner who told you/)).toBeNull();
   fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Ann" } });
   fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "ann@example.com" } });
   fireEvent.click(screen.getByRole("button", { name: "Email me a code" }));

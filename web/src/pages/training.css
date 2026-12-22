@@ -507,6 +507,11 @@
   gap: 1.15rem;
 }
 
+.tr-tools-grid h2 {
+  font-size: 1rem;
+  margin: 20px 0 6px;
+}
+
 .tr-form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));

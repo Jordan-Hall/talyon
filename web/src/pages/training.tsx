@@ -102,7 +102,7 @@ function FreeSeoTools() {
     <div className="tr-tools-grid">
       <section className="tr-card">
         <p className="tr-eyebrow">Free Risk Tool #1</p>
-        <h3>Position Size Calculator (Gold, Forex, Indices &amp; BTC)</h3>
+        <h2>Position Size Calculator (Gold, Forex, Indices &amp; BTC)</h2>
         <p className="tr-muted">
           Calculate exact lots before clicking Buy or Sell so one stop-out never breaks your daily limit.
         </p>
@@ -157,7 +157,7 @@ function FreeSeoTools() {
 
       <section className="tr-card">
         <p className="tr-eyebrow">Free Risk Tool #2 &amp; #3</p>
-        <h3>Monte Carlo Risk-of-Ruin &amp; R-Multiple Expectancy</h3>
+        <h2>Monte Carlo Risk-of-Ruin &amp; R-Multiple Expectancy</h2>
         <p className="tr-muted">
           400-run seeded drawdown simulator showing how position risk controls your chance of blowing a prop or personal account.
         </p>
@@ -211,7 +211,7 @@ function FreeSeoTools() {
 
       <section className="tr-card">
         <p className="tr-eyebrow">Free Risk Tool #4</p>
-        <h3>Live Gold &amp; Forex Session Clock ({sessions.utcClock})</h3>
+        <h2>Live Gold &amp; Forex Session Clock ({sessions.utcClock})</h2>
         <p className="tr-muted">
           {sessions.overlapActive
             ? "London / New York overlap is ACTIVE — peak XAU/USD liquidity window."

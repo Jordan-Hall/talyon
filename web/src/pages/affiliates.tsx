@@ -1,14 +1,14 @@
 // Partners: introduce white-label brands and earn commission on what they pay.
 // Nothing is earned for joining or for bringing in other partners.
 
-import { useState } from "react";
-import "./partners.css";
+import { useState, type ReactNode } from "react";
 import { array, bool, nullable, num, object, str, type Infer } from "../api/decode";
 import { request } from "../api/http";
 import { siteOf } from "../api/types";
 import { useApp } from "../app/context";
 import { Link } from "../app/router";
 import { money } from "../partners/plans";
+import { SitePage } from "../site/SitePage";
 import { ErrorNote, Field, Loading, Notice, Page, useLoad, useSubmit } from "../ui/ui";
 import { offerDecoder } from "./partners";
 
@@ -27,62 +27,104 @@ export function AffiliatesPage() {
   const [offer] = useLoad(() => request("/v1/partners/plans", offerDecoder), []);
   const [tab, setTab] = useState<"join" | "statement">("join");
   const [statement, setStatement] = useState<Statement | null>(null);
-  if (!site.partners || (offer.state === "ready" && offer.value.referral_percent === 0))
+  if (!site.partners || offer.state !== "ready" || offer.value.referral_percent === 0)
     return (
-      <Page title="Partners">
-        <p>{site.name} does not have a partner programme here.</p>
-        <Link to="/">Go to Home</Link>
-      </Page>
-    );
-  if (offer.state === "failed")
-    return (
-      <Page title="Partners">
-        <ErrorNote message={offer.message} />
-      </Page>
-    );
-  if (offer.state !== "ready")
-    return (
-      <Page title="Partners">
-        <Loading what="the partner programme" />
-      </Page>
+      <Plain title="Partners">
+        {!site.partners || offer.state === "ready" ? (
+          <>
+            <p>{site.name} does not have a partner programme here.</p>
+            <Link to="/">Go to Home</Link>
+          </>
+        ) : offer.state === "failed" ? (
+          <ErrorNote message={offer.message} />
+        ) : (
+          <Loading what="the partner programme" />
+        )}
+      </Plain>
     );
   const o = offer.value;
   if (statement) return <StatementView s={statement} />;
+  const joining = tab === "join";
+  // A real plan's own price, so the example is always one we charge.
+  const example = o.plans[Math.floor(o.plans.length / 2)];
   return (
-    <Page
-      title="Introduce a brand, earn commission"
-      intro={`Know a trader or community who should run ${site.name} under their own name? Become a partner and earn a share of what they pay us.`}
-    >
-      <section className="pt-steps" aria-labelledby="earn-title">
-        <h2 id="earn-title">How it works</h2>
-        <ol>
-          <li>Join free. We review every partner, then email you a code.</li>
-          <li>Your brand enters that code when it applies for white label.</li>
+    <SitePage>
+      <section className="st-wall">
+        <div className="st-wrap st-top st-end st-split st-middle">
+          <div className="st-stack">
+            <h1 className="st-h1 st-h1-side">You know someone who should run this.</h1>
+            <p className="st-lead st-w50">
+              Introduce a trader or community that wants {site.name} under its own name. When they pay us for hosting, you get
+              a share.
+              {example &&
+                ` On the ${money(example.monthly)} plan that’s ${money((example.monthly * o.referral_percent) / 100)} a month.`}
+            </p>
+          </div>
+          <p className="st-note st-hand st-promise">
+            <strong>{o.referral_percent}% of every payment</strong>
+            <span>for {o.referral_months} months from their first one</span>
+          </p>
+        </div>
+      </section>
+
+      <section className="st-wrap st-pad st-stack-wide">
+        <ol className="st-thirds st-plainlist st-ruled">
           <li>
-            When we approve the brand and it pays, you earn {o.referral_percent}% of each payment, before tax, for{" "}
-            {o.referral_months} months from its first one. A refund takes back the commission on that payment.
+            <span className="st-num">1</span>
+            <h2 className="st-h3">Join for free</h2>
+            <p className="st-p">We review every partner, then email you a code.</p>
+          </li>
+          <li>
+            <span className="st-num">2</span>
+            <h2 className="st-h3">They use your code</h2>
+            <p className="st-p">Send your link, or have them type the code when they contact us.</p>
+          </li>
+          <li>
+            <span className="st-num">3</span>
+            <h2 className="st-h3">They pay, you earn</h2>
+            <p className="st-p">
+              Your share is worked out before tax. If we refund a payment, the commission on it goes back too.
+            </p>
           </li>
         </ol>
-        <p>
-          Commission comes only from white-label sales. Nothing is paid for joining, and nothing for signing up other
+        <p className="st-lead st-w64">
+          <strong>Commission only comes from white-label sales.</strong> Nobody is paid for joining, or for signing up other
           partners.
           {o.referral_override_percent > 0 &&
-            ` If a partner you introduced makes a sale, up to ${o.referral_override_percent} of their ${o.referral_percent} percentage points go to you. It goes no further than that one step.`}
-        </p>
-        <p>
-          Want your own brand instead? <Link to="/partners">See the white-label plans</Link>
+            ` If a partner you introduced makes a sale, up to ${o.referral_override_percent} of their ${o.referral_percent} percentage points go to you, and it stops there.`}
         </p>
       </section>
-      <section className="pt-apply" aria-labelledby="partner-title">
-        <h2 id="partner-title">{tab === "join" ? "Join" : "See my sales"}</h2>
-        <SignIn key={tab} joining={tab === "join"} override={o.referral_override_percent > 0} done={setStatement} />
-        <p>
-          <button type="button" className="button" onClick={() => setTab(tab === "join" ? "statement" : "join")}>
-            {tab === "join" ? "Already a partner? See my sales" : "Not a partner yet? Join"}
-          </button>
-        </p>
+
+      <section className="st-raised">
+        <div className="st-wrap st-pad st-split">
+          <div className="st-stack">
+            <h2 className="st-h2">{joining ? "Join" : "See your sales"}</h2>
+            <p className="st-p st-w44">
+              {joining
+                ? "It takes a minute. Your code starts working once we have approved you."
+                : "Your code, your link, each sale, and what you are owed."}
+            </p>
+            <button type="button" className="st-btn2" onClick={() => setTab(joining ? "statement" : "join")}>
+              {joining ? "Already a partner? See your sales" : "New here? Join instead"}
+            </button>
+            <p className="st-p">
+              Want your own brand instead? <Link to="/partners">See what hosting costs</Link>.
+            </p>
+          </div>
+          <SignIn key={tab} joining={joining} override={o.referral_override_percent > 0} done={setStatement} />
+        </div>
       </section>
-    </Page>
+    </SitePage>
+  );
+}
+
+function Plain({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <SitePage>
+      <div className="st-wrap st-pad">
+        <Page title={title}>{children}</Page>
+      </div>
+    </SitePage>
   );
 }
 
@@ -107,27 +149,28 @@ function SignIn({ joining, override, done }: { joining: boolean; override: boole
   });
   if (token)
     return (
-      <form onSubmit={confirm.submit}>
+      <form className="st-form" onSubmit={confirm.submit}>
         <p>Check {email} for an 8-digit code. It works for an hour.</p>
         <Field label="Code" value={code} onValue={setCode} inputMode="numeric" autoComplete="one-time-code" required />
         <ErrorNote message={confirm.error} />
-        <button className="button primary" disabled={confirm.busy}>Continue</button>
-        <button type="button" className="button" onClick={() => setToken(null)}>Change my details</button>
+        <button className="st-btn" disabled={confirm.busy}>Continue</button>
+        <button type="button" className="st-btn2" onClick={() => setToken(null)}>Change my details</button>
       </form>
     );
   return (
-    <form onSubmit={send.submit}>
+    <form className="st-form" onSubmit={send.submit}>
       {joining && <Field label="Your name" value={name} onValue={setName} maxLength={80} autoComplete="name" required />}
       <Field label="Email" type="email" value={email} onValue={setEmail} autoComplete="email" required />
       {joining && (
         <>
           <Field label="Website or social page (optional)" value={website} onValue={setWebsite} maxLength={200} />
-          {override && <Field label="Code of the partner who introduced you (optional)" value={introducedBy} onValue={setIntroducedBy} maxLength={12} inputMode="numeric" />}
-          <input className="pt-fax" name="company_fax" aria-hidden="true" tabIndex={-1} autoComplete="off" value={fax} onChange={(e) => setFax(e.target.value)} />
+          {override && <Field label="Code of the partner who told you (optional)" value={introducedBy} onValue={setIntroducedBy} maxLength={12} inputMode="numeric" />}
+          <input className="st-trap" name="company_fax" aria-hidden="true" tabIndex={-1} autoComplete="off" value={fax} onChange={(e) => setFax(e.target.value)} />
         </>
       )}
       <ErrorNote message={send.error} />
-      <button className="button primary" disabled={send.busy}>Email me a code</button>
+      <button className="st-btn" disabled={send.busy}>Email me a code</button>
+      <p className="st-s st-soft">The code has 8 digits and lasts an hour. There’s no password to remember.</p>
     </form>
   );
 }
@@ -135,7 +178,7 @@ function SignIn({ joining, override, done }: { joining: boolean; override: boole
 function StatementView({ s }: { s: Statement }) {
   const link = `${location.origin}/partners?partner=${s.code}`;
   return (
-    <Page title={`Hello, ${s.name}`}>
+    <Plain title={`Hello, ${s.name}`}>
       {s.status === "waiting" ? (
         <Notice>Your request is in. We will email you once it has been reviewed.</Notice>
       ) : (
@@ -143,11 +186,11 @@ function StatementView({ s }: { s: Statement }) {
           <p>
             Your code is <strong>{s.code}</strong>. Or send this link: <a href={link}>{link}</a>
           </p>
-          <p className="pt-price">{money(s.owed)} to be paid to you</p>
+          <p className="st-sum">{money(s.owed)} to be paid to you</p>
           {s.entries.length === 0 ? (
             <p>No sales yet. A sale shows here when a brand you introduced pays.</p>
           ) : (
-            <div className="table-wrap">
+            <div className="st-table">
               <table>
                 <thead>
                   <tr>
@@ -175,6 +218,6 @@ function StatementView({ s }: { s: Statement }) {
           )}
         </>
       )}
-    </Page>
+    </Plain>
   );
 }

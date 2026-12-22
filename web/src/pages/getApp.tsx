@@ -1,65 +1,17 @@
-// Downloads & install hub: Android APK (from the hub's live update feed),
-// native desktop apps (Windows, macOS, Linux), and browser trading desk access.
+// Get the app: Android from the hub's own release feed, the desktop launchers
+// (the website in its own window), and what an iPhone can do today.
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
-import { siteOf, type AppRelease, type BrandSite } from "../api/types";
+import { siteOf, type AppRelease } from "../api/types";
 import { useApp } from "../app/context";
 import { Link } from "../app/router";
-import { brandUrls } from "../brand/urls";
-import { ErrorNote, Loading, Page, useLoad } from "../ui/ui";
+import { MiniCandles } from "../site/candles";
+import { SitePage } from "../site/SitePage";
+import { ErrorNote, Loading, useLoad } from "../ui/ui";
 
 export type PlatformId = "android" | "windows" | "macos" | "linux" | "ios" | "other";
-export type DesktopOsId = "windows" | "macos" | "linux";
-
-export interface DesktopPlatform {
-  id: DesktopOsId;
-  name: string;
-  shortBenefit: string;
-  speed: string;
-  security: string;
-  requirements: string;
-  summary: string;
-  outputLabel: string;
-}
-
-// What is published today starts the website in a browser window. These words say so until a
-// native desktop build is what the links really download.
-export const DESKTOP_PLATFORMS: DesktopPlatform[] = [
-  {
-    id: "windows",
-    name: "Windows",
-    shortBenefit: "Opens {brand} in its own window",
-    speed: "{brand} on the web, in its own window",
-    security: "Not code signed, so Windows may warn you. Updates are checked against their SHA-256",
-    requirements: "Windows 10 or 11 (64-bit) with Edge, Chrome or Brave",
-    summary:
-      "A small installer that adds Start Menu and Desktop shortcuts and opens {brand} in its own browser window.",
-    outputLabel: "{brand} launcher for Windows (.exe)",
-  },
-  {
-    id: "macos",
-    name: "macOS",
-    shortBenefit: "Opens {brand} in its own window",
-    speed: "{brand} on the web, in its own window",
-    security: "Not signed or notarised by Apple, so macOS may ask you to allow it. Updates are checked against their SHA-256",
-    requirements: "macOS with Chrome, Brave or Edge; otherwise it opens your default browser",
-    summary:
-      "A small launcher that opens {brand} in its own browser window.",
-    outputLabel: "{brand} launcher for macOS",
-  },
-  {
-    id: "linux",
-    name: "Linux",
-    shortBenefit: "Opens {brand} in its own window",
-    speed: "{brand} on the web, in its own window",
-    security: "The APT repository is signed. The Arch package is not",
-    requirements: "Ubuntu, Debian, Mint, Fedora, RHEL, openSUSE or Arch, with a browser",
-    summary:
-      "A small package that adds {brand} to your applications menu and opens it in its own browser window. It updates with your system.",
-    outputLabel: "{brand} launcher for Linux (APT / DNF / Pacman)",
-  },
-];
+type Device = Exclude<PlatformId, "other">;
 
 export function detectPlatform(userAgent: string): PlatformId {
   const ua = userAgent.toLowerCase();
@@ -76,309 +28,224 @@ export function sizeLabel(bytes: number): string | null {
   return `${(bytes / 1_000_000).toFixed(bytes >= 10_000_000 ? 0 : 1)} MB`;
 }
 
-function initialDesktopOs(detected: PlatformId): DesktopOsId {
-  if (typeof window !== "undefined") {
-    const param = new URLSearchParams(window.location.search).get("os");
-    if (param === "windows" || param === "macos" || param === "linux") return param;
-  }
-  if (detected === "windows" || detected === "macos" || detected === "linux") return detected;
-  return "windows";
-}
-
-function AndroidRelease({
-  release,
-  href,
-  site,
-}: {
-  site: BrandSite;
-  release: AppRelease | null;
-  href: string;
-}) {
-  const size = release ? sizeLabel(release.size) : null;
-  return (
-    <div className="install-split card">
-      <div className="install-split-copy">
-        <span className="eyebrow">{site.name} · Android</span>
-        <h2 className="card-title">
-          {release ? (
-            <>
-              Version {release.version_name}
-              {size && <span className="muted"> · {size}</span>}
-            </>
-          ) : (
-            `${site.name} for Android`
-          )}
-        </h2>
-        <p className="muted small">
-          {site.signal_free ? "No signal channels included. " : ""}Live charts across markets, a free
-          demo desk and automatic updates.
-        </p>
-        <div className="platform-actions">
-          <a className="button primary" href={href} download>
-            Download {site.name} (Android)
-          </a>
-        </div>
-        <h3>Installing on Android</h3>
-        <ol className="steps">
-          <li>Tap the button above and open the downloaded file on your phone.</li>
-          <li>If Android asks, allow your browser to install apps.</li>
-          <li>Start practising anonymously right away — or sign in whenever you are ready.</li>
-        </ol>
-        <p className="muted small">
-          The app tells you when there is an update and asks before installing it.
-        </p>
-      </div>
-      <figure className="phone-frame install-preview">
-        <img
-          src="/screens/chart-zones.webp"
-          alt="Mobile chart view with live levels and quick order bar"
-          width={720}
-          height={1435}
-          loading="lazy"
-        />
-      </figure>
-    </div>
-  );
-}
+const version = (name: string, bytes: number | undefined) => {
+  const size = bytes ? sizeLabel(bytes) : null;
+  return `Version ${name}${size ? `, ${size}` : ""}`;
+};
 
 type LinuxTab = "quick" | "apt" | "dnf" | "arch";
+const LINUX_TABS: [LinuxTab, string][] = [
+  ["quick", "One line"],
+  ["apt", "Ubuntu and Debian"],
+  ["dnf", "Fedora and RHEL"],
+  ["arch", "Arch"],
+];
 
 /** The commands for this brand's own packages, from the domain the page came from. */
 export function linuxCommands(origin: string, pkg: string): Record<LinuxTab, string> {
   return {
-  quick: `curl -fsSL ${origin}/pkg/install.sh | sh`,
-  apt: [
-    `sudo mkdir -p /etc/apt/keyrings`,
-    `curl -fsSL ${origin}/pkg/gpg.asc | sudo tee /etc/apt/keyrings/${pkg}.asc >/dev/null`,
-    `echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/${pkg}.asc] ${origin}/pkg/apt stable main" | sudo tee /etc/apt/sources.list.d/${pkg}.list >/dev/null`,
-    `sudo apt update && sudo apt install -y ${pkg}`,
-  ].join("\n"),
-  dnf: [
-    `curl -fsSL ${origin}/pkg/rpm/${pkg}.repo | sudo tee /etc/yum.repos.d/${pkg}.repo >/dev/null`,
-    `sudo dnf install -y ${pkg}`,
-  ].join("\n"),
-  arch: [
-    `printf '\\n[${pkg}]\\nSigLevel = Optional TrustAll\\nServer = ${origin}/pkg/arch/\$arch\\n' | sudo tee -a /etc/pacman.conf >/dev/null`,
-    `sudo pacman -Sy --noconfirm ${pkg}`,
-  ].join("\n"),
+    quick: `curl -fsSL ${origin}/pkg/install.sh | sh`,
+    apt: [
+      `sudo mkdir -p /etc/apt/keyrings`,
+      `curl -fsSL ${origin}/pkg/gpg.asc | sudo tee /etc/apt/keyrings/${pkg}.asc >/dev/null`,
+      `echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/${pkg}.asc] ${origin}/pkg/apt stable main" | sudo tee /etc/apt/sources.list.d/${pkg}.list >/dev/null`,
+      `sudo apt update && sudo apt install -y ${pkg}`,
+    ].join("\n"),
+    dnf: [
+      `curl -fsSL ${origin}/pkg/rpm/${pkg}.repo | sudo tee /etc/yum.repos.d/${pkg}.repo >/dev/null`,
+      `sudo dnf install -y ${pkg}`,
+    ].join("\n"),
+    arch: [
+      `printf '\\n[${pkg}]\\nSigLevel = Optional TrustAll\\nServer = ${origin}/pkg/arch/\$arch\\n' | sudo tee -a /etc/pacman.conf >/dev/null`,
+      `sudo pacman -Sy --noconfirm ${pkg}`,
+    ].join("\n"),
   };
 }
 
-interface DesktopManifest {
-  version: string;
-  publisher?: string;
-  size?: number;
-  url: string;
-  release_notes?: string;
-}
-
-function DesktopApps({ initialOs, site, pkg, files }: {
-  initialOs: DesktopOsId;
-  site: BrandSite;
-  pkg: string;
-  files: string;
-}) {
-  const origin = window.location.origin;
-  const commands = linuxCommands(origin, pkg);
-  const named = (text: string) => text.replaceAll("{brand}", site.name);
-  const [selected, setSelected] = useState<DesktopOsId>(initialOs);
-  const [linuxTab, setLinuxTab] = useState<LinuxTab>("quick");
+function Command({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
-  const [winRelease] = useLoad(
-    async (): Promise<DesktopManifest | null> => {
-      try {
-        const r = await fetch("/pkg/windows/latest.json", {
-          cache: "no-store",
-        });
-        if (r.ok) return (await r.json()) as DesktopManifest;
-      } catch {
-        // fallback to static installer URL below
-      }
-      return null;
-    },
-    [],
-  );
-  const current = DESKTOP_PLATFORMS.find((p) => p.id === selected) ?? DESKTOP_PLATFORMS[0]!;
-  const winManifest = winRelease.state === "ready" ? winRelease.value : null;
-  const winSize = winManifest?.size ? sizeLabel(winManifest.size) : null;
-
-  const copyCmd = (text: string) => {
+  const copy = () => {
     void navigator.clipboard?.writeText(text).then(() => {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     });
   };
-
   return (
-    <section className="card desktop-install-section" aria-labelledby="desktop-apps-title">
-      <span className="eyebrow">{site.name} · Desktop</span>
-      <h2 id="desktop-apps-title" className="card-title">
-        Windows, macOS &amp; Linux
-      </h2>
-      <p className="muted small">
-        These open {site.name} in its own browser window. They are not separate desktop programs.
-      </p>
+    <>
+      <pre className="st-code" tabIndex={0} aria-label="Install command">
+        <code>{text}</code>
+      </pre>
+      <button type="button" className="st-btn" onClick={copy}>
+        {copied ? "Copied" : "Copy the command"}
+      </button>
+    </>
+  );
+}
 
-      <div className="segmented os-tabs" role="tablist" aria-label="Desktop operating system">
-        {DESKTOP_PLATFORMS.map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            role="tab"
-            aria-selected={selected === p.id}
-            aria-pressed={selected === p.id}
-            onClick={() => setSelected(p.id)}
-          >
-            {p.name}
+function Panel({ title, lead, children, steps }: { title: string; lead: string; children?: ReactNode; steps?: ReactNode }) {
+  return (
+    <div className={steps ? "st-split" : undefined}>
+      <div className="st-stack">
+        <h3 className="st-h2 st-h2-small">{title}</h3>
+        <p className="st-lead">{lead}</p>
+        {children}
+      </div>
+      {steps}
+    </div>
+  );
+}
+
+function AndroidPanel({ app, href, browser }: { app: AppRelease | null; href: string; browser: ReactNode }) {
+  const { brand } = useApp();
+  const { name } = siteOf(brand);
+  if (!app)
+    return (
+      <Panel title="No Android app to download yet." lead={`${name} works in Chrome on your phone today. Add it to your home screen to open it like an app.`}>
+        {browser}
+      </Panel>
+    );
+  return (
+    <Panel
+      title="A real app, ready now."
+      lead="It connects straight to your broker. It asks before it installs an update."
+      steps={
+        <ol className="st-steps">
+          <li>Tap the button, then open the file you downloaded.</li>
+          <li>Android may ask to let your browser install apps. Allow it.</li>
+          <li>Practise without an account, or sign in to bring your things across.</li>
+        </ol>
+      }
+    >
+      <a className="st-btn" href={href} download>
+        Download for Android
+      </a>
+      <p className="st-s st-soft">{version(app.version_name, app.size)}</p>
+    </Panel>
+  );
+}
+
+interface DesktopManifest {
+  version: string;
+  size?: number;
+  url: string;
+}
+
+function WindowsPanel({ files }: { files: string }) {
+  const { brand } = useApp();
+  const { name } = siteOf(brand);
+  const [release] = useLoad(async (): Promise<DesktopManifest | null> => {
+    try {
+      const r = await fetch("/pkg/windows/latest.json", { cache: "no-store" });
+      if (r.ok) return (await r.json()) as DesktopManifest;
+    } catch {
+      // The installer has a fixed address too.
+    }
+    return null;
+  }, []);
+  const found = release.state === "ready" ? release.value : null;
+  return (
+    <Panel
+      title={`${name} in its own window.`}
+      lead="This is the website with a Start Menu shortcut, not a separate Windows program. That one is being built."
+      steps={
+        <ol className="st-steps">
+          <li>Open the file. It isn’t code signed yet, so Windows may warn you.</li>
+          <li>Follow the setup to add your shortcuts.</li>
+          <li>Start {name} from the Start Menu. It asks before it installs an update.</li>
+        </ol>
+      }
+    >
+      <a className="st-btn" href={found?.url || `/pkg/windows/${files}-Setup-x64.exe`} download>
+        Download for Windows
+      </a>
+      <p className="st-s st-soft">
+        {found?.version && `${version(found.version, found.size)}. `}Windows 10 or 11 with Edge, Chrome or Brave.
+      </p>
+      <p className="st-p">
+        Prefer winget?{" "}
+        <a href={`/pkg/winget/${files}.yaml`} download>
+          Get the manifest
+        </a>
+        .
+      </p>
+    </Panel>
+  );
+}
+
+function MacPanel({ files, pkg }: { files: string; pkg: string }) {
+  const { brand } = useApp();
+  return (
+    <Panel
+      title={`${siteOf(brand).name} in its own window.`}
+      lead="This opens the website in its own window. The full Mac app is being built."
+      steps={
+        <div className="st-stack">
+          <p className="st-p">
+            Apple hasn’t checked this download, so macOS may ask you to allow it. It works best with Chrome, Brave or Edge.
+          </p>
+          <p className="st-p">
+            Or install it from Terminal. Prefer Homebrew?{" "}
+            <a href={`/pkg/homebrew/${pkg}.rb`} download>
+              Get the formula
+            </a>
+            .
+          </p>
+          <Command text={`curl -fsSL ${window.location.origin}/pkg/install-macos.sh | sh`} />
+        </div>
+      }
+    >
+      <a className="st-btn" href={`/pkg/macos/${files}-macOS.zip`} download>
+        Download for Mac
+      </a>
+    </Panel>
+  );
+}
+
+function LinuxPanel({ pkg }: { pkg: string }) {
+  const [tab, setTab] = useState<LinuxTab>("quick");
+  return (
+    <Panel
+      title="One line, then it’s in your menu."
+      lead="It opens the website in its own window and updates with the rest of your system. The full Linux app is being built."
+    >
+      <div className="st-tabs" role="group" aria-label="Your Linux">
+        {LINUX_TABS.map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>
+            {label}
           </button>
         ))}
       </div>
-
-      <div className="desktop-panel" role="tabpanel">
-        <p>{named(current.summary)}</p>
-        <dl className="desktop-specs">
-          <div>
-            <dt>Speed</dt>
-            <dd>{named(current.speed)}</dd>
-          </div>
-          <div>
-            <dt>Security</dt>
-            <dd>{named(current.security)}</dd>
-          </div>
-          <div>
-            <dt>Works on</dt>
-            <dd>{named(current.requirements)}</dd>
-          </div>
-        </dl>
-
-        {selected === "linux" ? (
-          <div className="desktop-install-box">
-            <strong>Linux packages</strong>
-            <p className="muted small">
-              Updates arrive with your normal system update.
-            </p>
-            <div className="segmented os-tabs" role="tablist" aria-label="Linux package manager">
-              {(
-                [
-                  ["quick", "1-Line Auto"],
-                  ["apt", "Ubuntu / Debian (APT)"],
-                  ["dnf", "Fedora / RHEL (DNF)"],
-                  ["arch", "Arch (Pacman)"],
-                ] as const
-              ).map(([id, lbl]) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={linuxTab === id}
-                  aria-pressed={linuxTab === id}
-                  onClick={() => setLinuxTab(id)}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
-            <pre className="code-block">
-              <code>{commands[linuxTab]}</code>
-            </pre>
-            <div className="platform-actions">
-              <button
-                type="button"
-                className="button primary"
-                onClick={() => copyCmd(commands[linuxTab])}
-              >
-                {copied ? "Copied!" : "Copy Install Command"}
-              </button>
-            </div>
-          </div>
-        ) : selected === "windows" ? (
-          <div className="desktop-install-box">
-            <strong>
-              {site.name} Installer for Windows
-              {winManifest?.version ? ` (v${winManifest.version}${winSize ? ` · ${winSize}` : ""})` : ""}
-            </strong>
-            <p className="muted small">
-              Double-click to install. When it starts it checks for an update and asks before
-              installing it.
-            </p>
-            <div className="platform-actions">
-              <a
-                className="button primary"
-                href={
-                  winManifest?.url ||
-                  `/pkg/windows/${files}-Setup-x64.exe`
-                }
-                download
-              >
-                Download Windows Installer (.exe)
-              </a>
-              <a
-                className="button"
-                href={`/pkg/winget/${files}.yaml`}
-                download
-              >
-                Winget Manifest
-              </a>
-            </div>
-            <ol className="steps">
-              <li>Download and double-click <code>{files}-Setup-x64.exe</code>.</li>
-              <li>Follow the quick setup wizard to add Start Menu &amp; Desktop shortcuts.</li>
-              <li>Launch <strong>{site.name}</strong> from the Start Menu. It opens in Edge, Chrome or Brave.</li>
-            </ol>
-          </div>
-        ) : (
-          <div className="desktop-install-box">
-            <strong>{site.name} for macOS</strong>
-            <p className="muted small">
-              Download the launcher, or install it from Terminal or Homebrew.
-            </p>
-            <pre className="code-block">
-              <code>{`curl -fsSL ${origin}/pkg/install-macos.sh | sh`}</code>
-            </pre>
-            <div className="platform-actions">
-              <a
-                className="button primary"
-                href={`/pkg/macos/${files}-macOS.zip`}
-                download
-              >
-                Download for macOS (.zip)
-              </a>
-              <button
-                type="button"
-                className="button"
-                onClick={() =>
-                  copyCmd(`curl -fsSL ${origin}/pkg/install-macos.sh | sh`)
-                }
-              >
-                {copied ? "Copied!" : "Copy Mac Command"}
-              </button>
-              <a
-                className="button"
-                href={`/pkg/homebrew/${pkg}.rb`}
-                download
-              >
-                Homebrew Formula
-              </a>
-            </div>
-          </div>
-        )}
-      </div>
-    </section>
+      <Command key={tab} text={linuxCommands(window.location.origin, pkg)[tab]} />
+      {tab === "arch" && <p className="st-s st-soft">The Arch package isn’t signed. The Ubuntu and Debian one is.</p>}
+    </Panel>
   );
 }
+
+const DEVICE_NAMES: Record<Device, string> = {
+  android: "Android phone",
+  ios: "iPhone or iPad",
+  windows: "Windows",
+  macos: "Mac",
+  linux: "Linux",
+};
 
 export function GetAppPage() {
   const { hub, user, brand } = useApp();
   const site = siteOf(brand);
+  const { name } = site;
+  const pkg = site.package && site.package_files ? { pkg: site.package, files: site.package_files } : null;
+  const devices: Device[] = pkg ? ["android", "ios", "windows", "macos", "linux"] : ["android", "ios"];
+  const [device, setDevice] = useState<Device>(() => {
+    const asked = new URLSearchParams(window.location.search).get("os") ?? detectPlatform(navigator.userAgent);
+    return devices.find((d) => d === asked) ?? "android";
+  });
   const [release] = useLoad(
     async (): Promise<{ app: AppRelease | null; href: string }> => {
       // A brand may offer another feed's app; its own is the one to fall back to.
       if (site.app !== brand.id) {
         try {
           const r = await fetch(`/v1/app/${site.app}/latest.json`, { cache: "no-store" });
-          if (r.ok) {
-            return { app: (await r.json()) as AppRelease, href: `/v1/app/${site.app}/app.apk` };
-          }
+          if (r.ok) return { app: (await r.json()) as AppRelease, href: `/v1/app/${site.app}/app.apk` };
         } catch {
           // fallback below
         }
@@ -390,60 +257,127 @@ export function GetAppPage() {
     },
     [hub, site.app, brand.id],
   );
-  const detected = detectPlatform(typeof navigator === "undefined" ? "" : navigator.userAgent);
-  const initialOs = initialDesktopOs(detected);
+  const android = release.state === "ready" && release.value.app ? release.value : null;
+  const start = user ? "/trade" : "/chart";
+  const browser = (
+    <Link className="st-btn" to={start}>
+      Open it in the browser
+    </Link>
+  );
+  const rows: [string, string, string][] = [
+    ["Any browser", `Charts, trading${site.training ? " and training" : ""}, nothing to install`, "Encrypted, through our server, which can’t read it"],
+    ...(android ? ([["Android", "Its own app", "Straight from your phone"]] as [string, string, string][]) : []),
+    ...(pkg ? ([["Windows, Mac, Linux", "The website in its own window", "The same way as the browser"]] as [string, string, string][]) : []),
+    ["iPhone and iPad", "The website", "The same way as the browser"],
+  ];
 
   return (
-    <Page
-      title={`Download ${site.name}`}
-      intro={`Install ${site.name} on your phone${site.package ? " or computer" : ""}, or start practising in your browser.`}
-    >
-      {release.state === "loading" && <Loading what="the Android release" />}
-      {release.state === "failed" && <ErrorNote message={release.message} />}
-      {release.state === "ready" && (
-        <AndroidRelease release={release.value.app} href={release.value.href} site={site} />
-      )}
-
-      {site.package && site.package_files && (
-        <DesktopApps initialOs={initialOs} site={site} pkg={site.package} files={site.package_files} />
-      )}
-
-      <div className="download-footer-grid">
-        <div className="card">
-          <h2 className="card-title">Live Charts &amp; Paper Desk</h2>
-          <p className="muted small">
-            Open live multi-asset charts and practise anonymously with zero sign-up straight in
-            Chrome, Safari, Edge, or Firefox — feels just like the mobile app on your phone.
-          </p>
-          <div className="platform-actions">
-            <Link className="button primary" to={user ? "/trade" : "/chart"}>
-              {user ? "Open Trading Desk" : "Open Live Charts"}
-            </Link>
-            <Link className="button" to="/paper">
-              Free Paper Desk
-            </Link>
+    <SitePage>
+      <section className="st-yellow">
+        <div className="st-wrap st-top st-split st-phone-hero">
+          <div className="st-stack">
+            <h1 className="st-h1 st-h1-side">Same rules, whichever screen you’re on.</h1>
+            <p className="st-lead st-w50">
+              Sign in and your charts, notes and accounts come with you. The browser needs no install.
+              {android && " Android has its own app, ready now."}
+            </p>
+            <div className="st-row">
+              {android && (
+                <a className="st-btn" href={android.href} download>
+                  Download for Android
+                </a>
+              )}
+              <Link className={android ? "st-btn2" : "st-btn"} to={start}>
+                Open it in the browser
+              </Link>
+            </div>
+          </div>
+          <div className="st-phone" aria-hidden="true">
+            <div className="st-phone-cut">
+              <div className="st-phone-body">
+                <div>
+                  <div className="st-phone-top">
+                    <strong>XAUUSD</strong>
+                    <span>M15</span>
+                    <span>Paper</span>
+                  </div>
+                  <MiniCandles />
+                  <div className="st-phone-trade">
+                    <span>▼ Sell</span>
+                    <span>▲ Buy</span>
+                  </div>
+                  <div className="st-phone-tabs">
+                    <span>Home</span>
+                    <span>Signals</span>
+                    <strong>Chart</strong>
+                    <span>Trades</span>
+                    <span>History</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="st-note st-hand st-phone-note">not from bed, not at 2am</div>
           </div>
         </div>
-        {site.training && (
-        <div className="card">
-          <h2 className="card-title">Training Academy</h2>
-          <p className="muted small">
-            Start with our Risk &amp; Readiness foundation and work through all 9 structured
-            courses with Read or Audio Listen mode.
-          </p>
-          <div className="platform-actions">
-            <a
-              className="button"
-              href={brandUrls().training}
-              target="_blank"
-              rel="noreferrer"
+      </section>
+
+      <section className="st-wrap st-pad st-stack-wide">
+        <h2 className="st-h2">What are you holding?</h2>
+        <div className="st-tabs" role="group" aria-label="Your device">
+          {devices.map((d) => (
+            <button key={d} type="button" aria-pressed={d === device} onClick={() => setDevice(d)}>
+              {DEVICE_NAMES[d]}
+            </button>
+          ))}
+        </div>
+        <div className="st-device">
+          {device === "android" &&
+            (release.state === "ready" ? (
+              <AndroidPanel {...release.value} browser={browser} />
+            ) : release.state === "failed" ? (
+              <ErrorNote message={release.message} />
+            ) : (
+              <Loading what="the Android release" />
+            ))}
+          {device === "ios" && (
+            <Panel
+              title="No iPhone app yet. The browser works today."
+              lead={`Open ${name} in Safari and add it to your Home Screen. We’re building the iPhone app and won’t put a date on it until it’s ready.`}
             >
-              Open Training Academy ↗
-            </a>
+              {browser}
+            </Panel>
+          )}
+          {device === "windows" && pkg && <WindowsPanel files={pkg.files} />}
+          {device === "macos" && pkg && <MacPanel {...pkg} />}
+          {device === "linux" && pkg && <LinuxPanel pkg={pkg.pkg} />}
+        </div>
+      </section>
+
+      <section className="st-wall">
+        <div className="st-wrap st-pad st-stack-wide">
+          <h2 className="st-h2">Where each one is up to.</h2>
+          <div className="st-table">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Device</th>
+                  <th scope="col">What you get today</th>
+                  <th scope="col">How it reaches your broker</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(([what, gets, how]) => (
+                  <tr key={what}>
+                    <th scope="row">{what}</th>
+                    <td>{gets}</td>
+                    <td>{how}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
-        )}
-      </div>
-    </Page>
+      </section>
+    </SitePage>
   );
 }

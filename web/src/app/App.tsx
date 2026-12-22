@@ -22,6 +22,8 @@ import { EventPage, EventsPage, MyRsvpsPage, PlacePage } from "../pages/events";
 import { HistoryPage } from "../pages/history";
 import { HomePage } from "../pages/home";
 import { LandingPage } from "../pages/landing";
+import { PublicFrame } from "../site/PublicFrame";
+import { TrainingLanding } from "../site/TrainingLanding";
 import {
   JournalEntryPage,
   JournalSettingsPage,
@@ -136,6 +138,7 @@ function Content({ route, appearance }: { route: Route; appearance: ReactNode })
     const host =
       typeof window !== "undefined" ? window.location.hostname.toLowerCase() : "";
     if (host.startsWith("training.")) {
+      if (!user) return <TrainingLanding />;
       return (
         <Suspense fallback={<Loading what="training platform" />}>
           <TrainingPage initialTab="curriculum" />
@@ -151,6 +154,7 @@ function Content({ route, appearance }: { route: Route; appearance: ReactNode })
     }
     return user ? <HomePage /> : <LandingPage />;
   }
+  if (route.page === "training" && route.tab === "curriculum" && !route.slug && !user) return <TrainingLanding />;
   if (MEMBERS_ONLY.has(route.page) && !user) return <Redirect to="/sign-in" from={currentNavigationPath(window.location)} />;
   if (SIGNED_OUT_ONLY.has(route.page) && user) return <Redirect to="/" />;
   // A one-time password from staff opens nothing until it is replaced.
@@ -490,6 +494,15 @@ export function App() {
       <PalettePicker choice={palette} onChoice={setPalette} />
     </>
   );
+
+  // A visitor's pages have their own frame and theme. The chart and the practice desk are the app, and keep its frame.
+  if (!user && !restoring && page !== "chart" && page !== "paper") {
+    return (
+      <PublicFrame route={route}>
+        <Content route={route} appearance={null} />
+      </PublicFrame>
+    );
+  }
 
   if (popout.popout) {
     return (

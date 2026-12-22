@@ -106,38 +106,35 @@ const site = {
 
 it("gives a brand no downloads, training or name but its own", async () => {
   renderAt("/app", closed);
-  expect(await screen.findByRole("heading", { name: "Download Partner Brand" })).toBeTruthy();
-  expect(screen.queryByRole("heading", { name: /Windows, macOS & Linux/ })).toBeNull();
-  expect(screen.queryByText("Training Academy")).toBeNull();
+  expect(await screen.findByRole("heading", { name: "No Android app to download yet." })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Windows" })).toBeNull();
+  for (const link of ["Training", "White label", "Earn commission"]) expect(screen.queryByRole("link", { name: link })).toBeNull();
   expect(document.body.innerHTML).not.toMatch(/Talyon|talyon|talyon/i);
 });
 
 it("offers a brand's own desktop packages from the domain it was opened on", async () => {
   renderAt("/app", { ...closed, site });
-  expect(await screen.findByRole("heading", { name: /Windows, macOS & Linux/ })).toBeTruthy();
-  fireEvent.click(screen.getByRole("tab", { name: "Linux" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Linux" }));
   expect(document.body.innerHTML).toContain(`${window.location.origin}/pkg/install.sh`);
-  fireEvent.click(screen.getByRole("tab", { name: "Arch (Pacman)" }));
+  fireEvent.click(screen.getByRole("button", { name: "Arch" }));
   expect(document.body.textContent).toContain("printf '\\n[own-app]");
   expect(document.body.textContent).toContain("/pkg/arch/$arch\\n'");
   expect(document.body.innerHTML).not.toMatch(/Talyon|talyon|talyon/i);
 });
 
-it("shows the public app and native desktop showcase at / for signed-out visitors", async () => {
+it("shows the public home page at / for signed-out visitors", async () => {
   renderAt("/", closed);
   expect(
-    await screen.findByRole("heading", { name: "Trade with discipline." }),
+    await screen.findByRole("heading", { name: "The note on your monitor, except it works." }),
   ).toBeTruthy();
   expect(window.location.pathname).toBe("/");
-  // The landing page of 29 Nov: one downloads section with the Android app and the desktop apps.
-  expect(screen.getByRole("heading", { name: /app on every device/i })).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "Android App" })).toBeTruthy();
+  expect(document.body.innerHTML).not.toMatch(/talyon/i);
   expect(screen.getAllByRole("link", { name: /Sign in/i }).length).toBeGreaterThan(0);
 });
 
 it("sends a signed-out visitor to sign in, and hides sign-up when the brand has it closed", async () => {
   renderAt("/signals", closed);
-  expect(await screen.findByRole("heading", { name: "Sign in" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeTruthy();
   expect(window.location.pathname).toBe("/sign-in");
   expect(screen.queryByRole("link", { name: "Create account" })).toBeNull();
   expect(
@@ -193,10 +190,10 @@ it("offers sign-up when the brand has it open, with no MT5 password anywhere", a
     await screen.findByRole("heading", { name: "Create your account" }),
   ).toBeTruthy();
   expect(screen.getAllByLabelText(/password/i, { selector: "input" })).toHaveLength(1);
-  // Signed out, the app page is one tap away and says plainly when a brand has no build.
-  fireEvent.click(screen.getByRole("link", { name: "Apps" }));
+  // Signed out, the app page is one tap away.
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Apps" }));
   expect(
-    await screen.findByRole("heading", { name: /Windows, macOS & Linux/ }),
+    await screen.findByRole("button", { name: "Windows" }),
   ).toBeTruthy();
   expect(window.location.pathname).toBe("/app");
 });
@@ -229,7 +226,7 @@ it("closes navigation after route changes and Escape without losing section acce
 
 it("requires sign-in before exposing the local broker connection form", async () => {
   renderAt("/trade/local", closed);
-  expect(await screen.findByRole("heading", {name: "Sign in"})).toBeTruthy();
+  expect(await screen.findByRole("heading", {name: "Welcome back"})).toBeTruthy();
   expect(window.location.pathname).toBe("/sign-in");
   expect(screen.queryByRole("heading", {name: "Log in to MT5"})).toBeNull();
 });
