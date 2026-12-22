@@ -177,10 +177,15 @@ pub async fn site(
 ) -> ApiResult<Json<Value>> {
     let host = request_host(&uri, &headers).ok_or_else(ApiError::not_found)?;
     let t = brand_for_host(&hub, &host)?.ok_or_else(ApiError::not_found)?;
-    let mut brand = super::brand::public_brand(&t);
-    brand["site"] = site_offer(&hub, &t);
+    Ok(Json(site_info(&hub, &t)))
+}
+
+/// What the site is told about itself: `GET /v1/site`, and inside index.html.
+fn site_info(hub: &Hub, t: &store::Tenant) -> Value {
+    let mut brand = super::brand::public_brand(t);
+    brand["site"] = site_offer(hub, t);
     brand["broker_websocket_origins"] = serde_json::json!(hub.cfg.web.broker_websocket_origins);
-    Ok(Json(brand))
+    brand
 }
 
 /// What this brand's public website is called and offers for download.
@@ -352,9 +357,10 @@ fn brand_head(t: &store::Tenant, host: &str) -> String {
     head
 }
 
-/// index.html with its marked block replaced by the brand's own. A build
+/// index.html with its marked block replaced by the brand's own, and the
+/// answer of `GET /v1/site` in a meta tag: the app starts without asking. A build
 /// without the marks is served as it is.
-fn brand_page(page: Vec<u8>, t: &store::Tenant, host: &str) -> Vec<u8> {
+fn brand_page(page: Vec<u8>, t: &store::Tenant, host: &str, info: &Value) -> Vec<u8> {
     const START: &str = "<!--brand-head-->";
     const END: &str = "<!--/brand-head-->";
     let Ok(text) = std::str::from_utf8(&page) else {
@@ -367,9 +373,10 @@ fn brand_page(page: Vec<u8>, t: &store::Tenant, host: &str) -> Vec<u8> {
         return page;
     }
     format!(
-        "{}{}{}",
+        "{}{}<meta name=\"hub-site\" content=\"{}\" />\n{}",
         &text[..a],
         brand_head(t, host),
+        html_escape(&info.to_string()),
         &text[b + END.len()..]
     )
     .into_bytes()
@@ -426,8 +433,10 @@ pub async fn fallback(AxState(hub): AxState<State>, req: Request) -> Response {
     let Some(host) = request_host(req.uri(), req.headers()) else {
         return not_found();
     };
+    let info;
     let brand = match brand_for_host(&hub, &host) {
         Ok(Some(mut t)) => {
+            info = site_info(&hub, &t);
             if let Some(name) = hub.cfg.web.sites.get(&t.id).and_then(|s| s.name.clone()) {
                 t.name = name;
             }
@@ -495,7 +504,7 @@ pub async fn fallback(AxState(hub): AxState<State>, req: Request) -> Response {
         return not_found();
     };
     let bytes = if file.file_name().is_some_and(|n| n == "index.html") {
-        brand_page(bytes, &brand, &host)
+        brand_page(bytes, &brand, &host, &info)
     } else {
         bytes
     };
@@ -534,12 +543,22 @@ mod tests {
         t.has_logo = true;
         // The built page is not in the hub's own source tree.
         let built = "<head><!--brand-head--><title>Trading platform</title><!--/brand-head--><script src=\"/app.js\"></script></head>";
-        let page = String::from_utf8(brand_page(built.into(), &t, "tmt.example")).unwrap();
+        let page = String::from_utf8(brand_page(
+            built.into(),
+            &t,
+            "tmt.example",
+            &serde_json::json!({"id": "tmt", "name": "T<M> & \"T\""}),
+        ))
+        .unwrap();
         assert!(
             page.contains("<title>T&lt;M&gt; &amp; &quot;T&quot;</title>"),
             "{page}"
         );
         assert!(page.contains("https://tmt.example/v1/tenants/tmt/logo"));
+        assert!(
+            page.contains("<meta name=\"hub-site\" content=\"{&quot;id&quot;:&quot;tmt&quot;,&quot;name&quot;:&quot;T&lt;M&gt; &amp; \\&quot;T\\&quot;&quot;}\" />"),
+            "{page}"
+        );
         assert!(!page.contains("Trading platform") && !page.contains("brand-head"));
         assert!(
             page.contains("src=\"/app.js\""),
@@ -548,7 +567,10 @@ mod tests {
         for other in ["talyon", "talyon", "kedge"] {
             assert!(!page.to_lowercase().contains(other), "{other}");
         }
-        assert_eq!(brand_page(b"plain".to_vec(), &t, "x"), b"plain");
+        assert_eq!(
+            brand_page(b"plain".to_vec(), &t, "x", &Value::Null),
+            b"plain"
+        );
         let m = brand_manifest(&t);
         assert_eq!(
             (m["name"].as_str(), m["theme_color"].as_str()),

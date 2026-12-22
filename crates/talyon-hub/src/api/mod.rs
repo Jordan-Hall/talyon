@@ -61,6 +61,10 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, delete, get, patch, post, put};
 use axum::{Json, Router};
 use serde_json::json;
+use tower_http::compression::CompressionLayer;
+use tower_http::compression::predicate::{
+    DefaultPredicate, NotForContentType, Predicate, SizeAbove,
+};
 
 use crate::auth::Claims;
 use crate::caps::{self, Cap, Scope};
@@ -135,8 +139,24 @@ impl Routes {
                 cors::installed,
             ))
             .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+            .layer(compression())
             .with_state(self.hub)
     }
+}
+
+/// Gzip for replies over a packet or so. The members' edge is an ocean away
+/// from the hub, and each doubling of a reply beyond the first 14 KB costs
+/// another round trip. Never event streams (they must not wait in a
+/// compressor), nor images, app packages and archives (compressed already).
+fn compression() -> tower_http::compression::CompressionLayer<impl Predicate> {
+    CompressionLayer::new().compress_when(
+        DefaultPredicate::new()
+            .and(SizeAbove::new(1024))
+            .and(NotForContentType::const_new("application/vnd.android.package-archive"))
+            .and(NotForContentType::const_new("application/octet-stream"))
+            .and(NotForContentType::const_new("application/zip"))
+            .and(NotForContentType::const_new("font/")),
+    )
 }
 
 pub fn router(hub: Arc<Hub>) -> Router {

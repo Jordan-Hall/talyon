@@ -20,6 +20,8 @@ serde = { version = "1", default-features = false, features = ["derive", "alloc"
 serde_json = { version = "1", optional = true }
 
 [dev-dependencies]
+# examples/wire_bench.rs: what compression does to the frames.
+flate2 = "1"
 serde_json = "1"
 
 [features]
