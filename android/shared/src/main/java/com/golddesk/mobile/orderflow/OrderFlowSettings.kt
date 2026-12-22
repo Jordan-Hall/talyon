@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 
 /**
  * How order flow is drawn on this phone. Sizes are in the stream's own units,
- * as the user reads them: coins for Bitcoin, contracts for gold futures.
+ * as the user reads them: coins for crypto, contracts for gold futures.
  */
 data class OrderFlowPrefs(
     /** Order flow on the chart at all; off until the user turns it on. */
@@ -54,6 +54,17 @@ data class OrderFlowPrefs(
         val LO_CHOICES = listOf(0.01, 0.1, 0.5)
         val HI_CHOICES = listOf(5.0, 20.0, 50.0)
 
+        /** A coin's defaults: Bitcoin's sizes in that coin's units ([CryptoCoin.sizeX] more coins). */
+        fun forCoin(coin: CryptoCoin): OrderFlowPrefs {
+            val d = OrderFlowPrefs()
+            val x = coin.sizeX
+            return d.copy(fixedLoCoins = d.fixedLoCoins * x, fixedHiCoins = d.fixedHiCoins * x, bubbleMinCoins = d.bubbleMinCoins * x,
+                largeLotCoins = d.largeLotCoins * x, tapeMinCoins = d.tapeMinCoins * x)
+        }
+
+        /** A size choice list in a coin's units. */
+        fun scaled(choices: List<Double>, coin: CryptoCoin?): List<Double> = coin?.let { c -> choices.map { it * c.sizeX } } ?: choices
+
         fun encodeVenues(v: Set<Int>): String = v.filter { it in 0..2 }.sorted().joinToString(",")
 
         fun decodeVenues(s: String?): Set<Int> =
@@ -66,13 +77,25 @@ data class OrderFlowPrefs(
     }
 }
 
-/** Kept in plain preferences: nothing here is secret. Each futures market keeps its own, in contracts; gold's has no [market]. */
-class OrderFlowSettings(context: Context, private val gold: Boolean = false, market: String? = null) {
+/**
+ * Kept in plain preferences: nothing here is secret. Each futures market keeps
+ * its own, in contracts; gold's has no [market]. Each coin other than Bitcoin
+ * keeps its own too, in its units; Bitcoin keeps the file it always had.
+ */
+class OrderFlowSettings(context: Context, private val gold: Boolean = false, market: String? = null, private val coin: CryptoCoin? = null) {
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(if (!gold) "orderflow" else if (market == null) "orderflow_gold_view" else "orderflow_view_$market", Context.MODE_PRIVATE)
+        context.applicationContext.getSharedPreferences(
+            when {
+                !gold && (coin == null || coin == CryptoCoin.BTC) -> "orderflow"
+                !gold -> "orderflow_crypto_${coin!!.unit}"
+                market == null -> "orderflow_gold_view"
+                else -> "orderflow_view_$market"
+            },
+            Context.MODE_PRIVATE,
+        )
 
     fun load(): OrderFlowPrefs {
-        val d = if (gold) OrderFlowPrefs.GOLD else OrderFlowPrefs()
+        val d = if (gold) OrderFlowPrefs.GOLD else if (coin != null) OrderFlowPrefs.forCoin(coin) else OrderFlowPrefs()
         return OrderFlowPrefs(
             show = prefs.getBoolean("show", d.show),
             venues = if (gold) d.venues else OrderFlowPrefs.decodeVenues(prefs.getString("venues", null)),

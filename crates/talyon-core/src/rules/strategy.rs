@@ -1400,8 +1400,12 @@ pub struct Guards {
     pub spread_median: Option<f64>,
     /// The latest market reopen in the candles, for the open and gap guards.
     pub reopen: Option<super::entry_guards::Reopen>,
-    /// The market's annualised realised volatility, for volatility targeting.
+    /// The market's usual annualised volatility over the last 100 candles:
+    /// what the tick-spike guard compares with.
     pub realised_vol: Option<f64>,
+    /// The volatility model's forecast for the next candles, for volatility
+    /// targeting; `realised_vol` stands in where the model has none.
+    pub vol_forecast: Option<f64>,
     /// The same measured on the last half hour of ticks: sizing takes the
     /// larger of the two, and the tick-spike guard compares them.
     pub tick_vol: Option<f64>,
@@ -1734,7 +1738,7 @@ fn plan_with(
         spec,
         entry,
         g.equity,
-        super::entry_guards::sizing_vol(g.realised_vol, g.tick_vol),
+        super::entry_guards::sizing_vol(g.vol_forecast.or(g.realised_vol), g.tick_vol),
         st.vol_target_pct,
         st.vol_max_leverage,
     )
@@ -2777,6 +2781,11 @@ impl<'r> Replay<'r> {
         } else {
             None
         };
+        let vol_forecast = if eg.vol_target_pct > 0.0 {
+            super::vol_model::forecast_vol(&spec.symbol, self.tf_seconds, window)
+        } else {
+            None
+        };
         let tick_vol = if eg.vol_target_pct > 0.0 || eg.tick_vol_guard_k > 0.0 {
             self.tick_vol_at(i)
         } else {
@@ -2812,6 +2821,7 @@ impl<'r> Replay<'r> {
             spread_median,
             reopen,
             realised_vol,
+            vol_forecast,
             tick_vol,
         };
         let sized = self.st.vol_target_pct > 0.0 || self.st.vol_max_leverage > 0.0;

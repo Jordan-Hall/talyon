@@ -60,7 +60,7 @@ pub async fn list_models(AxState(hub): AxState<State>, _caller: Caller) -> ApiRe
         .collect();
     Ok(Json(json!({
         "models": models,
-        "rules": rules,
+        "rules": &*rules,
         "teachings": teachings,
         "supported_symbols": [
             "XAUUSD", "NAS100", "SPX500", "GER40", "UK100",

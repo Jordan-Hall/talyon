@@ -116,6 +116,8 @@ class OrderFlowChart(
     /** Bitcoin only: plays past minutes into a store of its own; while it is active [link] is that store, not the live one. */
     val replay: OrderFlowReplayController? = null,
     val replayState: ReplayState = ReplayState(),
+    /** A crypto chart: which coin, for its units and size choices. */
+    val coin: CryptoCoin? = null,
 ) {
     val gold: Boolean get() = market != null
     /** "spot" on a gold chart, "chart" on the others. */
@@ -139,12 +141,13 @@ fun rememberOrderFlowChart(model: ChartModel, brandSwitchOn: Boolean, brandGoldO
     val link = rememberOrderFlowLink()
     val market = remember(model.symbol) { CmeMarket.forChart(model.symbol) }
     val gold = market != null
-    val settings = remember(market) { OrderFlowSettings(context, gold, market?.takeIf { !it.gold }?.root) }
-    var prefs by remember(market) { mutableStateOf(settings.load()) }
+    val coin = remember(model.symbol) { if (market == null) CryptoCoin.forChart(model.symbol) else null }
+    val settings = remember(market, coin) { OrderFlowSettings(context, gold, market?.takeIf { !it.gold }?.root, coin) }
+    var prefs by remember(market, coin) { mutableStateOf(settings.load()) }
     val started = rememberScreenStarted()
     val goldChoices = market?.let { rememberGoldChoices(it, link, brandGoldOn) }
     val sym = OrderFlowSymbols.forChart(model.symbol)
-    // Gold always offers order flow (from the member's own data at least); Bitcoin needs the brand's switch.
+    // Gold and CME markets always offer order flow (from the member's own data); crypto needs the hub's say-so.
     val eligible = if (gold) true else link != null && brandSwitchOn && sym != null
     val feed: OrderFlowFeed? = if (gold) goldChoices?.feed else link
     val active = eligible && feed != null && prefs.show && started
@@ -219,7 +222,7 @@ fun rememberOrderFlowChart(model: ChartModel, brandSwitchOn: Boolean, brandGoldO
         link = shown, eligible = eligible, active = active, prefs = prefs,
         setPrefs = { next -> prefs = next; settings.save(next) },
         painter = painter, delta = delta, profilePainter = profilePainter, imbalancePainter = imbalancePainter, tick = tick,
-        market = market, goldSources = goldChoices, replay = replay, replayState = replayState,
+        market = market, goldSources = goldChoices, replay = replay, replayState = replayState, coin = coin,
     )
 }
 
@@ -627,10 +630,10 @@ fun OrderFlowSettingsPanel(of: OrderFlowChart) {
             FilterChip(selected = p.autoScale, onClick = { set(p.copy(autoScale = true)) }, label = { Text("Automatic") })
             FilterChip(selected = !p.autoScale, onClick = { set(p.copy(autoScale = false)) }, label = { Text("Fixed") })
         }
-        val unit = if (of.gold) "contracts" else "BTC"
+        val unit = if (of.gold) "contracts" else of.coin?.unit ?: "BTC"
         if (!p.autoScale) {
-            Choices("Faintest from", if (of.gold) OrderFlowPrefs.GOLD_LO_CHOICES else OrderFlowPrefs.LO_CHOICES, p.fixedLoCoins, unit) { set(p.copy(fixedLoCoins = it)) }
-            Choices("Brightest at", if (of.gold) OrderFlowPrefs.GOLD_HI_CHOICES else OrderFlowPrefs.HI_CHOICES, p.fixedHiCoins, unit) { set(p.copy(fixedHiCoins = it)) }
+            Choices("Faintest from", if (of.gold) OrderFlowPrefs.GOLD_LO_CHOICES else OrderFlowPrefs.scaled(OrderFlowPrefs.LO_CHOICES, of.coin), p.fixedLoCoins, unit) { set(p.copy(fixedLoCoins = it)) }
+            Choices("Brightest at", if (of.gold) OrderFlowPrefs.GOLD_HI_CHOICES else OrderFlowPrefs.scaled(OrderFlowPrefs.HI_CHOICES, of.coin), p.fixedHiCoins, unit) { set(p.copy(fixedHiCoins = it)) }
         }
         Text("Marks", style = MaterialTheme.typography.labelLarge)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -654,9 +657,9 @@ fun OrderFlowSettingsPanel(of: OrderFlowChart) {
             FilterChip(selected = p.bubbleMode == BubbleMode.TOTAL, onClick = { set(p.copy(bubbleMode = BubbleMode.TOTAL)) }, label = { Text("Total") })
             FilterChip(selected = p.bubbleMode == BubbleMode.DELTA, onClick = { set(p.copy(bubbleMode = BubbleMode.DELTA)) }, label = { Text("Delta") })
         }
-        Choices("Smallest bubble", if (of.gold) OrderFlowPrefs.GOLD_BUBBLE_CHOICES else OrderFlowPrefs.BUBBLE_CHOICES, p.bubbleMinCoins, unit) { set(p.copy(bubbleMinCoins = it)) }
-        Choices("Large size on the ladder", if (of.gold) OrderFlowPrefs.GOLD_LARGE_CHOICES else OrderFlowPrefs.LARGE_CHOICES, p.largeLotCoins, unit) { set(p.copy(largeLotCoins = it)) }
-        Choices("Smallest trade on the tape", if (of.gold) OrderFlowPrefs.GOLD_BUBBLE_CHOICES else OrderFlowPrefs.BUBBLE_CHOICES, p.tapeMinCoins, unit) { set(p.copy(tapeMinCoins = it)) }
+        Choices("Smallest bubble", if (of.gold) OrderFlowPrefs.GOLD_BUBBLE_CHOICES else OrderFlowPrefs.scaled(OrderFlowPrefs.BUBBLE_CHOICES, of.coin), p.bubbleMinCoins, unit) { set(p.copy(bubbleMinCoins = it)) }
+        Choices("Large size on the ladder", if (of.gold) OrderFlowPrefs.GOLD_LARGE_CHOICES else OrderFlowPrefs.scaled(OrderFlowPrefs.LARGE_CHOICES, of.coin), p.largeLotCoins, unit) { set(p.copy(largeLotCoins = it)) }
+        Choices("Smallest trade on the tape", if (of.gold) OrderFlowPrefs.GOLD_BUBBLE_CHOICES else OrderFlowPrefs.scaled(OrderFlowPrefs.BUBBLE_CHOICES, of.coin), p.tapeMinCoins, unit) { set(p.copy(tapeMinCoins = it)) }
     }
 }
 

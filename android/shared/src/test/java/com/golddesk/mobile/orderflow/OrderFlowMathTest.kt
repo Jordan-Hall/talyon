@@ -97,12 +97,28 @@ class OrderFlowMathTest {
     }
 
     @Test
-    fun onlyBitcoinChartsAskForOrderFlow() {
+    fun onlyTheHubsCoinsAskForOrderFlow() {
         assertEquals("BTCUSD", OrderFlowSymbols.forChart("BTCUSD"))
         assertEquals("BTCUSD", OrderFlowSymbols.forChart("btcusd.r"))
         assertEquals("BTCUSD", OrderFlowSymbols.forChart("BTCUSDm"))
+        assertEquals("BTCUSD", OrderFlowSymbols.forChart("XBTUSD"))
+        assertEquals("ETHUSD", OrderFlowSymbols.forChart("ethusd.r"))
+        assertEquals("SOLUSD", OrderFlowSymbols.forChart("SOLUSDm"))
+        assertEquals("XRPUSD", OrderFlowSymbols.forChart("XRPUSD"))
         assertNull(OrderFlowSymbols.forChart("XAUUSD"))
         assertNull(OrderFlowSymbols.forChart("USDX"))
+        assertNull(OrderFlowSymbols.forChart("LTCUSD"))
+    }
+
+    @Test
+    fun eachCoinsSizesAreInItsOwnUnits() {
+        val btc = OrderFlowPrefs.forCoin(CryptoCoin.BTC)
+        assertEquals(OrderFlowPrefs(), btc) // Bitcoin's settings are as they were
+        val eth = OrderFlowPrefs.forCoin(CryptoCoin.ETH)
+        assertEquals(OrderFlowPrefs().largeLotCoins * 30, eth.largeLotCoins, 1e-9)
+        assertEquals(listOf(0.5 * 45_000), OrderFlowPrefs.scaled(listOf(0.5), CryptoCoin.XRP))
+        assertEquals(listOf(0.5), OrderFlowPrefs.scaled(listOf(0.5), null))
+        assertEquals("SOL", CryptoCoin.bySym("SOLUSD")?.unit)
     }
 
     @Test

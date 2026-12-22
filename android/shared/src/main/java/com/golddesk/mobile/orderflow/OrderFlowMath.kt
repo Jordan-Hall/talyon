@@ -151,16 +151,35 @@ object OrderFlowAlign {
     }
 }
 
+/**
+ * The coins the hub reads from the public exchange feeds, as
+ * crates/talyon-orderflow/src/crypto.rs lists them. [sizeX] is how many more
+ * coins than bitcoin make the same dollars, for size settings' defaults.
+ */
+enum class CryptoCoin(val sym: String, val unit: String, val sizeX: Double, private val names: List<String>) {
+    BTC("BTCUSD", "BTC", 1.0, listOf("BTCUSD", "XBTUSD")),
+    ETH("ETHUSD", "ETH", 30.0, listOf("ETHUSD")),
+    SOL("SOLUSD", "SOL", 600.0, listOf("SOLUSD")),
+    XRP("XRPUSD", "XRP", 45_000.0, listOf("XRPUSD"));
+
+    companion object {
+        /** The coin a broker's chart symbol is: BTCUSD, BTCUSD.r, ETHUSDm and so on; a USDT pair counts too. */
+        fun forChart(chartSymbol: String): CryptoCoin? {
+            val s = chartSymbol.trim().uppercase(Locale.UK)
+            return entries.firstOrNull { c -> c.names.any { s.startsWith(it) } }
+        }
+
+        fun bySym(sym: String?): CryptoCoin? = entries.firstOrNull { it.sym == sym }
+    }
+}
+
 object OrderFlowSymbols {
     /**
      * The hub's symbol for a chart symbol, or null when the hub has no order
-     * flow for it. Bitcoin is the only one from the hub's public feeds; the
-     * broker may call it BTCUSD, BTCUSD.r, BTCUSDm and so on.
+     * flow for it: the coins in [CryptoCoin]. The broker may call Bitcoin
+     * BTCUSD, BTCUSD.r, BTCUSDm and so on.
      */
-    fun forChart(chartSymbol: String): String? {
-        val s = chartSymbol.trim().uppercase(Locale.UK)
-        return if (s.startsWith("BTCUSD") || s.startsWith("XBTUSD")) "BTCUSD" else null
-    }
+    fun forChart(chartSymbol: String): String? = CryptoCoin.forChart(chartSymbol)?.sym
 
     /** Spot gold as brokers name it: XAUUSD, XAUUSD.r, XAUUSDm, GOLD, GOLD.i and so on. */
     fun isGold(chartSymbol: String): Boolean {
@@ -198,7 +217,7 @@ object OrderFlowWords {
         meta == null -> ""
         meta.source.endsWith("futures order flow") -> "contracts"
         meta.source.startsWith("Broker depth") -> "lots"
-        else -> "BTC"
+        else -> CryptoCoin.bySym(meta.sym)?.unit ?: "BTC"
     }
 
     /** A size as this stream counts it: whole contracts without decimals, coins and lots as [size]. */

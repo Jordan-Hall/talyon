@@ -4684,6 +4684,11 @@ impl Engine {
                 } else {
                     None
                 },
+                vol_forecast: if st.vol_target_pct > 0.0 {
+                    rules::vol_model::forecast_vol(symbol, tf.seconds(), &bars)
+                } else {
+                    None
+                },
                 tick_vol: if st.vol_target_pct > 0.0 || st.tick_vol_guard_k > 0.0 {
                     self.tick_window.lock().unwrap().vol(symbol)
                 } else {

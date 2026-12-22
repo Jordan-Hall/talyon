@@ -14,8 +14,7 @@ script kernel. On Kaggle it:
      `run.py fetch` downloads and `run.py publish` gates before the hub sees it.
 
 Stages: markets (per-market 7-timeframe models with yearly walk-forward,
-CPU), swing and scalp (decision MLPs, GPU when present), trade_lm (in-Rust
-language model), coach (optional small English coach LLM, GPU, GGUF).
+one process per CPU core), swing, scalp and trade_lm (NumPy, CPU), coach (optional small English coach LLM, GPU, GGUF).
 """
 
 from __future__ import annotations
@@ -26,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 CONFIG = {}  # replaced by run.py push
@@ -119,18 +119,37 @@ def stage_markets() -> None:
     cache = m1_dir(data)
     out = OUT / "markets"
     symbols = CONFIG.get("symbols") or sorted(p.stem for p in cache.glob("*.f64"))
-    for sym in symbols:
-        marker = DONE / f"markets-{sym}"
-        if marker.exists():
-            continue
+    todo = [s for s in symbols if not (DONE / f"markets-{s}").exists()]
+    # Each market is its own process writing its own file, so they train side by
+    # side, one thread each: the same numbers as one by one, several times sooner.
+    env = {**os.environ, "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
+
+    def train(sym: str) -> str | None:
+        """None when trained, else why not."""
         if hours_left() < 0.5:
-            log(f"time budget reached before {sym}")
-            return
-        sh([sys.executable, "tools/train_per_market_mtf.py", "--cache-dir", str(cache),
-            "--out-dir", str(out), "--symbols", sym,
-            "--walk-forward-from", str(CONFIG.get("walk_forward_from", 2021))], cwd=REPO)
-        marker.touch()
-        save_manifest(manifest())
+            return "time budget reached"
+        t0 = time.time()
+        r = subprocess.run(
+            [sys.executable, "tools/train_per_market_mtf.py", "--cache-dir", str(cache),
+             "--out-dir", str(out), "--symbols", sym,
+             "--walk-forward-from", str(CONFIG.get("walk_forward_from", 2021))],
+            cwd=REPO, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        log(f"-- {sym}: exit {r.returncode} in {(time.time() - t0) / 60:.1f} min\n{r.stdout}")
+        if r.returncode != 0:
+            return f"exit {r.returncode}"
+        (DONE / f"markets-{sym}").touch()
+        return None
+
+    workers = max(1, min(len(todo), os.cpu_count() or 1))
+    log(f"{len(todo)} markets, {workers} at a time")
+    with ThreadPoolExecutor(workers) as pool:
+        left = {s: why for s, why in zip(todo, pool.map(train, todo)) if why}
+    failed = {s: why for s, why in left.items() if why.startswith("exit")}
+    if failed:
+        raise RuntimeError(f"markets failed: {failed}")
+    if left:
+        log(f"for the next run: {sorted(left)}")
+        return
     (DONE / "markets").touch()
 
 

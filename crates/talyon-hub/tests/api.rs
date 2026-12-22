@@ -2546,6 +2546,22 @@ async fn forum_topics_are_channels_and_a_removed_channel_stays_removed() {
 }
 
 #[tokio::test]
+async fn market_info_needs_a_sign_in_and_is_off_without_a_contact() {
+    let t = start().await;
+    let (_, a) = t.user(JT, "a@x.io", "customer").await;
+    let path = "/v1/market-info?symbol=AAPL.US";
+    assert_eq!(t.call("GET", path, None, None).await.0, 401);
+    let (s, r) = t.call("GET", path, Some(&a), None).await;
+    assert_eq!((s, r), (200, json!({"state": "off"})));
+    assert_eq!(
+        t.call("GET", "/v1/market-info?symbol=", Some(&a), None)
+            .await
+            .0,
+        400
+    );
+}
+
+#[tokio::test]
 async fn native_profiles_are_per_brand_and_go_only_to_the_accounts_owner() {
     let t = start().await;
     let (_, staff) = t.user(JT, "staff@x.io", "staff").await;
