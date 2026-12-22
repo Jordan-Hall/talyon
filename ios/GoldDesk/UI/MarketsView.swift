@@ -5,7 +5,7 @@ import SwiftUI
 /// any pair traded on MT5 and a full categorized broker symbol catalog sheet.
 struct MarketsView: View {
     @EnvironmentObject private var model: AppModel
-    var onSelectSymbol: ((String) -> Void)?
+    private let onSelectSymbol: (String) -> Void
 
     @AppStorage("gd.ios.watchlist.v1") private var storedWatchlist = "XAUUSD,EURUSD,GBPUSD,USDJPY,NAS100,BTCUSD"
     @State private var searchText = ""
@@ -14,6 +14,8 @@ struct MarketsView: View {
     @State private var catalogSearch = ""
 
     private let categories = ["All", "Open", "Metals", "Forex", "Indices", "Crypto", "Energy"]
+
+    init(onSelectSymbol: @escaping (String) -> Void) { self.onSelectSymbol = onSelectSymbol }
 
     private var watchlist: [String] {
         let base = storedWatchlist
@@ -79,7 +81,7 @@ struct MarketsView: View {
                 ForEach(filteredWatchlist, id: \.self) { sym in
                     quoteRow(for: sym)
                         .contentShape(Rectangle())
-                        .onTapGesture { onSelectSymbol?(sym) }
+                        .onTapGesture { onSelectSymbol(sym) }
                         .swipeActions(edge: .trailing) {
                             if !tradedSymbols.contains(where: { $0.caseInsensitiveCompare(sym) == .orderedSame }) && watchlist.count > 1 {
                                 Button(role: .destructive) { remove(sym) } label: {

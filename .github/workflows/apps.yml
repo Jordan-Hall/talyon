@@ -7,7 +7,7 @@ name: Apps
 
 on:
   push:
-    branches: [master, "ci/apps"]
+    branches: [master, "ci/**"]
     tags: ["apps-v*"]
     paths:
       - ".github/workflows/apps.yml"
