@@ -62,14 +62,12 @@ enum Kept {
     Other(Box<Output>),
 }
 
-/// One engine output, encoded at most once for each choice of venues.
+/// One engine output, as the window keeps it.
 pub struct Item {
     pub at_ms: i64,
     kept: Kept,
     kind: u8,
     bytes: usize,
-    /// The frames made so far, by venue mask (usually none or one).
-    encoded: Mutex<Vec<(u8, Option<Arc<str>>)>>,
 }
 
 impl Item {
@@ -101,7 +99,6 @@ impl Item {
             kept,
             kind,
             bytes: size_of::<Item>() + heap,
-            encoded: Mutex::default(),
         }
     }
 
@@ -139,6 +136,35 @@ impl Item {
         }
     }
 
+    /// The frame for `mask`.
+    pub fn encode(&self, enc: &Encoder, mask: VenueMask) -> Option<Arc<str>> {
+        enc.encode(&self.output(), mask, self.at_ms).map(Arc::from)
+    }
+}
+
+/// An item on its way to the live subscribers, encoded at most once for each
+/// choice of venues. The window keeps the bare [`Item`]: frames kept there
+/// would outweigh it, uncounted, for as long as anyone watched.
+pub struct Sent {
+    item: Arc<Item>,
+    encoded: Mutex<Vec<(u8, Option<Arc<str>>)>>,
+}
+
+impl std::ops::Deref for Sent {
+    type Target = Item;
+    fn deref(&self) -> &Item {
+        &self.item
+    }
+}
+
+impl Sent {
+    fn new(item: Arc<Item>) -> Sent {
+        Sent {
+            item,
+            encoded: Mutex::default(),
+        }
+    }
+
     /// The frame for `mask`, shared between the live subscribers who want it.
     pub fn frame(&self, enc: &Encoder, mask: VenueMask) -> Option<Arc<str>> {
         let mut made = self.encoded.lock().unwrap();
@@ -148,12 +174,6 @@ impl Item {
         let f = self.encode(enc, mask);
         made.push((mask.0, f.clone()));
         f
-    }
-
-    /// The frame for `mask`, not kept: for backlog and history, where keeping
-    /// every one a reader scrolled past would grow the window beyond its cap.
-    pub fn encode(&self, enc: &Encoder, mask: VenueMask) -> Option<Arc<str>> {
-        enc.encode(&self.output(), mask, self.at_ms).map(Arc::from)
     }
 }
 
@@ -181,7 +201,7 @@ pub struct Flow {
     meta: Arc<str>,
     engine: Mutex<Engine>,
     window: Mutex<Window>,
-    tx: broadcast::Sender<Arc<Item>>,
+    tx: broadcast::Sender<Arc<Sent>>,
     limits: Limits,
     /// When the last exchange message arrived, unix ms (0: never).
     last_msg_ms: AtomicI64,
@@ -255,7 +275,7 @@ impl Flow {
                 }
             }
             // No subscriber is not an error.
-            let _ = self.tx.send(item);
+            let _ = self.tx.send(Arc::new(Sent::new(item)));
         }
         let cut = now_ms - self.limits.keep_ms;
         while let Some(f) = w.items.front() {
@@ -268,7 +288,7 @@ impl Flow {
         resync
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<Arc<Item>> {
+    pub fn subscribe(&self) -> broadcast::Receiver<Arc<Sent>> {
         self.tx.subscribe()
     }
 
@@ -461,13 +481,13 @@ impl OrderFlow {
 /// What a member asked for on the stream.
 pub struct Subscription {
     pub flow: Arc<Flow>,
-    pub rx: broadcast::Receiver<Arc<Item>>,
+    pub rx: broadcast::Receiver<Arc<Sent>>,
     pub mask: VenueMask,
     pub kinds: Kinds,
 }
 
 impl Subscription {
-    pub fn frame(&self, item: &Item) -> Option<Arc<str>> {
+    pub fn frame(&self, item: &Sent) -> Option<Arc<str>> {
         if self.kinds.0 & item.kind() == 0 {
             return None;
         }
@@ -763,8 +783,9 @@ mod tests {
             "only the latest ladder"
         );
         // The same item encodes once per venue choice and is shared.
-        let a = back[0].frame(&f.enc, VenueMask::ALL).unwrap();
-        let b = back[0].frame(&f.enc, VenueMask::ALL).unwrap();
+        let sent = Sent::new(back[0].clone());
+        let a = sent.frame(&f.enc, VenueMask::ALL).unwrap();
+        let b = sent.frame(&f.enc, VenueMask::ALL).unwrap();
         assert!(Arc::ptr_eq(&a, &b));
     }
 
