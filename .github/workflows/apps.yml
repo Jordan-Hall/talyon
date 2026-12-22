@@ -135,7 +135,7 @@ jobs:
         run: bash desktop/linux/packaging/build-linux.sh
       - name: Does it start?
         run: |
-          bin="$(find desktop/linux/target/release target/release -maxdepth 1 -type f -perm -u+x \( -name 'kedge-desktop-linux' -o -name 'talyon-desktop-linux' \) 2>/dev/null | head -1)"
+          bin="$(find desktop/linux/target/release target/release -maxdepth 1 -type f -perm -u+x -name 'talyon-desktop-linux' 2>/dev/null | head -1)"
           test -n "$bin"
           echo "APP_BIN=$bin" >> "$GITHUB_ENV"
           code=0; timeout 10 xvfb-run -a dbus-run-session -- "$bin" > start.log 2>&1 || code=$?

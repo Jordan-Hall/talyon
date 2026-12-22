@@ -34,7 +34,7 @@ targets:
     info:
       path: build/Info-KedgeDesktop.plist
       properties:
-        CFBundleDisplayName: Kedge
+        CFBundleDisplayName: Talyon
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSMinimumSystemVersion: "14.0"
@@ -44,6 +44,6 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.kedge.desktop.macos
-        PRODUCT_NAME: Kedge
+        PRODUCT_NAME: Talyon
         CODE_SIGN_STYLE: Automatic
         ENABLE_HARDENED_RUNTIME: YES

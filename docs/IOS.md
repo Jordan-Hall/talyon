@@ -124,18 +124,18 @@ refuses the change if the trade or account moved since the review
 | `ios/scripts/gen_tokens.py` | Writes `Tokens.swift` from `design/tokens.json` and checks every brand |
 | `ios/scripts/gen_brand_assets.py` | Writes each brand's placeholder icon and launch assets |
 | `ios/scripts/build-xcframework.sh` | Builds `ios/build/GDCore.xcframework` |
-| `.github/workflows/ios.yml` | CI |
+| `.github/workflows/apps.yml` | Builds and tests it on GitHub |
 
 ## Building
 
-iOS builds need a Mac, so they run on GitHub Actions `macos-latest`. The
+iOS builds need a Mac, so they run on GitHub Actions (`macos-15`). The
 Windows desk cannot build the app. On a Mac with Xcode 16 and Rust:
 
 ```sh
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 brew install xcodegen
 ios/scripts/build-xcframework.sh          # PROFILE=debug for a quicker build
-cd ios && xcodegen generate && open GoldDesk.xcodeproj
+cd ios && xcodegen generate && open Talyon.xcodeproj
 ```
 
 Choose the `Talyon` or `PartnerBrand` scheme. Both schemes run the
@@ -143,27 +143,14 @@ Choose the `Talyon` or `PartnerBrand` scheme. Both schemes run the
 
 ## CI
 
-`.github/workflows/ios.yml` runs on pushes to `main` or the iOS branch that
-touch `ios/`, `transports/rust/` or the workflow. You can also start it by
-hand once the workflow is on the default branch. The jobs are:
+The **iPhone app** job in `.github/workflows/apps.yml` runs on pushes to
+`master` that touch `ios/`, `crates/talyon-core/` or the workflow, and can be
+started by hand. It builds the engine, generates the project, runs the unit
+tests on a simulator, then builds the app for a real iPhone. That last build is
+unsigned: it proves the app compiles, and no phone will install it.
 
-1. **core** (Linux). Checks that `Tokens.swift` matches `design/tokens.json`
-   and that every brand passes its checks (`gen_tokens.py --check`). Runs
-   the C ABI lifecycle tests. Then it checks that
-   the committed fixtures still match the engine's JSON: if a wire type
-   changes, this job fails and shows the diff. To update the fixtures, run
-   `GD_WRITE_FIXTURES=1 cargo test -p gd-core --lib api_fixtures` in
-   `transports/rust` and commit the result.
-2. **app** (macOS). Builds the XCFramework, generates the project, builds
-   Talyon for a simulator and runs the unit tests, then builds Partner Brand
-   Trades.
-3. **archive** (macOS). Signed archive and `.ipa` for each brand. This job
-   runs only when the signing secrets exist.
-
-On a private repository, macOS minutes count ten times Linux minutes against
-the Actions allowance. A full run of **app** is estimated at 20 to 40 minutes (not yet measured), so
-the workflow runs only when relevant paths change, and a newer push cancels a
-run that is still going.
+The repository, its logs and its artifacts are public, so only the unbranded
+Talyon app is built there.
 
 ## What the owner needs for a signed build
 
@@ -178,19 +165,8 @@ run that is still going.
    accent) in `ios/Brands/<id>/Assets.xcassets`. Replace it with the real
    1024 px icon, without alpha, before the first upload.
 
-Add these repository secrets (Settings > Secrets and variables > Actions):
-
-| Secret | Value |
-| --- | --- |
-| `APPLE_TEAM_ID` | The 10-character Team ID |
-| `IOS_CERTIFICATE_P12_BASE64` | `base64 -i dist.p12` |
-| `IOS_CERTIFICATE_PASSWORD` | The `.p12` password |
-| `IOS_PROFILE_TALYON_BASE64` | `base64 -i Talyon_AppStore.mobileprovision` |
-| `IOS_PROFILE_TMT_BASE64` | `base64 -i TMT_AppStore.mobileprovision` |
-
-With these set, each run uploads a signed `.ipa` per brand as an artifact.
-Uploading to TestFlight is a manual step for now: use Transporter, or add an
-App Store Connect API key and an `altool` or `fastlane pilot` step.
+No signing step exists yet. Once there is a membership, sign and upload from a
+private place, not from this public repository's artifacts.
 
 ## Networking
 
