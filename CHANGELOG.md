@@ -13,6 +13,9 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`GET /v1/mt5/servers`), in place of a fixed list of one broker's servers.
 
 ### Changed
+- Relicensed from MIT to MIT + NO CLAUDE (MITNC-1.0). Versions already published
+  under MIT keep that licence.
+- New public pages: home, training, apps, white label, commission and sign-in.
 - Native MT5 accepts any supported broker server build, not only the build a
   profile was made for (`vendor/broker-wire-codec`).
 - Access points are tried side by side and the fastest is used.

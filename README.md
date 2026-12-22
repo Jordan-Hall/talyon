@@ -3,7 +3,7 @@
 [![CI](https://github.com/Jordan-Hall/talyon/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Jordan-Hall/talyon/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/talyon.svg)](https://crates.io/crates/talyon)
 [![docs.rs](https://img.shields.io/docsrs/talyon)](https://docs.rs/talyon)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue.svg)](LICENSE)
 
 ## ⚠️ Disclaimer: use at your own risk
 
@@ -34,7 +34,7 @@ Open-source **multi-asset Rust trading SDK**, **orderflow scripting language (`t
 
 ## Rust SDK Crates
 
-Every domain engine is a standalone, deterministic MIT crate — depend on the
+Every domain engine is a standalone, deterministic crate — depend on the
 unified `talyon` umbrella or pick individual crates:
 
 | Crate | crates.io | docs.rs | Purpose |
@@ -96,4 +96,4 @@ cd web && npm ci && npm run build
 
 ## License
 
-Licensed under the [MIT License](LICENSE). See [NOTICE.md](NOTICE.md).
+Licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). See [NOTICE.md](NOTICE.md).

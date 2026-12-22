@@ -2,7 +2,8 @@
 
 ## License
 
-This project (`talyon`) is released under the [MIT License](LICENSE).
+This project (`talyon`) is released under the
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE).
 
 ## Trademarks, non-affiliation, and interoperability
 

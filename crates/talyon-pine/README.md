@@ -2,7 +2,7 @@
 
 [![crates.io](https://img.shields.io/crates/v/talyon-pine.svg)](https://crates.io/crates/talyon-pine)
 [![docs.rs](https://img.shields.io/docsrs/talyon-pine)](https://docs.rs/talyon-pine)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Jordan-Hall/talyon/blob/master/LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue.svg)](https://github.com/Jordan-Hall/talyon/blob/master/LICENSE)
 
 Talyon family: deterministic Pine Script v4/v5/v6 compiler, bar-by-bar VM, 50+ TA indicators, and strategy backtester.
 
@@ -44,4 +44,4 @@ All public crates share one version number at <https://github.com/Jordan-Hall/ta
 
 ## License
 
-Licensed under the [MIT License](https://github.com/Jordan-Hall/talyon/blob/master/LICENSE).
+Licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](https://github.com/Jordan-Hall/talyon/blob/master/LICENSE).
