@@ -8867,6 +8867,48 @@ async fn order_flow_follows_the_brand_switch_and_comes_with_a_backlog() {
     assert_eq!(live["type"], "orderflow");
     assert!(live.get("id").is_none(), "never a resume point");
 
+    // The same backlog over SSE, compressed only for a client that asks.
+    let sse = |z: &str| {
+        let url = format!(
+            "{}/v1/stream/sse?orderflow=BTCUSD&kinds=heat,dom&back_s=600{z}",
+            t.base
+        );
+        let req = t.http.get(url).bearer_auth(&member);
+        let want = if z.is_empty() {
+            "backlog_end"
+        } else {
+            "event: orderflow_z"
+        };
+        async move {
+            let mut r = req.header("accept-encoding", "gzip").send().await.unwrap();
+            assert!(r.headers().get("content-encoding").is_none(), "a stream");
+            let mut text = String::new();
+            while !(text.contains(want) && text.ends_with("\n\n")) {
+                let c = tokio::time::timeout(Duration::from_secs(5), r.chunk());
+                text += std::str::from_utf8(&c.await.unwrap().unwrap().unwrap()).unwrap();
+            }
+            text
+        }
+    };
+    let data = |text: &str, event: &str| -> Vec<String> {
+        text.split("\n\n")
+            .filter(|b| b.lines().any(|l| l == format!("event: {event}")))
+            .filter_map(|b| b.lines().find_map(|l| l.strip_prefix("data: ")))
+            .map(str::to_string)
+            .collect()
+    };
+    let plain = data(&sse("").await, "orderflow");
+    let packed = sse("&z=1").await;
+    assert!(data(&packed, "orderflow").is_empty());
+    let mut lines = String::new();
+    for d in data(&packed, "orderflow_z") {
+        use base64::Engine as _;
+        let raw = base64::engine::general_purpose::STANDARD.decode(d).unwrap();
+        std::io::Read::read_to_string(&mut flate2::read::DeflateDecoder::new(&raw[..]), &mut lines)
+            .unwrap();
+    }
+    assert_eq!(lines.lines().collect::<Vec<_>>(), plain);
+
     // History, at one and at fifteen seconds.
     let (s, b) = t
         .call(

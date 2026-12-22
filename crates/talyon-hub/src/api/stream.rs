@@ -222,6 +222,9 @@ async fn run_ws(
     }
 }
 
+/// Backlog frames in one compressed event: a few milliseconds of work.
+const BACKLOG_BATCH: usize = 256;
+
 /// `?orderflow=BTCUSD&venues=0,1,2&kinds=heat,dom&back_s=600` on SSE.
 #[derive(Debug, Default, Deserialize)]
 pub struct OrderflowQuery {
@@ -229,6 +232,9 @@ pub struct OrderflowQuery {
     venues: Option<String>,
     kinds: Option<String>,
     back_s: Option<i64>,
+    /// 1: the backlog may come as `orderflow_z` events (see
+    /// [`crate::orderflow::deflated`]). An hour of it is megabytes of JSON.
+    z: Option<u8>,
 }
 
 pub async fn sse(
@@ -286,6 +292,19 @@ pub async fn sse(
         }
         let mut flow = None;
         match flow_open {
+            Some(Ok((sub, first))) if of.z == Some(1) => {
+                for frames in first.chunks(BACKLOG_BATCH) {
+                    let data = crate::orderflow::deflated(frames);
+                    if tx
+                        .send(Event::default().event("orderflow_z").data(data))
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+                flow = Some(sub);
+            }
             Some(Ok((sub, first))) => {
                 for f in first {
                     if tx

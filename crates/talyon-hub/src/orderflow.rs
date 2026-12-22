@@ -554,6 +554,20 @@ pub fn backlog_end(sym: &str) -> String {
     json!({"type": "orderflow", "v": talyon_orderflow::frame::VERSION, "sym": sym, "k": "backlog_end"}).to_string()
 }
 
+/// Frames as one event's text: a line each, raw deflate, base64. About a
+/// fifth of the JSON; a browser undoes it with `DecompressionStream`.
+pub fn deflated(frames: &[Arc<str>]) -> String {
+    use base64::Engine as _;
+    use std::io::Write;
+    let mut z = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    for f in frames {
+        // Writing to a Vec cannot fail.
+        let _ = z.write_all(f.as_bytes());
+        let _ = z.write_all(b"\n");
+    }
+    base64::engine::general_purpose::STANDARD.encode(z.finish().unwrap_or_default())
+}
+
 pub fn gap(sym: &str, dropped: u64) -> String {
     json!({"type": "orderflow", "v": talyon_orderflow::frame::VERSION, "sym": sym, "k": "gap", "dropped": dropped}).to_string()
 }
