@@ -749,7 +749,12 @@ pub fn routes(hub: Arc<Hub>) -> Routes {
         .add(g.clone(), "/v1/stream", SelfUser, stream::websocket)
         .add(g.clone(), "/v1/stream/sse", SelfUser, stream::sse)
         // Order flow (crate::orderflow): gated by the brand switch in the handler.
-        .add(g.clone(), "/v1/market-info", SelfUser, companies::market_info)
+        .add(
+            g.clone(),
+            "/v1/market-info",
+            SelfUser,
+            companies::market_info,
+        )
         .add(g.clone(), "/v1/orderflow", SelfUser, orderflow::list)
         .add(
             g.clone(),

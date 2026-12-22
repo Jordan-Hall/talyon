@@ -25,8 +25,6 @@ pub mod broker_depth;
 pub mod calendar;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod calendar_feed;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod file_cache;
 pub mod candles;
 pub mod chart_frame;
 pub mod chart_studies;
@@ -39,6 +37,8 @@ pub mod deterministic;
 pub mod engine;
 pub mod entry_preflight;
 pub mod execution;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod file_cache;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod host;
 #[cfg(not(target_arch = "wasm32"))]

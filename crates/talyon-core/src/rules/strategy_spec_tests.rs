@@ -3030,7 +3030,10 @@ fn entry_guards_are_off_by_default_and_refuse_when_turned_on() {
     };
     assert_eq!(guarded(2.0, 0.6), Err(Blocked::TickSpike));
     assert!(guarded(4.0, 0.6).is_ok(), "under the multiple");
-    assert!(plan(&base, &sig, &last, &spec(), 2.0, &with_ticks(0.6)).is_ok(), "off");
+    assert!(
+        plan(&base, &sig, &last, &spec(), 2.0, &with_ticks(0.6)).is_ok(),
+        "off"
+    );
 }
 
 #[test]
