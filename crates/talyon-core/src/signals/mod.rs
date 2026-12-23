@@ -678,6 +678,10 @@ pub struct Plan {
     pub risk_cash: f64,
     pub dropped_legs: usize,
     pub over_budget: bool,
+    /// `risk_cash` as a percentage of equity when planned. The smallest lot can
+    /// make it many times the channel's setting on a small account.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub risk_pct: f64,
     /// The trader who made the call, in a channel where several post: the
     /// basket keeps it, so its trade is managed by that trader's rules.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1146,6 +1150,7 @@ pub fn plan(
         stop_assumed,
         risk_cash,
         over_budget: risk_cash > budget + 1e-9,
+        risk_pct: risk_cash / equity * 100.0,
         source: draft.source.clone(),
         zone: zone(draft),
     })

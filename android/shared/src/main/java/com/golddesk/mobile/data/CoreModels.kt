@@ -1544,6 +1544,8 @@ data class CorePlan(
     @SerialName("risk_cash") val riskCash: Double = 0.0,
     @SerialName("dropped_legs") val droppedLegs: Int = 0,
     @SerialName("over_budget") val overBudget: Boolean = false,
+    /** [riskCash] as a share of the account; 0 from an engine that does not say. */
+    @SerialName("risk_pct") val riskPct: Double = 0.0,
 )
 
 @Serializable

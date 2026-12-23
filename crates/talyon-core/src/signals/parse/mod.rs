@@ -147,6 +147,25 @@ pub enum Action {
     CancelPending,
 }
 
+impl Action {
+    /// Whether this sets where the trade gets out, so that of two of them the
+    /// newer one stands.
+    pub fn sets_levels(&self) -> bool {
+        matches!(
+            self,
+            Action::SetStop(_)
+                | Action::StopPips(_)
+                | Action::StopToTarget(_)
+                | Action::Breakeven
+                | Action::BreakevenAtLimit
+                | Action::CloseAt { .. }
+                | Action::Trail { .. }
+                | Action::SetTargets(_)
+                | Action::StopOnClose { .. }
+        )
+    }
+}
+
 /// Words a channel uses for something the parser needs to recognise. Empty
 /// lists mean "use the defaults", which is what every channel starts with.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -217,6 +236,12 @@ pub struct Context {
     /// by name ("Same Target levels") instead of writing them again.
     #[serde(default)]
     pub last_targets: Vec<f64>,
+    /// When a short split call was posted whose full idea has not come yet
+    /// (unix seconds; 0 for none), and until when that idea is half size.
+    #[serde(default)]
+    pub split_at: i64,
+    #[serde(default)]
+    pub half_until: i64,
 }
 
 /// How a message reads given what the channel said before it.

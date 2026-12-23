@@ -348,6 +348,9 @@ pub(super) struct Words {
     pub cancel: &'static [&'static str],
     /// Pull only what has not filled.
     pub pull_pending: &'static [&'static str],
+    /// The same, only when it is the whole post: "Delete". In a sentence the
+    /// word is about something else.
+    pub pull_alone: &'static [&'static str],
     /// Breakeven said with the price the stop goes to. The stop goes to that
     /// price.
     pub breakeven_from: &'static [&'static str],
@@ -469,7 +472,8 @@ pub(super) fn manage(lower: &str, reference: f64, w: &Words) -> Vec<Action> {
     if has_phrase(lower, w.cancel) {
         out.push(Action::Cancel);
     }
-    if has_any(lower, w.pull_pending) {
+    let whole = lower.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    if has_any(lower, w.pull_pending) || w.pull_alone.contains(&whole) {
         out.push(Action::CancelPending);
     }
     out

@@ -149,6 +149,9 @@ Brand switches (owner, `PATCH /v1/admin/branding {switches}`, read from
   order flow not running answers `{"type":"orderflow_refused","sym":..,"reason":"off"|"unknown_symbol"|"not_running"}`.
 - SSE `/v1/stream/sse?orderflow=BTCUSD&venues=0,1,2&kinds=heat,dom&back_s=600`:
   the same frames as event `orderflow`.
+  With `&z=1` everything up to `backlog_end` comes as `orderflow_z` events
+  instead: base64 of raw deflate of up to 256 frames, one JSON frame per line
+  (about a fifth of the size). Live frames stay plain `orderflow` events.
 - `GET /v1/orderflow/history?sym=BTCUSD&from=<ms>&to=<ms>&venues=0,1,2&kinds=heat,trades,bar,mark,tape&res=1000|5000|15000`:
   `{"frames":[...],"truncated":bool}`. Market replay plays these at the
   speed the user picks; a coarser `res` joins heat columns (largest size per

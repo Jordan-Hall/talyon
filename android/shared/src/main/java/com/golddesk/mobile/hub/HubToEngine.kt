@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.PowerManager
 import com.golddesk.mobile.data.CoreClient
 import com.golddesk.mobile.engine.EngineService
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -18,6 +19,9 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object HubToEngine {
     private const val FRESH_MS = 10 * 60_000L
+    /** How long after it was posted a message about a trade already on still counts. */
+    private const val LATE_MS = 24 * 60 * 60_000L
+    private const val SETUP_WAIT_MS = 3_000L
 
     private val knownChannels = ConcurrentHashMap.newKeySet<Long>()
     @Volatile private var cachedClientKey: String = ""
@@ -49,6 +53,22 @@ object HubToEngine {
     }
 
     /**
+     * The channel's reader on this engine before its first message is read
+     * there: without it a followed trader's calls carry no tag and are all
+     * refused. Once per channel and engine; a failure never holds a signal up
+     * and is tried again with the next one.
+     */
+    internal suspend fun ensureReader(client: CoreClient, channelId: Long, setup: suspend () -> JsonObject?) {
+        if (channelId in client.readersDone) return
+        runCatching {
+            // A slow hub must not hold a signal up: the next message tries again.
+            val rec = withTimeoutOrNull(SETUP_WAIT_MS) { setup() } ?: return
+            if ((rec["dialect"] as? JsonObject)?.get("reader") != null) client.putReading(mapOf(channelId to rec))
+            client.readersDone.add(channelId)
+        }
+    }
+
+    /**
      * True when the engine took the message, so its own alert replaces the
      * hub's. [onAdded] hears of a channel this put on the engine, so it can
      * be taken off again when the user loses it or signs out.
@@ -62,7 +82,11 @@ object HubToEngine {
         context: Context? = null,
     ): Boolean {
         val engine = EngineService.state.value
-        if (s.atMs > 0 && now - s.atMs > FRESH_MS) return false
+        val age = if (s.atMs > 0) now - s.atMs else 0L
+        // The phone was off when it was posted. A call is history, but "Close trade" is not while
+        // that trade is still on: the engine takes it as late, for trades opened before it only.
+        val late = age > FRESH_MS
+        if (late && (age > LATE_MS || s.edited || s.kind !in setOf("management", "cancel"))) return false
         val message = buildJsonObject {
             source?.let { attribution ->
                 put("source", buildJsonObject {
@@ -82,9 +106,10 @@ object HubToEngine {
             put("at_ms", s.atMs)
             put("text", s.text)
             put("voice", s.voice)
+            if (late) put("late", true)
         }
         // Armed accounts that are not on screen follow their channels too, entries and management.
-        EngineService.toBackgroundEngines(if (engine.running) engine.key else "", message)
+        EngineService.toBackgroundEngines(if (engine.running) engine.key else "", message) { ensureReader(it, s.channelId, setup) }
         if (!engine.running || engine.port == 0) return false
         val wakeLock = runCatching {
             val pm = context?.applicationContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -101,6 +126,7 @@ object HubToEngine {
                     if (client.ensureChannel(s.channelId, s.channel, mode = "notify", setup = setup())) onAdded(s.channelId)
                     knownChannels.add(s.channelId)
                 }
+                ensureReader(client, s.channelId, setup)
                 client.inbound(message)
             }.isSuccess
         } finally {

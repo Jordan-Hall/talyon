@@ -54,6 +54,7 @@ internal fun NativeTelegramPanel(
     var apiId by remember(session) { mutableStateOf(prefs.telegramApiId) }
     var apiHash by remember(session) { mutableStateOf(prefs.telegramApiHash) }
     var storagePassword by remember(session) { mutableStateOf("") }
+    var storagePasswordUsed by remember(session) { mutableStateOf(false) }
     var rememberApi by remember { mutableStateOf(true) }
     var legacyStorage by remember { mutableStateOf(false) }
     var chatSearch by remember { mutableStateOf("") }
@@ -104,6 +105,10 @@ internal fun NativeTelegramPanel(
     }
     LaunchedEffect(session, status.authorization) {
         if (status.authorization == "authorizationStateReady") {
+            // Signed in: connect again by itself after the engine restarts. Not with keys or a
+            // storage password typed for this once, which are not kept to connect with.
+            val kept = storagePasswordUsed.not() && (rememberApi || apiId.isEmpty())
+            if (prefs.engineMode == "phone" && kept) prefs.setTelegramLinked(prefs.connection.storageKey, true)
             try { addedModes = session.client.settings().signalChannels.associate { it.id to it.mode } } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
     }
@@ -185,17 +190,7 @@ internal fun NativeTelegramPanel(
                     enabled = canAct,
                     onClick = {
                         usePhoneFromQr = false
-                        val customId = apiId.toIntOrNull()?.takeIf { it > 0 }
-                        val customHash = apiHash.takeIf { it.matches(Regex("[0-9a-fA-F]{32}")) }
-                        val effectiveId = customId ?: BuildConfig.TELEGRAM_API_ID.takeIf { it > 0 }
-                        val effectiveHash = customHash ?: BuildConfig.TELEGRAM_API_HASH.takeIf { it.matches(Regex("[0-9a-fA-F]{32}")) }
-                        action(buildJsonObject {
-                            put("action", "start")
-                            if (effectiveId != null && effectiveHash != null) {
-                                put("api_id", effectiveId)
-                                put("api_hash", effectiveHash)
-                            }
-                        })
+                        action(com.golddesk.mobile.engine.TelegramResume.request(apiId, apiHash, BuildConfig.TELEGRAM_API_ID, BuildConfig.TELEGRAM_API_HASH))
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = MinTap),
                 ) { Text(if (busy) "Starting Telegram…" else "Connect Telegram") }
@@ -221,6 +216,7 @@ internal fun NativeTelegramPanel(
                         prefs.telegramApiId = if (rememberApi) apiId else ""
                         prefs.telegramApiHash = if (rememberApi) apiHash else ""
                         usePhoneFromQr = false
+                        storagePasswordUsed = storagePassword.isNotEmpty()
                         action(buildJsonObject {
                             put("action", "start"); put("api_id", apiId.toInt()); put("api_hash", apiHash)
                             if (storagePassword.isNotEmpty()) put("database_key", storagePassword)
@@ -245,10 +241,12 @@ internal fun NativeTelegramPanel(
                 OutlinedTextField(value, { value = it }, label = { Text(step.label) }, enabled = canAct,
                     visualTransformation = if (step.secret) PasswordVisualTransformation() else VisualTransformation.None,
                     keyboardOptions = KeyboardOptions(keyboardType = step.keyboard), singleLine = true, modifier = Modifier.fillMaxWidth())
-                Button(enabled = canAct && step.valid(value), onClick = {
+                val phone = if (step.action == "phone") telegramPhone(value) { localToInternational(context, it) } else null
+                Button(enabled = canAct && if (step.action == "phone") phone != null else step.valid(value), onClick = {
                     val cleaned = when (step.action) {
                         "code", "email_code" -> value.filter(Char::isDigit)
                         "password" -> value
+                        "phone" -> phone.orEmpty()
                         else -> value.trim()
                     }
                     action(buildJsonObject { put("action", step.action); put("value", cleaned) })
@@ -303,7 +301,7 @@ internal fun NativeTelegramPanel(
                     )
                 }
             }
-            val shown = status.chats
+            val matching = status.chats
                 .filter { chat ->
                     val matchesSearch = chatSearch.isBlank() ||
                         chat.title.contains(chatSearch, ignoreCase = true) ||
@@ -318,7 +316,7 @@ internal fun NativeTelegramPanel(
                     matchesSearch && matchesFilter
                 }
                 .sortedWith(compareBy<com.golddesk.mobile.data.TelegramChat>({ addedModes[it.id] == null }, { addedModes[it.id] == "off" }, { it.title.lowercase() }))
-                .take(40)
+            val shown = matching.take(MOST_CHATS)
             if (shown.isEmpty()) {
                 Hint(
                     when {
@@ -356,6 +354,7 @@ internal fun NativeTelegramPanel(
                     }
                 }
             }
+            if (matching.size > shown.size) Hint("Showing ${shown.size} of ${matching.size}. Search by name to find the rest.")
             Hint("Tap Add (or any added channel's badge) to set Ask me, Auto, or Off right away.")
 
             TextButton(onClick = { parserOpen = !parserOpen }) {
@@ -468,10 +467,37 @@ internal fun NativeTelegramPanel(
             text = { Text("This stops this Telegram reader. Open trades and channel settings stay as they are. Your saved Telegram session is kept for next time.") },
             confirmButton = { TextButton(enabled = !busy && !readFailed, onClick = {
                 confirmStop = false
+                // Disconnected on purpose: it stays so until Connect is tapped again.
+                prefs.setTelegramLinked(prefs.connection.storageKey, false)
                 action(buildJsonObject { put("action", "stop") })
             }) { Text("Disconnect") } },
             dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Keep connected") } })
     }
+}
+
+private const val MOST_CHATS = 40
+
+/**
+ * The phone number as Telegram needs it, or null while it is not one yet: "+44 7700 900123"
+ * and "0044…" as they are, and a number typed as it is dialled at home ("07700 900123")
+ * through [local]. The button used to stay grey for those without saying why.
+ */
+internal fun telegramPhone(typed: String, local: (String) -> String?): String? {
+    val compact = typed.filterNot { it.isWhitespace() || it in "()-." }
+    val number = when {
+        compact.startsWith("+") -> compact
+        compact.startsWith("00") -> "+" + compact.drop(2)
+        compact.length >= 7 && compact.all(Char::isDigit) -> local(compact) ?: return null
+        else -> return null
+    }
+    return number.takeIf { it.matches(Regex("\\+[1-9][0-9]{6,14}")) }
+}
+
+/** A home-dialled number with this phone's country code, or null when Android does not know it. */
+private fun localToInternational(context: android.content.Context, digits: String): String? {
+    val sim = context.getSystemService(android.telephony.TelephonyManager::class.java)
+    val country = listOfNotNull(sim?.simCountryIso, sim?.networkCountryIso, java.util.Locale.getDefault().country).firstOrNull { it.isNotBlank() } ?: return null
+    return android.telephony.PhoneNumberUtils.formatNumberToE164(digits, country.uppercase())
 }
 
 /** 2 connected, 1 on the way or waiting for you, 0 not connected or unreadable: the status dot's colour. */
@@ -520,14 +546,13 @@ internal fun telegramProblem(detail: String): String = when {
 private data class TelegramStep(val action: String, val title: String, val help: String, val label: String,
     val button: String, val keyboard: KeyboardType, val secret: Boolean = false) {
     fun valid(value: String): Boolean = when (action) {
-        "phone" -> value.trim().matches(Regex("\\+[1-9][0-9 ()-]{5,20}"))
         "email" -> value.trim().contains('@') && !value.any(Char::isWhitespace)
         else -> value.isNotBlank()
     }
 }
 
 private fun telegramStep(state: String): TelegramStep? = when (state) {
-    "authorizationStateWaitPhoneNumber" -> TelegramStep("phone", "Step 1 · Your phone number", "Enter the phone number on your Telegram account with country code (e.g. +44 7700 900123). Telegram will send a 5-digit code straight to your Telegram app on this phone.", "Phone number", "Send 5-digit code", KeyboardType.Phone)
+    "authorizationStateWaitPhoneNumber" -> TelegramStep("phone", "Step 1 · Your phone number", "Enter the phone number on your Telegram account (e.g. 07700 900123 or +44 7700 900123). Telegram will send a 5-digit code straight to your Telegram app on this phone.", "Phone number", "Send 5-digit code", KeyboardType.Phone)
     "authorizationStateWaitCode" -> TelegramStep("code", "Step 2 · Enter the 5-digit code", "Open the Telegram notification or message from Telegram on this phone and type the 5-digit code below.", "5-digit Telegram code", "Confirm code", KeyboardType.Number, false)
     "authorizationStateWaitPassword" -> TelegramStep("password", "Step 3 · Two-step password", "Enter the two-step verification password you set in Telegram.", "Telegram password", "Sign in", KeyboardType.Password, true)
     "authorizationStateWaitEmailAddress" -> TelegramStep("email", "Sign in · Your email", "Telegram is asking for an email address for this sign-in. Use an address you can access now.", "Email address", "Continue with email", KeyboardType.Email)

@@ -37,7 +37,7 @@ export const UNSUBSCRIBE = { type: "orderflow_unsubscribe" } as const;
 
 export function ssePath(s: Subscription): string {
   const m = subscribeMessage(s);
-  return `/v1/stream/sse?orderflow=${encodeURIComponent(m.sym)}&venues=${m.venues.join(",")}&kinds=${m.kinds.join(",")}&back_s=${m.back_s}`;
+  return `/v1/stream/sse?orderflow=${encodeURIComponent(m.sym)}&venues=${m.venues.join(",")}&kinds=${m.kinds.join(",")}&back_s=${m.back_s}${typeof DecompressionStream === "undefined" ? "" : "&z=1"}`;
 }
 
 export type StreamState =
@@ -68,6 +68,15 @@ export interface Stream {
   /** Change what is subscribed (venues, kinds, backlog) without reconnecting. */
   update(s: Subscription): void;
   stop(): void;
+}
+
+/** An `orderflow_z` event's frames, one JSON text each: base64, raw deflate, a line per frame. */
+export async function inflateFrames(data: string): Promise<string[]> {
+  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  const body = new Response(bytes).body;
+  if (!body) return [];
+  const text = await new Response(body.pipeThrough(new DecompressionStream("deflate-raw"))).text();
+  return text.split("\n").filter((l) => l !== "");
 }
 
 /** Retry later for a server that is not running order flow; give up on the rest. */
@@ -210,14 +219,21 @@ export function eventStream(token: () => Promise<string>, first: Subscription, s
           }
           if (!data.length) continue;
           const text = data.join("\n");
-          if (event !== "orderflow" && event !== "message" && event !== "reauth") continue;
+          if (event !== "orderflow" && event !== "orderflow_z" && event !== "message" && event !== "reauth") continue;
           delay = 1000;
-          const r = handleText(text, sink, (reason) => {
-            next = retryAfterRefusal(reason);
-            sink.state({ kind: "refused", reason });
-          });
-          if (r === "reauth") { next = 0; return; }
-          if (next === null) return;
+          let texts = [text];
+          if (event === "orderflow_z") {
+            try { texts = await inflateFrames(text); } catch { sink.broken?.(); continue; }
+            if (ctl.signal.aborted) return;
+          }
+          for (const t of texts) {
+            const r = handleText(t, sink, (reason) => {
+              next = retryAfterRefusal(reason);
+              sink.state({ kind: "refused", reason });
+            });
+            if (r === "reauth") { next = 0; return; }
+            if (next === null) return;
+          }
         }
       }
     } catch {

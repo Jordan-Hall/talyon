@@ -3,6 +3,8 @@
 //! brand's switch off, or a member not in good standing, both answer 404.
 use axum::Json;
 use axum::extract::{Query, State as AxState};
+use axum::http::header::CONTENT_TYPE;
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -122,7 +124,6 @@ pub async fn usage(
     a: super::Actor,
     Query(q): Query<UsageQuery>,
 ) -> ApiResult<axum::response::Response> {
-    use axum::response::IntoResponse;
     let ok = q.month.len() == 7
         && q.month.as_bytes()[4] == b'-'
         && q.month
@@ -213,7 +214,7 @@ pub async fn history(
     AxState(hub): AxState<State>,
     caller: Caller,
     Query(q): Query<HistoryQuery>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Response> {
     if !allowed(&hub, &caller, &q.sym)? {
         return Err(ApiError::not_found());
     }
@@ -245,11 +246,22 @@ pub async fn history(
     let kinds =
         Kinds(req.kinds.0 & (Kinds::HEAT | Kinds::TRADES | Kinds::BAR | Kinds::MARK | Kinds::TAPE));
     let (frames, truncated) = flow.history(q.from, q.to, kinds, req.mask, res);
-    let frames: Vec<Value> = frames
-        .iter()
-        .filter_map(|f| serde_json::from_str(f).ok())
-        .collect();
-    Ok(Json(
-        json!({"meta": serde_json::from_str::<Value>(&flow.meta()).unwrap_or(Value::Null), "frames": frames, "truncated": truncated}),
-    ))
+    // The frames are JSON already: joined, not parsed and written again.
+    let size = frames.iter().map(|f| f.len() + 1).sum::<usize>();
+    let mut body = String::with_capacity(size + 512);
+    body.push_str("{\"meta\":");
+    body.push_str(&flow.meta());
+    body.push_str(",\"frames\":[");
+    for (i, f) in frames.iter().enumerate() {
+        if i > 0 {
+            body.push(',');
+        }
+        body.push_str(f);
+    }
+    body.push_str(if truncated {
+        "],\"truncated\":true}"
+    } else {
+        "],\"truncated\":false}"
+    });
+    Ok(([(CONTENT_TYPE, "application/json")], body).into_response())
 }

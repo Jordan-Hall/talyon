@@ -7,6 +7,7 @@
 //!
 //! Zero Electron. Zero WebView. Zero wgpu bloat. Zero GPU->CPU readback on native GPU surfaces.
 
+pub mod accounts;
 pub mod brand;
 pub mod hosted;
 pub mod updater;
@@ -31,7 +32,13 @@ pub const OPEN_CORE_PROTOCOL_VERSION: u32 = 2;
 
 pub type EventCallback = extern "C" fn(*const c_char, *mut c_void);
 
+/// What every attempt to trade a broker account from a desktop is told.
+pub(crate) const VIEW_ONLY: &str =
+    "Broker accounts are view only on this computer. Trade from the phone app or MetaTrader.";
+
 struct RunningHost {
+    /// A broker account, not the example engine: it cannot be armed here.
+    broker: bool,
     handle: Handle,
     runtime: tokio::runtime::Runtime,
     /// Whose engine this is: every account keeps its own folder.
@@ -44,6 +51,8 @@ struct EventSink {
 }
 
 static HOST: Mutex<Option<RunningHost>> = Mutex::new(None);
+#[cfg(test)]
+static ONE_HOST_AT_A_TIME: Mutex<()> = Mutex::new(());
 static EVENT_SINK: Mutex<Option<EventSink>> = Mutex::new(None);
 static CHARTS: LazyLock<Mutex<HashMap<i64, ChartSurfaceEngine>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -250,6 +259,7 @@ fn start_host_with(config_json: &str, ask: Option<hosted::AskCallback>) -> Resul
         Some(v) => serde_json::from_value(v.clone()).map_err(|e| format!("account setup: {e}"))?,
         None => HostedSetup::default(),
     };
+    let broker = value["transport"]["kind"].as_str() != Some("sim");
     let mut cfg: HostConfig =
         serde_json::from_value(value).map_err(|e| format!("host config: {e}"))?;
     if fresh_arm {
@@ -290,6 +300,7 @@ fn start_host_with(config_json: &str, ask: Option<hosted::AskCallback>) -> Resul
     });
 
     *guard = Some(RunningHost {
+        broker,
         handle,
         runtime,
         data_dir,
@@ -297,19 +308,23 @@ fn start_host_with(config_json: &str, ask: Option<hosted::AskCallback>) -> Resul
     Ok(port)
 }
 
-/// Start an instant local demo/paper `gd-core` engine on loopback (`127.0.0.1:0`) with `sim` transport
-/// so fresh desktop installs launch directly into live charting, studies, and paper execution.
-pub fn start_demo_host(data_dir: &str) -> Result<u16, String> {
-    std::fs::create_dir_all(data_dir).map_err(|e| format!("create data_dir: {e}"))?;
-    let cfg = serde_json::json!({
+/// The built-in example engine: a made-up chart, no broker and no live prices.
+pub(crate) fn demo_config(data_dir: &std::path::Path, token: &str) -> String {
+    serde_json::json!({
         "engine_id": "kedge-desktop-local",
         "bind": "127.0.0.1:0",
-        "token": "",
+        "token": token,
         "data_dir": data_dir,
         "transport": { "kind": "sim", "balance": 100000.0 },
         "symbols": ["XAUUSD", "BTCUSD", "EURUSD", "US100", "GER40"]
-    });
-    start_host_json(&cfg.to_string())
+    })
+    .to_string()
+}
+
+/// Starts the example engine on this computer's own address.
+pub fn start_demo_host(data_dir: &str) -> Result<u16, String> {
+    std::fs::create_dir_all(data_dir).map_err(|e| format!("create data_dir: {e}"))?;
+    start_host_json(&demo_config(std::path::Path::new(data_dir), ""))
 }
 
 pub fn stop_host() {
@@ -341,6 +356,9 @@ pub fn arm_with_biometric(biometric_verified: bool, _reason: &str) -> Result<boo
     let Some(r) = guard.as_ref() else {
         return Err("engine is not running".into());
     };
+    if r.broker {
+        return Err(VIEW_ONLY.into());
+    }
     let ack = talyon_core::engine::ArmAck {
         warning_read: true,
         real_account: true,
@@ -368,6 +386,19 @@ pub fn workspace_hub() -> WorkspaceLinkHub {
 // ============================================================================
 // C-ABI EXPORTS
 // ============================================================================
+
+/// MT5 accounts: one JSON request, one JSON answer (see `accounts`). It may
+/// wait on the network, so never call it on the screen's thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn gd_accounts_call(request_json: *const c_char) -> *mut c_char {
+    let request = read_c(request_json)
+        .and_then(|t| serde_json::from_str(&t).map_err(|e| format!("invalid request: {e}")));
+    let answer = match request {
+        Ok(request) => accounts::call(&request),
+        Err(e) => serde_json::json!({ "ok": false, "error": e }),
+    };
+    into_c(answer.to_string())
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn gd_desktop_info_json() -> *mut c_char {
@@ -1682,6 +1713,7 @@ mod tests {
 
     #[test]
     fn direct_instanced_quads_and_inprocess_demo_host_work_end_to_end() {
+        let _only = ONE_HOST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let info_ptr = gd_desktop_info_json();
         let info_str = unsafe { CStr::from_ptr(info_ptr) }
             .to_str()

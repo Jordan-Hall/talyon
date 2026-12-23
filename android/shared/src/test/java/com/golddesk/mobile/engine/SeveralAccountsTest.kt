@@ -255,12 +255,12 @@ class SeveralAccountsTest {
 
     @Test
     fun aChannelMessageReachesEveryEngineButTheOneOnScreenOnceAndInOrder() {
-        val boxes = listOf("live", "demo", "prop").associateWith { kotlinx.coroutines.channels.Channel<kotlinx.serialization.json.JsonObject>(8) }
+        val boxes = listOf("live", "demo", "prop").associateWith { kotlinx.coroutines.channels.Channel<EngineService.Companion.BackgroundMessage>(8) }
         try {
             EngineService.inboxes.putAll(boxes)
             val messages = (1..2).map { n -> kotlinx.serialization.json.JsonObject(mapOf("message_id" to kotlinx.serialization.json.JsonPrimitive(n))) }
             messages.forEach { EngineService.toBackgroundEngines("live", it) }
-            fun read(k: String) = generateSequence { boxes.getValue(k).tryReceive().getOrNull() }.toList()
+            fun read(k: String) = generateSequence { boxes.getValue(k).tryReceive().getOrNull()?.message }.toList()
             assertEquals(emptyList<Any>(), read("live"))
             assertEquals(messages, read("demo"))
             assertEquals(messages, read("prop"))

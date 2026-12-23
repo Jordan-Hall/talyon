@@ -3,6 +3,7 @@
 // address they typed. In development `?brand=slug` picks one; that code is
 // compiled out of production builds.
 
+import { decodeJson } from "../api/decode";
 import { siteOf } from "../api/types";
 import { request, seg } from "../api/http";
 import { brandDecoder, type Brand } from "../api/types";
@@ -18,6 +19,21 @@ export function brandSource(search: string, dev: boolean, remembered: string | n
   const asked = new URLSearchParams(search).get("brand");
   const slug = asked !== null ? asked : remembered;
   return slug !== null && SLUG.test(slug) ? { kind: "slug", slug } : { kind: "domain" };
+}
+
+/**
+ * The `GET /v1/site` answer the hub wrote into the page, which saves asking
+ * for it before anything can show. Null when it is missing (an older hub) or
+ * does not read.
+ */
+export function pageBrand(doc: Document = document): Brand | null {
+  const text = doc.querySelector('meta[name="hub-site"]')?.getAttribute("content");
+  if (!text) return null;
+  try {
+    return decodeJson(brandDecoder, text);
+  } catch {
+    return null;
+  }
 }
 
 export async function loadBrand(): Promise<Brand> {
@@ -38,7 +54,7 @@ export async function loadBrand(): Promise<Brand> {
     }
     return request(`/v1/tenants/${seg(source.slug)}`, brandDecoder);
   }
-  return request("/v1/site", brandDecoder);
+  return pageBrand() ?? request("/v1/site", brandDecoder);
 }
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
