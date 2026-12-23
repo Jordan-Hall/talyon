@@ -155,27 +155,77 @@ public sealed class JournalMemory
 }
 
 /// <summary>
-/// When to read the account's trades again: once closes have been quiet for 15
-/// seconds, at most a minute after the first, and otherwise every half hour.
+/// When to read the account's trades again: at the start, once closes have been
+/// quiet for 15 seconds (at most a minute after the first), and otherwise every
+/// half hour. A read that failed waits ten minutes, whatever closes meanwhile.
 /// </summary>
 public sealed class CloseWatch
 {
     private HashSet<long> _open = new();
-    private long _for;
+    private string _for = "";
     private DateTime? _first;
-    private DateTime _last, _ran = DateTime.MinValue;
+    private DateTime _last, _next = DateTime.MinValue;
+    private bool _failed;
 
-    public void See(long login, IEnumerable<long> open, DateTime now)
+    /// <param name="key">The member and the account: another one starts afresh.</param>
+    public void See(string key, IEnumerable<long> open, DateTime now)
     {
         var tickets = open.ToHashSet();
-        if (_for != login) (_for, _first, _ran) = (login, null, DateTime.MinValue);
+        if (_for != key) (_for, _first, _next, _failed) = (key, null, DateTime.MinValue, false);
         else if (_open.Any(t => !tickets.Contains(t))) { _first ??= now; _last = now; }
         _open = tickets;
     }
 
-    public bool Due(DateTime now) => _first is { } first
-        ? now - _last >= TimeSpan.FromSeconds(15) || now - first >= TimeSpan.FromMinutes(1)
-        : now - _ran >= TimeSpan.FromMinutes(30);
+    public bool Due(DateTime now) => now >= _next
+        || (!_failed && _first is { } first && (now - _last >= TimeSpan.FromSeconds(15) || now - first >= TimeSpan.FromMinutes(1)));
 
-    public void Ran(DateTime now) => (_first, _ran) = (null, now);
+    public void Ran(DateTime now) => (_first, _failed, _next) = (null, false, now.AddMinutes(30));
+    public void Failed(DateTime now) => (_failed, _next) = (true, now.AddMinutes(10));
+}
+
+/// <summary>One look at an account's closed trades and what of them the journal does not have.</summary>
+public sealed partial class JournalRun
+{
+    private const int MostRefused = 20;
+    private readonly JournalMemory _memory;
+    private readonly Action _save;
+
+    public JournalRun(JournalMemory memory, Action save) => (_memory, _save) = (memory, save);
+
+    [GeneratedRegex(@"^ticket (\d+):")]
+    private static partial Regex Refused();
+
+    /// <summary>Sends what changed. False when it stopped because somebody else is signed in now.</summary>
+    /// <param name="send">Posts one request to the hub; throws <see cref="HubError"/> as the hub client does.</param>
+    /// <param name="same">Whether the member these trades belong to is still the one signed in.</param>
+    public async Task<bool> SendAsync(string key, long login, string currency, IEnumerable<ClosedTrade> closed, IReadOnlyList<(long Id, string Name)> channels,
+        Func<JsonObject, Task> send, Func<bool> same)
+    {
+        var seen = _memory.Levels.GetValueOrDefault(login);
+        var sent = _memory.SentFor(key);
+        var refused = 0;
+        foreach (var batch in JournalSync.Batches(closed.Select(t => JournalSync.Trade(t, channels, seen?.GetValueOrDefault(t.Position))).OfType<JsonObject>(), sent))
+        {
+            while (batch.Count > 0)
+            {
+                if (!same()) return false;
+                try
+                {
+                    await send(JournalSync.Request(login, currency, batch)).ConfigureAwait(false);
+                    break;
+                }
+                catch (HubError e) when (e.Code == 400 && refused < MostRefused && Refused().Match(e.Error) is { Success: true } m
+                    && batch.FindIndex(t => J.L(t, "ticket") == long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)) is >= 0 and var at)
+                {
+                    // One the hub will not take must not hold back the rest. It is not sent again until it changes.
+                    refused++;
+                    sent[J.L(batch[at], "ticket")] = JournalSync.Fingerprint(batch[at]);
+                    batch.RemoveAt(at);
+                }
+            }
+            foreach (var t in batch) sent[J.L(t, "ticket")] = JournalSync.Fingerprint(t);
+            _save();
+        }
+        return true;
+    }
 }
