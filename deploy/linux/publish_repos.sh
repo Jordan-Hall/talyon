@@ -81,7 +81,7 @@ sudo docker run --rm \
   debian:bookworm-slim bash -c '
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq && apt-get install -y -qq dpkg-dev apt-utils gnupg gzip zstd tar rpm createrepo-c python3 binutils >/dev/null
+apt-get update -qq && apt-get install -y -qq dpkg-dev apt-utils gnupg gzip zstd tar rpm createrepo-c python3 binutils file >/dev/null
 
 export GNUPGHOME=/tmp/gnupg
 mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
