@@ -348,6 +348,11 @@ pub struct Settings {
     /// currency (e.g., 5.50 USD on a $100 account). Zero turns it off.
     #[serde(default)]
     pub max_trade_risk_cash: f64,
+    /// The same ceiling as a share of equity: a new trade whose stop would
+    /// lose more than this % is refused, even at the broker's smallest lot,
+    /// which the percentage sizing otherwise allows. Zero turns it off.
+    #[serde(default)]
+    pub max_trade_risk_pct: f64,
     /// No new signal entries once equity is this % below where the day
     /// started. Zero turns it off, which is the default.
     pub signal_daily_loss_pct: f64,
@@ -506,6 +511,7 @@ impl Default for Settings {
             currency_exposure_cap_pct: 0.0,
             account_max_leverage: 0.0,
             max_trade_risk_cash: 0.0,
+            max_trade_risk_pct: 0.0,
             signal_daily_loss_pct: 0.0,
             risk_override: Default::default(),
             auto_cull: Default::default(),
@@ -654,6 +660,9 @@ impl Settings {
         self.reversal_guard.validate()?;
         if !(0.0..=100.0).contains(&self.account_risk_cap_pct) {
             return Err("account_risk_cap_pct must be between 0 and 100".into());
+        }
+        if !(0.0..=100.0).contains(&self.max_trade_risk_pct) {
+            return Err("max_trade_risk_pct must be between 0 and 100".into());
         }
         if !(0.0..=100.0).contains(&self.correlated_exposure_cap_pct) {
             return Err("correlated_exposure_cap_pct must be between 0 and 100".into());

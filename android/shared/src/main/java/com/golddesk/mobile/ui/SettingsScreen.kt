@@ -919,6 +919,7 @@ internal fun ProtectionsEditor(
     var saving by remember { mutableStateOf(false) }
     var lastCap by remember { mutableStateOf(initial.accountRiskCapPct.takeIf { it > 0 } ?: 5.0) }
     var lastTradeCash by remember { mutableStateOf(initial.maxTradeRiskCash.takeIf { it > 0 } ?: 5.0) }
+    var lastTradePct by remember { mutableStateOf(initial.maxTradeRiskPct.takeIf { it > 0 } ?: 10.0) }
     var lastLoss by remember { mutableStateOf(initial.signalDailyLossPct.takeIf { it > 0 } ?: 5.0) }
     val editable = !saving
     fun edit(next: Protections) { d = next }
@@ -930,6 +931,14 @@ internal fun ProtectionsEditor(
     }
     if (d.accountRiskCapPct > 0) StepperLine("Most at risk at once", d.accountRiskCapPct, step = 0.5, min = 0.5, max = 100.0, unit = "%", enabled = editable) {
         lastCap = it; edit(d.copy(accountRiskCapPct = it))
+    }
+
+    SwitchLine("Max risk per trade (%)", "Refuses any trade that would lose more than this share of the account at its stop, even at the smallest size. A trade you place without a stop is not covered.", d.maxTradeRiskPct > 0, editable) { on ->
+        if (!on && d.maxTradeRiskPct > 0) lastTradePct = d.maxTradeRiskPct
+        edit(d.copy(maxTradeRiskPct = if (on) lastTradePct else 0.0))
+    }
+    if (d.maxTradeRiskPct > 0) StepperLine("Most on one trade", d.maxTradeRiskPct, step = 0.5, min = 0.5, max = 100.0, unit = "%", enabled = editable) {
+        lastTradePct = it; edit(d.copy(maxTradeRiskPct = it))
     }
 
     SwitchLine("Max risk per trade (cash)", "Blocks wide-stop strategies, signals, or manual entries above this cash loss before they reach the broker.", d.maxTradeRiskCash > 0, editable) { on ->

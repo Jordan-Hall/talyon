@@ -3892,6 +3892,42 @@ async fn currency_exposure_and_leverage_caps_refuse_entries_only_when_on() {
     assert!(err.contains("leverage cap"), "{err}");
 }
 
+/// Gold's smallest lot at a wide stop was most of a small account, whatever
+/// the strategy's own risk said.
+#[tokio::test]
+async fn a_trade_over_the_owners_share_of_equity_is_refused_even_at_the_smallest_lot() {
+    for (pct, refused) in [(0.0, false), (10.0, false), (0.1, true)] {
+        let (_, e) = ready(1_000.0).await;
+        let mut s = e.settings();
+        s.max_trade_risk_pct = pct;
+        e.update_settings(s).unwrap();
+        let got = e.mutate(market("share", 0.01)).await;
+        assert_eq!(got.is_err(), refused, "{pct}%: {got:?}");
+        if let Err(err) = got {
+            let err = err.to_string();
+            assert!(err.contains("0.1% most per trade"), "{err}");
+        }
+    }
+    // By hand too. A hand trade with no stop has no risk to measure, and the
+    // cap does not turn into a demand for one: that is a rule of its own.
+    for (sl, refused) in [(1990.0, true), (0.0, false)] {
+        let (_, e) = ready(1_000.0).await;
+        let mut s = e.settings();
+        s.max_trade_risk_pct = 0.1;
+        e.update_settings(s).unwrap();
+        let mut req = market("hand", 0.01);
+        req.risk_cash = None;
+        if let BrokerCommand::Market { sl: stop, .. } = &mut req.command {
+            *stop = sl;
+        }
+        let got = e.one_click(req).await;
+        assert_eq!(got.is_err(), refused, "stop {sl}: {got:?}");
+    }
+    let mut s = Settings::default();
+    s.max_trade_risk_pct = 101.0;
+    assert!(s.validate().is_err());
+}
+
 #[tokio::test]
 async fn live_spread_samples_survive_a_restart() {
     let sim = SimTransport::new(10_000.0);

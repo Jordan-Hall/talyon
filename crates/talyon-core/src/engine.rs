@@ -3145,6 +3145,10 @@ impl Engine {
                     risk, snap.currency, settings.max_trade_risk_cash, snap.currency
                 )));
             }
+            if !unprotected {
+                preflight::trade_risk_share(&snap, risk, settings.max_trade_risk_pct)
+                    .map_err(EngineError::from)?;
+            }
             // The rulebook: every rule the owner has added, checked on the same facts.
             self.rule_check_entry(&id, &cmd, &snap, risk, unprotected)?;
             // Prop-Firm Guardian pre-trade drawdown, risk, session-hour & news gate.
