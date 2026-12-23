@@ -71,6 +71,18 @@ That pass was then tried on GER40's earlier years, which the recipe had never to
 
 `emit` writes the rows to `strategy_library_older_years.json`. The app stops offering a row that lost over at least 20 older trades.
 
+## Real yields, the dollar and COT on gold
+
+`tools/macro_test.py`, rules saved before the data was downloaded, run once on 23 Dec 2026 over gold's 2009 to 2026 prices. Each value is used only from when it was published.
+
+| Signal | Trades | Net, % of price | Profit factor | Years up |
+|---|---|---|---|---|
+| 10-year real yield, 20-day direction | 446 | -32.2 | 0.93 | 8 of 18 |
+| Broad dollar, 20-day direction | 344 | -20.4 | 0.95 | 5 of 18 |
+| COT, against crowded speculators | 45 | -21.0 | 0.78 | 7 of 18 |
+
+All three failed. As a filter, taking only trades on the real yield's side did not help either gold H4 candidate: kept trades did slightly worse than dropped ones. So `macro_bias` in the AI decision should stay empty. Not tested: news surprises, which need the forecasts as they stood before each release, and other horizons, which would be further tries.
+
 ## Local Dataset Verification (No GPU)
 
 ```bash
