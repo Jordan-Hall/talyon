@@ -6,7 +6,6 @@ import type { Brand } from "../api/types";
 import { App } from "../app/App";
 import { AppProvider } from "../app/context";
 import { resolveRouteSeo } from "../app/seo";
-import { parseRoute } from "../app/router";
 import { LimitDemo } from "./LimitDemo";
 import { OrderDemo } from "./OrderDemo";
 import { earlierName } from "../pages/getApp";
@@ -105,7 +104,7 @@ describe("each brand's pages", () => {
     await screen.findByRole("heading", { level: 1 });
     const html = document.body.innerHTML;
     for (const gone of ["github.com", "/partners", "/training", "Do you sell signals?", "Who else is using it?", "Traders pay nothing", "Talyon", "Sign up"]) expect(html).not.toContain(gone);
-    expect(document.title).toBe("Acme Gold: trading rules that say no");
+    expect(document.title).toBe("Acme Gold: the MT5 trading desk that enforces your rules");
     expect([...document.querySelectorAll(".st-thirds .st-num")].map((n) => n.textContent)).toEqual(["1", "2", "3"]);
   });
 
@@ -113,6 +112,16 @@ describe("each brand's pages", () => {
     at("/training", { ...plain, site });
     expect(await screen.findByRole("heading", { name: "Make your mistakes in here." })).toBeTruthy();
     expect(document.querySelectorAll('a[href^="/training/course/"]')).toHaveLength(10);
+  });
+
+  it("keep the title each page is listed under once the page has loaded", async () => {
+    for (const [path, title] of [["/training/tools", /calculators/], ["/training/course/gold-fundamentals", /How to trade gold/], ["/licences", /font licences/]] as const) {
+      at(path, { ...plain, site });
+      await screen.findByRole("heading", { level: 1 });
+      await vi.waitFor(() => expect(document.querySelector(".page")).toBeTruthy());
+      expect(document.title).toMatch(title);
+      cleanup();
+    }
   });
 
   it("offer no Android download when there is none", async () => {
@@ -125,7 +134,7 @@ describe("each brand's pages", () => {
 
   it("describe themselves without promising a stop the trader did not ask for", () => {
     for (const path of ["/", "/training", "/app", "/partners", "/affiliates"]) {
-      const { title, description } = resolveRouteSeo(parseRoute(path), "Acme", "acme.example");
+      const { title, description } = resolveRouteSeo(path, { name: "Acme", training: true, partners: true }, "acme.example");
       expect(`${title} ${description}`).not.toMatch(/always sit|WinUI|SwiftUI|GTK/);
     }
   });

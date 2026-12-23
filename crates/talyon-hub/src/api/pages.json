@@ -1,0 +1,345 @@
+{
+  "sections": [
+    "account",
+    "admin",
+    "affiliates",
+    "ai",
+    "alerts",
+    "app",
+    "calendar",
+    "channels",
+    "chart",
+    "create-account",
+    "crm",
+    "events",
+    "history",
+    "hubs",
+    "journal",
+    "journals",
+    "licences",
+    "live-calls",
+    "markets",
+    "monitor",
+    "orders",
+    "paper",
+    "partners",
+    "positions",
+    "preferences",
+    "reset-password",
+    "rules",
+    "scripts",
+    "settings",
+    "shared-charts",
+    "sign-in",
+    "signals",
+    "strategies",
+    "terms",
+    "trade",
+    "trade-management",
+    "traders",
+    "training",
+    "welcome"
+  ],
+  "pages": [
+    {
+      "path": "/",
+      "title": "{name}: the MT5 trading desk that enforces your rules",
+      "description": "Write your trading rules in plain words and {name} checks every order you place through it. Live charts, a practice account and your own MetaTrader 5 account.",
+      "heading": "You set the limit. {name} holds you to it.",
+      "text": [
+        "{name} is a trading desk for your MetaTrader 5 account. Write your rules in plain words, such as \"never risk more than 1% on a trade\", and every order you place through {name} is checked against them.",
+        "Trade from live charts with drawing tools, indicators and candle-by-candle replay. Start on the practice account, which uses live prices and needs no email.",
+        "Trading is risky and you can lose all the money in your account. Rules can't promise a profit or cap a loss."
+      ],
+      "image": "home",
+      "image_alt": "The Talyon mark in dark steel and gold beside the words: You set the limit. Talyon holds you to it.",
+      "index": true
+    },
+    {
+      "path": "/app",
+      "title": "Get {name} on your phone, computer or browser",
+      "description": "Use {name} in any browser with nothing to install, or see which apps are ready for your phone and computer. Your charts, rules and accounts come with you.",
+      "heading": "Same rules, whichever screen you're on.",
+      "text": [
+        "Sign in and your charts, rules and accounts come with you. The browser needs no install.",
+        "See which apps are ready for your phone and computer, and what each one can do."
+      ],
+      "image": "app",
+      "image_alt": "Talyon's chart and trades on two phones, beside the words: Same rules, whichever screen you're on.",
+      "index": true
+    },
+    {
+      "path": "/chart",
+      "title": "Free live trading charts, no sign-up needed | {name}",
+      "description": "Open a live chart in your browser without an account. Draw levels, add indicators, compare up to four charts and replay the market one candle at a time.",
+      "heading": "Free live charts, no sign-up needed",
+      "text": [
+        "Open a live chart in your browser without an account. Draw levels, add indicators, compare up to four charts and replay the market one candle at a time."
+      ],
+      "image": "chart",
+      "image_alt": "Four live charts in Talyon, beside the words: Free live charts. No sign-up.",
+      "index": true
+    },
+    {
+      "path": "/paper",
+      "title": "Practice trading account with live prices | {name}",
+      "description": "Practise trading with pretend money and live prices. No email, no deposit and no time limit. Find out what suits you before any real money is involved.",
+      "heading": "Practise with pretend money and live prices",
+      "text": [
+        "The practice account uses live prices, needs no email and never runs out. Find out what suits you before any real money is involved."
+      ],
+      "image": "practice",
+      "image_alt": "A practice trade open on a Talyon chart, beside the words: Practise with pretend money. Live prices.",
+      "index": true
+    },
+    {
+      "path": "/training",
+      "title": "Free trading course that starts with risk | {name}",
+      "description": "Nine free tracks, from position size to psychology, with quizzes, chart drills and candle-by-candle replay. Read every lesson without signing up.",
+      "heading": "Make your mistakes in here.",
+      "text": [
+        "Free training that starts with risk and ends with your own habits. Nine tracks, each with short lessons and a quiz, then practice on charts with the ending covered up."
+      ],
+      "image": "training",
+      "image_alt": "A chart replay in Talyon, beside the words: Make your mistakes in here.",
+      "index": true,
+      "needs": "training"
+    },
+    {
+      "path": "/training/tools",
+      "title": "Position size and risk of ruin calculators | {name}",
+      "description": "Free calculators for gold and forex: work out your lot size from your stop, see how often a losing streak would end your account, and check market sessions.",
+      "heading": "Free trading calculators",
+      "text": [
+        "Position size: tell it your stop and what you'll risk, and it gives you the lots.",
+        "Risk of ruin: plays your numbers out over many trades to show how often they'd end the account.",
+        "Session clock: which markets are open now, and when London and New York overlap."
+      ],
+      "image": "tools",
+      "image_alt": "A lot size worked out from a 1% risk, beside the words: How big should this trade be?",
+      "index": true,
+      "needs": "training",
+      "parent": "/training"
+    },
+    {
+      "path": "/training/course/risk-foundation",
+      "title": "Position sizing and risk: free trading course | {name}",
+      "description": "Learn how to size a trade, what a losing streak does to an account and why the maths of recovery gets harder. Free lessons with a quiz, no sign-up to read.",
+      "heading": "Risk comes first",
+      "text": [
+        "Position size, losing streaks and how accounts die.",
+        "Learn how to size a trade, what a losing streak does to an account and why the maths of recovery gets harder. Free lessons with a quiz, no sign-up to read."
+      ],
+      "image": "course-risk-foundation",
+      "image_alt": "Free course: Risk comes first. Position size, losing streaks and how accounts die.",
+      "index": true,
+      "needs": "training",
+      "parent": "/training",
+      "kind": "course"
+    },
+    {
+      "path": "/training/course/trade-management",
+      "title": "How to manage a trade: free trading course | {name}",
+      "description": "Learn when to take part of a trade off, move a stop to breakeven or trail it, and what each choice costs you. Free lessons with a quiz, no sign-up to read.",
+      "heading": "Managing a trade",
+      "text": [
+        "Taking part of it off, breakeven and trailing stops.",
+        "Learn when to take part of a trade off, move a stop to breakeven or trail it, and what each choice costs you. Free lessons with a quiz, no sign-up to read."
+      ],
+      "image": "course-trade-management",
+      "image_alt": "Free course: Managing a trade. Taking part of it off, breakeven and trailing stops.",
+      "index": true,
+      "needs": "training",
+      "parent": "/training",
+      "kind": "course"
+    },
+    {
+      "path": "/training/course/charting-structure",
+      "title": "How to read a trading chart: free course | {name}",
+      "description": "Learn to read trend and market structure, and work down from the big picture to your entry. Free lessons with chart drills, no sign-up to read.",
+      "heading": "Reading a chart",
+      "text": [
+        "Trend, structure and working down from the big picture.",
+        "Learn to read trend and market structure, and work down from the big picture to your entry. Free lessons with chart drills, no sign-up to read."
+      ],
+      "image": "course-charting-structure",
+      "image_alt": "Free course: Reading a chart. Trend, structure and working down from the big picture.",
+      "index": true,
+      "needs": "training",
+      "parent": "/training",
+      "kind": "course"
+    },
+    {
+      "path": "/training/course/broker-mechanics",
+      "title": "How brokers fill your orders: free course | {name}",
+      "description": "Learn what bid, ask, spread and rollover do to your orders, and how to connect a MetaTrader 5 account safely. Free lessons, no sign-up to read.",
+      "heading": "What your broker does with an order",
+      "text": [
+        "Spread, rollover and connecting an account safely.",
+        "Learn what bid, ask, spread and rollover do to your orders, and how to connect a MetaTrader 5 account safely. Free lessons, no sign-up to read."
+      ],
+      "image": "course-broker-mechanics",
+      "image_alt": "Free course: What your broker does with an order. Spread, rollover and connecting an account safely.",
+      "index": true,
+      "needs": "training",
+      "parent": "/training",
+      "kind": "course"
+    },
+    {
+      "path": "/training/course/gold-fundamentals",
+      "title": "How to trade gold (XAUUSD): free course | {name}",
+      "description": "Learn what moves the gold price and how the Asia, London and New York sessions differ. Free XAUUSD lessons with a quiz, no sign-up to read.",
+      "heading": "Gold and its sessions",
+      "text": [
+        "Asia, London, New York, and what moves it.",
+        "Learn what moves the gold price and how the Asia, London and New York sessions differ. Free XAUUSD lessons with a quiz, no sign-up to read."
+      ],
+      "image": "course-gold-fundamentals",
+      "image_alt": "Free course: Gold and its sessions. Asia, London, New York, and what moves it.",
+      "index": true,
+      "needs": "training",
+      "parent": "/training",
+      "kind": "course"
+    },
+    {
+      "path": "/training/course/orderflow-mastery",
+      "title": "Order flow trading: free course | {name}",
+      "description": "Learn to read the buyers and sellers inside a candle, and what order flow can and can't tell you. Free lessons with a quiz, no sign-up to read.",
+      "heading": "Order flow",
+      "text": [
+        "Seeing the buyers and sellers inside a candle.",
+        "Learn to read the buyers and sellers inside a candle, and what order flow can and can't tell you. Free lessons with a quiz, no sign-up to read."
+      ],
+      "image": "course-orderflow-mastery",
+      "image_alt": "Free course: Order flow. Seeing the buyers and sellers inside a candle.",
+      "index": true,
+      "needs": "training",
+      "parent": "/training",
+      "kind": "course"
+    },
+    {
+      "path": "/training/course/prop-survival",
+      "title": "Surviving prop firm rules: free course | {name}",
+      "description": "Learn how daily loss limits and drawdown rules work at prop firms, and where people trip up. Free lessons with a quiz, no sign-up to read.",
+      "heading": "Surviving a prop firm",
+      "text": [
+        "Daily limits, drawdown rules and where people trip.",
+        "Learn how daily loss limits and drawdown rules work at prop firms, and where people trip up. Free lessons with a quiz, no sign-up to read."
+      ],
+      "image": "course-prop-survival",
+      "image_alt": "Free course: Surviving a prop firm. Daily limits, drawdown rules and where people trip.",
+      "index": true,
+      "needs": "training",
+      "parent": "/training",
+      "kind": "course"
+    },
+    {
+      "path": "/training/course/pine-script-lab",
+      "title": "Learn Pine Script: free course | {name}",
+      "description": "Learn to write a Pine Script indicator, then test it properly before you trust it. Free lessons with starter code, no sign-up to read.",
+      "heading": "Writing Pine Script",
+      "text": [
+        "Build an indicator, then test it properly.",
+        "Learn to write a Pine Script indicator, then test it properly before you trust it. Free lessons with starter code, no sign-up to read."
+      ],
+      "image": "course-pine-script-lab",
+      "image_alt": "Free course: Writing Pine Script. Build an indicator, then test it properly.",
+      "index": true,
+      "needs": "training",
+      "parent": "/training",
+      "kind": "course"
+    },
+    {
+      "path": "/training/course/psychology-review",
+      "title": "Trading psychology and trade reviews: free course | {name}",
+      "description": "Learn how habits and emotion change your trading, and how to review your trades without flattering yourself. Free lessons, no sign-up to read.",
+      "heading": "Trading psychology and reviews",
+      "text": [
+        "Psychology, and reviewing trades without flattering yourself.",
+        "Learn how habits and emotion change your trading, and how to review your trades without flattering yourself. Free lessons, no sign-up to read."
+      ],
+      "image": "course-psychology-review",
+      "image_alt": "Free course: Trading psychology. Psychology, and reviewing trades without flattering yourself.",
+      "index": true,
+      "needs": "training",
+      "parent": "/training",
+      "kind": "course"
+    },
+    {
+      "path": "/partners",
+      "title": "White-label trading platform for communities | {name}",
+      "description": "Give your trading community its own platform, with your name, logo and colour. We host it and keep it up to date, or run it on your own server for free.",
+      "heading": "Put your name over ours.",
+      "text": [
+        "Give your trading community its own platform: your name, your logo and your colour. We host it and keep it up to date.",
+        "The software is free if you run it on your own server. If we run it for you, you pay for the hosting."
+      ],
+      "image": "partners",
+      "image_alt": "Your name, your logo and your colour, beside the words: Put your name over ours.",
+      "index": true,
+      "needs": "partners"
+    },
+    {
+      "path": "/affiliates",
+      "title": "Earn commission on trading platforms | {name}",
+      "description": "Know someone who runs a trading community? Introduce them to {name} and earn commission on what they pay for hosting. See how it works and get in touch.",
+      "heading": "Earn commission",
+      "text": [
+        "Introduce a trading community to {name} and earn commission on what they pay for hosting."
+      ],
+      "image": "affiliates",
+      "image_alt": "The Talyon mark beside the words: Introduce a community. Earn commission.",
+      "index": true,
+      "needs": "partners",
+      "parent": "/partners"
+    },
+    {
+      "path": "/terms",
+      "title": "Terms, privacy and risk warning | {name}",
+      "description": "The risks of trading, what {name} does and doesn't do, how your data is handled under UK GDPR, and how to opt out of anonymous statistics.",
+      "heading": "Terms, privacy and risk warning",
+      "text": [
+        "Trading is risky and you can lose all the money in your account. {name} is software, not financial advice."
+      ],
+      "image": "home",
+      "image_alt": "The Talyon mark in dark steel and gold beside the words: You set the limit. Talyon holds you to it.",
+      "index": true
+    },
+    {
+      "path": "/licences",
+      "title": "Software and font licences | {name}",
+      "description": "The open source software and fonts used by {name}, with their authors and licences.",
+      "heading": "Licences",
+      "text": [
+        "The software and fonts used by {name}, and their licences."
+      ],
+      "image": "home",
+      "image_alt": "The Talyon mark in dark steel and gold beside the words: You set the limit. Talyon holds you to it.",
+      "index": true
+    },
+    {
+      "path": "/sign-in",
+      "title": "Sign in | {name}",
+      "description": "Sign in to your {name} charts, rules, accounts and trade journal.",
+      "heading": "Sign in",
+      "text": [
+        "Sign in to your {name} charts, rules, accounts and trade journal."
+      ],
+      "image": "home",
+      "image_alt": "The Talyon mark in dark steel and gold beside the words: You set the limit. Talyon holds you to it.",
+      "index": false
+    },
+    {
+      "path": "/create-account",
+      "title": "Create an account | {name}",
+      "description": "Create your {name} account. The same login works on the website and in the apps.",
+      "heading": "Create an account",
+      "text": [
+        "The same login works on the website and in the apps."
+      ],
+      "image": "home",
+      "image_alt": "The Talyon mark in dark steel and gold beside the words: You set the limit. Talyon holds you to it.",
+      "index": false
+    }
+  ]
+}
