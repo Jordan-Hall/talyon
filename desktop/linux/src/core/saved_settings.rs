@@ -1,14 +1,22 @@
 //! Trade management: the settings the engine keeps for an account, with their
 //! wording and what is wrong with a value. Nothing is on until turned on.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::json::{at, flag, num, put, text};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
-    Amount { min: f64, max: f64, above: bool, whole: bool, missing: Option<f64> },
-    Toggle { missing: bool },
+    Amount {
+        min: f64,
+        max: f64,
+        above: bool,
+        whole: bool,
+        missing: Option<f64>,
+    },
+    Toggle {
+        missing: bool,
+    },
     /// On when it has a number.
     Optional,
     Choice(&'static [(&'static str, &'static str)]),
@@ -29,11 +37,29 @@ pub struct Section {
 
 pub const LAYER_MODE: &str = "default_rules.layering.mode";
 const UNITS: &[(&str, &str)] = &[("pips", "Pips"), ("cash", "Account currency")];
-const WAYS: &[(&str, &str)] = &[("pips", "On pullbacks, evenly spaced"), ("levels", "On pullbacks, at support and resistance"), ("with_trade", "With the trade, while it is winning")];
-const AFTER: &[(&str, &str)] = &[("stop", "Stop for today"), ("reduce", "Trade smaller"), ("continue", "Carry on")];
+const WAYS: &[(&str, &str)] = &[
+    ("pips", "On pullbacks, evenly spaced"),
+    ("levels", "On pullbacks, at support and resistance"),
+    ("with_trade", "With the trade, while it is winning"),
+];
+const AFTER: &[(&str, &str)] = &[
+    ("stop", "Stop for today"),
+    ("reduce", "Trade smaller"),
+    ("continue", "Carry on"),
+];
 
 fn amount(path: &str, label: &'static str, max: f64) -> Setting {
-    Setting { path: path.into(), label, kind: Kind::Amount { min: 0.0, max, above: false, whole: false, missing: None } }
+    Setting {
+        path: path.into(),
+        label,
+        kind: Kind::Amount {
+            min: 0.0,
+            max,
+            above: false,
+            whole: false,
+            missing: None,
+        },
+    }
 }
 
 fn missing(mut s: Setting, usual: f64) -> Setting {
@@ -44,15 +70,31 @@ fn missing(mut s: Setting, usual: f64) -> Setting {
 }
 
 fn toggle(path: &str, label: &'static str) -> Setting {
-    Setting { path: path.into(), label, kind: Kind::Toggle { missing: false } }
+    Setting {
+        path: path.into(),
+        label,
+        kind: Kind::Toggle { missing: false },
+    }
 }
 
-fn choice(path: &str, label: &'static str, all: &'static [(&'static str, &'static str)]) -> Setting {
-    Setting { path: path.into(), label, kind: Kind::Choice(all) }
+fn choice(
+    path: &str,
+    label: &'static str,
+    all: &'static [(&'static str, &'static str)],
+) -> Setting {
+    Setting {
+        path: path.into(),
+        label,
+        kind: Kind::Choice(all),
+    }
 }
 
 pub fn number(all: &Value, s: &Setting) -> Option<f64> {
-    let usual = if let Kind::Amount { missing, .. } = s.kind { missing } else { None };
+    let usual = if let Kind::Amount { missing, .. } = s.kind {
+        missing
+    } else {
+        None
+    };
     at(all, &s.path).and_then(Value::as_f64).or(usual)
 }
 
@@ -66,8 +108,14 @@ pub fn on(all: &Value, s: &Setting) -> bool {
 }
 
 pub fn chosen(all: &Value, s: &Setting) -> String {
-    let Kind::Choice(list) = s.kind else { return String::new() };
-    let path = if s.path == LAYER_MODE { format!("{LAYER_MODE}.mode") } else { s.path.clone() };
+    let Kind::Choice(list) = s.kind else {
+        return String::new();
+    };
+    let path = if s.path == LAYER_MODE {
+        format!("{LAYER_MODE}.mode")
+    } else {
+        s.path.clone()
+    };
     let v = at(all, &path).and_then(Value::as_str).unwrap_or_default();
     list.iter().find(|c| c.0 == v).unwrap_or(&list[0]).0.into()
 }
@@ -76,7 +124,9 @@ pub fn chosen(all: &Value, s: &Setting) -> String {
 pub fn choice_value(s: &Setting, key: &str) -> Value {
     match (s.path == LAYER_MODE, key) {
         (false, _) => json!(key),
-        (_, "with_trade") => json!({ "mode": "with_trade", "step_r": 1, "max_adds": 2, "require_protected": true }),
+        (_, "with_trade") => {
+            json!({ "mode": "with_trade", "step_r": 1, "max_adds": 2, "require_protected": true })
+        }
         (_, "levels") => json!({ "mode": "levels", "min_gap_pips": 10 }),
         _ => json!({ "mode": "pips", "spacing_pips": 20 }),
     }
@@ -94,23 +144,68 @@ pub fn sections(all: &Value) -> Vec<Section> {
     let kind = chosen(all, &way);
     let mut layering = vec![toggle("default_rules.layering.enabled", "Layering on"), way];
     if kind == "with_trade" {
-        layering.push(Setting { path: mode("step_r"), label: "Add every (R)", kind: Kind::Amount { min: 0.0, max: 20.0, above: true, whole: false, missing: Some(1.0) } });
-        layering.push(Setting { path: mode("max_adds"), label: "Most adds", kind: Kind::Amount { min: 1.0, max: 10.0, above: false, whole: true, missing: Some(2.0) } });
-        let keep = Setting { path: mode("lock_r"), label: "Lock profit on every add", kind: Kind::Optional };
+        layering.push(Setting {
+            path: mode("step_r"),
+            label: "Add every (R)",
+            kind: Kind::Amount {
+                min: 0.0,
+                max: 20.0,
+                above: true,
+                whole: false,
+                missing: Some(1.0),
+            },
+        });
+        layering.push(Setting {
+            path: mode("max_adds"),
+            label: "Most adds",
+            kind: Kind::Amount {
+                min: 1.0,
+                max: 10.0,
+                above: false,
+                whole: true,
+                missing: Some(2.0),
+            },
+        });
+        let keep = Setting {
+            path: mode("lock_r"),
+            label: "Lock profit on every add",
+            kind: Kind::Optional,
+        };
         let locked = on(all, &keep);
         layering.push(keep);
         layering.push(if locked {
             amount(&mode("lock_r"), "Keep at least (R, 0 = break-even)", 10.0)
         } else {
-            Setting { path: mode("require_protected"), label: "Only after break-even", kind: Kind::Toggle { missing: true } }
+            Setting {
+                path: mode("require_protected"),
+                label: "Only after break-even",
+                kind: Kind::Toggle { missing: true },
+            }
         });
     } else {
         layering.push(if kind == "levels" {
-            missing(amount(&mode("min_gap_pips"), "Least gap between layers (pips)", inf), 10.0)
+            missing(
+                amount(
+                    &mode("min_gap_pips"),
+                    "Least gap between layers (pips)",
+                    inf,
+                ),
+                10.0,
+            )
         } else {
             missing(amount(&mode("spacing_pips"), "Spacing (pips)", inf), 20.0)
         });
-        layering.push(Setting { path: "default_rules.layering.count".into(), label: "Most layers", kind: Kind::Amount { min: 0.0, max: inf, above: false, whole: true, missing: None } });
+        layering.push(Setting {
+            path: "default_rules.layering.count".into(),
+            label: "Most layers",
+            kind: Kind::Amount {
+                min: 0.0,
+                max: inf,
+                above: false,
+                whole: true,
+                missing: None,
+            },
+        });
     }
     vec![
         Section {
@@ -204,7 +299,9 @@ impl Edits {
         }
         // An older file without a way of layering is evenly spaced; the engine needs it named.
         let inside = format!("{LAYER_MODE}.");
-        if self.0.iter().any(|(p, _)| p.starts_with(&inside)) && at(&made, LAYER_MODE).is_some_and(|m| text(m, "mode").is_empty()) {
+        if self.0.iter().any(|(p, _)| p.starts_with(&inside))
+            && at(&made, LAYER_MODE).is_some_and(|m| text(m, "mode").is_empty())
+        {
             put(&mut made, &format!("{LAYER_MODE}.mode"), json!("pips"));
         }
         made
@@ -213,7 +310,16 @@ impl Edits {
     pub fn problem(&self, all: &Value) -> Option<String> {
         for section in sections(all) {
             for s in &section.settings {
-                let Kind::Amount { min, max, above, whole, .. } = s.kind else { continue };
+                let Kind::Amount {
+                    min,
+                    max,
+                    above,
+                    whole,
+                    ..
+                } = s.kind
+                else {
+                    continue;
+                };
                 let label = format!("{}, {}", section.title, s.label);
                 let Some(n) = number(all, s) else {
                     if self.0.iter().any(|(p, _)| *p == s.path) {
@@ -222,8 +328,16 @@ impl Edits {
                     continue;
                 };
                 if n < min || n > max || (above && n <= min) {
-                    let low = if above { format!("above {min}") } else { format!("from {min}") };
-                    let high = if max.is_finite() { format!(" to {max}") } else { String::new() };
+                    let low = if above {
+                        format!("above {min}")
+                    } else {
+                        format!("from {min}")
+                    };
+                    let high = if max.is_finite() {
+                        format!(" to {max}")
+                    } else {
+                        String::new()
+                    };
                     return Some(format!("{label}: enter a number {low}{high}."));
                 }
                 if whole && n.fract() != 0.0 {
@@ -233,7 +347,8 @@ impl Edits {
         }
         let n = |p: &str| at(all, p).and_then(Value::as_f64).unwrap_or(0.0);
         let is = |p: &str| at(all, p).and_then(Value::as_bool).unwrap_or(false);
-        if is("default_rules.trailing.enabled") && n("default_rules.trailing.distance_pips") <= 0.0 {
+        if is("default_rules.trailing.enabled") && n("default_rules.trailing.distance_pips") <= 0.0
+        {
             return Some("Trailing distance must be above zero when trailing is on.".into());
         }
         if is("default_rules.layering.enabled") {
@@ -241,12 +356,19 @@ impl Edits {
             if text(&mode, "mode") == "pips" && num(&mode, "spacing_pips") <= 0.0 {
                 return Some("Evenly spaced pullbacks need a spacing above 0 pips.".into());
             }
-            if at(all, "default_rules.layering.count").is_some_and(|v| v.as_f64().unwrap_or(0.0) < 1.0) {
+            if at(all, "default_rules.layering.count")
+                .is_some_and(|v| v.as_f64().unwrap_or(0.0) < 1.0)
+            {
                 return Some("Allow at least 1 layer when layering is on.".into());
             }
         }
-        if flag(&all["daily_target"], "enabled") && (n("daily_target.target_pct") <= 0.0 || n("daily_target.trail_pct") <= 0.0) {
-            return Some("Daily target and its trailing distance must be above zero when the target is on.".into());
+        if flag(&all["daily_target"], "enabled")
+            && (n("daily_target.target_pct") <= 0.0 || n("daily_target.trail_pct") <= 0.0)
+        {
+            return Some(
+                "Daily target and its trailing distance must be above zero when the target is on."
+                    .into(),
+            );
         }
         None
     }
@@ -262,32 +384,67 @@ mod tests {
         e.set("default_rules.trailing.enabled", json!(true));
         let next = e.over(&json!({"mode": "changed elsewhere", "default_rules": {"trailing": {"enabled": false, "distance_pips": 5}}}));
         assert_eq!(next["mode"], "changed elsewhere");
-        assert_eq!(next["default_rules"]["trailing"], json!({"enabled": true, "distance_pips": 5}));
+        assert_eq!(
+            next["default_rules"]["trailing"],
+            json!({"enabled": true, "distance_pips": 5})
+        );
         assert_eq!(e.problem(&next), None);
-        assert!(e.problem(&e.over(&json!({}))).unwrap().contains("Trailing distance"));
+        assert!(e
+            .problem(&e.over(&json!({})))
+            .unwrap()
+            .contains("Trailing distance"));
     }
 
     #[test]
     fn layering_has_the_settings_of_its_way() {
         let mut e = Edits::default();
-        let labels = |v: &Value| sections(v)[4].settings.iter().map(|s| s.label).collect::<Vec<_>>();
+        let labels = |v: &Value| {
+            sections(v)[4]
+                .settings
+                .iter()
+                .map(|s| s.label)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(labels(&json!({}))[2], "Spacing (pips)");
         e.set(&format!("{LAYER_MODE}.spacing_pips"), json!(9));
-        assert_eq!(at(&e.over(&json!({})), LAYER_MODE).unwrap(), &json!({"spacing_pips": 9, "mode": "pips"}));
+        assert_eq!(
+            at(&e.over(&json!({})), LAYER_MODE).unwrap(),
+            &json!({"spacing_pips": 9, "mode": "pips"})
+        );
         let way = &sections(&json!({}))[4].settings[1];
         e.set(LAYER_MODE, choice_value(way, "with_trade"));
         let v = e.over(&json!({}));
-        assert_eq!(labels(&v), ["Layering on", "How it adds", "Add every (R)", "Most adds", "Lock profit on every add", "Only after break-even"]);
+        assert_eq!(
+            labels(&v),
+            [
+                "Layering on",
+                "How it adds",
+                "Add every (R)",
+                "Most adds",
+                "Lock profit on every add",
+                "Only after break-even"
+            ]
+        );
         e.set(&format!("{LAYER_MODE}.max_adds"), json!(1.5));
-        assert!(e.problem(&e.over(&json!({}))).unwrap().contains("whole number"));
+        assert!(e
+            .problem(&e.over(&json!({})))
+            .unwrap()
+            .contains("whole number"));
         e.set(&format!("{LAYER_MODE}.lock_r"), json!(0));
-        assert_eq!(labels(&e.over(&json!({})))[5], "Keep at least (R, 0 = break-even)");
+        assert_eq!(
+            labels(&e.over(&json!({})))[5],
+            "Keep at least (R, 0 = break-even)"
+        );
     }
 
     #[test]
     fn nothing_is_on_by_itself() {
         for s in sections(&json!({})) {
-            assert!(s.settings.iter().filter(|x| x.kind == Kind::Toggle { missing: false }).all(|x| !on(&json!({}), x)));
+            assert!(s
+                .settings
+                .iter()
+                .filter(|x| x.kind == Kind::Toggle { missing: false })
+                .all(|x| !on(&json!({}), x)));
         }
     }
 }

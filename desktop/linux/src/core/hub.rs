@@ -16,7 +16,10 @@ pub struct HubError {
 
 impl HubError {
     pub fn new(code: u16, error: impl Into<String>) -> Self {
-        Self { code, error: error.into() }
+        Self {
+            code,
+            error: error.into(),
+        }
     }
 
     pub fn unreadable() -> Self {
@@ -29,7 +32,9 @@ impl HubError {
         match self.code {
             0 if self.error.contains("answer") => format!("{said}. Try again."),
             0 => format!("Cannot reach {brand}. Check your connection and try again."),
-            _ if self.error == "password_change_required" => "Choose your own password first: open Settings, then Sign-in and security.".into(),
+            _ if self.error == "password_change_required" => {
+                "Choose your own password first: open Settings, then Sign-in and security.".into()
+            }
             403 => format!("Not allowed: {said}."),
             _ => format!("{said}."),
         }
@@ -81,7 +86,12 @@ impl Tokens {
             access_seconds: int(v, "access_expires_in"),
             refresh: text(v, "refresh_token"),
             refresh_seconds: int(v, "refresh_expires_in"),
-            user: User { id: int(&u, "id"), tenant: text(&u, "tenant_id"), email: text(&u, "email"), name: text(&u, "name") },
+            user: User {
+                id: int(&u, "id"),
+                tenant: text(&u, "tenant_id"),
+                email: text(&u, "email"),
+                name: text(&u, "name"),
+            },
         };
         if t.access.is_empty() || t.refresh.is_empty() || t.user.id == 0 {
             return Err(HubError::new(0, "the server's answer was not a sign-in"));
@@ -112,7 +122,10 @@ impl SignIn {
         if token.is_empty() {
             return Err(HubError::new(0, "the server's answer was not a sign-in"));
         }
-        Ok(Self::Code(Challenge { token, methods: words(v, "methods") }))
+        Ok(Self::Code(Challenge {
+            token,
+            methods: words(v, "methods"),
+        }))
     }
 }
 
@@ -176,10 +189,25 @@ impl Auth {
 
     fn with_clock(store: Box<dyn SessionStore>, refresh: Refresher, now: fn() -> i64) -> Self {
         let session = store.load().filter(|s| !s.refresh.is_empty());
-        let state = session
-            .as_ref()
-            .map_or(AuthState::Out, |s| AuthState::In(User { id: s.user_id, email: s.email.clone(), name: s.name.clone(), tenant: String::new() }));
-        Self { store, refresh, inner: Mutex::new(Inner { session, state, ..Inner::default() }), one: Mutex::new(()), now }
+        let state = session.as_ref().map_or(AuthState::Out, |s| {
+            AuthState::In(User {
+                id: s.user_id,
+                email: s.email.clone(),
+                name: s.name.clone(),
+                tenant: String::new(),
+            })
+        });
+        Self {
+            store,
+            refresh,
+            inner: Mutex::new(Inner {
+                session,
+                state,
+                ..Inner::default()
+            }),
+            one: Mutex::new(()),
+            now,
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -222,7 +250,10 @@ impl Auth {
 
     fn fresh(&self) -> Option<String> {
         let i = self.lock();
-        i.access.as_ref().filter(|(_, until)| (self.now)() < until - MARGIN_MS).map(|(a, _)| a.clone())
+        i.access
+            .as_ref()
+            .filter(|(_, until)| (self.now)() < until - MARGIN_MS)
+            .map(|(a, _)| a.clone())
     }
 
     /// A current access token. `stale` is one the hub just refused.
@@ -259,7 +290,12 @@ impl Auth {
         match answer {
             Err(e) if e.code == 401 => Err(self.end(&mut i, "Your session ended. Sign in again.")),
             Err(e) => Err(e),
-            Ok(t) if t.user.id != session.user_id || tenant.is_some_and(|was| was != t.user.tenant) => Err(self.end(&mut i, "The member account changed. Sign in again.")),
+            Ok(t)
+                if t.user.id != session.user_id
+                    || tenant.is_some_and(|was| was != t.user.tenant) =>
+            {
+                Err(self.end(&mut i, "The member account changed. Sign in again."))
+            }
             Ok(t) => {
                 let access = t.access.clone();
                 self.install(&mut i, t);
@@ -275,7 +311,11 @@ impl Auth {
 
     fn forget(&self, i: &mut Inner, state: AuthState) {
         self.store.clear();
-        *i = Inner { generation: i.generation + 1, state, ..Inner::default() };
+        *i = Inner {
+            generation: i.generation + 1,
+            state,
+            ..Inner::default()
+        };
     }
 
     /// Forgets the session here, and returns the token to tell the hub about.
@@ -289,7 +329,10 @@ impl Auth {
     /// Runs a signed-in call: a 401 refreshes once and repeats it. An answer
     /// for a member who has since signed out is dropped.
     pub fn call<T>(&self, send: impl Fn(&str) -> Result<T, HubError>) -> Result<T, HubError> {
-        let member = self.user().ok_or_else(|| HubError::new(401, "Sign in to use your account"))?.id;
+        let member = self
+            .user()
+            .ok_or_else(|| HubError::new(401, "Sign in to use your account"))?
+            .id;
         let same = || match self.user() {
             Some(u) if u.id == member => Ok(()),
             _ => Err(HubError::new(401, "The session changed. Try again.")),
@@ -320,7 +363,12 @@ pub struct HubAccount {
 }
 
 pub fn read_account(v: &Value) -> HubAccount {
-    HubAccount { id: int(v, "id"), login: int(v, "login"), server: text(v, "server"), mode: text(v, "mode") }
+    HubAccount {
+        id: int(v, "id"),
+        login: int(v, "login"),
+        server: text(v, "server"),
+        mode: text(v, "mode"),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -334,8 +382,18 @@ pub struct Server {
 
 impl Server {
     pub fn detail(&self) -> String {
-        let kind = if !self.reachable { "Not reachable" } else if self.demo { "Demo" } else { "Real money" };
-        if self.company.is_empty() { kind.into() } else { format!("{} · {kind}", self.company) }
+        let kind = if !self.reachable {
+            "Not reachable"
+        } else if self.demo {
+            "Demo"
+        } else {
+            "Real money"
+        };
+        if self.company.is_empty() {
+            kind.into()
+        } else {
+            format!("{} · {kind}", self.company)
+        }
     }
 }
 
@@ -348,30 +406,48 @@ pub fn read_servers(v: &Value) -> (Vec<Server>, Vec<(String, String)>) {
             name: text(s, "name"),
             company: text(s, "company"),
             demo: text(s, "mode") == "demo",
-            reachable: s.get("addresses").and_then(Value::as_array).is_some_and(|a| !a.is_empty()),
+            reachable: s
+                .get("addresses")
+                .and_then(Value::as_array)
+                .is_some_and(|a| !a.is_empty()),
         })
         .collect();
-    (servers, list(v, "suggested").into_iter().map(|s| (text(s, "name"), text(s, "query"))).collect())
+    (
+        servers,
+        list(v, "suggested")
+            .into_iter()
+            .map(|s| (text(s, "name"), text(s, "query")))
+            .collect(),
+    )
 }
 
 pub fn email_problem(v: &str) -> Option<&'static str> {
     let ok = v.trim().split_once('@').is_some_and(|(a, b)| {
-        !a.is_empty() && !b.contains('@') && !v.trim().contains(char::is_whitespace) && b.rsplit_once('.').is_some_and(|(x, y)| !x.is_empty() && !y.is_empty())
+        !a.is_empty()
+            && !b.contains('@')
+            && !v.trim().contains(char::is_whitespace)
+            && b.rsplit_once('.')
+                .is_some_and(|(x, y)| !x.is_empty() && !y.is_empty())
     });
     (!ok).then_some("Enter a full email address, like name@example.com.")
 }
 
 pub fn password_problem(v: &str) -> Option<String> {
     let more = 10usize.saturating_sub(v.chars().count());
-    (more > 0).then(|| format!("{more} more {} needed.", if more == 1 { "character" } else { "characters" }))
+    (more > 0).then(|| {
+        format!(
+            "{more} more {} needed.",
+            if more == 1 { "character" } else { "characters" }
+        )
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
 
     #[derive(Default, Clone)]
     struct Memory(Arc<Mutex<Option<Session>>>);
@@ -393,7 +469,12 @@ mod tests {
             access_seconds: seconds,
             refresh: format!("r{n}"),
             refresh_seconds: 9999,
-            user: User { id: 1, tenant: "t".into(), email: "e".into(), name: "n".into() },
+            user: User {
+                id: 1,
+                tenant: "t".into(),
+                email: "e".into(),
+                name: "n".into(),
+            },
         }
     }
 
@@ -432,7 +513,11 @@ mod tests {
             Box::new(move |_, attempt| {
                 let mut seen = s.lock().unwrap();
                 seen.push(attempt.to_string());
-                if seen.len() == 1 { Err(HubError::new(0, "lost")) } else { Ok(tokens(2, 3600)) }
+                if seen.len() == 1 {
+                    Err(HubError::new(0, "lost"))
+                } else {
+                    Ok(tokens(2, 3600))
+                }
             }),
         );
         auth.accept(tokens(1, 0));
@@ -445,15 +530,29 @@ mod tests {
     #[test]
     fn a_refused_refresh_ends_the_session_and_a_401_is_tried_once_more() {
         let store = Memory::default();
-        let auth = Auth::new(Box::new(store.clone()), Box::new(|_, _| Err(HubError::new(401, "reused"))));
+        let auth = Auth::new(
+            Box::new(store.clone()),
+            Box::new(|_, _| Err(HubError::new(401, "reused"))),
+        );
         auth.accept(tokens(1, 3600));
-        let e = auth.call(|_| Err::<(), _>(HubError::new(401, "x"))).unwrap_err();
+        let e = auth
+            .call(|_| Err::<(), _>(HubError::new(401, "x")))
+            .unwrap_err();
         assert_eq!(e.error, "Your session ended. Sign in again.");
         assert!(matches!(auth.state(), AuthState::Ended(_)) && store.load().is_none());
 
-        let auth = Auth::new(Box::new(Memory::default()), Box::new(|_, _| Ok(tokens(2, 3600))));
+        let auth = Auth::new(
+            Box::new(Memory::default()),
+            Box::new(|_, _| Ok(tokens(2, 3600))),
+        );
         auth.accept(tokens(1, 3600));
-        let got = auth.call(|t| if t == "a1" { Err(HubError::new(401, "old")) } else { Ok(t.to_string()) });
+        let got = auth.call(|t| {
+            if t == "a1" {
+                Err(HubError::new(401, "old"))
+            } else {
+                Ok(t.to_string())
+            }
+        });
         assert_eq!(got.unwrap(), "a2");
         assert_eq!(auth.sign_out().as_deref(), Some("r2"));
         assert_eq!(auth.state(), AuthState::Out);
@@ -471,21 +570,40 @@ mod tests {
             }),
         );
         auth.accept(tokens(1, 0));
-        assert_eq!(auth.token(None).unwrap_err().error, "The member account changed. Sign in again.");
+        assert_eq!(
+            auth.token(None).unwrap_err().error,
+            "The member account changed. Sign in again."
+        );
     }
 
     #[test]
     fn answers_are_read_and_failures_are_words() {
-        assert!(matches!(SignIn::read(&json!({"mfa_required": true, "mfa_token": "x", "methods": ["totp"]})), Ok(SignIn::Code(c)) if c.methods == ["totp"]));
+        assert!(
+            matches!(SignIn::read(&json!({"mfa_required": true, "mfa_token": "x", "methods": ["totp"]})), Ok(SignIn::Code(c)) if c.methods == ["totp"])
+        );
         assert!(SignIn::read(&json!({})).is_err());
-        assert_eq!(error_text(r#"{"error":"invalid","detail":"too small"}"#, 400), "too small");
+        assert_eq!(
+            error_text(r#"{"error":"invalid","detail":"too small"}"#, 400),
+            "too small"
+        );
         assert_eq!(error_text("<html>", 503), "the server had a problem");
-        assert_eq!(HubError::new(0, "could not reach the server").words("Talyon"), "Cannot reach Talyon. Check your connection and try again.");
-        assert_eq!(HubError::new(403, "staff only").words("Talyon"), "Not allowed: Staff only.");
+        assert_eq!(
+            HubError::new(0, "could not reach the server").words("Talyon"),
+            "Cannot reach Talyon. Check your connection and try again."
+        );
+        assert_eq!(
+            HubError::new(403, "staff only").words("Talyon"),
+            "Not allowed: Staff only."
+        );
         assert_eq!(email_problem("a@b.co"), None);
         assert!(email_problem("a@b").is_some() && email_problem("a b@c.d").is_some());
-        assert_eq!(password_problem("123456789").unwrap(), "1 more character needed.");
-        let (s, b) = read_servers(&json!({"servers": [{"name": "X-Demo", "mode": "demo", "addresses": ["a"]}, {}], "suggested": [{"name": "B", "query": "b"}]}));
+        assert_eq!(
+            password_problem("123456789").unwrap(),
+            "1 more character needed."
+        );
+        let (s, b) = read_servers(
+            &json!({"servers": [{"name": "X-Demo", "mode": "demo", "addresses": ["a"]}, {}], "suggested": [{"name": "B", "query": "b"}]}),
+        );
         assert_eq!((s.len(), s[0].detail().as_str(), b.len()), (1, "Demo", 1));
     }
 }

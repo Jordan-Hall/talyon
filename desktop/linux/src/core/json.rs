@@ -29,7 +29,11 @@ pub fn num(v: &Value, key: &str) -> f64 {
 pub fn int(v: &Value, key: &str) -> i64 {
     let Some(x) = v.get(key) else { return 0 };
     x.as_i64()
-        .or_else(|| x.as_f64().filter(|n| n.is_finite() && n.abs() < 9e18).map(|n| n as i64))
+        .or_else(|| {
+            x.as_f64()
+                .filter(|n| n.is_finite() && n.abs() < 9e18)
+                .map(|n| n as i64)
+        })
         .unwrap_or(0)
 }
 

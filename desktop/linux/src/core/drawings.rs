@@ -1,7 +1,7 @@
 //! Drawings on a chart, held by time and price so they stay put on every
 //! timeframe, with undo and redo.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::colours::is_colour;
 use super::json::{int, num, rows, text};
@@ -14,10 +14,17 @@ pub enum Kind {
     Horizontal,
     Rectangle,
     Fibonacci,
+    Text,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Trend, Kind::Horizontal, Kind::Rectangle, Kind::Fibonacci];
+    pub const ALL: [Kind; 5] = [
+        Kind::Trend,
+        Kind::Horizontal,
+        Kind::Rectangle,
+        Kind::Fibonacci,
+        Kind::Text,
+    ];
 
     pub fn code(self) -> &'static str {
         match self {
@@ -25,6 +32,7 @@ impl Kind {
             Kind::Horizontal => "Horizontal",
             Kind::Rectangle => "Rectangle",
             Kind::Fibonacci => "Fibonacci",
+            Kind::Text => "Text",
         }
     }
 
@@ -34,7 +42,13 @@ impl Kind {
             Kind::Horizontal => "Price line",
             Kind::Rectangle => "Box",
             Kind::Fibonacci => "Fibonacci levels",
+            Kind::Text => "Words",
         }
+    }
+
+    /// Held at one place: its second point is always its first.
+    pub fn one_point(self) -> bool {
+        matches!(self, Kind::Horizontal | Kind::Text)
     }
 }
 
@@ -49,18 +63,53 @@ pub struct Drawing {
     /// "#38bdf8", or empty for the usual colour.
     pub colour: String,
     pub width: i64,
+    /// Words beside the drawing, or the words themselves. One line.
+    pub words: String,
+}
+
+/// The most letters a drawing keeps.
+pub const MOST_WORDS: usize = 200;
+
+/// What was typed, on one line.
+pub fn one_line(s: &str) -> String {
+    let s: String = s
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    s.trim()
+        .chars()
+        .take(MOST_WORDS)
+        .collect::<String>()
+        .trim_end()
+        .to_string()
 }
 
 pub const FIB: [f64; 7] = [0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0];
 
 impl Drawing {
     pub fn new(kind: Kind, t: i64, p: f64) -> Self {
-        Self { id: uuid(), kind, t1: t, p1: p, t2: t, p2: p, colour: String::new(), width: 1 }
+        Self {
+            id: uuid(),
+            kind,
+            t1: t,
+            p1: p,
+            t2: t,
+            p2: p,
+            colour: String::new(),
+            width: 1,
+            words: String::new(),
+        }
     }
 
     pub fn moved(&self, seconds: i64, price: f64) -> Self {
         let p = |v: f64| (v + price).max(1e-9);
-        Self { t1: self.t1 + seconds, t2: self.t2 + seconds, p1: p(self.p1), p2: p(self.p2), ..self.clone() }
+        Self {
+            t1: self.t1 + seconds,
+            t2: self.t2 + seconds,
+            p1: p(self.p1),
+            p2: p(self.p2),
+            ..self.clone()
+        }
     }
 
     pub fn with_end(&self, first: bool, t: i64, p: f64) -> Self {
@@ -70,8 +119,8 @@ impl Drawing {
         } else {
             (d.t2, d.p2) = (t, p);
         }
-        if d.kind == Kind::Horizontal {
-            (d.p1, d.p2) = (p, p);
+        if d.kind.one_point() {
+            (d.t1, d.p1, d.t2, d.p2) = (t, p, t, p);
         }
         d
     }
@@ -81,27 +130,40 @@ impl Drawing {
         self.p2 + (self.p1 - self.p2) * level
     }
 
+    /// Whether a chart can show it. Nothing else is ever kept on this computer.
+    pub fn sound(&self) -> bool {
+        let good = |p: f64| p.is_finite() && p > 0.0;
+        good(self.p1) && good(self.p2) && (self.kind != Kind::Text || !self.words.is_empty())
+    }
+
     fn to_json(&self) -> Value {
-        json!({ "id": self.id, "kind": self.kind.code(), "t1": self.t1, "p1": self.p1, "t2": self.t2, "p2": self.p2, "colour": self.colour, "width": self.width })
+        json!({ "id": self.id, "kind": self.kind.code(), "t1": self.t1, "p1": self.p1, "t2": self.t2, "p2": self.p2, "colour": self.colour, "width": self.width, "words": self.words })
     }
 
     fn read(v: &Value) -> Option<Self> {
-        let kind = Kind::ALL.into_iter().find(|k| k.code() == text(v, "kind"))?;
+        let kind = Kind::ALL
+            .into_iter()
+            .find(|k| k.code() == text(v, "kind"))?;
         let d = Self {
-            id: Some(text(v, "id")).filter(|s| !s.is_empty()).unwrap_or_else(uuid),
+            id: Some(text(v, "id"))
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(uuid),
             kind,
             t1: int(v, "t1"),
             p1: num(v, "p1"),
             t2: int(v, "t2"),
             p2: num(v, "p2"),
-            colour: Some(text(v, "colour")).filter(|c| is_colour(c)).unwrap_or_default(),
+            colour: Some(text(v, "colour"))
+                .filter(|c| is_colour(c))
+                .unwrap_or_default(),
             width: int(v, "width").clamp(1, 6),
+            words: one_line(&text(v, "words")),
         };
-        (d.p1 > 0.0 && d.p2 > 0.0).then_some(d)
+        d.sound().then_some(d)
     }
 }
 
-const MOST: usize = 200;
+pub const MOST: usize = 200;
 
 /// A market's drawings.
 #[derive(Debug, Clone, Default)]
@@ -113,7 +175,23 @@ pub struct Set {
 
 impl Set {
     pub fn read(v: &Value) -> Self {
-        Self { items: rows(v).into_iter().filter_map(Drawing::read).take(MOST).collect(), ..Self::default() }
+        Self {
+            items: rows(v)
+                .into_iter()
+                .filter_map(Drawing::read)
+                .take(MOST)
+                .collect(),
+            ..Self::default()
+        }
+    }
+
+    /// What was synced or copied, in place of what is here. It starts afresh:
+    /// undoing past it would put back what another device took away.
+    pub fn of(items: Vec<Drawing>) -> Self {
+        Self {
+            items: items.into_iter().take(MOST).collect(),
+            ..Self::default()
+        }
     }
 
     pub fn to_json(&self) -> Value {
@@ -141,7 +219,11 @@ impl Set {
 
     pub fn replace(&mut self, d: Drawing) {
         if self.items.iter().any(|x| x.id == d.id && *x != d) {
-            let next = self.items.iter().map(|x| if x.id == d.id { d.clone() } else { x.clone() }).collect();
+            let next = self
+                .items
+                .iter()
+                .map(|x| if x.id == d.id { d.clone() } else { x.clone() })
+                .collect();
             self.change(next);
         }
     }
@@ -182,7 +264,9 @@ impl Set {
 
 /// The (fractional) candle index of a time, going on past either end.
 pub fn index_of(bars: &[Bar], time: i64, tf: i64) -> f64 {
-    let (Some(first), Some(last)) = (bars.first(), bars.last()) else { return 0.0 };
+    let (Some(first), Some(last)) = (bars.first(), bars.last()) else {
+        return 0.0;
+    };
     let tf = tf.max(1) as f64;
     if time <= first.time {
         return (time - first.time) as f64 / tf;
@@ -204,8 +288,19 @@ pub fn time_at(bars: &[Bar], index: f64, tf: i64) -> i64 {
     bars[i as usize].time + ((index - i) * tf.max(1) as f64).round() as i64
 }
 
+/// How wide words are on a chart, near enough to take hold of them.
+pub fn width_of(words: &str) -> f64 {
+    words.chars().count() as f64 * 6.6 + 12.0
+}
+
 /// The topmost drawing near a point, by its place in the list.
-pub fn hit(items: &[Drawing], x: impl Fn(i64) -> f64, y: impl Fn(f64) -> f64, px: f64, py: f64) -> Option<usize> {
+pub fn hit(
+    items: &[Drawing],
+    x: impl Fn(i64) -> f64,
+    y: impl Fn(f64) -> f64,
+    px: f64,
+    py: f64,
+) -> Option<usize> {
     const REACH: f64 = 6.0;
     items.iter().rposition(|d| {
         let (x1, y1, x2, y2) = (x(d.t1), y(d.p1), x(d.t2), y(d.p2));
@@ -214,9 +309,15 @@ pub fn hit(items: &[Drawing], x: impl Fn(i64) -> f64, y: impl Fn(f64) -> f64, px
         match d.kind {
             Kind::Horizontal => (py - y1).abs() <= REACH,
             Kind::Trend => near((x1, y1), (x2, y2)),
+            Kind::Text => {
+                px >= x1 - REACH && px <= x1 + width_of(&d.words) + REACH && (py - y1).abs() <= 11.0
+            }
             Kind::Fibonacci => across && FIB.iter().any(|l| (py - y(d.fib(*l))).abs() <= REACH),
             Kind::Rectangle => {
-                near((x1, y1), (x2, y1)) || near((x1, y2), (x2, y2)) || near((x1, y1), (x1, y2)) || near((x2, y1), (x2, y2))
+                near((x1, y1), (x2, y1))
+                    || near((x1, y2), (x2, y2))
+                    || near((x1, y1), (x1, y2))
+                    || near((x2, y1), (x2, y2))
             }
         }
     })
@@ -225,7 +326,11 @@ pub fn hit(items: &[Drawing], x: impl Fn(i64) -> f64, y: impl Fn(f64) -> f64, px
 fn distance(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let len = dx * dx + dy * dy;
-    let t = if len <= 0.0 { 0.0 } else { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len).clamp(0.0, 1.0) };
+    let t = if len <= 0.0 {
+        0.0
+    } else {
+        (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len).clamp(0.0, 1.0)
+    };
     (p.0 - a.0 - t * dx).hypot(p.1 - a.1 - t * dy)
 }
 
@@ -234,7 +339,13 @@ mod tests {
     use super::*;
 
     fn bars() -> Vec<Bar> {
-        [0, 60, 120, 1000].iter().map(|t| Bar { time: *t, ..Bar::default() }).collect()
+        [0, 60, 120, 1000]
+            .iter()
+            .map(|t| Bar {
+                time: *t,
+                ..Bar::default()
+            })
+            .collect()
     }
 
     #[test]
@@ -264,7 +375,11 @@ mod tests {
         s.undo();
         let again = Set::read(&s.to_json());
         assert_eq!(again.items, s.items);
-        assert!(Set::read(&json!([{"kind": "Odd"}, {"kind": "Trend", "p1": 0, "p2": 1}])).items.is_empty());
+        assert!(
+            Set::read(&json!([{"kind": "Odd"}, {"kind": "Trend", "p1": 0, "p2": 1}]))
+                .items
+                .is_empty()
+        );
     }
 
     #[test]
@@ -277,5 +392,29 @@ mod tests {
         assert_eq!(at(50.0, 51.0), Some(1));
         assert_eq!(at(50.0, 25.0), None);
         assert_eq!(items[1].with_end(false, 9, 60.0).p1, 60.0);
+    }
+
+    #[test]
+    fn words_are_one_line_at_one_place() {
+        assert_eq!(one_line("  Sell\nzone\t "), "Sell zone");
+        assert_eq!(one_line(&"é".repeat(300)).chars().count(), MOST_WORDS);
+        let mut d = Drawing::new(Kind::Text, 10, 50.0);
+        // Without words there is nothing to see or to keep.
+        assert!(!d.sound());
+        d.words = "Supply".into();
+        let moved = d.with_end(true, 20, 60.0);
+        assert_eq!(
+            (moved.t1, moved.t2, moved.p1, moved.p2),
+            (20, 20, 60.0, 60.0)
+        );
+        assert_eq!(
+            Set::read(&Set::of(vec![d.clone()]).to_json()).items,
+            [d.clone()]
+        );
+        let at = |x: f64, y: f64| hit(&[d.clone()], |t| t as f64, |p| p, x, y);
+        assert_eq!(
+            (at(40.0, 55.0), at(120.0, 50.0), at(40.0, 70.0)),
+            (Some(0), None, None)
+        );
     }
 }

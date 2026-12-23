@@ -6,7 +6,10 @@
 mod practice_hub;
 
 fn main() {
-    let port = std::env::args().nth(1).and_then(|p| p.parse().ok()).unwrap_or(8099);
+    let port = std::env::args()
+        .nth(1)
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(8099);
     let hub = practice_hub::start(port);
     hub.world.lock().expect("just made").staff = true;
     println!("{}", hub.base);

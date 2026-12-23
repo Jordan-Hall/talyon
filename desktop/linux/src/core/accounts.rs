@@ -2,7 +2,7 @@
 //! purpose: the password lives only in the desktop's keyring.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::json::{flag, int, num, text};
@@ -45,12 +45,19 @@ impl Account {
 
     /// The folder for this account's data: the same key as on every device.
     pub fn storage_key(&self) -> String {
-        let of = if self.paper() { format!("PAPER\0{}", self.paper_id) } else { format!("NATIVE\0{}\0{}", self.server, self.login) };
+        let of = if self.paper() {
+            format!("PAPER\0{}", self.paper_id)
+        } else {
+            format!("NATIVE\0{}\0{}", self.server, self.login)
+        };
         hex::encode(Sha256::digest(of.as_bytes()))
     }
 
     fn identity(&self) -> Value {
-        serde_json::from_str::<Value>(&self.profile).ok().and_then(|p| p.get("account").cloned()).unwrap_or(Value::Null)
+        serde_json::from_str::<Value>(&self.profile)
+            .ok()
+            .and_then(|p| p.get("account").cloned())
+            .unwrap_or(Value::Null)
     }
 
     /// The connection itself refuses to trade.
@@ -77,7 +84,11 @@ impl Account {
     }
 
     pub fn place(&self) -> String {
-        if self.paper() { "paper account".into() } else { format!("{} on {}", self.login, self.server) }
+        if self.paper() {
+            "paper account".into()
+        } else {
+            format!("{} on {}", self.login, self.server)
+        }
     }
 
     /// "50123456 on Example-Live 2, real money, view only".
@@ -85,8 +96,16 @@ impl Account {
         if self.paper() {
             return "Paper account, pretend money".into();
         }
-        let kind = if self.real_money() { "real money" } else { "demo" };
-        format!("{}, {kind}{}", self.place(), if self.view_only() { ", view only" } else { "" })
+        let kind = if self.real_money() {
+            "real money"
+        } else {
+            "demo"
+        };
+        format!(
+            "{}, {kind}{}",
+            self.place(),
+            if self.view_only() { ", view only" } else { "" }
+        )
     }
 }
 
@@ -110,7 +129,8 @@ impl Book {
     /// A missing or damaged file is an empty book, never a crash.
     pub fn read(s: &str) -> Self {
         let mut b: Book = serde_json::from_str(s).unwrap_or_default();
-        b.accounts.retain(|a| !a.id.trim().is_empty() && a.login > 0 && !a.server.trim().is_empty());
+        b.accounts
+            .retain(|a| !a.id.trim().is_empty() && a.login > 0 && !a.server.trim().is_empty());
         if b.current().is_none() {
             b.active.clear();
         }
@@ -187,7 +207,15 @@ impl Paper {
     }
 
     pub fn detail(&self) -> String {
-        format!("Paper · {}{}", money::format(self.equity, &self.currency, false), if self.stopped { " · stopped at its loss limit" } else { "" })
+        format!(
+            "Paper · {}{}",
+            money::format(self.equity, &self.currency, false),
+            if self.stopped {
+                " · stopped at its loss limit"
+            } else {
+                ""
+            }
+        )
     }
 }
 
@@ -207,7 +235,15 @@ pub struct NewPaper {
 
 impl Default for NewPaper {
     fn default() -> Self {
-        Self { name: "Paper".into(), currency: "GBP".into(), balance: 10_000.0, leverage: 100, daily_limit: 0.0, max_limit: 0.0, target: 0.0 }
+        Self {
+            name: "Paper".into(),
+            currency: "GBP".into(),
+            balance: 10_000.0,
+            leverage: 100,
+            daily_limit: 0.0,
+            max_limit: 0.0,
+            target: 0.0,
+        }
     }
 }
 
@@ -218,9 +254,13 @@ impl NewPaper {
             _ if self.name.trim().is_empty() => Some("Give it a name."),
             _ if self.name.trim().chars().count() > 60 => Some("Use a shorter name."),
             _ if !CURRENCIES.contains(&self.currency.as_str()) => Some("Choose a currency."),
-            _ if !(100.0..=10_000_000.0).contains(&self.balance) => Some("Start with between 100 and 10,000,000."),
+            _ if !(100.0..=10_000_000.0).contains(&self.balance) => {
+                Some("Start with between 100 and 10,000,000.")
+            }
             _ if !(1..=2000).contains(&self.leverage) => Some("Leverage is between 1 and 2000."),
-            _ if !pct(self.daily_limit) || !pct(self.max_limit) || !(self.target >= 0.0) => Some("A limit is between 0 and 100%. 0 means none."),
+            _ if !pct(self.daily_limit) || !pct(self.max_limit) || !(self.target >= 0.0) => {
+                Some("A limit is between 0 and 100%. 0 means none.")
+            }
             _ => None,
         }
     }
@@ -250,7 +290,12 @@ pub struct Status {
 
 impl Status {
     pub fn new(link: Link, title: &str, detail: impl Into<String>) -> Self {
-        Self { link, title: title.into(), detail: detail.into(), armed: false }
+        Self {
+            link,
+            title: title.into(),
+            detail: detail.into(),
+            armed: false,
+        }
     }
 
     /// Never colour alone.
@@ -278,12 +323,29 @@ pub fn status(a: &Account, seen: &Seen) -> Status {
     const FIX: &str = "Log in again to re-enter the password, or check the login and server.";
     let trim = |s: &str| s.trim().trim_end_matches('.').to_string();
     if !a.refused.is_empty() && !seen.starting {
-        return Status::new(Link::Down, "Broker login failed", format!("{}. It is not tried again until you type the password.", trim(&a.refused)));
+        return Status::new(
+            Link::Down,
+            "Broker login failed",
+            format!(
+                "{}. It is not tried again until you type the password.",
+                trim(&a.refused)
+            ),
+        );
     }
     if a.paper() && !seen.signed_in {
-        return Status::new(Link::Down, "Signed out", "Sign in to use your paper account.");
+        return Status::new(
+            Link::Down,
+            "Signed out",
+            "Sign in to use your paper account.",
+        );
     }
-    let fix = |why: &str| if a.paper() { format!("{}.", trim(why)) } else { format!("{}. {FIX}", trim(why)) };
+    let fix = |why: &str| {
+        if a.paper() {
+            format!("{}.", trim(why))
+        } else {
+            format!("{}. {FIX}", trim(why))
+        }
+    };
     match seen.snapshot {
         // Never "Connected", and never another account's balance.
         Some(s) if s.login > 0 && s.login != a.login => Status::new(
@@ -310,14 +372,19 @@ pub fn status(a: &Account, seen: &Seen) -> Status {
 
 /// What leaving one account for another says first: (warning, the button).
 pub fn switch_words(leaving: Option<&str>, to: &str, armed: bool) -> (String, String) {
-    let leaving = leaving.filter(|l| !l.trim().is_empty()).unwrap_or("the account in use");
+    let leaving = leaving
+        .filter(|l| !l.trim().is_empty())
+        .unwrap_or("the account in use");
     if armed {
         (
             format!("{leaving} is armed and trading on its own. Switching disarms it, and {to} starts disarmed until you arm it."),
             format!("Disarm {leaving} and switch"),
         )
     } else {
-        (format!("This leaves {leaving}. {to} starts disarmed until you arm it."), format!("Switch to {to}"))
+        (
+            format!("This leaves {leaving}. {to} starts disarmed until you arm it."),
+            format!("Switch to {to}"),
+        )
     }
 }
 
@@ -337,14 +404,27 @@ mod tests {
     use super::*;
 
     fn mt5(server: &str) -> Account {
-        Account { id: "acct-1".into(), name: "Main".into(), login: 7, server: server.into(), ..Account::default() }
+        Account {
+            id: "acct-1".into(),
+            name: "Main".into(),
+            login: 7,
+            server: server.into(),
+            ..Account::default()
+        }
     }
 
     #[test]
     fn the_same_account_has_the_same_folder_everywhere() {
         let a = mt5("Example-Live");
-        assert_eq!(a.storage_key(), hex::encode(Sha256::digest(b"NATIVE\0Example-Live\x007")));
-        let p = Account::for_paper(&Paper { id: 5, name: "P".into(), ..Paper::default() });
+        assert_eq!(
+            a.storage_key(),
+            hex::encode(Sha256::digest(b"NATIVE\0Example-Live\x007"))
+        );
+        let p = Account::for_paper(&Paper {
+            id: 5,
+            name: "P".into(),
+            ..Paper::default()
+        });
         assert_eq!(p.storage_key(), hex::encode(Sha256::digest(b"PAPER\x005")));
     }
 
@@ -380,7 +460,12 @@ mod tests {
         let p = NewPaper::default();
         assert_eq!(p.problem(), None);
         assert_eq!(p.body()["daily_dd_limit_pct"], 0.0);
-        assert!(NewPaper { balance: f64::NAN, ..p.clone() }.problem().is_some());
+        assert!(NewPaper {
+            balance: f64::NAN,
+            ..p.clone()
+        }
+        .problem()
+        .is_some());
         assert!(NewPaper { target: -1.0, ..p }.problem().is_some());
     }
 
@@ -388,22 +473,36 @@ mod tests {
     fn the_status_never_shows_another_accounts_money() {
         let s = sample();
         let mut a = mt5("S");
-        let seen = Seen { snapshot: Some(&s), signed_in: true, running: true, ..Seen::default() };
+        let seen = Seen {
+            snapshot: Some(&s),
+            signed_in: true,
+            running: true,
+            ..Seen::default()
+        };
         let ok = status(&a, &seen);
-        assert_eq!((ok.link, ok.detail.as_str(), ok.armed), (Link::Connected, "Balance £1,000.00", true));
+        assert_eq!(
+            (ok.link, ok.detail.as_str(), ok.armed),
+            (Link::Connected, "Balance £1,000.00", true)
+        );
         a.login = 8;
         let other = status(&a, &seen);
         assert_eq!((other.link, other.armed), (Link::Down, false));
         assert!(!other.detail.contains('£'));
         a.refused = "login refused: wrong password".into();
         assert_eq!(status(&a, &seen).title, "Broker login failed");
-        let p = Account::for_paper(&Paper { id: 7, ..Paper::default() });
+        let p = Account::for_paper(&Paper {
+            id: 7,
+            ..Paper::default()
+        });
         assert_eq!(status(&p, &Seen::default()).title, "Signed out");
     }
 
     #[test]
     fn leaving_an_armed_account_names_it() {
-        assert_eq!(switch_words(Some("Main"), "Demo", true).1, "Disarm Main and switch");
+        assert_eq!(
+            switch_words(Some("Main"), "Demo", true).1,
+            "Disarm Main and switch"
+        );
         assert_eq!(switch_words(None, "Demo", false).1, "Switch to Demo");
     }
 }

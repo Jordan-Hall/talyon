@@ -22,7 +22,13 @@ pub struct Viewport {
 
 impl Default for Viewport {
     fn default() -> Self {
-        Self { visible: 100.0, first: 0.0, follow: true, hand: None, seen: vec![] }
+        Self {
+            visible: 100.0,
+            first: 0.0,
+            follow: true,
+            hand: None,
+            seen: vec![],
+        }
     }
 }
 
@@ -88,7 +94,12 @@ impl Viewport {
 
     /// Dragging the time scale.
     pub fn scale_time(&mut self, dx: f64, width: f64, count: usize) {
-        self.zoom(((dx / width.max(1.0)).clamp(-1.0, 1.0) * 2.0).exp(), width, width, count);
+        self.zoom(
+            ((dx / width.max(1.0)).clamp(-1.0, 1.0) * 2.0).exp(),
+            width,
+            width,
+            count,
+        );
     }
 
     /// Dragging the price scale: down shows more prices. The middle stays put.
@@ -105,7 +116,9 @@ impl Viewport {
 
     /// Moves a hand-set price window with the pointer.
     pub fn pan_prices(&mut self, dy: f64, height: f64, log: bool) {
-        let Some(shown) = self.hand.filter(|_| height > 0.0) else { return };
+        let Some(shown) = self.hand.filter(|_| height > 0.0) else {
+            return;
+        };
         self.set_prices(shown, log && shown.0 > 0.0, |lo, hi| {
             let by = dy / height * (hi - lo);
             (lo + by, hi + by)
@@ -179,7 +192,12 @@ pub struct PriceScale {
 
 impl PriceScale {
     pub fn new(range: (f64, f64), height: f64, log: bool) -> Self {
-        Self { min: range.0, max: range.1, height, log: log && range.0 > 0.0 }
+        Self {
+            min: range.0,
+            max: range.1,
+            height,
+            log: log && range.0 > 0.0,
+        }
     }
 
     pub fn y(&self, price: f64) -> f64 {
@@ -207,7 +225,14 @@ mod tests {
 
     fn bars(n: usize) -> Vec<Bar> {
         (0..n)
-            .map(|i| Bar { time: i as i64 * 60, open: 100.0, high: 110.0, low: 90.0, close: 105.0, volume: 1.0 })
+            .map(|i| Bar {
+                time: i as i64 * 60,
+                open: 100.0,
+                high: 110.0,
+                low: 90.0,
+                close: 105.0,
+                volume: 1.0,
+            })
             .collect()
     }
 

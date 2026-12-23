@@ -39,7 +39,13 @@ impl Scrubber {
 
     pub fn clean(&self, text: &str) -> String {
         let all = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        all.iter().fold(text.to_string(), |t, f| if t.contains(f.as_str()) { t.replace(f.as_str(), HIDDEN) } else { t })
+        all.iter().fold(text.to_string(), |t, f| {
+            if t.contains(f.as_str()) {
+                t.replace(f.as_str(), HIDDEN)
+            } else {
+                t
+            }
+        })
     }
 
     /// What the engine said, safe to show. A message that still talks about a
@@ -58,10 +64,26 @@ impl Scrubber {
 }
 
 /// One line of the connection log, already clean.
-pub fn log_line(scrub: &Scrubber, when: &str, name: &str, ok: bool, fields: &[(&str, String)], error: &str) -> String {
+pub fn log_line(
+    scrub: &Scrubber,
+    when: &str,
+    name: &str,
+    ok: bool,
+    fields: &[(&str, String)],
+    error: &str,
+) -> String {
     let one = |v: &str| {
-        let flat: String = scrub.clean(v).replace(['\r', '\n'], " ").chars().take(600).collect();
-        if flat.contains(' ') { format!("\"{}\"", flat.replace('"', "'")) } else { flat }
+        let flat: String = scrub
+            .clean(v)
+            .replace(['\r', '\n'], " ")
+            .chars()
+            .take(600)
+            .collect();
+        if flat.contains(' ') {
+            format!("\"{}\"", flat.replace('"', "'"))
+        } else {
+            flat
+        }
     };
     let mut line = format!("{when} {name} ok={ok}");
     for (k, v) in fields {
@@ -82,13 +104,29 @@ mod tests {
         let s = Scrubber::default();
         let pw = "p@ss w\"ord+1";
         s.add(pw);
-        for form in [pw.to_string(), serde_json::to_string(pw).unwrap(), seg(pw), hex::encode(pw), base64::engine::general_purpose::STANDARD.encode(pw)] {
-            let line = log_line(&s, "now", "x", false, &[("k", format!("a {form} b"))], &form);
+        for form in [
+            pw.to_string(),
+            serde_json::to_string(pw).unwrap(),
+            seg(pw),
+            hex::encode(pw),
+            base64::engine::general_purpose::STANDARD.encode(pw),
+        ] {
+            let line = log_line(
+                &s,
+                "now",
+                "x",
+                false,
+                &[("k", format!("a {form} b"))],
+                &form,
+            );
             assert!(!line.contains("ss w") && !line.contains(&form), "{line}");
             assert!(line.contains(HIDDEN));
         }
         assert_eq!(s.clean("nothing here"), "nothing here");
-        assert_eq!(s.engine_text("bad password"), "The engine refused its settings.");
+        assert_eq!(
+            s.engine_text("bad password"),
+            "The engine refused its settings."
+        );
         assert_eq!(s.engine_text("port in use"), "port in use.");
     }
 }

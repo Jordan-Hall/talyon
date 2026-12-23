@@ -4,7 +4,7 @@
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use gtk4 as gtk;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -13,13 +13,21 @@ use super::app::app;
 use super::kit::*;
 use super::replay;
 use crate::core::history::day_number;
-use crate::core::journal::{RESULTS, figure as typed_figure, rate, result as result_words, side, tags};
+use crate::core::journal::{
+    figure as typed_figure, rate, result as result_words, side, tags, RESULTS,
+};
 use crate::core::json::{flag, int, list, num, num_opt, seg, text as json_text, words};
 use crate::core::markets::{friendly, now_ms, plain as plain_symbol};
 use crate::core::money::{self, plain, typed};
 use crate::core::replay::Review;
 
-const TABS: [(&str, &str); 5] = [("dashboard", "Dashboard"), ("trades", "Trades"), ("mindset", "Mindset"), ("notes", "Notes"), ("sharing", "Balances and sharing")];
+const TABS: [(&str, &str); 5] = [
+    ("dashboard", "Dashboard"),
+    ("trades", "Trades"),
+    ("mindset", "Mindset"),
+    ("notes", "Notes"),
+    ("sharing", "Balances and sharing"),
+];
 
 #[derive(Default)]
 struct S {
@@ -52,33 +60,51 @@ fn mood(v: Option<f64>) -> String {
 }
 
 fn person(p: &Value) -> String {
-    Some(json_text(p, "name")).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("Member {}", int(p, "id")))
+    Some(json_text(p, "name"))
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| format!("Member {}", int(p, "id")))
 }
 
 pub fn page() -> gtk::Widget {
     let s: Rc<S> = Rc::default();
     s.tab.replace("dashboard".into());
-    let body = signed_in("Your journal is kept with your account, on every device.", move || {
-        let s2 = s.clone();
-        let place = redrawn(move |again| tab(&s2, again));
-        // Without the list there is simply no account to filter by.
-        let (d, s, p) = (app_desk(), s.clone(), place.downgrade());
-        work(
-            move || d.0.ask_hub("GET", "/v1/me/journal/accounts", None),
-            move |r| {
-                let Ok(v) = r else { return };
-                s.accounts.replace(list(&v, "accounts").into_iter().map(|a| json_text(a, "account")).collect());
-                if let Some(p) = p.upgrade().filter(|_| !s.accounts.borrow().is_empty()) {
-                    let s = s.clone();
-                    clear(&p);
-                    p.append(&redrawn(move |again| tab(&s, again)));
-                }
-            },
-        );
-        let top = wrapped(&[&primary("Log a trade", || app().go("/journal/new")), &go_button("Closed trades on this account", "/history/account")]);
-        stack(14, &[&top, &place]).upcast()
-    });
-    super::kit::page(&[&quiet("Your trades, how they went and what you thought. Only you see it unless you share it."), &body])
+    let body = signed_in(
+        "Your journal is kept with your account, on every device.",
+        move || {
+            let s2 = s.clone();
+            let place = redrawn(move |again| tab(&s2, again));
+            // Without the list there is simply no account to filter by.
+            let (d, s, p) = (app_desk(), s.clone(), place.downgrade());
+            work(
+                move || d.0.ask_hub("GET", "/v1/me/journal/accounts", None),
+                move |r| {
+                    let Ok(v) = r else { return };
+                    s.accounts.replace(
+                        list(&v, "accounts")
+                            .into_iter()
+                            .map(|a| json_text(a, "account"))
+                            .collect(),
+                    );
+                    if let Some(p) = p.upgrade().filter(|_| !s.accounts.borrow().is_empty()) {
+                        let s = s.clone();
+                        clear(&p);
+                        p.append(&redrawn(move |again| tab(&s, again)));
+                    }
+                },
+            );
+            let top = wrapped(&[
+                &primary("Log a trade", || app().go("/journal/new")),
+                &go_button("Closed trades on this account", "/history/account"),
+            ]);
+            stack(14, &[&top, &place]).upcast()
+        },
+    );
+    super::kit::page(&[
+        &quiet(
+            "Your trades, how they went and what you thought. Only you see it unless you share it.",
+        ),
+        &body,
+    ])
 }
 
 fn tab(s: &Rc<S>, again: &Again) -> gtk::Widget {
@@ -87,10 +113,13 @@ fn tab(s: &Rc<S>, again: &Again) -> gtk::Widget {
     let theirs = s.theirs.borrow().clone();
     if !theirs.is_empty() {
         let (s, a) = (s.clone(), again.clone());
-        all.append(&wrapped(&[&button("← Back to your journal", move || {
-            s.theirs.borrow_mut().clear();
-            a.draw();
-        })]));
+        all.append(&wrapped(&[&button(
+            "← Back to your journal",
+            move || {
+                s.theirs.borrow_mut().clear();
+                a.draw();
+            },
+        )]));
         all.append(&shared(theirs));
         return all.upcast();
     }
@@ -100,7 +129,12 @@ fn tab(s: &Rc<S>, again: &Again) -> gtk::Widget {
         a.draw();
     }));
     if !s.accounts.borrow().is_empty() && now != "sharing" {
-        let mut from: Vec<(String, String)> = s.accounts.borrow().iter().map(|a| (a.clone(), a.clone())).collect();
+        let mut from: Vec<(String, String)> = s
+            .accounts
+            .borrow()
+            .iter()
+            .map(|a| (a.clone(), a.clone()))
+            .collect();
         from.insert(0, (String::new(), "All accounts".into()));
         let (s2, a) = (s.clone(), again.clone());
         let p = pick("Account", &from, &s.account.borrow(), move |v| {
@@ -110,7 +144,11 @@ fn tab(s: &Rc<S>, again: &Again) -> gtk::Widget {
         p.set_halign(gtk::Align::Start);
         all.append(&p);
     }
-    let account = if s.account.borrow().is_empty() { String::new() } else { format!("&account={}", seg(&s.account.borrow())) };
+    let account = if s.account.borrow().is_empty() {
+        String::new()
+    } else {
+        format!("&account={}", seg(&s.account.borrow()))
+    };
     match now.as_str() {
         "trades" => {
             let ((a, setup), (b, tag)) = (field("Setup", &s.setup.borrow(), "Any", 14), field("Tag", &s.tag.borrow(), "Any", 14));
@@ -162,39 +200,96 @@ fn sums(s: &Value) -> gtk::Widget {
         return card(&[&text("No closed trades yet. Your phone adds the ones it sees, and you can log a trade here. What closed on the account in use is under Closed trades.")]).upcast();
     }
     let all = words(s, "currencies");
-    let currency = if all.len() == 1 { all[0].clone() } else { String::new() };
+    let currency = if all.len() == 1 {
+        all[0].clone()
+    } else {
+        String::new()
+    };
     let cash = |k: &str| num_opt(s, k).map_or("—".into(), |v| money::words(v, &currency));
     let c = card(&[&figures(&[
         ("Net", cash("net")),
         ("Win rate", rate(num_opt(s, "win_rate"))),
-        ("Won, lost, breakeven", format!("{}, {}, {}", int(s, "wins"), int(s, "losses"), int(s, "breakeven"))),
-        ("Won for each 1 lost", num_opt(s, "profit_factor").map_or("—".into(), |f| format!("{f:.2}"))),
+        (
+            "Won, lost, breakeven",
+            format!(
+                "{}, {}, {}",
+                int(s, "wins"),
+                int(s, "losses"),
+                int(s, "breakeven")
+            ),
+        ),
+        (
+            "Won for each 1 lost",
+            num_opt(s, "profit_factor").map_or("—".into(), |f| format!("{f:.2}")),
+        ),
         ("Average win", cash("average_win")),
         ("Average loss", cash("average_loss")),
-        ("Average result against risk", num_opt(s, "average_r").map_or("—".into(), |v| format!("{}{:.2} R", if v > 0.004 { "+" } else if v < -0.004 { "−" } else { "" }, v.abs()))),
+        (
+            "Average result against risk",
+            num_opt(s, "average_r").map_or("—".into(), |v| {
+                format!(
+                    "{}{:.2} R",
+                    if v > 0.004 {
+                        "+"
+                    } else if v < -0.004 {
+                        "−"
+                    } else {
+                        ""
+                    },
+                    v.abs()
+                )
+            }),
+        ),
         ("Best", cash("best")),
         ("Worst", cash("worst")),
-        ("Balance", num_opt(s, "balance").map_or("Set a starting balance".into(), |b| money::format(b, &currency, false))),
+        (
+            "Balance",
+            num_opt(s, "balance").map_or("Set a starting balance".into(), |b| {
+                money::format(b, &currency, false)
+            }),
+        ),
     ])]);
     if int(s, "open") > 0 {
-        c.append(&quiet(&format!("{} still open: they count once they close.", int(s, "open"))));
+        c.append(&quiet(&format!(
+            "{} still open: they count once they close.",
+            int(s, "open")
+        )));
     }
     if int(s, "r_trades") > 0 {
         c.append(&quiet(&format!("The result against risk is over {} trades that had a stop. 1 R is what the stop would have lost.", int(s, "r_trades"))));
     }
     let out = stack(14, &[&c]);
-    let mut points: Vec<f64> = list(s, "equity").into_iter().map(|e| num(e, "balance")).collect();
+    let mut points: Vec<f64> = list(s, "equity")
+        .into_iter()
+        .map(|e| num(e, "balance"))
+        .collect();
     if let Some(start) = num_opt(s, "starting_balance") {
         points.insert(0, start);
     }
     if points.len() > 1 {
-        let (low, high) = points.iter().fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
+        let (low, high) = points
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
         let f = |v: f64| money::format(v, &currency, false);
-        let said = format!("From {} to {}. Lowest {}, highest {}.", f(points[0]), f(points[points.len() - 1]), f(low), f(high));
-        out.append(&card(&[&heading("Balance after each closed trade"), &curve(points, &said), &quiet(&said)]));
+        let said = format!(
+            "From {} to {}. Lowest {}, highest {}.",
+            f(points[0]),
+            f(points[points.len() - 1]),
+            f(low),
+            f(high)
+        );
+        out.append(&card(&[
+            &heading("Balance after each closed trade"),
+            &curve(points, &said),
+            &quiet(&said),
+        ]));
     }
     let by = columns(&[]);
-    for (title, key, name) in [("By setup", "by_setup", "setup"), ("By tag", "by_tag", "tag"), ("By day", "by_day", "day")] {
+    for (title, key, name) in [
+        ("By setup", "by_setup", "setup"),
+        ("By tag", "by_tag", "tag"),
+        ("By day", "by_day", "day"),
+    ] {
         let rows = list(s, key);
         if rows.is_empty() {
             continue;
@@ -202,8 +297,20 @@ fn sums(s: &Value) -> gtk::Widget {
         let c = card(&[&heading(title)]);
         for r in rows.into_iter().take(40) {
             let n = int(r, "trades");
-            let what = Some(json_text(r, name)).filter(|n| !n.is_empty()).unwrap_or("None".into());
-            c.append(&row(&two(&what, &format!("{n} {}, {} won", if n == 1 { "trade" } else { "trades" }, rate(num_opt(r, "win_rate")))), &[&result(num(r, "net"), &currency)]));
+            let what = Some(json_text(r, name))
+                .filter(|n| !n.is_empty())
+                .unwrap_or("None".into());
+            c.append(&row(
+                &two(
+                    &what,
+                    &format!(
+                        "{n} {}, {} won",
+                        if n == 1 { "trade" } else { "trades" },
+                        rate(num_opt(r, "win_rate"))
+                    ),
+                ),
+                &[&result(num(r, "net"), &currency)],
+            ));
         }
         by.append(&c);
     }
@@ -213,10 +320,16 @@ fn sums(s: &Value) -> gtk::Widget {
 
 /// One line through some values, in the colour of the text.
 pub fn curve(values: Vec<f64>, said: &str) -> gtk::DrawingArea {
-    let a = gtk::DrawingArea::builder().height_request(150).hexpand(true).accessible_role(gtk::AccessibleRole::Img).build();
+    let a = gtk::DrawingArea::builder()
+        .height_request(150)
+        .hexpand(true)
+        .accessible_role(gtk::AccessibleRole::Img)
+        .build();
     a.update_property(&[gtk::accessible::Property::Label(said)]);
     a.set_draw_func(move |a, cr, w, h| {
-        let (low, high) = values.iter().fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
+        let (low, high) = values
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
         let (span, c) = ((high - low).max(1e-9), a.color());
         cr.set_source_rgba(c.red().into(), c.green().into(), c.blue().into(), 1.0);
         cr.set_line_width(2.0);
@@ -233,13 +346,21 @@ pub fn curve(values: Vec<f64>, said: &str) -> gtk::DrawingArea {
 /// A picture kept by the hub, fetched with the member's sign-in.
 pub fn picture(path: &str, name: &str, wide: i32) -> gtk::Box {
     let host = stack(0, &[&quiet("Loading the picture…")]);
-    let (d, path, name, w) = (app_desk(), path.to_string(), name.to_string(), host.downgrade());
+    let (d, path, name, w) = (
+        app_desk(),
+        path.to_string(),
+        name.to_string(),
+        host.downgrade(),
+    );
     work(
         move || d.0.picture(&path),
         move |r| {
             let Some(host) = w.upgrade() else { return };
             clear(&host);
-            match r.and_then(|b| gdk::Texture::from_bytes(&glib::Bytes::from_owned(b)).map_err(|_| "It is not a picture this computer can show.".into())) {
+            match r.and_then(|b| {
+                gdk::Texture::from_bytes(&glib::Bytes::from_owned(b))
+                    .map_err(|_| "It is not a picture this computer can show.".into())
+            }) {
                 Ok(t) => {
                     let p = gtk::Picture::for_paintable(&t);
                     p.set_alternative_text(Some(&name));
@@ -255,7 +376,11 @@ pub fn picture(path: &str, name: &str, wide: i32) -> gtk::Box {
 }
 
 fn title_of(e: &Value) -> String {
-    format!("{} {}", side(&json_text(e, "side")), market(&json_text(e, "symbol")))
+    format!(
+        "{} {}",
+        side(&json_text(e, "side")),
+        market(&json_text(e, "symbol"))
+    )
 }
 
 /// One entry, with some words under it.
@@ -265,8 +390,16 @@ fn entry_card(e: &Value, said: &str, opens: bool) -> gtk::Box {
         result_words(&json_text(e, "result")).to_string(),
         json_text(e, "setup"),
         words(e, "tags").join(", "),
-        if closed > 0 { format!("closed {}", when(closed)) } else { format!("opened {}", when(opened)) },
-        if json_text(e, "source") == "manual" { "logged by hand".into() } else { "from your account".into() },
+        if closed > 0 {
+            format!("closed {}", when(closed))
+        } else {
+            format!("opened {}", when(opened))
+        },
+        if json_text(e, "source") == "manual" {
+            "logged by hand".into()
+        } else {
+            "from your account".into()
+        },
     ]
     .into_iter()
     .filter(|s| !s.is_empty())
@@ -275,7 +408,10 @@ fn entry_card(e: &Value, said: &str, opens: bool) -> gtk::Box {
     let net = num_opt(e, "profit").map_or_else(|| strong("—"), |p| result(p, ""));
     let head = row(&two(&name, &about.join(", ")), &[&net]);
     if opens {
-        head.append(&named(go_button("Open", &format!("/journal/{}", int(e, "id"))), &format!("Open {name}")));
+        head.append(&named(
+            go_button("Open", &format!("/journal/{}", int(e, "id"))),
+            &format!("Open {name}"),
+        ));
     }
     let c = card(&[&head]);
     if !said.trim().is_empty() {
@@ -286,36 +422,74 @@ fn entry_card(e: &Value, said: &str, opens: bool) -> gtk::Box {
 
 /// Entries newest first, a page at a time. `show` gives the words under one,
 /// or None to leave it out.
-fn entries(filter: String, show: impl Fn(&Value) -> Option<String> + 'static, none: &str) -> gtk::Box {
+fn entries(
+    filter: String,
+    show: impl Fn(&Value) -> Option<String> + 'static,
+    none: &str,
+) -> gtk::Box {
     let (rows, foot) = (column(10), column(8));
     let host = stack(12, &[&rows, &foot]);
-    more(filter, Rc::new(show), none.into(), rows.downgrade(), foot.downgrade(), None);
+    more(
+        filter,
+        Rc::new(show),
+        none.into(),
+        rows.downgrade(),
+        foot.downgrade(),
+        None,
+    );
     host
 }
 
 type Show = Rc<dyn Fn(&Value) -> Option<String>>;
 
-fn more(filter: String, show: Show, none: String, rows: glib::WeakRef<gtk::Box>, foot: glib::WeakRef<gtk::Box>, next: Option<(i64, i64)>) {
+fn more(
+    filter: String,
+    show: Show,
+    none: String,
+    rows: glib::WeakRef<gtk::Box>,
+    foot: glib::WeakRef<gtk::Box>,
+    next: Option<(i64, i64)>,
+) {
     let Some(f) = foot.upgrade() else { return };
     clear(&f);
     f.append(&quiet("Reading your journal…"));
-    let path = format!("/v1/me/journal?by=closed&limit=50{filter}{}", next.map(|(ms, id)| format!("&before_ms={ms}&before_id={id}")).unwrap_or_default());
+    let path = format!(
+        "/v1/me/journal?by=closed&limit=50{filter}{}",
+        next.map(|(ms, id)| format!("&before_ms={ms}&before_id={id}"))
+            .unwrap_or_default()
+    );
     let d = app_desk();
     work(
         move || d.0.ask_hub("GET", &path, None),
         move |r| {
-            let (Some(list_box), Some(f)) = (rows.upgrade(), foot.upgrade()) else { return };
+            let (Some(list_box), Some(f)) = (rows.upgrade(), foot.upgrade()) else {
+                return;
+            };
             clear(&f);
             let again = move |next| {
-                let (filter, show, none, rows, foot) = (filter.clone(), show.clone(), none.clone(), rows.clone(), foot.clone());
+                let (filter, show, none, rows, foot) = (
+                    filter.clone(),
+                    show.clone(),
+                    none.clone(),
+                    rows.clone(),
+                    foot.clone(),
+                );
                 (none.clone(), show.clone(), move || {
-                    let (filter, show, none, rows, foot) = (filter.clone(), show.clone(), none.clone(), rows.clone(), foot.clone());
+                    let (filter, show, none, rows, foot) = (
+                        filter.clone(),
+                        show.clone(),
+                        none.clone(),
+                        rows.clone(),
+                        foot.clone(),
+                    );
                     glib::idle_add_local_once(move || more(filter, show, none, rows, foot, next));
                 })
             };
             match r {
                 Ok(v) => {
-                    let after = Some(&v["next"]).filter(|n| n.is_object()).map(|n| (int(n, "before_ms"), int(n, "before_id")));
+                    let after = Some(&v["next"])
+                        .filter(|n| n.is_object())
+                        .map(|n| (int(n, "before_ms"), int(n, "before_id")));
                     let (none, show, press) = again(after);
                     for e in list(&v, "entries") {
                         if let Some(said) = show(e) {
@@ -330,7 +504,11 @@ fn more(filter: String, show: Show, none: String, rows: glib::WeakRef<gtk::Box>,
                 }
                 Err(e) => {
                     let (_, _, press) = again(next);
-                    f.append(&card(&[&strong("Could not read your journal"), &text(&e), &wrapped(&[&button("Try again", press)])]));
+                    f.append(&card(&[
+                        &strong("Could not read your journal"),
+                        &text(&e),
+                        &wrapped(&[&button("Try again", press)]),
+                    ]));
                 }
             }
         },
@@ -340,31 +518,65 @@ fn more(filter: String, show: Show, none: String, rows: glib::WeakRef<gtk::Box>,
 // ---- balances and sharing --------------------------------------------------------
 
 fn balances() -> gtk::Box {
-    let ((a, number), (b, amount), (c, currency)) = (field("Account number", "", "", 14), field("Starting balance", "", "", 14), field("Currency", "GBP", "", 6));
+    let ((a, number), (b, amount), (c, currency)) = (
+        field("Account number", "", "", 14),
+        field("Starting balance", "", "", 14),
+        field("Currency", "GBP", "", 6),
+    );
     currency.set_max_length(3);
     let again: Rc<RefCell<Option<Reload>>> = Rc::default();
-    let (keep, n, m, k) = (again.clone(), number.clone(), amount.clone(), currency.clone());
-    let set = loaded("your starting balances", || app_desk().0.ask_hub("GET", "/v1/me/journal/accounts", None), move |v, reload| {
-        keep.replace(Some(reload.clone()));
-        let all = column(8);
-        for b in list(&v, "accounts") {
-            let (login, start, cur) = (json_text(b, "account"), num(b, "starting_balance"), json_text(b, "currency"));
-            let (n, m, k, l, c) = (n.clone(), m.clone(), k.clone(), login.clone(), cur.clone());
-            let change = button("Change", move || {
-                n.set_text(&l);
-                m.set_text(&plain(start));
-                k.set_text(&c);
-                m.grab_focus();
-            });
-            let (l, r) = (login.clone(), reload.clone());
-            let gone = work_button("Remove", move || Some(hub_job("DELETE", format!("/v1/me/journal/accounts/{}", seg(&l)), None, format!("The starting balance of {l} was removed."))), move || r());
-            all.append(&row(&two(&login, &money::format(start, &cur, false)), &[&named(change, &format!("Change the starting balance of {login}")), &named(gone, &format!("Remove the starting balance of {login}"))]));
-        }
-        if all.first_child().is_none() {
-            all.append(&quiet("None set yet."));
-        }
-        all.upcast()
-    });
+    let (keep, n, m, k) = (
+        again.clone(),
+        number.clone(),
+        amount.clone(),
+        currency.clone(),
+    );
+    let set = loaded(
+        "your starting balances",
+        || app_desk().0.ask_hub("GET", "/v1/me/journal/accounts", None),
+        move |v, reload| {
+            keep.replace(Some(reload.clone()));
+            let all = column(8);
+            for b in list(&v, "accounts") {
+                let (login, start, cur) = (
+                    json_text(b, "account"),
+                    num(b, "starting_balance"),
+                    json_text(b, "currency"),
+                );
+                let (n, m, k, l, c) = (n.clone(), m.clone(), k.clone(), login.clone(), cur.clone());
+                let change = button("Change", move || {
+                    n.set_text(&l);
+                    m.set_text(&plain(start));
+                    k.set_text(&c);
+                    m.grab_focus();
+                });
+                let (l, r) = (login.clone(), reload.clone());
+                let gone = work_button(
+                    "Remove",
+                    move || {
+                        Some(hub_job(
+                            "DELETE",
+                            format!("/v1/me/journal/accounts/{}", seg(&l)),
+                            None,
+                            format!("The starting balance of {l} was removed."),
+                        ))
+                    },
+                    move || r(),
+                );
+                all.append(&row(
+                    &two(&login, &money::format(start, &cur, false)),
+                    &[
+                        &named(change, &format!("Change the starting balance of {login}")),
+                        &named(gone, &format!("Remove the starting balance of {login}")),
+                    ],
+                ));
+            }
+            if all.first_child().is_none() {
+                all.append(&quiet("None set yet."));
+            }
+            all.upcast()
+        },
+    );
     let save = work_button(
         "Set a starting balance",
         move || {
@@ -377,7 +589,12 @@ fn balances() -> gtk::Box {
                 return None;
             };
             let body = json!({ "starting_balance": start, "currency": currency.text().trim().to_uppercase() });
-            Some(hub_job("PUT", format!("/v1/me/journal/accounts/{login}"), Some(body), format!("Starting balance for {login} saved.")))
+            Some(hub_job(
+                "PUT",
+                format!("/v1/me/journal/accounts/{login}"),
+                Some(body),
+                format!("Starting balance for {login} saved."),
+            ))
         },
         move || {
             let r = again.borrow().clone();
@@ -388,7 +605,12 @@ fn balances() -> gtk::Box {
     );
     save.add_css_class("suggested-action");
     save.set_valign(gtk::Align::End);
-    card(&[&heading("Starting balances"), &quiet("The balance line starts from here. Set one for each account you trade."), &set, &wrapped(&[&a, &b, &c, &save])])
+    card(&[
+        &heading("Starting balances"),
+        &quiet("The balance line starts from here. Set one for each account you trade."),
+        &set,
+        &wrapped(&[&a, &b, &c, &save]),
+    ])
 }
 
 fn sharing(s: &Rc<S>, again: &Again) -> gtk::Box {
@@ -416,19 +638,38 @@ fn sharing(s: &Rc<S>, again: &Again) -> gtk::Box {
             for p in &with {
                 let (id, name, r) = (int(p, "id"), person(p), reload.clone());
                 let n = name.clone();
-                let stop = work_button("Stop sharing", move || Some(hub_job("DELETE", format!("/v1/me/journal/shares/{id}"), None, format!("{n} can no longer read your journal."))), move || r());
-                all.append(&row(&two(&name, "Can read your journal"), &[&named(stop, &format!("Stop sharing with {name}"))]));
+                let stop = work_button(
+                    "Stop sharing",
+                    move || {
+                        Some(hub_job(
+                            "DELETE",
+                            format!("/v1/me/journal/shares/{id}"),
+                            None,
+                            format!("{n} can no longer read your journal."),
+                        ))
+                    },
+                    move || r(),
+                );
+                all.append(&row(
+                    &two(&name, "Can read your journal"),
+                    &[&named(stop, &format!("Stop sharing with {name}"))],
+                ));
             }
             let me = app().desk.auth.user().map_or(0, |u| u.id);
             let mut offer: Vec<(String, String)> = vec![];
             for p in &people {
                 let id = int(p, "id");
-                if id != me && !with.iter().any(|w| int(w, "id") == id) && !offer.iter().any(|o| o.0 == id.to_string()) {
+                if id != me
+                    && !with.iter().any(|w| int(w, "id") == id)
+                    && !offer.iter().any(|o| o.0 == id.to_string())
+                {
                     offer.push((id.to_string(), person(p)));
                 }
             }
             if offer.is_empty() {
-                all.append(&quiet("You can share with the brand’s traders once they are listed."));
+                all.append(&quiet(
+                    "You can share with the brand’s traders once they are listed.",
+                ));
             } else {
                 offer.insert(0, (String::new(), "Choose who".into()));
                 let chosen = Rc::new(RefCell::new(String::new()));
@@ -439,7 +680,11 @@ fn sharing(s: &Rc<S>, again: &Again) -> gtk::Box {
                 let r = reload.clone();
                 let go = button("Share my journal", move || {
                     let id = chosen.borrow().clone();
-                    let Some((_, name)) = offer.iter().find(|o| o.0 == id && !id.is_empty()).cloned() else { return tell("Choose who to share with.") };
+                    let Some((_, name)) =
+                        offer.iter().find(|o| o.0 == id && !id.is_empty()).cloned()
+                    else {
+                        return tell("Choose who to share with.");
+                    };
                     let r = r.clone();
                     ask(&format!("Share your journal with {name}?"), "They can read every trade, note and screenshot in it. They cannot change it, and you can stop at any time.", "Share it", false, move || {
                         let r = r.clone();
@@ -455,36 +700,67 @@ fn sharing(s: &Rc<S>, again: &Again) -> gtk::Box {
                 all.append(&quiet("Nobody has shared their journal with you."));
             }
             for p in mine {
-                let (id, name, s, a) = (int(p, "id").to_string(), person(p), s.clone(), again.clone());
+                let (id, name, s, a) = (
+                    int(p, "id").to_string(),
+                    person(p),
+                    s.clone(),
+                    again.clone(),
+                );
                 let read = button("Read it", move || {
                     s.theirs.replace(id.clone());
                     a.draw();
                 });
-                all.append(&row(&strong(&name), &[&named(read, &format!("Read the journal of {name}"))]));
+                all.append(&row(
+                    &strong(&name),
+                    &[&named(read, &format!("Read the journal of {name}"))],
+                ));
             }
             all.upcast()
         },
     );
-    card(&[&heading("Sharing"), &quiet("Let a coach or a trader read your journal. They cannot change it."), &who])
+    card(&[
+        &heading("Sharing"),
+        &quiet("Let a coach or a trader read your journal. They cannot change it."),
+        &who,
+    ])
 }
 
 fn shared(id: String) -> gtk::Widget {
-    let (d, path, i) = (app_desk(), format!("/v1/journals/{}?by=closed&limit=100&tz={}", seg(&id), tz()), id);
-    loaded("the shared journal", move || d.0.ask_hub("GET", &path, None), move |v, _| {
-        let all = stack(14, &[&heading(&format!("{}: their journal", person(&v["owner"]))), &quiet("Shared with you to read. Only they can change it."), &sums(&v["summary"])]);
-        let rows = list(&v, "entries");
-        if rows.is_empty() {
-            all.append(&text("No trades in it yet."));
-        }
-        for e in rows {
-            let c = entry_card(e, &json_text(e, "notes"), false);
-            for p in list(e, "images") {
-                c.append(&picture(&format!("/v1/journals/{}/images/{}", seg(&i), int(p, "id")), "Screenshot", 260));
+    let (d, path, i) = (
+        app_desk(),
+        format!("/v1/journals/{}?by=closed&limit=100&tz={}", seg(&id), tz()),
+        id,
+    );
+    loaded(
+        "the shared journal",
+        move || d.0.ask_hub("GET", &path, None),
+        move |v, _| {
+            let all = stack(
+                14,
+                &[
+                    &heading(&format!("{}: their journal", person(&v["owner"]))),
+                    &quiet("Shared with you to read. Only they can change it."),
+                    &sums(&v["summary"]),
+                ],
+            );
+            let rows = list(&v, "entries");
+            if rows.is_empty() {
+                all.append(&text("No trades in it yet."));
             }
-            all.append(&c);
-        }
-        all.upcast()
-    })
+            for e in rows {
+                let c = entry_card(e, &json_text(e, "notes"), false);
+                for p in list(e, "images") {
+                    c.append(&picture(
+                        &format!("/v1/journals/{}/images/{}", seg(&i), int(p, "id")),
+                        "Screenshot",
+                        260,
+                    ));
+                }
+                all.append(&c);
+            }
+            all.upcast()
+        },
+    )
 }
 
 // ---- one entry -------------------------------------------------------------------
@@ -493,18 +769,44 @@ pub fn entry_page(id: &str) -> gtk::Widget {
     let back = wrapped(&[&go_button("← Back to your journal", "/history")]);
     let id = id.to_string();
     let body = signed_in("Your journal is kept with your account.", move || {
-        let Ok(n) = id.parse::<i64>() else { return new_entry() };
+        let Ok(n) = id.parse::<i64>() else {
+            return new_entry();
+        };
         let d = app_desk();
-        loaded("this entry", move || d.0.ask_hub("GET", &format!("/v1/me/journal/{n}"), None).map(|v| if v["entry"].is_object() { v["entry"].clone() } else { v }), |v, again| editor(&v, again))
+        loaded(
+            "this entry",
+            move || {
+                d.0.ask_hub("GET", &format!("/v1/me/journal/{n}"), None)
+                    .map(|v| {
+                        if v["entry"].is_object() {
+                            v["entry"].clone()
+                        } else {
+                            v
+                        }
+                    })
+            },
+            |v, again| editor(&v, again),
+        )
     });
     super::kit::page(&[&back, &body])
 }
 
-const FIGURES: [(&str, &str); 6] = [("lots", "Lots"), ("open_price", "Open price"), ("close_price", "Close price"), ("stop_loss", "Stop"), ("take_profit", "Target"), ("profit", "Profit or loss")];
+const FIGURES: [(&str, &str); 6] = [
+    ("lots", "Lots"),
+    ("open_price", "Open price"),
+    ("close_price", "Close price"),
+    ("stop_loss", "Stop"),
+    ("take_profit", "Target"),
+    ("profit", "Profit or loss"),
+];
 
 /// Puts the typed figures in a request. An emptied box is sent as null when an
 /// entry is changed, which clears it.
-fn put_figures(to: &mut Value, boxes: &[(&'static str, &'static str, gtk::Entry)], blanks: bool) -> Result<(), String> {
+fn put_figures(
+    to: &mut Value,
+    boxes: &[(&'static str, &'static str, gtk::Entry)],
+    blanks: bool,
+) -> Result<(), String> {
     for (key, name, e) in boxes {
         match typed_figure(&e.text()).map_err(|()| format!("{name} must be a number, or empty."))? {
             Some(v) => to[*key] = json!(v),
@@ -515,12 +817,21 @@ fn put_figures(to: &mut Value, boxes: &[(&'static str, &'static str, gtk::Entry)
     Ok(())
 }
 
-fn figure_boxes(e: &Value) -> (gtk::FlowBox, Vec<(&'static str, &'static str, gtk::Entry)>) {
+fn figure_boxes(e: &Value) -> (gtk::Box, Vec<(&'static str, &'static str, gtk::Entry)>) {
     let f = wrapped(&[]);
     let mut all = vec![];
     for (key, name) in FIGURES {
-        let (b, e) = field(name, &num_opt(e, key).map(plain).unwrap_or_default(), if key == "profit" { "− for a loss" } else { "" }, 12);
-        f.insert(&b, -1);
+        let (b, e) = field(
+            name,
+            &num_opt(e, key).map(plain).unwrap_or_default(),
+            if key == "profit" {
+                "− for a loss"
+            } else {
+                ""
+            },
+            12,
+        );
+        f.append(&b);
         all.push((key, name, e));
     }
     (f, all)
@@ -544,17 +855,30 @@ fn new_entry() -> gtk::Widget {
     let w = way.clone();
     let sides = redrawn(move |again| {
         let (w2, a) = (w.clone(), again.clone());
-        chips(&[("buy", "▲ Buy"), ("sell", "▼ Sell")], &w.borrow(), move |v| {
-            w2.replace(v.into());
-            a.draw();
-        })
+        chips(
+            &[("buy", "▲ Buy"), ("sell", "▼ Sell")],
+            &w.borrow(),
+            move |v| {
+                w2.replace(v.into());
+                a.draw();
+            },
+        )
         .upcast()
     });
     let (a, symbol) = field("Market", "", "Such as EURUSD", 16);
-    let ((b, day), (c, time)) = (field("Opened on", &today, "2026-12-23", 12), field("at", &clock, "14:05", 6));
-    let ((d, end_day), (e, end_time)) = (field("Closed on, empty if still open", "", &today, 12), field("at", "", &clock, 6));
+    let ((b, day), (c, time)) = (
+        field("Opened on", &today, "2026-12-23", 12),
+        field("at", &clock, "14:05", 6),
+    );
+    let ((d, end_day), (e, end_time)) = (
+        field("Closed on, empty if still open", "", &today, 12),
+        field("at", "", &clock, 6),
+    );
     let (row_of, boxes) = figure_boxes(&Value::Null);
-    let ((f, setup), (g, tag)) = (field("Setup", "", "Such as Breakout", 16), field("Tags, separated by commas", "", "London, A+", 24));
+    let ((f, setup), (g, tag)) = (
+        field("Setup", "", "Such as Breakout", 16),
+        field("Tags, separated by commas", "", "London, A+", 24),
+    );
     setup.set_max_length(60);
     let result = Rc::new(RefCell::new(String::new()));
     let r = result.clone();
@@ -576,10 +900,12 @@ fn new_entry() -> gtk::Widget {
                 if way.borrow().is_empty() {
                     return Err("Choose ▲ Buy or ▼ Sell.".into());
                 }
-                let opened = moment(&day.text(), &time.text()).ok_or("Enter when the trade opened, such as 2026-12-23 at 14:05.")?;
+                let opened = moment(&day.text(), &time.text())
+                    .ok_or("Enter when the trade opened, such as 2026-12-23 at 14:05.")?;
                 let mut body = json!({ "origin": "manual", "symbol": s, "side": *way.borrow(), "opened_ms": opened });
                 if !end_day.text().trim().is_empty() {
-                    let closed = moment(&end_day.text(), &end_time.text()).ok_or("Enter when the trade closed, day and time, or leave both empty.")?;
+                    let closed = moment(&end_day.text(), &end_time.text())
+                        .ok_or("Enter when the trade closed, day and time, or leave both empty.")?;
                     if closed < opened {
                         return Err("It cannot close before it opened.".into());
                     }
@@ -588,9 +914,17 @@ fn new_entry() -> gtk::Widget {
                 put_figures(&mut body, &boxes, false)?;
                 let number = account.text().trim().to_string();
                 if !number.is_empty() {
-                    body["account"] = json!(number.parse::<i64>().ok().filter(|n| *n > 0).ok_or("The account number is digits only.")?);
+                    body["account"] = json!(number
+                        .parse::<i64>()
+                        .ok()
+                        .filter(|n| *n > 0)
+                        .ok_or("The account number is digits only.")?);
                 }
-                for (k, v) in [("setup", setup.text().trim().to_string()), ("result", result.borrow().clone()), ("notes", written(&notes).trim().to_string())] {
+                for (k, v) in [
+                    ("setup", setup.text().trim().to_string()),
+                    ("result", result.borrow().clone()),
+                    ("notes", written(&notes).trim().to_string()),
+                ] {
                     if !v.is_empty() {
                         body[k] = json!(v);
                     }
@@ -606,7 +940,14 @@ fn new_entry() -> gtk::Widget {
                     let (d, m) = (app_desk(), m.clone());
                     Some(job(move || {
                         let v = d.0.ask_hub("POST", "/v1/me/journal", Some(&b))?;
-                        *m.lock().unwrap_or_else(|e| e.into_inner()) = int(if v["entry"].is_object() { &v["entry"] } else { &v }, "id");
+                        *m.lock().unwrap_or_else(|e| e.into_inner()) = int(
+                            if v["entry"].is_object() {
+                                &v["entry"]
+                            } else {
+                                &v
+                            },
+                            "id",
+                        );
                         Ok("Logged.".into())
                     }))
                 }
@@ -644,13 +985,18 @@ fn feeling(label: &'static str, at: Rc<Cell<Option<i64>>>) -> gtk::Box {
     let c = redrawn(move |again| {
         let now = at.get().map(|n| n.to_string()).unwrap_or_default();
         let (at, a) = (at.clone(), again.clone());
-        let f = chips(&[("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5")], &now, move |v| {
-            let v = v.parse().ok();
-            at.set(if at.get() == v { None } else { v });
-            a.draw();
-        });
-        let mut i = 1;
-        while let Some(b) = f.child_at_index(i - 1).and_then(|c| c.child()).and_downcast::<gtk::Button>() {
+        let f = chips(
+            &[("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5")],
+            &now,
+            move |v| {
+                let v = v.parse().ok();
+                at.set(if at.get() == v { None } else { v });
+                a.draw();
+            },
+        );
+        let (mut i, mut next) = (1, f.first_child());
+        while let Some(b) = next.and_downcast::<gtk::Button>() {
+            next = b.next_sibling();
             named(b, &format!("{label}: {i} of 5"));
             i += 1;
         }
@@ -665,10 +1011,35 @@ fn editor(e: &Value, again: &Reload) -> gtk::Widget {
     let net = num_opt(e, "profit").map_or_else(|| strong("—"), |p| result(p, ""));
     let level = |k: &str| num_opt(e, k).filter(|v| *v > 0.0).map_or("—".into(), plain);
     let head = card(&[
-        &row(&two(&title_of(e), &format!("{}{}", if manual { "Logged by hand" } else { "From your account" }, if json_text(e, "account").is_empty() { String::new() } else { format!(", account {}", json_text(e, "account")) })), &[&net]),
+        &row(
+            &two(
+                &title_of(e),
+                &format!(
+                    "{}{}",
+                    if manual {
+                        "Logged by hand"
+                    } else {
+                        "From your account"
+                    },
+                    if json_text(e, "account").is_empty() {
+                        String::new()
+                    } else {
+                        format!(", account {}", json_text(e, "account"))
+                    }
+                ),
+            ),
+            &[&net],
+        ),
         &figures(&[
             ("Opened", when(opened)),
-            ("Closed", if closed > 0 { when(closed) } else { "Still open".into() }),
+            (
+                "Closed",
+                if closed > 0 {
+                    when(closed)
+                } else {
+                    "Still open".into()
+                },
+            ),
             ("Lots", level("lots")),
             ("Open price", level("open_price")),
             ("Close price", level("close_price")),
@@ -677,14 +1048,38 @@ fn editor(e: &Value, again: &Reload) -> gtk::Widget {
         ]),
     ]);
     if let Some(r) = Review::from_journal(e, now_ms() / 1000) {
-        head.append(&wrapped(&[&button("▶ Replay this trade", move || replay::open(r.clone(), None))]));
+        head.append(&wrapped(&[&button("▶ Replay this trade", move || {
+            replay::open(r.clone(), None)
+        })]));
     }
 
     let (n, notes) = writing("Notes", &json_text(e, "notes"), 140);
-    let ((f, setup), (g, tag)) = (field("Setup", &json_text(e, "setup"), "Such as Breakout or Retest", 20), field("Tags, separated by commas", &words(e, "tags").join(", "), "London, A+", 24));
+    let ((f, setup), (g, tag)) = (
+        field(
+            "Setup",
+            &json_text(e, "setup"),
+            "Such as Breakout or Retest",
+            20,
+        ),
+        field(
+            "Tags, separated by commas",
+            &words(e, "tags").join(", "),
+            "London, A+",
+            24,
+        ),
+    );
     setup.set_max_length(60);
-    let (h, felt) = field("How you felt, separated by commas", &words(e, "emotions").join(", "), "calm, rushed", 30);
-    let result = Rc::new(RefCell::new(if flag(e, "result_set") { json_text(e, "result") } else { String::new() }));
+    let (h, felt) = field(
+        "How you felt, separated by commas",
+        &words(e, "emotions").join(", "),
+        "calm, rushed",
+        30,
+    );
+    let result = Rc::new(RefCell::new(if flag(e, "result_set") {
+        json_text(e, "result")
+    } else {
+        String::new()
+    }));
     let r = result.clone();
     let chosen = result.borrow().clone();
     let k = pick("Result", &RESULTS, &chosen, move |v| {
@@ -697,7 +1092,13 @@ fn editor(e: &Value, again: &Reload) -> gtk::Widget {
     if !manual {
         c.append(&quiet("The figures come from your account and change only when it syncs. Everything below is yours to write."));
     }
-    for w in [n.upcast_ref::<gtk::Widget>(), wrapped(&[&f, &k, &g]).upcast_ref(), feeling("How you felt before, 1 low to 5 high", before.clone()).upcast_ref(), feeling("How you felt after", after.clone()).upcast_ref(), h.upcast_ref()] {
+    for w in [
+        n.upcast_ref::<gtk::Widget>(),
+        wrapped(&[&f, &k, &g]).upcast_ref(),
+        feeling("How you felt before, 1 low to 5 high", before.clone()).upcast_ref(),
+        feeling("How you felt after", after.clone()).upcast_ref(),
+        h.upcast_ref(),
+    ] {
         c.append(w);
     }
     if manual {
@@ -719,25 +1120,41 @@ fn editor(e: &Value, again: &Reload) -> gtk::Widget {
                     return None;
                 }
             }
-            Some(hub_job("PATCH", format!("/v1/me/journal/{id}"), Some(body), "Saved.".into()))
+            Some(hub_job(
+                "PATCH",
+                format!("/v1/me/journal/{id}"),
+                Some(body),
+                "Saved.".into(),
+            ))
         },
         || {},
     );
     save.add_css_class("suggested-action");
     let acts = wrapped(&[&save]);
     if manual {
-        acts.insert(
-            &button("Delete…", move || {
-                ask("Delete this entry?", "Its notes and screenshots go with it. This cannot be undone.", "Delete it", true, move || {
-                    run(hub_job("DELETE", format!("/v1/me/journal/{id}"), None, "The entry was deleted.".into()), |ok| {
-                        if ok {
-                            app().go("/history");
-                        }
-                    });
-                });
-            }),
-            -1,
-        );
+        acts.append(&button("Delete…", move || {
+            ask(
+                "Delete this entry?",
+                "Its notes and screenshots go with it. This cannot be undone.",
+                "Delete it",
+                true,
+                move || {
+                    run(
+                        hub_job(
+                            "DELETE",
+                            format!("/v1/me/journal/{id}"),
+                            None,
+                            "The entry was deleted.".into(),
+                        ),
+                        |ok| {
+                            if ok {
+                                app().go("/history");
+                            }
+                        },
+                    );
+                },
+            );
+        }));
     }
     c.append(&acts);
     stack(14, &[&head, &c, &pictures(e, id, a)]).upcast()
@@ -747,24 +1164,54 @@ fn pictures(e: &Value, id: i64, again: Reload) -> gtk::Box {
     let all = list(e, "images");
     let c = card(&[&heading("Screenshots")]);
     if all.is_empty() {
-        c.append(&quiet("None yet. Add the chart as you saw it: PNG, JPEG or WebP, up to 2 MB, six at most."));
+        c.append(&quiet(
+            "None yet. Add the chart as you saw it: PNG, JPEG or WebP, up to 2 MB, six at most.",
+        ));
     }
     let f = wrapped(&[]);
     for i in &all {
         let (pid, a) = (int(i, "id"), again.clone());
         let gone = button("Remove this screenshot", move || {
             let a = a.clone();
-            ask("Remove this screenshot?", "It cannot be brought back.", "Remove it", true, move || {
-                let a = a.clone();
-                run(hub_job("DELETE", format!("/v1/me/journal/images/{pid}"), None, "The screenshot was removed.".into()), move |_| a());
-            });
+            ask(
+                "Remove this screenshot?",
+                "It cannot be brought back.",
+                "Remove it",
+                true,
+                move || {
+                    let a = a.clone();
+                    run(
+                        hub_job(
+                            "DELETE",
+                            format!("/v1/me/journal/images/{pid}"),
+                            None,
+                            "The screenshot was removed.".into(),
+                        ),
+                        move |_| a(),
+                    );
+                },
+            );
         });
-        f.insert(&stack(6, &[&picture(&json_text(i, "url"), &format!("Screenshot added {}", when(int(i, "created_ms") / 1000)), 260), &gone]), -1);
+        f.append(&stack(
+            6,
+            &[
+                &picture(
+                    &json_text(i, "url"),
+                    &format!("Screenshot added {}", when(int(i, "created_ms") / 1000)),
+                    260,
+                ),
+                &gone,
+            ],
+        ));
     }
     c.append(&f);
     if all.len() < 6 {
-        c.append(&wrapped(&[&button("Add a screenshot…", move || add_picture(id, again.clone()))]));
-        c.append(&quiet("Save your notes first: the page is read again once the picture is there."));
+        c.append(&wrapped(&[&button("Add a screenshot…", move || {
+            add_picture(id, again.clone())
+        })]));
+        c.append(&quiet(
+            "Save your notes first: the page is read again once the picture is there.",
+        ));
     }
     c
 }
@@ -772,25 +1219,40 @@ fn pictures(e: &Value, id: i64, again: Reload) -> gtk::Box {
 fn add_picture(id: i64, again: Reload) {
     let kinds = gtk::FileFilter::new();
     kinds.set_name(Some("Pictures"));
-    ["image/png", "image/jpeg", "image/webp"].iter().for_each(|k| kinds.add_mime_type(k));
-    let d = gtk::FileDialog::builder().title("Choose a screenshot").default_filter(&kinds).build();
-    d.open(Some(&app().window), gio::Cancellable::NONE, move |r| {
-        let Some(path) = r.ok().and_then(|f| f.path()) else { return };
+    ["image/png", "image/jpeg", "image/webp"]
+        .iter()
+        .for_each(|k| kinds.add_mime_type(k));
+    let d = gtk::FileDialog::builder()
+        .title("Choose a screenshot")
+        .default_filter(&kinds)
+        .build();
+    d.open(Some(&app().front()), gio::Cancellable::NONE, move |r| {
+        let Some(path) = r.ok().and_then(|f| f.path()) else {
+            return;
+        };
         let (desk, a) = (app_desk(), again.clone());
         run(
             job(move || {
-                let kind = match path.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() {
+                let kind = match path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(str::to_lowercase)
+                    .as_deref()
+                {
                     Some("png") => "image/png",
                     Some("jpg" | "jpeg") => "image/jpeg",
                     Some("webp") => "image/webp",
                     _ => return Err("Pictures must be PNG, JPEG or WebP images.".into()),
                 };
-                let size = std::fs::metadata(&path).map_err(|_| "That picture could not be read.")?.len();
+                let size = std::fs::metadata(&path)
+                    .map_err(|_| "That picture could not be read.")?
+                    .len();
                 if size > 2 * 1024 * 1024 {
                     return Err("That picture is over 2 MB. Save it smaller and try again.".into());
                 }
                 let bytes = std::fs::read(&path).map_err(|_| "That picture could not be read.")?;
-                desk.0.send_picture(&format!("/v1/me/journal/{id}/images"), &bytes, kind)?;
+                desk.0
+                    .send_picture(&format!("/v1/me/journal/{id}/images"), &bytes, kind)?;
                 Ok("The screenshot was added.".into())
             }),
             move |ok| {

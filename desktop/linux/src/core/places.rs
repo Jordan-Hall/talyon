@@ -22,13 +22,38 @@ pub struct Place {
     pub pages: &'static [Page],
 }
 
-const fn page(label: &'static str, to: &'static str, words: &'static str, line: &'static str) -> Page {
-    Page { label, to, words, needs: "", staff: &[], line }
+const fn page(
+    label: &'static str,
+    to: &'static str,
+    words: &'static str,
+    line: &'static str,
+) -> Page {
+    Page {
+        label,
+        to,
+        words,
+        needs: "",
+        staff: &[],
+        line,
+    }
 }
 
 const STAFF: &[&str] = &[
-    "profiles.manage", "channels.manage", "channels.label", "channels.trailing", "audit.view_all", "users.view", "roles.manage", "accounts.view", "channels.grant", "branding.manage",
-    "audit.view", "tenants.manage", "live.manage", "events.manage", "traders.manage",
+    "profiles.manage",
+    "channels.manage",
+    "channels.label",
+    "channels.trailing",
+    "audit.view_all",
+    "users.view",
+    "roles.manage",
+    "accounts.view",
+    "channels.grant",
+    "branding.manage",
+    "audit.view",
+    "tenants.manage",
+    "live.manage",
+    "events.manage",
+    "traders.manage",
 ];
 
 const MONITOR: &[&str] = &["channels.manage", "tenants.manage", "audit.view_all"];
@@ -58,9 +83,11 @@ pub static ALL: [Place; 11] = [
         label: "Chart",
         icon: "chart",
         pages: &[
-            page("Chart", "/chart", "candles drawings studies indicators replay saved views layout", "Candles, studies and orders"),
+            page("Chart", "/chart", "candles drawings text words studies indicators replay saved views layout own window", "Candles, studies and orders"),
             page("Markets", "/markets", "prices watchlist quotes", "Prices and your list of markets"),
             page("Price alerts", "/alerts", "notify alarm level", "Tell me when a price is reached"),
+            page("Ask AI", "/ai", "assistant ai trading desk analysis", "Ask the AI about a market"),
+            page("Shared charts", "/shared-charts", "community drawings follow copy traders", "Lines shared with your community"),
         ],
     },
     Place { key: "trades", label: "Trades", icon: "view-list-symbolic", pages: &[page("Trades", "/trade", "positions pending orders close breakeven partial", "Open trades and waiting orders")] },
@@ -125,36 +152,113 @@ pub static ALL: [Place; 11] = [
 
 /// The pages open to this member, by place. A place with none is left out.
 /// Switches not known yet: what needs one is left out.
-pub fn open(switches: Option<&BTreeSet<String>>, may: &BTreeSet<String>) -> Vec<(&'static Place, Vec<&'static Page>)> {
-    let on = |p: &&Page| (p.needs.is_empty() || switches.is_some_and(|s| s.contains(p.needs))) && (p.staff.is_empty() || p.staff.iter().any(|s| may.contains(*s)));
-    ALL.iter().map(|p| (p, p.pages.iter().filter(on).collect::<Vec<_>>())).filter(|(_, v)| !v.is_empty()).collect()
+pub fn open(
+    switches: Option<&BTreeSet<String>>,
+    may: &BTreeSet<String>,
+) -> Vec<(&'static Place, Vec<&'static Page>)> {
+    let on = |p: &&Page| {
+        (p.needs.is_empty() || switches.is_some_and(|s| s.contains(p.needs)))
+            && (p.staff.is_empty() || p.staff.iter().any(|s| may.contains(*s)))
+    };
+    ALL.iter()
+        .map(|p| (p, p.pages.iter().filter(on).collect::<Vec<_>>()))
+        .filter(|(_, v)| !v.is_empty())
+        .collect()
 }
 
 /// The place and page an address belongs to, also for one opened from a page.
 pub fn of(to: &str) -> Option<(&'static Place, &'static Page)> {
-    const INSIDE: [(&str, &str); 7] =
-        [("/history/replay", "/history/account"), ("/channels/", "/signals/performance"), ("/trade/new", "/trade"), ("/journal/", "/history"), ("/scripts/studio/", "/scripts/studio"), ("/strategies/", "/strategies"), ("/training/", "/training")];
-    let find = |to: &str| ALL.iter().find_map(|p| p.pages.iter().find(|v| v.to == to).map(|v| (p, v)));
-    find(to).or_else(|| INSIDE.iter().find(|(start, _)| to.starts_with(start)).and_then(|(_, at)| find(at)))
+    const INSIDE: [(&str, &str); 7] = [
+        ("/history/replay", "/history/account"),
+        ("/channels/", "/signals/performance"),
+        ("/trade/new", "/trade"),
+        ("/journal/", "/history"),
+        ("/scripts/studio/", "/scripts/studio"),
+        ("/strategies/", "/strategies"),
+        ("/training/", "/training"),
+    ];
+    let find = |to: &str| {
+        ALL.iter()
+            .find_map(|p| p.pages.iter().find(|v| v.to == to).map(|v| (p, v)))
+    };
+    find(to).or_else(|| {
+        INSIDE
+            .iter()
+            .find(|(start, _)| to.starts_with(start))
+            .and_then(|(_, at)| find(at))
+    })
 }
 
 // ---- settings -----------------------------------------------------------------
 
 /// Page address, then each setting on it in its own wording, and other words for it.
 const SETTINGS: &[(&str, &[(&str, &str)])] = &[
-    ("/settings/accounts", &[("Add an account", "mt5 broker login paper demo real new connect"), ("Switch or arm", "disarm account trading on off"), ("Trading now", "armed devices computer phone"), ("Nickname", "rename account name")]),
-    ("/account/details", &[("Name", "display profile"), ("WhatsApp number", "phone mobile"), ("Telegram username", "handle")]),
-    ("/account/security", &[("Password", "change new"), ("Two-step sign-in", "authenticator 2fa mfa code recovery"), ("Sign out", "log out leave everywhere")]),
-    ("/settings/appearance", &[("Theme", "dark light system night"), ("Colours for profit and loss", "colour blind green red blue orange palette colors")]),
-    ("/settings/ai", &[("AI assistants", "access token api mcp connect")]),
-    ("/settings/data", &[("Anonymised platform statistics", "privacy share usage"), ("Download my data", "export copy gdpr"), ("Delete my account", "remove close gdpr")]),
-    ("/settings/about", &[("Terms and licences", "privacy fonts legal version")]),
+    (
+        "/settings/accounts",
+        &[
+            (
+                "Add an account",
+                "mt5 broker login paper demo real new connect",
+            ),
+            ("Switch or arm", "disarm account trading on off"),
+            ("Trading now", "armed devices computer phone"),
+            ("Nickname", "rename account name"),
+        ],
+    ),
+    (
+        "/account/details",
+        &[
+            ("Name", "display profile"),
+            ("WhatsApp number", "phone mobile"),
+            ("Telegram username", "handle"),
+        ],
+    ),
+    (
+        "/account/security",
+        &[
+            ("Password", "change new"),
+            ("Two-step sign-in", "authenticator 2fa mfa code recovery"),
+            ("Sign out", "log out leave everywhere"),
+        ],
+    ),
+    (
+        "/settings/appearance",
+        &[
+            ("Theme", "dark light system night"),
+            (
+                "Colours for profit and loss",
+                "colour blind green red blue orange palette colors",
+            ),
+        ],
+    ),
+    (
+        "/settings/ai",
+        &[("AI assistants", "access token api mcp connect")],
+    ),
+    (
+        "/settings/data",
+        &[
+            ("Anonymised platform statistics", "privacy share usage"),
+            ("Download my data", "export copy gdpr"),
+            ("Delete my account", "remove close gdpr"),
+        ],
+    ),
+    (
+        "/settings/about",
+        &[("Terms and licences", "privacy fonts legal version")],
+    ),
     (
         "/settings/chart",
         &[
-            ("Where Buy and Sell sits", "trade bar top bottom hidden position"),
+            (
+                "Where Buy and Sell sits",
+                "trade bar top bottom hidden position",
+            ),
             ("1-click trading", "one click tap confirm instant order"),
-            ("What the chart shows", "hide lines trades orders alerts drawings bid ask grid countdown crosshair"),
+            (
+                "What the chart shows",
+                "hide lines trades orders alerts drawings bid ask grid countdown crosshair",
+            ),
             ("Volume", "bars profile bottom side"),
             ("Chart type", "candles hollow heikin line"),
         ],
@@ -162,7 +266,10 @@ const SETTINGS: &[(&str, &[(&str, &str)])] = &[
     (
         "/rules/management",
         &[
-            ("Account limits", "risk cap daily loss stop currency exposure leverage hedging hedge both ways"),
+            (
+                "Account limits",
+                "risk cap daily loss stop currency exposure leverage hedging hedge both ways",
+            ),
             ("Strategy checks", "drift pause backtest"),
             ("Auto breakeven", "break even stop entry lock"),
             ("Trailing stop", "trail distance step"),
@@ -171,8 +278,17 @@ const SETTINGS: &[(&str, &[(&str, &str)])] = &[
             ("Daily target", "goal stop for today bank"),
         ],
     ),
-    ("/rules/guardian", &[("Prop firm limits", "drawdown daily loss firm"), ("Close everything", "emergency flatten panic")]),
-    ("/signals/settings", &[("Channels", "auto ask me signals risk copy brand setups")]),
+    (
+        "/rules/guardian",
+        &[
+            ("Prop firm limits", "drawdown daily loss firm"),
+            ("Close everything", "emergency flatten panic"),
+        ],
+    ),
+    (
+        "/signals/settings",
+        &[("Channels", "auto ask me signals risk copy brand setups")],
+    ),
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -185,13 +301,23 @@ pub struct Found {
 }
 
 fn page_name(to: &str) -> &'static str {
-    if to == "/settings/chart" { "Chart layout" } else { of(to).map_or("Settings", |(_, p)| p.label) }
+    if to == "/settings/chart" {
+        "Chart layout"
+    } else {
+        of(to).map_or("Settings", |(_, p)| p.label)
+    }
 }
 
 /// Every typed word must be found; a name that starts with it comes first.
 pub fn find_settings(query: &str, open: &[(&'static Place, Vec<&'static Page>)]) -> Vec<Found> {
-    let words: Vec<String> = query.to_lowercase().split_whitespace().map(String::from).collect();
-    let Some(first) = words.first() else { return vec![] };
+    let words: Vec<String> = query
+        .to_lowercase()
+        .split_whitespace()
+        .map(String::from)
+        .collect();
+    let Some(first) = words.first() else {
+        return vec![];
+    };
     let has = |s: &str| {
         let s = s.to_lowercase();
         words.iter().all(|w| s.contains(w.as_str()))
@@ -199,39 +325,88 @@ pub fn find_settings(query: &str, open: &[(&'static Place, Vec<&'static Page>)])
     let mut out: Vec<(u8, Found)> = vec![];
     let mut add = |f: Found, more: &str| {
         if has(&format!("{} {} {more}", f.label, f.place)) {
-            let rank = if f.label.to_lowercase().starts_with(first.as_str()) { 0 } else { 1 + u8::from(!has(&f.label)) };
+            let rank = if f.label.to_lowercase().starts_with(first.as_str()) {
+                0
+            } else {
+                1 + u8::from(!has(&f.label))
+            };
             out.push((rank, f));
         }
     };
-    let can = |to: &str| to == "/settings/chart" || open.iter().any(|(_, v)| v.iter().any(|p| p.to == to));
+    let can = |to: &str| {
+        to == "/settings/chart" || open.iter().any(|(_, v)| v.iter().any(|p| p.to == to))
+    };
     for (to, list) in SETTINGS.iter().filter(|(to, _)| can(to)) {
         for (label, more) in *list {
-            add(Found { label: (*label).into(), place: page_name(to).into(), to, setting: Some(label) }, more);
+            add(
+                Found {
+                    label: (*label).into(),
+                    place: page_name(to).into(),
+                    to,
+                    setting: Some(label),
+                },
+                more,
+            );
         }
     }
-    for p in open.iter().filter(|(p, _)| p.key == "settings").flat_map(|(_, v)| v).filter(|p| p.to != "/settings") {
-        add(Found { label: p.label.into(), place: "Settings".into(), to: p.to, setting: None }, p.words);
+    for p in open
+        .iter()
+        .filter(|(p, _)| p.key == "settings")
+        .flat_map(|(_, v)| v)
+        .filter(|p| p.to != "/settings")
+    {
+        add(
+            Found {
+                label: p.label.into(),
+                place: "Settings".into(),
+                to: p.to,
+                setting: None,
+            },
+            p.words,
+        );
     }
     out.sort_by_key(|(rank, _)| *rank);
     out.into_iter().map(|(_, f)| f).collect()
 }
 
 pub fn no_setting(query: &str) -> String {
-    format!("No setting found for “{}”. Try a word such as password, theme or breakeven.", query.trim())
+    format!(
+        "No setting found for “{}”. Try a word such as password, theme or breakeven.",
+        query.trim()
+    )
 }
 
 /// The front of Settings: every page with settings on it once, in groups.
 pub const GROUPS: [(&str, &[&str]); 5] = [
     ("Trading accounts", &["/settings/accounts"]),
-    ("You", &["/account/details", "/account/security", "/settings/data"]),
-    ("Trading", &["/rules", "/rules/management", "/rules/guardian", "/signals/settings", "/settings/chart"]),
+    (
+        "You",
+        &["/account/details", "/account/security", "/settings/data"],
+    ),
+    (
+        "Trading",
+        &[
+            "/rules",
+            "/rules/management",
+            "/rules/guardian",
+            "/signals/settings",
+            "/settings/chart",
+        ],
+    ),
     ("This computer", &["/settings/appearance", "/settings/ai"]),
     ("Help", &["/settings/about"]),
 ];
 
 /// (name, what it is for) of a page on the front of Settings.
 pub fn front(to: &str) -> (&'static str, &'static str) {
-    if to == "/settings/chart" { ("Chart layout", "What the chart shows, where Buy and Sell sit, and 1-click") } else { of(to).map_or(("", ""), |(_, p)| (p.label, p.line)) }
+    if to == "/settings/chart" {
+        (
+            "Chart layout",
+            "What the chart shows, where Buy and Sell sit, and 1-click",
+        )
+    } else {
+        of(to).map_or(("", ""), |(_, p)| (p.label, p.line))
+    }
 }
 
 /// The pages that carry the settings search.
@@ -252,9 +427,14 @@ mod tests {
         assert!(everyone().iter().all(|(p, _)| p.key != "admin"));
         let may: BTreeSet<String> = ["users.view".to_string()].into();
         assert!(open(None, &may).iter().any(|(p, _)| p.key == "admin"));
-        let to = |v: &[(&Place, Vec<&Page>)], a: &str| v.iter().any(|(_, p)| p.iter().any(|x| x.to == a));
+        let to = |v: &[(&Place, Vec<&Page>)], a: &str| {
+            v.iter().any(|(_, p)| p.iter().any(|x| x.to == a))
+        };
         assert!(!to(&everyone(), "/live-calls") && !to(&everyone(), "/history"));
-        assert!(to(&open(Some(&["live_calls".to_string()].into()), &may), "/live-calls"));
+        assert!(to(
+            &open(Some(&["live_calls".to_string()].into()), &may),
+            "/live-calls"
+        ));
     }
 
     #[test]
@@ -263,7 +443,12 @@ mod tests {
         for (to, list) in SETTINGS {
             assert_eq!(front_pages.iter().filter(|p| p == &to).count(), 1, "{to}");
             for (label, _) in *list {
-                assert!(find_settings(label, &everyone()).iter().any(|f| f.to == *to && f.setting == Some(label)), "{label}");
+                assert!(
+                    find_settings(label, &everyone())
+                        .iter()
+                        .any(|f| f.to == *to && f.setting == Some(label)),
+                    "{label}"
+                );
             }
         }
         for (_, pages) in everyone().iter().filter(|(p, _)| p.key == "settings") {
@@ -276,9 +461,18 @@ mod tests {
 
     #[test]
     fn a_name_that_starts_with_the_word_comes_first() {
-        assert_eq!(find_settings("trail", &everyone())[0].label, "Trailing stop");
-        assert_eq!(find_settings("colour blind", &everyone())[0].label, "Colours for profit and loss");
-        assert!(find_settings("zzz", &everyone()).is_empty() && find_settings(" ", &everyone()).is_empty());
+        assert_eq!(
+            find_settings("trail", &everyone())[0].label,
+            "Trailing stop"
+        );
+        assert_eq!(
+            find_settings("colour blind", &everyone())[0].label,
+            "Colours for profit and loss"
+        );
+        assert!(
+            find_settings("zzz", &everyone()).is_empty()
+                && find_settings(" ", &everyone()).is_empty()
+        );
     }
 
     #[test]

@@ -2,27 +2,38 @@
 //! opens on the phone and the website too. What another app wrote and this one
 //! does not know is left as it is.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
-use super::chart_view::{AppState, MOST_PANES, Pane, Style, View};
-use super::drawings::{Drawing, Kind, Set};
-use super::json::{flag, flag_or, int, list, num, num_opt, text, words};
-use super::markets::{TIMEFRAMES, plain as plain_symbol};
+use super::chart_sync::{new_drawing, read_drawing};
+use super::chart_view::{AppState, Pane, Style, View, MOST_PANES};
+use super::drawings::{Drawing, Set};
+use super::json::{flag, flag_or, list, text, words};
+use super::markets::{market_key, TIMEFRAMES};
 use super::orders::uuid;
-use super::scripts::{KEY, Script, Shelf};
+use super::scripts::{Script, Shelf, KEY};
 use super::studies;
 
 pub const MOST: usize = 40;
 /// The charts beside the first. They sit outside the view, because the other
 /// apps write a view back with only the fields they know.
 const BESIDE: &str = "linux_charts";
-/// What every app gives a drawing nobody has coloured.
-const USUAL: &str = "#e0b25c";
 /// On or off by name in a saved view, not in its list of studies.
-const LINES: [&str; 7] = ["ema20", "ema50", "ema200", "sma20", "bollinger", "vwap", "supertrend"];
+const LINES: [&str; 7] = [
+    "ema20",
+    "ema50",
+    "ema200",
+    "sma20",
+    "bollinger",
+    "vwap",
+    "supertrend",
+];
 const LOWER: [&str; 3] = ["rsi", "macd", "atr"];
-const TOOLS: [(Kind, &str); 4] = [(Kind::Trend, "trend_line"), (Kind::Horizontal, "hline"), (Kind::Rectangle, "rect"), (Kind::Fibonacci, "fib")];
-const STYLES: [(Style, &str); 4] = [(Style::Candles, "candles"), (Style::Hollow, "hollow"), (Style::HeikinAshi, "heikin_ashi"), (Style::Line, "line")];
+const STYLES: [(Style, &str); 4] = [
+    (Style::Candles, "candles"),
+    (Style::Hollow, "hollow"),
+    (Style::HeikinAshi, "heikin_ashi"),
+    (Style::Line, "line"),
+];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Saved {
@@ -35,15 +46,24 @@ pub struct Saved {
 }
 
 fn frame(o: &Value) -> String {
-    Some(text(o, "timeframe").to_uppercase()).filter(|t| TIMEFRAMES.contains(&t.as_str())).unwrap_or_else(|| Pane::default().timeframe)
+    Some(text(o, "timeframe").to_uppercase())
+        .filter(|t| TIMEFRAMES.contains(&t.as_str()))
+        .unwrap_or_else(|| Pane::default().timeframe)
 }
 
 fn entries(saved: &Value) -> Vec<&Value> {
-    list(saved, "views").into_iter().filter(|o| !text(o, "id").is_empty() && !text(o, "name").is_empty()).collect()
+    list(saved, "views")
+        .into_iter()
+        .filter(|o| !text(o, "id").is_empty() && !text(o, "name").is_empty())
+        .collect()
 }
 
 fn find<'a>(saved: &'a mut Value, id: &str) -> Option<&'a mut Value> {
-    saved.get_mut("views")?.as_array_mut()?.iter_mut().find(|o| text(o, "id") == id)
+    saved
+        .get_mut("views")?
+        .as_array_mut()?
+        .iter_mut()
+        .find(|o| text(o, "id") == id)
 }
 
 pub fn all(saved: &Value) -> Vec<Saved> {
@@ -52,35 +72,28 @@ pub fn all(saved: &Value) -> Vec<Saved> {
         .into_iter()
         .map(|o| {
             let id = text(o, "id");
-            Saved { name: text(o, "name"), symbol: text(o, "symbol"), timeframe: frame(o), beside: list(&saved[BESIDE], &id).len(), in_use: id == now, id }
+            Saved {
+                name: text(o, "name"),
+                symbol: text(o, "symbol"),
+                timeframe: frame(o),
+                beside: list(&saved[BESIDE], &id).len(),
+                in_use: id == now,
+                id,
+            }
         })
         .collect()
 }
 
-fn put_drawing(d: &Drawing) -> Value {
-    let tool = TOOLS.iter().find(|t| t.0 == d.kind).map_or("", |t| t.1);
-    let mut points = vec![json!({ "time": d.t1, "price": d.p1 })];
-    if d.kind != Kind::Horizontal {
-        points.push(json!({ "time": d.t2, "price": d.p2 }));
-    }
-    json!({ "id": d.id, "tool": tool, "points": points, "color": if d.colour.is_empty() { USUAL } else { &d.colour }, "width": d.width, "text": "" })
-}
-
-/// None for what this app cannot draw.
-fn read_drawing(v: &Value) -> Option<Value> {
-    let kind = TOOLS.iter().find(|t| t.1 == text(v, "tool"))?.0;
-    let p = list(v, "points");
-    let end = if kind == Kind::Horizontal { p.first()? } else { p.get(1)? };
-    let colour = text(v, "color");
-    Some(json!({
-        "id": text(v, "id"), "kind": kind.code(), "t1": int(p[0], "time"), "p1": num(p[0], "price"), "t2": int(end, "time"), "p2": num(end, "price"),
-        "colour": if colour.eq_ignore_ascii_case(USUAL) { "" } else { &colour }, "width": num_opt(v, "width").unwrap_or(1.0) as i64,
-    }))
-}
-
 /// Saves the charts under a name: over the view with this id, or as a new one.
 /// `beside` keeps the charts next to the first as well.
-pub fn save(saved: &mut Value, id: Option<&str>, name: &str, state: &AppState, beside: bool, now_ms: i64) -> Result<(), String> {
+pub fn save(
+    saved: &mut Value,
+    id: Option<&str>,
+    name: &str,
+    state: &AppState,
+    beside: bool,
+    now_ms: i64,
+) -> Result<(), String> {
     let name: String = name.trim().chars().take(60).collect();
     if name.is_empty() {
         return Err("Give it a name first.".into());
@@ -95,7 +108,9 @@ pub fn save(saved: &mut Value, id: Option<&str>, name: &str, state: &AppState, b
         Some(id) => id.to_string(),
         None => {
             if entries(saved).len() >= MOST {
-                return Err(format!("You have {MOST} views, the most there can be. Delete one first."));
+                return Err(format!(
+                    "You have {MOST} views, the most there can be. Delete one first."
+                ));
             }
             let id = format!("v-{}", &uuid().replace('-', "")[..12]);
             if let Some(l) = saved["views"].as_array_mut() {
@@ -104,14 +119,27 @@ pub fn save(saved: &mut Value, id: Option<&str>, name: &str, state: &AppState, b
             id
         }
     };
-    let (chart, market) = (&state.panes[0], plain_symbol(&state.panes[0].symbol));
+    let (chart, market) = (&state.panes[0], market_key(&state.panes[0].symbol));
     let v = &chart.view;
     let has = |k: &str| v.studies.iter().any(|s| s == k);
     let o = find(saved, &id).ok_or("That view is not there any more.")?;
+    // Drawings of a kind only another app makes stay in the view.
+    let theirs: Vec<Value> = if market_key(&text(o, "symbol")) == market {
+        list(o, "drawings")
+            .into_iter()
+            .filter(|d| read_drawing(d).is_none())
+            .cloned()
+            .collect()
+    } else {
+        vec![]
+    };
     o["name"] = json!(name);
     o["symbol"] = json!(market);
     o["timeframe"] = json!(chart.timeframe);
-    o["style"] = json!(STYLES.iter().find(|s| s.0 == v.style).map_or("candles", |s| s.1));
+    o["style"] = json!(STYLES
+        .iter()
+        .find(|s| s.0 == v.style)
+        .map_or("candles", |s| s.1));
     o["scaleMode"] = json!(if v.log { "log" } else { "linear" });
     if !o["overlays"].is_object() {
         o["overlays"] = json!({});
@@ -124,9 +152,22 @@ pub fn save(saved: &mut Value, id: Option<&str>, name: &str, state: &AppState, b
     // A view has one pane of this kind; the others go with the studies.
     let pane = LOWER.into_iter().find(|k| has(k));
     o["oscPane"] = json!(pane.unwrap_or("none"));
-    o["studies"] = v.studies.iter().filter(|k| !LINES.contains(&k.as_str()) && Some(k.as_str()) != pane && !k.starts_with(KEY)).cloned().collect();
+    o["studies"] = v
+        .studies
+        .iter()
+        .filter(|k| !LINES.contains(&k.as_str()) && Some(k.as_str()) != pane && !k.starts_with(KEY))
+        .cloned()
+        .collect();
     o["pineScripts"] = state.scripts.on.iter().map(Script::to_json).collect();
-    o["drawings"] = state.drawings.get(&market).map(|d| Set::read(d).items.iter().map(put_drawing).collect::<Vec<_>>()).unwrap_or_default().into();
+    o["drawings"] = state
+        .drawings
+        .get(&market)
+        .map(|d| Set::read(d).items)
+        .unwrap_or_default()
+        .iter()
+        .map(new_drawing)
+        .chain(theirs)
+        .collect();
     // Where things are and what they are set to, for this app.
     o["linux_view"] = v.to_json();
     o["updatedMs"] = json!(now_ms);
@@ -166,16 +207,37 @@ fn look(o: &Value, now: &View) -> View {
         v = View::read(mine);
     }
     let on = &o["overlays"];
-    v.style = STYLES.iter().find(|s| s.1 == text(o, "style")).map_or(if text(o, "style") == "area" { Style::Line } else { Style::Candles }, |s| s.0);
+    v.style = STYLES.iter().find(|s| s.1 == text(o, "style")).map_or(
+        if text(o, "style") == "area" {
+            Style::Line
+        } else {
+            Style::Candles
+        },
+        |s| s.0,
+    );
     v.log = text(o, "scaleMode") == "log";
     v.levels = flag_or(on, "levels", true);
     let volume = text(o, "volumeDock");
     if super::chart_view::VOLUME.iter().any(|p| p.0 == volume) {
         v.volume = volume;
     }
-    let mut want: Vec<String> = LINES.iter().filter(|k| flag(on, k)).map(|k| k.to_string()).collect();
-    want.extend([text(o, "oscPane")].into_iter().chain(words(o, "studies")).filter(|k| studies::info(k).is_some()));
-    for k in v.studies.clone().into_iter().filter(|k| !k.starts_with(KEY) && !want.contains(k)) {
+    let mut want: Vec<String> = LINES
+        .iter()
+        .filter(|k| flag(on, k))
+        .map(|k| k.to_string())
+        .collect();
+    want.extend(
+        [text(o, "oscPane")]
+            .into_iter()
+            .chain(words(o, "studies"))
+            .filter(|k| studies::info(k).is_some()),
+    );
+    for k in v
+        .studies
+        .clone()
+        .into_iter()
+        .filter(|k| !k.starts_with(KEY) && !want.contains(k))
+    {
         v.study(&k, false);
     }
     for k in want {
@@ -188,11 +250,25 @@ fn look(o: &Value, now: &View) -> View {
 
 /// Puts a view on the charts, and marks it as the one in use.
 pub fn open(saved: &mut Value, id: &str, state: &mut AppState) -> Result<(), String> {
-    let o = find(saved, id).ok_or("That view is not there any more.")?.clone();
+    let o = find(saved, id)
+        .ok_or("That view is not there any more.")?
+        .clone();
     saved["activeViewId"] = json!(id);
     let symbol = text(&o, "symbol");
-    let first = Pane { symbol: if symbol.is_empty() { state.panes[0].symbol.clone() } else { symbol.to_uppercase() }, timeframe: frame(&o), view: look(&o, &state.panes[0].view) };
-    let beside: Vec<Pane> = list(&saved[BESIDE], id).into_iter().take(MOST_PANES - 1).map(Pane::read).collect();
+    let first = Pane {
+        symbol: if symbol.is_empty() {
+            state.panes[0].symbol.clone()
+        } else {
+            symbol.to_uppercase()
+        },
+        timeframe: frame(&o),
+        view: look(&o, &state.panes[0].view),
+    };
+    let beside: Vec<Pane> = list(&saved[BESIDE], id)
+        .into_iter()
+        .take(MOST_PANES - 1)
+        .map(Pane::read)
+        .collect();
     if !beside.is_empty() {
         state.panes.truncate(1);
         state.panes.extend(beside);
@@ -200,17 +276,31 @@ pub fn open(saved: &mut Value, id: &str, state: &mut AppState) -> Result<(), Str
     if o["pineScripts"].is_array() {
         // The ones it does not have are taken off the charts, not lost.
         let on = Shelf::read(&o["pineScripts"], &Value::Null).on;
-        let rest: Vec<Value> = state.scripts.on.iter().chain(&state.scripts.off).filter(|s| on.iter().all(|x| x.id != s.id)).map(Script::to_json).collect();
+        let rest: Vec<Value> = state
+            .scripts
+            .on
+            .iter()
+            .chain(&state.scripts.off)
+            .filter(|s| on.iter().all(|x| x.id != s.id))
+            .map(Script::to_json)
+            .collect();
         state.scripts = Shelf::read(&o["pineScripts"], &rest.into());
     }
     // Its drawings go back beside what is drawn now. One moved since stays
     // where it was moved to.
-    let market = plain_symbol(&first.symbol);
-    let mut all: Vec<Value> = state.drawings.get(&market).and_then(Value::as_array).cloned().unwrap_or_default();
-    let here: Vec<String> = all.iter().map(|d| text(d, "id")).collect();
-    all.extend(list(&o, "drawings").into_iter().filter(|d| !here.contains(&text(d, "id"))).filter_map(read_drawing));
+    let market = market_key(&first.symbol);
+    let mut all: Vec<Drawing> = state
+        .drawings
+        .get(&market)
+        .map(|d| Set::read(d).items)
+        .unwrap_or_default();
+    for d in list(&o, "drawings").into_iter().filter_map(read_drawing) {
+        if all.iter().all(|x| x.id != d.id) {
+            all.push(d);
+        }
+    }
     if !all.is_empty() {
-        state.drawings.insert(market, Set::read(&all.into()).to_json());
+        state.drawings.insert(market, Set::of(all).to_json());
     }
     state.panes[0] = first;
     Ok(())
@@ -250,6 +340,7 @@ pub fn adopt(saved: &mut Value, local: &Value) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::drawings::Kind;
 
     fn charts() -> AppState {
         let mut s = AppState::default();
@@ -258,8 +349,17 @@ mod tests {
             s.panes[0].view.study(k, true);
         }
         s.panes[0].view.log = true;
-        s.panes.push(Pane { symbol: "EURUSD".into(), ..Pane::default() });
-        let line = Drawing { colour: "#38bdf8".into(), width: 2, p2: 4010.0, t2: 200, ..Drawing::new(Kind::Trend, 100, 4000.0) };
+        s.panes.push(Pane {
+            symbol: "EURUSD".into(),
+            ..Pane::default()
+        });
+        let line = Drawing {
+            colour: "#38bdf8".into(),
+            width: 2,
+            p2: 4010.0,
+            t2: 200,
+            ..Drawing::new(Kind::Trend, 100, 4000.0)
+        };
         let mut set = Set::default();
         set.items.push(line);
         s.drawings.insert("XAUUSD".into(), set.to_json());
@@ -271,10 +371,29 @@ mod tests {
         let mut saved = json!({ "theirs": 1 });
         save(&mut saved, None, "  Gold morning ", &charts(), true, 5).unwrap();
         let o = &saved["views"][0];
-        assert_eq!((text(o, "name"), text(o, "symbol"), text(o, "oscPane"), text(o, "scaleMode")), ("Gold morning".into(), "XAUUSD".into(), "rsi".into(), "log".into()));
-        assert_eq!((flag(&o["overlays"], "ema50"), flag(&o["overlays"], "ema20")), (true, false));
+        assert_eq!(
+            (
+                text(o, "name"),
+                text(o, "symbol"),
+                text(o, "oscPane"),
+                text(o, "scaleMode")
+            ),
+            (
+                "Gold morning".into(),
+                "XAUUSD".into(),
+                "rsi".into(),
+                "log".into()
+            )
+        );
+        assert_eq!(
+            (flag(&o["overlays"], "ema50"), flag(&o["overlays"], "ema20")),
+            (true, false)
+        );
         assert_eq!(o["studies"], json!(["atr", "adx"]));
-        assert_eq!(o["drawings"][0]["points"], json!([{ "time": 100, "price": 4000.0 }, { "time": 200, "price": 4010.0 }]));
+        assert_eq!(
+            o["drawings"][0]["points"],
+            json!([{ "time": 100, "price": 4000.0 }, { "time": 200, "price": 4010.0 }])
+        );
         assert_eq!(saved["theirs"], 1);
         assert_eq!(all(&saved)[0].beside, 1);
         assert!(all(&saved)[0].in_use);
@@ -290,7 +409,10 @@ mod tests {
         open(&mut saved, &id, &mut now).unwrap();
         assert_eq!(now.panes[0].symbol, "XAUUSD");
         assert_eq!(now.panes[0].view, was.panes[0].view);
-        assert_eq!((now.panes.len(), now.panes[1].symbol.as_str()), (2, "EURUSD"));
+        assert_eq!(
+            (now.panes.len(), now.panes[1].symbol.as_str()),
+            (2, "EURUSD")
+        );
         assert_eq!(now.drawings["XAUUSD"], was.drawings["XAUUSD"]);
         // Opened again, nothing is drawn twice.
         open(&mut saved, &id, &mut now).unwrap();
@@ -300,15 +422,38 @@ mod tests {
 
     #[test]
     fn a_view_from_a_phone_opens_without_what_only_this_app_keeps() {
-        let mut saved = json!({ "views": [{ "id": "p", "name": "Phone", "symbol": "EURUSD", "timeframe": "h1", "style": "hollow", "overlays": { "ema20": true }, "oscPane": "macd", "studies": ["unknown_thing"], "drawings": [{ "id": "t", "tool": "text", "points": [{ "time": 1, "price": 1 }] }, { "id": "h", "tool": "hline", "color": "#E0B25C", "points": [{ "time": 1, "price": 1.1 }] }] }] });
+        let mut saved = json!({ "views": [{ "id": "p", "name": "Phone", "symbol": "EURUSD", "timeframe": "h1", "style": "hollow", "overlays": { "ema20": true }, "oscPane": "macd", "studies": ["unknown_thing"], "drawings": [{ "id": "t", "tool": "text", "text": "Buy zone", "points": [{ "time": 1, "price": 1 }] }, { "id": "r", "tool": "ray", "points": [] }, { "id": "h", "tool": "hline", "color": "#E0B25C", "points": [{ "time": 1, "price": 1.1 }] }] }] });
         let mut now = AppState::default();
         now.panes[0].view.trade_bar = "bottom".into();
         open(&mut saved, "p", &mut now).unwrap();
         let p = &now.panes[0];
-        assert_eq!((p.symbol.as_str(), p.timeframe.as_str(), p.view.style, p.view.trade_bar.as_str()), ("EURUSD", "H1", Style::Hollow, "bottom"));
+        assert_eq!(
+            (
+                p.symbol.as_str(),
+                p.timeframe.as_str(),
+                p.view.style,
+                p.view.trade_bar.as_str()
+            ),
+            ("EURUSD", "H1", Style::Hollow, "bottom")
+        );
         assert_eq!(p.view.studies, ["ema20", "macd"]);
-        assert_eq!(now.drawings["EURUSD"].as_array().unwrap().len(), 1);
-        assert_eq!(text(&now.drawings["EURUSD"][0], "colour"), "");
+        let drawn = Set::read(&now.drawings["EURUSD"]).items;
+        assert_eq!(
+            drawn
+                .iter()
+                .map(|d| (d.kind, d.words.as_str(), d.colour.as_str()))
+                .collect::<Vec<_>>(),
+            [(Kind::Text, "Buy zone", ""), (Kind::Horizontal, "", "")]
+        );
+        // Saved over, the ray this app cannot draw is still there for the phone.
+        save(&mut saved, Some("p"), "Phone", &now, false, 5).unwrap();
+        assert_eq!(
+            list(&saved["views"][0], "drawings")
+                .iter()
+                .map(|d| text(d, "tool"))
+                .collect::<Vec<_>>(),
+            ["text", "hline", "ray"]
+        );
     }
 
     #[test]

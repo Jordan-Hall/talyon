@@ -1,6 +1,8 @@
 //! Dates and times in words, from unix seconds already moved to local time.
 
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /// (year, month 1-12, day)
@@ -13,7 +15,11 @@ pub fn date(seconds: i64) -> (i64, usize, i64) {
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + i64::from(month <= 2), month as usize, doy - (153 * mp + 2) / 5 + 1)
+    (
+        yoe + era * 400 + i64::from(month <= 2),
+        month as usize,
+        doy - (153 * mp + 2) / 5 + 1,
+    )
 }
 
 pub fn hm(seconds: i64) -> String {
@@ -42,7 +48,11 @@ pub fn stamp(seconds: i64) -> String {
 pub fn left(seconds: i64) -> String {
     let s = seconds.max(0);
     let (h, m, s) = (s / 3600, s % 3600 / 60, s % 60);
-    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
 }
 
 /// "3 days 4 hours", "12 minutes": how long a trade was held.
@@ -63,7 +73,12 @@ pub fn lasted(seconds: i64) -> String {
 pub fn iso(seconds: i64) -> String {
     let (y, m, d) = date(seconds);
     let s = seconds.rem_euclid(86_400);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", s / 3600, s % 3600 / 60, s % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        s / 3600,
+        s % 3600 / 60,
+        s % 60
+    )
 }
 
 #[cfg(test)]
@@ -77,7 +92,23 @@ mod tests {
         assert_eq!(full(1_798_034_700), "Wed 23 Dec 14:05");
         assert_eq!(stamp(1_798_034_700), "23 Dec 2026 14:05");
         assert_eq!(iso(-1), "1969-12-31T23:59:59Z");
-        assert_eq!((left(724).as_str(), left(11_524).as_str(), left(-5).as_str()), ("12:04", "3:12:04", "0:00"));
-        assert_eq!((lasted(60).as_str(), lasted(3_660).as_str(), lasted(277_200).as_str(), lasted(5).as_str()), ("1 minute", "1 hour 1 minute", "3 days 5 hours", "under a minute"));
+        assert_eq!(
+            (left(724).as_str(), left(11_524).as_str(), left(-5).as_str()),
+            ("12:04", "3:12:04", "0:00")
+        );
+        assert_eq!(
+            (
+                lasted(60).as_str(),
+                lasted(3_660).as_str(),
+                lasted(277_200).as_str(),
+                lasted(5).as_str()
+            ),
+            (
+                "1 minute",
+                "1 hour 1 minute",
+                "3 days 5 hours",
+                "under a minute"
+            )
+        );
     }
 }

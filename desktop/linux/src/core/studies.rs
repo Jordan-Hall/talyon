@@ -1,11 +1,11 @@
 //! The engine's studies: every app lists the same ones and draws the same numbers.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::ffi::{CStr, CString};
 use std::sync::OnceLock;
 
 use super::json::{flag, int, list, num, num_opt, text, words};
-use super::markets::{Bar, bar_json};
+use super::markets::{bar_json, Bar};
 use super::money::plain;
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -47,14 +47,70 @@ fn usual_ones() -> Vec<Info> {
         spec,
     };
     vec![
-        one("ema20", "EMA 20", "An average that follows the price closely", "Averages", false, json!({"kind": "ema", "period": 20})),
-        one("ema50", "EMA 50", "The medium trend", "Averages", false, json!({"kind": "ema", "period": 50})),
-        one("ema200", "EMA 200", "The long trend", "Averages", false, json!({"kind": "ema", "period": 200})),
-        one("sma20", "SMA 20", "The plain average of 20 closes", "Averages", false, json!({"kind": "sma", "period": 20})),
-        one("vwap", "Day's average price", "The day's average, weighted by volume", "Averages", false, json!({"kind": "session_vwap"})),
-        one("bollinger", "Bollinger bands", "An average with two deviations either side", "Bands", false, json!({"kind": "bollinger", "period": 20, "deviations": 2.0})),
-        one("rsi", "RSI 14", "How strong recent rises are against falls", "Momentum", true, json!({"kind": "rsi", "period": 14})),
-        one("macd", "MACD", "A fast average less a slow one", "Momentum", true, json!({"kind": "macd", "fast": 12, "slow": 26, "signal": 9})),
+        one(
+            "ema20",
+            "EMA 20",
+            "An average that follows the price closely",
+            "Averages",
+            false,
+            json!({"kind": "ema", "period": 20}),
+        ),
+        one(
+            "ema50",
+            "EMA 50",
+            "The medium trend",
+            "Averages",
+            false,
+            json!({"kind": "ema", "period": 50}),
+        ),
+        one(
+            "ema200",
+            "EMA 200",
+            "The long trend",
+            "Averages",
+            false,
+            json!({"kind": "ema", "period": 200}),
+        ),
+        one(
+            "sma20",
+            "SMA 20",
+            "The plain average of 20 closes",
+            "Averages",
+            false,
+            json!({"kind": "sma", "period": 20}),
+        ),
+        one(
+            "vwap",
+            "Day's average price",
+            "The day's average, weighted by volume",
+            "Averages",
+            false,
+            json!({"kind": "session_vwap"}),
+        ),
+        one(
+            "bollinger",
+            "Bollinger bands",
+            "An average with two deviations either side",
+            "Bands",
+            false,
+            json!({"kind": "bollinger", "period": 20, "deviations": 2.0}),
+        ),
+        one(
+            "rsi",
+            "RSI 14",
+            "How strong recent rises are against falls",
+            "Momentum",
+            true,
+            json!({"kind": "rsi", "period": 14}),
+        ),
+        one(
+            "macd",
+            "MACD",
+            "A fast average less a slow one",
+            "Momentum",
+            true,
+            json!({"kind": "macd", "fast": 12, "slow": 26, "signal": 9}),
+        ),
     ]
 }
 
@@ -74,13 +130,17 @@ fn take(raw: *mut std::ffi::c_char) -> Value {
     }
     // SAFETY: the library hands over a valid, zero-ended string that is ours
     // until it is given back, once, below.
-    let v = unsafe { serde_json::from_slice(CStr::from_ptr(raw).to_bytes()).unwrap_or(Value::Null) };
+    let v =
+        unsafe { serde_json::from_slice(CStr::from_ptr(raw).to_bytes()).unwrap_or(Value::Null) };
     talyon_desktop_ffi::gd_desktop_string_free(raw);
     v
 }
 
 /// Asks one of the engine's own questions, JSON in and out.
-pub fn engine(f: extern "C" fn(*const std::ffi::c_char) -> *mut std::ffi::c_char, request: &Value) -> Value {
+pub fn engine(
+    f: extern "C" fn(*const std::ffi::c_char) -> *mut std::ffi::c_char,
+    request: &Value,
+) -> Value {
     CString::new(request.to_string()).map_or(Value::Null, |c| take(f(c.as_ptr())))
 }
 
@@ -137,14 +197,23 @@ impl Drawn {
     }
 
     pub fn at(&self, line: usize, i: usize) -> f64 {
-        self.lines.get(line).and_then(|l| l.get(i)).copied().unwrap_or(f64::NAN)
+        self.lines
+            .get(line)
+            .and_then(|l| l.get(i))
+            .copied()
+            .unwrap_or(f64::NAN)
     }
 
     /// The fixed scale, or what is on screen with the levels that belong to it.
     pub fn scale(&self, from: usize, to: usize) -> Option<(f64, f64)> {
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
         for line in &self.lines {
-            for v in line.iter().take(to + 1).skip(from).filter(|v| v.is_finite()) {
+            for v in line
+                .iter()
+                .take(to + 1)
+                .skip(from)
+                .filter(|v| v.is_finite())
+            {
                 lo = lo.min(*v);
                 hi = hi.max(*v);
             }
@@ -174,11 +243,21 @@ pub fn compute(bars: &[Bar], keys: &[String], settings: &Value) -> Vec<Drawn> {
     if bars.is_empty() || keys.is_empty() {
         return Vec::new();
     }
-    let specs: Vec<Value> = keys.iter().map(|k| engine_spec(k, spec_of(settings, k))).collect();
+    let specs: Vec<Value> = keys
+        .iter()
+        .map(|k| engine_spec(k, spec_of(settings, k)))
+        .collect();
     let request = json!({ "bars": bars.iter().map(bar_json).collect::<Vec<_>>(), "specs": specs });
     let answer = engine(talyon_desktop_ffi::gd_desktop_compute_studies, &request);
-    let failed: Vec<i64> = list(&answer, "failed").into_iter().map(|f| int(f, "index")).collect();
-    let good = keys.iter().enumerate().filter(|(i, _)| !failed.contains(&(*i as i64))).map(|(_, k)| k);
+    let failed: Vec<i64> = list(&answer, "failed")
+        .into_iter()
+        .map(|f| int(f, "index"))
+        .collect();
+    let good = keys
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !failed.contains(&(*i as i64)))
+        .map(|(_, k)| k);
     let mut drawn = read(&answer);
     // Named by what was asked for: three averages are one kind to the engine.
     for (d, key) in drawn.iter_mut().zip(good) {
@@ -198,7 +277,9 @@ pub fn compute(bars: &[Bar], keys: &[String], settings: &Value) -> Vec<Drawn> {
 /// The engine's own words for a setting the apps save under another name.
 fn engine_spec(key: &str, mut spec: Value) -> Value {
     match key {
-        "bollinger" => json!({ "kind": "bollinger", "period": spec["period"], "stddev": spec["deviations"] }),
+        "bollinger" => {
+            json!({ "kind": "bollinger", "period": spec["period"], "stddev": spec["deviations"] })
+        }
         "vwap" => json!({ "kind": "session_vwap", "weekly": false, "band_mult": 1.0 }),
         _ if spec.get("kind").is_none() => json!({ "key": key }),
         _ => spec.take(),
@@ -207,7 +288,9 @@ fn engine_spec(key: &str, mut spec: Value) -> Value {
 
 fn read(v: &Value) -> Vec<Drawn> {
     let numbers = |v: Option<&Value>| -> Vec<f64> {
-        v.and_then(Value::as_array).map(|a| a.iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect()).unwrap_or_default()
+        v.and_then(Value::as_array)
+            .map(|a| a.iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect())
+            .unwrap_or_default()
     };
     list(v, "studies")
         .into_iter()
@@ -215,14 +298,30 @@ fn read(v: &Value) -> Vec<Drawn> {
             key: text(s, "key"),
             name: text(s, "name"),
             own_pane: text(s, "pane") == "sub",
-            lines: list(s, "lines").into_iter().map(|l| numbers(l.get("values"))).collect(),
+            lines: list(s, "lines")
+                .into_iter()
+                .map(|l| numbers(l.get("values")))
+                .collect(),
             roles: words(s, "roles"),
             zones: list(s, "boxes")
                 .into_iter()
-                .map(|b| Zone { name: text(b, "name"), start: int(b, "start_time"), end: int(b, "end_time"), high: num(b, "high"), low: num(b, "low") })
+                .map(|b| Zone {
+                    name: text(b, "name"),
+                    start: int(b, "start_time"),
+                    end: int(b, "end_time"),
+                    high: num(b, "high"),
+                    low: num(b, "low"),
+                })
                 .collect(),
-            flags: s.get("flags").and_then(Value::as_array).map(|a| a.iter().map(Value::as_bool).collect()).unwrap_or_default(),
-            levels: numbers(s.get("levels")).into_iter().filter(|v| v.is_finite()).collect(),
+            flags: s
+                .get("flags")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().map(Value::as_bool).collect())
+                .unwrap_or_default(),
+            levels: numbers(s.get("levels"))
+                .into_iter()
+                .filter(|v| v.is_finite())
+                .collect(),
             range: match numbers(s.get("range"))[..] {
                 [a, b] => Some((a, b)),
                 _ => None,
@@ -234,7 +333,15 @@ fn read(v: &Value) -> Vec<Drawn> {
 
 // ---- what a study is set to ----
 
-const FRACTIONS: [&str; 7] = ["multiplier", "deviations", "step", "max_step", "bb_mult", "kc_mult", "tolerance"];
+const FRACTIONS: [&str; 7] = [
+    "multiplier",
+    "deviations",
+    "step",
+    "max_step",
+    "bb_mult",
+    "kc_mult",
+    "tolerance",
+];
 pub const MODES: [&str; 3] = ["classic", "fibonacci", "camarilla"];
 
 fn label(name: &str) -> String {
@@ -285,15 +392,24 @@ fn usable(name: &str, usual: &Value, value: &Value) -> bool {
     if usual.is_string() {
         return name == "mode" && value.as_str().is_some_and(|v| MODES.contains(&v));
     }
-    let Some(n) = value.as_f64().filter(|n| *n > 0.0) else { return false };
-    if FRACTIONS.contains(&name) { n <= 100.0 } else { n.fract() == 0.0 && n <= 500.0 }
+    let Some(n) = value.as_f64().filter(|n| *n > 0.0) else {
+        return false;
+    };
+    if FRACTIONS.contains(&name) {
+        n <= 100.0
+    } else {
+        n.fract() == 0.0 && n <= 500.0
+    }
 }
 
 /// The study's spec with the member's own numbers in it; one that cannot be
 /// used stays at its usual.
 pub fn spec_of(all: &Value, key: &str) -> Value {
     let mut spec = usual(key);
-    if let (Some(s), Some(own)) = (spec.as_object_mut(), all.get(key).and_then(Value::as_object)) {
+    if let (Some(s), Some(own)) = (
+        spec.as_object_mut(),
+        all.get(key).and_then(Value::as_object),
+    ) {
         for (name, was) in s.iter_mut().filter(|(n, _)| *n != "kind") {
             if let Some(v) = own.get(name).filter(|v| usable(name, was, v)) {
                 *was = v.clone();
@@ -309,7 +425,11 @@ pub fn fields(all: &Value, key: &str) -> Vec<Field> {
         .into_iter()
         .flatten()
         .filter(|(n, v)| *n != "kind" && !v.is_object() && !v.is_array())
-        .map(|(n, v)| Field { name: n.clone(), label: label(n), value: v.clone() })
+        .map(|(n, v)| Field {
+            name: n.clone(),
+            label: label(n),
+            value: v.clone(),
+        })
         .collect()
 }
 
@@ -317,7 +437,9 @@ pub fn fields(all: &Value, key: &str) -> Vec<Field> {
 /// that value cannot be used.
 pub fn set(all: &mut Value, key: &str, name: &str, value: Value) -> bool {
     let usual = usual(key);
-    let Some(was) = usual.get(name).filter(|w| usable(name, w, &value)) else { return false };
+    let Some(was) = usual.get(name).filter(|w| usable(name, w, &value)) else {
+        return false;
+    };
     if !all.is_object() {
         *all = json!({});
     }
@@ -347,7 +469,12 @@ pub fn name_of(all: &Value, key: &str) -> String {
     let name = info(key).map_or(key, |i| i.name.as_str()).to_string();
     match num_opt(&spec_of(all, key), "period").filter(|_| all.get(key).is_some()) {
         // "EMA 20" set to 34 is "EMA 34", never "EMA 20 (34)".
-        Some(p) => format!("{} {}", name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end(), plain(p)),
+        Some(p) => format!(
+            "{} {}",
+            name.trim_end_matches(|c: char| c.is_ascii_digit())
+                .trim_end(),
+            plain(p)
+        ),
         None => name,
     }
 }
@@ -373,7 +500,10 @@ pub fn volume_at_price(bars: &[Bar], low: f64, high: f64, rows: usize) -> Vec<f6
     }
     let step = (high - low) / out.len() as f64;
     let last = out.len() - 1;
-    for b in bars.iter().filter(|b| b.volume > 0.0 && b.high >= low && b.low <= high) {
+    for b in bars
+        .iter()
+        .filter(|b| b.volume > 0.0 && b.high >= low && b.low <= high)
+    {
         let row = |p: f64| (((p - low) / step).max(0.0) as usize).min(last);
         let (from, to) = (row(b.low), row(b.high));
         let share = b.volume / (to - from + 1) as f64;
@@ -390,7 +520,14 @@ pub mod tests {
         (0..n)
             .map(|i| {
                 let c = 100.0 + (i as f64 / 5.0).sin() * 10.0;
-                Bar { time: i as i64 * 900, open: c - 1.0, high: c + 2.0, low: c - 2.0, close: c, volume: 10.0 }
+                Bar {
+                    time: i as i64 * 900,
+                    open: c - 1.0,
+                    high: c + 2.0,
+                    low: c - 2.0,
+                    close: c,
+                    volume: 10.0,
+                }
             })
             .collect()
     }
@@ -398,7 +535,11 @@ pub mod tests {
     #[test]
     fn every_listed_study_is_drawn_by_this_engine() {
         assert!(catalogue().len() > 10);
-        let keys: Vec<String> = catalogue().iter().filter(|i| i.listed).map(|i| i.key.clone()).collect();
+        let keys: Vec<String> = catalogue()
+            .iter()
+            .filter(|i| i.listed)
+            .map(|i| i.key.clone())
+            .collect();
         let drawn = compute(&bars(400), &keys, &json!({}));
         for k in &keys {
             assert!(drawn.iter().any(|d| d.key == *k), "{k} is not drawn");
@@ -407,7 +548,12 @@ pub mod tests {
 
     #[test]
     fn a_study_keeps_only_what_differs_from_its_usual() {
-        let key = catalogue().iter().find(|i| i.spec.get("period").is_some()).unwrap().key.clone();
+        let key = catalogue()
+            .iter()
+            .find(|i| i.spec.get("period").is_some())
+            .unwrap()
+            .key
+            .clone();
         let usual = usual(&key)["period"].clone();
         let mut all = json!({});
         assert!(set(&mut all, &key, "period", json!(33)));
@@ -424,7 +570,11 @@ pub mod tests {
 
     #[test]
     fn a_pane_fits_its_values_and_its_levels() {
-        let mut d = Drawn { lines: vec![vec![f64::NAN, 40.0, 60.0]], levels: vec![30.0, 70.0], ..Drawn::default() };
+        let mut d = Drawn {
+            lines: vec![vec![f64::NAN, 40.0, 60.0]],
+            levels: vec![30.0, 70.0],
+            ..Drawn::default()
+        };
         assert_eq!(d.scale(0, 2), Some((30.0, 70.0)));
         d.range = Some((0.0, 100.0));
         assert_eq!(d.scale(0, 2), Some((0.0, 100.0)));
@@ -433,7 +583,20 @@ pub mod tests {
 
     #[test]
     fn volume_is_shared_over_the_prices_it_covered() {
-        let b = [Bar { low: 0.0, high: 10.0, volume: 10.0, ..Bar::default() }, Bar { low: 0.0, high: 1.0, volume: 4.0, ..Bar::default() }];
+        let b = [
+            Bar {
+                low: 0.0,
+                high: 10.0,
+                volume: 10.0,
+                ..Bar::default()
+            },
+            Bar {
+                low: 0.0,
+                high: 1.0,
+                volume: 4.0,
+                ..Bar::default()
+            },
+        ];
         let v = volume_at_price(&b, 0.0, 10.0, 5);
         assert_eq!(v, [6.0, 2.0, 2.0, 2.0, 2.0]);
         assert_eq!(value(54_000.4), "54,000");

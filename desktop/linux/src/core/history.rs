@@ -26,16 +26,32 @@ pub fn source(comment: &str) -> &'static str {
         return SOURCES[2];
     }
     if let Some(rest) = low.strip_prefix("bkt-") {
-        return if rest.starts_with(|c: char| c.is_ascii_digit()) { SOURCES[0] } else { SOURCES[3] };
+        return if rest.starts_with(|c: char| c.is_ascii_digit()) {
+            SOURCES[0]
+        } else {
+            SOURCES[3]
+        };
     }
-    let named = c.split('#').next().unwrap_or_default().trim().rsplit_once(' ').is_some_and(|(name, id)| {
-        !id.is_empty()
-            && id.bytes().all(|b| b.is_ascii_digit())
-            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b' ' || b == b'-')
-            && !name.ends_with(' ')
-            && name.bytes().filter(u8::is_ascii_alphanumeric).count() >= 4
-    });
-    if named { SOURCES[0] } else { SOURCES[3] }
+    let named = c
+        .split('#')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .rsplit_once(' ')
+        .is_some_and(|(name, id)| {
+            !id.is_empty()
+                && id.bytes().all(|b| b.is_ascii_digit())
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b' ' || b == b'-')
+                && !name.ends_with(' ')
+                && name.bytes().filter(u8::is_ascii_alphanumeric).count() >= 4
+        });
+    if named {
+        SOURCES[0]
+    } else {
+        SOURCES[3]
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -56,7 +72,12 @@ impl Filter {
             .filter(|t| {
                 (self.market.is_empty() || t.symbol == self.market)
                     && (self.side.is_empty() || t.buy == (self.side == "buy"))
-                    && (self.result.is_empty() || if self.result == "won" { t.net > 0.004 } else { t.net < -0.004 })
+                    && (self.result.is_empty()
+                        || if self.result == "won" {
+                            t.net > 0.004
+                        } else {
+                            t.net < -0.004
+                        })
                     && (self.from.is_empty() || source(&t.comment) == self.from)
             })
             .cloned()
@@ -96,15 +117,38 @@ impl Sums {
         if self.count == 0 {
             return format!("No closed trades {over}.");
         }
-        format!("{} closed {} {over}, {} won ({:.0}%).", self.count, if self.count == 1 { "trade" } else { "trades" }, self.won, (self.won as f64 * 100.0 / self.count as f64).round())
+        format!(
+            "{} closed {} {over}, {} won ({:.0}%).",
+            self.count,
+            if self.count == 1 { "trade" } else { "trades" },
+            self.won,
+            (self.won as f64 * 100.0 / self.count as f64).round()
+        )
     }
 }
 
 /// A file any spreadsheet opens. Text one would run as a formula is kept as text.
 pub fn csv(all: &[Closed]) -> String {
-    let words = |s: &str| format!("\"{}{}\"", if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { "'" } else { "" }, s.replace('"', "\"\""));
-    let time = |t: i64| clock::iso(t).replace('T', " ").trim_end_matches('Z').to_string();
-    let mut out = String::from("\u{feff}Position,Market,Side,Lots,Opened (UTC),Closed (UTC),Entry,Exit,Net,Opened by\r\n");
+    let words = |s: &str| {
+        format!(
+            "\"{}{}\"",
+            if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+                "'"
+            } else {
+                ""
+            },
+            s.replace('"', "\"\"")
+        )
+    };
+    let time = |t: i64| {
+        clock::iso(t)
+            .replace('T', " ")
+            .trim_end_matches('Z')
+            .to_string()
+    };
+    let mut out = String::from(
+        "\u{feff}Position,Market,Side,Lots,Opened (UTC),Closed (UTC),Entry,Exit,Net,Opened by\r\n",
+    );
     for t in all {
         out += &format!(
             "{},{},{},{},{},{},{},{},{:.2},{}\r\n",
@@ -127,13 +171,19 @@ pub fn csv(all: &[Closed]) -> String {
 pub fn day_number(s: &str) -> Option<i64> {
     let mut p = s.trim().split('-').map(|n| n.parse::<i64>().ok());
     let (y, m, d) = (p.next()??, p.next()??, p.next()??);
-    if p.next().is_some() || !(1970..3000).contains(&y) || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+    if p.next().is_some()
+        || !(1970..3000).contains(&y)
+        || !(1..=12).contains(&m)
+        || !(1..=31).contains(&d)
+    {
         return None;
     }
     let (yy, mm) = if m > 2 { (y, m - 3) } else { (y - 1, m + 9) };
     let (era, yoe) = (yy.div_euclid(400), yy.rem_euclid(400));
     let n = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + (153 * mm + 2) / 5 + d - 1 - 719_468;
-    clock::iso(n * 86_400).starts_with(&format!("{y:04}-{m:02}-{d:02}")).then_some(n)
+    clock::iso(n * 86_400)
+        .starts_with(&format!("{y:04}-{m:02}-{d:02}"))
+        .then_some(n)
 }
 
 #[cfg(test)]
@@ -141,12 +191,35 @@ mod tests {
     use super::*;
 
     fn t(net: f64, buy: bool, comment: &str) -> Closed {
-        Closed { position: 1, symbol: "XAUUSD".into(), buy, volume: 0.1, open: 1.0, close: 2.0, open_time: 0, close_time: 60, net, comment: comment.into(), deals: vec![] }
+        Closed {
+            position: 1,
+            symbol: "XAUUSD".into(),
+            buy,
+            volume: 0.1,
+            open: 1.0,
+            close: 2.0,
+            open_time: 0,
+            close_time: 60,
+            net,
+            comment: comment.into(),
+            deals: vec![],
+        }
     }
 
     #[test]
     fn what_placed_a_trade_is_read_from_its_comment() {
-        for (c, s) in [("", 2), ("manual", 2), ("auto 7", 1), ("ST:gold", 1), ("Omegas Pulses 4203", 0), ("Omegas Pulses 4203 #2", 0), ("bkt-12", 0), ("bkt-x", 3), ("ab 1", 3), ("hello", 3)] {
+        for (c, s) in [
+            ("", 2),
+            ("manual", 2),
+            ("auto 7", 1),
+            ("ST:gold", 1),
+            ("Omegas Pulses 4203", 0),
+            ("Omegas Pulses 4203 #2", 0),
+            ("bkt-12", 0),
+            ("bkt-x", 3),
+            ("ab 1", 3),
+            ("hello", 3),
+        ] {
             assert_eq!(source(c), SOURCES[s], "{c}");
         }
     }
@@ -155,11 +228,26 @@ mod tests {
     fn the_total_is_of_what_is_listed() {
         let all = [t(10.0, true, ""), t(-4.0, false, "auto"), t(0.0, true, "")];
         let s = Sums::of(&all);
-        assert_eq!((s.count, s.won, s.lost, s.net, s.factor()), (3, 1, 1, 6.0, Some(2.5)));
+        assert_eq!(
+            (s.count, s.won, s.lost, s.net, s.factor()),
+            (3, 1, 1, 6.0, Some(2.5))
+        );
         assert_eq!(s.words("today"), "3 closed trades today, 1 won (33%).");
-        let f = Filter { result: "lost".into(), ..Filter::default() };
+        let f = Filter {
+            result: "lost".into(),
+            ..Filter::default()
+        };
         assert!(f.any() && f.of(&all).len() == 1);
-        assert_eq!(Filter { from: "By hand".into(), side: "buy".into(), ..Filter::default() }.of(&all).len(), 2);
+        assert_eq!(
+            Filter {
+                from: "By hand".into(),
+                side: "buy".into(),
+                ..Filter::default()
+            }
+            .of(&all)
+            .len(),
+            2
+        );
         assert_eq!(Sums::of(&[]).words("today"), "No closed trades today.");
     }
 
