@@ -349,6 +349,7 @@ pub fn definite(status: u16, code: &str) -> bool {
 /// The engine's refusals in plain words.
 pub fn refusal_words(code: &str, detail: &str) -> String {
     match code {
+        "find_only" => "Broker accounts are view only in this version.".into(),
         "not_armed" => "This account is disarmed. Arm it first.".into(),
         "lease_held_by" => "Another device is in charge of this account.".into(),
         "stale_state" => {

@@ -14,6 +14,7 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.0" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <!-- Windows data protection (DPAPI) for the MT5 password and the brand session. -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.0" />

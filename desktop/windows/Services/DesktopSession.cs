@@ -65,6 +65,7 @@ internal static class DesktopSession
     public static void Start()
     {
         Brand = BrandThemeService.LoadActive();
+        TradingAccount.BrokersViewOnly = Native.GdDesktopBridge.BrokersViewOnly();
         State = LoadState();
         ApplyBrandAccent();
         Feed = new PublicMarketFeed(Brand.HubUrl, Brand.AppVersion);

@@ -695,8 +695,18 @@ fn add_mt5(known: Option<(i64, String)>) {
         "Watch this account without the app ever placing, changing or closing a trade on it.",
         false,
     );
-    view.row.set_visible(looks_real(&name) && !name.is_empty());
-    let g = group("", "Connects this computer straight to your MT5 broker.");
+    // A build that never trades a broker account has nothing to choose.
+    let asks = !talyon_desktop_ffi::BROKERS_VIEW_ONLY;
+    view.row
+        .set_visible(asks && looks_real(&name) && !name.is_empty());
+    let g = group(
+        "",
+        if asks {
+            "Connects this computer straight to your MT5 broker."
+        } else {
+            "Connects this computer straight to your MT5 broker. This version shows broker accounts without trading them. Trade them from the phone app or MetaTrader. Paper accounts trade here."
+        },
+    );
     g.add(&login);
     g.add(&server);
     let why = quiet("Type your broker’s name and pick the server. It is in the email from your broker, and in MT5 under your account name.");
@@ -746,7 +756,8 @@ fn add_mt5(known: Option<(i64, String)>) {
         );
         Rc::new(move || {
             let q = server.text().trim().to_string();
-            view.row.set_visible(!q.is_empty() && looks_real(&q));
+            view.row
+                .set_visible(asks && !q.is_empty() && looks_real(&q));
             if *picked.borrow() == q {
                 return;
             }

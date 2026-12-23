@@ -358,6 +358,82 @@ public class EngineLibraryTests : IDisposable
         }
     }
 
+    [DllImport("talyon_desktop_ffi", CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr gd_desktop_info_json();
+
+    /// <summary>
+    /// A library built with view-only-brokers refuses at the engine, for an
+    /// account nobody marked view only and that an earlier version left armed.
+    /// The packaging script sets TALYON_EXPECT_VIEW_ONLY, so a library that can
+    /// trade can never be packed as one that cannot.
+    /// </summary>
+    [Fact]
+    public async Task A_view_only_library_refuses_every_trade_on_a_broker_account_even_one_left_armed()
+    {
+        if (Library is null) return;
+        var locked = (bool)JsonNode.Parse(Taken(gd_desktop_info_json()))!["brokers_view_only"]!;
+        if (Environment.GetEnvironmentVariable("TALYON_EXPECT_VIEW_ONLY") == "1") Assert.True(locked, "this library can trade broker accounts");
+        if (!locked) return;
+
+        var account = ConnectionConfig.ImportNative(AccountsTests.Bundle(50123456, "Example-Live 2", "real", "127.0.0.1:9"));
+        Assert.False(account.MarkedViewOnly);
+        var folder = Path.Combine(_root, "accounts", account.StorageKey);
+        string Config(string token) => ConnectionConfig.Host(account, Password, Path.Combine(_root, "accounts"), "desktop-test", token, requireFreshArm: false);
+
+        // Started once so the engine makes its own database, then left as an armed account leaves it.
+        Assert.True(gd_desktop_start(Config(ConnectionConfig.NewToken())) > 0, LastError());
+        gd_desktop_stop();
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(folder, "ledger.db")};Pooling=False"))
+        {
+            db.Open();
+            using var put = db.CreateCommand();
+            put.CommandText = "INSERT OR REPLACE INTO kv(key, value) VALUES('arm_intent', '{\"warning_read\":true,\"real_account\":true}')";
+            Assert.Equal(1, put.ExecuteNonQuery());
+        }
+
+        var token = ConnectionConfig.NewToken();
+        var port = gd_desktop_start(Config(token));
+        Assert.True(port > 0, LastError());
+        // The connection's own lock: the profile the engine logs in with says read only.
+        Assert.True((bool)JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(folder, "native-profile.json")))!["account"]!["read_only"]!);
+
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(10), BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        async Task<EngineAnswer> Post(string path, JsonObject body)
+        {
+            using var answer = await http.PostAsync(path, new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"));
+            return new EngineAnswer((int)answer.StatusCode, await answer.Content.ReadAsStringAsync());
+        }
+        var arm = await Post("/arm", new JsonObject { ["warning_read"] = true, ["real_account"] = true });
+        Assert.InRange(arm.Status, 400, 499);
+        Assert.Contains("find_only", arm.Body);
+
+        // A new order, and a change to a trade already open, by the app's own order path.
+        var orders = new OrderDesk(new HeldOrders(Path.Combine(_root, "held")));
+        var quote = new Quote("EURUSD", 1.1, 1.1001, 1);
+        var now = EngineSnapshot.Parse(await http.GetStringAsync("/state"))! with { Login = account.MtLogin, Server = account.MtServer, Currency = "GBP" };
+        var open = new TradeRow(123, "EURUSD", "buy", 0.01, 1.1, 0, 0, 0, 0);
+        foreach (var order in new[]
+        {
+            OrderDesk.Order(account.Id, OrderDraft.New("EURUSD", true, null, quote, 0.01, 5), "test"),
+            OrderDesk.Order(account.Id, OrderDraft.New("EURUSD", true, 1.05, quote, 0.01, 5), "test"),
+            OrderDesk.Change(account.Id, now, open, TradeRow.Close, "test"),
+            OrderDesk.Change(account.Id, now, open, open.Edit(1.0, 1.2), "test"),
+        })
+        {
+            var outcome = await orders.SendAsync(order, Post);
+            Assert.True(outcome.State == OrderState.Refused, $"{order.Endpoint}: {outcome.State} {outcome.Words}");
+        }
+
+        // Longer than the engine's heartbeat, which is what arms an account again after a restart.
+        for (var i = 0; i < 24; i++)
+        {
+            Assert.False(EngineSnapshot.Parse(await http.GetStringAsync("/state"))!.Armed);
+            await Task.Delay(500);
+        }
+        gd_desktop_stop();
+    }
+
     private static bool Holds(byte[] hay, byte[] needle)
     {
         for (var i = 0; i + needle.Length <= hay.Length; i++)

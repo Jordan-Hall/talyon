@@ -26,6 +26,8 @@ default = []
 # logic and its tests are built, which runs anywhere:
 #   cargo build --release --features native-gtk
 native-gtk = ["dep:gtk4", "dep:pangocairo", "dep:libadwaita", "dep:async-channel"]
+# No broker account can be traded from this build. Paper accounts still trade.
+view-only-brokers = ["talyon-desktop-ffi/view-only-brokers"]
 
 [dependencies]
 talyon-desktop-ffi = { path = "../../crates/talyon-desktop-ffi" }

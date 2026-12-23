@@ -62,6 +62,11 @@ impl Account {
 
     /// The connection itself refuses to trade.
     pub fn view_only(&self) -> bool {
+        self.marked_view_only() || (talyon_desktop_ffi::BROKERS_VIEW_ONLY && !self.paper())
+    }
+
+    /// Its owner chose view only for it. Only this is ever saved with the account.
+    pub fn marked_view_only(&self) -> bool {
         flag(&self.identity(), "read_only")
     }
 

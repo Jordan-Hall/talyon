@@ -36,6 +36,9 @@ pub type EventCallback = extern "C" fn(*const c_char, *mut c_void);
 pub(crate) const VIEW_ONLY: &str =
     "Broker accounts are view only on this computer. Trade from the phone app or MetaTrader.";
 
+/// Built so that no broker account can be traded from it.
+pub const BROKERS_VIEW_ONLY: bool = cfg!(feature = "view-only-brokers");
+
 struct RunningHost {
     /// A broker account, not the example engine: it cannot be armed here.
     broker: bool,
@@ -129,6 +132,8 @@ pub struct DesktopRuntimeInfo {
     pub renderer_mode: String,
     pub modular_crates: Vec<String>,
     pub webview_used: bool,
+    /// See [`BROKERS_VIEW_ONLY`]: the app then offers no trading on them.
+    pub brokers_view_only: bool,
 }
 
 pub fn runtime_info() -> DesktopRuntimeInfo {
@@ -155,6 +160,7 @@ pub fn runtime_info() -> DesktopRuntimeInfo {
             "gd-ai-harness".into(),
         ],
         webview_used: false,
+        brokers_view_only: BROKERS_VIEW_ONLY,
     }
 }
 
@@ -245,6 +251,30 @@ async fn start_hosted(
     talyon_core::host::start_with(cfg, settings, ledger, bars, link).await
 }
 
+/// Locks a broker account's engine twice over: it never arms, and its connection
+/// is marked read only in the profile it logs in with, so the session itself
+/// refuses every order, change and close.
+fn lock_to_viewing(cfg: &mut HostConfig) -> Result<(), String> {
+    use talyon_core::settings::TransportConfig;
+    let path = match &cfg.transport {
+        Some(TransportConfig::Mt5Native {
+            login_profile_path, ..
+        }) => login_profile_path.clone(),
+        _ => return Err(VIEW_ONLY.into()),
+    };
+    let raw = std::fs::read_to_string(&path).map_err(|e| format!("connection profile: {e}"))?;
+    let mut profile: serde_json::Value =
+        serde_json::from_str(&raw).map_err(|e| format!("connection profile: {e}"))?;
+    profile
+        .get_mut("account")
+        .and_then(|a| a.as_object_mut())
+        .ok_or("The profile has no account identity")?
+        .insert("read_only".into(), true.into());
+    std::fs::write(&path, profile.to_string()).map_err(|e| format!("connection profile: {e}"))?;
+    cfg.find_only = true;
+    Ok(())
+}
+
 fn start_host_with(config_json: &str, ask: Option<hosted::AskCallback>) -> Result<u16, String> {
     let value: serde_json::Value =
         serde_json::from_str(config_json).map_err(|e| format!("host config: {e}"))?;
@@ -264,6 +294,9 @@ fn start_host_with(config_json: &str, ask: Option<hosted::AskCallback>) -> Resul
         serde_json::from_value(value).map_err(|e| format!("host config: {e}"))?;
     if fresh_arm {
         cfg.clear_arm_intent_on_start = true;
+    }
+    if BROKERS_VIEW_ONLY && broker && ask.is_none() {
+        lock_to_viewing(&mut cfg)?;
     }
     let mut guard = HOST.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(running) = guard.as_ref() {

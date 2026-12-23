@@ -1096,7 +1096,7 @@ impl Desk {
         let _one = self.one.lock().unwrap_or_else(|e| e.into_inner());
         let mut now = a.clone();
         if self.signed_in() || a.profile.trim().is_empty() {
-            match self.details(a.login, &a.server, &a.name, a.view_only()) {
+            match self.details(a.login, &a.server, &a.name, a.marked_view_only()) {
                 Ok(fresh) => (now.address, now.profile) = (fresh.address, fresh.profile),
                 // Details already saved still work when the hub cannot be reached.
                 Err(e) if a.profile.trim().is_empty() => return Err(e),

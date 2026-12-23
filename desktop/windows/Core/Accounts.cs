@@ -40,7 +40,14 @@ public sealed record TradingAccount(string Id, string Name, long MtLogin, string
 
     /// <summary>The profile is marked read-only: the connection itself refuses to trade.</summary>
     [JsonIgnore]
-    public bool ViewOnly => ProfileAccount("read_only") is { ValueKind: JsonValueKind.True };
+    public bool ViewOnly => MarkedViewOnly || (BrokersViewOnly && !Paper);
+
+    /// <summary>Its owner chose view only for it. Only this is ever saved with the account.</summary>
+    [JsonIgnore]
+    public bool MarkedViewOnly => ProfileAccount("read_only") is { ValueKind: JsonValueKind.True };
+
+    /// <summary>This copy of the app was built so that no broker account can be traded: its engine library says so, and refuses.</summary>
+    public static bool BrokersViewOnly { get; set; }
 
     /// <summary>Real money, by what the hub said the account is, else by the broker's server name.</summary>
     [JsonIgnore]

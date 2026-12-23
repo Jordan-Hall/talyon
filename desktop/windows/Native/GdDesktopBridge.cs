@@ -189,5 +189,9 @@ internal static partial class GdDesktopBridge
         finally { gd_desktop_string_free(ptr); }
     }
 
+    /// <summary>Whether this engine library was built to refuse every trade on a broker account.</summary>
+    internal static bool BrokersViewOnly() =>
+        System.Text.Json.Nodes.JsonNode.Parse(TakeString(gd_desktop_info_json()))?["brokers_view_only"]?.GetValue<bool>() == true;
+
     internal static string LastError() => TakeString(gd_desktop_last_error());
 }

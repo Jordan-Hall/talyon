@@ -31,6 +31,10 @@ public sealed class AccountPane : UserControl
     private AccountService Account => DesktopSession.Account;
     private string Brand => Account.BrandName;
 
+    private static string ViewOnlyWhy => TradingAccount.BrokersViewOnly
+        ? "This version shows broker accounts without trading them. Trade them from the phone app or MetaTrader. Paper accounts trade here."
+        : "Watch this live account without the app ever placing, changing or closing a trade on it.";
+
     private string _shape = "";
     private bool _queued;
     private bool _dialogOpen;
@@ -601,10 +605,10 @@ public sealed class AccountPane : UserControl
         panel.Children.Add(passwordRow);
         panel.Children.Add(Text($"Stays on this PC, encrypted. {Brand} never sees it.", "KReason"));
         var viewOnly = new CheckBox { Content = "View only" };
-        if (AccountWords.LooksReal(account.Server))
+        if (TradingAccount.BrokersViewOnly || AccountWords.LooksReal(account.Server))
         {
-            panel.Children.Add(viewOnly);
-            panel.Children.Add(Text("Watch this live account without the app ever placing, changing or closing a trade on it.", "KReason"));
+            if (!TradingAccount.BrokersViewOnly) panel.Children.Add(viewOnly);
+            panel.Children.Add(Text(ViewOnlyWhy, "KReason"));
         }
         var switching = AccountWords.Switch(leaving is null, leaving?.Name, name, Account.Snapshot?.Armed == true, leaving?.Paper == true);
         if (switching is not null)
@@ -770,8 +774,8 @@ public sealed class AccountPane : UserControl
             Cell(name, Text("For example Main, Demo or Challenge. Left blank, it shows the account number and server.", "KReason"))));
 
         var viewOnly = new CheckBox { Content = "View only", Visibility = Visibility.Collapsed };
-        var viewOnlyWhy = Text("Watch this live account without the app ever placing, changing or closing a trade on it.", "KReason");
-        viewOnlyWhy.Visibility = Visibility.Collapsed;
+        var viewOnlyWhy = Text(ViewOnlyWhy, "KReason");
+        viewOnlyWhy.Visibility = TradingAccount.BrokersViewOnly ? Visibility.Visible : Visibility.Collapsed;
         form.Children.Add(viewOnly);
         form.Children.Add(viewOnlyWhy);
 
@@ -780,6 +784,7 @@ public sealed class AccountPane : UserControl
         Mt5Server? Picked() => picked?.Name == ServerText() ? picked : null;
         void ShowViewOnly()
         {
+            if (TradingAccount.BrokersViewOnly) return;
             var live = ServerText().Length > 0 && (Picked() is { } p ? !p.Demo : AccountWords.LooksReal(ServerText()));
             viewOnly.Visibility = viewOnlyWhy.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
             if (!live) viewOnly.IsChecked = false;

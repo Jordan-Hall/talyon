@@ -237,7 +237,7 @@ public sealed class AccountConnector
                 stage = "profile";
                 try
                 {
-                    var fresh = await ConnectFlow.NativeAccountAsync(hub, _brand, account.MtLogin, account.MtServer, account.Name, account.ViewOnly, _log).ConfigureAwait(false);
+                    var fresh = await ConnectFlow.NativeAccountAsync(hub, _brand, account.MtLogin, account.MtServer, account.Name, account.MarkedViewOnly, _log).ConfigureAwait(false);
                     updated = Accounts.WithFreshDetails(account, fresh);
                     profile = "refreshed";
                 }
