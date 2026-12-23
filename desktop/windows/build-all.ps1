@@ -25,6 +25,9 @@ param(
     [string]$BrandDir = "",
     [string]$ExeName = "TalyonDesktop",
     [string]$AppIdGuid = "",
+    # What the app was called before, so an update takes the old program and shortcuts away.
+    [string]$OldName = "",
+    [string]$OldExeName = "",
     [string]$Icon = "",
     [int]$VersionCode = 0,
     # One per brand, and never changed once that brand has shipped an .msi.
@@ -122,6 +125,7 @@ $base = "$ExeName-Setup-$Arch"
 $extra = @("/DAppExeName=$ExeName.exe")
 if ($AppIdGuid) { $extra += "/DAppIdGuid=$AppIdGuid" }
 if ($Icon) { $extra += "/DSetupIcon=$Icon" }
+if ($OldName -and $OldExeName -and $OldExeName -ne $ExeName) { $extra += "/DOldName=$OldName", "/DOldExeName=$OldExeName.exe" }
 & $iscc @extra "/DAppName=$AppName" "/DAppPublisher=$Publisher" "/DAppPublisherURL=$PublisherUrl" "/DAppVersion=$AppVersion" `
     "/DSourceDir=$pub" "/DOutputBaseFilename=$base" "$PSScriptRoot\installer.iss" | Select-Object -Last 2
 Check "Inno Setup"
