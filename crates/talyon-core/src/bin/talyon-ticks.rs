@@ -849,7 +849,8 @@ fn portfolio(a: &HashMap<String, String>, store: TickStore, max_mb: u64) -> Resu
                     rate_out: rate(t.exit_time),
                 })
                 .collect::<Vec<_>>();
-            if !result.trades_listed_all {
+            // Too few candles to run leaves the flag unset with no trades at all.
+            if !result.trades_listed_all && result.trades > 0 {
                 return Err(format!(
                     "{symbol} {tf} {}: more trades than the replay lists",
                     file.legs[i].strategy

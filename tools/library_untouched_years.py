@@ -58,6 +58,11 @@ CONFIRM = [dict(strategy="lib_turtle55_intraday", symbol="ETHUSD", tf="H1", seen
                 until=dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc).timestamp()),
            # Gold's one pass, on silver: fixed 23 Dec 2026 before the run.
            dict(strategy="lib_breakout_confirmed_runner", symbol="XAGUSD", tf="H4", seen_trades=0, seen_pf=0.0,
+                until=dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc).timestamp()),
+           # The two passes among the offered rows, on the markets SECOND names.
+           dict(strategy="lib_bos_trend_runner", symbol="XAGUSD", tf="H4", seen_trades=0, seen_pf=0.0,
+                until=dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc).timestamp()),
+           dict(strategy="lib_bos_choch_runner", symbol="ETHUSD", tf="H1", seen_trades=0, seen_pf=0.0,
                 until=dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc).timestamp())]
 LEAD = {"M5": 40, "M15": 60, "M30": 90, "H1": 150, "H4": 450, "D1": 900}
 # The two strategies trading by themselves on the live account that the cells
