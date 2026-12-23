@@ -52,7 +52,8 @@ ROOT = Path(__file__).resolve().parent.parent
 RULES = ROOT / "crates/talyon-core/src/rules"
 OUT = ROOT / "build/untouched"
 MARKETS = {"XAUUSD": "2009-01-01", "GER40": "2010-11-01", "NAS100": "2010-11-01", "BTCUSD": "2017-08-01", "ETHUSD": "2017-08-01",
-           "USDJPY": "2009-01-01", "XAGUSD": "2009-01-01"}
+           "USDJPY": "2009-01-01", "XAGUSD": "2009-01-01",
+           "SPX500": "2010-11-01"}
 SPREAD = {"BTCUSD": 17.0, "ETHUSD": 1.0}
 CONFIRM = [dict(strategy="lib_turtle55_intraday", symbol="ETHUSD", tf="H1", seen_trades=0, seen_pf=0.0,
                 until=dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc).timestamp()),
@@ -71,6 +72,16 @@ LIVE = [dict(strategy="lib_turtle_runner", symbol="USDJPY", tf="H4", seen_trades
              until=dt.datetime(2018, 1, 1, tzinfo=dt.timezone.utc).timestamp()),
         dict(strategy="lib_weekly_failed_break", symbol="XAUUSD", tf="H4", seen_trades=0, seen_pf=0.0,
              until=dt.datetime(2024, 1, 1, tzinfo=dt.timezone.utc).timestamp())]
+NOV = dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc).timestamp()
+# The daily setups, whose own test already had 9 to 21 years, so none are unseen: what
+# is new is the archive's real bid and ask, the pass test and CONTROL. Fixed on
+# 23 Dec 2026 before the run; a pass is then tried once on GER40, or ether for bitcoin.
+DAILY = [dict(strategy=s, symbol=m, tf="D1", seen_trades=0, seen_pf=pf, until=NOV)
+         for s, m, pf in (("lib_connors_rsi2", "SPX500", 1.69), ("lib_connors_rsi2", "NAS100", 1.24),
+                          ("lib_connors_rsi2_long_d1", "SPX500", 1.34), ("lib_connors_rsi2_long_d1", "NAS100", 1.30),
+                          ("lib_three_red_days_d1", "SPX500", 1.43), ("lib_three_red_days_d1", "NAS100", 1.17),
+                          ("lib_ibs_reversion_d1", "SPX500", 1.71), ("lib_ibs_reversion_d1", "NAS100", 1.59),
+                          ("lib_btc_donchian_20_10_d1", "BTCUSD", 4.35))]
 # What a pass among `--offered` is tried on next, fixed on 23 Dec 2026 before that run.
 SECOND = {"XAUUSD": "XAGUSD", "GER40": "NAS100", "BTCUSD": "ETHUSD"}
 FX = {"EURUSD", "GBPUSD", "USDJPY", "USDCHF", "USDCAD", "AUDUSD", "NZDUSD"}
@@ -85,6 +96,8 @@ def cells() -> list[dict]:
         return LIVE
     if "--offered" in sys.argv:
         return offered()
+    if "--daily" in sys.argv:
+        return DAILY
     return held()
 
 
@@ -231,7 +244,8 @@ def report(store: Path) -> tuple[list[dict], int]:
 
     todo = cells()
     # The offered rows come after all the others, so they answer for every try.
-    tries = len(todo) + (len(held() + LIVE + CONFIRM) if "--offered" in sys.argv else 0)
+    tries = len(todo) + (len(held() + LIVE + CONFIRM) if "--offered" in sys.argv else
+                         len(held() + LIVE + CONFIRM + offered()) if "--daily" in sys.argv else 0)
     z = NormalDist().inv_cdf(1 - 0.05 / tries)
     price = {m: hourly(store, m) for m in {c["symbol"] for c in todo} if (OUT / f"{m}.f64").exists()}
     rows = []
@@ -265,7 +279,7 @@ def report(store: Path) -> tuple[list[dict], int]:
               f"PF {x['pf']:.2f} (was {x['seen_pf']:.2f})  t {x['t']:+.1f}  years {x['years']:>5}  "
               f"{'PROVEN' if x['proven'] else 'PASS' if x['passed'] else 'fail: ' + x['why']}")
     (OUT / ("confirm.json" if "--confirm" in sys.argv else "live.json" if "--live" in sys.argv else
-            "offered.json" if "--offered" in sys.argv else "report.json")).write_text(json.dumps(rows, indent=1))
+            "offered.json" if "--offered" in sys.argv else "daily.json" if "--daily" in sys.argv else "report.json")).write_text(json.dumps(rows, indent=1))
     return rows, len(todo)
 
 
@@ -296,6 +310,7 @@ if __name__ == "__main__":
     ap.add_argument("--confirm", action="store_true")
     ap.add_argument("--live", action="store_true", help="the live account's strategies the cells leave out")
     ap.add_argument("--offered", action="store_true", help="the rows the app offers that no other list runs")
+    ap.add_argument("--daily", action="store_true", help="the daily setups with a long test of their own")
     ap.add_argument("--split", nargs="+", metavar="STORE", help="run in two-year stretches, one process per store")
     ap.add_argument("--markup-bars", type=int, help="with --split: read structure from this many recent candles")
     ap.add_argument("--out", type=Path, default=OUT, help="where --split writes")
