@@ -1,3 +1,4 @@
+import { isListed } from "../app/seo";
 import { siteOf } from "../api/types";
 import {
   useCallback,
@@ -87,7 +88,8 @@ export function Page({
 }) {
   const { brand } = useApp();
   useEffect(() => {
-    document.title = `${title} · ${siteOf(brand).name}`;
+    // A page search engines list keeps the title it is listed under.
+    if (!isListed(window.location.pathname)) document.title = `${title} · ${siteOf(brand).name}`;
   }, [title, brand]);
   const framed = useFramed();
   return (

@@ -18,6 +18,11 @@ export interface SitePage {
 export const PAGES: readonly SitePage[] = table.pages;
 export const SECTIONS: readonly string[] = table.sections;
 
+const clean = (pathname: string) => pathname.replace(/[?#].*$/, "").replace(/\/+$/, "") || "/";
+
+/** Whether search engines list this address, under its own title. */
+export const isListed = (pathname: string) => PAGES.some((p) => p.index && p.path === clean(pathname));
+
 export interface RouteSeo {
   title: string;
   description: string;
@@ -27,7 +32,7 @@ export interface RouteSeo {
 
 export function resolveRouteSeo(pathname: string, site: Pick<ReturnType<typeof siteOf>, "name" | "training" | "partners">, hostname: string): RouteSeo {
   const host = hostname.trim().toLowerCase();
-  let path = pathname.replace(/[?#].*$/, "").replace(/\/+$/, "") || "/";
+  let path = clean(pathname);
   if (path === "/" && host.startsWith("training.")) path = "/training";
   const has: Record<string, boolean> = { training: site.training, partners: site.partners };
   const page = PAGES.find((p) => p.path === path && (!p.needs || has[p.needs]));
