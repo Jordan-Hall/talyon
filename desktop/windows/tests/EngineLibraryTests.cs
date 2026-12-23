@@ -257,6 +257,107 @@ public class EngineLibraryTests : IDisposable
         GC.KeepAlive(ask);
     }
 
+    /// <summary>
+    /// Asked for by hand: a real order's whole life on a broker's demo account, through the shipped engine and the app's own order path.
+    /// Runs only with TALYON_DEMO_LOGIN, _PASSWORD, _SERVER and _ADDRESS set, and stops before trading unless
+    /// the broker itself says the account is a demo with nothing open on it.
+    /// </summary>
+    [Fact]
+    public async Task On_a_demo_account_an_order_is_placed_changed_part_closed_closed_and_journalled_once()
+    {
+        static string Env(string name) => Environment.GetEnvironmentVariable("TALYON_DEMO_" + name) ?? "";
+        if (Library is null || !long.TryParse(Env("LOGIN"), out var login)) return;
+
+        var account = ConnectionConfig.ImportNative(AccountsTests.Bundle(login, Env("SERVER"), "demo", Env("ADDRESS")));
+        var token = ConnectionConfig.NewToken();
+        var port = gd_desktop_start(ConnectionConfig.Host(account, Env("PASSWORD"), Path.Combine(_root, "accounts"), "desktop-test", token, requireFreshArm: true));
+        Assert.True(port > 0, "the engine did not start: " + new SecretScrubber().Clean(LastError()));
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(60), BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        async Task<EngineAnswer> Post(string path, JsonObject body)
+        {
+            using var answer = await http.PostAsync(path, new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"));
+            return new EngineAnswer((int)answer.StatusCode, await answer.Content.ReadAsStringAsync());
+        }
+        async Task<EngineSnapshot> Until(string what, Func<EngineSnapshot, bool> ready)
+        {
+            EngineSnapshot? last = null;
+            for (var i = 0; i < 240; i++)
+            {
+                if ((last = EngineSnapshot.Parse(await http.GetStringAsync("/state"))) is { } s && ready(s)) return s;
+                await Task.Delay(250);
+            }
+            throw new TimeoutException($"not seen within a minute: {what}. Broker: {last?.BrokerError}");
+        }
+
+        const string market = "EURUSD";
+        var now = await Until("a live EURUSD price", s => s.TransportUp && s.Login == login && s.BrokerSymbol(market) is { } b && s.Quotes.TryGetValue(b, out var q) && q.Bid > 0);
+        Assert.Equal("demo", now.AccountMode);
+        Assert.Empty(now.Positions);
+        Assert.Empty(now.Orders);
+        Assert.False(now.Armed);
+        var symbol = now.BrokerSymbol(market)!;
+        var digits = now.Digits[symbol];
+        var orders = new OrderDesk(new HeldOrders(Path.Combine(_root, "held")));
+        OrderDraft Draft(double? price) => OrderDraft.New(symbol, true, price, now.Quotes[symbol], 0.02, digits);
+
+        // Trading off: nothing reaches the broker.
+        Assert.Equal(OrderState.Refused, (await orders.SendAsync(OrderDesk.Order(account.Id, Draft(null), "test"), Post)).State);
+
+        var armed = await Post("/arm", new JsonObject { ["warning_read"] = true, ["real_account"] = false });
+        Assert.True(armed.Status == 200, armed.Body);
+        async Task Placed(HeldOrder order)
+        {
+            var outcome = await orders.SendAsync(order, Post);
+            Assert.True(outcome.State == OrderState.Placed, outcome.Words);
+        }
+        Task Change(TradeRow t, JsonObject to) => Placed(OrderDesk.Change(account.Id, now, t, to, "test"));
+        try
+        {
+            // A waiting order far below the price: placed with no stop or target of its own, moved, cancelled.
+            var far = Math.Round(now.Quotes[symbol].Bid * 0.9, digits);
+            await Placed(OrderDesk.Order(account.Id, Draft(far), "test"));
+            now = await Until("the waiting order", s => s.Orders.Count == 1);
+            Assert.Equal((0d, 0d), (now.Orders[0].Sl, now.Orders[0].Tp));
+            var lower = Math.Round(far * 0.99, digits);
+            await Change(TradeRow.Of(now.Orders[0]), TradeRow.Of(now.Orders[0]).Edit(0, 0, lower));
+            now = await Until("the moved order", s => s.Orders.Count == 1 && Math.Abs(s.Orders[0].Price - lower) < 1e-9);
+            await Change(TradeRow.Of(now.Orders[0]), TradeRow.Cancel);
+            now = await Until("the order gone", s => s.Orders.Count == 0);
+
+            await Placed(OrderDesk.Order(account.Id, Draft(null), "test"));
+            now = await Until("the open trade", s => s.Positions.Count == 1);
+            Assert.Equal((0d, 0d, 0.02), (now.Positions[0].Sl, now.Positions[0].Tp, now.Positions[0].Volume));
+            var (sl, tp) = (Math.Round(now.Positions[0].PriceOpen * 0.98, digits), Math.Round(now.Positions[0].PriceOpen * 1.02, digits));
+            await Change(TradeRow.Of(now.Positions[0]), TradeRow.Of(now.Positions[0]).Edit(sl, tp));
+            now = await Until("the stop and target", s => s.Positions.Count == 1 && Math.Abs(s.Positions[0].Sl - sl) < 1e-9 && Math.Abs(s.Positions[0].Tp - tp) < 1e-9);
+            await Change(TradeRow.Of(now.Positions[0]), TradeRow.PartOf(0.01));
+            now = await Until("half closed", s => s.Positions.Count == 1 && Math.Abs(s.Positions[0].Volume - 0.01) < 1e-9);
+            var ticket = now.Positions[0].Ticket;
+            await Change(TradeRow.Of(now.Positions[0]), TradeRow.Close);
+            now = await Until("the trade gone", s => s.Positions.Count == 0);
+
+            // The journal gets that trade once, however often it looks.
+            var memory = new JournalMemory();
+            var sent = new List<JsonObject>();
+            for (var pass = 0; pass < 2; pass++)
+            {
+                var at = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                var deals = Deal.Read(await http.GetStringAsync($"/deals?from={at - 86_400}&to={at + 86_400}"));
+                Assert.True(await new JournalRun(memory, () => { }).SendAsync("k", login, now.Currency, ClosedTrade.From(deals), Array.Empty<(long, string)>(), b => { sent.Add(b); return Task.CompletedTask; }, () => true));
+            }
+            var mine = sent.SelectMany(b => b["trades"]!.AsArray()).Where(t => (long)t!["ticket"]! == ticket).ToList();
+            Assert.Single(mine);
+        }
+        finally
+        {
+            // Whatever failed above, nothing of this test's is left on the account: it was empty at the start.
+            now = EngineSnapshot.Parse(await http.GetStringAsync("/state")) ?? now;
+            foreach (var p in now.Positions) await orders.SendAsync(OrderDesk.Change(account.Id, now, TradeRow.Of(p), TradeRow.Close, "test"), Post);
+            foreach (var o in now.Orders) await orders.SendAsync(OrderDesk.Change(account.Id, now, TradeRow.Of(o), TradeRow.Cancel, "test"), Post);
+        }
+    }
+
     private static bool Holds(byte[] hay, byte[] needle)
     {
         for (var i = 0; i + needle.Length <= hay.Length; i++)
