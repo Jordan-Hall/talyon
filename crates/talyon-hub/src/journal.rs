@@ -773,7 +773,7 @@ pub struct Synced {
     pub entries: Vec<Value>,
 }
 
-/// Take the phone's trades for one account. Idempotent: a ticket seen
+/// Take a device's trades for one account. Idempotent: a ticket seen
 /// before updates its numbers only when they changed, and never the notes.
 pub fn sync(c: &Connection, user: &User, input: SyncIn) -> Change<Synced> {
     let acct = account(Some(input.account))
@@ -874,6 +874,13 @@ pub fn sync(c: &Connection, user: &User, input: SyncIn) -> Change<Synced> {
         if let Some((_, before, ..)) = &existing {
             t.stop_loss = t.stop_loss.or(before.stop_loss);
             t.take_profit = t.take_profit.or(before.take_profit);
+            // Nor does a device that cannot tell who opened it take that away.
+            if t.origin.is_empty() {
+                t.origin = before.origin.clone();
+            }
+            if t.comment.is_empty() {
+                t.comment = before.comment.clone();
+            }
         }
         let id = match existing {
             Some((id, before, before_deals, before_open))

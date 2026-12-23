@@ -22,6 +22,7 @@ internal static class DesktopSession
     private static MainWindow? _main;
     private static DispatcherQueueTimer? _saveTimer;
     private static ChartSyncService? _sync;
+    private static JournalSyncService? _journal;
     private static bool _exiting;
 
     public static DesktopBrand Brand { get; private set; } = null!;
@@ -77,6 +78,7 @@ internal static class DesktopSession
         Scripts = new ScriptBook(Account);
         Copied = new CopiedCharts(Account);
         Account.Start();
+        _journal = new JournalSyncService(Account);
 
         _saveTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _saveTimer.Interval = TimeSpan.FromMilliseconds(600);
@@ -182,6 +184,7 @@ internal static class DesktopSession
         _main?.Close();
         Feed.Dispose();
         _sync?.Dispose();
+        _journal?.Dispose();
         Alerts.Dispose();
         Account.Dispose();
     }
@@ -277,6 +280,7 @@ internal static class DesktopSession
         {
             Feed.Dispose();
             _sync?.Dispose();
+            _journal?.Dispose();
             Alerts.Dispose();
             Account.Dispose();
         }

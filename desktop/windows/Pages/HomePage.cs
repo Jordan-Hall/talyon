@@ -136,7 +136,7 @@ internal sealed partial class HomePage : Page
     {
         var n = J.O(answer, "summary");
         var trades = (int)J.D(n, "trades");
-        if (trades == 0) return Make.Stack(8, Make.Text("No closed trades in your journal yet. Your phone adds the ones it sees, and you can log a trade here.", "KReason"), Log());
+        if (trades == 0) return Make.Stack(8, Make.Text("No closed trades in your journal yet. This PC and your phone add the ones they see, and you can log a trade here.", "KReason"), Log());
         var currencies = J.Words(n, "currencies");
         return Make.Stack(10, Make.Figures(("Journal net", Money.Words(J.D(n, "net"), currencies.Count == 1 ? currencies[0] : ""), Make.ResultColour(this, J.D(n, "net"))),
             ("Win rate", J.N(n, "win_rate") is { } w ? $"{w * 100:0}%" : "—", null), ("Closed trades", trades.ToString(), null)), Make.Text($"{J.D(n, "wins")} won, {J.D(n, "losses")} lost.", "KReason"), Log());

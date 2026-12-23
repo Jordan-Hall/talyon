@@ -8787,6 +8787,27 @@ async fn a_synced_trade_carries_its_deals_for_replay_and_older_apps_keep_them() 
         ),
         (3, &json!("VIP #123"))
     );
+    // A computer that cannot tell which channel opened it leaves what the phone said.
+    let mut unknown = trade(7, Some((30 * MIN, 26.0)));
+    unknown["origin"] = json!("");
+    unknown["comment"] = json!("");
+    let (_, b) = t
+        .call(
+            "POST",
+            "/v1/me/journal/sync",
+            Some(&me),
+            Some(json!({"account": 5001, "trades": [unknown]})),
+        )
+        .await;
+    assert_eq!(b["updated"], 1, "{b}");
+    let (_, b) = t
+        .call("GET", &format!("/v1/me/journal/{id}"), Some(&me), None)
+        .await;
+    let e = &b["entry"];
+    assert_eq!(
+        (&e["origin"], &e["comment"], &e["profit"]),
+        (&json!("Source VIP"), &json!("gd"), &json!(26.0))
+    );
     // New deals alone are a change.
     with["deals"] =
         json!([{"time_ms": J0 + 7 * MIN, "volume": 0.1, "price": 4390.0, "type": "in"}]);

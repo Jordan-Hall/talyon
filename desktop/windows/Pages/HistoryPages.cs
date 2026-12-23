@@ -332,7 +332,7 @@ internal static class JournalFigures
     public static UIElement Of(FrameworkElement at, JsonObject? s)
     {
         if (s is null) return Make.Text("The journal had no figures in it.");
-        if (J.D(s, "trades") == 0 && J.D(s, "open") == 0) return Make.Text("No closed trades yet. Your phone adds the ones it sees, and you can log a trade here. What closed on the account in use is under Account history.");
+        if (J.D(s, "trades") == 0 && J.D(s, "open") == 0) return Make.Text("No closed trades yet. This PC and your phone add the ones they see, and you can log a trade here. What closed on the account in use is under Account history.");
         var currency = J.Words(s, "currencies") is { Count: 1 } one ? one[0] : "";
         (string, string, uint?) Cash(string name, string key) => J.N(s, key) is { } v ? (name, Money.Words(v, currency), Make.ResultColour(at, v)) : (name, "—", null);
         var figures = Make.Figures(Cash("Net", "net"), ("Win rate", JournalWords.Rate(J.N(s, "win_rate")), null), ("Won, lost, breakeven", $"{J.D(s, "wins")}, {J.D(s, "losses")}, {J.D(s, "breakeven")}", null),
@@ -509,7 +509,7 @@ internal sealed partial class JournalEntryPage : Page
         setup.MaxLength = 60;
         static long? At(CalendarDatePicker d, TimePicker t) => d.Date is { } x ? new DateTimeOffset(x.LocalDateTime.Date + t.Time).ToUnixTimeMilliseconds() : null;
         var note = Make.Says();
-        _place.Children.Add(Make.Card(Make.Heading("Log a trade"), Make.Text("For a trade that is not in your journal yet. Your phone adds the ones it sees on your accounts.", "KReason"), Make.Wrapped(market), sides, Make.Wrapped(day, time), Make.Wrapped(endDay, endTime),
+        _place.Children.Add(Make.Card(Make.Heading("Log a trade"), Make.Text("For a trade that is not in your journal yet. This PC and your phone add the ones they see on your accounts.", "KReason"), Make.Wrapped(market), sides, Make.Wrapped(day, time), Make.Wrapped(endDay, endTime),
             Make.Wrapped(lots, open, close, stop, target, profit), Make.Text("Profit or loss is net, in the account’s currency.", "KReason"), Make.Wrapped(setup, tags, Make.Pick("Result", JournalWords.Results, "", v => result = v, 200)), account, notes, note,
             Make.Wrapped(Make.Work("Log this trade", async () =>
             {
