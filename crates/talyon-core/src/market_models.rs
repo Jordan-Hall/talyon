@@ -2490,8 +2490,14 @@ mod tests {
             assert_eq!(d.action, "WAIT", "{now}");
             assert!(!d.discipline.allow_execution);
         }
-        assert_eq!(hold_for_news(call("XAUUSD"), Some(&cal), 600.0).action, "BUY");
-        assert_eq!(hold_for_news(call("EURGBP"), Some(&cal), 1_000.0).action, "BUY");
+        assert_eq!(
+            hold_for_news(call("XAUUSD"), Some(&cal), 600.0).action,
+            "BUY"
+        );
+        assert_eq!(
+            hold_for_news(call("EURGBP"), Some(&cal), 1_000.0).action,
+            "BUY"
+        );
         let blind = hold_for_news(call("XAUUSD"), None, 1_000.0);
         assert_eq!(blind.action, "BUY");
         assert!(blind.explanation.contains("could not be read"));
