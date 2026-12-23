@@ -71,6 +71,29 @@ class HubToEngineTest {
         assertFalse(put, put.contains("\"mode\":\"auto\""))
     }
 
+    @Test fun aChannelWithoutItsReaderGetsItBeforeItsFirstMessageAndOnlyOnce() = runBlocking {
+        server.start()
+        EngineService.state.value = PhoneEngine(true, server.port, "t")
+        val json = "application/json"
+        HubToEngine.resetCache()
+        val had = """{"signal_channels":[{"id":-1001,"name":"Pro Signals","mode":"auto","sources":["premium"],"dialect":{"watch_only":false}}]}"""
+        // Already on the engine (one read), then the reader's read and write, then the message.
+        repeat(3) { server.enqueue(MockResponse().setHeader("content-type", json).setBody(had)) }
+        repeat(2) { server.enqueue(MockResponse().setHeader("content-type", json).setBody("""{"outcome":"placed"}""")) }
+        val setup = kotlinx.serialization.json.Json.parseToJsonElement("""{"dialect":{"reader":"smc_split"}}""") as kotlinx.serialization.json.JsonObject
+        assertTrue(HubToEngine.deliver(signal(now), now, setup = { setup }))
+        assertEquals("GET", server.takeRequest().method)
+        assertEquals("GET", server.takeRequest().method)
+        val put = server.takeRequest()
+        assertEquals("PUT", put.method)
+        val body = put.body.readUtf8()
+        assertTrue(body, body.contains("\"reader\":\"smc_split\""))
+        assertTrue(body, body.contains("\"mode\":\"auto\""))
+        assertEquals("/signals/inbound", server.takeRequest().path)
+        assertTrue(HubToEngine.deliver(signal(now).copy(messageId = 43), now, setup = { setup }))
+        assertEquals("/signals/inbound", server.takeRequest().path)
+    }
+
     @Test fun aForumTopicGoesInAsPostedForTheEngineToFindItsChannel() = runBlocking {
         server.start()
         EngineService.state.value = PhoneEngine(true, server.port, "t")

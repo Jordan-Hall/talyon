@@ -666,7 +666,14 @@ pub fn plan_summary(plan: &Plan) -> String {
         out.push_str(&format!(" Target {}.", price(*t)));
     }
     if plan.over_budget {
-        out.push_str(" Over your risk budget.");
+        if plan.risk_pct > 0.0 {
+            out.push_str(&format!(
+                " This risks {:.2}, {:.1}% of the account: more than your setting, even at the broker's smallest size.",
+                plan.risk_cash, plan.risk_pct
+            ));
+        } else {
+            out.push_str(" Over your risk budget.");
+        }
     }
     out
 }
@@ -934,6 +941,7 @@ mod tests {
             risk_cash: 20.0,
             dropped_legs: 0,
             over_budget: false,
+            risk_pct: 0.0,
             source: None,
             zone: None,
         }
@@ -1190,6 +1198,11 @@ mod tests {
             plan_summary(&market),
             "Buy gold at market, 0.01 lots. Stop 4175.00 (ours, the channel gave none), target 4195.00. Over your risk budget."
         );
+        market.risk_cash = 8.0;
+        market.risk_pct = 22.54;
+        assert!(plan_summary(&market).ends_with(
+            "This risks 8.00, 22.5% of the account: more than your setting, even at the broker's smallest size."
+        ));
     }
 
     #[test]

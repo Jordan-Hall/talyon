@@ -508,7 +508,7 @@ class EngineService : Service() {
         var watch: Job? = null
         var lease: Job? = null
         /** Channel messages for this engine, in the order they came. One engine that is slow never holds up another. */
-        val inbox = kotlinx.coroutines.channels.Channel<kotlinx.serialization.json.JsonObject>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val inbox = kotlinx.coroutines.channels.Channel<BackgroundMessage>(kotlinx.coroutines.channels.Channel.UNLIMITED)
         var keeper: com.golddesk.mobile.hub.AccountLeaseKeeper? = null
     }
     @Volatile private var severalMode = false
@@ -715,10 +715,11 @@ class EngineService : Service() {
         inboxes[key] = h.inbox
         h.watch = serviceScope.launch {
             launch {
-                for (message in h.inbox) {
+                for (next in h.inbox) {
                     // Never acted on by an engine that is on another login.
                     if (h.view.wrongAccount) continue
-                    runCatching { raw.inbound(message) }.onFailure { Log.w(TAG, "A background account's engine did not take a channel message", it) }
+                    next.prepare(raw)
+                    runCatching { raw.inbound(next.message) }.onFailure { Log.w(TAG, "A background account's engine did not take a channel message", it) }
                 }
             }
             while (isActive) {
@@ -794,14 +795,16 @@ class EngineService : Service() {
         private val nativeExecutor = Executors.newSingleThreadExecutor { task -> Thread(task, "gold-desk-native-lifecycle") }
         val state = MutableStateFlow(PhoneEngine(false, 0, ""))
         val phoneEngine: StateFlow<PhoneEngine> = state
-        internal val inboxes = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.channels.SendChannel<kotlinx.serialization.json.JsonObject>>()
+        /** A channel message for one engine, and what that engine needs first ([prepare] never throws). */
+        internal class BackgroundMessage(val message: kotlinx.serialization.json.JsonObject, val prepare: suspend (CoreClient) -> Unit)
+        internal val inboxes = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.channels.SendChannel<BackgroundMessage>>()
         /**
          * Hands a channel message to every engine except [screen]'s, which takes it directly.
          * Each engine goes by its own account's channel settings and its own arm; a channel that
          * account does not have does nothing there. Returns at once. Nothing with one account running.
          */
-        fun toBackgroundEngines(screen: String, message: kotlinx.serialization.json.JsonObject) {
-            for ((key, inbox) in inboxes) if (key != screen) inbox.trySend(message)
+        fun toBackgroundEngines(screen: String, message: kotlinx.serialization.json.JsonObject, prepare: suspend (CoreClient) -> Unit = {}) {
+            for ((key, inbox) in inboxes) if (key != screen) inbox.trySend(BackgroundMessage(message, prepare))
         }
         private val several = MutableStateFlow<List<SeveralAccounts.Running>>(emptyList())
         /** Every account's engine while several run at once, the one on screen first. Empty with that setting off. */

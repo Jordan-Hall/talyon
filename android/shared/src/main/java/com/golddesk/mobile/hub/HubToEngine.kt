@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.PowerManager
 import com.golddesk.mobile.data.CoreClient
 import com.golddesk.mobile.engine.EngineService
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -18,6 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object HubToEngine {
     private const val FRESH_MS = 10 * 60_000L
+    private const val SETUP_WAIT_MS = 3_000L
 
     private val knownChannels = ConcurrentHashMap.newKeySet<Long>()
     @Volatile private var cachedClientKey: String = ""
@@ -45,6 +47,22 @@ object HubToEngine {
                 cachedClientKey = key
                 cachedClient = it
             }
+        }
+    }
+
+    /**
+     * The channel's reader on this engine before its first message is read
+     * there: without it a followed trader's calls carry no tag and are all
+     * refused. Once per channel and engine; a failure never holds a signal up
+     * and is tried again with the next one.
+     */
+    internal suspend fun ensureReader(client: CoreClient, channelId: Long, setup: suspend () -> JsonObject?) {
+        if (channelId in client.readersDone) return
+        runCatching {
+            // A slow hub must not hold a signal up: the next message tries again.
+            val rec = withTimeoutOrNull(SETUP_WAIT_MS) { setup() } ?: return
+            if ((rec["dialect"] as? JsonObject)?.get("reader") != null) client.putReading(mapOf(channelId to rec))
+            client.readersDone.add(channelId)
         }
     }
 
@@ -84,7 +102,7 @@ object HubToEngine {
             put("voice", s.voice)
         }
         // Armed accounts that are not on screen follow their channels too, entries and management.
-        EngineService.toBackgroundEngines(if (engine.running) engine.key else "", message)
+        EngineService.toBackgroundEngines(if (engine.running) engine.key else "", message) { ensureReader(it, s.channelId, setup) }
         if (!engine.running || engine.port == 0) return false
         val wakeLock = runCatching {
             val pm = context?.applicationContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -101,6 +119,7 @@ object HubToEngine {
                     if (client.ensureChannel(s.channelId, s.channel, mode = "notify", setup = setup())) onAdded(s.channelId)
                     knownChannels.add(s.channelId)
                 }
+                ensureReader(client, s.channelId, setup)
                 client.inbound(message)
             }.isSuccess
         } finally {

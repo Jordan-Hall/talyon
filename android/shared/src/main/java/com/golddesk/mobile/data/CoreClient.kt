@@ -795,6 +795,8 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
      */
     suspend fun adoptSetups(recommended: Map<Long, JsonObject>, records: SetupLedger): Map<Long, SetupStep.Offer> {
         val offers = mutableMapOf<Long, SetupStep.Offer>()
+        // How each channel is read comes first, whatever the owner has changed.
+        runCatching { putReading(recommended) }
         for ((id, setup) in recommended) {
             val settings = runCatching { rawSettings() }.getOrNull() ?: break
             when (val step = SetupAdoption.decide(settings, id, setup, records.applied(engineKey, id), records.dismissed(engineKey, id))) {
@@ -805,6 +807,14 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
             }
         }
         return offers
+    }
+
+    /** Channels whose reader this client has already made sure of on its engine. */
+    internal val readersDone: MutableSet<Long> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Each of these channels read the way the hub says ([SetupAdoption.reading]); written only when something was wrong. */
+    suspend fun putReading(recommended: Map<Long, JsonObject>) {
+        SetupAdoption.reading(rawSettings(), recommended)?.let { putRaw(it) }
     }
 
     /** An offered setup taken by the owner: on the channel, its mode unchanged, and remembered as applied. */

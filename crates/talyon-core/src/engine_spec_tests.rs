@@ -2795,6 +2795,7 @@ mod held_back_legs {
             risk_cash: 10.0,
             dropped_legs: 0,
             over_budget: false,
+            risk_pct: 0.0,
             source: None,
             zone: None,
         }
