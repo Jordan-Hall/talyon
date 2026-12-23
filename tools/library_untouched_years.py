@@ -94,7 +94,8 @@ def run(ticks: str, store: str, market: str, tf: str | None) -> None:
             sys.exit(r.returncode)
 
 
-def run_split(ticks: str, stores: list[str], market: str, tf: str | None, out: Path, years: int = 2) -> None:
+def run_split(ticks: str, stores: list[str], market: str, tf: str | None, out: Path, markup_bars: int | None,
+              years: int = 2) -> None:
     """`run`, in stretches of `years` replayed side by side, one process per store.
 
     One replay of 15 years slows down as its history grows. Each stretch has
@@ -128,6 +129,7 @@ def run_split(ticks: str, stores: list[str], market: str, tf: str | None, out: P
             f.write_text(json.dumps({"from": day(a.timestamp() - (LEAD[t] * 86_400 if k else 0)), "to": day(min(until, b.timestamp() + 90 * 86_400)),
                                      "costs": True, "start_balance": 100000, "risk_pct": 0.5,
                                      "account_currency": "USD" if market != "GER40" else "EUR", "cache": str(part),
+                                     **({"markup_bars": markup_bars} if markup_bars else {}),
                                      "legs": [dict(strategy=c["strategy"], symbol=market, tf=t,
                                                    **({"spread": SPREAD[market]} if market in SPREAD else {})) for c in cs]}))
             s = free.get()
@@ -236,13 +238,14 @@ if __name__ == "__main__":
     ap.add_argument("--tf")
     ap.add_argument("--confirm", action="store_true")
     ap.add_argument("--split", nargs="+", metavar="STORE", help="run in two-year stretches, one process per store")
+    ap.add_argument("--markup-bars", type=int, help="with --split: read structure from this many recent candles")
     ap.add_argument("--out", type=Path, default=OUT, help="where --split writes")
     a = ap.parse_args()
     if a.what == "list":
         for x in cells():
             print(x)
     elif a.what == "run" and a.split:
-        run_split(a.ticks, a.split, a.market, a.tf, a.out)
+        run_split(a.ticks, a.split, a.market, a.tf, a.out, a.markup_bars)
     elif a.what == "run":
         run(a.ticks, str(a.store), a.market, a.tf)
     elif a.what == "emit":
