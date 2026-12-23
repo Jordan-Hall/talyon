@@ -39,9 +39,11 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import queue
 import subprocess
 import sys
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 from statistics import NormalDist
 
 import numpy as np
@@ -53,6 +55,7 @@ MARKETS = {"XAUUSD": "2009-01-01", "GER40": "2010-11-01", "NAS100": "2010-11-01"
 SPREAD = {"BTCUSD": 17.0, "ETHUSD": 1.0}
 CONFIRM = [dict(strategy="lib_turtle55_intraday", symbol="ETHUSD", tf="H1", seen_trades=0, seen_pf=0.0,
                 until=dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc).timestamp())]
+LEAD = {"M5": 40, "M15": 60, "M30": 90, "H1": 150, "H4": 450}
 OLD = dt.datetime(2018, 1, 1, tzinfo=dt.timezone.utc).timestamp()
 
 
@@ -89,6 +92,61 @@ def run(ticks: str, store: str, market: str, tf: str | None) -> None:
         r = subprocess.run([ticks, "portfolio", "--store", store, "--legs", str(f)], stdout=subprocess.DEVNULL)
         if r.returncode:
             sys.exit(r.returncode)
+
+
+def run_split(ticks: str, stores: list[str], market: str, tf: str | None, out: Path, years: int = 2) -> None:
+    """`run`, in stretches of `years` replayed side by side, one process per store.
+
+    One replay of 15 years slows down as its history grows. Each stretch has
+    LEAD days before it for the replay's warm-up candles and 90 days after it,
+    so a trade opened near its end still closes; a trade belongs to the stretch it was entered in.
+    """
+    out.mkdir(parents=True, exist_ok=True)
+    free: queue.Queue[str] = queue.Queue()
+    for s in stores:
+        free.put(s)
+    for t, until in sorted({(c["tf"], c["until"]) for c in cells() if c["symbol"] == market and tf in (None, c["tf"])}):
+        cs = [c for c in cells() if (c["symbol"], c["tf"], c["until"]) == (market, t, until)]
+        cs = [c for c in cs if not (out / f"{market}_{t}_{c['strategy']}.json").exists()]
+        if not cs:
+            continue
+        end = dt.datetime.fromtimestamp(until, tz=dt.timezone.utc)
+        edges = [dt.datetime.fromisoformat(MARKETS[market] + "T00:00:00+00:00")]
+        while edges[-1] < end:
+            edges.append(min(end, edges[-1].replace(year=edges[-1].year + years)))
+
+        def stretch(k: int) -> list[dict]:
+            a, b = edges[k], edges[k + 1]
+            # GER40 holds nothing from mid 2020 to late 2023: no ticks, no trades.
+            held = [f.stem for f in (Path(stores[0]) / market).glob("*.ticks")]
+            if not any(f"{a:%Y-%m-%d}" <= d < f"{b:%Y-%m-%d}" for d in held):
+                print(f"{market} {t} {a:%Y-%m-%d}: no ticks held", flush=True)
+                return [[] for _ in cs]
+            part = out / "parts" / f"{market}_{t}_{a:%Y%m%d}"
+            part.mkdir(parents=True, exist_ok=True)
+            f = part / "legs.json"
+            f.write_text(json.dumps({"from": day(a.timestamp() - (LEAD[t] * 86_400 if k else 0)), "to": day(min(until, b.timestamp() + 90 * 86_400)),
+                                     "costs": True, "start_balance": 100000, "risk_pct": 0.5,
+                                     "account_currency": "USD" if market != "GER40" else "EUR", "cache": str(part),
+                                     "legs": [dict(strategy=c["strategy"], symbol=market, tf=t,
+                                                   **({"spread": SPREAD[market]} if market in SPREAD else {})) for c in cs]}))
+            s = free.get()
+            try:
+                p = subprocess.run([ticks, "portfolio", "--store", s, "--legs", str(f)], capture_output=True, text=True)
+            finally:
+                free.put(s)
+            if p.returncode:
+                raise RuntimeError(f"{part.name}: {p.stderr[-500:]}")
+            print(f"{part.name} done", flush=True)
+            got = [json.loads((part / f"{market}_{t}_{c['strategy']}.json").read_text())["trades"] for c in cs]
+            return [[x for x in g if a.timestamp() <= x["entered"] < b.timestamp()] for g in got]
+
+        with ThreadPoolExecutor(len(stores)) as pool:
+            parts = list(pool.map(stretch, range(len(edges) - 1)))
+        for i, c in enumerate(cs):
+            tr = [x for p in parts for x in p[i]]
+            (out / f"{market}_{t}_{c['strategy']}.json").write_text(json.dumps({"trades": tr}))
+            print(f"{market} {t} {c['strategy']}: {len(tr)} trades, {sum(x['r'] for x in tr):+.1f} R", flush=True)
 
 
 def hourly(store: Path, market: str):
@@ -177,10 +235,14 @@ if __name__ == "__main__":
     ap.add_argument("--market")
     ap.add_argument("--tf")
     ap.add_argument("--confirm", action="store_true")
+    ap.add_argument("--split", nargs="+", metavar="STORE", help="run in two-year stretches, one process per store")
+    ap.add_argument("--out", type=Path, default=OUT, help="where --split writes")
     a = ap.parse_args()
     if a.what == "list":
         for x in cells():
             print(x)
+    elif a.what == "run" and a.split:
+        run_split(a.ticks, a.split, a.market, a.tf, a.out)
     elif a.what == "run":
         run(a.ticks, str(a.store), a.market, a.tf)
     elif a.what == "emit":
