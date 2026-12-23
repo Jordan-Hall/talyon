@@ -150,6 +150,10 @@ class Prefs(context: Context) {
         get() = prefs.getString("telegram_api_hash", "").orEmpty()
         set(value) = prefs.edit().putString("telegram_api_hash", value).apply()
 
+    /** The owner signed their own Telegram in on this account's engine and has not disconnected it. */
+    fun telegramLinked(account: String): Boolean = prefs.getBoolean("telegram_linked_$account", false)
+    fun setTelegramLinked(account: String, on: Boolean) = prefs.edit().putBoolean("telegram_linked_$account", on).apply()
+
     /** Bridge URL/token the phone-hosted engine should use for its transport. */
     var phoneBridgeUrl: String
         get() = prefs.getString(KEY_PHONE_BRIDGE_URL, "").orEmpty()

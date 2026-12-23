@@ -4,7 +4,8 @@
 //! A short split call (side and price, then the stop) is a heads-up: the full
 //! idea follows as a reply, so the two are one trade and the idea is the order. A
 //! split call marked "hedge" makes the idea that follows it a hedge even when the
-//! idea itself does not say so; that is what this reader keeps between messages.
+//! idea itself does not say so, and one marked "half risk" makes it half the size;
+//! that is what this reader keeps between messages.
 
 use super::*;
 
@@ -14,7 +15,7 @@ pub(super) static READER: Topic = Topic {
     again: &[],
     layer: None,
     as_written: never,
-    context: Some(hedge_idea),
+    context: Some(split_context),
 };
 
 /// Management words: close half, out at entry, cutting it, breakeven at a
@@ -26,7 +27,7 @@ const WORDS: Words = Words {
     closing: &["close this", "i'm closing", "im closing", "cutting this"],
     closing_lines: &[],
     closed: &["out @ entry", "out at entry", "close @ entry"],
-    some: &["original", "worst", "half"],
+    some: &["original", "worst", "half", "50%"],
     at_entry: &["@ be", "@ breakeven", "@ entry", "at entry"],
     at_be: &["at be", "at breakeven"],
     partial: &[
@@ -39,6 +40,8 @@ const WORDS: Words = Words {
         "partial here",
         "partials can be secured",
         "taking out half",
+        "by closing half",
+        "by closing 50%",
     ],
     take_pips_partial: false,
     reported: &[
@@ -47,6 +50,7 @@ const WORDS: Words = Words {
         "then be",
         "then breakeven",
         "stopped at",
+        "tapped at",
         "back at be",
         "half the position at breakeven",
     ],
@@ -73,6 +77,7 @@ const WORDS: Words = Words {
     ],
     cancel: &["cancel"],
     pull_pending: &[],
+    pull_alone: &[],
     breakeven_from: &["risk free from", "be @"],
     keep: &["hold with breakeven"],
     stop_is: &[],
@@ -97,15 +102,25 @@ fn idea(lower: &str) -> Option<Intent> {
     let entry = lower[at + 5..].lines().next().unwrap_or("");
     let entries = entry_from(entry.split("stop").next().unwrap_or(entry));
     let stop = after_label(lower, "stop loss");
-    Some(call(
+    let read = call(
         side,
         entries,
         stop,
         targets(&lower.replace(" • ", "\n• "), &["tp"]),
         "personal",
         instrument(lower, head),
-    ))
+    );
+    match read {
+        // Said with the split call and put under the idea by `split_context`.
+        Intent::Open(d) if lower.lines().last() == Some(HALF_RISK) => Some(Intent::Open(Draft {
+            size_multiple: 0.5,
+            ..d
+        })),
+        other => Some(other),
+    }
 }
+
+const HALF_RISK: &str = "half risk";
 
 /// A split call or a heads-up: a side and a price on a line or two, with no
 /// targets and no symbol.
@@ -120,9 +135,12 @@ fn split_call(lower: &str) -> bool {
 
 /// A split call marked "hedge" makes the idea posted after it a hedge: not
 /// taken, whatever the idea says. Any other split call clears it, and it lasts
-/// ten minutes.
-fn hedge_idea(lower: &str, at: i64, context: &mut Context) -> InContext {
+/// ten minutes. "Half risk", in the split call or just after it, is the idea's
+/// size in the same way; said of a trade already on, it is not.
+fn split_context(lower: &str, at: i64, context: &mut Context) -> InContext {
     const WINDOW: i64 = 10 * 60;
+    /// How soon after the split call "half risk" is still said of it.
+    const JUST_AFTER: i64 = 2 * 60;
     if lower.contains("personal trade idea") {
         let hedged = context.skip > 0 && at <= context.skip_until;
         context.skip = 0;
@@ -130,15 +148,29 @@ fn hedge_idea(lower: &str, at: i64, context: &mut Context) -> InContext {
             context.skipped_at = at;
             return InContext::Skip;
         }
+        // The split call is answered: what follows is about the trade itself.
+        // The size stays for the same idea posted again.
+        context.split_at = 0;
+        if at <= context.half_until {
+            return InContext::ReadAs {
+                text: format!("{lower}\n{HALF_RISK}"),
+                replaces: false,
+            };
+        }
         return InContext::AsWritten;
     }
+    let half = lower.contains(HALF_RISK);
     if split_call(lower) {
+        context.split_at = at;
+        context.half_until = if half { at + WINDOW } else { 0 };
         if lower.contains("hedg") {
             context.skip = 1;
             context.skip_until = at + WINDOW;
         } else {
             context.skip = 0;
         }
+    } else if half && context.split_at > 0 && at - context.split_at <= JUST_AFTER {
+        context.half_until = at + WINDOW;
     }
     InContext::AsWritten
 }
@@ -223,6 +255,71 @@ mod tests {
             "+60 then BE",
         ] {
             assert!(nothing(id(), text, 2813.0), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn cutting_the_risk_of_a_trade_already_on_closes_half() {
+        assert_eq!(
+            actions(
+                id(),
+                "Make this half risk by closing 50% now in small profit"
+            ),
+            vec![Action::PartialClose { fraction: 0.5 }]
+        );
+        assert_eq!(
+            actions(id(), "Closing 50% at entry to reduce risk"),
+            vec![Action::PartialClose { fraction: 0.5 }, Action::Breakeven]
+        );
+        assert!(nothing(id(), "Tapped at breakeven", 2813.0));
+    }
+
+    /// The size of the idea read after `before`, each post five seconds after the last.
+    fn size_after(before: &[&str]) -> f64 {
+        let d = Dialect {
+            reader: Some(id().into()),
+            ..Default::default()
+        };
+        let mut c = Context::default();
+        let mut at = 1_000;
+        for text in before {
+            READER.in_context(text, &d, "XAUUSD", 2863.0, at, &mut c);
+            at += 5;
+        }
+        let idea = "SELL XAUUSD \u{2014} Personal Trade Idea\nEntry: 2864\u{2013}2868\nStop Loss: 2870\nTP1: 2862";
+        let text = match READER.in_context(idea, &d, "XAUUSD", 2863.0, at + 60, &mut c) {
+            InContext::ReadAs { text, replaces } => {
+                assert!(!replaces);
+                text
+            }
+            _ => idea.to_string(),
+        };
+        let read = open(id(), &text, 2863.0);
+        assert_eq!((read.stop, read.entries.len()), (Some(2870.0), 2));
+        read.size_multiple
+    }
+
+    #[test]
+    fn half_risk_said_with_the_split_call_is_the_ideas_size() {
+        for before in [
+            &["Sell 2864 half risk", "SL 2870"][..],
+            &["Half risk sell 2864", "SL 2870"],
+            &["Sell 2864", "Half risk", "SL 2870"],
+            &[
+                "Sell 2864",
+                "SL 2870",
+                "risky trade hence half risk to protect the day",
+            ],
+        ] {
+            assert_eq!(size_after(before), 0.5, "{before:?}");
+        }
+        for before in [
+            &["Sell 2864", "SL 2870"][..],
+            &["Half risk on this position now", "Sell 2864", "SL 2870"],
+            &["-10 pips loss (20 but at half risk)"],
+            &["Buy 2860 half risk", "SL 2854", "Sell 2864", "SL 2870"],
+        ] {
+            assert_eq!(size_after(before), 1.0, "{before:?}");
         }
     }
 

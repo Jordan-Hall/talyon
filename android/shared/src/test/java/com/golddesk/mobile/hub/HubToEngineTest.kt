@@ -30,6 +30,25 @@ class HubToEngineTest {
         assertEquals(0, server.requestCount)
     }
 
+    @Test fun aLateCloseStillReachesTheEngineMarkedLate() = runBlocking {
+        server.start()
+        EngineService.state.value = PhoneEngine(true, server.port, "t")
+        HubToEngine.resetCache()
+        val json = "application/json"
+        server.enqueue(MockResponse().setHeader("content-type", json).setBody("""{"signal_channels":[{"id":-1001,"name":"Pro Signals","mode":"auto"}]}"""))
+        repeat(2) { server.enqueue(MockResponse().setHeader("content-type", json).setBody("""{"outcome":"managed"}""")) }
+        val close = signal(now - 17 * 60_000).copy(kind = "management", text = "Close trade")
+        assertTrue(HubToEngine.deliver(close, now))
+        server.takeRequest()
+        assertTrue(server.takeRequest().body.readUtf8().contains("\"late\":true"))
+        // On time: not marked.
+        assertTrue(HubToEngine.deliver(close.copy(messageId = 43, atMs = now), now))
+        assertFalse(server.takeRequest().body.readUtf8().contains("late"))
+        // A day old, or an edit: history.
+        assertFalse(HubToEngine.deliver(close.copy(atMs = now - 25 * 60 * 60_000), now))
+        assertFalse(HubToEngine.deliver(close.copy(edited = true), now))
+    }
+
     @Test fun aNewChannelIsAddedAsNotifyThenTheMessageGoesIn() = runBlocking {
         server.start()
         EngineService.state.value = PhoneEngine(true, server.port, "t")

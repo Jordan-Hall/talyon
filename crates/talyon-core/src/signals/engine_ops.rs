@@ -604,6 +604,18 @@ impl Engine {
                 default_reference,
             )
         });
+        // Posted while this engine was off: it opens nothing and adds nothing.
+        if msg.late
+            && (!matches!(parsed, Some(Intent::Manage(_)))
+                || cfg.as_ref().is_some_and(|c| {
+                    super::parse::read_layer(reader_id, &msg.text, &c.dialect, default_reference)
+                        .is_some()
+                }))
+        {
+            return Handled::Ignored {
+                reason: "posted while the engine was off: too late to trade".into(),
+            };
+        }
         let mut symbol = match &parsed {
             Some(Intent::Open(draft)) if !draft.symbol.is_empty() => draft.symbol.clone(),
             _ => default_symbol.to_string(),
@@ -1217,6 +1229,75 @@ impl Engine {
                 keep_all_layers,
             )
         };
+        // An edit of "close 50% now" that already closed half fixes its words:
+        // it does not close half of what is left.
+        let taken = |a: &Action| matches!(a, Action::PartialClose { .. });
+        let outcome = match (outcome, &cfg) {
+            (Outcome::Manage { basket, actions }, Some(c))
+                if msg.edited
+                    && actions.iter().any(taken)
+                    && self
+                        .ledger
+                        .signal_texts_managed(
+                            &self.signal_account(),
+                            msg.channel_id,
+                            msg.message_id,
+                        )
+                        .unwrap_or_default()
+                        .iter()
+                        .any(|text| {
+                            matches!(
+                                super::parse::read(
+                                    reader_id,
+                                    text,
+                                    &c.dialect,
+                                    &c.default_symbol,
+                                    reference,
+                                ),
+                                Intent::Manage(before) if before.iter().any(taken)
+                            )
+                        }) =>
+            {
+                let actions: Vec<Action> = actions.into_iter().filter(|a| !taken(a)).collect();
+                if actions.is_empty() {
+                    Outcome::Ignore(super::inbox::Ignored::AlreadySeen)
+                } else {
+                    Outcome::Manage { basket, actions }
+                }
+            }
+            (other, _) => other,
+        };
+        // A late message is about a trade that was on when it was posted, never
+        // about one opened since.
+        let outcome = if msg.late {
+            let was_on = |id: &String| {
+                self.signals
+                    .lock()
+                    .unwrap()
+                    .baskets
+                    .iter()
+                    .any(|b| &b.id == id && b.opened_ms <= msg.at_ms)
+            };
+            match outcome {
+                Outcome::Manage { basket, .. } if !was_on(&basket) => {
+                    Outcome::Ignore(super::inbox::Ignored::NothingToManage)
+                }
+                Outcome::ManageAll {
+                    mut baskets,
+                    actions,
+                } => {
+                    baskets.retain(was_on);
+                    if baskets.is_empty() {
+                        Outcome::Ignore(super::inbox::Ignored::NothingToManage)
+                    } else {
+                        Outcome::ManageAll { baskets, actions }
+                    }
+                }
+                other => other,
+            }
+        } else {
+            outcome
+        };
         // "Stop copying at a loss": a channel whose copy stop has tripped takes
         // no new trade (a layer included) until the member taps Copy again.
         // Its management of trades already on still goes through.
@@ -1793,6 +1874,7 @@ impl Engine {
             voice: false,
             topic_id: p.topic_id,
             topic: None,
+            late: false,
         };
         let first = format!("bkt-{}-{}", p.channel_id.unsigned_abs(), p.message_id);
         let basket_id = if p.id.ends_with("-b") {

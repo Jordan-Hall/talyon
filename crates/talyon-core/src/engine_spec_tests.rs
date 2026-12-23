@@ -1833,6 +1833,7 @@ async fn auto_and_approved_provider_signals_execute_on_small_accounts_once() {
             voice: false,
             topic_id: None,
             topic: None,
+            late: false,
         };
         let outcome = e.on_signal(message.clone()).await;
         match outcome {
@@ -1926,6 +1927,7 @@ async fn an_auto_signal_against_an_open_trade_waits_and_approving_closes_the_ope
         voice: false,
         topic_id: None,
         topic: None,
+        late: false,
     };
     let id = match e.on_signal(message).await {
         Handled::Queued { id, summary, .. } => {
@@ -1955,6 +1957,138 @@ async fn an_auto_signal_against_an_open_trade_waits_and_approving_closes_the_ope
     );
 }
 
+/// The phone was off when the trader said it. A close still closes the trade
+/// it was said of; a call is history, and a trade opened since is not touched.
+#[tokio::test]
+async fn a_late_message_manages_only_a_trade_that_was_on_when_it_was_posted() {
+    use crate::signals::engine_ops::Handled;
+    use crate::signals::inbox::Inbound;
+    use crate::signals::{ChannelConfig, Mode};
+    let (sim, e) = ready(10_000.0).await;
+    let mut channel = ChannelConfig::new(-123, "provider");
+    channel.mode = Mode::Auto;
+    let mut settings = e.settings();
+    settings.signal_channels.push(channel);
+    e.update_settings(settings).unwrap();
+    let post = |message_id, at_ms, late, text: &str| Inbound {
+        channel_id: -123,
+        channel: "provider".into(),
+        message_id,
+        at_ms,
+        late,
+        text: text.into(),
+        ..Default::default()
+    };
+    let on = async || sim.snapshot().await.unwrap().positions.len();
+    let call = "BUY XAUUSD NOW SL 1990 TP 2020";
+
+    let opened = e.on_signal(post(1, now_ms() - 900_000, true, call)).await;
+    assert!(matches!(opened, Handled::Ignored { .. }), "{opened:?}");
+    assert_eq!(on().await, 0, "a late call opens nothing");
+
+    let placed = e.on_signal(post(2, now_ms(), false, call)).await;
+    assert!(matches!(placed, Handled::Placed { .. }), "{placed:?}");
+    assert_eq!(on().await, 1);
+
+    let before = e
+        .on_signal(post(3, now_ms() - 900_000, true, "Close all trades now"))
+        .await;
+    assert!(matches!(before, Handled::Ignored { .. }), "{before:?}");
+    assert_eq!(on().await, 1, "said before this trade was opened");
+
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    e.on_signal(post(4, now_ms(), true, "Close all trades now"))
+        .await;
+    assert_eq!(on().await, 0, "said of this trade, only heard late");
+}
+
+/// A phone that follows one trader of a forum but has not got that trader's
+/// reader refuses every one of their calls: the reader is what names them.
+#[tokio::test]
+async fn a_followed_traders_call_is_taken_only_with_their_reader() {
+    use crate::signals::engine_ops::Handled;
+    use crate::signals::inbox::Inbound;
+    use crate::signals::{ChannelConfig, Mode};
+    let (sim, e) = ready(10_000.0).await;
+    let mut channel = ChannelConfig::new(-123, "provider");
+    channel.mode = Mode::Auto;
+    channel.sources = vec!["premium".into()];
+    let mut settings = e.settings();
+    settings.signal_channels.push(channel);
+    e.update_settings(settings.clone()).unwrap();
+    let block = |message_id| Inbound {
+        channel_id: -123,
+        channel: "provider".into(),
+        message_id,
+        at_ms: now_ms(),
+        text: "Direction: BUY XAU/USD\nEntry: 2001_1998\nSL: 1990\nTP1: 2010\nTP2: 2020".into(),
+        ..Default::default()
+    };
+    match e.on_signal(block(1)).await {
+        Handled::Ignored { reason } => assert!(reason.contains("does not follow"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    settings
+        .signal_channels
+        .iter_mut()
+        .find(|c| c.id == -123)
+        .unwrap()
+        .dialect
+        .reader = Some("forum_smc_split".into());
+    e.update_settings(settings).unwrap();
+    let taken = e.on_signal(block(2)).await;
+    assert!(matches!(taken, Handled::Placed { .. }), "{taken:?}");
+    let snap = sim.snapshot().await.unwrap();
+    assert!(!snap.positions.is_empty() || !snap.orders.is_empty());
+}
+
+/// A trader fixing the words of "close half" does not ask for half again.
+#[tokio::test]
+async fn an_edited_partial_close_is_taken_once() {
+    use crate::signals::engine_ops::Handled;
+    use crate::signals::inbox::Inbound;
+    use crate::signals::{ChannelConfig, Mode};
+    let (sim, e) = ready(10_000.0).await;
+    let mut channel = ChannelConfig::new(-123, "provider");
+    channel.mode = Mode::Auto;
+    let mut settings = e.settings();
+    settings.signal_channels.push(channel);
+    e.update_settings(settings.clone()).unwrap();
+    let post = |message_id, edited, text: &str| Inbound {
+        channel_id: -123,
+        channel: "provider".into(),
+        message_id,
+        edited,
+        at_ms: now_ms(),
+        text: text.into(),
+        ..Default::default()
+    };
+    let volume = async || -> f64 {
+        let s = sim.snapshot().await.unwrap();
+        s.positions.iter().map(|p| p.volume).sum()
+    };
+    let placed = e
+        .on_signal(post(1, false, "BUY XAUUSD NOW SL 1990 TP 2020"))
+        .await;
+    assert!(matches!(placed, Handled::Placed { .. }), "{placed:?}");
+    let full = volume().await;
+    settings
+        .signal_channels
+        .iter_mut()
+        .find(|c| c.id == -123)
+        .unwrap()
+        .dialect
+        .reader = Some("forum_ema_swing".into());
+    e.update_settings(settings).unwrap();
+    e.on_signal(post(2, false, "Make this make risk by closing 50% now"))
+        .await;
+    let half = volume().await;
+    assert!(half > 0.0 && half < full * 0.6, "{half} of {full}");
+    e.on_signal(post(2, true, "Make this half risk by closing 50% now"))
+        .await;
+    assert_eq!(volume().await, half, "the edit closed more");
+}
+
 #[tokio::test]
 async fn management_stays_silent_unless_something_actually_changes() {
     use crate::signals::engine_ops::Handled;
@@ -1979,6 +2113,7 @@ async fn management_stays_silent_unless_something_actually_changes() {
         voice: false,
         topic_id: None,
         topic: None,
+        late: false,
     };
     assert!(matches!(e.on_signal(entry).await, Handled::Placed { .. }));
     assert_eq!(sim.snapshot().await.unwrap().positions.len(), 1);

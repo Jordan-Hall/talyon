@@ -93,7 +93,10 @@ class EngineService : Service() {
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification, type)
             else startForeground(NOTIFICATION_ID, notification)
         } catch (error: RuntimeException) {
-            pauseForUser(error.message ?: "Android refused background execution")
+            // Android brought the service back by itself (no intent) and then would not let it run:
+            // that is not the owner's pause, so the watchdog may still try again.
+            if (intent == null) notifyResumeRequired(this, "Open ${BuildConfig.BRAND_NAME} to connect your MT5 account")
+            else pauseForUser(error.message ?: "Android refused background execution")
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -168,12 +171,12 @@ class EngineService : Service() {
             }
             if (hubStreaming) {
                 updateNotification("Watching ${BuildConfig.BRAND_NAME} signals")
-                return START_NOT_STICKY
+                return whenEnded()
             }
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (starting || state.value.running) return START_NOT_STICKY
+        if (starting || state.value.running) return whenEnded()
         starting = true; stopping = false
         val currentGeneration = generation.incrementAndGet()
         val token = state.value.token.ifBlank { newToken() }
@@ -270,8 +273,11 @@ class EngineService : Service() {
                 }
             }
         }
-        return START_NOT_STICKY
+        return whenEnded()
     }
+    /** What Android does if it ends the process while trading or signals run: bring the service back, where it may. */
+    private fun whenEnded(): Int =
+        if (ServiceStartPolicy.restartAtOnce(Build.VERSION.SDK_INT, runsUnrestricted(this))) START_STICKY else START_NOT_STICKY
     override fun onTimeout(startId: Int, fgsType: Int) {
         pauseForUser("Android background time limit reached. Phone trading is paused. Open the app to resume and re-arm; broker-held stops remain in force.")
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -304,6 +310,7 @@ class EngineService : Service() {
         alerts.stop()
         clearSeveral()
         state.value = state.value.copy(running = false, port = 0, error = reason, key = "")
+        main.removeCallbacks(renewWakeLock)
         wakeLock?.let { if (it.isHeld) it.release() }; wakeLock = null
         nativeExecutor.execute { runCatching { if (EngineNative.available()) EngineNative.stop() }.onFailure { Log.e(TAG, "Native shutdown failed", it) } }
     }
@@ -332,10 +339,17 @@ class EngineService : Service() {
         if (hubJob == null && !remoteWatching && !starting && !state.value.running && hosted.isEmpty() && launching.isEmpty()) stopSelf()
     }
     private fun stopHub() { hubJob?.cancel(); hubJob = null }
+    private val renewWakeLock = Runnable { if (wakeLock != null) acquireWakeLock() }
+    /**
+     * Held while an engine runs. The six-hour limit is a backstop, so it is renewed every hour:
+     * taken once, it ran out and the phone slept through signals from then on.
+     */
     private fun acquireWakeLock() {
-        if (wakeLock?.isHeld == true) return
-        val manager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = manager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "golddesk:engine").apply { acquire(TimeUnit.HOURS.toMillis(6)) }
+        val lock = wakeLock ?: (getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "golddesk:engine").apply { setReferenceCounted(false) }.also { wakeLock = it }
+        lock.acquire(TimeUnit.HOURS.toMillis(6))
+        main.removeCallbacks(renewWakeLock)
+        main.postDelayed(renewWakeLock, TimeUnit.HOURS.toMillis(1))
     }
     private fun buildNotification(text: String): Notification {
         lastText = text
@@ -436,6 +450,8 @@ class EngineService : Service() {
         widgetJob?.cancel()
         widgetJob = serviceScope.launch { com.golddesk.mobile.widget.WidgetLive.follow(this@EngineService, client) }
         accountJob = serviceScope.launch {
+            // The owner's own Telegram runs inside this engine and goes down with it.
+            if (Prefs(this@EngineService).engineMode == "phone") launch { TelegramResume.keep(this@EngineService, client, expected.storageKey) }
             var last: String? = null
             var lastLink: String? = null
             while (isActive) {
@@ -549,7 +565,7 @@ class EngineService : Service() {
         }
         bindScreen()
         publishSeveral()
-        return START_NOT_STICKY
+        return whenEnded()
     }
 
     private fun startOne(account: com.golddesk.mobile.data.TradingAccount, prefs: Prefs) {
@@ -845,7 +861,7 @@ class EngineService : Service() {
             // The bridge build after the move: its successor trades now, never both (AppHandoff.kt).
             if (com.golddesk.mobile.data.AppHandoff.handedOff(context)) return
             val store = lifecycle(context)
-            if (!userInitiated && !ServiceStartPolicy.allowBackgroundStart(Build.VERSION.SDK_INT, store.getBoolean(PAUSED, false))) {
+            if (!userInitiated && !ServiceStartPolicy.allowBackgroundStart(Build.VERSION.SDK_INT, store.getBoolean(PAUSED, false), runsUnrestricted(context))) {
                 val what = if (com.golddesk.mobile.data.Prefs(context).engineMode == "phone") "to connect your MT5 account" else "to keep watching for signals and trades"
                 notifyResumeRequired(context, store.getString("reason", null) ?: "Open ${BuildConfig.BRAND_NAME} $what")
                 return
@@ -857,7 +873,8 @@ class EngineService : Service() {
                 scheduleWatchdog(context)
             } catch (error: RuntimeException) {
                 val reason = error.message ?: "Android needs you to open the app to connect"
-                recordPause(context, reason)
+                // A refused background start is Android's doing, not a pause: the watchdog tries again.
+                if (userInitiated) recordPause(context, reason)
                 state.value = state.value.copy(running = false, error = reason)
                 notifyResumeRequired(context, reason)
             }
@@ -867,6 +884,8 @@ class EngineService : Service() {
             runCatching { if (EngineNative.available()) EngineNative.pauseEntries() }
             context.stopService(Intent(context, EngineService::class.java))
         }
+        private fun runsUnrestricted(context: Context): Boolean =
+            context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
         fun scheduleWatchdog(context: Context) {
             val request = PeriodicWorkRequestBuilder<EngineWatchdog>(15, TimeUnit.MINUTES).build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(WATCHDOG, ExistingPeriodicWorkPolicy.KEEP, request)

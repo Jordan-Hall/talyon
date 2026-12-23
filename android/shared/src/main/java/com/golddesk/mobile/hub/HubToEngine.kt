@@ -19,6 +19,8 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object HubToEngine {
     private const val FRESH_MS = 10 * 60_000L
+    /** How long after it was posted a message about a trade already on still counts. */
+    private const val LATE_MS = 24 * 60 * 60_000L
     private const val SETUP_WAIT_MS = 3_000L
 
     private val knownChannels = ConcurrentHashMap.newKeySet<Long>()
@@ -80,7 +82,11 @@ object HubToEngine {
         context: Context? = null,
     ): Boolean {
         val engine = EngineService.state.value
-        if (s.atMs > 0 && now - s.atMs > FRESH_MS) return false
+        val age = if (s.atMs > 0) now - s.atMs else 0L
+        // The phone was off when it was posted. A call is history, but "Close trade" is not while
+        // that trade is still on: the engine takes it as late, for trades opened before it only.
+        val late = age > FRESH_MS
+        if (late && (age > LATE_MS || s.edited || s.kind !in setOf("management", "cancel"))) return false
         val message = buildJsonObject {
             source?.let { attribution ->
                 put("source", buildJsonObject {
@@ -100,6 +106,7 @@ object HubToEngine {
             put("at_ms", s.atMs)
             put("text", s.text)
             put("voice", s.voice)
+            if (late) put("late", true)
         }
         // Armed accounts that are not on screen follow their channels too, entries and management.
         EngineService.toBackgroundEngines(if (engine.running) engine.key else "", message) { ensureReader(it, s.channelId, setup) }

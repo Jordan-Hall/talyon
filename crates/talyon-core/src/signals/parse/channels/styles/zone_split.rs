@@ -59,6 +59,7 @@ const WORDS: Words = Words {
     stop_verbs: &["move", "moving", "change", "adjust", "set"],
     cancel: &["cancel"],
     pull_pending: &[],
+    pull_alone: &[],
     breakeven_from: &[],
     keep: &[],
     stop_is: &["close to be", "my sl is at"],

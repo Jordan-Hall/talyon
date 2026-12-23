@@ -35,6 +35,7 @@ const WORDS: Words = Words {
     stop_verbs: &["adjusting", "adjusted", "set"],
     cancel: &[],
     pull_pending: &[],
+    pull_alone: &[],
     breakeven_from: &[],
     keep: &[],
     stop_is: &[],

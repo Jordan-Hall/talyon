@@ -217,6 +217,12 @@ pub struct Context {
     /// by name ("Same Target levels") instead of writing them again.
     #[serde(default)]
     pub last_targets: Vec<f64>,
+    /// When a short split call was posted whose full idea has not come yet
+    /// (unix seconds; 0 for none), and until when that idea is half size.
+    #[serde(default)]
+    pub split_at: i64,
+    #[serde(default)]
+    pub half_until: i64,
 }
 
 /// How a message reads given what the channel said before it.

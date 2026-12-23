@@ -907,6 +907,7 @@ mod tests {
             voice: false,
             topic_id: None,
             topic: None,
+            late: false,
         };
         match e.on_signal(msg).await {
             Handled::Ignored { reason } => assert!(reason.contains("Copying stopped"), "{reason}"),
@@ -1016,6 +1017,7 @@ mod tests {
             voice: false,
             topic_id: None,
             topic: None,
+            late: false,
         };
         assert!(
             matches!(e.on_signal(msg).await, Handled::Ignored { reason } if reason.contains("Copying stopped"))
