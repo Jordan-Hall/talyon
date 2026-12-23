@@ -281,6 +281,7 @@ impl Hub {
                     default_symbol: &ch.default_symbol,
                     dialect: &ch.dialect,
                 };
+                self.refs.fall_back_to(&self.public_refs, received);
                 signal::read(&msg, &cfg, &self.refs, &mut last, received)
             };
             // The platform's name for the channel; each tenant may relabel it.

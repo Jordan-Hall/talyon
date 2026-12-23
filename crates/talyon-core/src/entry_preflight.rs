@@ -60,6 +60,25 @@ pub fn daily_loss(
     }
     Ok(())
 }
+/// The owner's ceiling on one trade's risk as a share of equity.
+pub fn trade_risk_share(
+    snapshot: &AccountSnapshot,
+    risk: f64,
+    limit_pct: f64,
+) -> Result<(), Refusal> {
+    if limit_pct > 0.0 && risk > snapshot.equity * limit_pct / 100.0 + 1e-6 {
+        let share = if snapshot.equity > 0.0 {
+            format!(" ({:.1}% of the account)", risk / snapshot.equity * 100.0)
+        } else {
+            String::new()
+        };
+        return Err(Refusal::Invalid(format!(
+            "this trade would lose {risk:.2} {}{share} at its stop; you allow {limit_pct}% most per trade",
+            snapshot.currency
+        )));
+    }
+    Ok(())
+}
 pub fn hedging(
     command: &BrokerCommand,
     snapshot: &AccountSnapshot,

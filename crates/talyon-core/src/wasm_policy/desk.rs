@@ -51,6 +51,7 @@ struct Limits {
     allow_hedging: bool,
     account_risk_cap_pct: f64,
     max_trade_risk_cash: f64,
+    max_trade_risk_pct: f64,
     correlated_exposure_cap_pct: f64,
     currency_exposure_cap_pct: f64,
     account_max_leverage: f64,
@@ -64,6 +65,7 @@ impl Default for Limits {
             allow_hedging: false,
             account_risk_cap_pct: 0.0,
             max_trade_risk_cash: 0.0,
+            max_trade_risk_pct: 0.0,
             correlated_exposure_cap_pct: 0.0,
             currency_exposure_cap_pct: 0.0,
             account_max_leverage: 0.0,
@@ -409,6 +411,9 @@ impl Desk {
             return Err(invalid(format!(
                 "trade risk {risk:.2} {ccy} exceeds your {most:.2} {ccy} max risk per trade"
             )));
+        }
+        if !unprotected {
+            preflight::trade_risk_share(&self.snapshot, risk, self.limits.max_trade_risk_pct)?;
         }
         if let Some(what) = self.unchecked_limit() {
             return Err(invalid(format!(

@@ -135,6 +135,8 @@ class ProtectionsTest {
         val out = ProtectionsJson.write(live, Protections(currencyExposureCapPct = 150.0, accountMaxLeverage = 20.0))
         assertEquals(100.0, out["currency_exposure_cap_pct"]!!.jsonPrimitive.content.toDouble(), 0.0)
         assertEquals(20.0, ProtectionsJson.read(out).accountMaxLeverage, 0.0)
+        assertEquals(0.0, none.maxTradeRiskPct, 0.0)
+        assertEquals(10.0, ProtectionsJson.read(ProtectionsJson.write(live, Protections(maxTradeRiskPct = 10.0))).maxTradeRiskPct, 0.0)
     }
 
     @Test fun theStalePriceCheckCannotBeTurnedOffOnlyBounded() {
