@@ -58,9 +58,11 @@ pub static ALL: [Place; 11] = [
         label: "Chart",
         icon: "chart",
         pages: &[
-            page("Chart", "/chart", "candles drawings studies indicators replay saved views layout", "Candles, studies and orders"),
+            page("Chart", "/chart", "candles drawings text words studies indicators replay saved views layout own window", "Candles, studies and orders"),
             page("Markets", "/markets", "prices watchlist quotes", "Prices and your list of markets"),
             page("Price alerts", "/alerts", "notify alarm level", "Tell me when a price is reached"),
+            page("Ask AI", "/ai", "assistant ai trading desk analysis", "Ask the AI about a market"),
+            page("Shared charts", "/shared-charts", "community drawings follow copy traders", "Lines shared with your community"),
         ],
     },
     Place { key: "trades", label: "Trades", icon: "view-list-symbolic", pages: &[page("Trades", "/trade", "positions pending orders close breakeven partial", "Open trades and waiting orders")] },

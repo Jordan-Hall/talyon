@@ -125,7 +125,7 @@ fn standing() -> gtk::Box {
         if let Some((v2, _)) = today {
             paint(&v, v2);
         }
-        f.insert(&stack(2, &[&quiet("Today"), &v]), 1);
+        f.insert_child_after(&stack(2, &[&quiet("Today"), &v]), f.first_child().as_ref());
         c.append(&f);
     }
     if a.is_none() {

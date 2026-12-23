@@ -6,15 +6,19 @@ use gtk::{gdk, gio, glib};
 use gtk4 as gtk;
 use libadwaita as adw;
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{kit::*, pages, style};
+use super::chart::Shared;
+use super::{chart_page, chart_window, kit::*, pages, style};
 use crate::core::accounts::Link;
+use crate::core::chart_sync;
 use crate::core::chart_view::{AppState, Theme};
 use crate::core::colours::Palette;
+use crate::core::drawings::Set;
 use crate::core::files::{data_folder, write_private};
 use crate::core::places::{self, Page, Place};
 use crate::service::desk::{Desk, Event};
@@ -40,6 +44,15 @@ pub struct App {
     css: gtk::CssProvider,
     saving: Cell<bool>,
     moving: Cell<bool>,
+    /// Every market's drawings that a chart has shown, with what can be undone.
+    sets: RefCell<HashMap<String, Shared>>,
+    syncing: Cell<bool>,
+    /// Who was signed in when it was last looked at.
+    member: Cell<i64>,
+    /// How the last sync went: when it worked, or why it did not.
+    pub synced: RefCell<Option<Result<i64, String>>>,
+    /// The app is closing as a whole: its chart windows open again next time.
+    pub leaving: Cell<bool>,
 }
 
 thread_local! {
@@ -84,8 +97,8 @@ pub fn run_with(args: &[impl AsRef<str>]) -> glib::ExitCode {
     let gtk_app = adw::Application::builder().application_id(id).build();
     gtk_app.connect_activate(move |a| {
         // Started again while it is open: the one window comes forward.
-        if let Some(w) = a.active_window() {
-            return w.present();
+        if started() {
+            return app().window.present();
         }
         open(a, root.clone());
     });
@@ -150,6 +163,11 @@ fn open(gtk_app: &adw::Application, root: PathBuf) {
         css,
         saving: Cell::new(false),
         moving: Cell::new(false),
+        sets: RefCell::default(),
+        syncing: Cell::new(false),
+        member: Cell::new(0),
+        synced: RefCell::new(None),
+        leaving: Cell::new(false),
     });
     APP.with(|a| a.set(me.clone())).unwrap_or_else(|_| unreachable!("one window"));
     me.look();
@@ -157,13 +175,21 @@ fn open(gtk_app: &adw::Application, root: PathBuf) {
 
     // The side bar: the account in use, then the places.
     let head = adw::HeaderBar::new();
-    head.set_title_widget(Some(&strong(&me.desk.brand.name)));
+    let name = strong(&me.desk.brand.name);
+    name.set_wrap(false);
+    name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    head.set_title_widget(Some(&name));
     let left = adw::ToolbarView::new();
     left.add_top_bar(&head);
     left.set_content(Some(&stack(4, &[&super::accounts::switcher(), &gtk::ScrolledWindow::builder().vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).child(&side).build()])));
     // The page.
     let top = adw::HeaderBar::new();
     top.set_show_title(false);
+    // In a narrow window the places are a page of their own. GTK's arrow to
+    // them looks the same as the one for the page before.
+    top.set_show_back_button(false);
+    let places = named(gtk::Button::from_icon_name("open-menu-symbolic"), "All the places");
+    top.pack_start(&places);
     top.pack_start(&back);
     top.pack_start(&title);
     let find = named(gtk::Button::from_icon_name("system-search-symbolic"), "Find a page or a setting (Ctrl+K)");
@@ -189,6 +215,9 @@ fn open(gtk_app: &adw::Application, root: PathBuf) {
     narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
     window.add_breakpoint(narrow);
 
+    split.bind_property("collapsed", &places, "visible").sync_create().build();
+    let s = split.clone();
+    places.connect_clicked(move |_| s.set_show_content(false));
     let s = split.clone();
     side.connect_row_activated(move |_, row| {
         let a = app();
@@ -211,10 +240,16 @@ fn open(gtk_app: &adw::Application, root: PathBuf) {
         ));
     }
     window.add_controller(keys);
-    window.connect_close_request(|w| {
+    chart_window::keys(&window);
+    window.connect_close_request(|_| {
         let a = app();
-        a.state.borrow_mut().window = (w.width(), w.height());
+        a.keep_size();
         a.save_now();
+        // Its chart windows stay open, and the way back here is in each of them.
+        if chart_window::any() && !a.leaving.get() {
+            a.window.set_visible(false);
+            return glib::Propagation::Stop;
+        }
         glib::Propagation::Proceed
     });
 
@@ -226,6 +261,11 @@ fn open(gtk_app: &adw::Application, root: PathBuf) {
     let first = me.state.borrow().page.clone();
     me.go(&first);
     window.present();
+    chart_window::open_saved();
+    glib::timeout_add_seconds_local(15, || {
+        app().sync();
+        glib::ControlFlow::Continue
+    });
     me.desk.start();
     glib::spawn_future_local(async move {
         while let Ok(mut e) = rx.recv().await {
@@ -246,6 +286,11 @@ impl App {
         if let Event::Tell(s) = e {
             return tell(s);
         }
+        let member = self.desk.auth.user().map_or(0, |u| u.id);
+        if self.member.replace(member) != member {
+            self.synced.replace(None);
+            self.sync();
+        }
         let now: Vec<Watcher> = {
             let mut all = self.watchers.borrow_mut();
             all.retain(|w| w.0.upgrade().is_some());
@@ -258,8 +303,113 @@ impl App {
         }
     }
 
+    /// Said in the window that is in front.
     pub fn toast(&self, s: &str) {
-        self.toasts.add_toast(adw::Toast::builder().title(glib::markup_escape_text(s)).timeout(5).build());
+        let t = adw::Toast::builder().title(glib::markup_escape_text(s)).timeout(5).build();
+        chart_window::toasts(&self.front()).unwrap_or_else(|| self.toasts.clone()).add_toast(t);
+    }
+
+    /// The window the user is in: a question about an order is asked there.
+    pub fn front(&self) -> gtk::Window {
+        let main: gtk::Window = self.window.clone().upcast();
+        self.window.application().and_then(|a| a.active_window()).filter(|w| w.is_visible() && (*w == main || chart_window::toasts(w).is_some())).unwrap_or(main)
+    }
+
+    fn keep_size(&self) {
+        // While it is hidden it has none.
+        if self.window.is_visible() && self.window.width() > 0 && !self.window.is_maximized() {
+            self.state.borrow_mut().window = (self.window.width(), self.window.height());
+        }
+    }
+
+    /// Closes the app with all its windows. They open again next time.
+    pub fn quit(&self) {
+        self.keep_size();
+        chart_window::keep_sizes();
+        self.leaving.set(true);
+        self.save_now();
+        if let Some(a) = self.window.application() {
+            a.quit();
+        }
+    }
+
+    // ---- drawings, and keeping in step with the other apps ----------------------
+
+    /// A market's drawings, the same ones for every chart of it.
+    pub fn drawings_for(&self, market: &str) -> Shared {
+        self.sets.borrow_mut().entry(market.to_string()).or_insert_with(|| Rc::new(RefCell::new(self.saved_set(market)))).clone()
+    }
+
+    fn saved_set(&self, market: &str) -> Set {
+        self.state.borrow().drawings.get(market).map(Set::read).unwrap_or_default()
+    }
+
+    /// A chart changed them: the others of that market draw them again.
+    pub fn drawings_moved(&self, market: &str) {
+        chart_page::all_open().iter().for_each(|p| p.drawn_elsewhere(market));
+    }
+
+    /// What is saved took the place of what was drawn.
+    pub fn drawings_replaced(&self) {
+        let all: Vec<(String, Shared)> = self.sets.borrow().iter().map(|(k, s)| (k.clone(), s.clone())).collect();
+        for (market, set) in all {
+            let new = self.saved_set(&market);
+            if set.borrow().items != new.items {
+                set.replace(new);
+                self.drawings_moved(&market);
+            }
+        }
+    }
+
+    /// Brings the main chart, the drawings and the scripts here and on the
+    /// member's other apps up to date with each other.
+    /// ponytail: looks every 15 s; follow the hub's live stream if that feels slow.
+    pub fn sync(&self) {
+        let Some(user) = self.desk.auth.user().map(|u| u.id) else { return };
+        if self.syncing.replace(true) {
+            return;
+        }
+        let (d, was) = (super::accounts::app_desk(), self.state.borrow().clone());
+        work(
+            move || {
+                let news = d.0.edit_workspace(|saved| Ok(chart_sync::merge(saved, &was, user)));
+                (was, news)
+            },
+            move |(was, news)| {
+                let a = app();
+                a.syncing.set(false);
+                if a.desk.auth.user().map(|u| u.id) != Some(user) {
+                    return;
+                }
+                let news = match news {
+                    Ok(n) => n,
+                    // Offline or busy: the next look does it.
+                    Err(e) => return drop(a.synced.replace(Some(Err(e)))),
+                };
+                a.synced.replace(Some(Ok(crate::core::markets::now_ms() / 1000)));
+                // A drawing in hand is not taken out of it: the next look does it.
+                if chart_page::all_open().iter().any(|p| p.chart.drawing()) {
+                    return;
+                }
+                let look = a.state.borrow().panes[0].view.clone();
+                let before = a.state.borrow().synced.clone();
+                let changed = chart_sync::take(&mut a.state.borrow_mut(), &was, news);
+                if changed != chart_sync::Changed::default() || a.state.borrow().synced != before {
+                    a.save();
+                }
+                if !changed.markets.is_empty() {
+                    a.drawings_replaced();
+                }
+                if changed.scripts {
+                    super::scripts::replaced();
+                }
+                if changed.view {
+                    if let Some(p) = chart_page::all_open().into_iter().find(|p| p.at == chart_page::Slot::Page(0)) {
+                        p.looks_new(&look);
+                    }
+                }
+            },
+        );
     }
 
     // ---- places -------------------------------------------------------------
@@ -357,6 +507,10 @@ impl App {
         self.show_tabs();
         self.state.borrow_mut().page = path.into();
         self.save();
+        // Asked for from a chart's own window: this one comes forward.
+        if chart_window::toasts(&self.front()).is_some() || started() && !self.window.is_visible() {
+            self.window.present();
+        }
     }
 
     /// The chart on one market.

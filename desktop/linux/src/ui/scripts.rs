@@ -66,6 +66,11 @@ pub fn change<R>(f: impl FnOnce(&mut Shelf) -> R) -> R {
     out.expect("it ran just now")
 }
 
+/// The list was changed as a whole: by a saved view, or by another device.
+pub fn replaced() {
+    moved_on();
+}
+
 pub fn installed() -> Vec<Installed> {
     follow_member();
     INSTALLED.with(|i| i.borrow().1.clone())
@@ -196,7 +201,7 @@ pub fn ask_inputs(all: &[Input], set: impl Fn(&str, Value) + 'static) -> gtk::Bo
             if o.iter().all(|x| x.0 != now) {
                 o.push((now.clone(), now.clone()));
             }
-            side.insert(&pick(&i.name, &o, &now, move |k| s(&name, json!(k))), -1);
+            side.append(&pick(&i.name, &o, &now, move |k| s(&name, json!(k))));
         } else {
             let (b, e) = field(&i.name, &i.words(), "", 10);
             let wrong = quiet("▲ It takes a number.");
@@ -210,7 +215,7 @@ pub fn ask_inputs(all: &[Input], set: impl Fn(&str, Value) + 'static) -> gtk::Bo
                     s(&name, v);
                 }
             });
-            side.insert(&b, -1);
+            side.append(&b);
         }
     }
     stack(8, &[&side, &under])
@@ -671,8 +676,8 @@ fn build(own: &str, hub: i64, kept: &str, practice: bool, values: Value, title: 
     };
     let feet = wrapped(&[&on("Run it", true, Studio::run_it), &on("Test it", false, Studio::test_it)]);
     if !practice {
-        feet.insert(&on(if own.is_empty() { "Add to my charts" } else { "Update on my charts" }, false, Studio::add_it), -1);
-        feet.insert(&on("Use as a strategy", false, Studio::as_strategy), -1);
+        feet.append(&on(if own.is_empty() { "Add to my charts" } else { "Update on my charts" }, false, Studio::add_it));
+        feet.append(&on("Use as a strategy", false, Studio::as_strategy));
     }
     all.append(&feet);
     all.append(&says);
@@ -913,7 +918,7 @@ impl Studio {
             let ideas = wrapped(&[]);
             for (label, wish) in IDEAS {
                 let e = want.clone();
-                ideas.insert(&button(label, move || e.set_text(wish)), -1);
+                ideas.append(&button(label, move || e.set_text(wish)));
             }
             let change = gtk::CheckButton::with_label("Change the script below instead of starting again");
             let summary = column(2);

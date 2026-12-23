@@ -21,13 +21,14 @@ use crate::core::connection::{PENDING_RULES, Saved, host_config, import, new_tok
 use crate::core::engine_state::{Snapshot, parse_tick};
 use crate::core::files::write_private;
 use crate::core::hub::{Auth, Challenge, HubAccount, HubError, Session, SessionStore, SignIn, Tokens, read_account, read_servers};
+use crate::core::drawings::Drawing;
 use crate::core::json::{flag, int, list, seg, text, words};
-use crate::core::markets::{Bar, Quote, now_ms, parse_bars};
+use crate::core::markets::{Bar, Quote, market_key, now_ms, parse_bars};
 use crate::core::orders::{Answer, Held, Lookup, OrderDesk, Outcome, State, close_all_words, refusal, uuid};
 use crate::core::paper::{PaperDesk, ROOT, accounts as read_papers, plain_book};
 use crate::core::secrets::{Scrubber, log_line};
 use crate::core::trade_book::{StopRule, stop_rule_for, stop_rules};
-use crate::core::{clock, markets};
+use crate::core::{clock, markets, shared_charts};
 
 const MOVED: &str = "The account in use changed. Nothing was sent.";
 const LOG_LIMIT: u64 = 1_000_000;
@@ -108,6 +109,15 @@ struct Inner {
     must_change_password: bool,
     alerts: Vec<Value>,
     alerts_for: i64,
+    copied: Copied,
+}
+
+/// The shared charts the member copies: whose they are, and each with its
+/// version, its market and its drawings.
+#[derive(Default)]
+struct Copied {
+    member: i64,
+    read: std::collections::BTreeMap<i64, (i64, String, Vec<Value>)>,
 }
 
 pub struct Desk {
@@ -224,10 +234,17 @@ impl Desk {
         });
         let me = self.clone();
         std::thread::spawn(move || {
-            while !me.stop.load(Ordering::Relaxed) {
+            for turn in 0u64.. {
+                if me.stop.load(Ordering::Relaxed) {
+                    return;
+                }
                 if me.auth.user().is_some() {
                     let _ = me.refresh_alerts();
                     let _ = me.refresh_armed();
+                    // Once a minute.
+                    if turn % 4 == 0 {
+                        let _ = me.refresh_copied();
+                    }
                 }
                 me.nap(15);
             }
@@ -500,13 +517,66 @@ impl Desk {
             s.armed.clear();
             s.alerts.clear();
             s.alerts_for = 0;
+            s.copied = Copied::default();
         }
         self.changed();
         let me = self.clone();
         std::thread::spawn(move || {
             me.read_member();
             let _ = me.refresh_alerts();
+            let _ = me.refresh_copied();
         });
+    }
+
+    /// The drawings of the shared charts the member copies, brought up to date.
+    /// Only a chart that changed is read again; what was read last stays when
+    /// the hub does not answer.
+    pub fn refresh_copied(&self) -> Result<(), String> {
+        let Some(who) = self.auth.user().map(|u| u.id) else { return Ok(()) };
+        let all = self.ask_hub("GET", "/v1/charts", None)?;
+        let had = {
+            let s = self.lock();
+            if s.copied.member == who { s.copied.read.clone() } else { Default::default() }
+        };
+        let mut read = std::collections::BTreeMap::new();
+        for c in list(&all, "charts").into_iter().filter(|c| flag(c, "copying") && shared_charts::owner(c) != who).take(40) {
+            let (id, version) = (int(c, "id"), int(c, "version"));
+            let kept = had.get(&id).filter(|h| h.0 == version).cloned();
+            read.insert(id, match kept {
+                Some(k) => k,
+                None => {
+                    let whole = self.ask_hub("GET", &format!("/v1/charts/{id}"), None)?;
+                    (version, market_key(&text(c, "symbol")), list(&whole, "drawings").into_iter().cloned().collect())
+                }
+            });
+        }
+        // Someone else signed in while it was on the way.
+        if self.auth.user().map(|u| u.id) != Some(who) {
+            return Ok(());
+        }
+        let news = read != had;
+        self.lock().copied = Copied { member: who, read };
+        if news {
+            self.changed();
+        }
+        Ok(())
+    }
+
+    /// Other members' drawings for a chart of this market. They cannot be changed there.
+    pub fn copied(&self, market: &str, timeframe: &str) -> Vec<Drawing> {
+        self.lock().copied.read.values().filter(|c| c.1 == market).flat_map(|c| &c.2).filter(|d| shared_charts::on(d, timeframe)).filter_map(shared_charts::read).collect()
+    }
+
+    /// Changes a shared chart as it was shown. False when it had changed
+    /// somewhere else meanwhile: then nothing was sent over that.
+    pub fn change_chart(&self, method: &str, path: &str, body: Option<&Value>) -> Result<bool, String> {
+        let done = match self.hub(method, path, body) {
+            Ok(_) => true,
+            Err(e) if e.code == 409 => false,
+            Err(e) => return Err(self.words(&e)),
+        };
+        let _ = self.refresh_copied();
+        Ok(done)
     }
 
     /// None when signed in; a challenge when the hub wants a code as well.

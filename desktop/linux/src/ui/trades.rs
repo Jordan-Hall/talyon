@@ -148,13 +148,12 @@ fn draw(on: &Trading, s: &Rc<S>, read: &Rc<impl Fn() + 'static>) -> gtk::Widget 
     let ready = st.transport_up && app().desk.waiting().is_none();
     let can = ready && st.armed && !on.account.view_only();
     let all = column(14);
-    let sums = wrapped(&[
+    let sums = super::columns::wrapped(28, &[
         &figure_of("Balance", |s| s.balance, false),
         &figure_of("Equity", |s| s.equity, false),
         &figure_of("Open profit or loss", Snapshot::open_result, true),
         &figure_of("Free margin", |s| s.margin_free, false),
     ]);
-    sums.set_column_spacing(28);
     all.append(&card(&[&quiet(&place(&on.account)), &sums]));
     if !st.transport_up {
         all.append(&notice(&[&text("▲ Reconnecting to the account. These are the last figures, and nothing can be sent until it is back.")]));
@@ -177,15 +176,15 @@ fn draw(on: &Trading, s: &Rc<S>, read: &Rc<impl Fn() + 'static>) -> gtk::Widget 
     let winners: Vec<Trade> = st.positions.iter().filter(|p| p.net > 0.0).cloned().collect();
     let acts = wrapped(&[&usable(primary("New order", || app().go("/trade/new")), ready)]);
     let first = st.trades().next().map(|t| plain_symbol(&t.symbol));
-    acts.insert(&button("Open the chart", move || match &first {
+    acts.append(&button("Open the chart", move || match &first {
         Some(m) => app().show_market(m),
         None => app().go("/chart"),
-    }), -1);
-    acts.insert(&go_button("Your rules", "/rules"), -1);
+    }));
+    acts.append(&go_button("Your rules", "/rules"));
     // Nothing new can be sent while it is not armed, so there is nothing to pause.
     if !on.account.view_only() && (st.armed || stopped) {
         let (o, r) = (on.clone(), read.clone());
-        acts.insert(&usable(button(if stopped { "Resume new trades" } else { "Pause new trades" }, move || pause(&o, stopped, r.clone())), ready), -1);
+        acts.append(&usable(button(if stopped { "Resume new trades" } else { "Pause new trades" }, move || pause(&o, stopped, r.clone())), ready));
     }
     let many = |label: &str, title: &'static str, trades: Vec<Trade>, act: fn() -> Action, yes: &'static str| {
         let on = on.clone();
@@ -193,14 +192,14 @@ fn draw(on: &Trading, s: &Rc<S>, read: &Rc<impl Fn() + 'static>) -> gtk::Widget 
         usable(button(label, move || several(&on, title, &trades, act(), yes)), can && some)
     };
     if st.positions.len() > 1 {
-        acts.insert(&many("Winners to breakeven", "Move winners to breakeven?", winners.clone(), || Action::Breakeven, "Move their stops"), -1);
-        acts.insert(&many("Close all in profit", "Close every trade in profit?", winners, || Action::Close, "Close them"), -1);
+        acts.append(&many("Winners to breakeven", "Move winners to breakeven?", winners.clone(), || Action::Breakeven, "Move their stops"));
+        acts.append(&many("Close all in profit", "Close every trade in profit?", winners, || Action::Close, "Close them"));
     }
     if st.orders.len() > 1 {
-        acts.insert(&many("Cancel all waiting orders", "Cancel every waiting order?", st.orders.clone(), || Action::Close, "Cancel them"), -1);
+        acts.append(&many("Cancel all waiting orders", "Cancel every waiting order?", st.orders.clone(), || Action::Close, "Cancel them"));
     }
     if !on.account.view_only() && st.trades().next().is_some() {
-        acts.insert(&usable(button("Close everything…", orders::close_everything), ready), -1);
+        acts.append(&usable(button("Close everything…", orders::close_everything), ready));
     }
     all.append(&acts);
 
@@ -310,13 +309,13 @@ fn trade_card(on: &Trading, t: &Trade, can: bool) -> gtk::Box {
         for (label, f) in [("Breakeven", orders::breakeven as fn(&Trading, &Trade)), ("Close part", orders::close_part), ("Trailing stop", orders::trail)] {
             // A trade of the smallest size has no part to close.
             if label != "Close part" || orders::splits(on, &t) {
-                acts.insert(&act(label, f), -1);
+                acts.append(&act(label, f));
             }
         }
     }
     let m = plain_symbol(&t.symbol);
-    acts.insert(&named(button("On the chart", move || app().show_market(&m)), &format!("Open {} on the chart", name(t))), -1);
-    acts.insert(&act(if t.pending() { "Cancel order" } else { "Close" }, orders::close), -1);
+    acts.append(&named(button("On the chart", move || app().show_market(&m)), &format!("Open {} on the chart", name(t))));
+    acts.append(&act(if t.pending() { "Cancel order" } else { "Close" }, orders::close));
     c.append(&acts);
     c
 }

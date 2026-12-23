@@ -515,12 +515,12 @@ fn put_figures(to: &mut Value, boxes: &[(&'static str, &'static str, gtk::Entry)
     Ok(())
 }
 
-fn figure_boxes(e: &Value) -> (gtk::FlowBox, Vec<(&'static str, &'static str, gtk::Entry)>) {
+fn figure_boxes(e: &Value) -> (gtk::Box, Vec<(&'static str, &'static str, gtk::Entry)>) {
     let f = wrapped(&[]);
     let mut all = vec![];
     for (key, name) in FIGURES {
         let (b, e) = field(name, &num_opt(e, key).map(plain).unwrap_or_default(), if key == "profit" { "− for a loss" } else { "" }, 12);
-        f.insert(&b, -1);
+        f.append(&b);
         all.push((key, name, e));
     }
     (f, all)
@@ -649,8 +649,9 @@ fn feeling(label: &'static str, at: Rc<Cell<Option<i64>>>) -> gtk::Box {
             at.set(if at.get() == v { None } else { v });
             a.draw();
         });
-        let mut i = 1;
-        while let Some(b) = f.child_at_index(i - 1).and_then(|c| c.child()).and_downcast::<gtk::Button>() {
+        let (mut i, mut next) = (1, f.first_child());
+        while let Some(b) = next.and_downcast::<gtk::Button>() {
+            next = b.next_sibling();
             named(b, &format!("{label}: {i} of 5"));
             i += 1;
         }
@@ -726,8 +727,7 @@ fn editor(e: &Value, again: &Reload) -> gtk::Widget {
     save.add_css_class("suggested-action");
     let acts = wrapped(&[&save]);
     if manual {
-        acts.insert(
-            &button("Delete…", move || {
+        acts.append(&button("Delete…", move || {
                 ask("Delete this entry?", "Its notes and screenshots go with it. This cannot be undone.", "Delete it", true, move || {
                     run(hub_job("DELETE", format!("/v1/me/journal/{id}"), None, "The entry was deleted.".into()), |ok| {
                         if ok {
@@ -735,9 +735,7 @@ fn editor(e: &Value, again: &Reload) -> gtk::Widget {
                         }
                     });
                 });
-            }),
-            -1,
-        );
+            }));
     }
     c.append(&acts);
     stack(14, &[&head, &c, &pictures(e, id, a)]).upcast()
@@ -759,7 +757,7 @@ fn pictures(e: &Value, id: i64, again: Reload) -> gtk::Box {
                 run(hub_job("DELETE", format!("/v1/me/journal/images/{pid}"), None, "The screenshot was removed.".into()), move |_| a());
             });
         });
-        f.insert(&stack(6, &[&picture(&json_text(i, "url"), &format!("Screenshot added {}", when(int(i, "created_ms") / 1000)), 260), &gone]), -1);
+        f.append(&stack(6, &[&picture(&json_text(i, "url"), &format!("Screenshot added {}", when(int(i, "created_ms") / 1000)), 260), &gone]));
     }
     c.append(&f);
     if all.len() < 6 {
@@ -774,7 +772,7 @@ fn add_picture(id: i64, again: Reload) {
     kinds.set_name(Some("Pictures"));
     ["image/png", "image/jpeg", "image/webp"].iter().for_each(|k| kinds.add_mime_type(k));
     let d = gtk::FileDialog::builder().title("Choose a screenshot").default_filter(&kinds).build();
-    d.open(Some(&app().window), gio::Cancellable::NONE, move |r| {
+    d.open(Some(&app().front()), gio::Cancellable::NONE, move |r| {
         let Some(path) = r.ok().and_then(|f| f.path()) else { return };
         let (desk, a) = (app_desk(), again.clone());
         run(

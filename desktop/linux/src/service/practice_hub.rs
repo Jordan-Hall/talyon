@@ -24,6 +24,10 @@ pub struct World {
     pub closed_market: String,
     /// The member's saved charts, and how often they were saved.
     pub charts: (i64, Value),
+    /// Charts members share: the chart, its drawings and its version.
+    pub shared: Vec<Value>,
+    /// Traders the member follows.
+    follows: Vec<i64>,
     seen: Vec<String>,
     next: i64,
 }
@@ -154,6 +158,77 @@ impl World {
         self.accounts[account][list].as_array_mut().expect("a list").push(row);
     }
 
+    /// The member is number 7; Alex, number 4, shares a gold chart with them.
+    fn shared(&mut self, method: &str, parts: &[&str], expected: Option<i64>, b: &Value) -> (u16, Value) {
+        if self.shared.is_empty() {
+            let t = now() / 1000 / 900 * 900;
+            let p = price("XAUUSD", t as f64).0.round();
+            self.shared.push(json!({
+                "chart": { "id": 1, "owner": { "id": 4, "name": "Alex Practice" }, "symbol": "XAUUSD", "timeframe": "M15", "visibility": "brand", "live": true }, "version": 1, "copying": false,
+                "drawings": [
+                    { "id": "s1", "shape": "hline", "points": [[t - 40_000, p + 12.0]], "text": "Weekly high", "colour": "#38bdf8", "width": 2, "alert": true, "timeframe": "" },
+                    { "id": "s2", "shape": "rect", "points": [[t - 60_000, p - 14.0], [t - 9_000, p - 6.0]], "text": "Demand", "colour": "#a78bfa", "width": 1, "alert": false, "timeframe": "" },
+                    { "id": "s3", "shape": "text", "points": [[t - 30_000, p + 20.0]], "text": "Wait for the close", "colour": "#d9a441", "width": 1, "alert": false, "timeframe": "M15" },
+                ],
+            }));
+        }
+        let missing = (404, json!({ "error": "that chart is not here" }));
+        let brief = |c: &Value| {
+            let mut v = c["chart"].clone();
+            (v["version"], v["copying"]) = (c["version"].clone(), c["copying"].clone());
+            v
+        };
+        let Some(id) = parts.first() else {
+            if method == "GET" {
+                return (200, json!({ "charts": self.shared.iter().map(brief).collect::<Vec<_>>() }));
+            }
+            let id = self.shared.len() as i64 + 1;
+            let mut chart = b.clone();
+            (chart["id"], chart["owner"]) = (json!(id), json!({ "id": 7, "name": "Sam Example" }));
+            self.shared.push(json!({ "chart": chart, "version": 1, "copying": false, "drawings": [] }));
+            return (200, json!({ "chart": chart, "version": 1 }));
+        };
+        let Some(at) = self.shared.iter().position(|c| c["chart"]["id"].to_string() == *id) else { return missing };
+        let c = &mut self.shared[at];
+        // Every change but the end of a copy says which version it was made from.
+        if method != "GET" && !(method == "DELETE" && parts.get(1) == Some(&"copy")) && expected != c["version"].as_i64() {
+            return (409, json!({ "error": "the chart changed" }));
+        }
+        let mine = c["chart"]["owner"]["id"] == 7;
+        match (method, &parts[1..]) {
+            ("GET", []) => return (200, c.clone()),
+            ("PUT" | "DELETE", ["copy"]) => {
+                c["copying"] = json!(method == "PUT");
+                return (200, json!({}));
+            }
+            _ if !mine => return (403, json!({ "error": "that chart is not yours" })),
+            ("DELETE", []) => {
+                self.shared.remove(at);
+                return (200, json!({}));
+            }
+            ("PATCH", []) => {
+                for (k, v) in b.as_object().into_iter().flatten() {
+                    c["chart"][k] = v.clone();
+                }
+            }
+            (_, ["drawings", d]) => {
+                let list = c["drawings"].as_array_mut().expect("a list");
+                let place = list.iter().position(|x| x["id"] == *d);
+                let mut new = b.clone();
+                new["id"] = json!(d);
+                match (method, place) {
+                    ("PUT", Some(i)) => list[i] = new,
+                    ("PUT", None) => list.push(new),
+                    (_, Some(i)) => drop(list.remove(i)),
+                    _ => return missing,
+                }
+            }
+            _ => return missing,
+        }
+        c["version"] = json!(c["version"].as_i64().unwrap_or(0) + 1);
+        (200, c.clone())
+    }
+
     fn answer(&mut self, method: &str, target: &str, b: &Value) -> (u16, Value) {
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let q = |k: &str| query.split('&').find_map(|p| p.strip_prefix(k)?.strip_prefix('=')).unwrap_or_default().to_string();
@@ -189,6 +264,21 @@ impl World {
                 self.charts = (self.charts.0 + 1, b["workspace"].clone());
                 (200, json!({ "workspace": { "version": self.charts.0, "workspace": self.charts.1 } }))
             }
+            (_, ["v1", "charts", ..]) => self.shared(method, &parts[2..], q("expected_version").parse().ok(), b),
+            ("GET", ["v1", "providers"]) => (200, json!({ "providers": [{ "id": 4, "name": "Alex Practice", "charts": 1, "following": self.follows.contains(&4) }] })),
+            ("PUT" | "DELETE", ["v1", "follows", who]) => {
+                let who: i64 = who.parse().unwrap_or(0);
+                self.follows.retain(|f| *f != who);
+                if method == "PUT" {
+                    self.follows.push(who);
+                }
+                (200, json!({}))
+            }
+            ("POST", ["v1", "ai", "decide"]) => (200, json!({ "decision": decision(b["symbol"].as_str().unwrap_or("GER40"), "BUY", true) })),
+            ("POST", ["v1", "ai", "ask"]) => (200, json!({ "answer": {
+                "question": b["question"], "intent": "trade", "symbol": b["symbol"], "answer": "A made-up answer: the last hour closed above the range, so a small buy fits.",
+                "bullets": ["The stop goes under the last low", "Wait if the spread widens"], "decision": decision(b["symbol"].as_str().unwrap_or("GER40"), "BUY", true), "discipline_tip": "Two losses in a row is a good time to stop.",
+            } })),
             ("GET", ["v1", "me", "account-leases"]) => (200, json!({ "leases": [] })),
             ("GET", ["v1", "me", "alerts"]) => (200, json!({ "alerts": self.alerts })),
             ("POST", ["v1", "me", "alerts"]) => {
@@ -303,6 +393,20 @@ impl World {
     }
 }
 
+/// What a pretend AI makes of a market.
+fn decision(symbol: &str, action: &str, may: bool) -> Value {
+    let (bid, ask) = price(symbol, now() as f64 / 1000.0);
+    let (up, r) = (if action == "SELL" { -1.0 } else { 1.0 }, bid * 0.002);
+    json!({
+        "symbol": symbol, "mode": "auto", "action": action, "p_buy": 0.61, "p_sell": 0.17, "p_flat": 0.22, "model_unseen_pf": 1.31, "matched_rule": "Close above the last hour’s high in the London morning",
+        "entry": ask, "stop_loss": ask - up * r, "take_profit": ask + up * r * 2.0, "rr": 2.0,
+        "exit_plan": { "sl": ask - up * r, "sl_reason": "Under the last low.", "tp1": ask + up * r, "tp1_rr": 1.0, "tp1_reason": "At the middle of the range.", "tp2": ask + up * r * 2.0, "tp2_rr": 2.0, "tp2_reason": "At yesterday’s high.", "breakeven_trigger": "Once the first target is reached.", "trailing_rule": "Under each new low." },
+        "top_drivers": [{ "feature": "Trend over an hour", "value": 0.42, "contribution": 0.2, "note": "Rising since the open." }, { "feature": "Spread", "value": -0.05, "contribution": -0.01, "note": "Normal for the time of day." }],
+        "discipline": { "allow_execution": may, "score": if may { 92 } else { 55 }, "blocks": if may { json!([]) } else { json!(["The spread is wider than your limit"]) } },
+        "explanation": if action == "WAIT" { "Nothing clear on any timeframe." } else { "Made up for practice: the hour and the quarter hour agree." },
+    })
+}
+
 const POWERS: [&str; 19] = [
     "users.view", "users.manage", "users.promote", "roles.manage", "accounts.view", "channels.grant", "channels.label", "channels.trailing", "channels.manage", "channels.offer", "profiles.manage", "live.manage",
     "events.manage", "traders.manage", "branding.manage", "audit.view", "audit.view_all", "tenants.manage", "sessions.revoke",
@@ -356,13 +460,20 @@ fn sample(path: &str, past: &str) -> Option<Value> {
         "/v1/me/calendar-feed" => json!({ "active": false, "path": "" }),
         "/v1/traders" | "/v1/admin/traders" => json!({ "traders": [trader] }),
         "/v1/traders/4" => json!({ "trader": trader, "path": trader["path"] }),
+        "/v1/ai/models" => json!({
+            "supported_symbols": ["GER40", "XAUUSD", "US100"],
+            "models": [{ "symbol": "GER40", "horizon": "1 hour", "params": 48_210, "unseen_pf": 1.31, "unseen_net_r": 42.5 }],
+            "rules": [{ "symbol": "XAUUSD", "side": "sell", "horizon_tag": "15 minutes", "rule_text": "A close back under yesterday’s high.", "unseen_pf": 1.12, "unseen_net_r": -3.2 }],
+            "teachings": [{ "symbol": "GER40", "side": "long", "horizon": "1 hour", "plain_english": "Buy the first close above the morning range.", "unseen_pf": 1.2, "unseen_net_r": 11.0, "pine_script": "//@version=5", "rust_code": "fn signal() {}" }],
+        }),
+        "/v1/ai/scan" => json!({ "decisions": [decision("XAUUSD", "WAIT", false), decision("GER40", "BUY", true), decision("US100", "SELL", false)] }),
         "/v1/market/calendar" => json!({ "events": [{ "name": "Consumer prices", "currency": "USD", "importance": "high", "timestamp": now() / 1000 + 7200, "forecast": "2.4%", "previous": "2.6%" }] }),
         "/v1/signals" => json!({ "events": [call] }),
         "/v1/channels" => json!({ "channels": [{ "id": 1, "name": "Pulse", "setup": { "max_layers": 2 } }] }),
         "/v1/scripts" | "/v1/scripts/examples" | "/v1/scripts/marketplace" => json!({ "scripts": [] }),
         "/v1/admin/members" => json!({ "members": [person] }),
         "/v1/admin/users" => json!({ "users": [person] }),
-        "/v1/admin/roles" => json!({ "roles": [{ "key": "customer", "name": "Customer", "builtin": true, "users": 40, "capabilities": [], "editable_by_you": true }, { "key": "support", "name": "Support", "users": 2, "capabilities": ["users.view"], "editable_by_you": true }] }),
+        "/v1/admin/roles" => json!({ "roles": [{ "key": "customer", "name": "Customer", "builtin": true, "users": 40, "capabilities": [], "editable_by_you": true }, { "key": "support", "name": "Support", "users": 2, "capabilities": ["users.view", "sessions.revoke", "app.test_builds"], "editable_by_you": true }] }),
         "/v1/admin/accounts" => json!({ "accounts": [{ "login": 12_345, "server": "Sim-Demo", "mode": "demo", "user_id": 7 }] }),
         "/v1/admin/channels" => json!({ "channels": [{ "channel_id": 1, "name": "Pulse", "label": "", "live": true, "default_symbol": "XAUUSD", "trailing_allowed": true }] }),
         "/v1/admin/users/7/grants" => json!({ "grants": [], "entitled_channels": [1] }),

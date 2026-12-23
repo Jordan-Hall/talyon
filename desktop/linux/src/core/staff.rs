@@ -59,6 +59,48 @@ pub fn grantable(may: Vec<String>, platform: bool) -> Vec<String> {
     may.into_iter().filter(|c| platform || !PLATFORM_ONLY.contains(&c.as_str())).collect()
 }
 
+/// What a power lets someone do, in plain words. The key is only for the hub.
+pub fn power(key: &str) -> String {
+    match key {
+        "users.view" => "See members and users",
+        "users.manage" => "Add and change members and users",
+        "users.promote" => "Change people’s roles",
+        "roles.manage" => "Make and change roles",
+        "accounts.view" => "See MT5 accounts",
+        "channels.grant" => "Give people channels",
+        "channels.label" => "Rename channels",
+        "channels.trailing" => "Allow trailing stops by channel",
+        "channels.manage" => "Run every signal channel",
+        "channels.offer" => "Offer channels to brands",
+        "profiles.manage" => "Manage broker profiles",
+        "live.manage" => "Schedule live calls",
+        "events.manage" => "Run hubs and events",
+        "traders.manage" => "Edit trader profiles",
+        "branding.manage" => "Change branding and the bot",
+        "audit.view" => "Read the audit log",
+        "audit.view_all" => "Read every brand’s log",
+        "tenants.manage" => "Manage every brand",
+        "sessions.revoke" => "Sign people out",
+        "push.manage" => "Manage devices for messages",
+        "signals.view_all" => "See every signal",
+        "app.test_builds" => "Get test versions of the app",
+        // One from a newer hub.
+        _ => return super::json::capital(&key.replace(['.', '_'], " ")),
+    }
+    .into()
+}
+
+/// A role's name; without one, its key as words.
+pub fn role_name(name: &str, key: &str) -> String {
+    if name.trim().is_empty() { super::json::capital(&key.replace(['_', '-'], " ")) } else { name.trim().into() }
+}
+
+/// Powers in one line: "See MT5 accounts, sign people out".
+pub fn powers(keys: &[String]) -> String {
+    let small = |w: String| w.chars().enumerate().map(|(i, c)| if i == 0 { c.to_ascii_lowercase() } else { c }).collect::<String>();
+    keys.iter().enumerate().map(|(i, k)| if i == 0 { power(k) } else { small(power(k)) }).collect::<Vec<_>>().join(", ")
+}
+
 // ---- what staff type --------------------------------------------------------------
 
 /// This computer's clock: local date and time to unix seconds, or none for a
@@ -536,6 +578,19 @@ mod tests {
 
     fn v(all: &[&str]) -> Vec<String> {
         all.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn every_power_of_the_hub_has_plain_words() {
+        let hub = include_str!("../../../../crates/talyon-hub/src/caps.rs");
+        let keys: Vec<&str> = hub.lines().filter(|l| l.contains(", Tenant, \"") || l.contains(", Platform, \"")).filter_map(|l| l.split('"').nth(1)).collect();
+        assert!(keys.len() > 20);
+        for k in keys {
+            assert_ne!(power(k), crate::core::json::capital(&k.replace(['.', '_'], " ")), "{k}");
+        }
+        assert_eq!(power("new.thing_here"), "New thing here");
+        assert_eq!(powers(&["accounts.view".into(), "sessions.revoke".into()]), "See MT5 accounts, sign people out");
+        assert_eq!((role_name("", "help_desk"), role_name("Support", "x")), ("Help desk".into(), "Support".into()));
     }
 
     #[test]

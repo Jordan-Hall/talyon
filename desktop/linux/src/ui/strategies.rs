@@ -980,7 +980,7 @@ impl Builder {
         let (back, next) = (self.clone(), self.clone());
         let feet = wrapped(&[&usable(button("Back", move || back.turn_to(back.d.step.get().saturating_sub(1))), step > 0)]);
         if step + 1 < STEPS.len() {
-            feet.insert(&primary("Next", move || next.turn_to(next.d.step.get() + 1)), -1);
+            feet.append(&primary("Next", move || next.turn_to(next.d.step.get() + 1)));
         }
         all.append(&feet);
         self.look();
@@ -1115,7 +1115,7 @@ impl Builder {
         });
         let feet = wrapped(&[&read]);
         if pine {
-            feet.insert(&go_button("Open Pine Studio", "/scripts/studio"), -1);
+            feet.append(&go_button("Open Pine Studio", "/scripts/studio"));
         }
         let c = card(&[&quiet(st::way_line(way)), &row_box]);
         if !pine {
@@ -1198,7 +1198,7 @@ impl Builder {
             if f.is_switch() {
                 under.append(&w);
             } else {
-                side.insert(&w, -1);
+                side.append(&w);
             }
         }
         side.set_visible(side.first_child().is_some());
@@ -1313,7 +1313,7 @@ impl Builder {
         if all.len() > 1 {
             let w = wrapped(&[&self.ask(s, &st::combine(), &whole, "", true)]);
             if json_text(s, "combine") != "any" {
-                w.insert(&self.ask(s, &st::within(), &whole, "", false), -1);
+                w.append(&self.ask(s, &st::within(), &whole, "", false));
             }
             out.push(card(&[&w]).upcast());
         }

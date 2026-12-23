@@ -52,31 +52,12 @@ pub fn line(items: &[&dyn AsRef<gtk::Widget>]) -> gtk::Box {
 }
 
 /// Side by side, and onto the next line when there is no room.
-pub fn wrapped(items: &[&dyn AsRef<gtk::Widget>]) -> gtk::FlowBox {
-    flow(8, 1, 12, items)
+pub fn wrapped(items: &[&dyn AsRef<gtk::Widget>]) -> gtk::Box {
+    super::columns::wrapped(8, items)
 }
 
 /// Cards side by side while there is room for them.
 pub use super::columns::columns;
-
-fn flow(gap: u32, least: u32, most: u32, items: &[&dyn AsRef<gtk::Widget>]) -> gtk::FlowBox {
-    let f = gtk::FlowBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .column_spacing(gap)
-        .row_spacing(gap)
-        .min_children_per_line(least)
-        .max_children_per_line(most)
-        .build();
-    for w in items {
-        // The box around each is not something to stop at with the keyboard.
-        let child = gtk::FlowBoxChild::builder().child(w.as_ref()).focusable(false).build();
-        f.insert(&child, -1);
-    }
-    if most > 2 {
-        f.set_halign(gtk::Align::Start);
-    }
-    f
-}
 
 pub fn clear(b: &gtk::Box) {
     while let Some(c) = b.first_child() {
@@ -168,11 +149,9 @@ pub fn figure(name: &str, value: &str) -> gtk::Box {
     stack(2, &[&quiet(name), &v])
 }
 
-pub fn figures(items: &[(&str, String)]) -> gtk::FlowBox {
+pub fn figures(items: &[(&str, String)]) -> gtk::Box {
     let all: Vec<gtk::Box> = items.iter().filter(|i| !i.0.is_empty()).map(|(n, v)| figure(n, v)).collect();
-    let f = wrapped(&all.iter().map(|b| b as &dyn AsRef<gtk::Widget>).collect::<Vec<_>>());
-    f.set_column_spacing(28);
-    f
+    super::columns::wrapped(28, &all.iter().map(|b| b as &dyn AsRef<gtk::Widget>).collect::<Vec<_>>())
 }
 
 /// Colours a result. Its arrow and sign say the same without the colour.
@@ -236,7 +215,7 @@ pub fn go_button(label: &str, to: &str) -> gtk::Button {
 }
 
 /// A choice among a few, all on screen. The one chosen is ticked, not only coloured.
-pub fn chips(all: &[(&str, &str)], chosen: &str, f: impl Fn(&str) + 'static) -> gtk::FlowBox {
+pub fn chips(all: &[(&str, &str)], chosen: &str, f: impl Fn(&str) + 'static) -> gtk::Box {
     let f = Rc::new(f);
     let made: Vec<gtk::Button> = all
         .iter()
@@ -312,7 +291,7 @@ pub fn problem(s: &str) {
 fn say(title: &str, body: &str) {
     let d = adw::AlertDialog::new(Some(title).filter(|t| !t.is_empty()), Some(body));
     d.add_response("ok", "OK");
-    d.present(Some(&app().window));
+    d.present(Some(&app().front()));
 }
 
 pub fn ask(title: &str, body: &str, yes: &str, danger: bool, f: impl Fn() + 'static) {
@@ -326,7 +305,7 @@ pub fn ask(title: &str, body: &str, yes: &str, danger: bool, f: impl Fn() + 'sta
         d.set_default_response(Some("yes"));
     }
     d.connect_response(Some("yes"), move |_, _| f());
-    d.present(Some(&app().window));
+    d.present(Some(&app().front()));
 }
 
 /// A small form over the window. `make` says what is wrong, or what to do;
@@ -393,7 +372,7 @@ pub fn form(title: &str, body: &impl IsA<gtk::Widget>, yes: &str, make: impl Fn(
             }
         });
     });
-    d.present(Some(&app().window));
+    d.present(Some(&app().front()));
     d
 }
 
@@ -723,7 +702,7 @@ pub fn ticks<A: AsRef<str>, B: AsRef<str>>(title: &str, all: &[(A, B)], on: &[St
             };
             f(now);
         });
-        boxes.insert(&c, -1);
+        boxes.append(&c);
     }
     if title.is_empty() { stack(4, &[&boxes]) } else { stack(4, &[&text(title), &boxes]) }
 }
@@ -755,7 +734,7 @@ pub fn open_file(title: &str, what: &str, kinds: &[&str], f: impl FnOnce(std::pa
     filter.set_name(Some(what));
     kinds.iter().for_each(|k| filter.add_suffix(k));
     let d = gtk::FileDialog::builder().title(title).default_filter(&filter).build();
-    d.open(Some(&app().window), gtk::gio::Cancellable::NONE, move |r| {
+    d.open(Some(&app().front()), gtk::gio::Cancellable::NONE, move |r| {
         if let Some(p) = r.ok().and_then(|f| f.path()) {
             f(p);
         }

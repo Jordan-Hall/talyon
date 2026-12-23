@@ -252,3 +252,53 @@ fn switching_accounts_never_carries_an_order_across() {
     r.desk.remove(&a.id);
     assert!(r.desk.active().is_none() && r.secrets.get(&format!("mt5-password:{}", a.id)).is_none());
 }
+
+#[test]
+fn the_chart_is_the_same_on_every_app_and_a_copied_chart_follows_its_owner() {
+    use crate::core::chart_sync::{Changed, merge, take};
+    use crate::core::chart_view::AppState;
+    use crate::core::drawings::{Drawing, Kind, Set};
+
+    let r = rig();
+    r.desk.sign_in("sam@example.com", "practice-pass").unwrap();
+    let phone = json!({ "chart_scale": "log", "phone_only": { "x": 1.1 }, "drawings": { "XAUUSD": [{ "id": "p", "tool": "text", "text": "From the phone", "points": [{ "time": 10, "price": 4000.1 }] }, { "id": "k", "tool": "pitchfork" }] } });
+    r.hub.world.lock().unwrap().charts = (3, phone);
+    let mut me = AppState::default();
+    let line = Drawing::new(Kind::Horizontal, 20, 4010.5);
+    me.drawings.insert("XAUUSD".into(), Set::of(vec![line.clone()]).to_json());
+    let sync = |me: &mut AppState| {
+        let was = me.clone();
+        let news = r.desk.edit_workspace(|saved| Ok(merge(saved, &was, 7))).unwrap();
+        take(me, &was, news)
+    };
+    let first = sync(&mut me);
+    assert!(first.view && me.panes[0].view.log);
+    assert_eq!(Set::read(&me.drawings["XAUUSD"]).items.iter().map(|d| d.words.as_str()).collect::<Vec<_>>(), ["From the phone", ""]);
+    {
+        let w = r.hub.world.lock().unwrap();
+        assert_eq!((w.charts.0, &w.charts.1["phone_only"]), (4, &json!({ "x": 1.1 })));
+        assert_eq!(w.charts.1["drawings"]["XAUUSD"][1], json!({ "id": "k", "tool": "pitchfork" }));
+        assert_eq!(w.charts.1["drawings"]["XAUUSD"][2]["id"], json!(line.id));
+    }
+    // With nothing new on either side, nothing is saved.
+    assert_eq!(sync(&mut me), Changed::default());
+    assert_eq!(r.hub.world.lock().unwrap().charts.0, 4);
+
+    // Alex's drawings are only on the chart once they are copied.
+    r.desk.refresh_copied().unwrap();
+    assert!(r.desk.copied("XAUUSD", "M15").is_empty());
+    assert!(!r.desk.change_chart("PUT", "/v1/charts/1/copy?expected_version=9", None).unwrap());
+    assert!(r.desk.change_chart("PUT", "/v1/charts/1/copy?expected_version=1", None).unwrap());
+    let words = |tf: &str| r.desk.copied("XAUUSD", tf).into_iter().map(|d| d.words).collect::<Vec<_>>();
+    assert_eq!((words("M15"), words("H1")), (vec!["Weekly high".into(), "Demand".into(), "Wait for the close".into()], vec!["Weekly high".to_string(), "Demand".into()]));
+    assert!(r.desk.copied("EURUSD", "M15").is_empty());
+    {
+        let mut w = r.hub.world.lock().unwrap();
+        w.shared[0]["drawings"][0]["text"] = json!("Moved up");
+        w.shared[0]["version"] = json!(2);
+    }
+    r.desk.refresh_copied().unwrap();
+    assert_eq!(words("H1")[0], "Moved up");
+    r.desk.sign_out();
+    assert!(r.desk.copied("XAUUSD", "M15").is_empty());
+}

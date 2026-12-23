@@ -256,7 +256,7 @@ fn draw(host: &gtk::Box, t: &Rc<RefCell<T>>) {
     if now.kind != Kind::Market {
         let prices = wrapped(&[&field(if now.kind == Kind::StopLimit { "Price that sets it off" } else { "Price" }, now.price, step, "", |t, v| t.price = v).row]);
         if now.kind == Kind::StopLimit {
-            prices.insert(&field("Limit price", now.limit, step, "", |t, v| t.limit = v).row, -1);
+            prices.append(&field("Limit price", now.limit, step, "", |t, v| t.limit = v).row);
         }
         c.append(&prices);
         c.append(&ends(now.ends, again.clone()));
@@ -288,7 +288,7 @@ fn draw(host: &gtk::Box, t: &Rc<RefCell<T>>) {
         let e = size.entry.clone();
         let b = button(&if now.by == SizeBy::Percent { format!("{}%", plain(v)) } else { plain(v) }, move || e.set_text(&plain(v)));
         b.set_valign(gtk::Align::End);
-        sizes.insert(&b, -1);
+        sizes.append(&b);
     }
     c.append(&sizes);
 

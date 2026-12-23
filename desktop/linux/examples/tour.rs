@@ -7,7 +7,7 @@
 //! four accent colours, as in deploy/desktop.
 //!
 //! A step is one line: `go /trade`, `press Buy`, `maybe OK`, `shut` (the menus), `open Edit`, `type Email = sam@example.com`,
-//! `wait 500`, `shot name`, `size 900 700`, `dark`, `light`, `say` (what is on screen, in words).
+//! `front` (a picture of the newest chart window), `wait 500`, `shot name`, `size 900 700`, `dark`, `light`, `say` (what is on screen, in words).
 
 use adw::prelude::*;
 use gtk::glib;
@@ -17,6 +17,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
+use talyon_desktop::core::chart_view::Theme;
 use talyon_desktop::ui::app::{app, started};
 
 const STEPS: &str = include_str!("tour.txt");
@@ -40,13 +41,23 @@ fn shown() -> Vec<gtk::Widget> {
         all(&w, &mut here);
         found.extend(here);
     }
-    if let Some(d) = app().window.visible_dialog() {
+    for d in dialogs() {
         let mut here = vec![];
         all(d.upcast_ref(), &mut here);
         here.append(&mut found);
         found = here;
     }
     found
+}
+
+/// A question may be over any of the app's windows.
+fn dialogs() -> Vec<adw::Dialog> {
+    gtk::Window::list_toplevels().iter().filter_map(|w| w.downcast_ref::<adw::ApplicationWindow>()?.visible_dialog()).collect()
+}
+
+/// The chart's own window opened last.
+fn newest() -> Option<adw::ApplicationWindow> {
+    gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<adw::ApplicationWindow>().ok()).filter(|w| *w != app().window && w.is_visible()).last()
 }
 
 fn words_in(w: &gtk::Widget) -> String {
@@ -89,6 +100,23 @@ fn press(what: &str) -> bool {
 
 fn open(what: &str) -> bool {
     shown().iter().filter_map(|w| w.downcast_ref::<gtk::Expander>()).find(|e| !e.is_expanded() && e.label().is_some_and(|l| l.starts_with(what))).map(|e| e.set_expanded(true)).is_some()
+}
+
+/// Presses the largest chart at one place and lets go at another, as parts of
+/// its width and height: `chart 0.3 0.4 0.6 0.5`.
+fn hand(what: &str) -> bool {
+    let v: Vec<f64> = what.split(' ').filter_map(|n| n.parse().ok()).collect();
+    let Some(area) = shown().into_iter().filter(|w| w.is::<gtk::DrawingArea>()).max_by_key(|w| w.width() * w.height()) else { return false };
+    let all: Vec<glib::Object> = area.observe_controllers().iter::<glib::Object>().flatten().collect();
+    let Some(hand) = all.iter().find(|c| c.is::<gtk::GestureDrag>()) else { return false };
+    let (w, h) = (f64::from(area.width()), f64::from(area.height()));
+    let by = ((v[2] - v[0]) * w, (v[3] - v[1]) * h);
+    hand.emit_by_name::<()>("drag-begin", &[&(v[0] * w), &(v[1] * h)]);
+    for part in 1..=4 {
+        hand.emit_by_name::<()>("drag-update", &[&(by.0 * f64::from(part) / 4.0), &(by.1 * f64::from(part) / 4.0)]);
+    }
+    hand.emit_by_name::<()>("drag-end", &[&by.0, &by.1]);
+    true
 }
 
 /// Drags on the chart as a mouse would: `line 1 60` takes the first line that
@@ -187,6 +215,8 @@ fn step(line: &str, folder: &std::path::Path) -> (u64, bool) {
         }
         "press" => press(rest),
         "drag" => drag(rest),
+        "chart" => hand(rest),
+        "front" => newest().is_some_and(|w| save(w.upcast_ref(), &folder.join(format!("{rest}.png"))).is_ok()),
         // Only there on some computers, such as the note about a missing keyring.
         "maybe" => {
             press(rest);
@@ -214,11 +244,13 @@ fn step(line: &str, folder: &std::path::Path) -> (u64, bool) {
             true
         }
         "dark" => {
-            adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+            app().change(|s| s.theme = Theme::Dark);
+            app().look();
             true
         }
         "light" => {
-            adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceLight);
+            app().change(|s| s.theme = Theme::Light);
+            app().look();
             true
         }
         "say" => {
@@ -257,10 +289,8 @@ fn main() -> glib::ExitCode {
             let Some(line) = left.borrow_mut().pop() else {
                 println!("done, {} steps did not work", missed.borrow());
                 // Closing the window with a dialog open only closes the dialog.
-                while let Some(d) = app().window.visible_dialog() {
-                    d.force_close();
-                }
-                return app().window.close();
+                dialogs().iter().for_each(|d| d.force_close());
+                return app().quit();
             };
             let (wait, ok) = step(&line, &folder);
             println!("{} {line}", if ok { "ok  " } else { "MISS" });

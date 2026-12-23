@@ -144,7 +144,7 @@ fn market_list(m: &Rc<M>, again: &Again) -> gtk::Widget {
     } else if m.map.get() {
         let f = wrapped(&[]);
         for s in &all {
-            f.insert(&tile(m, s), -1);
+            f.append(&tile(m, s));
         }
         out.append(&f);
     } else {
@@ -295,7 +295,7 @@ fn adding(again: &Again) -> gtk::Box {
             if on {
                 b.add_css_class("chosen");
             }
-            f.insert(&named(b, &if on { format!("{}, on your list. Take it off", friendly(&s)) } else { format!("Add {}", friendly(&s)) }), -1);
+            f.append(&named(b, &if on { format!("{}, on your list. Take it off", friendly(&s)) } else { format!("Add {}", friendly(&s)) }));
         }
         host.append(&f);
     }
@@ -441,15 +441,15 @@ fn alert_form(old: Option<Value>, done: impl Fn() + 'static) -> gtk::Widget {
         })]);
         match now.kind.as_str() {
             "pct_move" => {
-                row.insert(&type_to("Move, %", &now.percent, |f, v| f.percent = v), -1);
-                row.insert(&pick_to("Within", &WINDOWS, &now.window, |f, v| f.window = v), -1);
-                row.insert(&pick_to("Direction", &DIRECTIONS, &now.direction, |f, v| f.direction = v), -1);
+                row.append(&type_to("Move, %", &now.percent, |f, v| f.percent = v));
+                row.append(&pick_to("Within", &WINDOWS, &now.window, |f, v| f.window = v));
+                row.append(&pick_to("Direction", &DIRECTIONS, &now.direction, |f, v| f.direction = v));
             }
             "cross" => {
-                row.insert(&type_to("Price", &now.level, |f, v| f.level = v), -1);
-                row.insert(&pick_to("Direction", &DIRECTIONS, &now.direction, |f, v| f.direction = v), -1);
+                row.append(&type_to("Price", &now.level, |f, v| f.level = v));
+                row.append(&pick_to("Direction", &DIRECTIONS, &now.direction, |f, v| f.direction = v));
             }
-            "above" | "below" => row.insert(&type_to("Price", &now.level, |f, v| f.level = v), -1),
+            "above" | "below" => row.append(&type_to("Price", &now.level, |f, v| f.level = v)),
             _ => {}
         }
         row.upcast()
@@ -510,7 +510,7 @@ fn alert_form(old: Option<Value>, done: impl Fn() + 'static) -> gtk::Widget {
     save.add_css_class("suggested-action");
     let acts = wrapped(&[&save]);
     if !new {
-        acts.insert(&button("Cancel", move || done()), -1);
+        acts.append(&button("Cancel", move || done()));
     }
     card(&[
         &heading(if new { "New alert" } else { "Edit this alert" }),

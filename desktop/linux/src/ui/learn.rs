@@ -130,10 +130,10 @@ fn coach(v: &Value) -> gtk::Box {
         let (title, track, drill) = (json_text(r, "title"), json_text(r, "track_id"), json_text(r, "drill_id"));
         let acts = wrapped(&[]);
         if !track.is_empty() {
-            acts.insert(&named(button("Open the course", move || app().go(&format!("/training/{track}"))), &format!("Open the course for {title}")), -1);
+            acts.append(&named(button("Open the course", move || app().go(&format!("/training/{track}"))), &format!("Open the course for {title}")));
         }
         if !drill.is_empty() {
-            acts.insert(&named(button("Open the drill", move || open_drill(&drill)), &format!("Open the drill for {title}")), -1);
+            acts.append(&named(button("Open the drill", move || open_drill(&drill)), &format!("Open the drill for {title}")));
         }
         c.append(&two(&format!("{}{title}", if json_text(r, "severity") == "high" { "▲ " } else { "" }), &json_text(r, "detail")));
         c.append(&acts);
@@ -349,7 +349,7 @@ impl Track {
         }
         let video = json_text(l, "video_url");
         if !video.is_empty() {
-            acts.insert(&named(button("Watch the video", move || open_link(&video)), "Watch the video. Opens your browser"), -1);
+            acts.append(&named(button("Watch the video", move || open_link(&video)), "Watch the video. Opens your browser"));
         }
         if acts.first_child().is_some() {
             c.append(&acts);
@@ -360,9 +360,9 @@ impl Track {
         words(l, "key_takeaways").iter().for_each(|k| c.append(&text(&format!("• {k}"))));
         let feet = wrapped(&[]);
         if !app().desk.signed_in() {
-            feet.insert(&button("Sign in to mark it done", sign_in), -1);
+            feet.append(&button("Sign in to mark it done", sign_in));
         } else if read {
-            feet.insert(&strong("✓ Done"), -1);
+            feet.append(&strong("✓ Done"));
         } else {
             let (x, g, id) = (self.clone(), a.clone(), json_text(l, "id"));
             let mark = primary("Mark as done", move || {
@@ -378,20 +378,20 @@ impl Track {
                     Err(e) => problem(&e),
                 });
             });
-            feet.insert(&usable(mark, clear), -1);
+            feet.append(&usable(mark, clear));
         }
         if more {
             let (x, g) = (self.clone(), a.clone());
-            feet.insert(&button("Next lesson", move || {
+            feet.append(&button("Next lesson", move || {
                 x.at.set(x.at.get() + 1);
                 g.draw();
-            }), -1);
+            }));
         }
         c.append(&feet);
         c
     }
 
-    fn listen(self: &Rc<Self>, acts: &gtk::FlowBox, said: String) {
+    fn listen(self: &Rc<Self>, acts: &gtk::Box, said: String) {
         let speed = Rc::new(Cell::new(0));
         let (x, s) = (self.clone(), speed.clone());
         let b = gtk::Button::with_label("Listen");
@@ -415,8 +415,8 @@ impl Track {
                 _ => glib::ControlFlow::Break,
             });
         });
-        acts.insert(&b, -1);
-        acts.insert(&pick("Speed", &[("0", "Normal speed"), ("25", "Faster"), ("50", "Fastest")], "0", move |v| speed.set(v.parse().unwrap_or(0))), -1);
+        acts.append(&b);
+        acts.append(&pick("Speed", &[("0", "Normal speed"), ("25", "Faster"), ("50", "Fastest")], "0", move |v| speed.set(v.parse().unwrap_or(0))));
     }
 
     fn quiz(self: &Rc<Self>, t: &Value, clear: bool) -> gtk::Box {
@@ -755,13 +755,13 @@ fn calculators() -> gtk::Box {
 }
 
 /// Boxes for numbers that all lead to the same sum.
-fn boxes(all: &[(&str, String)], work_out: Rc<dyn Fn(&[f64])>) -> (gtk::FlowBox, Vec<gtk::Entry>) {
+fn boxes(all: &[(&str, String)], work_out: Rc<dyn Fn(&[f64])>) -> (gtk::Box, Vec<gtk::Entry>) {
     let row = wrapped(&[]);
     let made: Vec<gtk::Entry> = all
         .iter()
         .map(|(label, value)| {
             let (b, e) = field(label, value, "", 10);
-            row.insert(&b, -1);
+            row.append(&b);
             e
         })
         .collect();
@@ -910,10 +910,10 @@ fn call(c: &Value) -> gtk::Box {
     let acts = wrapped(&[]);
     if may && !join.is_empty() && !cancelled && now < end {
         let j = join.clone();
-        acts.insert(&named(primary("Join the call", move || open_link(&j)), &format!("Join {title}. Opens your browser")), -1);
+        acts.append(&named(primary("Join the call", move || open_link(&j)), &format!("Join {title}. Opens your browser")));
     }
     if may && !recording.is_empty() {
-        acts.insert(&named(button("Watch the recording", move || open_link(&recording)), &format!("Watch the recording of {title}. Opens your browser")), -1);
+        acts.append(&named(button("Watch the recording", move || open_link(&recording)), &format!("Watch the recording of {title}. Opens your browser")));
     }
     if acts.first_child().is_some() {
         b.append(&acts);
@@ -1043,10 +1043,10 @@ fn feed() -> gtk::Widget {
             })]);
             if active {
                 let g = again.clone();
-                acts.insert(&work_button("Stop the link", || {
+                acts.append(&work_button("Stop the link", || {
                     let d = app_desk();
                     Some(job(move || d.0.ask_hub("DELETE", "/v1/me/calendar-feed", None).map(|_| "The link no longer works.".into())))
-                }, move || g()), -1);
+                }, move || g()));
             }
             c.append(&acts);
             c.upcast()
@@ -1148,13 +1148,13 @@ fn event(e: &Value, again: &Reload) -> gtk::Box {
     }
     let (join, acts) = (json_text(e, "join_url"), wrapped(&[]));
     if !join.is_empty() && !over {
-        acts.insert(&named(button("Join online", move || open_link(&join)), &format!("Join {title}. Opens your browser")), -1);
+        acts.append(&named(button("Join online", move || open_link(&join)), &format!("Join {title}. Opens your browser")));
     }
     if booking == "booked" && !over {
-        acts.insert(&named(button("Save for my calendar…", move || {
+        acts.append(&named(button("Save for my calendar…", move || {
             let d = app_desk();
             save_file("event.ics", move || d.0.picture(&format!("/v1/events/{id}/ics")));
-        }), &format!("Save {title} for my calendar")), -1);
+        }), &format!("Save {title} for my calendar")));
     }
     if acts.first_child().is_some() {
         c.append(&acts);
@@ -1244,7 +1244,7 @@ fn trader(one: &Rc<Cell<i64>>, a: &Again) -> gtk::Widget {
                 c.append(&if faint { quiet(&s) } else { text(&s) });
             }
         }
-        c.append(&wrapped(&[&follow(t, again)]));
+        c.append(&wrapped(&[&follow(t, again), &named(go_button("Charts they share", "/shared-charts"), &format!("Charts {name} shares"))]));
         let b = stack(14, &[&c]);
         let notes = json_text(t, "learning_notes");
         if !notes.is_empty() {

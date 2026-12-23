@@ -152,11 +152,10 @@ fn rule_card(line: &Value, waiting: Option<&Value>, now: i64, book: &Rc<Value>, 
     let odd = draft.is_none();
     if let Some(d) = draft {
         let (b, a) = (book.clone(), again.clone());
-        acts.insert(&named(button("Edit", move || rule_form(d.clone(), None, b.clone(), a.clone())), &format!("Edit: {said}")), -1);
+        acts.append(&named(button("Edit", move || rule_form(d.clone(), None, b.clone(), a.clone())), &format!("Edit: {said}")));
     }
     let (s, a) = (said.clone(), again.clone());
-    acts.insert(
-        &named(
+    acts.append(&named(
             button("Remove", move || {
                 let when = if now_ms() < free { "It is less than a day old, so it comes off now." } else { "It comes off in 24 hours. You can change your mind until then." };
                 let (id, a) = (id.clone(), a.clone());
@@ -172,9 +171,7 @@ fn rule_card(line: &Value, waiting: Option<&Value>, now: i64, book: &Rc<Value>, 
                 });
             }),
             &format!("Remove: {said}"),
-        ),
-        -1,
-    );
+        ));
     c.append(&acts);
     if odd {
         c.append(&quiet("This one was written on another device and can only be removed here."));
@@ -433,7 +430,7 @@ fn rule_fields(d: &Rc<RefCell<Draft>>, look: &Rc<impl Fn() + 'static>, again: &A
         let quick = wrapped(&[]);
         for q in info.quick {
             let (e, q) = (e.clone(), plain(*q));
-            quick.insert(&button(&q.clone(), move || e.set_text(&q)), -1);
+            quick.append(&button(&q.clone(), move || e.set_text(&q)));
         }
         quick.set_valign(gtk::Align::End);
         all.append(&line(&[&b, &quick]));
@@ -511,7 +508,7 @@ fn rule_fields(d: &Rc<RefCell<Draft>>, look: &Rc<impl Fn() + 'static>, again: &A
         if on {
             b.add_css_class("chosen");
         }
-        days.insert(&b, -1);
+        days.append(&b);
     }
     all.append(&days);
     let zone = quietly(|d, v| d.zone = v);

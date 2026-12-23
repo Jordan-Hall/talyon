@@ -22,6 +22,9 @@ use crate::core::scripts;
 use crate::core::studies::{Drawn, compute};
 use crate::core::viewport::Viewport;
 
+/// One market's drawings, which every chart of that market shares.
+pub type Shared = Rc<RefCell<Set>>;
+
 /// What a press took hold of, until it is let go.
 #[derive(Clone)]
 enum Hold {
@@ -50,7 +53,9 @@ struct S {
     scripts: Vec<(String, String, Rc<Value>)>,
     worked_out: Option<Instant>,
     stale: bool,
-    set: Set,
+    set: Shared,
+    /// Other members' drawings, which are only looked at.
+    copied: Vec<Drawing>,
     chosen: Option<String>,
     lines: Vec<PriceLine>,
     notes: Vec<Note>,
@@ -78,6 +83,8 @@ pub enum Heard {
     Placed(String, ChartBox),
     /// Drawings were added, moved or removed, or one was chosen.
     Drawings,
+    /// Words go here: what they are is asked for.
+    Words(i64, f64),
     /// The oldest candle is on screen: more of the past is wanted.
     Older,
     /// Whether it follows the newest candle, or its scale was set by hand.
@@ -93,6 +100,7 @@ pub struct Chart {
 }
 
 const FONT: &str = "Sans";
+pub const FULL: &str = "This market has 200 drawings, the most there can be. Remove one first.";
 
 impl Chart {
     pub fn new() -> Rc<Self> {
@@ -110,7 +118,8 @@ impl Chart {
                 scripts: vec![],
                 worked_out: None,
                 stale: true,
-                set: Set::default(),
+                set: Shared::default(),
+                copied: vec![],
                 chosen: None,
                 lines: vec![],
                 notes: vec![],
@@ -288,7 +297,19 @@ impl Chart {
         self.redraw();
     }
 
-    pub fn set_drawings(&self, d: Set) {
+    pub fn set_copied(&self, d: Vec<Drawing>) {
+        if self.s.borrow().copied != d {
+            self.s.borrow_mut().copied = d;
+            self.redraw();
+        }
+    }
+
+    /// Whether a drawing is in hand, so nothing else may change them now.
+    pub fn drawing(&self) -> bool {
+        matches!(self.s.borrow().hold, Hold::Drawing(..) | Hold::Make(_))
+    }
+
+    pub fn set_drawings(&self, d: Shared) {
         let mut s = self.s.borrow_mut();
         s.set = d;
         s.chosen = None;
@@ -297,14 +318,28 @@ impl Chart {
     }
 
     pub fn drawings<R>(&self, f: impl FnOnce(&mut Set) -> R) -> R {
-        let r = f(&mut self.s.borrow_mut().set);
+        let set = self.s.borrow().set.clone();
+        let r = f(&mut set.borrow_mut());
         self.redraw();
         r
     }
 
     pub fn chosen(&self) -> Option<Drawing> {
         let s = self.s.borrow();
-        s.set.items.iter().find(|d| Some(&d.id) == s.chosen.as_ref()).cloned()
+        let set = s.set.borrow();
+        set.items.iter().find(|d| Some(&d.id) == s.chosen.as_ref()).cloned()
+    }
+
+    /// Puts words on it, picked, as if they had just been drawn.
+    pub fn add_words(&self, t: i64, p: f64, words: String) -> bool {
+        let d = Drawing { words, ..Drawing::new(Kind::Text, t, p) };
+        let id = d.id.clone();
+        let room = self.drawings(|s| s.add(d));
+        if room {
+            self.s.borrow_mut().chosen = Some(id);
+        }
+        self.tell(Heard::Drawings);
+        room
     }
 
     /// The tool in hand; None moves the chart.
@@ -554,6 +589,11 @@ impl Chart {
         if let Some(kind) = s.tool.filter(|_| over) {
             drop(s);
             let (t, p) = self.anchor(x, y);
+            if kind == Kind::Text {
+                self.s.borrow_mut().hold = Hold::Nothing;
+                self.set_tool(None);
+                return self.tell(Heard::Words(t, p));
+            }
             self.s.borrow_mut().hold = Hold::Make(Drawing::new(kind, t, p));
             return self.redraw();
         }
@@ -586,11 +626,12 @@ impl Chart {
                 let (w, scale) = (s.scene.plot.w, s.scene.scale.expect("checked above"));
                 let half = s.port.bar_width(w) / 2.0;
                 let at = |t: i64| s.port.x_of(drawings::index_of(&s.bars, t, s.tf), w) + half;
-                let hit = if s.view.shows("drawings") { drawings::hit(&s.set.items, at, |p| scale.y(p), x, y) } else { None };
-                match hit.map(|i| s.set.items[i].clone()) {
+                let hit = if s.view.shows("drawings") { drawings::hit(&s.set.borrow().items, at, |p| scale.y(p), x, y) } else { None };
+                let hit = hit.map(|i| s.set.borrow().items[i].clone());
+                match hit {
                     Some(d) => {
                         let near = |t: i64, p: f64| (at(t) - x).abs() <= 9.0 && (scale.y(p) - y).abs() <= 9.0;
-                        let end = if d.kind == Kind::Horizontal {
+                        let end = if d.kind.one_point() {
                             None
                         } else if near(d.t1, d.p1) {
                             Some(true)
@@ -673,14 +714,15 @@ impl Chart {
                     Some(first) => was.with_end(first, to.0, to.1),
                     None => was.moved(to.0 - start.0, to.1 - start.1),
                 };
-                let mut s = self.s.borrow_mut();
-                if let Some(d) = s.set.items.iter_mut().find(|d| d.id == new.id) {
-                    *d = new;
-                }
+                self.drawings(|s| {
+                    if let Some(d) = s.items.iter_mut().find(|d| d.id == new.id) {
+                        *d = new;
+                    }
+                });
             }
             Hold::Make(d) => {
                 let (t, p) = self.anchor(x, y);
-                let new = if d.kind == Kind::Horizontal { d.with_end(true, d.t1, p) } else { d.with_end(false, t, p) };
+                let new = if d.kind.one_point() { d.with_end(true, d.t1, p) } else { d.with_end(false, t, p) };
                 self.s.borrow_mut().hold = Hold::Make(new);
             }
             Hold::Line(..) | Hold::Nothing => {}
@@ -725,11 +767,15 @@ impl Chart {
             }
             Hold::Make(d) => {
                 // A press without a drag makes nothing, except a level, which needs only one point.
-                if d.kind == Kind::Horizontal || d.t1 != d.t2 || d.p1 != d.p2 {
+                if d.kind.one_point() || d.t1 != d.t2 || d.p1 != d.p2 {
                     let id = d.id.clone();
-                    self.drawings(|s| s.add(d));
+                    let room = self.drawings(|s| s.add(d));
                     self.set_tool(None);
-                    self.s.borrow_mut().chosen = Some(id);
+                    if room {
+                        self.s.borrow_mut().chosen = Some(id);
+                    } else {
+                        super::kit::problem(FULL);
+                    }
                 }
                 self.tell(Heard::Drawings);
             }
@@ -747,9 +793,11 @@ impl Chart {
             Hold::Line(id, true, _) if moved => self.tell(Heard::Dragging(id, None)),
             Hold::Box(key, _, was) if moved => self.s.borrow_mut().view.place(&key, Some(was)),
             Hold::Drawing(was, _) if moved => {
-                if let Some(d) = self.s.borrow_mut().set.items.iter_mut().find(|d| d.id == was.id) {
-                    *d = was;
-                }
+                self.drawings(|s| {
+                    if let Some(d) = s.items.iter_mut().find(|d| d.id == was.id) {
+                        *d = was;
+                    }
+                });
             }
             _ => {}
         }
@@ -816,8 +864,8 @@ impl Chart {
             }
             gdk::Key::Delete | gdk::Key::BackSpace => {
                 let Some(id) = s.chosen.take() else { return false };
-                s.set.remove(&id);
                 drop(s);
+                self.drawings(|s| s.remove(&id));
                 self.tell(Heard::Drawings);
                 self.redraw();
                 return true;
@@ -849,12 +897,13 @@ impl Chart {
         }
         let now = now_ms() / 1000;
         let palette = app().state.borrow().palette;
+        let set = s.set.borrow();
         let items: Vec<Drawing>;
         let shown = if let Hold::Make(d) = &s.hold {
-            items = s.set.items.iter().cloned().chain([d.clone()]).collect();
+            items = set.items.iter().cloned().chain([d.clone()]).collect();
             &items
         } else {
-            &s.set.items
+            &set.items
         };
         let making = if let Hold::Make(d) = &s.hold { Some(d.id.as_str()) } else { s.chosen.as_deref() };
         let input = Input {
@@ -868,6 +917,7 @@ impl Chart {
             quote: s.quote.as_ref(),
             studies: &s.drawn,
             drawings: shown,
+            copied: &s.copied,
             chosen: making,
             lines: &s.lines,
             notes: &s.notes,
@@ -881,6 +931,7 @@ impl Chart {
         };
         let scene = build(&input);
         paint(cr, &scene, &self.area.create_pango_layout(None));
+        drop(set);
         s.scene = scene;
     }
 }

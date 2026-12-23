@@ -377,7 +377,7 @@ impl Staff {
     fn add_member(self: &Rc<Self>, again: &Reload) -> W {
         let all = [field("Name", "", "", 20), field("Email", "", "", 24), field("WhatsApp", "", "Full international number", 22), field("Telegram username", "", "", 18), field("MT5 account numbers", "", "Spaces or commas between", 24)];
         let row = wrapped(&[]);
-        all.iter().for_each(|(b, _)| row.insert(b, -1));
+        all.iter().for_each(|(b, _)| row.append(b));
         let e: Vec<gtk::Entry> = all.into_iter().map(|(_, e)| e).collect();
         let (made, g, e2) = (column(0), again.clone(), e.clone());
         let place = made.clone();
@@ -400,12 +400,15 @@ impl Staff {
     }
 
     /// The roles this member may give, with the one now first.
-    fn role_pick(&self, now: &str, name: &str, set: impl Fn(&str) + Clone + 'static) -> W {
+    /// Tells the key of the one chosen, and its name.
+    fn role_pick(&self, now: &str, name: &str, set: impl Fn(&str, &str) + Clone + 'static) -> W {
         let (now, name) = (now.to_string(), name.to_string());
         self.read("the roles", "/v1/admin/roles", move |v, _| {
             let mut all = vec![(now.clone(), name.clone())];
-            all.extend(list(&v, "roles").iter().filter(|r| flag(r, "editable_by_you") && json_text(r, "key") != now).map(|r| (json_text(r, "key"), or(r, "name", json_text(r, "key")))));
-            wrapped(&[&pick("Role", &all, &now, set.clone())]).upcast()
+            all.extend(list(&v, "roles").iter().filter(|r| flag(r, "editable_by_you") && json_text(r, "key") != now).map(|r| (json_text(r, "key"), staff::role_name(&json_text(r, "name"), &json_text(r, "key")))));
+            let (set, names) = (set.clone(), all.clone());
+            let chosen = move |k: &str| set(k, names.iter().find(|n| n.0 == k).map_or(k, |n| &n.1));
+            wrapped(&[&pick("Role", &all, &now, chosen)]).upcast()
         })
     }
 
@@ -415,7 +418,7 @@ impl Staff {
         let b = stack(10, &[&wrapped(&[&nb, &eb, &tb])]);
         if may("users.promote") {
             let r = role.clone();
-            b.append(&self.role_pick("customer", "Customer", move |v| {
+            b.append(&self.role_pick("customer", "Customer", move |v, _| {
                 r.replace(v.into());
             }));
         }
@@ -442,7 +445,7 @@ impl Staff {
 
     fn user(self: &Rc<Self>, u: &Value, again: &Reload) -> W {
         let who = or(u, "name", json_text(u, "email"));
-        let role = or(u, "role_name", json_text(u, "role"));
+        let role = staff::role_name(&json_text(u, "role_name"), &json_text(u, "role"));
         let on = json_text(u, "status") == "active";
         let about = format!("{}. {role}, {}{}.", json_text(u, "email"), if on { "can sign in" } else { "sign-in off" }, if flag(u, "provider") { ", provider" } else { "" });
         let (x, u, g, name) = (self.clone(), u.clone(), again.clone(), who.clone());
@@ -455,18 +458,18 @@ impl Staff {
         let b = column(12);
         if may("users.promote") {
             let was = json_text(u, "role");
-            let role = Rc::new(RefCell::new(was.clone()));
+            let role = Rc::new(RefCell::new((was.clone(), role_name.to_string())));
             let r = role.clone();
-            let pick = self.role_pick(&was, role_name, move |v| {
-                r.replace(v.into());
+            let pick = self.role_pick(&was, role_name, move |v, name| {
+                r.replace((v.into(), name.into()));
             });
             let (p, w, from) = (path.clone(), who.to_string(), role_name.to_string());
             let save = self.change("Change role", who, again, move || {
-                let to = role.borrow().clone();
+                let (to, called) = role.borrow().clone();
                 if to == was {
                     return Err("Choose another role first.".into());
                 }
-                Ok(call("PUT", format!("{p}/role"), json!({ "role": to }), "Role changed.").ask(format!("Change {w}’s role?"), format!("From {from} to {to}. It changes what they may do at once.")))
+                Ok(call("PUT", format!("{p}/role"), json!({ "role": to }), "Role changed.").ask(format!("Change {w}’s role?"), format!("From {from} to {called}. It changes what they may do at once.")))
             });
             b.append(&pick);
             b.append(&wrapped(&[&save]));
@@ -568,9 +571,9 @@ impl Staff {
             let can = staff::grantable(words(&me, "capabilities"), acting.is_empty() && flag(&me["tenant"], "platform"));
             let (y, c, g) = (x.clone(), can.clone(), again.clone());
             let add = fold("Add a role", move || {
-                let ((kb, k), (nb, n)) = (field("Role key", "", "for example support", 18), field("Role name", "", "", 20));
+                let ((kb, k), (nb, n)) = (field("Short name, for the records", "", "for example support", 24), field("Role name", "", "for example Support team", 26));
                 let (ticks, chosen) = powers(&c, &[]);
-                let save = y.change("Create role", "", &g, move || Ok(call("POST", "/v1/admin/roles", json!({ "key": staff::need(&k.text(), "Role key")?, "name": staff::need(&n.text(), "Role name")?, "capabilities": chosen() }), "Role created.")));
+                let save = y.change("Create role", "", &g, move || Ok(call("POST", "/v1/admin/roles", json!({ "key": staff::need(&k.text(), "Short name")?, "name": staff::need(&n.text(), "Role name")?, "capabilities": chosen() }), "Role created.")));
                 stack(10, &[&wrapped(&[&kb, &nb]), &ticks, &wrapped(&[&save])]).upcast()
             });
             stack(12, &[&add, &rows_or(&v, "roles", "No roles yet.", |r| x.role(r, &can, again))]).upcast()
@@ -579,10 +582,10 @@ impl Staff {
 
     fn role(self: &Rc<Self>, r: &Value, can: &[String], again: &Reload) -> W {
         let (key, has, users) = (json_text(r, "key"), words(r, "capabilities"), int(r, "users"));
-        let name = or(r, "name", key.clone());
+        let name = staff::role_name(&json_text(r, "name"), &key);
         let builtin = flag(r, "builtin");
         let plain = key == "customer" && builtin;
-        let c = card(&[&two(&name, &format!("{users} {}. {}.", if users == 1 { "user" } else { "users" }, if has.is_empty() { "No staff powers".into() } else { has.join(", ") }))]);
+        let c = card(&[&two(&name, &format!("{users} {}. {}.", if users == 1 { "user" } else { "users" }, if has.is_empty() { "No staff powers".into() } else { staff::powers(&has) }))]);
         if flag(r, "editable_by_you") {
             let (x, can, g) = (self.clone(), can.to_vec(), again.clone());
             c.append(&fold("Edit", move || {
@@ -597,7 +600,7 @@ impl Staff {
                     let (ticks, chosen) = powers(&can, &has);
                     b.append(&ticks);
                     if !kept.is_empty() {
-                        b.append(&quiet(&format!("It also keeps what you cannot give or take: {}.", kept.join(", "))));
+                        b.append(&quiet(&format!("It also keeps what you cannot give or take: {}.", staff::powers(&kept))));
                     }
                     Box::new(move || kept.iter().cloned().chain(chosen()).collect())
                 };
@@ -606,7 +609,7 @@ impl Staff {
                 let acts = wrapped(&[&x.change("Save role", &name, &g, move || {
                     let mut body = json!({ "name": staff::need(&n.text(), "Role name")? });
                     let all = chosen();
-                    let said = if all.is_empty() { "no staff powers".into() } else { all.join(", ") };
+                    let said = if all.is_empty() { "no staff powers".into() } else { staff::powers(&all) };
                     if !plain {
                         body["capabilities"] = json!(all);
                     }
@@ -614,7 +617,7 @@ impl Staff {
                 })]);
                 if !builtin {
                     let n = name.clone();
-                    acts.insert(&x.change("Delete role", &name, &g, move || Ok(call("DELETE", path.clone(), json!({}), "Role deleted.").ask(format!("Delete {n}?"), "The role is removed.").danger())), -1);
+                    acts.append(&x.change("Delete role", &name, &g, move || Ok(call("DELETE", path.clone(), json!({}), "Role deleted.").ask(format!("Delete {n}?"), "The role is removed.").danger())));
                 }
                 b.append(&acts);
                 b.upcast()
@@ -817,7 +820,7 @@ impl Staff {
         save.add_css_class("suggested-action");
         let acts = wrapped(&[&save]);
         if !new {
-            acts.insert(&self.change(&format!("Delete {what}"), title, again, move || Ok(call("DELETE", path.clone(), json!({}), format!("{} deleted.", capital(what))).ask(format!("Delete {t}?"), gone).danger())), -1);
+            acts.append(&self.change(&format!("Delete {what}"), title, again, move || Ok(call("DELETE", path.clone(), json!({}), format!("{} deleted.", capital(what))).ask(format!("Delete {t}?"), gone).danger())));
         }
         f.all.append(&acts);
         f.all.upcast()
@@ -1013,11 +1016,11 @@ impl Staff {
         let acts = wrapped(&[&self.picture_button(if at.is_empty() { "Add a picture" } else { "Change the picture" }, name.clone(), format!("Members see it on {name}’s profile."), to.clone(), 512 * 1024, "Picture changed.", again)]);
         if !at.is_empty() {
             let n = name.clone();
-            acts.insert(&self.change("Remove the picture", &name, again, move || {
+            acts.append(&self.change("Remove the picture", &name, again, move || {
                 let mut c = call("DELETE", to.clone(), Value::Null, "Picture removed.").ask("Remove the picture?", format!("{n}’s profile has no picture until one is added.")).danger();
                 c.body = None;
                 Ok(c)
-            }), -1);
+            }));
         }
         b.append(&acts);
         b.upcast()
@@ -1126,7 +1129,7 @@ impl Staff {
         let acts = wrapped(&[&save]);
         if !new {
             let n = name.clone();
-            acts.insert(&self.change("Delete course", &name, again, move || Ok(call("DELETE", format!("/v1/admin/training/courses/{}", seg(&whole)), json!({}), "Course deleted.").ask(format!("Delete {n}?"), "It is removed for every learner, with its lessons.").danger())), -1);
+            acts.append(&self.change("Delete course", &name, again, move || Ok(call("DELETE", format!("/v1/admin/training/courses/{}", seg(&whole)), json!({}), "Course deleted.").ask(format!("Delete {n}?"), "It is removed for every learner, with its lessons.").danger())));
         }
         stack(10, &[&wrapped(&[&ib, &tb, &sb]), &lessons.all, &wrapped(&[&see]), &acts]).upcast()
     }
@@ -1476,16 +1479,16 @@ impl Staff {
         };
         let acts = wrapped(&[]);
         if status == "waiting" {
-            acts.insert(&decide("Approve", "approved", format!("{name} may sell for commission, and is emailed their code."), format!("{name} approved."), false), -1);
-            acts.insert(&decide("Turn down", "rejected", format!("{name} is emailed at once."), format!("{name} turned down."), true), -1);
+            acts.append(&decide("Approve", "approved", format!("{name} may sell for commission, and is emailed their code."), format!("{name} approved."), false));
+            acts.append(&decide("Turn down", "rejected", format!("{name} is emailed at once."), format!("{name} turned down."), true));
         } else {
             c.append(&text(&format!("Earned {}, {} owed.", staff::pounds(num(p, "earned")), staff::pounds(owed as f64))));
         }
         if owed > 0 {
             let (path, n) = (path.clone(), name.clone());
-            acts.insert(&self.change("Mark as paid", &name, again, move || Ok(call("POST", format!("{path}/paid"), json!({ "amount": owed }), "Recorded as paid.").ask(format!("Have you paid {n} {}?", staff::pounds(owed as f64)), "This only records it."))), -1);
+            acts.append(&self.change("Mark as paid", &name, again, move || Ok(call("POST", format!("{path}/paid"), json!({ "amount": owed }), "Recorded as paid.").ask(format!("Have you paid {n} {}?", staff::pounds(owed as f64)), "This only records it."))));
         } else if status == "approved" {
-            acts.insert(&decide("Close", "closed", format!("{name}’s partner account is closed and their details removed."), format!("{name}’s account closed."), true), -1);
+            acts.append(&decide("Close", "closed", format!("{name}’s partner account is closed and their details removed."), format!("{name}’s account closed."), true));
         }
         if acts.first_child().is_some() {
             c.append(&acts);
@@ -1496,10 +1499,10 @@ impl Staff {
 
 // ---- the powers of a role --------------------------------------------------------
 
-fn powers(can: &[String], has: &[String]) -> (gtk::FlowBox, impl Fn() -> Vec<String> + 'static) {
+fn powers(can: &[String], has: &[String]) -> (gtk::Box, impl Fn() -> Vec<String> + 'static) {
     let row = wrapped(&[]);
-    let all: Vec<(String, gtk::CheckButton)> = can.iter().map(|c| (c.clone(), tick(c, has.contains(c)))).collect();
-    all.iter().for_each(|(_, t)| row.insert(t, -1));
+    let all: Vec<(String, gtk::CheckButton)> = can.iter().map(|c| (c.clone(), tick(&staff::power(c), has.contains(c)))).collect();
+    all.iter().for_each(|(_, t)| row.append(t));
     (row, move || all.iter().filter(|(_, t)| t.is_active()).map(|(c, _)| c.clone()).collect())
 }
 
@@ -1510,7 +1513,7 @@ type Get = Box<dyn Fn() -> String>;
 /// Boxes with a name each, one under another or side by side.
 struct Form {
     all: gtk::Box,
-    side: Option<gtk::FlowBox>,
+    side: Option<gtk::Box>,
     values: Vec<(&'static str, Get)>,
 }
 
@@ -1530,7 +1533,7 @@ impl Form {
 
     fn put(&mut self, w: &gtk::Box) {
         match &self.side {
-            Some(r) => r.insert(w, -1),
+            Some(r) => r.append(w),
             None => self.all.append(w),
         }
     }

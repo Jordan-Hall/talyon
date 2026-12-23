@@ -5,9 +5,10 @@
 use serde_json::{Value, json};
 
 use super::chart_view::{AppState, MOST_PANES, Pane, Style, View};
-use super::drawings::{Drawing, Kind, Set};
-use super::json::{flag, flag_or, int, list, num, num_opt, text, words};
-use super::markets::{TIMEFRAMES, plain as plain_symbol};
+use super::chart_sync::{new_drawing, read_drawing};
+use super::drawings::{Drawing, Set};
+use super::json::{flag, flag_or, list, text, words};
+use super::markets::{TIMEFRAMES, market_key};
 use super::orders::uuid;
 use super::scripts::{KEY, Script, Shelf};
 use super::studies;
@@ -16,12 +17,9 @@ pub const MOST: usize = 40;
 /// The charts beside the first. They sit outside the view, because the other
 /// apps write a view back with only the fields they know.
 const BESIDE: &str = "linux_charts";
-/// What every app gives a drawing nobody has coloured.
-const USUAL: &str = "#e0b25c";
 /// On or off by name in a saved view, not in its list of studies.
 const LINES: [&str; 7] = ["ema20", "ema50", "ema200", "sma20", "bollinger", "vwap", "supertrend"];
 const LOWER: [&str; 3] = ["rsi", "macd", "atr"];
-const TOOLS: [(Kind, &str); 4] = [(Kind::Trend, "trend_line"), (Kind::Horizontal, "hline"), (Kind::Rectangle, "rect"), (Kind::Fibonacci, "fib")];
 const STYLES: [(Style, &str); 4] = [(Style::Candles, "candles"), (Style::Hollow, "hollow"), (Style::HeikinAshi, "heikin_ashi"), (Style::Line, "line")];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -57,27 +55,6 @@ pub fn all(saved: &Value) -> Vec<Saved> {
         .collect()
 }
 
-fn put_drawing(d: &Drawing) -> Value {
-    let tool = TOOLS.iter().find(|t| t.0 == d.kind).map_or("", |t| t.1);
-    let mut points = vec![json!({ "time": d.t1, "price": d.p1 })];
-    if d.kind != Kind::Horizontal {
-        points.push(json!({ "time": d.t2, "price": d.p2 }));
-    }
-    json!({ "id": d.id, "tool": tool, "points": points, "color": if d.colour.is_empty() { USUAL } else { &d.colour }, "width": d.width, "text": "" })
-}
-
-/// None for what this app cannot draw.
-fn read_drawing(v: &Value) -> Option<Value> {
-    let kind = TOOLS.iter().find(|t| t.1 == text(v, "tool"))?.0;
-    let p = list(v, "points");
-    let end = if kind == Kind::Horizontal { p.first()? } else { p.get(1)? };
-    let colour = text(v, "color");
-    Some(json!({
-        "id": text(v, "id"), "kind": kind.code(), "t1": int(p[0], "time"), "p1": num(p[0], "price"), "t2": int(end, "time"), "p2": num(end, "price"),
-        "colour": if colour.eq_ignore_ascii_case(USUAL) { "" } else { &colour }, "width": num_opt(v, "width").unwrap_or(1.0) as i64,
-    }))
-}
-
 /// Saves the charts under a name: over the view with this id, or as a new one.
 /// `beside` keeps the charts next to the first as well.
 pub fn save(saved: &mut Value, id: Option<&str>, name: &str, state: &AppState, beside: bool, now_ms: i64) -> Result<(), String> {
@@ -104,10 +81,12 @@ pub fn save(saved: &mut Value, id: Option<&str>, name: &str, state: &AppState, b
             id
         }
     };
-    let (chart, market) = (&state.panes[0], plain_symbol(&state.panes[0].symbol));
+    let (chart, market) = (&state.panes[0], market_key(&state.panes[0].symbol));
     let v = &chart.view;
     let has = |k: &str| v.studies.iter().any(|s| s == k);
     let o = find(saved, &id).ok_or("That view is not there any more.")?;
+    // Drawings of a kind only another app makes stay in the view.
+    let theirs: Vec<Value> = if market_key(&text(o, "symbol")) == market { list(o, "drawings").into_iter().filter(|d| read_drawing(d).is_none()).cloned().collect() } else { vec![] };
     o["name"] = json!(name);
     o["symbol"] = json!(market);
     o["timeframe"] = json!(chart.timeframe);
@@ -126,7 +105,7 @@ pub fn save(saved: &mut Value, id: Option<&str>, name: &str, state: &AppState, b
     o["oscPane"] = json!(pane.unwrap_or("none"));
     o["studies"] = v.studies.iter().filter(|k| !LINES.contains(&k.as_str()) && Some(k.as_str()) != pane && !k.starts_with(KEY)).cloned().collect();
     o["pineScripts"] = state.scripts.on.iter().map(Script::to_json).collect();
-    o["drawings"] = state.drawings.get(&market).map(|d| Set::read(d).items.iter().map(put_drawing).collect::<Vec<_>>()).unwrap_or_default().into();
+    o["drawings"] = state.drawings.get(&market).map(|d| Set::read(d).items).unwrap_or_default().iter().map(new_drawing).chain(theirs).collect();
     // Where things are and what they are set to, for this app.
     o["linux_view"] = v.to_json();
     o["updatedMs"] = json!(now_ms);
@@ -205,12 +184,15 @@ pub fn open(saved: &mut Value, id: &str, state: &mut AppState) -> Result<(), Str
     }
     // Its drawings go back beside what is drawn now. One moved since stays
     // where it was moved to.
-    let market = plain_symbol(&first.symbol);
-    let mut all: Vec<Value> = state.drawings.get(&market).and_then(Value::as_array).cloned().unwrap_or_default();
-    let here: Vec<String> = all.iter().map(|d| text(d, "id")).collect();
-    all.extend(list(&o, "drawings").into_iter().filter(|d| !here.contains(&text(d, "id"))).filter_map(read_drawing));
+    let market = market_key(&first.symbol);
+    let mut all: Vec<Drawing> = state.drawings.get(&market).map(|d| Set::read(d).items).unwrap_or_default();
+    for d in list(&o, "drawings").into_iter().filter_map(read_drawing) {
+        if all.iter().all(|x| x.id != d.id) {
+            all.push(d);
+        }
+    }
     if !all.is_empty() {
-        state.drawings.insert(market, Set::read(&all.into()).to_json());
+        state.drawings.insert(market, Set::of(all).to_json());
     }
     state.panes[0] = first;
     Ok(())
@@ -250,6 +232,7 @@ pub fn adopt(saved: &mut Value, local: &Value) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::drawings::Kind;
 
     fn charts() -> AppState {
         let mut s = AppState::default();
@@ -300,15 +283,18 @@ mod tests {
 
     #[test]
     fn a_view_from_a_phone_opens_without_what_only_this_app_keeps() {
-        let mut saved = json!({ "views": [{ "id": "p", "name": "Phone", "symbol": "EURUSD", "timeframe": "h1", "style": "hollow", "overlays": { "ema20": true }, "oscPane": "macd", "studies": ["unknown_thing"], "drawings": [{ "id": "t", "tool": "text", "points": [{ "time": 1, "price": 1 }] }, { "id": "h", "tool": "hline", "color": "#E0B25C", "points": [{ "time": 1, "price": 1.1 }] }] }] });
+        let mut saved = json!({ "views": [{ "id": "p", "name": "Phone", "symbol": "EURUSD", "timeframe": "h1", "style": "hollow", "overlays": { "ema20": true }, "oscPane": "macd", "studies": ["unknown_thing"], "drawings": [{ "id": "t", "tool": "text", "text": "Buy zone", "points": [{ "time": 1, "price": 1 }] }, { "id": "r", "tool": "ray", "points": [] }, { "id": "h", "tool": "hline", "color": "#E0B25C", "points": [{ "time": 1, "price": 1.1 }] }] }] });
         let mut now = AppState::default();
         now.panes[0].view.trade_bar = "bottom".into();
         open(&mut saved, "p", &mut now).unwrap();
         let p = &now.panes[0];
         assert_eq!((p.symbol.as_str(), p.timeframe.as_str(), p.view.style, p.view.trade_bar.as_str()), ("EURUSD", "H1", Style::Hollow, "bottom"));
         assert_eq!(p.view.studies, ["ema20", "macd"]);
-        assert_eq!(now.drawings["EURUSD"].as_array().unwrap().len(), 1);
-        assert_eq!(text(&now.drawings["EURUSD"][0], "colour"), "");
+        let drawn = Set::read(&now.drawings["EURUSD"]).items;
+        assert_eq!(drawn.iter().map(|d| (d.kind, d.words.as_str(), d.colour.as_str())).collect::<Vec<_>>(), [(Kind::Text, "Buy zone", ""), (Kind::Horizontal, "", "")]);
+        // Saved over, the ray this app cannot draw is still there for the phone.
+        save(&mut saved, Some("p"), "Phone", &now, false, 5).unwrap();
+        assert_eq!(list(&saved["views"][0], "drawings").iter().map(|d| text(d, "tool")).collect::<Vec<_>>(), ["text", "hline", "ray"]);
     }
 
     #[test]

@@ -112,6 +112,8 @@ pub struct Input<'a> {
     pub quote: Option<&'a Quote>,
     pub studies: &'a [Drawn],
     pub drawings: &'a [Drawing],
+    /// Other members' drawings, under the member's own. The pointer goes through them.
+    pub copied: &'a [Drawing],
     pub chosen: Option<&'a str>,
     pub lines: &'a [PriceLine],
     pub notes: &'a [Note],
@@ -687,7 +689,7 @@ impl Painter<'_> {
 
     fn drawings(&mut self, scale: PriceScale) {
         let (i, c, plot) = (self.i, self.i.colours, self.s.plot);
-        for d in i.drawings {
+        for d in i.copied.iter().chain(i.drawings) {
             let colour = parse(&d.colour).unwrap_or(c.level);
             let (x1, x2) = (self.mid(index_of(i.bars, d.t1, i.tf)), self.mid(index_of(i.bars, d.t2, i.tf)));
             let (y1, y2) = (scale.y(d.p1), scale.y(d.p2));
@@ -698,6 +700,11 @@ impl Painter<'_> {
                     self.text(plot.w - 6.0, y1 - LINE / 2.0, format_price(d.p1, i.digits), colour, Align::Right);
                 }
                 Kind::Trend => self.path(vec![(x1, y1), (x2, y2)], colour, w, false),
+                Kind::Text => {
+                    // Its colour is the bar beside it, so the words can always be read.
+                    self.fill(Rect::new(x1, y1 - LINE / 2.0, 1.5 + d.width as f64, LINE), colour, 1.0);
+                    self.text(x1 + 6.0 + d.width as f64, y1, d.words.clone(), c.text, Align::Left);
+                }
                 Kind::Rectangle => {
                     let at = Rect::new(x1.min(x2), y1.min(y2), (x2 - x1).abs(), (y2 - y1).abs());
                     self.fill(at, colour, 0.12);
@@ -712,8 +719,22 @@ impl Painter<'_> {
                     }
                 }
             }
+            if !d.words.is_empty() {
+                match d.kind {
+                    Kind::Horizontal => self.text(6.0, y1 - LINE / 2.0, d.words.clone(), c.text, Align::Left),
+                    // On the side the line leaves free: under one that rises, over one that falls.
+                    Kind::Trend => {
+                        let ((x, y), (_, end)) = if x1 <= x2 { ((x1, y1), (x2, y2)) } else { ((x2, y2), (x1, y1)) };
+                        self.text(x + 4.0, y + (LINE / 2.0 + 1.0) * if end < y { 1.0 } else { -1.0 }, d.words.clone(), c.text, Align::Left);
+                    }
+                    Kind::Rectangle => self.text(x1.min(x2) + 4.0, y1.min(y2) - LINE / 2.0 - 1.0, d.words.clone(), c.text, Align::Left),
+                    Kind::Fibonacci => self.text(x1.min(x2) + 4.0, y1.max(y2) + LINE / 2.0 + 1.0, d.words.clone(), c.text, Align::Left),
+                    Kind::Text => {}
+                }
+            }
             if i.chosen == Some(d.id.as_str()) {
-                for (x, y) in [(x1, y1), (x2, y2)] {
+                let ends = if d.kind.one_point() { vec![(x1, y1)] } else { vec![(x1, y1), (x2, y2)] };
+                for (x, y) in ends {
                     self.fill(Rect::new(x - 4.0, y - 4.0, 8.0, 8.0), c.last, 1.0);
                 }
             }
@@ -921,6 +942,7 @@ mod tests {
         lines: Vec<PriceLine>,
         studies: Vec<Drawn>,
         drawings: Vec<Drawing>,
+        copied: Vec<Drawing>,
         held: Option<&'static str>,
         dark: bool,
     }
@@ -931,7 +953,7 @@ mod tests {
             let mut port = Viewport::default();
             port.reset(bars.len(), 930.0);
             let studies = studies::compute(&bars, &view.drawn(), &view.settings);
-            Self { bars, view, port, lines: Vec::new(), studies, drawings: Vec::new(), held: None, dark: true }
+            Self { bars, view, port, lines: Vec::new(), studies, drawings: Vec::new(), copied: Vec::new(), held: None, dark: true }
         }
 
         fn scene(&self) -> Scene {
@@ -948,6 +970,7 @@ mod tests {
                 quote: Some(&q),
                 studies: &self.studies,
                 drawings: &self.drawings,
+                copied: &self.copied,
                 chosen: None,
                 lines: &self.lines,
                 notes: &[],
@@ -997,6 +1020,21 @@ mod tests {
             assert!(!has(&s, words), "{words}");
         }
         assert!(s.handles.is_empty());
+    }
+
+    #[test]
+    fn words_and_copied_drawings_are_on_the_chart() {
+        let mut w = World::new(View::default());
+        let (t, p) = (w.bars[290].time, w.bars[290].close);
+        w.drawings = vec![Drawing { words: "Supply here".into(), ..Drawing::new(Kind::Text, t, p) }, Drawing { words: "Weekly".into(), ..Drawing::new(Kind::Horizontal, t, p) }];
+        w.copied = vec![Drawing { words: "Theirs".into(), ..Drawing::new(Kind::Horizontal, t, p) }];
+        let s = w.scene();
+        for words in ["Supply here", "Weekly", "Theirs"] {
+            assert!(has(&s, words), "{words}");
+        }
+        w.view.show("drawings", false);
+        let s = w.scene();
+        assert!(!has(&s, "Supply here") && !has(&s, "Theirs"));
     }
 
     #[test]
@@ -1064,6 +1102,7 @@ mod tests {
                 quote: None,
                 studies: &[],
                 drawings: &[],
+                copied: &[],
                 chosen: None,
                 lines: &[],
                 notes: &[],

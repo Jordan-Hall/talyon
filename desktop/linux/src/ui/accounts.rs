@@ -467,7 +467,7 @@ pub fn add() {
     v.add_top_bar(&adw::HeaderBar::new());
     v.set_content(Some(&all));
     d.set_child(Some(&v));
-    d.present(Some(&app().window));
+    d.present(Some(&app().front()));
 }
 
 fn add_mt5(known: Option<(i64, String)>) {

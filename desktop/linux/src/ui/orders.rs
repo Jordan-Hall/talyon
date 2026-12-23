@@ -111,7 +111,7 @@ pub fn close_part(on: &Trading, t: &Trade) {
     for p in [25.0, 50.0, 75.0] {
         if let Some(v) = part(t.volume, p, Some(&spec)) {
             let s = size.clone();
-            quick.insert(&button(&format!("{p}%"), move || s.entry.set_text(&plain(v))), -1);
+            quick.append(&button(&format!("{p}%"), move || s.entry.set_text(&plain(v))));
         }
     }
     let body = stack(12, &[&text(&format!("{}, on {}.", name(t), place(&on.account))), &size.row, &quick]);
@@ -427,5 +427,5 @@ pub fn toggle_one_click(done: impl Fn() + 'static) {
         }
         done();
     });
-    d.present(Some(&app().window));
+    d.present(Some(&app().front()));
 }

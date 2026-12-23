@@ -78,7 +78,7 @@ fn find_named(w: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
     l.parent()
 }
 
-fn show_widget(w: &gtk::Widget) {
+pub fn show_widget(w: &gtk::Widget) {
     let scroll = w.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>();
     if let Some(s) = scroll {
         if let (Some(inside), adj) = (s.child(), s.vadjustment()) {
@@ -169,7 +169,7 @@ pub fn finder() {
             open_found(&f);
         }
     });
-    d.present(Some(&app().window));
+    d.present(Some(&app().front()));
     e.grab_focus();
 }
 
@@ -280,7 +280,24 @@ pub fn chart() -> gtk::Widget {
             g.upcast()
         },
     );
-    page(&[&search(), &one, &super::chart_menu::settings()])
+    let step = text("");
+    let show = |l: &gtk::Label| {
+        l.set_text(&match (app().desk.signed_in(), app().synced.borrow().as_ref()) {
+            (false, _) => "Sign in, and the main chart’s look, your drawings and your scripts are the same on all your apps.".to_string(),
+            (true, None) => "Reading what your other apps have…".into(),
+            (true, Some(Ok(at))) => format!("✓ The main chart’s look, your drawings and your scripts are the same on all your apps. Last checked {}.", when(*at)),
+            (true, Some(Err(e))) => format!("▲ Not checked against your other apps. {e} It is tried again every 15 seconds, and what you change here is kept until then."),
+        });
+    };
+    live_words(&step, show);
+    let step_card = card(&[&heading("Your other apps"), &step]);
+    let l = step.downgrade();
+    every(5, &step, move || {
+        if let Some(l) = l.upgrade() {
+            show(&l);
+        }
+    });
+    page(&[&search(), &one, &step_card, &super::chart_menu::settings()])
 }
 
 pub fn about() -> gtk::Widget {
@@ -308,7 +325,7 @@ pub fn open_link(url: &str) {
     if !url.starts_with("https://") {
         return problem("That address is not a secure one, so it was not opened.");
     }
-    gtk::UriLauncher::new(url).launch(Some(&app().window), gio::Cancellable::NONE, |r| {
+    gtk::UriLauncher::new(url).launch(Some(&app().front()), gio::Cancellable::NONE, |r| {
         if r.is_err() {
             problem("Your browser could not be opened.");
         }
@@ -597,7 +614,7 @@ fn show_once(title: &str, about: &str, what: &str) {
     let d = adw::AlertDialog::new(Some(title), Some(about));
     d.set_extra_child(Some(&stack(10, &[&l, &wrapped(&[&button("Copy", move || copy(&w))])])));
     d.add_response("ok", "I have saved it");
-    d.present(Some(&app().window));
+    d.present(Some(&app().front()));
 }
 
 pub fn data() -> gtk::Widget {
@@ -652,7 +669,7 @@ pub fn data() -> gtk::Widget {
 /// Asks where to put a file, reads what goes in it, and says when it is there.
 pub fn save_file(name: &str, read: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static) {
     let d = gtk::FileDialog::builder().title("Save").initial_name(name).build();
-    d.save(Some(&app().window), gio::Cancellable::NONE, move |r| {
+    d.save(Some(&app().front()), gio::Cancellable::NONE, move |r| {
         let Ok(f) = r else { return };
         let Some(path) = f.path() else { return problem("Choose a place on this computer.") };
         app().toast("Preparing…");

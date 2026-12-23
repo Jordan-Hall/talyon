@@ -6,13 +6,12 @@ use gtk::glib;
 use gtk4 as gtk;
 use libadwaita as adw;
 use serde_json::json;
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::accounts::app_desk;
 use super::app::app;
 use super::chart_orders::pop;
-use super::chart_page::{Pane, known_markets};
+use super::chart_page::{Pane, Slot, known_markets};
 use super::kit::{more as more_of, *};
 use crate::core::chart_box::ChartBox;
 use crate::core::chart_view::{KINDS, Style, TRADE_BAR, VOLUME};
@@ -104,9 +103,13 @@ impl Menu {
         }
         add("Fit the price scale", true, Box::new(|p| p.chart.fit()));
         add("Jump to the latest candle", true, Box::new(|p| p.chart.latest()));
-        add("Another chart beside this one", Pane::can_add(), Box::new(|p| p.add_chart()));
-        if app().state.borrow().panes.len() > 1 {
-            add("Close this chart", true, Box::new(|p| p.remove_chart()));
+        let own = matches!(self.pane.at, Slot::Window(_));
+        if !own {
+            add("Another chart beside this one", Pane::can_add(), Box::new(|p| p.add_chart()));
+        }
+        add(if own { "Another window like this" } else { "Open in its own window" }, true, Box::new(|p| super::chart_window::another(p.saved())));
+        if own || app().state.borrow().panes.len() > 1 {
+            add(if own { "Close this window" } else { "Close this chart" }, true, Box::new(|p| p.remove_chart()));
         }
         add("Chart settings", true, Box::new(|_| app().go("/settings/chart")));
     }
@@ -138,13 +141,16 @@ impl Menu {
         self.head("Saved views", "");
         let (name_box, name) = field("Save these charts as", "", "Gold morning", 24);
         name.set_max_length(60);
-        let beside = (app().state.borrow().panes.len() > 1).then(|| gtk::CheckButton::builder().label("With the charts beside this one").active(true).build());
+        let beside = (app().state.borrow().panes.len() > 1 && matches!(self.pane.at, Slot::Page(_))).then(|| gtk::CheckButton::builder().label("With the charts beside this one").active(true).build());
         let m = self.clone();
         let (n, b) = (name.clone(), beside.clone());
         let keep = Rc::new(move |id: Option<String>, said: Option<String>| {
             let name = said.unwrap_or_else(|| n.text().to_string());
             let mut state = app().state.borrow().clone();
-            state.panes.swap(0, m.pane.at);
+            match m.pane.at {
+                Slot::Page(i) => state.panes.swap(0, i),
+                Slot::Window(_) => state.panes = vec![m.pane.saved()],
+            }
             let (beside, now) = (b.as_ref().is_some_and(|b| b.is_active()), now_ms());
             m.edit_views(move |saved| views::save(saved, id.as_deref(), &name, &state, beside, now), "The view is saved.");
         });
@@ -237,12 +243,25 @@ impl Menu {
     }
 
     fn open_view(&self, id: &str) {
-        let (state, id, pop) = (app().state.borrow().clone(), id.to_string(), self.pop.clone());
+        let (mut state, id, pop) = (app().state.borrow().clone(), id.to_string(), self.pop.clone());
+        // In a window of its own a view opens there, alone.
+        let own = matches!(self.pane.at, Slot::Window(_)).then(|| self.pane.clone());
+        if own.is_some() {
+            state.panes = vec![self.pane.saved()];
+        }
         let done = move |r: Result<crate::core::chart_view::AppState, String>| match r {
             Ok(new) => {
                 pop.popdown();
-                app().change(|s| (s.panes, s.drawings, s.scripts) = (new.panes, new.drawings, new.scripts));
-                app().again();
+                app().change(|s| (s.drawings, s.scripts) = (new.drawings, new.scripts));
+                app().drawings_replaced();
+                super::scripts::replaced();
+                match &own {
+                    Some(p) => p.become_this(new.panes[0].clone()),
+                    None => {
+                        app().change(|s| s.panes = new.panes);
+                        app().again();
+                    }
+                }
             }
             Err(e) => problem(&e),
         };
@@ -328,26 +347,26 @@ impl Menu {
             }
             let acts = wrapped(&[]);
             let (m, k) = (self.clone(), key.clone());
-            acts.insert(&named(button(if hidden { "Show" } else { "Hide" }, move || {
+            acts.append(&named(button(if hidden { "Show" } else { "Hide" }, move || {
                 m.pane.change(|v| v.hide(&k, !hidden));
                 m.show("studies");
-            }), &format!("{} {}", if hidden { "Show" } else { "Hide" }, s.title)), -1);
+            }), &format!("{} {}", if hidden { "Show" } else { "Hide" }, s.title)));
             if answer.as_ref().is_some_and(|a| !core::inputs(a, &s.inputs).is_empty()) {
-                acts.insert(&named(button("Set…", self.turn(&format!("script:{}", s.id))), &format!("Settings of {}", s.title)), -1);
+                acts.append(&named(button("Set…", self.turn(&format!("script:{}", s.id))), &format!("Settings of {}", s.title)));
             }
             let own = answer.as_ref().is_some_and(|a| core::draws_below(a));
             if own {
                 let (m, k, boxed, n) = (self.clone(), key.clone(), v.boxes.contains_key(&key), v.boxes.len());
-                acts.insert(&button(if boxed { "Own pane" } else { "Move" }, move || {
+                acts.append(&button(if boxed { "Own pane" } else { "Move" }, move || {
                     m.pane.change(|v| v.place(&k, (!boxed).then(|| ChartBox::first(n))));
                     m.show("studies");
-                }), -1);
+                }));
             }
             let (m, id, title) = (self.clone(), s.id.clone(), s.title.clone());
-            acts.insert(&named(button("Take off", move || {
+            acts.append(&named(button("Take off", move || {
                 let m = m.clone();
                 super::scripts::take_off(&id, &title, move || m.show("studies"));
-            }), &format!("Take {} off every chart", s.title)), -1);
+            }), &format!("Take {} off every chart", s.title)));
             b.append(&acts);
             self.body.append(&b);
         }
@@ -545,38 +564,43 @@ const COLOURS: [(&str, &str); 6] = [("#38BDF8", "Blue"), ("#F59E0B", "Orange"), 
 
 /// The picked drawing's colour and width.
 pub fn looks(p: &Pane, d: &Drawing) -> gtk::Box {
-    let list = |label: &str, names: Vec<&str>, at: Option<usize>| {
+    // One it was given on another device, or none yet: that is a choice as well.
+    let list = |label: &str, mut names: Vec<&str>, at: Option<usize>, own: &'static str| {
+        if at.is_none() {
+            names.push(own);
+        }
         let l = gtk::DropDown::from_strings(&names);
-        l.set_selected(at.map_or(gtk::INVALID_LIST_POSITION, |i| i as u32));
+        l.set_selected(at.unwrap_or(names.len() - 1) as u32);
         l.update_property(&[gtk::accessible::Property::Label(label)]);
         l
     };
-    let colour = list("Colour of this drawing", COLOURS.iter().map(|c| c.1).collect(), COLOURS.iter().position(|c| c.0.eq_ignore_ascii_case(&d.colour)));
+    let colour = list("Colour of this drawing", COLOURS.iter().map(|c| c.1).collect(), COLOURS.iter().position(|c| c.0.eq_ignore_ascii_case(&d.colour)), if d.colour.is_empty() { "Usual colour" } else { "Its own colour" });
     let widths = [1, 2, 4];
-    let width = list("Width of this drawing", vec!["Thin", "Medium", "Thick"], widths.iter().position(|w| *w == d.width));
-    let now = Rc::new(RefCell::new(d.clone()));
-    let chart = p.chart.clone();
+    let width = list("Width of this drawing", vec!["Thin", "Medium", "Thick"], widths.iter().position(|w| *w == d.width), "Its own width");
+    let (chart, id) = (p.chart.clone(), d.id.clone());
+    // As it is by then: it may have been moved, here or on another device.
     let set = Rc::new(move |f: &dyn Fn(&mut Drawing)| {
-        f(&mut now.borrow_mut());
-        let new = now.borrow().clone();
-        chart.drawings(|s| s.replace(new));
-    });
-    let (s, me) = (set.clone(), p.weak());
-    colour.connect_selected_notify(move |l| {
-        if let Some(c) = COLOURS.get(l.selected() as usize) {
-            s(&|d| d.colour = c.0.into());
-            if let Some(p) = me.upgrade() {
-                p.keep_drawings();
+        chart.drawings(|s| {
+            if let Some(mut new) = s.items.iter().find(|d| d.id == id).cloned() {
+                f(&mut new);
+                s.replace(new);
             }
+        });
+    });
+    let (s, me, own) = (set.clone(), p.weak(), d.colour.clone());
+    colour.connect_selected_notify(move |l| {
+        let c = COLOURS.get(l.selected() as usize).map_or(own.as_str(), |c| c.0);
+        s(&|d| d.colour = c.into());
+        if let Some(p) = me.upgrade() {
+            p.keep_drawings();
         }
     });
-    let me = p.weak();
+    let (me, own) = (p.weak(), d.width);
     width.connect_selected_notify(move |l| {
-        if let Some(w) = widths.get(l.selected() as usize) {
-            set(&|d| d.width = *w);
-            if let Some(p) = me.upgrade() {
-                p.keep_drawings();
-            }
+        let w = widths.get(l.selected() as usize).copied().unwrap_or(own);
+        set(&|d| d.width = w);
+        if let Some(p) = me.upgrade() {
+            p.keep_drawings();
         }
     });
     let (me, id) = (p.weak(), d.id.clone());
@@ -590,7 +614,16 @@ pub fn looks(p: &Pane, d: &Drawing) -> gtk::Box {
         }),
         "Delete this drawing",
     );
-    line(&[&colour, &width, &gone])
+    let (me, id) = (p.weak(), d.id.clone());
+    let words = named(
+        button(if d.kind == Tool::Text { "Words…" } else { "Label…" }, move || {
+            if let Some(p) = me.upgrade() {
+                p.change_words(&id);
+            }
+        }),
+        if d.kind == Tool::Text { "Change these words" } else { "Write a label on this drawing" },
+    );
+    line(&[&colour, &width, &words, &gone])
 }
 
 /// How every chart looks, for the settings page.

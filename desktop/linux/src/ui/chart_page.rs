@@ -13,14 +13,14 @@ use std::time::{Duration, Instant};
 
 use super::accounts::app_desk;
 use super::app::{app, watch};
-use super::chart::{Chart, Heard};
+use super::chart::{Chart, FULL, Heard};
 use super::chart_menu;
 use super::chart_orders::{Orders, pop};
 use super::kit::*;
 use crate::core::chart_view::{MOST_PANES, Pane as Saved, View};
 use crate::core::clock;
-use crate::core::drawings::{Kind as Tool, Set};
-use crate::core::markets::{Bar, TIMEFRAMES, day_levels, friendly, now_ms, plain as plain_symbol, same_market, seconds, spoken, with_symbol};
+use crate::core::drawings::{Kind as Tool, one_line};
+use crate::core::markets::{Bar, TIMEFRAMES, day_levels, friendly, market_key, now_ms, plain as plain_symbol, same_market, seconds, spoken, with_symbol};
 use crate::core::order_draft::{Kind, kind_at};
 use crate::core::price_axis::{feed_digits, format_price};
 use crate::core::scripts::KEY;
@@ -45,10 +45,16 @@ struct S {
     picking: String,
 }
 
+/// Which chart it is: one of those on the Chart page, or one in a window of its own.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Slot {
+    Page(usize),
+    Window(u32),
+}
+
 pub struct Pane {
     me: Weak<Self>,
-    /// Which of the charts it is.
-    pub at: usize,
+    pub at: Slot,
     pub chart: Rc<Chart>,
     pub orders: Rc<Orders>,
     pub root: gtk::Box,
@@ -91,10 +97,33 @@ struct Scripts {
     at: Option<Instant>,
 }
 
+thread_local! {
+    static OPEN: RefCell<Vec<Weak<Pane>>> = const { RefCell::new(vec![]) };
+}
+
+/// Every chart that is open, on the page and in windows.
+pub fn all_open() -> Vec<Rc<Pane>> {
+    OPEN.with(|o| {
+        let mut o = o.borrow_mut();
+        o.retain(|p| p.strong_count() > 0);
+        o.iter().filter_map(Weak::upgrade).collect()
+    })
+}
+
+/// Has the account send prices for every chart there is.
+pub fn watch_all() {
+    let a = app();
+    let all: Vec<String> = {
+        let s = a.state.borrow();
+        s.panes.iter().chain(s.windows.iter().map(|w| &w.pane)).map(|p| p.symbol.clone()).collect()
+    };
+    a.desk.watch(all);
+}
+
 pub fn page() -> gtk::Widget {
     let n = app().state.borrow().panes.len();
     let side_by_side = gtk::Box::builder().homogeneous(true).spacing(2).vexpand(true).hexpand(true).build();
-    let panes: Vec<Rc<Pane>> = (0..n).map(Pane::new).collect();
+    let panes: Vec<Rc<Pane>> = (0..n).map(|i| Pane::new(Slot::Page(i))).collect();
     // Three: the first is twice as tall. Four: the third goes under the first.
     let columns: &[&[usize]] = match n {
         1 => &[&[0]],
@@ -107,8 +136,7 @@ pub fn page() -> gtk::Widget {
         column.iter().filter_map(|i| panes.get(*i)).for_each(|p| c.append(&p.root));
         side_by_side.append(&c);
     }
-    let symbols = move || app().state.borrow().panes.iter().map(|p| p.symbol.clone()).collect::<Vec<_>>();
-    app().desk.watch(symbols());
+    watch_all();
     let held = panes;
     watch(&side_by_side, move |_, e| {
         for p in &held {
@@ -119,7 +147,7 @@ pub fn page() -> gtk::Widget {
 }
 
 impl Pane {
-    fn new(at: usize) -> Rc<Self> {
+    pub fn new(at: Slot) -> Rc<Self> {
         let chart = Chart::new();
         let orders = Orders::new(&chart);
         let small = || {
@@ -159,7 +187,8 @@ impl Pane {
         note.add_css_class("chart-card");
         note.set_halign(gtk::Align::Center);
         note.set_valign(gtk::Align::Start);
-        note.set_margin_top(10);
+        // Under the line with the candle's prices.
+        note.set_margin_top(26);
         note.set_visible(false);
 
         let message_text = text("");
@@ -277,6 +306,7 @@ impl Pane {
             glib::Propagation::Stop
         });
         me.root.add_controller(keys);
+        OPEN.with(|o| o.borrow_mut().push(Rc::downgrade(&me)));
         me.show_view();
         me.load(true);
         me
@@ -289,7 +319,26 @@ impl Pane {
     // ---- what is saved ------------------------------------------------------
 
     pub fn saved(&self) -> Saved {
-        app().state.borrow().panes.get(self.at).cloned().unwrap_or_default()
+        let a = app();
+        let s = a.state.borrow();
+        let mine = match self.at {
+            Slot::Page(i) => s.panes.get(i).cloned(),
+            Slot::Window(id) => s.windows.iter().find(|w| w.id == id).map(|w| w.pane.clone()),
+        };
+        mine.unwrap_or_default()
+    }
+
+    /// Changes what is saved of it.
+    pub fn edit(&self, f: impl FnOnce(&mut Saved)) {
+        app().change(|s| {
+            let p = match self.at {
+                Slot::Page(i) => s.panes.get_mut(i),
+                Slot::Window(id) => s.windows.iter_mut().find(|w| w.id == id).map(|w| &mut w.pane),
+            };
+            if let Some(p) = p {
+                f(p);
+            }
+        });
     }
 
     pub fn view(&self) -> View {
@@ -299,11 +348,12 @@ impl Pane {
     /// The chart drawn another way, and kept.
     pub fn change(&self, f: impl FnOnce(&mut View)) {
         let was = self.view();
-        app().change(|s| {
-            if let Some(p) = s.panes.get_mut(self.at) {
-                f(&mut p.view);
-            }
-        });
+        self.edit(|p| f(&mut p.view));
+        self.looks_new(&was);
+    }
+
+    /// Shows how it is drawn now, after it was drawn as `was`.
+    pub fn looks_new(&self, was: &View) {
         self.show_view();
         let now = self.view();
         if now.compare != was.compare {
@@ -341,27 +391,21 @@ impl Pane {
             None => "○ No account".into(),
         });
         self.frame.set_text(&p.timeframe);
+        if let Slot::Window(id) = self.at {
+            super::chart_window::name(id, &format!("{}, {}", with_symbol(&p.symbol), p.timeframe));
+        }
     }
 
     pub fn show_market(&self, symbol: &str) {
         let symbol = symbol.to_uppercase();
-        app().change(|s| {
-            if let Some(p) = s.panes.get_mut(self.at) {
-                p.symbol = symbol;
-            }
-        });
-        let all: Vec<String> = app().state.borrow().panes.iter().map(|p| p.symbol.clone()).collect();
-        app().desk.watch(all);
+        self.edit(|p| p.symbol = symbol);
+        watch_all();
         self.show_view();
         self.load(true);
     }
 
     fn show_frame(&self, tf: &str) {
-        app().change(|s| {
-            if let Some(p) = s.panes.get_mut(self.at) {
-                p.timeframe = tf.into();
-            }
-        });
+        self.edit(|p| p.timeframe = tf.into());
         self.show_view();
         self.load(true);
     }
@@ -392,7 +436,8 @@ impl Pane {
             self.chart.set_day(None);
             self.chart.set_quote(None, false);
             self.chart.set_compare(None);
-            self.chart.set_drawings(app().state.borrow().drawings.get(&plain_symbol(&p.symbol)).map(Set::read).unwrap_or_default());
+            self.chart.set_drawings(app().drawings_for(&market_key(&p.symbol)));
+            self.show_copied();
             self.message(&format!("Loading {} candles{}…", friendly(&p.symbol), if broker { " for this account" } else { "" }), false);
             self.load_compare();
         }
@@ -543,7 +588,12 @@ impl Pane {
         );
     }
 
-    fn heard(&self, e: &Event) {
+    fn show_copied(&self) {
+        let p = self.saved();
+        self.chart.set_copied(app().desk.copied(&market_key(&p.symbol), &p.timeframe));
+    }
+
+    pub fn heard(&self, e: &Event) {
         let symbol = self.saved().symbol;
         match e {
             Event::Price(q) => {
@@ -562,6 +612,7 @@ impl Pane {
                     self.load(true);
                 }
                 self.show_heads();
+                self.show_copied();
                 self.price_now(&symbol);
             }
             Event::Prices => self.price_now(&symbol),
@@ -720,6 +771,7 @@ impl Pane {
                 self.keep_drawings();
                 self.show_note();
             }
+            Heard::Words(t, p) => self.ask_words(t, p),
             Heard::Older => self.older(),
             Heard::Moved => self.moved(),
             Heard::Menu(x, y, _, price) => self.menu(x, y, price),
@@ -733,10 +785,49 @@ impl Pane {
     }
 
     pub fn keep_drawings(&self) {
-        let key = plain_symbol(&self.saved().symbol);
+        let key = market_key(&self.saved().symbol);
         let v = self.chart.drawings(|s| s.to_json());
+        if app().state.borrow().drawings.get(&key) == Some(&v) {
+            return;
+        }
         app().change(|s| {
-            s.drawings.insert(key, v);
+            s.drawings.insert(key.clone(), v);
+        });
+        app().drawings_moved(&key);
+    }
+
+    /// Drawings of its market changed somewhere else.
+    pub fn drawn_elsewhere(&self, market: &str) {
+        if market_key(&self.saved().symbol) == market {
+            self.chart.area.queue_draw();
+            self.show_note();
+        }
+    }
+
+    fn ask_words(&self, t: i64, p: f64) {
+        self.show_note();
+        let me = self.me.clone();
+        words_form("Words on the chart", "", move |s| match me.upgrade() {
+            Some(m) if !m.chart.add_words(t, p, s) => Err(FULL.into()),
+            _ => Ok(()),
+        });
+    }
+
+    /// Changes what a drawing says. Emptied, a line only loses its label.
+    pub fn change_words(&self, id: &str) {
+        let Some(d) = self.chart.drawings(|s| s.items.iter().find(|d| d.id == id).cloned()) else { return };
+        let (me, id, needs) = (self.me.clone(), id.to_string(), d.kind == Tool::Text);
+        words_form(if needs { "Words on the chart" } else { "Label on this drawing" }, &d.words, move |s| {
+            if let Some(m) = me.upgrade() {
+                m.chart.drawings(|set| {
+                    if let Some(d) = set.items.iter().find(|d| d.id == id).cloned() {
+                        set.replace(crate::core::drawings::Drawing { words: s, ..d });
+                    }
+                });
+                m.keep_drawings();
+                m.show_note();
+            }
+            Ok(())
         });
     }
 
@@ -930,6 +1021,7 @@ impl Pane {
             Some(Tool::Horizontal) => "Press the price for the level. Esc to cancel.".into(),
             Some(Tool::Rectangle) => "Drag from one corner to the other. Esc to cancel.".into(),
             Some(Tool::Fibonacci) => "Drag from the start of the move to its end. Esc to cancel.".into(),
+            Some(Tool::Text) => "Press where the words should go. Esc to cancel.".into(),
             None if !s.picking.is_empty() => s.picking.clone(),
             None if chosen.is_some() => "Drawing picked. Drag it, or press Delete.".into(),
             None => s.replay.map_or(String::new(), |t| format!("Replay: {}", when(t))),
@@ -1037,6 +1129,14 @@ impl Pane {
         }
     }
 
+    /// Another market, timeframe and look at once, such as a saved view.
+    pub fn become_this(&self, p: Saved) {
+        self.edit(|s| *s = p);
+        watch_all();
+        self.show_view();
+        self.load(true);
+    }
+
     // ---- more than one chart ------------------------------------------------
 
     pub fn can_add() -> bool {
@@ -1054,13 +1154,41 @@ impl Pane {
     }
 
     pub fn remove_chart(&self) {
+        let at = match self.at {
+            Slot::Page(i) => i,
+            Slot::Window(id) => return super::chart_window::close(id),
+        };
         app().change(|s| {
-            if s.panes.len() > 1 && self.at < s.panes.len() {
-                s.panes.remove(self.at);
+            if s.panes.len() > 1 && at < s.panes.len() {
+                s.panes.remove(at);
             }
         });
         app().again();
     }
+}
+
+/// Asks for the words of a drawing: one line. An error keeps the form open.
+fn words_form(title: &str, now: &str, set: impl Fn(String) -> Result<(), String> + 'static) {
+    let new = now.is_empty();
+    let (b, e) = field("Words", now, "Supply zone", 28);
+    e.set_max_length(crate::core::drawings::MOST_WORDS as i32);
+    e.set_activates_default(true);
+    let label = title.starts_with("Label");
+    let all = stack(6, &[&b]);
+    if label {
+        all.append(&quiet("Leave it empty for no label."));
+    }
+    let typed = e.clone();
+    let make = move || {
+        let s = one_line(&typed.text());
+        if s.is_empty() && !label {
+            return Err("Write the words first.".into());
+        }
+        set(s)?;
+        Ok(job(|| Ok(String::new())))
+    };
+    form(title, &all, if new && !label { "Put them on the chart" } else { "Save" }, make, || ());
+    e.grab_focus();
 }
 
 /// Every market there is a price for: the account's, or the public ones, with the member's own first.

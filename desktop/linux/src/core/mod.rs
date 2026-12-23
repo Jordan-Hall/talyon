@@ -2,9 +2,11 @@
 //! tested without a display.
 
 pub mod accounts;
+pub mod ai;
 pub mod alerts;
 pub mod calendar;
 pub mod chart_box;
+pub mod chart_sync;
 pub mod chart_view;
 pub mod clock;
 pub mod colours;
@@ -30,6 +32,7 @@ pub mod scene;
 pub mod saved_views;
 pub mod scripts;
 pub mod secrets;
+pub mod shared_charts;
 pub mod signals;
 pub mod staff;
 pub mod strategies;

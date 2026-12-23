@@ -222,6 +222,59 @@ impl Pane {
 
 /// How many charts can be side by side.
 pub const MOST_PANES: usize = 4;
+/// How many charts can be in windows of their own.
+pub const MOST_WINDOWS: usize = 12;
+
+/// A chart in a window of its own. Where it sits is the desktop's to decide:
+/// GTK cannot ask or say.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChartWindow {
+    /// Counted from 1 in each run.
+    pub id: u32,
+    pub pane: Pane,
+    pub size: (i32, i32),
+    pub large: bool,
+}
+
+fn size(v: Option<&Value>, least: (i64, i64)) -> Option<(i32, i32)> {
+    let v: Vec<i64> = v?.as_array()?.iter().filter_map(Value::as_i64).collect();
+    match v[..] {
+        [w, h] if (least.0..=10_000).contains(&w) && (least.1..=10_000).contains(&h) => Some((w as i32, h as i32)),
+        _ => None,
+    }
+}
+
+impl ChartWindow {
+    fn to_json(&self) -> Value {
+        let mut v = self.pane.to_json();
+        v["window"] = json!([self.size.0, self.size.1]);
+        v["large"] = json!(self.large);
+        v
+    }
+
+    fn read(id: usize, v: &Value) -> Self {
+        Self { id: id as u32 + 1, pane: Pane::read(v), size: size(v.get("window"), (300, 240)).unwrap_or((900, 640)), large: flag(v, "large") }
+    }
+}
+
+/// The chart as of the last sync with the member's other apps, so that only
+/// what changed since is sent.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Synced {
+    /// Whose it is; 0 before the first sync.
+    pub user: i64,
+    pub view: Option<View>,
+    pub drawings: BTreeMap<String, Value>,
+    pub scripts: Shelf,
+}
+
+fn by_market(v: Option<&Value>) -> BTreeMap<String, Value> {
+    v.and_then(Value::as_object).into_iter().flatten().map(|(k, d)| (k.clone(), d.clone())).collect()
+}
+
+fn scripts_json(all: &[Script]) -> Value {
+    all.iter().map(Script::to_json).collect()
+}
 
 /// What the app remembers between runs. No password, token or account number.
 #[derive(Debug, Clone, PartialEq)]
@@ -240,6 +293,9 @@ pub struct AppState {
     /// Views saved on this computer while signed out.
     pub views: Value,
     pub window: (i32, i32),
+    /// Charts in windows of their own, which open again next time.
+    pub windows: Vec<ChartWindow>,
+    pub synced: Synced,
 }
 
 impl Default for AppState {
@@ -256,6 +312,8 @@ impl Default for AppState {
             scripts: Shelf::default(),
             views: json!({}),
             window: (1280, 820),
+            windows: Vec::new(),
+            synced: Synced::default(),
         }
     }
 }
@@ -274,9 +332,14 @@ impl AppState {
             "page": self.page,
             "charts": self.panes.iter().map(Pane::to_json).collect::<Vec<_>>(),
             "markets": self.markets, "oneClick": self.one_click, "lots": self.lots, "drawings": self.drawings,
-            "scripts": self.scripts.on.iter().map(Script::to_json).collect::<Vec<_>>(), "scriptsOff": self.scripts.off.iter().map(Script::to_json).collect::<Vec<_>>(),
+            "scripts": scripts_json(&self.scripts.on), "scriptsOff": scripts_json(&self.scripts.off),
             "views": self.views,
             "window": [self.window.0, self.window.1],
+            "chartWindows": self.windows.iter().map(ChartWindow::to_json).collect::<Vec<_>>(),
+            "synced": {
+                "user": self.synced.user, "view": self.synced.view.as_ref().map(View::to_json), "drawings": self.synced.drawings,
+                "scripts": scripts_json(&self.synced.scripts.on), "scriptsOff": scripts_json(&self.synced.scripts.off),
+            },
         });
         serde_json::to_string_pretty(&v).unwrap_or_default()
     }
@@ -308,12 +371,19 @@ impl AppState {
                 .filter_map(|(k, _)| Some((k.clone(), num_opt(&v["lots"], k).filter(|n| *n > 0.0)?)))
                 .take(200)
                 .collect(),
-            drawings: v.get("drawings").and_then(Value::as_object).into_iter().flatten().map(|(k, d)| (k.clone(), d.clone())).collect(),
+            drawings: by_market(v.get("drawings")),
             scripts: Shelf::read(&v["scripts"], &v["scriptsOff"]),
             views: Some(v["views"].clone()).filter(Value::is_object).unwrap_or_else(|| json!({})),
-            window: match v.get("window").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_i64).collect::<Vec<_>>()).as_deref() {
-                Some([w, h]) if (600..=10_000).contains(w) && (400..=10_000).contains(h) => (*w as i32, *h as i32),
-                _ => usual.window,
+            window: size(v.get("window"), (600, 400)).unwrap_or(usual.window),
+            windows: super::json::list(&v, "chartWindows").into_iter().take(MOST_WINDOWS).enumerate().map(|(i, w)| ChartWindow::read(i, w)).collect(),
+            synced: {
+                let s = &v["synced"];
+                Synced {
+                    user: super::json::int(s, "user"),
+                    view: s.get("view").filter(|x| x.is_object()).map(View::read),
+                    drawings: by_market(s.get("drawings")),
+                    scripts: Shelf::read(&s["scripts"], &s["scriptsOff"]),
+                }
             },
         }
     }
@@ -354,6 +424,9 @@ mod tests {
         s.lots.insert("XAUUSD".into(), 0.2);
         s.one_click.push("acct-1".into());
         s.panes.push(Pane { symbol: "BTCUSD".into(), timeframe: "H1".into(), view: View { log: true, ..View::default() } });
+        s.windows.push(ChartWindow { id: 1, pane: Pane { symbol: "US30".into(), ..Pane::default() }, size: (700, 500), large: true });
+        s.synced = Synced { user: 7, view: Some(View { log: true, ..View::default() }), ..Synced::default() };
+        s.synced.drawings.insert("XAUUSD".into(), json!([]));
         assert_eq!(AppState::read(&s.to_json(), &usual), s);
         assert_eq!(AppState::read("broken", &usual), usual);
         let odd = AppState::read(r#"{"charts":[{"symbol":"../x","timeframe":"M7"}],"window":[1,1],"lots":{"A":-1}}"#, &usual);

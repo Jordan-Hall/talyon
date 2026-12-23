@@ -3,7 +3,7 @@
 use gtk::prelude::*;
 use gtk4 as gtk;
 
-use super::{accounts, admin, chart_page, history, home, journal, learn, markets, monitor, replay, rules, scripts, settings, signals, strategies, ticket, trades};
+use super::{accounts, admin, ai, chart_page, history, home, journal, learn, markets, monitor, replay, rules, scripts, settings, shared, signals, strategies, ticket, trades};
 use super::kit::*;
 
 pub fn build(path: &str, what: &str) -> gtk::Widget {
@@ -16,6 +16,8 @@ pub fn build(path: &str, what: &str) -> gtk::Widget {
         "/chart" => chart_page::page(),
         "/markets" => markets::page(),
         "/alerts" => markets::alerts_page(),
+        "/ai" => ai::page(),
+        "/shared-charts" => shared::page(),
         "/history" => journal::page(),
         "/history/account" => history::page(),
         "/history/replay" => replay::page(),

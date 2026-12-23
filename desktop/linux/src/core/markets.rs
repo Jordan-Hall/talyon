@@ -159,6 +159,14 @@ pub fn plain(broker_symbol: &str) -> String {
     (if end == 0 { s } else { &s[..end] }).to_ascii_uppercase()
 }
 
+/// The market a drawing belongs to, as every app writes it. A name too short
+/// without what follows it keeps the whole.
+pub fn market_key(symbol: &str) -> String {
+    let s = symbol.trim().to_uppercase();
+    let plain: String = s.chars().take_while(char::is_ascii_alphanumeric).collect();
+    if plain.len() >= 3 { plain } else { s }
+}
+
 /// The broker's name is the chart's name, sometimes with a suffix: "XAUUSD+", "XAUUSD.r".
 pub fn same_market(broker: &str, chart: &str) -> bool {
     let (b, c) = (broker.trim(), chart.trim());
