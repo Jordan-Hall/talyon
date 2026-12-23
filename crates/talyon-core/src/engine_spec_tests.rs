@@ -2042,6 +2042,60 @@ async fn a_followed_traders_call_is_taken_only_with_their_reader() {
     assert!(!snap.positions.is_empty() || !snap.orders.is_empty());
 }
 
+/// Two posts missed while the phone was off can come in the wrong order: the
+/// older one never moves a stop the newer one has already set. The same post
+/// heard again, by either route, closes nothing twice.
+#[tokio::test]
+async fn a_late_message_never_undoes_a_newer_one() {
+    use crate::signals::engine_ops::Handled;
+    use crate::signals::inbox::Inbound;
+    use crate::signals::{ChannelConfig, Mode};
+    let (sim, e) = ready(10_000.0).await;
+    let mut channel = ChannelConfig::new(-123, "provider");
+    channel.mode = Mode::Auto;
+    let mut settings = e.settings();
+    settings.signal_channels.push(channel);
+    e.update_settings(settings).unwrap();
+    let post = |message_id, at_ms, late, text: &str| Inbound {
+        channel_id: -123,
+        channel: "provider".into(),
+        message_id,
+        at_ms,
+        late,
+        text: text.into(),
+        ..Default::default()
+    };
+    let state = async || {
+        let s = sim.snapshot().await.unwrap();
+        let volume: f64 = s.positions.iter().map(|p| p.volume).sum();
+        (volume, s.positions.first().map(|p| p.sl))
+    };
+    let placed = e
+        .on_signal(post(1, now_ms(), false, "BUY XAUUSD NOW SL 1990 TP 2020"))
+        .await;
+    assert!(matches!(placed, Handled::Placed { .. }), "{placed:?}");
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let older = now_ms();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let newer = now_ms();
+
+    let moved = e.on_signal(post(4, newer, true, "Move SL to 1995")).await;
+    assert!(matches!(moved, Handled::Managed { .. }), "{moved:?}");
+    assert_eq!(state().await.1, Some(1995.0));
+    e.on_signal(post(3, older, true, "Move SL to 1992")).await;
+    assert_eq!(state().await.1, Some(1995.0), "the older post won");
+
+    let full = state().await.0;
+    e.on_signal(post(5, now_ms(), false, "Close 50% now")).await;
+    let half = state().await.0;
+    assert!(half > 0.0 && half < full * 0.6, "{half} of {full}");
+    e.on_signal(post(5, now_ms(), true, "Close 50% now")).await;
+    let mut other_route = post(5, now_ms(), true, "Close  50% now ");
+    other_route.source = Some(crate::signals::inbox::Source::PrivateTelegram);
+    e.on_signal(other_route).await;
+    assert_eq!(state().await.0, half, "heard again, it closed more");
+}
+
 /// A trader fixing the words of "close half" does not ask for half again.
 #[tokio::test]
 async fn an_edited_partial_close_is_taken_once() {

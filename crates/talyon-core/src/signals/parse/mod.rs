@@ -147,6 +147,25 @@ pub enum Action {
     CancelPending,
 }
 
+impl Action {
+    /// Whether this sets where the trade gets out, so that of two of them the
+    /// newer one stands.
+    pub fn sets_levels(&self) -> bool {
+        matches!(
+            self,
+            Action::SetStop(_)
+                | Action::StopPips(_)
+                | Action::StopToTarget(_)
+                | Action::Breakeven
+                | Action::BreakevenAtLimit
+                | Action::CloseAt { .. }
+                | Action::Trail { .. }
+                | Action::SetTargets(_)
+                | Action::StopOnClose { .. }
+        )
+    }
+}
+
 /// Words a channel uses for something the parser needs to recognise. Empty
 /// lists mean "use the defaults", which is what every channel starts with.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

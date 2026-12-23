@@ -1278,15 +1278,38 @@ impl Engine {
                     .iter()
                     .any(|b| &b.id == id && b.opened_ms <= msg.at_ms)
             };
+            // Levels a newer message has set since stand.
+            let outdated = |id: &String| {
+                self.signals
+                    .lock()
+                    .unwrap()
+                    .levels_said
+                    .get(id)
+                    .is_some_and(|said| *said > msg.at_ms)
+            };
             match outcome {
                 Outcome::Manage { basket, .. } if !was_on(&basket) => {
                     Outcome::Ignore(super::inbox::Ignored::NothingToManage)
+                }
+                Outcome::Manage {
+                    basket,
+                    mut actions,
+                } if outdated(&basket) => {
+                    actions.retain(|a| !a.sets_levels());
+                    if actions.is_empty() {
+                        Outcome::Ignore(super::inbox::Ignored::NothingToManage)
+                    } else {
+                        Outcome::Manage { basket, actions }
+                    }
                 }
                 Outcome::ManageAll {
                     mut baskets,
                     actions,
                 } => {
                     baskets.retain(was_on);
+                    if actions.iter().any(Action::sets_levels) {
+                        baskets.retain(|id| !outdated(id));
+                    }
                     if baskets.is_empty() {
                         Outcome::Ignore(super::inbox::Ignored::NothingToManage)
                     } else {
@@ -1637,6 +1660,7 @@ impl Engine {
                     .await
                 {
                     Ok(said) => {
+                        self.note_levels(&basket, &actions, &msg);
                         // Every applied action wrote a sentence; an empty body
                         // means nothing actually changed (a no-op re-send, or a
                         // zone that never triggered), so raise no alert.
@@ -1668,6 +1692,7 @@ impl Engine {
                     );
                     match self.manage_basket_words(basket, &actions, &operation).await {
                         Ok(said) => {
+                            self.note_levels(basket, &actions, &msg);
                             if !said.body.is_empty() {
                                 self.tell(basket, &msg.channel, said);
                                 done.push(basket.clone());
@@ -2735,6 +2760,21 @@ impl Engine {
             refused: Vec::new(),
             legs: total,
         })
+    }
+
+    /// Remember when this basket's levels were last said, for messages heard
+    /// late. An edit keeps its post's time, but it was said just now.
+    fn note_levels(&self, basket: &str, actions: &[Action], msg: &Inbound) {
+        if !actions.iter().any(Action::sets_levels) {
+            return;
+        }
+        let said = if msg.edited {
+            crate::engine::now_ms()
+        } else {
+            msg.at_ms
+        };
+        self.signals.lock().unwrap().levels_set(basket, said);
+        self.save_signals();
     }
 
     pub async fn manage_basket(&self, id: &str, actions: &[Action]) -> Result<String, EngineError> {

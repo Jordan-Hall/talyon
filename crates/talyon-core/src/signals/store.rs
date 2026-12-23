@@ -200,6 +200,10 @@ pub struct Store {
     /// before the first M1 bar closes.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub posted_prices: HashMap<String, f64>,
+    /// When the newest message that set each basket's levels was posted, by
+    /// basket id, so an older one heard late never undoes it.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub levels_said: HashMap<String, i64>,
 }
 
 /// How many message ids to remember per channel. These channels post a few
@@ -249,6 +253,15 @@ impl Store {
             let cut = ids.len() - REMEMBER;
             ids.drain(..cut);
         }
+    }
+
+    /// Note that a message posted at `at_ms` set this basket's levels.
+    pub fn levels_set(&mut self, basket: &str, at_ms: i64) {
+        let baskets = &self.baskets;
+        self.levels_said
+            .retain(|id, _| baskets.iter().any(|b| &b.id == id && b.closed_ms == 0));
+        let said = self.levels_said.entry(basket.to_string()).or_default();
+        *said = at_ms.max(*said);
     }
 
     pub fn seen_for(&self, channel: i64) -> &[i64] {
