@@ -64,7 +64,7 @@ export type Route =
   | { page: "not-found" };
 
 /** Pages with a number in their address: `/journal/41` and the like. */
-const NUMBERED: [RegExp, (id: number) => Route][] = [
+export const NUMBERED: [RegExp, (id: number) => Route][] = [
   [/^\/channels\/(-?\d{1,20})$/, (id) => ({ page: "channel", id })],
   [/^\/journal\/(\d{1,18})$/, (id) => ({ page: "journal-entry", id })],
   [/^\/journals\/(\d{1,18})$/, (id) => ({ page: "shared-journal", id })],
@@ -74,7 +74,7 @@ const NUMBERED: [RegExp, (id: number) => Route][] = [
   [/^\/traders\/(\d{1,18})$/, (id) => ({ page: "trader", id })],
 ];
 
-const FIXED: Record<string, Route> = {
+export const FIXED: Record<string, Route> = {
   "/": { page: "home" },
   "/sign-in": { page: "sign-in" },
   "/welcome": { page: "welcome" },
