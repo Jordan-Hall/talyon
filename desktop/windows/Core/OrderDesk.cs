@@ -247,6 +247,7 @@ public sealed class OrderDesk(HeldOrders held)
     /// <summary>The engine's refusals in plain words. A broken non-negotiable comes in its own words already.</summary>
     public static string RefusalWords(string code, string detail) => code switch
     {
+        "find_only" => "Broker accounts are view only in this version.",
         "not_armed" => "This account is disarmed. Arm it first.",
         "lease_held_by" => "Another device is in charge of this account.",
         "stale_state" => "Your account’s details are out of date. Wait a moment and try again.",

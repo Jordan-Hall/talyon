@@ -5986,6 +5986,8 @@ impl Engine {
         let snap_engine = self.clone();
         let snap_task = tokio::spawn(async move {
             let mut out_of_reach_since = std::time::Instant::now();
+            // Asked several times a second, it would fill the log with one line.
+            let mut last_said: Option<std::time::Instant> = None;
             loop {
                 // The bridge answers one request at a time: polled every 200ms
                 // its orders waited behind the polls and timed out (24 Sep).
@@ -6012,13 +6014,17 @@ impl Engine {
                 match snap_engine.refresh_snapshot().await {
                     Ok(()) => {
                         out_of_reach_since = std::time::Instant::now();
+                        last_said = None;
                         snap_engine.recovered(
                             ACCOUNT_OUT_OF_REACH,
                             "Your broker account is connected again.",
                         );
                     }
                     Err(_) => {
-                        if out_of_reach_since.elapsed() >= ACCOUNT_OUT_OF_REACH_AFTER {
+                        if out_of_reach_since.elapsed() >= ACCOUNT_OUT_OF_REACH_AFTER
+                            && last_said.is_none_or(|t| t.elapsed() >= ACCOUNT_OUT_OF_REACH_AFTER)
+                        {
+                            last_said = Some(std::time::Instant::now());
                             snap_engine.warn(ACCOUNT_OUT_OF_REACH);
                         }
                     }

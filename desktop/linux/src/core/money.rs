@@ -15,7 +15,9 @@ pub fn sign(currency: &str) -> Option<&'static str> {
 /// "1234567.5" as "1,234,567.50".
 pub fn grouped(value: f64, decimals: usize) -> String {
     let body = format!("{:.*}", decimals.min(8), value.abs());
-    let (whole, rest) = body.split_once('.').map_or((body.as_str(), None), |(w, r)| (w, Some(r)));
+    let (whole, rest) = body
+        .split_once('.')
+        .map_or((body.as_str(), None), |(w, r)| (w, Some(r)));
     let mut out = String::new();
     for (i, c) in whole.chars().enumerate() {
         if i > 0 && (whole.len() - i) % 3 == 0 {
@@ -66,13 +68,20 @@ pub fn words(value: f64, currency: &str) -> String {
 pub fn plain(v: f64) -> String {
     let s = format!("{v:.8}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
-    if s == "-0" || s.is_empty() { "0".into() } else { s.to_string() }
+    if s == "-0" || s.is_empty() {
+        "0".into()
+    } else {
+        s.to_string()
+    }
 }
 
 /// A number as someone types it, with a point or a comma. None when it is not one.
 pub fn typed(text: &str) -> Option<f64> {
     let t = text.trim().replace(' ', "").replace(',', ".");
-    if t.is_empty() || t.matches('.').count() > 1 || !t.chars().all(|c| c.is_ascii_digit() || c == '.') {
+    if t.is_empty()
+        || t.matches('.').count() > 1
+        || !t.chars().all(|c| c.is_ascii_digit() || c == '.')
+    {
         return None;
     }
     t.parse::<f64>().ok().filter(|v| v.is_finite())

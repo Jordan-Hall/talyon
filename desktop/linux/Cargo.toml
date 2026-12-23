@@ -26,11 +26,14 @@ default = []
 # logic and its tests are built, which runs anywhere:
 #   cargo build --release --features native-gtk
 native-gtk = ["dep:gtk4", "dep:pangocairo", "dep:libadwaita", "dep:async-channel"]
+# No broker account can be traded from this build. Paper accounts still trade.
+view-only-brokers = ["talyon-desktop-ffi/view-only-brokers"]
 
 [dependencies]
 talyon-desktop-ffi = { path = "../../crates/talyon-desktop-ffi" }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+# Numbers other apps wrote go back to the hub exactly as they were read.
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
 sha2 = "0.10.9"
 hex = "0.4"

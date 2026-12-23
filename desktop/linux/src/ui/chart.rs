@@ -14,13 +14,16 @@ use super::kit::local;
 use crate::core::chart_box::ChartBox;
 use crate::core::chart_view::View;
 use crate::core::colours::{colours, rgb};
-use crate::core::drawings::{self, Drawing, Kind, Set, time_at};
-use crate::core::markets::{Bar, DayLevels, Quote, apply_tick, now_ms};
+use crate::core::drawings::{self, time_at, Drawing, Kind, Set};
+use crate::core::markets::{apply_tick, now_ms, Bar, DayLevels, Quote};
 use crate::core::order_draft::at_digits;
-use crate::core::scene::{Align, Input, LineId, Note, PriceLine, Scene, Shape, Under, build};
+use crate::core::scene::{build, Align, Input, LineId, Note, PriceLine, Scene, Shape, Under};
 use crate::core::scripts;
-use crate::core::studies::{Drawn, compute};
+use crate::core::studies::{compute, Drawn};
 use crate::core::viewport::Viewport;
+
+/// One market's drawings, which every chart of that market shares.
+pub type Shared = Rc<RefCell<Set>>;
 
 /// What a press took hold of, until it is let go.
 #[derive(Clone)]
@@ -50,7 +53,9 @@ struct S {
     scripts: Vec<(String, String, Rc<Value>)>,
     worked_out: Option<Instant>,
     stale: bool,
-    set: Set,
+    set: Shared,
+    /// Other members' drawings, which are only looked at.
+    copied: Vec<Drawing>,
     chosen: Option<String>,
     lines: Vec<PriceLine>,
     notes: Vec<Note>,
@@ -78,6 +83,8 @@ pub enum Heard {
     Placed(String, ChartBox),
     /// Drawings were added, moved or removed, or one was chosen.
     Drawings,
+    /// Words go here: what they are is asked for.
+    Words(i64, f64),
     /// The oldest candle is on screen: more of the past is wanted.
     Older,
     /// Whether it follows the newest candle, or its scale was set by hand.
@@ -93,10 +100,18 @@ pub struct Chart {
 }
 
 const FONT: &str = "Sans";
+pub const FULL: &str = "This market has 200 drawings, the most there can be. Remove one first.";
 
 impl Chart {
     pub fn new() -> Rc<Self> {
-        let area = gtk::DrawingArea::builder().hexpand(true).vexpand(true).focusable(true).width_request(260).height_request(130).accessible_role(gtk::AccessibleRole::Img).build();
+        let area = gtk::DrawingArea::builder()
+            .hexpand(true)
+            .vexpand(true)
+            .focusable(true)
+            .width_request(260)
+            .height_request(130)
+            .accessible_role(gtk::AccessibleRole::Img)
+            .build();
         let me = Rc::new(Self {
             area: area.clone(),
             s: RefCell::new(S {
@@ -110,7 +125,8 @@ impl Chart {
                 scripts: vec![],
                 worked_out: None,
                 stale: true,
-                set: Set::default(),
+                set: Shared::default(),
+                copied: vec![],
                 chosen: None,
                 lines: vec![],
                 notes: vec![],
@@ -188,7 +204,9 @@ impl Chart {
 
     pub fn add_older(&self, mut older: Vec<Bar>) {
         let mut s = self.s.borrow_mut();
-        let Some(first) = s.bars.first().map(|b| b.time) else { return };
+        let Some(first) = s.bars.first().map(|b| b.time) else {
+            return;
+        };
         older.retain(|b| b.time < first);
         s.port.first += older.len() as f64;
         older.append(&mut s.bars);
@@ -233,7 +251,13 @@ impl Chart {
             s.worked_out = None;
         }
         s.view = v.clone();
-        if s.held.as_ref().is_some_and(|k| if k == "volume" { v.volume != "bottom" } else { !v.boxes.contains_key(k) }) {
+        if s.held.as_ref().is_some_and(|k| {
+            if k == "volume" {
+                v.volume != "bottom"
+            } else {
+                !v.boxes.contains_key(k)
+            }
+        }) {
             s.held = None;
         }
         drop(s);
@@ -288,7 +312,19 @@ impl Chart {
         self.redraw();
     }
 
-    pub fn set_drawings(&self, d: Set) {
+    pub fn set_copied(&self, d: Vec<Drawing>) {
+        if self.s.borrow().copied != d {
+            self.s.borrow_mut().copied = d;
+            self.redraw();
+        }
+    }
+
+    /// Whether a drawing is in hand, so nothing else may change them now.
+    pub fn drawing(&self) -> bool {
+        matches!(self.s.borrow().hold, Hold::Drawing(..) | Hold::Make(_))
+    }
+
+    pub fn set_drawings(&self, d: Shared) {
         let mut s = self.s.borrow_mut();
         s.set = d;
         s.chosen = None;
@@ -297,14 +333,34 @@ impl Chart {
     }
 
     pub fn drawings<R>(&self, f: impl FnOnce(&mut Set) -> R) -> R {
-        let r = f(&mut self.s.borrow_mut().set);
+        let set = self.s.borrow().set.clone();
+        let r = f(&mut set.borrow_mut());
         self.redraw();
         r
     }
 
     pub fn chosen(&self) -> Option<Drawing> {
         let s = self.s.borrow();
-        s.set.items.iter().find(|d| Some(&d.id) == s.chosen.as_ref()).cloned()
+        let set = s.set.borrow();
+        set.items
+            .iter()
+            .find(|d| Some(&d.id) == s.chosen.as_ref())
+            .cloned()
+    }
+
+    /// Puts words on it, picked, as if they had just been drawn.
+    pub fn add_words(&self, t: i64, p: f64, words: String) -> bool {
+        let d = Drawing {
+            words,
+            ..Drawing::new(Kind::Text, t, p)
+        };
+        let id = d.id.clone();
+        let room = self.drawings(|s| s.add(d));
+        if room {
+            self.s.borrow_mut().chosen = Some(id);
+        }
+        self.tell(Heard::Drawings);
+        room
     }
 
     /// The tool in hand; None moves the chart.
@@ -371,7 +427,12 @@ impl Chart {
     /// The price at a height, when that is over the candles.
     pub fn price_at(&self, x: f64, y: f64) -> Option<f64> {
         let s = self.s.borrow();
-        s.scene.plot.has(x, y).then(|| s.scene.scale.map(|k| at_digits(k.price(y), s.digits))).flatten().filter(|p| *p > 0.0)
+        s.scene
+            .plot
+            .has(x, y)
+            .then(|| s.scene.scale.map(|k| at_digits(k.price(y), s.digits)))
+            .flatten()
+            .filter(|p| *p > 0.0)
     }
 
     /// How far down the candles a price is: 0 at the top, 1 at the bottom.
@@ -392,7 +453,10 @@ impl Chart {
     fn anchor(&self, x: f64, y: f64) -> (i64, f64) {
         let s = self.s.borrow();
         let i = s.port.index_at(x, s.scene.plot.w).floor();
-        let price = s.scene.scale.map_or(0.0, |k| k.price(y.clamp(0.0, s.scene.plot.h)));
+        let price = s
+            .scene
+            .scale
+            .map_or(0.0, |k| k.price(y.clamp(0.0, s.scene.plot.h)));
         (time_at(&s.bars, i, s.tf), at_digits(price, s.digits))
     }
 
@@ -433,7 +497,9 @@ impl Chart {
         click.set_button(gdk::BUTTON_PRIMARY);
         let c = Rc::downgrade(self);
         click.connect_released(move |_, n, x, y| {
-            let Some(c) = c.upgrade().filter(|_| n == 2) else { return };
+            let Some(c) = c.upgrade().filter(|_| n == 2) else {
+                return;
+            };
             let under = c.s.borrow().scene.under(x, y, None);
             match under {
                 // Twice on a scale puts it back as it was.
@@ -473,7 +539,11 @@ impl Chart {
                     return;
                 }
                 s.pointer = Some((x, y));
-                if s.tool.is_some() || s.pick.is_some() || !matches!(s.hold, Hold::Nothing) { None } else { Some(cursor(&s.scene.under(x, y, s.held.as_deref()))) }
+                if s.tool.is_some() || s.pick.is_some() || !matches!(s.hold, Hold::Nothing) {
+                    None
+                } else {
+                    Some(cursor(&s.scene.under(x, y, s.held.as_deref())))
+                }
             };
             if let Some(name) = cursor {
                 c.area.set_cursor_from_name(name);
@@ -492,8 +562,12 @@ impl Chart {
         let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
         let c = Rc::downgrade(self);
         scroll.connect_scroll(move |e, dx, dy| {
-            let Some(c) = c.upgrade() else { return glib::Propagation::Proceed };
-            let sideways = dx != 0.0 || e.current_event_state().contains(gdk::ModifierType::SHIFT_MASK);
+            let Some(c) = c.upgrade() else {
+                return glib::Propagation::Proceed;
+            };
+            let sideways = dx != 0.0
+                || e.current_event_state()
+                    .contains(gdk::ModifierType::SHIFT_MASK);
             {
                 let mut s = c.s.borrow_mut();
                 let (n, w) = (s.bars.len(), s.scene.plot.w);
@@ -515,7 +589,11 @@ impl Chart {
         let before = std::cell::Cell::new(1.0);
         zoom.connect_scale_changed(move |g, scale| {
             let Some(c) = c.upgrade() else { return };
-            let was = if g.device().is_some() { before.replace(scale) } else { 1.0 };
+            let was = if g.device().is_some() {
+                before.replace(scale)
+            } else {
+                1.0
+            };
             let at = g.bounding_box_center().map_or(0.0, |p| p.0);
             {
                 let mut s = c.s.borrow_mut();
@@ -528,9 +606,11 @@ impl Chart {
 
         let keys = gtk::EventControllerKey::new();
         let c = Rc::downgrade(self);
-        keys.connect_key_pressed(move |_, key, _, mods| match c.upgrade().filter(|c| c.key(key, mods)) {
-            Some(_) => glib::Propagation::Stop,
-            None => glib::Propagation::Proceed,
+        keys.connect_key_pressed(move |_, key, _, mods| {
+            match c.upgrade().filter(|c| c.key(key, mods)) {
+                Some(_) => glib::Propagation::Stop,
+                None => glib::Propagation::Proceed,
+            }
         });
         self.area.add_controller(keys);
     }
@@ -554,6 +634,11 @@ impl Chart {
         if let Some(kind) = s.tool.filter(|_| over) {
             drop(s);
             let (t, p) = self.anchor(x, y);
+            if kind == Kind::Text {
+                self.s.borrow_mut().hold = Hold::Nothing;
+                self.set_tool(None);
+                return self.tell(Heard::Words(t, p));
+            }
             self.s.borrow_mut().hold = Hold::Make(Drawing::new(kind, t, p));
             return self.redraw();
         }
@@ -569,7 +654,11 @@ impl Chart {
         let under = s.scene.under(x, y, s.held.as_deref());
         let was = s.chosen.clone();
         s.chosen = None;
-        let key = if let Under::Box(k, _) = &under { Some(k.clone()) } else { None };
+        let key = if let Under::Box(k, _) = &under {
+            Some(k.clone())
+        } else {
+            None
+        };
         s.held = key;
         s.hold = match under {
             Under::PriceAxis => Hold::Price,
@@ -579,18 +668,30 @@ impl Chart {
                 Hold::Line(id, drags, price)
             }
             Under::Box(k, grip) => {
-                let b = s.scene.boxes.iter().find(|b| b.0 == k).map_or(ChartBox::VOLUME, |b| b.1);
+                let b = s
+                    .scene
+                    .boxes
+                    .iter()
+                    .find(|b| b.0 == k)
+                    .map_or(ChartBox::VOLUME, |b| b.1);
                 Hold::Box(k, grip, b)
             }
             Under::Plot => {
                 let (w, scale) = (s.scene.plot.w, s.scene.scale.expect("checked above"));
                 let half = s.port.bar_width(w) / 2.0;
                 let at = |t: i64| s.port.x_of(drawings::index_of(&s.bars, t, s.tf), w) + half;
-                let hit = if s.view.shows("drawings") { drawings::hit(&s.set.items, at, |p| scale.y(p), x, y) } else { None };
-                match hit.map(|i| s.set.items[i].clone()) {
+                let hit = if s.view.shows("drawings") {
+                    drawings::hit(&s.set.borrow().items, at, |p| scale.y(p), x, y)
+                } else {
+                    None
+                };
+                let hit = hit.map(|i| s.set.borrow().items[i].clone());
+                match hit {
                     Some(d) => {
-                        let near = |t: i64, p: f64| (at(t) - x).abs() <= 9.0 && (scale.y(p) - y).abs() <= 9.0;
-                        let end = if d.kind == Kind::Horizontal {
+                        let near = |t: i64, p: f64| {
+                            (at(t) - x).abs() <= 9.0 && (scale.y(p) - y).abs() <= 9.0
+                        };
+                        let end = if d.kind.one_point() {
                             None
                         } else if near(d.t1, d.p1) {
                             Some(true)
@@ -673,14 +774,19 @@ impl Chart {
                     Some(first) => was.with_end(first, to.0, to.1),
                     None => was.moved(to.0 - start.0, to.1 - start.1),
                 };
-                let mut s = self.s.borrow_mut();
-                if let Some(d) = s.set.items.iter_mut().find(|d| d.id == new.id) {
-                    *d = new;
-                }
+                self.drawings(|s| {
+                    if let Some(d) = s.items.iter_mut().find(|d| d.id == new.id) {
+                        *d = new;
+                    }
+                });
             }
             Hold::Make(d) => {
                 let (t, p) = self.anchor(x, y);
-                let new = if d.kind == Kind::Horizontal { d.with_end(true, d.t1, p) } else { d.with_end(false, t, p) };
+                let new = if d.kind.one_point() {
+                    d.with_end(true, d.t1, p)
+                } else {
+                    d.with_end(false, t, p)
+                };
                 self.s.borrow_mut().hold = Hold::Make(new);
             }
             Hold::Line(..) | Hold::Nothing => {}
@@ -704,7 +810,11 @@ impl Chart {
             Hold::Box(key, ..) if moved => {
                 let b = {
                     let s = self.s.borrow();
-                    if key == "volume" { s.view.volume_box } else { s.view.boxes.get(&key).copied() }
+                    if key == "volume" {
+                        s.view.volume_box
+                    } else {
+                        s.view.boxes.get(&key).copied()
+                    }
                 };
                 if let Some(b) = b {
                     self.tell(Heard::Placed(key, b));
@@ -725,11 +835,15 @@ impl Chart {
             }
             Hold::Make(d) => {
                 // A press without a drag makes nothing, except a level, which needs only one point.
-                if d.kind == Kind::Horizontal || d.t1 != d.t2 || d.p1 != d.p2 {
+                if d.kind.one_point() || d.t1 != d.t2 || d.p1 != d.p2 {
                     let id = d.id.clone();
-                    self.drawings(|s| s.add(d));
+                    let room = self.drawings(|s| s.add(d));
                     self.set_tool(None);
-                    self.s.borrow_mut().chosen = Some(id);
+                    if room {
+                        self.s.borrow_mut().chosen = Some(id);
+                    } else {
+                        super::kit::problem(FULL);
+                    }
                 }
                 self.tell(Heard::Drawings);
             }
@@ -747,9 +861,11 @@ impl Chart {
             Hold::Line(id, true, _) if moved => self.tell(Heard::Dragging(id, None)),
             Hold::Box(key, _, was) if moved => self.s.borrow_mut().view.place(&key, Some(was)),
             Hold::Drawing(was, _) if moved => {
-                if let Some(d) = self.s.borrow_mut().set.items.iter_mut().find(|d| d.id == was.id) {
-                    *d = was;
-                }
+                self.drawings(|s| {
+                    if let Some(d) = s.items.iter_mut().find(|d| d.id == was.id) {
+                        *d = was;
+                    }
+                });
             }
             _ => {}
         }
@@ -784,7 +900,15 @@ impl Chart {
             let b = {
                 let s = self.s.borrow();
                 let now = s.scene.boxes.iter().find(|b| b.0 == k).map(|b| b.1);
-                now.map(|b| b.drag(if shift { "se" } else { "move" }, step.0 * 10.0, step.1 * 10.0, s.scene.plot.w, s.scene.plot.h))
+                now.map(|b| {
+                    b.drag(
+                        if shift { "se" } else { "move" },
+                        step.0 * 10.0,
+                        step.1 * 10.0,
+                        s.scene.plot.w,
+                        s.scene.plot.h,
+                    )
+                })
             };
             if let Some(b) = b {
                 self.tell(Heard::Placed(k, b));
@@ -795,17 +919,24 @@ impl Chart {
         let (n, w, h) = (s.bars.len(), s.scene.plot.w, s.scene.plot.h);
         let log = s.view.log;
         match key {
-            gdk::Key::Left | gdk::Key::Right => s.port.pan(-step.0 * if shift { w / 2.0 } else { 40.0 }, w, n),
+            gdk::Key::Left | gdk::Key::Right => {
+                s.port
+                    .pan(-step.0 * if shift { w / 2.0 } else { 40.0 }, w, n)
+            }
             gdk::Key::Up | gdk::Key::Down => {
                 if let Some(k) = s.scene.scale {
-                    s.port.scale_prices(step.1 * h * 0.06, h, (k.min, k.max), log);
+                    s.port
+                        .scale_prices(step.1 * h * 0.06, h, (k.min, k.max), log);
                 }
             }
             gdk::Key::plus | gdk::Key::equal | gdk::Key::KP_Add => s.port.zoom(1.15, w, w, n),
             gdk::Key::minus | gdk::Key::KP_Subtract => s.port.zoom(1.0 / 1.15, w, w, n),
             gdk::Key::End => s.port.go_to_latest(n),
             gdk::Key::Escape => {
-                let had = s.tool.take().is_some() | s.pick.take().is_some() | s.chosen.take().is_some() | s.held.take().is_some();
+                let had = s.tool.take().is_some()
+                    | s.pick.take().is_some()
+                    | s.chosen.take().is_some()
+                    | s.held.take().is_some();
                 drop(s);
                 if had {
                     self.area.set_cursor_from_name(None);
@@ -815,9 +946,11 @@ impl Chart {
                 return had;
             }
             gdk::Key::Delete | gdk::Key::BackSpace => {
-                let Some(id) = s.chosen.take() else { return false };
-                s.set.remove(&id);
+                let Some(id) = s.chosen.take() else {
+                    return false;
+                };
                 drop(s);
+                self.drawings(|s| s.remove(&id));
                 self.tell(Heard::Drawings);
                 self.redraw();
                 return true;
@@ -839,7 +972,10 @@ impl Chart {
             s.port.reset(s.bars.len(), (w - 70.0).max(50.0));
         }
         // At most about once a second while prices stream in.
-        if s.stale && s.worked_out.is_none_or(|t| t.elapsed() > Duration::from_millis(900)) {
+        if s.stale
+            && s.worked_out
+                .is_none_or(|t| t.elapsed() > Duration::from_millis(900))
+        {
             s.drawn = compute(&s.bars, &s.view.drawn(), &s.view.settings);
             for (id, title, answer) in &s.scripts {
                 s.drawn.extend(scripts::drawn(id, title, answer, &s.bars));
@@ -849,14 +985,19 @@ impl Chart {
         }
         let now = now_ms() / 1000;
         let palette = app().state.borrow().palette;
+        let set = s.set.borrow();
         let items: Vec<Drawing>;
         let shown = if let Hold::Make(d) = &s.hold {
-            items = s.set.items.iter().cloned().chain([d.clone()]).collect();
+            items = set.items.iter().cloned().chain([d.clone()]).collect();
             &items
         } else {
-            &s.set.items
+            &set.items
         };
-        let making = if let Hold::Make(d) = &s.hold { Some(d.id.as_str()) } else { s.chosen.as_deref() };
+        let making = if let Hold::Make(d) = &s.hold {
+            Some(d.id.as_str())
+        } else {
+            s.chosen.as_deref()
+        };
         let input = Input {
             width: w,
             height: h,
@@ -868,6 +1009,7 @@ impl Chart {
             quote: s.quote.as_ref(),
             studies: &s.drawn,
             drawings: shown,
+            copied: &s.copied,
             chosen: making,
             lines: &s.lines,
             notes: &s.notes,
@@ -881,6 +1023,7 @@ impl Chart {
         };
         let scene = build(&input);
         paint(cr, &scene, &self.area.create_pango_layout(None));
+        drop(set);
         s.scene = scene;
     }
 }
@@ -920,17 +1063,34 @@ pub fn paint(cr: &cairo::Context, scene: &Scene, layout: &pango::Layout) {
                 cr.rectangle(at.x, at.y, at.w, at.h);
                 let _ = cr.stroke();
             }
-            Shape::Path { points, colour, alpha, width, dash } => {
+            Shape::Path {
+                points,
+                colour,
+                alpha,
+                width,
+                dash,
+            } => {
                 ink(*colour, *alpha);
                 cr.set_line_width(*width);
                 cr.set_dash(if *dash { &[5.0, 4.0] } else { &[] }, 0.0);
                 for (n, (x, y)) in points.iter().enumerate() {
-                    if n == 0 { cr.move_to(*x, *y) } else { cr.line_to(*x, *y) }
+                    if n == 0 {
+                        cr.move_to(*x, *y)
+                    } else {
+                        cr.line_to(*x, *y)
+                    }
                 }
                 let _ = cr.stroke();
                 cr.set_dash(&[], 0.0);
             }
-            Shape::Text { x, y, text, colour, size, align } => {
+            Shape::Text {
+                x,
+                y,
+                text,
+                colour,
+                size,
+                align,
+            } => {
                 let mut font = pango::FontDescription::from_string(FONT);
                 font.set_absolute_size(size * f64::from(pango::SCALE));
                 layout.set_font_description(Some(&font));

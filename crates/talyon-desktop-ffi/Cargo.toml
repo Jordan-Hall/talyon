@@ -11,6 +11,11 @@ publish = false
 [lib]
 crate-type = ["cdylib", "staticlib", "rlib"]
 
+[features]
+# A build whose broker accounts can only be watched, whatever the app or a saved
+# account says. Paper accounts still trade.
+view-only-brokers = []
+
 [dependencies]
 talyon-ai-harness = { version = "0.1.1", path = "../talyon-ai-harness" }
 talyon-alerts = { version = "0.1.1", path = "../talyon-alerts" }

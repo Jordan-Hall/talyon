@@ -1,12 +1,12 @@
 //! What the engine on this computer reports about the account it is logged in
 //! to: the money, the open trades, and the broker's own terms and prices.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 use super::json::{at, flag, int, list, num, text, words};
-use super::markets::{Quote, friendly, plain, same_market};
-use super::order_draft::{Spec, side_words};
+use super::markets::{friendly, plain, same_market, Quote};
+use super::order_draft::{side_words, Spec};
 use super::price_axis::format_price;
 
 /// An open trade or a waiting order, the same shape for both. `direction` is
@@ -39,13 +39,32 @@ impl Trade {
 
     /// "▼ Sell 0.02 Gold at 2650.15", "▲ Buy limit 0.10 EUR/USD at 1.05120".
     pub fn title(&self, digits: usize) -> String {
-        let what = self.direction.split_once('_').map_or(String::new(), |(_, k)| format!(" {}", k.replace('_', " ")));
-        format!("{}{what} {:.2} {} at {}", side_words(self.buy()), self.volume, friendly(&self.symbol), format_price(self.entry, digits))
+        let what = self
+            .direction
+            .split_once('_')
+            .map_or(String::new(), |(_, k)| format!(" {}", k.replace('_', " ")));
+        format!(
+            "{}{what} {:.2} {} at {}",
+            side_words(self.buy()),
+            self.volume,
+            friendly(&self.symbol),
+            format_price(self.entry, digits)
+        )
     }
 
     pub fn levels(&self, digits: usize) -> String {
-        let one = |name: &str, none: &str, v: f64| if v > 0.0 { format!("{name} {}", format_price(v, digits)) } else { none.into() };
-        format!("{} · {}", one("Stop", "No stop", self.sl), one("Target", "No target", self.tp))
+        let one = |name: &str, none: &str, v: f64| {
+            if v > 0.0 {
+                format!("{name} {}", format_price(v, digits))
+            } else {
+                none.into()
+            }
+        };
+        format!(
+            "{} · {}",
+            one("Stop", "No stop", self.sl),
+            one("Target", "No target", self.tp)
+        )
     }
 
     pub fn close(&self) -> Value {
@@ -140,9 +159,16 @@ pub struct Snapshot {
 }
 
 fn tick(v: &Value, name: &str) -> Option<Quote> {
-    let symbol = Some(text(v, "symbol")).filter(|s| !s.is_empty()).unwrap_or_else(|| name.into());
+    let symbol = Some(text(v, "symbol"))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| name.into());
     let (bid, ask) = (num(v, "bid"), num(v, "ask"));
-    (!symbol.is_empty() && bid > 0.0 && ask > 0.0).then(|| Quote { symbol, bid, ask, updated_ms: int(v, "time_ms") })
+    (!symbol.is_empty() && bid > 0.0 && ask > 0.0).then(|| Quote {
+        symbol,
+        bid,
+        ask,
+        updated_ms: int(v, "time_ms"),
+    })
 }
 
 /// One "tick" event of the engine's stream, under the broker's own name.
@@ -175,7 +201,12 @@ impl Snapshot {
             time: int(v, if open { "time_open" } else { "time_setup" }),
             comment: text(v, "comment"),
         };
-        let entries = |key: &str| root.get(key).and_then(Value::as_object).into_iter().flatten();
+        let entries = |key: &str| {
+            root.get(key)
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+        };
         Some(Self {
             login: int(&root, "login"),
             server: text(&root, "server"),
@@ -187,10 +218,20 @@ impl Snapshot {
             transport_up: flag(&engine, "transport_up"),
             broker_error: text(&engine, "broker_error"),
             armed: flag(&engine, "armed"),
-            positions: list(&root, "positions").into_iter().map(|v| trade(v, true)).collect(),
-            orders: list(&root, "orders").into_iter().map(|v| trade(v, false)).collect(),
+            positions: list(&root, "positions")
+                .into_iter()
+                .map(|v| trade(v, true))
+                .collect(),
+            orders: list(&root, "orders")
+                .into_iter()
+                .map(|v| trade(v, false))
+                .collect(),
             specs: entries("specs")
-                .filter(|(_, v)| v.get("digits").and_then(Value::as_u64).is_some_and(|d| d <= 12))
+                .filter(|(_, v)| {
+                    v.get("digits")
+                        .and_then(Value::as_u64)
+                        .is_some_and(|d| d <= 12)
+                })
                 .map(|(name, v)| {
                     let spec = Spec {
                         symbol: name.clone(),
@@ -206,20 +247,34 @@ impl Snapshot {
                     (name.clone(), spec)
                 })
                 .collect(),
-            quotes: entries("quotes").filter_map(|(name, v)| Some((name.clone(), tick(v, name)?))).collect(),
+            quotes: entries("quotes")
+                .filter_map(|(name, v)| Some((name.clone(), tick(v, name)?)))
+                .collect(),
             uncertain: words(&engine, "uncertain"),
             groups: root
                 .get("trade_groups")
                 .and_then(Value::as_array)
-                .map(|g| g.iter().filter_map(Value::as_array).map(|x| x.iter().filter_map(Value::as_i64).collect()).collect())
+                .map(|g| {
+                    g.iter()
+                        .filter_map(Value::as_array)
+                        .map(|x| x.iter().filter_map(Value::as_i64).collect())
+                        .collect()
+                })
                 .unwrap_or_default(),
             today: at(&root, "today").filter(|t| t.is_object()).map(|t| Today {
                 start_equity: num(t, "start_equity"),
-                equity: t.get("equity").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default(),
+                equity: t
+                    .get("equity")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_f64).collect())
+                    .unwrap_or_default(),
                 loss_limit_pct: num(t, "loss_limit_pct"),
                 losses: int(t, "losses"),
                 loss_streak: int(t, "loss_streak"),
-                days: list(t, "days").into_iter().map(|d| (int(d, "day_ms"), num(d, "equity"))).collect(),
+                days: list(t, "days")
+                    .into_iter()
+                    .map(|d| (int(d, "day_ms"), num(d, "equity")))
+                    .collect(),
             }),
         })
     }
@@ -232,8 +287,18 @@ impl Snapshot {
     /// markets is it. An order is never sent on a guess.
     pub fn broker_symbol(&self, chart: &str) -> Option<String> {
         let one = |found: Vec<&String>| (found.len() == 1).then(|| found[0].clone());
-        one(self.specs.keys().filter(|k| k.eq_ignore_ascii_case(chart.trim())).collect())
-            .or_else(|| one(self.specs.keys().filter(|k| same_market(k, chart)).collect()))
+        one(self
+            .specs
+            .keys()
+            .filter(|k| k.eq_ignore_ascii_case(chart.trim()))
+            .collect())
+        .or_else(|| {
+            one(self
+                .specs
+                .keys()
+                .filter(|k| same_market(k, chart))
+                .collect())
+        })
     }
 
     pub fn spec(&self, chart: &str) -> Option<&Spec> {
@@ -244,12 +309,23 @@ impl Snapshot {
     pub fn quote(&self, chart: &str) -> Option<Quote> {
         self.broker_symbol(chart)
             .and_then(|s| self.quotes.get(&s))
-            .or_else(|| self.quotes.iter().find(|(n, _)| same_market(n, chart)).map(|(_, q)| q))
-            .map(|q| Quote { symbol: chart.trim().to_ascii_uppercase(), ..q.clone() })
+            .or_else(|| {
+                self.quotes
+                    .iter()
+                    .find(|(n, _)| same_market(n, chart))
+                    .map(|(_, q)| q)
+            })
+            .map(|q| Quote {
+                symbol: chart.trim().to_ascii_uppercase(),
+                ..q.clone()
+            })
     }
 
     pub fn digits(&self, symbol: &str) -> usize {
-        self.specs.get(symbol).or_else(|| self.spec(&plain(symbol))).map_or(2, |s| s.digits)
+        self.specs
+            .get(symbol)
+            .or_else(|| self.spec(&plain(symbol)))
+            .map_or(2, |s| s.digits)
     }
 
     /// The result of everything open.
@@ -290,7 +366,10 @@ pub mod tests {
     #[test]
     fn reads_the_account_and_what_is_open() {
         let s = sample();
-        assert_eq!((s.positions.len(), s.orders.len(), s.specs.len()), (2, 1, 2));
+        assert_eq!(
+            (s.positions.len(), s.orders.len(), s.specs.len()),
+            (2, 1, 2)
+        );
         assert_eq!(s.positions[0].net, 10.5);
         assert_eq!(s.positions[0].title(2), "▲ Buy 0.10 Gold at 4000.00");
         assert_eq!(s.positions[1].title(2), "▼ Sell 0.20 Gold at 4010.00");
@@ -316,11 +395,25 @@ pub mod tests {
         let s = sample();
         let q = Quote::new("XAUUSD", 4050.0, 4050.2);
         // A stop past the entry locks in profit.
-        assert_eq!(s.positions[0].edit_problem(4020.0, 0.0, 0.0, Some(&q)), None);
-        assert_eq!(s.positions[0].edit_problem(4060.0, 0.0, 0.0, Some(&q)).unwrap(), "The stop must be below the price now.");
-        assert_eq!(s.orders[0].edit_problem(0.0, 1.0, 1.05, None).unwrap(), "The target must be above the entry.");
+        assert_eq!(
+            s.positions[0].edit_problem(4020.0, 0.0, 0.0, Some(&q)),
+            None
+        );
+        assert_eq!(
+            s.positions[0]
+                .edit_problem(4060.0, 0.0, 0.0, Some(&q))
+                .unwrap(),
+            "The stop must be below the price now."
+        );
+        assert_eq!(
+            s.orders[0].edit_problem(0.0, 1.0, 1.05, None).unwrap(),
+            "The target must be above the entry."
+        );
         assert!(s.positions[0].edit_problem(-1.0, 0.0, 0.0, None).is_some());
         assert_eq!(s.orders[0].close(), json!({"action": "cancel"}));
-        assert_eq!(s.positions[0].edit(1.0, 2.0, Some(3.0)), json!({"action": "edit", "sl": 1.0, "tp": 2.0}));
+        assert_eq!(
+            s.positions[0].edit(1.0, 2.0, Some(3.0)),
+            json!({"action": "edit", "sl": 1.0, "tp": 2.0})
+        );
     }
 }

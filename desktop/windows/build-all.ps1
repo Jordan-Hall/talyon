@@ -32,6 +32,8 @@ param(
     [int]$VersionCode = 0,
     # One per brand, and never changed once that brand has shipped an .msi.
     [string]$MsiUpgradeCode = "5C0E2B6E-6F3B-4E4E-9B5E-3D0B5C7A9F21",
+    # Nobody can trade a broker account from this build. Its engine library refuses.
+    [switch]$ViewOnlyBrokers,
     [switch]$SkipRust
 )
 $ErrorActionPreference = "Stop"
@@ -57,7 +59,7 @@ if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { throw "The .NET 9
 
 if (-not $SkipRust) {
     Step "Engine library (Rust, release)"
-    cargo build --manifest-path "$Root\Cargo.toml" -p talyon-desktop-ffi -p talyon-ai-harness --release -j 2
+    cargo build --manifest-path "$Root\Cargo.toml" -p talyon-desktop-ffi -p talyon-ai-harness --release -j 2 @(if ($ViewOnlyBrokers) { "--features", "talyon-desktop-ffi/view-only-brokers" })
     Check "The engine library build"
 }
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$Root\target" }
@@ -69,6 +71,8 @@ $mcp = Join-Path $target "release\talyon-mcp.exe"
 if (Test-Path $mcp) { Copy-Item -Force $mcp "$PSScriptRoot\NativeBin\talyon-mcp.exe" }
 
 Step "Unit tests (price axis, colours, feed parsing, window layout, chart scene)"
+# With it set, the tests fail unless the library being packed refuses to trade a broker account.
+$env:TALYON_EXPECT_VIEW_ONLY = if ($ViewOnlyBrokers) { "1" } else { $null }
 dotnet test "$PSScriptRoot\tests\Kedge.Desktop.Tests.csproj" --nologo
 Check "The unit tests"
 

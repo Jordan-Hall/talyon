@@ -49,14 +49,18 @@ pub fn colours(dark: bool, palette: Palette) -> Colours {
 }
 
 /// Lines drawn over the candles, told apart by hue and by their names on the chart.
-pub const LINES: [u32; 8] = [0xE0B25C, 0x5AB0F6, 0xC58AF9, 0x4FC3C7, 0xF28CB1, 0xA3C55B, 0xF29D52, 0x9AA7F0];
+pub const LINES: [u32; 8] = [
+    0xE0B25C, 0x5AB0F6, 0xC58AF9, 0x4FC3C7, 0xF28CB1, 0xA3C55B, 0xF29D52, 0x9AA7F0,
+];
 
 pub fn is_colour(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 pub fn parse(s: &str) -> Option<u32> {
-    is_colour(s).then(|| u32::from_str_radix(&s[1..], 16).ok()).flatten()
+    is_colour(s)
+        .then(|| u32::from_str_radix(&s[1..], 16).ok())
+        .flatten()
 }
 
 pub fn rgb(c: u32) -> (f64, f64, f64) {
@@ -70,7 +74,13 @@ mod tests {
 
     fn luminance(c: u32) -> f64 {
         let (r, g, b) = rgb(c);
-        let f = |v: f64| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        let f = |v: f64| {
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
         0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
     }
 
@@ -79,7 +89,12 @@ mod tests {
         for dark in [true, false] {
             for p in [Palette::Standard, Palette::ColourBlind] {
                 let c = colours(dark, p);
-                for (a, b) in [(c.up, c.on_direction), (c.down, c.on_direction), (c.text, c.background), (c.muted, c.background)] {
+                for (a, b) in [
+                    (c.up, c.on_direction),
+                    (c.down, c.on_direction),
+                    (c.text, c.background),
+                    (c.muted, c.background),
+                ] {
                     let (x, y) = (luminance(a), luminance(b));
                     let ratio = (x.max(y) + 0.05) / (x.min(y) + 0.05);
                     assert!(ratio >= 4.5, "{a:06X} on {b:06X} is {ratio:.2}");

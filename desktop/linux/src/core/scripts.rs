@@ -1,11 +1,11 @@
 //! The member's own Pine scripts, what the script engine answered for one set
 //! of candles as things to draw, and the words around them.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 
 use super::json::{flag, flag_or, int, list, num, num_opt, text, words};
-use super::markets::{Bar, bar_json};
+use super::markets::{bar_json, Bar};
 use super::money::{plain, typed};
 use super::studies::{self, Drawn, Zone};
 
@@ -27,12 +27,24 @@ const OF_HUB: &str = "hub-";
 
 impl Script {
     pub fn read(v: &Value) -> Option<Self> {
-        let (id, source, title) = (text(v, "id").trim().to_string(), text(v, "source"), text(v, "title").trim().to_string());
+        let (id, source, title) = (
+            text(v, "id").trim().to_string(),
+            text(v, "source"),
+            text(v, "title").trim().to_string(),
+        );
         (!id.is_empty() && !source.trim().is_empty()).then(|| Self {
             id,
-            title: if title.is_empty() { "Pine script".into() } else { title },
+            title: if title.is_empty() {
+                "Pine script".into()
+            } else {
+                title
+            },
             source,
-            inputs: v.get("inputs").filter(|i| i.is_object()).cloned().unwrap_or_else(|| json!({})),
+            inputs: v
+                .get("inputs")
+                .filter(|i| i.is_object())
+                .cloned()
+                .unwrap_or_else(|| json!({})),
             enabled: flag_or(v, "enabled", true),
             overlay: flag_or(v, "overlay", true),
         })
@@ -45,7 +57,11 @@ impl Script {
 
 /// The name every app gives a new script, so the same one saved twice is one.
 pub fn id_for(title: &str, random: &str) -> String {
-    let w: String = title.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { ' ' }).collect();
+    let w: String = title
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { ' ' })
+        .collect();
     let w = w.split_whitespace().collect::<Vec<_>>().join("-");
     format!("pine-{}", if w.is_empty() { random } else { &w })
 }
@@ -82,7 +98,10 @@ impl Shelf {
                 .take(MOST)
                 .collect()
         };
-        Self { on: one(on), off: one(off) }
+        Self {
+            on: one(on),
+            off: one(off),
+        }
     }
 
     pub fn find(&self, id: &str) -> Option<&Script> {
@@ -93,7 +112,11 @@ impl Shelf {
     pub fn save(&mut self, s: Script) -> Result<(), String> {
         match self.on.iter().position(|o| o.id == s.id) {
             Some(i) => self.on[i] = s.clone(),
-            None if self.on.len() >= MOST => return Err(format!("{MOST} scripts are on the charts already. Take one off first.")),
+            None if self.on.len() >= MOST => {
+                return Err(format!(
+                    "{MOST} scripts are on the charts already. Take one off first."
+                ))
+            }
             None => self.on.push(s.clone()),
         }
         self.off.retain(|o| o.id != s.id);
@@ -101,11 +124,18 @@ impl Shelf {
     }
 
     pub fn show(&mut self, id: &str, on: bool) {
-        self.on.iter_mut().filter(|s| s.id == id).for_each(|s| s.enabled = on);
+        self.on
+            .iter_mut()
+            .filter(|s| s.id == id)
+            .for_each(|s| s.enabled = on);
     }
 
     pub fn set(&mut self, id: &str, inputs: Value) {
-        self.on.iter_mut().chain(&mut self.off).filter(|s| s.id == id).for_each(|s| s.inputs = inputs.clone());
+        self.on
+            .iter_mut()
+            .chain(&mut self.off)
+            .filter(|s| s.id == id)
+            .for_each(|s| s.inputs = inputs.clone());
     }
 
     /// Off the charts, and kept. The oldest kept one makes room when there is none.
@@ -143,7 +173,11 @@ impl Input {
             return Some(json!(s));
         }
         let v = typed(s)?;
-        if self.kind == "int" { (v == v.floor() && v.abs() < 1e15).then(|| json!(v as i64)) } else { Some(json!(v)) }
+        if self.kind == "int" {
+            (v == v.floor() && v.abs() < 1e15).then(|| json!(v as i64))
+        } else {
+            Some(json!(v))
+        }
     }
 
     pub fn words(&self) -> String {
@@ -162,13 +196,29 @@ pub fn inputs(chart: &Value, own: &Value) -> Vec<Input> {
         .filter(|i| !text(i, "name").is_empty())
         .map(|i| {
             let name = text(i, "name");
-            let value = [own.get(&name), i.get("value"), i.get("default")].into_iter().flatten().find(|v| !v.is_null()).cloned().unwrap_or(Value::Null);
-            Input { kind: text(i, "kind"), value, options: words(i, "options"), name }
+            let value = [own.get(&name), i.get("value"), i.get("default")]
+                .into_iter()
+                .flatten()
+                .find(|v| !v.is_null())
+                .cloned()
+                .unwrap_or(Value::Null);
+            Input {
+                kind: text(i, "kind"),
+                value,
+                options: words(i, "options"),
+                name,
+            }
         })
         .collect()
 }
 
-pub fn request(source: Option<&str>, inputs: &Value, symbol: &str, tf: &str, bars: &[Bar]) -> Value {
+pub fn request(
+    source: Option<&str>,
+    inputs: &Value,
+    symbol: &str,
+    tf: &str,
+    bars: &[Bar],
+) -> Value {
     let mut v = json!({ "symbol": symbol, "tf": tf, "inputs": inputs, "bars": bars.iter().map(bar_json).collect::<Vec<_>>() });
     if let Some(s) = source {
         v["source"] = json!(s);
@@ -178,11 +228,23 @@ pub fn request(source: Option<&str>, inputs: &Value, symbol: &str, tf: &str, bar
 
 /// Works a script out in this process. It may take a while.
 pub fn run(source: &str, inputs: &Value, symbol: &str, tf: &str, bars: &[Bar]) -> Value {
-    studies::engine(talyon_desktop_ffi::gd_pine_run, &request(Some(source), inputs, symbol, tf, bars))
+    studies::engine(
+        talyon_desktop_ffi::gd_pine_run,
+        &request(Some(source), inputs, symbol, tf, bars),
+    )
 }
 
 /// The same script tested over these candles: {chart, report, excursions}.
-pub fn backtest(source: &str, inputs: &Value, symbol: &str, tf: &str, bars: &[Bar], along: bool, balance: f64, spread: f64) -> Value {
+pub fn backtest(
+    source: &str,
+    inputs: &Value,
+    symbol: &str,
+    tf: &str,
+    bars: &[Bar],
+    along: bool,
+    balance: f64,
+    spread: f64,
+) -> Value {
     let mut v = request(Some(source), inputs, symbol, tf, bars);
     v["mode"] = json!(if along { "real_ticks" } else { "trading_view" });
     v["initial_capital"] = json!(balance);
@@ -196,8 +258,23 @@ pub fn problem_in(chart: &Value) -> Option<String> {
         return Some("The answer could not be read.".into());
     }
     let e = chart.get("error").filter(|e| !e.is_null())?;
-    let (line, m) = (int(e, "line"), e.as_str().map_or_else(|| text(e, "message"), String::from));
-    Some(format!("{}{}", if line > 0 { format!("Line {line}: ") } else { String::new() }, if m.is_empty() { "It could not be run.".into() } else { m }))
+    let (line, m) = (
+        int(e, "line"),
+        e.as_str().map_or_else(|| text(e, "message"), String::from),
+    );
+    Some(format!(
+        "{}{}",
+        if line > 0 {
+            format!("Line {line}: ")
+        } else {
+            String::new()
+        },
+        if m.is_empty() {
+            "It could not be run.".into()
+        } else {
+            m
+        }
+    ))
 }
 
 /// Something a script put at a candle: a sign, or words.
@@ -243,9 +320,15 @@ pub struct Extra {
 
 /// "#RRGGBB", or "#RRGGBBAA" as Pine gives it, and how much of it shows.
 pub fn colour_of(s: &str) -> Option<(u32, f64)> {
-    let h = s.strip_prefix('#').filter(|h| matches!(h.len(), 6 | 8) && h.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    let h = s
+        .strip_prefix('#')
+        .filter(|h| matches!(h.len(), 6 | 8) && h.bytes().all(|b| b.is_ascii_hexdigit()))?;
     let v = u32::from_str_radix(h, 16).ok()?;
-    Some(if h.len() == 6 { (v, 1.0) } else { (v >> 8, f64::from(v & 0xFF) / 255.0) })
+    Some(if h.len() == 6 {
+        (v, 1.0)
+    } else {
+        (v >> 8, f64::from(v & 0xFF) / 255.0)
+    })
 }
 
 /// Fully see-through is how a script hides something.
@@ -260,17 +343,37 @@ fn ink(v: &Value, key: &str) -> Option<u32> {
 /// A script's answer as studies: one over the candles, and one for a pane of
 /// its own when it has anything for that.
 pub fn drawn(id: &str, title: &str, chart: &Value, bars: &[Bar]) -> Vec<Drawn> {
-    let (Some(last), None) = (bars.last(), problem_in(chart)) else { return vec![] };
+    let (Some(last), None) = (bars.last(), problem_in(chart)) else {
+        return vec![];
+    };
     let at: HashMap<i64, usize> = bars.iter().enumerate().map(|(i, b)| (b.time, i)).collect();
     let overlay = flag_or(chart, "overlay", true);
-    let name = Some(text(chart, "title")).filter(|t| !t.is_empty()).unwrap_or_else(|| title.into());
+    let name = Some(text(chart, "title"))
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| title.into());
     let part = |own: bool| {
-        let mut d = Drawn { key: format!("{KEY}{id}"), name: name.clone(), own_pane: own, ..Drawn::default() };
-        for p in list(chart, "plots").into_iter().filter(|p| flag_or(p, "overlay", overlay) != own && !hidden(&text(p, "color"))) {
+        let mut d = Drawn {
+            key: format!("{KEY}{id}"),
+            name: name.clone(),
+            own_pane: own,
+            ..Drawn::default()
+        };
+        for p in list(chart, "plots")
+            .into_iter()
+            .filter(|p| flag_or(p, "overlay", overlay) != own && !hidden(&text(p, "color")))
+        {
             let style = text(p, "style").to_lowercase();
             let mut line = vec![f64::NAN; bars.len()];
-            for point in p.get("points").and_then(Value::as_array).into_iter().flatten() {
-                let pair = (point.get(0).and_then(Value::as_f64), point.get(1).and_then(Value::as_f64));
+            for point in p
+                .get("points")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let pair = (
+                    point.get(0).and_then(Value::as_f64),
+                    point.get(1).and_then(Value::as_f64),
+                );
                 if let (Some(t), Some(v)) = pair {
                     if let Some(i) = at.get(&(t as i64)) {
                         line[*i] = v;
@@ -287,19 +390,31 @@ pub fn drawn(id: &str, title: &str, chart: &Value, bars: &[Bar]) -> Vec<Drawn> {
                 .into(),
             );
             d.colours.push(ink(p, "color"));
-            d.widths.push(num_opt(p, "width").unwrap_or(1.0).clamp(1.0, 6.0));
+            d.widths
+                .push(num_opt(p, "width").unwrap_or(1.0).clamp(1.0, 6.0));
         }
         let mut x = Extra::default();
-        let levels: Vec<&Value> = list(chart, "hlines").into_iter().filter(|h| num_opt(h, "price").is_some()).collect();
+        let levels: Vec<&Value> = list(chart, "hlines")
+            .into_iter()
+            .filter(|h| num_opt(h, "price").is_some())
+            .collect();
         if own != overlay {
             if own {
                 d.levels = levels.iter().map(|l| num(l, "price")).collect();
             } else {
-                x.levels = levels.iter().map(|l| (num(l, "price"), text(l, "title"), ink(l, "color"))).collect();
+                x.levels = levels
+                    .iter()
+                    .map(|l| (num(l, "price"), text(l, "title"), ink(l, "color")))
+                    .collect();
             }
             x.backs = list(chart, "bgcolors")
                 .into_iter()
-                .filter_map(|b| Some((*at.get(&int(b, "time"))?, colour_of(&text(b, "color")).filter(|c| c.1 >= 0.02)?)))
+                .filter_map(|b| {
+                    Some((
+                        *at.get(&int(b, "time"))?,
+                        colour_of(&text(b, "color")).filter(|c| c.1 >= 0.02)?,
+                    ))
+                })
                 .map(|(i, c)| (i, c.0, c.1.min(0.35)))
                 .collect();
         }
@@ -308,15 +423,36 @@ pub fn drawn(id: &str, title: &str, chart: &Value, bars: &[Bar]) -> Vec<Drawn> {
             x.segments = list(chart, "lines")
                 .into_iter()
                 .filter(|l| int(l, "t1") <= last.time && !hidden(&text(l, "color")))
-                .map(|l| Segment { t1: int(l, "t1"), p1: num(l, "p1"), t2: int(l, "t2"), p2: num(l, "p2"), colour: ink(l, "color"), width: num_opt(l, "width").unwrap_or(1.0).clamp(1.0, 6.0) })
+                .map(|l| Segment {
+                    t1: int(l, "t1"),
+                    p1: num(l, "p1"),
+                    t2: int(l, "t2"),
+                    p2: num(l, "p2"),
+                    colour: ink(l, "color"),
+                    width: num_opt(l, "width").unwrap_or(1.0).clamp(1.0, 6.0),
+                })
                 .collect();
             d.zones = list(chart, "boxes")
                 .into_iter()
                 .filter(|b| num(b, "bottom") <= num(b, "top") && int(b, "t1") <= last.time)
-                .map(|b| Zone { name: text(b, "text"), start: int(b, "t1"), end: int(b, "t2"), high: num(b, "top"), low: num(b, "bottom") })
+                .map(|b| Zone {
+                    name: text(b, "text"),
+                    start: int(b, "t1"),
+                    end: int(b, "t2"),
+                    high: num(b, "top"),
+                    low: num(b, "bottom"),
+                })
                 .collect();
-            x.bars = list(chart, "barcolors").into_iter().filter(|b| !hidden(&text(b, "color"))).filter_map(|b| Some((*at.get(&int(b, "time"))?, ink(b, "color")?))).collect();
-            x.tables = list(chart, "tables").into_iter().filter_map(table).take(8).collect();
+            x.bars = list(chart, "barcolors")
+                .into_iter()
+                .filter(|b| !hidden(&text(b, "color")))
+                .filter_map(|b| Some((*at.get(&int(b, "time"))?, ink(b, "color")?)))
+                .collect();
+            x.tables = list(chart, "tables")
+                .into_iter()
+                .filter_map(table)
+                .take(8)
+                .collect();
         }
         if x != Extra::default() {
             d.extra = Some(Box::new(x));
@@ -336,9 +472,17 @@ pub fn drawn(id: &str, title: &str, chart: &Value, bars: &[Bar]) -> Vec<Drawn> {
 
 fn marks(chart: &Value, bars: &[Bar], at: &HashMap<i64, usize>) -> Vec<Mark> {
     let mut out = vec![];
-    for s in list(chart, "shapes").into_iter().filter(|s| !hidden(&text(s, "color"))) {
-        let Some(&i) = at.get(&int(s, "time")) else { continue };
-        let (shape, place) = (text(s, "shape").to_lowercase(), text(s, "location").to_lowercase());
+    for s in list(chart, "shapes")
+        .into_iter()
+        .filter(|s| !hidden(&text(s, "color")))
+    {
+        let Some(&i) = at.get(&int(s, "time")) else {
+            continue;
+        };
+        let (shape, place) = (
+            text(s, "shape").to_lowercase(),
+            text(s, "location").to_lowercase(),
+        );
         let under = place.contains("below") || place.contains("bottom");
         // A shape's own direction first; one that has none goes by where it was put.
         let up = shape.contains("up") || !shape.contains("down") && under;
@@ -349,18 +493,35 @@ fn marks(chart: &Value, bars: &[Bar], at: &HashMap<i64, usize>) -> Vec<Mark> {
         } else {
             num_opt(s, "price").unwrap_or(bars[i].close)
         };
-        out.push(Mark { at: i, price, up: Some(up), under: under || place.contains("absolute"), words: text(s, "text"), colour: ink(s, "color") });
+        out.push(Mark {
+            at: i,
+            price,
+            up: Some(up),
+            under: under || place.contains("absolute"),
+            words: text(s, "text"),
+            colour: ink(s, "color"),
+        });
     }
     for l in list(chart, "labels") {
         if let (Some(&i), Some(price)) = (at.get(&int(l, "time")), num_opt(l, "price")) {
-            out.push(Mark { at: i, price, up: None, under: false, words: text(l, "text"), colour: ink(l, "color") });
+            out.push(Mark {
+                at: i,
+                price,
+                up: None,
+                under: false,
+                words: text(l, "text"),
+                colour: ink(l, "color"),
+            });
         }
     }
     out
 }
 
 fn table(t: &Value) -> Option<Table> {
-    let cells: Vec<_> = list(t, "cells").into_iter().filter(|c| (0..40).contains(&int(c, "row")) && (0..12).contains(&int(c, "col"))).collect();
+    let cells: Vec<_> = list(t, "cells")
+        .into_iter()
+        .filter(|c| (0..40).contains(&int(c, "row")) && (0..12).contains(&int(c, "col")))
+        .collect();
     if cells.iter().all(|c| text(c, "text").trim().is_empty()) {
         return None;
     }
@@ -371,9 +532,17 @@ fn table(t: &Value) -> Option<Table> {
         if words.chars().count() > 60 {
             words = words.chars().take(59).chain(['…']).collect();
         }
-        rows[int(c, "row") as usize][int(c, "col") as usize] = (words, colour_of(&text(c, "bg_color")).filter(|c| c.1 > 0.5).map(|c| c.0));
+        rows[int(c, "row") as usize][int(c, "col") as usize] = (
+            words,
+            colour_of(&text(c, "bg_color"))
+                .filter(|c| c.1 > 0.5)
+                .map(|c| c.0),
+        );
     }
-    Some(Table { place: text(t, "position").to_lowercase(), rows })
+    Some(Table {
+        place: text(t, "position").to_lowercase(),
+        rows,
+    })
 }
 
 // ---- words -----------------------------------------------------------------------
@@ -405,19 +574,49 @@ if ta.crossunder(fast, slow)
 
 /// (what it is called, what is asked for)
 pub const IDEAS: [(&str, &str); 6] = [
-    ("Break of structure, strong close", "BOS breakout 20 bars with strong close, London session and 2.5R target"),
-    ("Liquidity sweep with the H1 trend", "Liquidity sweep 20 bar reversal with H1 trend filter and 2.5R target"),
-    ("EMA 9 and 21 with VWAP", "EMA 9 and 21 crossover strategy with VWAP confirmation, 1.5 ATR stop and 3R target"),
-    ("Averages and VWAP, to look at", "Chart indicator plotting EMA 20, 50, 200, VWAP and 20 bar levels"),
-    ("Squeeze breakout", "Bollinger Keltner squeeze breakout strategy with 1.5 ATR stop and 3R target"),
-    ("SuperTrend over the 200 EMA", "SuperTrend factor 3 ATR 10 trend follower above 200 EMA"),
+    (
+        "Break of structure, strong close",
+        "BOS breakout 20 bars with strong close, London session and 2.5R target",
+    ),
+    (
+        "Liquidity sweep with the H1 trend",
+        "Liquidity sweep 20 bar reversal with H1 trend filter and 2.5R target",
+    ),
+    (
+        "EMA 9 and 21 with VWAP",
+        "EMA 9 and 21 crossover strategy with VWAP confirmation, 1.5 ATR stop and 3R target",
+    ),
+    (
+        "Averages and VWAP, to look at",
+        "Chart indicator plotting EMA 20, 50, 200, VWAP and 20 bar levels",
+    ),
+    (
+        "Squeeze breakout",
+        "Bollinger Keltner squeeze breakout strategy with 1.5 ATR stop and 3R target",
+    ),
+    (
+        "SuperTrend over the 200 EMA",
+        "SuperTrend factor 3 ATR 10 trend follower above 200 EMA",
+    ),
 ];
 
-pub const AUDIENCES: [(&str, &str); 4] = [("private", "Only me"), ("followers", "My followers"), ("brand", "Brand members"), ("public", "Everyone")];
-pub const TIERS: [(&str, &str); 3] = [("open", "Open, anyone can read the code"), ("protected", "Closed, the code stays hidden"), ("paid", "Paid")];
+pub const AUDIENCES: [(&str, &str); 4] = [
+    ("private", "Only me"),
+    ("followers", "My followers"),
+    ("brand", "Brand members"),
+    ("public", "Everyone"),
+];
+pub const TIERS: [(&str, &str); 3] = [
+    ("open", "Open, anyone can read the code"),
+    ("protected", "Closed, the code stays hidden"),
+    ("paid", "Paid"),
+];
 
 pub fn audience(key: &str) -> String {
-    AUDIENCES.iter().find(|a| a.0 == key).map_or_else(|| key.into(), |a| a.1.into())
+    AUDIENCES
+        .iter()
+        .find(|a| a.0 == key)
+        .map_or_else(|| key.into(), |a| a.1.into())
 }
 
 pub fn tier(s: &Value) -> String {
@@ -432,21 +631,35 @@ pub fn tier(s: &Value) -> String {
 }
 
 pub fn kind(s: &Value) -> &'static str {
-    if text(s, "kind") == "strategy" { "Strategy" } else { "Indicator" }
+    if text(s, "kind") == "strategy" {
+        "Strategy"
+    } else {
+        "Indicator"
+    }
 }
 
 /// "4.6 out of 5, 12 boosts, on 40 members' charts".
 pub fn standing(s: &Value) -> String {
-    let (rating, boosts, on) = (num(s, "avg_rating"), int(s, "boosts"), int(s, "install_count"));
+    let (rating, boosts, on) = (
+        num(s, "avg_rating"),
+        int(s, "boosts"),
+        int(s, "install_count"),
+    );
     let mut all = vec![];
     if rating > 0.0 {
         all.push(format!("{rating:.1} out of 5"));
     }
     if boosts > 0 {
-        all.push(format!("{boosts} {}", if boosts == 1 { "boost" } else { "boosts" }));
+        all.push(format!(
+            "{boosts} {}",
+            if boosts == 1 { "boost" } else { "boosts" }
+        ));
     }
     if on > 0 {
-        all.push(format!("on {on} {} charts", if on == 1 { "member’s" } else { "members’" }));
+        all.push(format!(
+            "on {on} {} charts",
+            if on == 1 { "member’s" } else { "members’" }
+        ));
     }
     if s["verified_backtest"].is_object() {
         all.push("✓ checked test".into());
@@ -456,12 +669,23 @@ pub fn standing(s: &Value) -> String {
 
 pub fn repaints(chart: &Value) -> String {
     let w = words(chart, "repaint_warnings");
-    if w.is_empty() { "It does not change its past signals.".into() } else { format!("▲ It may change its past signals: {}", w.join(" ")) }
+    if w.is_empty() {
+        "It does not change its past signals.".into()
+    } else {
+        format!("▲ It may change its past signals: {}", w.join(" "))
+    }
 }
 
 /// The strategy an account's engine runs from this script: it only tells until
 /// its owner says otherwise.
-pub fn as_strategy(id: &str, title: &str, source: &str, inputs: &Value, symbol: &str, tf: &str) -> Value {
+pub fn as_strategy(
+    id: &str,
+    title: &str,
+    source: &str,
+    inputs: &Value,
+    symbol: &str,
+    tf: &str,
+) -> Value {
     json!({
         "id": id, "name": title.chars().take(60).collect::<String>(), "enabled": true, "alert": true, "symbols": [symbol], "timeframe": tf, "risk_pct": 0.5, "tp_r": 2.0,
         "stop": { "mode": "last_swing", "pad_atr": 0.25 }, "entry": { "kind": "pine", "source": source, "inputs": inputs },
@@ -470,13 +694,31 @@ pub fn as_strategy(id: &str, title: &str, source: &str, inputs: &Value, symbol: 
 
 /// What a test came to, in lines to show: (name, value).
 pub fn figures(r: &Value) -> Vec<(&'static str, String)> {
-    let pct = |v: f64| if v >= 0.05 { format!("▲ +{v:.1}%") } else if v <= -0.05 { format!("▼ −{:.1}%", v.abs()) } else { "0.0%".into() };
+    let pct = |v: f64| {
+        if v >= 0.05 {
+            format!("▲ +{v:.1}%")
+        } else if v <= -0.05 {
+            format!("▼ −{:.1}%", v.abs())
+        } else {
+            "0.0%".into()
+        }
+    };
     vec![
-        ("Result", format!("{} ({})", super::money::format(num(r, "net_profit"), "", true), pct(num(r, "return_pct")))),
+        (
+            "Result",
+            format!(
+                "{} ({})",
+                super::money::format(num(r, "net_profit"), "", true),
+                pct(num(r, "return_pct"))
+            ),
+        ),
         ("Trades", int(r, "total_trades").to_string()),
         ("Won", format!("{:.1}%", num(r, "win_rate_pct"))),
         ("Won ÷ lost", format!("{:.2}", num(r, "profit_factor"))),
-        ("Largest drop", format!("−{:.1}%", num(r, "max_drawdown_pct").abs())),
+        (
+            "Largest drop",
+            format!("−{:.1}%", num(r, "max_drawdown_pct").abs()),
+        ),
         ("Sharpe", format!("{:.2}", num(r, "sharpe_daily"))),
         ("Sortino", format!("{:.2}", num(r, "sortino_daily"))),
     ]
@@ -484,13 +726,25 @@ pub fn figures(r: &Value) -> Vec<(&'static str, String)> {
 
 /// The money through a test, however the engine wrote its points.
 pub fn equity(r: &Value) -> Vec<f64> {
-    r.get("equity_curve").and_then(Value::as_array).into_iter().flatten().filter_map(|p| p.as_f64().or_else(|| p.get(1).and_then(Value::as_f64)).or_else(|| num_opt(p, "equity"))).collect()
+    r.get("equity_curve")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            p.as_f64()
+                .or_else(|| p.get(1).and_then(Value::as_f64))
+                .or_else(|| num_opt(p, "equity"))
+        })
+        .collect()
 }
 
 /// Whether it has something for a pane under the candles.
 pub fn draws_below(chart: &Value) -> bool {
     let overlay = flag_or(chart, "overlay", true);
-    !overlay || list(chart, "plots").into_iter().any(|p| !flag_or(p, "overlay", overlay))
+    !overlay
+        || list(chart, "plots")
+            .into_iter()
+            .any(|p| !flag_or(p, "overlay", overlay))
 }
 
 pub fn is_strategy(chart: &Value) -> bool {
@@ -503,14 +757,25 @@ mod tests {
     use crate::core::studies::tests::bars;
 
     fn script(id: &str) -> Script {
-        Script { id: id.into(), title: id.into(), source: "x".into(), inputs: json!({}), enabled: true, overlay: true }
+        Script {
+            id: id.into(),
+            title: id.into(),
+            source: "x".into(),
+            inputs: json!({}),
+            enabled: true,
+            overlay: true,
+        }
     }
 
     #[test]
     fn a_script_taken_off_is_kept_and_one_saved_twice_is_one() {
         let mut s = Shelf::default();
         s.save(script("a")).unwrap();
-        s.save(Script { source: "y".into(), ..script("a") }).unwrap();
+        s.save(Script {
+            source: "y".into(),
+            ..script("a")
+        })
+        .unwrap();
         assert_eq!((s.on.len(), s.on[0].source.as_str()), (1, "y"));
         s.take_off("a");
         assert!(s.on.is_empty() && s.find("a").is_some());
@@ -522,7 +787,13 @@ mod tests {
         assert_eq!(s.on.len(), MOST);
         assert!(s.save(script("more")).is_err());
         let v = Value::Array(s.on.iter().map(Script::to_json).collect());
-        assert_eq!(Shelf::read(&v, &v), Shelf { on: s.on.clone(), off: vec![] });
+        assert_eq!(
+            Shelf::read(&v, &v),
+            Shelf {
+                on: s.on.clone(),
+                off: vec![]
+            }
+        );
         s.delete("a");
         assert!(s.find("a").is_none());
     }
@@ -531,11 +802,22 @@ mod tests {
     fn names_and_numbers() {
         assert_eq!(id_for("EMA  Cross (9/21)", "r"), "pine-ema-cross-9-21");
         assert_eq!(id_for("…", "r"), "pine-r");
-        assert_eq!((hub_id(&id_of(7)), hub_id("pine-x"), hub_id("hub-x")), (Some(7), None, None));
+        assert_eq!(
+            (hub_id(&id_of(7)), hub_id("pine-x"), hub_id("hub-x")),
+            (Some(7), None, None)
+        );
         assert_eq!(colour_of("#11223380"), Some((0x112233, 128.0 / 255.0)));
         assert_eq!(colour_of("#12345é"), None);
-        let i = Input { name: "n".into(), kind: "int".into(), value: json!(3), options: vec![] };
-        assert_eq!((i.typed("4"), i.typed("4.5"), i.typed("x")), (Some(json!(4)), None, None));
+        let i = Input {
+            name: "n".into(),
+            kind: "int".into(),
+            value: json!(3),
+            options: vec![],
+        };
+        assert_eq!(
+            (i.typed("4"), i.typed("4.5"), i.typed("x")),
+            (Some(json!(4)), None, None)
+        );
     }
 
     #[test]
@@ -554,8 +836,20 @@ mod tests {
         let own = json!({ name.as_str(): 50 });
         assert_eq!(inputs(&r, &own)[0].value, 50);
         let r2 = run(STARTER, &own, "XAUUSD", "M15", &b);
-        assert_ne!(drawn("a", "A", &r2, &b)[0].lines[0][399], d[0].lines[0][399]);
-        let t = backtest(STARTER, &json!({}), "XAUUSD", "M15", &b, true, 10_000.0, 0.25);
+        assert_ne!(
+            drawn("a", "A", &r2, &b)[0].lines[0][399],
+            d[0].lines[0][399]
+        );
+        let t = backtest(
+            STARTER,
+            &json!({}),
+            "XAUUSD",
+            "M15",
+            &b,
+            true,
+            10_000.0,
+            0.25,
+        );
         assert_eq!(problem_in(&t["chart"]), None);
         assert!(int(&t["report"], "total_trades") > 0, "{}", t["report"]);
         assert!(equity(&t["report"]).len() > 1);
@@ -567,12 +861,24 @@ mod tests {
         let r = run("//@version=5\nindicator(\"Mine\", overlay=false)\nplot(ta.rsi(close, 14))\nhline(70)\n", &json!({}), "XAUUSD", "M15", &b);
         let d = drawn("p", "", &r, &b);
         assert_eq!(d.len(), 1);
-        assert_eq!((d[0].own_pane, d[0].levels.as_slice(), d[0].name.as_str()), (true, &[70.0][..], "Mine"));
+        assert_eq!(
+            (d[0].own_pane, d[0].levels.as_slice(), d[0].name.as_str()),
+            (true, &[70.0][..], "Mine")
+        );
         assert!(d[0].lines[0][199].is_finite());
-        let bad = run("//@version=5\nindicator(\"x\")\nplot(nope(\n", &json!({}), "XAUUSD", "M15", &b);
+        let bad = run(
+            "//@version=5\nindicator(\"x\")\nplot(nope(\n",
+            &json!({}),
+            "XAUUSD",
+            "M15",
+            &b,
+        );
         assert!(problem_in(&bad).is_some());
         assert!(drawn("p", "", &bad, &b).is_empty());
-        assert_eq!(problem_in(&json!({ "error": { "line": 3, "message": "odd" } })).as_deref(), Some("Line 3: odd"));
+        assert_eq!(
+            problem_in(&json!({ "error": { "line": 3, "message": "odd" } })).as_deref(),
+            Some("Line 3: odd")
+        );
     }
 
     #[test]
@@ -594,8 +900,21 @@ mod tests {
         assert_eq!(d.len(), 1);
         let x = d[0].extra.as_ref().unwrap();
         assert!(d[0].lines.is_empty(), "a see-through line is hidden");
-        assert_eq!((x.marks.len(), x.segments.len(), d[0].zones.len(), x.backs[0].2, x.bars[&0], x.tables[0].rows.len()), (2, 1, 1, 0.35, 0x00FF00, 2));
-        assert_eq!((x.marks[0].up, x.marks[0].under, x.marks[0].price), (Some(true), true, b[1].low));
+        assert_eq!(
+            (
+                x.marks.len(),
+                x.segments.len(),
+                d[0].zones.len(),
+                x.backs[0].2,
+                x.bars[&0],
+                x.tables[0].rows.len()
+            ),
+            (2, 1, 1, 0.35, 0x00FF00, 2)
+        );
+        assert_eq!(
+            (x.marks[0].up, x.marks[0].under, x.marks[0].price),
+            (Some(true), true, b[1].low)
+        );
         assert_eq!(x.levels[0].1, "L");
     }
 }

@@ -45,6 +45,37 @@ public static class Staff
     /// <summary>What this member may give a role: only what they have, and platform powers only from the platform's own brand.</summary>
     public static List<string> Grantable(IEnumerable<string> may, bool platform) => may.Where(c => platform || !PlatformOnly.Contains(c)).ToList();
 
+    private static readonly Dictionary<string, string> PowerNames = new()
+    {
+        ["users.view"] = "See members and users",
+        ["users.manage"] = "Add and change members and users",
+        ["users.promote"] = "Change people’s roles",
+        ["roles.manage"] = "Make and change roles",
+        ["accounts.view"] = "See MT5 accounts",
+        ["channels.grant"] = "Give people channels",
+        ["channels.label"] = "Rename channels",
+        ["channels.trailing"] = "Allow trailing stops by channel",
+        ["channels.manage"] = "Run every signal channel",
+        ["channels.offer"] = "Offer channels to brands",
+        ["profiles.manage"] = "Manage broker profiles",
+        ["live.manage"] = "Schedule live calls",
+        ["events.manage"] = "Run hubs and events",
+        ["traders.manage"] = "Edit trader profiles",
+        ["branding.manage"] = "Change branding and the bot",
+        ["audit.view"] = "Read the audit log",
+        ["audit.view_all"] = "Read every brand’s log",
+        ["tenants.manage"] = "Manage every brand",
+        ["sessions.revoke"] = "Sign people out",
+        ["push.manage"] = "Manage devices for messages",
+        ["signals.view_all"] = "See every signal",
+        ["app.test_builds"] = "Get test versions of the app",
+    };
+
+    /// <summary>What a power lets someone do, in plain words. The key itself is only for the hub.</summary>
+    public static string PowerWords(string key) => PowerNames.TryGetValue(key, out var words) ? words : SwitchWords(key.Replace('.', '_'));
+
+    public static string PowerList(IEnumerable<string> keys) => string.Join(", ", keys.Select(PowerWords));
+
     public static string SwitchWords(string key) => char.ToUpperInvariant(key[0]) + key[1..].Replace('_', ' ');
 
     // ---- what staff type --------------------------------------------------------------

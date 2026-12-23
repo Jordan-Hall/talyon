@@ -1,13 +1,30 @@
 //! The words and figures of the journal.
 
-pub const RESULTS: [(&str, &str); 5] = [("", "Read it from the profit"), ("win", "✓ Win"), ("loss", "✕ Loss"), ("breakeven", "– Breakeven"), ("open", "○ Open")];
+pub const RESULTS: [(&str, &str); 5] = [
+    ("", "Read it from the profit"),
+    ("win", "✓ Win"),
+    ("loss", "✕ Loss"),
+    ("breakeven", "– Breakeven"),
+    ("open", "○ Open"),
+];
 
 pub fn result(key: &str) -> &'static str {
-    if key.is_empty() { "No result yet" } else { RESULTS.iter().find(|r| r.0 == key).map_or("No result yet", |r| r.1) }
+    if key.is_empty() {
+        "No result yet"
+    } else {
+        RESULTS
+            .iter()
+            .find(|r| r.0 == key)
+            .map_or("No result yet", |r| r.1)
+    }
 }
 
 pub fn side(s: &str) -> &'static str {
-    if s.eq_ignore_ascii_case("sell") { "▼ Sell" } else { "▲ Buy" }
+    if s.eq_ignore_ascii_case("sell") {
+        "▼ Sell"
+    } else {
+        "▲ Buy"
+    }
 }
 
 pub fn rate(r: Option<f64>) -> String {
@@ -20,7 +37,11 @@ pub fn figure(s: &str) -> Result<Option<f64>, ()> {
     if t.is_empty() {
         return Ok(None);
     }
-    t.parse::<f64>().ok().filter(|v| v.is_finite()).map(Some).ok_or(())
+    t.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .map(Some)
+        .ok_or(())
 }
 
 /// "London, A+" as separate words, each once.
@@ -40,8 +61,14 @@ mod tests {
 
     #[test]
     fn figures_and_tags_as_typed() {
-        assert_eq!((figure("−1,200.5"), figure(" "), figure("x")), (Ok(Some(-1200.5)), Ok(None), Err(())));
+        assert_eq!(
+            (figure("−1,200.5"), figure(" "), figure("x")),
+            (Ok(Some(-1200.5)), Ok(None), Err(()))
+        );
         assert_eq!(tags("London, A+,, london"), ["London", "A+"]);
-        assert_eq!((result("win"), side("SELL"), rate(Some(0.5))), ("✓ Win", "▼ Sell", "50%".into()));
+        assert_eq!(
+            (result("win"), side("SELL"), rate(Some(0.5))),
+            ("✓ Win", "▼ Sell", "50%".into())
+        );
     }
 }

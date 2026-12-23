@@ -27,7 +27,9 @@ pub fn stop_rules(book: &Value) -> Vec<StopRule> {
                 && text(limit, "metric") == "has_stop"
                 && num_opt(limit, "value") == Some(0.0);
             asks.then(|| StopRule {
-                text: Some(text(e, "text")).filter(|t| !t.is_empty()).unwrap_or_else(|| "Every trade carries a stop".into()),
+                text: Some(text(e, "text"))
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| "Every trade carries a stop".into()),
                 symbols: words(when, "symbols"),
             })
         })
@@ -39,7 +41,12 @@ pub fn stop_rule_for<'a>(rules: &'a [StopRule], symbol: &str) -> Option<&'a str>
     let symbol = symbol.to_ascii_uppercase();
     rules
         .iter()
-        .find(|r| r.symbols.is_empty() || r.symbols.iter().any(|s| symbol.starts_with(&s.to_ascii_uppercase())))
+        .find(|r| {
+            r.symbols.is_empty()
+                || r.symbols
+                    .iter()
+                    .any(|s| symbol.starts_with(&s.to_ascii_uppercase()))
+        })
         .map(|r| r.text.as_str())
 }
 
@@ -57,9 +64,16 @@ pub fn merged(s: &Snapshot) -> Vec<Merged> {
     s.groups
         .iter()
         .filter_map(|tickets| {
-            let found: Vec<&Trade> = tickets.iter().filter_map(|n| s.trades().find(|t| t.ticket == *n)).collect();
+            let found: Vec<&Trade> = tickets
+                .iter()
+                .filter_map(|n| s.trades().find(|t| t.ticket == *n))
+                .collect();
             let first = *found.first()?;
-            let trades: Vec<Trade> = found.into_iter().filter(|t| t.symbol == first.symbol && t.buy() == first.buy()).cloned().collect();
+            let trades: Vec<Trade> = found
+                .into_iter()
+                .filter(|t| t.symbol == first.symbol && t.buy() == first.buy())
+                .cloned()
+                .collect();
             (trades.len() >= 2).then(|| Merged {
                 id: trades.iter().map(|t| t.ticket).min().unwrap_or(0),
                 symbol: first.symbol.clone(),
@@ -77,7 +91,10 @@ pub fn merge_problem(trades: &[Trade]) -> Option<&'static str> {
     if trades.iter().any(|t| t.symbol != trades[0].symbol) {
         return Some("Choose trades on one market.");
     }
-    trades.iter().any(|t| t.buy() != trades[0].buy()).then_some("Choose all buys or all sells.")
+    trades
+        .iter()
+        .any(|t| t.buy() != trades[0].buy())
+        .then_some("Choose all buys or all sells.")
 }
 
 /// What an action asks of one trade; None where it cannot be done.
@@ -86,7 +103,10 @@ pub enum Action {
     Breakeven,
     Partial(f64),
     /// None leaves each trade's own.
-    Edit { sl: Option<f64>, tp: Option<f64> },
+    Edit {
+        sl: Option<f64>,
+        tp: Option<f64>,
+    },
 }
 
 impl Action {
@@ -94,7 +114,9 @@ impl Action {
         match self {
             Action::Close => Some(t.close()),
             Action::Breakeven => (!t.pending()).then(|| t.breakeven()),
-            Action::Partial(pct) if !t.pending() => part(t.volume, *pct, s.specs.get(&t.symbol)).map(Trade::partial),
+            Action::Partial(pct) if !t.pending() => {
+                part(t.volume, *pct, s.specs.get(&t.symbol)).map(Trade::partial)
+            }
             Action::Partial(_) => None,
             Action::Edit { sl, tp } => Some(t.edit(sl.unwrap_or(t.sl), tp.unwrap_or(t.tp), None)),
         }
@@ -104,7 +126,11 @@ impl Action {
 /// One request per trade. A clear refusal is noted and the rest carry on; an
 /// answer that never came stops it: sending more without knowing is how a
 /// trade is changed twice.
-pub fn run_group(trades: &[Trade], op: impl Fn(&Trade) -> Option<Value>, mut send: impl FnMut(&Trade, Value) -> Outcome) -> String {
+pub fn run_group(
+    trades: &[Trade],
+    op: impl Fn(&Trade) -> Option<Value>,
+    mut send: impl FnMut(&Trade, Value) -> Outcome,
+) -> String {
     let (mut done, mut skipped, mut refused, mut lost) = (0, 0, Vec::new(), None);
     for t in trades {
         let Some(op) = op(t) else {
@@ -114,14 +140,19 @@ pub fn run_group(trades: &[Trade], op: impl Fn(&Trade) -> Option<Value>, mut sen
         let o = send(t, op);
         match o.state {
             State::Placed => done += 1,
-            State::Refused => refused.push(format!("#{}: {}", t.ticket, o.words.trim_end_matches('.'))),
+            State::Refused => {
+                refused.push(format!("#{}: {}", t.ticket, o.words.trim_end_matches('.')))
+            }
             State::Unknown => {
                 lost = Some(t.ticket);
                 break;
             }
         }
     }
-    let mut words = vec![format!("{done} of {} confirmed by the broker.", trades.len())];
+    let mut words = vec![format!(
+        "{done} of {} confirmed by the broker.",
+        trades.len()
+    )];
     if skipped > 0 {
         words.push(format!("{skipped} left unchanged (not possible there)."));
     }
@@ -157,16 +188,25 @@ pub fn closed(deals: &Value) -> Vec<Closed> {
     let mut by_position: BTreeMap<i64, Vec<&Value>> = BTreeMap::new();
     for d in rows(deals) {
         if !text(d, "symbol").is_empty() && int(d, "position_id") != 0 {
-            by_position.entry(int(d, "position_id")).or_default().push(d);
+            by_position
+                .entry(int(d, "position_id"))
+                .or_default()
+                .push(d);
         }
     }
     let mut out: Vec<Closed> = by_position
         .into_iter()
         .filter_map(|(position, mut deals)| {
             deals.sort_by_key(|d| int(d, "time"));
-            let (ins, outs): (Vec<&Value>, Vec<&Value>) = deals.iter().partition(|d| text(d, "entry") == "in");
+            let (ins, outs): (Vec<&Value>, Vec<&Value>) =
+                deals.iter().partition(|d| text(d, "entry") == "in");
             let size = |list: &[&Value]| list.iter().map(|d| num(d, "volume")).sum::<f64>();
-            let price = |list: &[&Value]| list.iter().map(|d| num(d, "price") * num(d, "volume")).sum::<f64>() / size(list);
+            let price = |list: &[&Value]| {
+                list.iter()
+                    .map(|d| num(d, "price") * num(d, "volume"))
+                    .sum::<f64>()
+                    / size(list)
+            };
             let (first, last) = (*ins.first()?, *outs.last()?);
             if size(&ins) <= 0.0 || size(&outs) + 1e-8 < size(&ins) {
                 return None;
@@ -180,7 +220,10 @@ pub fn closed(deals: &Value) -> Vec<Closed> {
                 close: price(&outs),
                 open_time: int(first, "time"),
                 close_time: int(last, "time"),
-                net: deals.iter().map(|d| num(d, "profit") + num(d, "swap") + num(d, "commission")).sum(),
+                net: deals
+                    .iter()
+                    .map(|d| num(d, "profit") + num(d, "swap") + num(d, "commission"))
+                    .sum(),
                 comment: text(first, "comment"),
                 deals: deals.into_iter().cloned().collect(),
             })
@@ -211,13 +254,33 @@ mod tests {
         let s = sample();
         let t = s.positions.clone();
         let mut sent = 0;
-        let words = run_group(&t, |t| Action::Close.on(&s, t), |_, _| {
-            sent += 1;
-            Outcome { state: State::Unknown, words: String::new() }
-        });
+        let words = run_group(
+            &t,
+            |t| Action::Close.on(&s, t),
+            |_, _| {
+                sent += 1;
+                Outcome {
+                    state: State::Unknown,
+                    words: String::new(),
+                }
+            },
+        );
         assert_eq!(sent, 1);
         assert!(words.starts_with("0 of 2") && words.contains("#1 is not confirmed yet"));
-        let words = run_group(&t, |t| Action::Close.on(&s, t), |t, _| if t.ticket == 1 { Outcome::refused("No.") } else { Outcome { state: State::Placed, words: String::new() } });
+        let words = run_group(
+            &t,
+            |t| Action::Close.on(&s, t),
+            |t, _| {
+                if t.ticket == 1 {
+                    Outcome::refused("No.")
+                } else {
+                    Outcome {
+                        state: State::Placed,
+                        words: String::new(),
+                    }
+                }
+            },
+        );
         assert_eq!(words, "1 of 2 confirmed by the broker. Refused: #1: No.");
         assert!(Action::Breakeven.on(&s, &s.orders[0]).is_none());
     }
@@ -226,13 +289,25 @@ mod tests {
     fn only_trades_of_one_market_and_side_are_merged() {
         let s = sample();
         assert!(merged(&s).is_empty());
-        assert_eq!(merge_problem(&s.positions), Some("Choose all buys or all sells."));
-        assert_eq!(merge_problem(&s.positions[..1]), Some("Choose at least two trades."));
+        assert_eq!(
+            merge_problem(&s.positions),
+            Some("Choose all buys or all sells.")
+        );
+        assert_eq!(
+            merge_problem(&s.positions[..1]),
+            Some("Choose at least two trades.")
+        );
     }
 
     #[test]
     fn closed_trades_come_from_their_deals() {
-        let d = |pos: i64, entry: &str, side: &str, vol: f64, price: f64, profit: f64, time: i64| json!({"position_id": pos, "entry": entry, "side": side, "volume": vol, "price": price, "profit": profit, "commission": -1, "time": time, "symbol": "XAUUSD"});
+        let d = |pos: i64,
+                 entry: &str,
+                 side: &str,
+                 vol: f64,
+                 price: f64,
+                 profit: f64,
+                 time: i64| json!({"position_id": pos, "entry": entry, "side": side, "volume": vol, "price": price, "profit": profit, "commission": -1, "time": time, "symbol": "XAUUSD"});
         let list = closed(&json!([
             d(1, "in", "buy", 0.2, 100.0, 0.0, 10),
             d(1, "out", "sell", 0.1, 110.0, 10.0, 20),
@@ -241,6 +316,15 @@ mod tests {
             d(3, "out", "sell", 0.1, 100.0, 5.0, 50),
         ]));
         assert_eq!(list.len(), 1);
-        assert_eq!((list[0].buy, list[0].volume, list[0].open, list[0].close, list[0].net), (true, 0.2, 100.0, 115.0, 27.0));
+        assert_eq!(
+            (
+                list[0].buy,
+                list[0].volume,
+                list[0].open,
+                list[0].close,
+                list[0].net
+            ),
+            (true, 0.2, 100.0, 115.0, 27.0)
+        );
     }
 }

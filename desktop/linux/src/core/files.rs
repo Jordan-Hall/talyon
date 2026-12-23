@@ -6,18 +6,40 @@ use std::path::{Path, PathBuf};
 /// `$XDG_DATA_HOME/<brand>-desktop`, or `~/.local/share/<brand>-desktop`.
 /// `KEDGE_DESKTOP_DATA` points a test run at a folder of its own. Never /tmp.
 pub fn data_folder(brand_id: &str) -> Option<PathBuf> {
-    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    folder(var("KEDGE_DESKTOP_DATA"), var("XDG_DATA_HOME"), var("HOME"), brand_id)
+    let var = |name: &str| {
+        std::env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    folder(
+        var("KEDGE_DESKTOP_DATA"),
+        var("XDG_DATA_HOME"),
+        var("HOME"),
+        brand_id,
+    )
 }
 
-fn folder(custom: Option<PathBuf>, xdg: Option<PathBuf>, home: Option<PathBuf>, brand_id: &str) -> Option<PathBuf> {
+fn folder(
+    custom: Option<PathBuf>,
+    xdg: Option<PathBuf>,
+    home: Option<PathBuf>,
+    brand_id: &str,
+) -> Option<PathBuf> {
     if custom.is_some() {
         return custom;
     }
     // The XDG rules say a relative path there is to be ignored.
-    let base = xdg.filter(|p| p.has_root()).or_else(|| home.map(|h| h.join(".local").join("share")))?;
-    let safe: String = brand_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
-    Some(base.join(format!("{}-desktop", if safe.is_empty() { "talyon" } else { &safe })))
+    let base = xdg
+        .filter(|p| p.has_root())
+        .or_else(|| home.map(|h| h.join(".local").join("share")))?;
+    let safe: String = brand_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    Some(base.join(format!(
+        "{}-desktop",
+        if safe.is_empty() { "talyon" } else { &safe }
+    )))
 }
 
 /// Written whole or not at all, and readable by this user only.
@@ -51,7 +73,8 @@ pub mod tests {
 
     /// A fresh folder for one test.
     pub fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("talyon-linux-test-{}-{name}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("talyon-linux-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
@@ -59,9 +82,18 @@ pub mod tests {
     #[test]
     fn data_goes_to_the_users_own_folder() {
         let p = |s: &str| Some(PathBuf::from(s));
-        assert_eq!(folder(None, p("/x/data"), p("/home/a"), "talyon"), p("/x/data/talyon-desktop"));
-        assert_eq!(folder(None, None, p("/home/a"), "talyon"), p("/home/a/.local/share/talyon-desktop"));
-        assert_eq!(folder(None, p("relative"), p("/home/a"), "../x"), p("/home/a/.local/share/x-desktop"));
+        assert_eq!(
+            folder(None, p("/x/data"), p("/home/a"), "talyon"),
+            p("/x/data/talyon-desktop")
+        );
+        assert_eq!(
+            folder(None, None, p("/home/a"), "talyon"),
+            p("/home/a/.local/share/talyon-desktop")
+        );
+        assert_eq!(
+            folder(None, p("relative"), p("/home/a"), "../x"),
+            p("/home/a/.local/share/x-desktop")
+        );
         assert_eq!(folder(p("/t"), p("/x"), None, "talyon"), p("/t"));
         assert_eq!(folder(None, None, None, "talyon"), None);
     }
@@ -76,7 +108,10 @@ pub mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
         }
     }
 }

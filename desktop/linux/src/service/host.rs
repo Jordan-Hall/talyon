@@ -1,12 +1,12 @@
 //! The engine, in this process. Starting and stopping wait for it, so neither
 //! may be called from the thread that draws.
 
-use serde_json::{Value, json};
-use std::ffi::{CStr, CString, c_char};
+use serde_json::{json, Value};
+use std::ffi::{c_char, CStr, CString};
 use std::sync::{Arc, Mutex};
 use talyon_desktop_ffi::{gd_desktop_hosted_tick, hosted};
 
-use crate::core::markets::{Quote, now_ms};
+use crate::core::markets::{now_ms, Quote};
 
 /// Answers what the engine asks of a paper account.
 pub type Answerer = Arc<dyn Fn(&str) -> Value + Send + Sync>;
@@ -25,12 +25,16 @@ extern "C" fn asked(id: i64, request: *const c_char) {
         return;
     }
     // The text is only there until this returns.
-    let request = unsafe { CStr::from_ptr(request) }.to_string_lossy().into_owned();
+    let request = unsafe { CStr::from_ptr(request) }
+        .to_string_lossy()
+        .into_owned();
     let answer = ANSWER.lock().unwrap_or_else(|e| e.into_inner()).clone();
     std::thread::spawn(move || {
         // Unknown is never taken as refused.
         let reply = answer
-            .and_then(|a| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| a(&request))).ok())
+            .and_then(|a| {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| a(&request))).ok()
+            })
             .unwrap_or_else(|| json!({ "unknown": true }));
         hosted::answer(id, reply);
     });

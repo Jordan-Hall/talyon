@@ -44,7 +44,10 @@ pub fn ticks(min: f64, max: f64, most: usize, digits: usize) -> Vec<Tick> {
     let mut p = (min / step).ceil() * step;
     while p <= top && out.len() < most * 3 {
         let value = (p / step).round() * step;
-        out.push(Tick { value, text: format_price(value, decimals) });
+        out.push(Tick {
+            value,
+            text: format_price(value, decimals),
+        });
         p += step;
     }
     out
@@ -52,7 +55,11 @@ pub fn ticks(min: f64, max: f64, most: usize, digits: usize) -> Vec<Tick> {
 
 /// How many labels a plot of this height has room for: 3 to 24.
 pub fn wanted_labels(plot: f64, line: f64) -> usize {
-    let fit = if line > 0.0 && plot.is_finite() { (plot / line) as usize } else { 0 };
+    let fit = if line > 0.0 && plot.is_finite() {
+        (plot / line) as usize
+    } else {
+        0
+    };
     fit.clamp(3, 24)
 }
 
@@ -106,12 +113,21 @@ mod tests {
     use super::*;
 
     fn texts(min: f64, max: f64, most: usize, digits: usize) -> Vec<String> {
-        ticks(min, max, most, digits).into_iter().map(|t| t.text).collect()
+        ticks(min, max, most, digits)
+            .into_iter()
+            .map(|t| t.text)
+            .collect()
     }
 
     #[test]
     fn steps_are_the_same_as_on_the_phone() {
-        for (range, lines, want) in [(6.0, 6, 1.0), (3.0, 6, 0.5), (100.0, 6, 20.0), (3000.0, 6, 500.0), (3250.0, 12, 300.0)] {
+        for (range, lines, want) in [
+            (6.0, 6, 1.0),
+            (3.0, 6, 0.5),
+            (100.0, 6, 20.0),
+            (3000.0, 6, 500.0),
+            (3250.0, 12, 300.0),
+        ] {
             assert!((nice_step(range, lines) - want).abs() < 1e-9, "{range}");
         }
         assert_eq!(nice_step(0.0, 6), 1.0);
@@ -126,17 +142,38 @@ mod tests {
     fn labels_sit_on_round_steps_with_the_markets_digits() {
         assert_eq!(texts(4210.0, 4310.0, 10, 2).len(), 11);
         assert_eq!(texts(4210.0, 4310.0, 10, 2)[1], "4220.00");
-        assert_eq!(texts(4290.0, 4300.0, 6, 2), ["4290.00", "4292.00", "4294.00", "4296.00", "4298.00", "4300.00"]);
-        assert_eq!(texts(1.2, 1.21, 6, 5), ["1.20000", "1.20200", "1.20400", "1.20600", "1.20800", "1.21000"]);
-        assert_eq!(texts(0.0, 1.0, 12, 1), ["0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1.0"]);
-        for (a, b, n) in [(100.0, 100.0, 8), (100.0, 50.0, 8), (0.0, 100.0, 0), (f64::NAN, 100.0, 8)] {
+        assert_eq!(
+            texts(4290.0, 4300.0, 6, 2),
+            ["4290.00", "4292.00", "4294.00", "4296.00", "4298.00", "4300.00"]
+        );
+        assert_eq!(
+            texts(1.2, 1.21, 6, 5),
+            ["1.20000", "1.20200", "1.20400", "1.20600", "1.20800", "1.21000"]
+        );
+        assert_eq!(
+            texts(0.0, 1.0, 12, 1),
+            ["0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1.0"]
+        );
+        for (a, b, n) in [
+            (100.0, 100.0, 8),
+            (100.0, 50.0, 8),
+            (0.0, 100.0, 0),
+            (f64::NAN, 100.0, 8),
+        ] {
             assert!(ticks(a, b, n, 2).is_empty());
         }
     }
 
     #[test]
     fn one_label_per_line_and_a_half() {
-        for (plot, line, want) in [(496.0, 15.75, 24), (300.0, 15.75, 19), (100.0, 15.75, 6), (30.0, 15.75, 3), (0.0, 15.75, 3), (300.0, 0.0, 3)] {
+        for (plot, line, want) in [
+            (496.0, 15.75, 24),
+            (300.0, 15.75, 19),
+            (100.0, 15.75, 6),
+            (30.0, 15.75, 3),
+            (0.0, 15.75, 3),
+            (300.0, 0.0, 3),
+        ] {
             assert_eq!(wanted_labels(plot, line), want);
         }
     }

@@ -299,12 +299,12 @@ internal sealed partial class AdminPage : Page
         {
             var me = await HubAsync(HttpMethod.Get, "/v1/me/capabilities");
             var can = Staff.Grantable(J.Words(me, "capabilities"), J.B(_acting ?? J.O(me, "tenant"), "platform"));
-            var ticks = can.Select(c => (Key: c, Box: Tick(c, false))).ToList();
-            var (key, name) = (Make.Field("Role key", "", hint: "for example support"), Make.Field("Role name", ""));
+            var ticks = can.Select(c => (Key: c, Box: Tick(Staff.PowerWords(c), false))).ToList();
+            var (key, name) = (Make.Field("Short name, for the records", "", hint: "for example support"), Make.Field("Role name", ""));
             List("the roles", "/v1/admin/roles", "roles", "No roles yet.", r => Role(r, can));
             return Fold("Add a role", Make.Stack(10, Make.Wrapped(key, name), Make.Wrapped(ticks.Select(t => (UIElement?)t.Box).ToArray()), Make.Wrapped(Make.Work("Create role", async () =>
             {
-                await HubAsync(HttpMethod.Post, "/v1/admin/roles", new JsonObject { ["key"] = Staff.Need(key.Text, "Role key"), ["name"] = Staff.Need(name.Text, "Role name"), ["capabilities"] = Chosen(ticks) });
+                await HubAsync(HttpMethod.Post, "/v1/admin/roles", new JsonObject { ["key"] = Staff.Need(key.Text, "Short name"), ["name"] = Staff.Need(name.Text, "Role name"), ["capabilities"] = Chosen(ticks) });
                 Good("Role created.");
                 await RefreshAsync();
             }, Bad, primary: true))));
@@ -323,21 +323,21 @@ internal sealed partial class AdminPage : Page
         {
             var box = Make.Field("Role name", name);
             // A power this member cannot give is kept as it is.
-            var ticks = can.Union(has).Select(c => (Key: c, Box: Tick(c, has.Contains(c)))).ToList();
+            var ticks = can.Union(has).Select(c => (Key: c, Box: Tick(Staff.PowerWords(c), has.Contains(c)))).ToList();
             foreach (var t in ticks) t.Box.IsEnabled = can.Contains(t.Key) && !plain;
             edit = Fold("Edit", Make.Stack(10, box, plain ? Make.Text("The sign-up role never has staff powers. Add another role for those.", "KReason") : Make.Wrapped(ticks.Select(t => (UIElement?)t.Box).ToArray()), Make.Wrapped(
                 Make.Work("Save role", async () =>
                 {
                     var body = new JsonObject { ["name"] = Staff.Need(box.Text, "Role name") };
                     if (!plain) body["capabilities"] = Chosen(ticks);
-                    if (!await SureAsync($"Change {name}?", $"For everyone with this role ({J.D(r, "users"):0} now). It will have: {(plain || body["capabilities"]!.AsArray().Count == 0 ? "no staff powers" : string.Join(", ", J.Words(body, "capabilities")))}.", "Save role")) return;
+                    if (!await SureAsync($"Change {name}?", $"For everyone with this role ({J.D(r, "users"):0} now). It will have: {(plain || body["capabilities"]!.AsArray().Count == 0 ? "no staff powers" : Staff.PowerList(J.Words(body, "capabilities")))}.", "Save role")) return;
                     await HubAsync(HttpMethod.Patch, $"/v1/admin/roles/{Seg(key)}", body);
                     Good("Role saved.");
                     await RefreshAsync();
                 }, Bad, $"Save role {name}"),
                 J.B(r, "builtin") ? null : Do("Delete role", $"{name} is removed.", HttpMethod.Delete, $"/v1/admin/roles/{Seg(key)}", () => new JsonObject(), "Role deleted.", danger: true, who: name))));
         }
-        return Make.Card(Make.Row(name.Length > 0 ? name : key, $"{J.D(r, "users"):0} {(J.D(r, "users") == 1 ? "user" : "users")}. {(has.Count > 0 ? string.Join(", ", has) : "No staff powers")}.", line: false), edit);
+        return Make.Card(Make.Row(name.Length > 0 ? name : key, $"{J.D(r, "users"):0} {(J.D(r, "users") == 1 ? "user" : "users")}. {(has.Count > 0 ? Staff.PowerList(has) : "No staff powers")}.", line: false), edit);
     }
 
     // ---- channels and brokers -----------------------------------------------------------

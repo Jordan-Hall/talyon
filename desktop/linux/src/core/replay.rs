@@ -2,10 +2,10 @@
 //! it has been played, and what it teaches. Nothing is shown before it had
 //! happened. The same rules as the website, the phones and Windows.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::json::{flag, int, list, num, num_opt, rows, text};
-use super::markets::{Bar, bar_json, friendly, plain};
+use super::markets::{bar_json, friendly, plain, Bar};
 use super::price_axis::format_price;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,12 +55,23 @@ fn goes_in(d: &Value) -> bool {
 }
 
 fn goes_out(d: &Value) -> bool {
-    matches!(text(d, "entry").as_str(), "out" | "in_out" | "inout" | "out_by")
+    matches!(
+        text(d, "entry").as_str(),
+        "out" | "in_out" | "inout" | "out_by"
+    )
 }
 
 fn weighted(deals: &[&Value]) -> f64 {
     let size: f64 = deals.iter().map(|d| num(d, "volume")).sum();
-    if size > 0.0 { deals.iter().map(|d| num(d, "price") * num(d, "volume")).sum::<f64>() / size } else { deals.last().map_or(0.0, |d| num(d, "price")) }
+    if size > 0.0 {
+        deals
+            .iter()
+            .map(|d| num(d, "price") * num(d, "volume"))
+            .sum::<f64>()
+            / size
+    } else {
+        deals.last().map_or(0.0, |d| num(d, "price"))
+    }
 }
 
 /// The broker stamps a closing deal "[sl 2640.5]" or "[tp 2660]".
@@ -68,8 +79,19 @@ fn stamp(comment: &str, stop: &mut Option<f64>, targets: &mut Vec<f64>) {
     let c = comment.to_ascii_lowercase();
     for (mark, is_stop) in [("[sl ", true), ("[tp ", false)] {
         let Some(at) = c.find(mark) else { continue };
-        let digits: String = c[at + mark.len()..].trim_start().chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
-        let Some(level) = digits.trim_end_matches('.').parse::<f64>().ok().filter(|v| v.is_finite()) else { continue };
+        let digits: String = c[at + mark.len()..]
+            .trim_start()
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
+        let Some(level) = digits
+            .trim_end_matches('.')
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+        else {
+            continue;
+        };
         if is_stop {
             stop.get_or_insert(level);
         } else if !targets.contains(&level) {
@@ -80,7 +102,11 @@ fn stamp(comment: &str, stop: &mut Option<f64>, targets: &mut Vec<f64>) {
 
 impl Review {
     pub fn title(&self) -> String {
-        format!("{} {}", if self.buy { "▲ Buy" } else { "▼ Sell" }, friendly(&plain(&self.symbol)))
+        format!(
+            "{} {}",
+            if self.buy { "▲ Buy" } else { "▼ Sell" },
+            friendly(&plain(&self.symbol))
+        )
     }
 
     /// From one position's deals: each "in" an entry, each "out" before the
@@ -91,11 +117,25 @@ impl Review {
         let ins: Vec<&Value> = all.iter().copied().filter(|d| goes_in(d)).collect();
         let outs: Vec<&Value> = all.iter().copied().filter(|d| goes_out(d)).collect();
         let first = *ins.first()?;
-        let mark = |part, d: &Value| Mark { part, time: int(d, "time"), price: Some(num(d, "price")) };
+        let mark = |part, d: &Value| Mark {
+            part,
+            time: int(d, "time"),
+            price: Some(num(d, "price")),
+        };
         let mut marks: Vec<Mark> = ins.iter().map(|d| mark(Part::Entry, d)).collect();
-        marks.extend(outs.iter().enumerate().map(|(i, d)| mark(if i + 1 == outs.len() { Part::Exit } else { Part::Part }, d)));
+        marks.extend(outs.iter().enumerate().map(|(i, d)| {
+            mark(
+                if i + 1 == outs.len() {
+                    Part::Exit
+                } else {
+                    Part::Part
+                },
+                d,
+            )
+        }));
         let (mut stop, mut targets) = (None, vec![]);
-        outs.iter().for_each(|d| stamp(&text(d, "comment"), &mut stop, &mut targets));
+        outs.iter()
+            .for_each(|d| stamp(&text(d, "comment"), &mut stop, &mut targets));
         Some(Self {
             symbol: text(first, "symbol"),
             buy: text(first, "side") == "buy",
@@ -106,7 +146,11 @@ impl Review {
             stop,
             targets,
             marks,
-            net: (!outs.is_empty()).then(|| all.iter().map(|d| num(d, "profit") + num(d, "swap") + num(d, "commission")).sum()),
+            net: (!outs.is_empty()).then(|| {
+                all.iter()
+                    .map(|d| num(d, "profit") + num(d, "swap") + num(d, "commission"))
+                    .sum()
+            }),
             comment: text(first, "comment"),
         })
     }
@@ -121,7 +165,10 @@ impl Review {
         }
         let closed = Some(int(e, "closed_ms") / 1000).filter(|c| *c >= opened);
         let level = |k: &str| num_opt(e, k).filter(|v| *v > 0.0);
-        let (mut stop, mut targets) = (level("stop_loss"), level("take_profit").into_iter().collect::<Vec<_>>());
+        let (mut stop, mut targets) = (
+            level("stop_loss"),
+            level("take_profit").into_iter().collect::<Vec<_>>(),
+        );
         let mut deals = list(e, "deals");
         deals.sort_by_key(|d| int(d, "time_ms"));
         let mut marks = vec![];
@@ -133,15 +180,27 @@ impl Review {
                     "out" => Part::Exit,
                     _ => continue,
                 };
-                marks.push(Mark { part, time: int(d, "time_ms") / 1000, price: num_opt(d, "price") });
+                marks.push(Mark {
+                    part,
+                    time: int(d, "time_ms") / 1000,
+                    price: num_opt(d, "price"),
+                });
                 if part != Part::Entry {
                     stamp(&text(d, "comment"), &mut stop, &mut targets);
                 }
             }
         } else {
-            marks.push(Mark { part: Part::Entry, time: opened, price: Some(entry) });
+            marks.push(Mark {
+                part: Part::Entry,
+                time: opened,
+                price: Some(entry),
+            });
             if let Some(time) = closed {
-                marks.push(Mark { part: Part::Exit, time, price: num_opt(e, "close_price") });
+                marks.push(Mark {
+                    part: Part::Exit,
+                    time,
+                    price: num_opt(e, "close_price"),
+                });
             }
         }
         Some(Self {
@@ -167,18 +226,27 @@ impl Review {
     /// When the message behind it was sent, from the engine's own signals.
     pub fn signal_time(&self, history: &Value) -> Option<i64> {
         let (channel, id) = message_of(&self.comment)?;
-        rows(history).into_iter().map(|r| &r["message"]).find_map(|m| {
-            let from = text(m, "channel");
-            let at = int(m, "at_ms");
-            (m.get("message_id").is_some() && int(m, "message_id") == id && (from.is_empty() || from == channel) && at > 0).then_some(at / 1000)
-        })
+        rows(history)
+            .into_iter()
+            .map(|r| &r["message"])
+            .find_map(|m| {
+                let from = text(m, "channel");
+                let at = int(m, "at_ms");
+                (m.get("message_id").is_some()
+                    && int(m, "message_id") == id
+                    && (from.is_empty() || from == channel)
+                    && at > 0)
+                    .then_some(at / 1000)
+            })
     }
 }
 
 fn message_of(comment: &str) -> Option<(String, i64)> {
     let (name, id) = comment.trim().rsplit_once(char::is_whitespace)?;
     let name = name.trim_end();
-    (!name.is_empty() && !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then(|| Some((name.to_string(), id.parse().ok()?))).flatten()
+    (!name.is_empty() && !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| Some((name.to_string(), id.parse().ok()?)))
+        .flatten()
 }
 
 // ---- which candles ---------------------------------------------------------------
@@ -204,14 +272,24 @@ pub struct Window {
 /// The smallest candles the trade fits on.
 pub fn frame_for(open: i64, close: i64) -> &'static str {
     let held = (close - open).max(0);
-    FRAMES.iter().find(|f| held / f.1 <= 120).unwrap_or(&FRAMES[3]).0
+    FRAMES
+        .iter()
+        .find(|f| held / f.1 <= 120)
+        .unwrap_or(&FRAMES[3])
+        .0
 }
 
 pub fn window(frame: &str, open: i64, close: i64) -> Window {
     let tf = FRAMES.iter().find(|f| f.0 == frame).unwrap_or(&FRAMES[3]).1;
     let (first, last) = (open / tf * tf, open.max(close) / tf * tf);
     let span = (last - first) / tf + 1;
-    Window { tf, before: last + (TAIL + 1) * tf, count: (WARM_UP + span + TAIL).min(MOST), from: first - LEAD * tf, cut: span + TAIL > MOST }
+    Window {
+        tf,
+        before: last + (TAIL + 1) * tf,
+        count: (WARM_UP + span + TAIL).min(MOST),
+        from: first - LEAD * tf,
+        cut: span + TAIL > MOST,
+    }
 }
 
 /// One candle per time, oldest first, with wicks that cover the body.
@@ -231,11 +309,15 @@ pub fn clean(bars: Vec<Bar>, before: i64) -> Vec<Bar> {
 /// The candle a time falls in, or None off either end.
 pub fn candle_at(bars: &[Bar], time: i64, tf: i64) -> Option<usize> {
     let (first, last) = (bars.first()?, bars.last()?);
-    (time >= first.time && time < last.time + tf).then(|| bars.partition_point(|b| b.time <= time) - 1)
+    (time >= first.time && time < last.time + tf)
+        .then(|| bars.partition_point(|b| b.time <= time) - 1)
 }
 
 pub fn placed(marks: &[Mark], bars: &[Bar], tf: i64) -> Vec<(Mark, usize)> {
-    marks.iter().filter_map(|m| Some((m.clone(), candle_at(bars, m.time, tf)?))).collect()
+    marks
+        .iter()
+        .filter_map(|m| Some((m.clone(), candle_at(bars, m.time, tf)?)))
+        .collect()
 }
 
 /// Why a trade opened at `open` is on none of these candles.
@@ -257,18 +339,38 @@ pub struct Step {
 /// The parts this trade has: an open one has no exit, and one that closed on
 /// the last candle nothing after it.
 pub fn steps(entry: usize, exit: Option<usize>, total: usize) -> Vec<Step> {
-    let mut all = vec![Step { label: "Before", cursor: entry.max(1) }, Step { label: "Entry", cursor: entry + 1 }];
+    let mut all = vec![
+        Step {
+            label: "Before",
+            cursor: entry.max(1),
+        },
+        Step {
+            label: "Entry",
+            cursor: entry + 1,
+        },
+    ];
     if let Some(x) = exit {
-        all.push(Step { label: "Exit", cursor: x + 1 });
+        all.push(Step {
+            label: "Exit",
+            cursor: x + 1,
+        });
     }
     if total > exit.unwrap_or(entry) + 1 {
-        all.push(Step { label: if exit.is_none() { "Now" } else { "After" }, cursor: total });
+        all.push(Step {
+            label: if exit.is_none() { "Now" } else { "After" },
+            cursor: total,
+        });
     }
     all
 }
 
 pub fn step_at(steps: &[Step], cursor: usize) -> Option<Step> {
-    steps.iter().rev().find(|s| cursor >= s.cursor).or(steps.first()).copied()
+    steps
+        .iter()
+        .rev()
+        .find(|s| cursor >= s.cursor)
+        .or(steps.first())
+        .copied()
 }
 
 // ---- playing ---------------------------------------------------------------------
@@ -289,13 +391,29 @@ impl Play {
     /// Opens with everything shown. Playing starts again from `from`, with the
     /// candles before it already there.
     pub fn over(bars: &[Bar], from: i64) -> Self {
-        let start = bars.partition_point(|b| b.time < from).clamp(1, bars.len().max(1));
-        Self { total: bars.len(), start, cursor: bars.len(), on: false, speed: 1 }
+        let start = bars
+            .partition_point(|b| b.time < from)
+            .clamp(1, bars.len().max(1));
+        Self {
+            total: bars.len(),
+            start,
+            cursor: bars.len(),
+            on: false,
+            speed: 1,
+        }
     }
 
     pub fn toggle(self) -> Self {
-        let cursor = if !self.on && self.cursor >= self.total { self.start } else { self.cursor };
-        Self { on: !self.on, cursor, ..self }
+        let cursor = if !self.on && self.cursor >= self.total {
+            self.start
+        } else {
+            self.cursor
+        };
+        Self {
+            on: !self.on,
+            cursor,
+            ..self
+        }
     }
 
     pub fn tick(self) -> Self {
@@ -303,15 +421,25 @@ impl Play {
             return self;
         }
         let cursor = (self.cursor + 1).min(self.total);
-        Self { cursor, on: cursor < self.total, ..self }
+        Self {
+            cursor,
+            on: cursor < self.total,
+            ..self
+        }
     }
 
     pub fn step(self, by: i64) -> Self {
-        Self { on: false, ..self.to(self.cursor as i64 + by) }
+        Self {
+            on: false,
+            ..self.to(self.cursor as i64 + by)
+        }
     }
 
     pub fn to(self, cursor: i64) -> Self {
-        Self { cursor: cursor.clamp(1, self.total.max(1) as i64) as usize, ..self }
+        Self {
+            cursor: cursor.clamp(1, self.total.max(1) as i64) as usize,
+            ..self
+        }
     }
 }
 
@@ -367,24 +495,51 @@ pub struct Structure {
 }
 
 /// Asks the engine, which finds the same marks for every app.
-pub fn structure(bars: &[Bar], t: &Review, entry: usize, exit: Option<usize>, digits: usize) -> Structure {
-    let mut trade = json!({ "buy": t.buy, "entry_index": entry, "entry": t.entry, "digits": digits.min(8) });
+pub fn structure(
+    bars: &[Bar],
+    t: &Review,
+    entry: usize,
+    exit: Option<usize>,
+    digits: usize,
+) -> Structure {
+    let mut trade =
+        json!({ "buy": t.buy, "entry_index": entry, "entry": t.entry, "digits": digits.min(8) });
     if let Some(x) = exit {
         trade["exit_index"] = json!(x);
     }
     let request = json!({ "bars": bars.iter().map(bar_json).collect::<Vec<_>>(), "trade": trade });
-    read_structure(&super::studies::engine(talyon_desktop_ffi::gd_trade_review, &request), bars.len())
+    read_structure(
+        &super::studies::engine(talyon_desktop_ffi::gd_trade_review, &request),
+        bars.len(),
+    )
 }
 
 fn read_structure(v: &Value, count: usize) -> Structure {
     if !flag(v, "ok") {
-        let why = Some(text(v, "error").replace('_', " ")).filter(|e| !e.is_empty()).unwrap_or("no reason was given".into());
-        return Structure { problem: Some(format!("Market structure is not available: {why}.")), ..Structure::default() };
+        let why = Some(text(v, "error").replace('_', " "))
+            .filter(|e| !e.is_empty())
+            .unwrap_or("no reason was given".into());
+        return Structure {
+            problem: Some(format!("Market structure is not available: {why}.")),
+            ..Structure::default()
+        };
     }
-    let on = |n: &&Value| ["index", "known_at"].iter().all(|k| (0..count as i64).contains(&int(n, k)));
+    let on = |n: &&Value| {
+        ["index", "known_at"]
+            .iter()
+            .all(|k| (0..count as i64).contains(&int(n, k)))
+    };
     let up = |n: &Value| text(n, "direction") == "bullish";
     Structure {
-        events: list(v, "events").into_iter().filter(on).map(|e| Event { kind: text(e, "kind"), up: up(e), known: int(e, "known_at") as usize }).collect(),
+        events: list(v, "events")
+            .into_iter()
+            .filter(on)
+            .map(|e| Event {
+                kind: text(e, "kind"),
+                up: up(e),
+                known: int(e, "known_at") as usize,
+            })
+            .collect(),
         focus: list(v, "focus")
             .into_iter()
             .filter(on)
@@ -393,7 +548,9 @@ fn read_structure(v: &Value, count: usize) -> Structure {
                 up: up(f),
                 index: int(f, "index") as usize,
                 known: int(f, "known_at") as usize,
-                until: num_opt(f, "until").filter(|u| *u >= 0.0).map(|u| u as usize),
+                until: num_opt(f, "until")
+                    .filter(|u| *u >= 0.0)
+                    .map(|u| u as usize),
                 price: num(f, "price"),
                 label: text(f, "label"),
                 caption: text(f, "caption").replace(" — ", ": "),
@@ -415,7 +572,14 @@ impl Structure {
             .filter(|(f, taken)| !taken || cursor - 1 - f.until.unwrap_or(0) < 3)
             .collect();
         while live.len() > 5 {
-            let drop = live.iter().position(|f| f.1).or_else(|| live.iter().position(|f| f.0.is_break() || f.0.kind == "sweep")).unwrap_or(0);
+            let drop = live
+                .iter()
+                .position(|f| f.1)
+                .or_else(|| {
+                    live.iter()
+                        .position(|f| f.0.is_break() || f.0.kind == "sweep")
+                })
+                .unwrap_or(0);
             live.remove(drop);
         }
         live
@@ -423,7 +587,12 @@ impl Structure {
 
     /// What the newest candle made known.
     pub fn arrived(&self, cursor: usize) -> Option<&str> {
-        self.focus.iter().rev().find(|f| f.known + 1 == cursor).map(|f| f.caption.as_str()).filter(|c| !c.is_empty())
+        self.focus
+            .iter()
+            .rev()
+            .find(|f| f.known + 1 == cursor)
+            .map(|f| f.caption.as_str())
+            .filter(|c| !c.is_empty())
     }
 }
 
@@ -451,28 +620,61 @@ fn usual_range(bars: &[Bar], end: usize) -> f64 {
     let from = end.saturating_sub(13);
     let sum: f64 = (from..=end)
         .map(|i| {
-            let before = if i > 0 { bars[i - 1].close } else { bars[i].open };
-            (bars[i].high - bars[i].low).max((bars[i].high - before).abs()).max((bars[i].low - before).abs())
+            let before = if i > 0 {
+                bars[i - 1].close
+            } else {
+                bars[i].open
+            };
+            (bars[i].high - bars[i].low)
+                .max((bars[i].high - before).abs())
+                .max((bars[i].low - before).abs())
         })
         .sum();
     (sum / (end - from + 1) as f64).max(1e-6)
 }
 
-pub fn lesson(bars: &[Bar], t: &Review, entry: usize, exit_at: Option<usize>, events: &[Event], digits: usize) -> Option<Lesson> {
+pub fn lesson(
+    bars: &[Bar],
+    t: &Review,
+    entry: usize,
+    exit_at: Option<usize>,
+    events: &[Event],
+    digits: usize,
+) -> Option<Lesson> {
     if entry >= bars.len() {
         return None;
     }
     let last = bars.len() - 1;
-    let end = exit_at.filter(|x| *x >= entry).map_or(last, |x| x.min(last));
+    let end = exit_at
+        .filter(|x| *x >= entry)
+        .map_or(last, |x| x.min(last));
     let exit = t.exit.unwrap_or(bars[end].close);
     let gain = |b: &Bar, at: f64| if t.buy { b.high - at } else { at - b.low };
     let loss = |b: &Bar, at: f64| if t.buy { at - b.low } else { b.high - at };
     let most = |list: &[Bar], far: &dyn Fn(&Bar) -> f64| list.iter().map(far).fold(0.0, f64::max);
-    let (held, after) = (&bars[entry..=end], &bars[end + 1..(end + 31).min(bars.len())]);
-    let (against, best) = (most(held, &|b| loss(b, t.entry)), most(held, &|b| gain(b, t.entry)));
-    let made = if t.buy { exit - t.entry } else { t.entry - exit };
-    let kept = if best > 1e-9 { (made / best * 100.0).clamp(0.0, 100.0) } else { 0.0 };
-    let (left, avoided, back) = (most(after, &|b| gain(b, exit)), most(after, &|b| loss(b, exit)), most(after, &|b| gain(b, t.entry)));
+    let (held, after) = (
+        &bars[entry..=end],
+        &bars[end + 1..(end + 31).min(bars.len())],
+    );
+    let (against, best) = (
+        most(held, &|b| loss(b, t.entry)),
+        most(held, &|b| gain(b, t.entry)),
+    );
+    let made = if t.buy {
+        exit - t.entry
+    } else {
+        t.entry - exit
+    };
+    let kept = if best > 1e-9 {
+        (made / best * 100.0).clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
+    let (left, avoided, back) = (
+        most(after, &|b| gain(b, exit)),
+        most(after, &|b| loss(b, exit)),
+        most(after, &|b| gain(b, t.entry)),
+    );
     let usual = usual_range(bars, end);
     let lost = t.net.map_or(made < 0.0, |n| n < 0.0);
     let far = |v: f64| format_price(v, digits);
@@ -482,17 +684,33 @@ pub fn lesson(bars: &[Bar], t: &Review, entry: usize, exit_at: Option<usize>, ev
     } else if !lost && left > (usual * 1.2).max(made.abs() * 0.6) {
         format!("Price ran {} further your way after you got out. Leaving part of the trade on with a trailing stop would have caught some of it.", far(left))
     } else if !lost && avoided > usual {
-        format!("Good exit. You kept {share} of the best move, then price turned {} against you.", far(avoided))
+        format!(
+            "Good exit. You kept {share} of the best move, then price turned {} against you.",
+            far(avoided)
+        )
     } else if lost && best >= usual * 1.2 {
         format!("This trade was {} in profit before it lost. Moving the stop to breakeven on the way would have protected it.", far(best))
     } else {
-        format!("It went {} your way at best and {} against you.{}", far(best), far(against), if lost { String::new() } else { format!(" You kept {share} of the best move.") })
+        format!(
+            "It went {} your way at best and {} against you.{}",
+            far(best),
+            far(against),
+            if lost {
+                String::new()
+            } else {
+                format!(" You kept {share} of the best move.")
+            }
+        )
     };
     let more = format!(
         "Furthest against you {}, furthest your way {}. You kept {share} of the best move.{}",
         far(against),
         far(best),
-        if left > 0.0 { format!(" It ran {} further after you got out.", far(left)) } else { String::new() }
+        if left > 0.0 {
+            format!(" It ran {} further after you got out.", far(left))
+        } else {
+            String::new()
+        }
     );
     let mut others: Vec<Other> = events
         .iter()
@@ -508,13 +726,29 @@ pub fn lesson(bars: &[Bar], t: &Review, entry: usize, exit_at: Option<usize>, ev
                 return None;
             }
             let from = bars[i].close;
-            let ran = most(&bars[i + 1..(i + 16).min(bars.len())], &|b| if e.up { b.high - from } else { from - b.low });
-            (ran >= usual * 1.5).then(|| Other { index: i, time: bars[i].time, price: from, ran, label: format!("{}, {name}", if e.up { "▲ Buy" } else { "▼ Sell" }) })
+            let ran = most(&bars[i + 1..(i + 16).min(bars.len())], &|b| {
+                if e.up {
+                    b.high - from
+                } else {
+                    from - b.low
+                }
+            });
+            (ran >= usual * 1.5).then(|| Other {
+                index: i,
+                time: bars[i].time,
+                price: from,
+                ran,
+                label: format!("{}, {name}", if e.up { "▲ Buy" } else { "▼ Sell" }),
+            })
         })
         .collect();
     others.sort_by(|a, b| b.ran.total_cmp(&a.ran));
     others.truncate(3);
-    Some(Lesson { words, more, others })
+    Some(Lesson {
+        words,
+        more,
+        others,
+    })
 }
 
 #[cfg(test)]
@@ -523,21 +757,59 @@ mod tests {
 
     #[test]
     fn a_candle_still_to_come_is_not_called_lost() {
-        let bars = [Bar { time: 600, open: 1.0, high: 1.0, low: 1.0, close: 1.0, volume: 1.0 }];
+        let bars = [Bar {
+            time: 600,
+            open: 1.0,
+            high: 1.0,
+            low: 1.0,
+            close: 1.0,
+            volume: 1.0,
+        }];
         assert!(unplaced(&bars, 665).contains("not come yet"));
         assert!(unplaced(&bars, 500).contains("no longer kept"));
     }
 
-    fn deal(entry: &str, side: &str, vol: f64, price: f64, profit: f64, time: i64, comment: &str) -> Value {
+    fn deal(
+        entry: &str,
+        side: &str,
+        vol: f64,
+        price: f64,
+        profit: f64,
+        time: i64,
+        comment: &str,
+    ) -> Value {
         json!({ "symbol": "XAUUSD+", "entry": entry, "side": side, "volume": vol, "price": price, "profit": profit, "swap": 0, "commission": -1, "time": time, "comment": comment })
     }
 
     fn bars(closes: &[f64]) -> Vec<Bar> {
-        closes.iter().enumerate().map(|(i, c)| Bar { time: 60 * (i as i64 + 1), open: *c, high: c + 0.5, low: c - 0.5, close: *c, volume: 1.0 }).collect()
+        closes
+            .iter()
+            .enumerate()
+            .map(|(i, c)| Bar {
+                time: 60 * (i as i64 + 1),
+                open: *c,
+                high: c + 0.5,
+                low: c - 0.5,
+                close: *c,
+                volume: 1.0,
+            })
+            .collect()
     }
 
     fn trade(entry: f64, exit: f64, net: f64) -> Review {
-        Review { symbol: "XAUUSD".into(), buy: true, open_time: 0, close_time: 0, entry, exit: Some(exit), stop: None, targets: vec![], marks: vec![], net: Some(net), comment: String::new() }
+        Review {
+            symbol: "XAUUSD".into(),
+            buy: true,
+            open_time: 0,
+            close_time: 0,
+            entry,
+            exit: Some(exit),
+            stop: None,
+            targets: vec![],
+            marks: vec![],
+            net: Some(net),
+            comment: String::new(),
+        }
     }
 
     #[test]
@@ -548,33 +820,62 @@ mod tests {
             deal("out", "sell", 0.1, 110.0, 10.0, 200, ""),
         ])
         .unwrap();
-        assert_eq!((r.buy, r.entry, r.exit, r.net, r.stop), (true, 100.0, Some(115.0), Some(27.0), None));
+        assert_eq!(
+            (r.buy, r.entry, r.exit, r.net, r.stop),
+            (true, 100.0, Some(115.0), Some(27.0), None)
+        );
         assert_eq!(r.targets, [120.0]);
-        assert_eq!(r.marks.iter().map(|m| m.part).collect::<Vec<_>>(), [Part::Entry, Part::Part, Part::Exit]);
+        assert_eq!(
+            r.marks.iter().map(|m| m.part).collect::<Vec<_>>(),
+            [Part::Entry, Part::Part, Part::Exit]
+        );
         assert!(r.title().starts_with("▲ Buy "));
         assert!(r.names_message());
         let sent = json!([{ "message": { "message_id": 4203, "channel": "Someone else", "at_ms": 5000 } }, { "message": { "message_id": 4203, "channel": "Omegas Pulses", "at_ms": 90_000 } }]);
         assert_eq!(r.signal_time(&sent), Some(90));
         assert!(Review::from_deals(&[deal("out", "sell", 0.1, 1.0, 0.0, 1, "")]).is_none());
         let open = Review::from_deals(&[deal("in", "sell", 0.1, 100.0, 0.0, 5, "manual")]).unwrap();
-        assert_eq!((open.exit, open.net, open.names_message()), (None, None, false));
+        assert_eq!(
+            (open.exit, open.net, open.names_message()),
+            (None, None, false)
+        );
     }
 
     #[test]
     fn a_journal_entry_needs_its_opening_price() {
         let e = json!({ "symbol": "EURUSD", "side": "sell", "opened_ms": 60_000, "closed_ms": 120_000, "open_price": 1.1, "close_price": 1.0, "stop_loss": 0, "take_profit": 1.0, "profit": 10 });
         let r = Review::from_journal(&e, 999).unwrap();
-        assert_eq!((r.buy, r.open_time, r.close_time, r.stop, r.marks.len()), (false, 60, 120, None, 2));
-        assert!(Review::from_journal(&json!({ "symbol": "EURUSD", "opened_ms": 60_000 }), 999).is_none());
-        let open = Review::from_journal(&json!({ "symbol": "EURUSD", "opened_ms": 60_000, "open_price": 1.1 }), 999).unwrap();
+        assert_eq!(
+            (r.buy, r.open_time, r.close_time, r.stop, r.marks.len()),
+            (false, 60, 120, None, 2)
+        );
+        assert!(
+            Review::from_journal(&json!({ "symbol": "EURUSD", "opened_ms": 60_000 }), 999)
+                .is_none()
+        );
+        let open = Review::from_journal(
+            &json!({ "symbol": "EURUSD", "opened_ms": 60_000, "open_price": 1.1 }),
+            999,
+        )
+        .unwrap();
         assert_eq!((open.close_time, open.exit), (999, None));
     }
 
     #[test]
     fn the_window_holds_the_trade_and_says_when_it_cannot() {
-        assert_eq!((frame_for(0, 3600), frame_for(0, 86_400), frame_for(0, 90 * 86_400)), ("M1", "M15", "H1"));
+        assert_eq!(
+            (
+                frame_for(0, 3600),
+                frame_for(0, 86_400),
+                frame_for(0, 90 * 86_400)
+            ),
+            ("M1", "M15", "H1")
+        );
         let w = window("M1", 6000, 6600);
-        assert_eq!((w.tf, w.count, w.before, w.from, w.cut), (60, 191, 6600 + 31 * 60, 6000 - 40 * 60, false));
+        assert_eq!(
+            (w.tf, w.count, w.before, w.from, w.cut),
+            (60, 191, 6600 + 31 * 60, 6000 - 40 * 60, false)
+        );
         assert!(window("M1", 0, 30 * 86_400).cut);
     }
 
@@ -583,11 +884,23 @@ mod tests {
         let mut b = bars(&[1.0, 2.0, 3.0]);
         b[1].high = 1.0;
         b.push(b[0].clone());
-        b.push(Bar { time: 240, open: f64::NAN, ..b[0].clone() });
+        b.push(Bar {
+            time: 240,
+            open: f64::NAN,
+            ..b[0].clone()
+        });
         let c = clean(b, 180);
         assert_eq!(c.iter().map(|b| b.time).collect::<Vec<_>>(), [60, 120]);
         assert_eq!(c[1].high, 2.0);
-        assert_eq!((candle_at(&c, 59, 60), candle_at(&c, 119, 60), candle_at(&c, 179, 60), candle_at(&c, 180, 60)), (None, Some(0), Some(1), None));
+        assert_eq!(
+            (
+                candle_at(&c, 59, 60),
+                candle_at(&c, 119, 60),
+                candle_at(&c, 179, 60),
+                candle_at(&c, 180, 60)
+            ),
+            (None, Some(0), Some(1), None)
+        );
     }
 
     #[test]
@@ -604,7 +917,10 @@ mod tests {
         assert_eq!(p.step(-1).cursor, 9);
         assert_eq!(p.to(-5).cursor, 1);
         let s = steps(4, Some(7), 10);
-        assert_eq!(s.iter().map(|s| (s.label, s.cursor)).collect::<Vec<_>>(), [("Before", 4), ("Entry", 5), ("Exit", 8), ("After", 10)]);
+        assert_eq!(
+            s.iter().map(|s| (s.label, s.cursor)).collect::<Vec<_>>(),
+            [("Before", 4), ("Entry", 5), ("Exit", 8), ("After", 10)]
+        );
         assert_eq!(step_at(&s, 6).unwrap().label, "Entry");
         assert_eq!(steps(4, None, 10).last().unwrap().label, "Now");
         assert_eq!(steps(4, Some(9), 10).len(), 3);
@@ -620,13 +936,22 @@ mod tests {
         assert_eq!(s.shown(6).iter().map(|f| f.1).collect::<Vec<_>>(), [true]);
         assert!(s.shown(9).is_empty());
         assert_eq!(s.arrived(4), Some("Swept: then turned"));
-        assert!(read_structure(&json!({ "ok": false, "error": "invalid_request" }), 5).problem.unwrap().contains("invalid request"));
+        assert!(
+            read_structure(&json!({ "ok": false, "error": "invalid_request" }), 5)
+                .problem
+                .unwrap()
+                .contains("invalid request")
+        );
     }
 
     #[test]
     fn the_engine_reads_a_whole_trade() {
         let b = super::super::studies::tests::bars(120);
-        let t = Review { entry: b[60].close, exit: Some(b[80].close), ..trade(1.0, 1.0, 1.0) };
+        let t = Review {
+            entry: b[60].close,
+            exit: Some(b[80].close),
+            ..trade(1.0, 1.0, 1.0)
+        };
         let s = structure(&b, &t, 60, Some(80), 2);
         assert_eq!(s.problem, None);
         assert!(lesson(&b, &t, 60, Some(80), &s.events, 2).is_some());
@@ -637,8 +962,14 @@ mod tests {
         let mut c = vec![100.0; 20];
         c.extend([98.0, 97.0]);
         c.extend([105.0, 110.0]);
-        let said = |c: &[f64], exit: f64, net: f64, at: usize| lesson(&bars(c), &trade(100.0, exit, net), 19, Some(at), &[], 2).unwrap().words;
-        assert!(said(&c, 97.0, -30.0, 21).starts_with("You were taken out at a loss, then price went"));
+        let said = |c: &[f64], exit: f64, net: f64, at: usize| {
+            lesson(&bars(c), &trade(100.0, exit, net), 19, Some(at), &[], 2)
+                .unwrap()
+                .words
+        };
+        assert!(
+            said(&c, 97.0, -30.0, 21).starts_with("You were taken out at a loss, then price went")
+        );
         let up: Vec<f64> = [vec![100.0; 20], vec![102.0, 102.0, 95.0]].concat();
         assert!(said(&up, 102.0, 20.0, 21).starts_with("Good exit."));
         let run: Vec<f64> = [vec![100.0; 20], vec![102.0, 120.0]].concat();

@@ -1,13 +1,13 @@
 //! How one chart is drawn, and everything the app remembers between runs.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 use super::chart_box::ChartBox;
 use super::colours::Palette;
 use super::json::{at, flag, flag_or, num_opt, text, words};
 use super::markets::TIMEFRAMES;
-use super::scripts::{KEY, Script, Shelf};
+use super::scripts::{Script, Shelf, KEY};
 use super::studies;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -38,8 +38,17 @@ pub const KINDS: [(&str, &str); 7] = [
     ("countdown", "Time left on the candle"),
     ("crosshair", "Crosshair"),
 ];
-pub const TRADE_BAR: [(&str, &str); 3] = [("top", "At the top"), ("bottom", "At the bottom"), ("hidden", "Hidden")];
-pub const VOLUME: [(&str, &str); 4] = [("bottom", "Under the candles"), ("right", "At each price, on the right"), ("left", "At each price, on the left"), ("off", "Off")];
+pub const TRADE_BAR: [(&str, &str); 3] = [
+    ("top", "At the top"),
+    ("bottom", "At the bottom"),
+    ("hidden", "Hidden"),
+];
+pub const VOLUME: [(&str, &str); 4] = [
+    ("bottom", "Under the candles"),
+    ("right", "At each price, on the right"),
+    ("left", "At each price, on the left"),
+    ("off", "Off"),
+];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct View {
@@ -120,7 +129,11 @@ impl View {
 
     /// What is really drawn.
     pub fn drawn(&self) -> Vec<String> {
-        self.studies.iter().filter(|k| !self.is_hidden(k)).cloned().collect()
+        self.studies
+            .iter()
+            .filter(|k| !self.is_hidden(k))
+            .cloned()
+            .collect()
     }
 
     /// A lower study moved onto the chart, or put back in its own pane.
@@ -148,24 +161,35 @@ impl View {
 
     pub fn read(v: &Value) -> Self {
         let usual = Self::default();
-        let one_of = |key: &str, all: &[(&str, &str)], or: &str| Some(text(v, key)).filter(|t| all.iter().any(|a| a.0 == t)).unwrap_or_else(|| or.into());
+        let one_of = |key: &str, all: &[(&str, &str)], or: &str| {
+            Some(text(v, key))
+                .filter(|t| all.iter().any(|a| a.0 == t))
+                .unwrap_or_else(|| or.into())
+        };
         let known = |key: &str| {
             let mut list: Vec<String> = Vec::new();
             for k in words(v, key) {
-                if (studies::info(&k).is_some() || k == "volume" || k.starts_with(KEY)) && !list.contains(&k) {
+                if (studies::info(&k).is_some() || k == "volume" || k.starts_with(KEY))
+                    && !list.contains(&k)
+                {
                     list.push(k);
                 }
             }
             list
         };
         Self {
-            style: Style::ALL.iter().find(|s| s.1 == text(v, "style")).map_or(Style::Candles, |s| s.0),
+            style: Style::ALL
+                .iter()
+                .find(|s| s.1 == text(v, "style"))
+                .map_or(Style::Candles, |s| s.0),
             log: flag(v, "log"),
             levels: flag_or(v, "levels", true),
             volume: one_of("volume", &VOLUME, &usual.volume),
             volume_box: v.get("volumeBox").and_then(ChartBox::read),
             trade_bar: one_of("tradeBar", &TRADE_BAR, &usual.trade_bar),
-            compare: Some(text(v, "compare")).filter(|c| c.len() <= 24 && c.chars().all(|x| x.is_ascii_alphanumeric())).unwrap_or_default(),
+            compare: Some(text(v, "compare"))
+                .filter(|c| c.len() <= 24 && c.chars().all(|x| x.is_ascii_alphanumeric()))
+                .unwrap_or_default(),
             studies: known("studies"),
             hidden: known("hidden"),
             boxes: at(v, "boxes")
@@ -175,8 +199,15 @@ impl View {
                 .filter(|(k, _)| studies::info(k).is_some() || k.starts_with(KEY))
                 .filter_map(|(k, b)| Some((k.clone(), ChartBox::read(b)?)))
                 .collect(),
-            settings: v.get("settings").filter(|s| s.is_object()).cloned().unwrap_or_else(|| json!({})),
-            off: words(v, "off").into_iter().filter(|k| KINDS.iter().any(|x| x.0 == k)).collect(),
+            settings: v
+                .get("settings")
+                .filter(|s| s.is_object())
+                .cloned()
+                .unwrap_or_else(|| json!({})),
+            off: words(v, "off")
+                .into_iter()
+                .filter(|k| KINDS.iter().any(|x| x.0 == k))
+                .collect(),
         }
     }
 }
@@ -189,7 +220,9 @@ pub enum Theme {
     Light,
 }
 
-pub const USUAL_MARKETS: [&str; 8] = ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "BTCUSD", "US30", "NAS100", "USOIL"];
+pub const USUAL_MARKETS: [&str; 8] = [
+    "XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "BTCUSD", "US30", "NAS100", "USOIL",
+];
 
 /// One chart: its market, its timeframe and how it is drawn.
 #[derive(Debug, Clone, PartialEq)]
@@ -201,7 +234,11 @@ pub struct Pane {
 
 impl Default for Pane {
     fn default() -> Self {
-        Self { symbol: "XAUUSD".into(), timeframe: "M15".into(), view: View::default() }
+        Self {
+            symbol: "XAUUSD".into(),
+            timeframe: "M15".into(),
+            view: View::default(),
+        }
     }
 }
 
@@ -214,7 +251,9 @@ impl Pane {
         let usual = Self::default();
         Self {
             symbol: symbol(&text(v, "symbol")).unwrap_or(usual.symbol),
-            timeframe: Some(text(v, "timeframe")).filter(|t| TIMEFRAMES.contains(&t.as_str())).unwrap_or(usual.timeframe),
+            timeframe: Some(text(v, "timeframe"))
+                .filter(|t| TIMEFRAMES.contains(&t.as_str()))
+                .unwrap_or(usual.timeframe),
             view: v.get("view").map(View::read).unwrap_or_default(),
         }
     }
@@ -222,6 +261,70 @@ impl Pane {
 
 /// How many charts can be side by side.
 pub const MOST_PANES: usize = 4;
+/// How many charts can be in windows of their own.
+pub const MOST_WINDOWS: usize = 12;
+
+/// A chart in a window of its own. Where it sits is the desktop's to decide:
+/// GTK cannot ask or say.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChartWindow {
+    /// Counted from 1 in each run.
+    pub id: u32,
+    pub pane: Pane,
+    pub size: (i32, i32),
+    pub large: bool,
+}
+
+fn size(v: Option<&Value>, least: (i64, i64)) -> Option<(i32, i32)> {
+    let v: Vec<i64> = v?.as_array()?.iter().filter_map(Value::as_i64).collect();
+    match v[..] {
+        [w, h] if (least.0..=10_000).contains(&w) && (least.1..=10_000).contains(&h) => {
+            Some((w as i32, h as i32))
+        }
+        _ => None,
+    }
+}
+
+impl ChartWindow {
+    fn to_json(&self) -> Value {
+        let mut v = self.pane.to_json();
+        v["window"] = json!([self.size.0, self.size.1]);
+        v["large"] = json!(self.large);
+        v
+    }
+
+    fn read(id: usize, v: &Value) -> Self {
+        Self {
+            id: id as u32 + 1,
+            pane: Pane::read(v),
+            size: size(v.get("window"), (300, 240)).unwrap_or((900, 640)),
+            large: flag(v, "large"),
+        }
+    }
+}
+
+/// The chart as of the last sync with the member's other apps, so that only
+/// what changed since is sent.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Synced {
+    /// Whose it is; 0 before the first sync.
+    pub user: i64,
+    pub view: Option<View>,
+    pub drawings: BTreeMap<String, Value>,
+    pub scripts: Shelf,
+}
+
+fn by_market(v: Option<&Value>) -> BTreeMap<String, Value> {
+    v.and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .map(|(k, d)| (k.clone(), d.clone()))
+        .collect()
+}
+
+fn scripts_json(all: &[Script]) -> Value {
+    all.iter().map(Script::to_json).collect()
+}
 
 /// What the app remembers between runs. No password, token or account number.
 #[derive(Debug, Clone, PartialEq)]
@@ -240,6 +343,9 @@ pub struct AppState {
     /// Views saved on this computer while signed out.
     pub views: Value,
     pub window: (i32, i32),
+    /// Charts in windows of their own, which open again next time.
+    pub windows: Vec<ChartWindow>,
+    pub synced: Synced,
 }
 
 impl Default for AppState {
@@ -256,13 +362,18 @@ impl Default for AppState {
             scripts: Shelf::default(),
             views: json!({}),
             window: (1280, 820),
+            windows: Vec::new(),
+            synced: Synced::default(),
         }
     }
 }
 
 fn symbol(s: &str) -> Option<String> {
     let s = s.trim().to_ascii_uppercase();
-    ((1..=24).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || ".+-_#".contains(c))).then_some(s)
+    ((1..=24).contains(&s.len())
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".+-_#".contains(c)))
+    .then_some(s)
 }
 
 impl AppState {
@@ -274,17 +385,28 @@ impl AppState {
             "page": self.page,
             "charts": self.panes.iter().map(Pane::to_json).collect::<Vec<_>>(),
             "markets": self.markets, "oneClick": self.one_click, "lots": self.lots, "drawings": self.drawings,
-            "scripts": self.scripts.on.iter().map(Script::to_json).collect::<Vec<_>>(), "scriptsOff": self.scripts.off.iter().map(Script::to_json).collect::<Vec<_>>(),
+            "scripts": scripts_json(&self.scripts.on), "scriptsOff": scripts_json(&self.scripts.off),
             "views": self.views,
             "window": [self.window.0, self.window.1],
+            "chartWindows": self.windows.iter().map(ChartWindow::to_json).collect::<Vec<_>>(),
+            "synced": {
+                "user": self.synced.user, "view": self.synced.view.as_ref().map(View::to_json), "drawings": self.synced.drawings,
+                "scripts": scripts_json(&self.synced.scripts.on), "scriptsOff": scripts_json(&self.synced.scripts.off),
+            },
         });
         serde_json::to_string_pretty(&v).unwrap_or_default()
     }
 
     /// A damaged file is a fresh start; a damaged entry is dropped.
     pub fn read(s: &str, usual: &AppState) -> Self {
-        let Ok(v) = serde_json::from_str::<Value>(s) else { return usual.clone() };
-        let markets: Vec<String> = words(&v, "markets").iter().filter_map(|s| symbol(s)).take(60).collect();
+        let Ok(v) = serde_json::from_str::<Value>(s) else {
+            return usual.clone();
+        };
+        let markets: Vec<String> = words(&v, "markets")
+            .iter()
+            .filter_map(|s| symbol(s))
+            .take(60)
+            .collect();
         Self {
             theme: match text(&v, "theme").as_str() {
                 "dark" => Theme::Dark,
@@ -296,24 +418,54 @@ impl AppState {
                 "standard" => Palette::Standard,
                 _ => usual.palette,
             },
-            page: Some(text(&v, "page")).filter(|p| p.starts_with('/')).unwrap_or_else(|| "/".into()),
-            panes: Some(super::json::list(&v, "charts").into_iter().take(MOST_PANES).map(Pane::read).collect::<Vec<_>>()).filter(|p| !p.is_empty()).unwrap_or_else(|| usual.panes.clone()),
-            markets: if markets.is_empty() { usual.markets.clone() } else { markets },
+            page: Some(text(&v, "page"))
+                .filter(|p| p.starts_with('/'))
+                .unwrap_or_else(|| "/".into()),
+            panes: Some(
+                super::json::list(&v, "charts")
+                    .into_iter()
+                    .take(MOST_PANES)
+                    .map(Pane::read)
+                    .collect::<Vec<_>>(),
+            )
+            .filter(|p| !p.is_empty())
+            .unwrap_or_else(|| usual.panes.clone()),
+            markets: if markets.is_empty() {
+                usual.markets.clone()
+            } else {
+                markets
+            },
             one_click: words(&v, "oneClick"),
             lots: v
                 .get("lots")
                 .and_then(Value::as_object)
                 .into_iter()
                 .flatten()
-                .filter_map(|(k, _)| Some((k.clone(), num_opt(&v["lots"], k).filter(|n| *n > 0.0)?)))
+                .filter_map(|(k, _)| {
+                    Some((k.clone(), num_opt(&v["lots"], k).filter(|n| *n > 0.0)?))
+                })
                 .take(200)
                 .collect(),
-            drawings: v.get("drawings").and_then(Value::as_object).into_iter().flatten().map(|(k, d)| (k.clone(), d.clone())).collect(),
+            drawings: by_market(v.get("drawings")),
             scripts: Shelf::read(&v["scripts"], &v["scriptsOff"]),
-            views: Some(v["views"].clone()).filter(Value::is_object).unwrap_or_else(|| json!({})),
-            window: match v.get("window").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_i64).collect::<Vec<_>>()).as_deref() {
-                Some([w, h]) if (600..=10_000).contains(w) && (400..=10_000).contains(h) => (*w as i32, *h as i32),
-                _ => usual.window,
+            views: Some(v["views"].clone())
+                .filter(Value::is_object)
+                .unwrap_or_else(|| json!({})),
+            window: size(v.get("window"), (600, 400)).unwrap_or(usual.window),
+            windows: super::json::list(&v, "chartWindows")
+                .into_iter()
+                .take(MOST_WINDOWS)
+                .enumerate()
+                .map(|(i, w)| ChartWindow::read(i, w))
+                .collect(),
+            synced: {
+                let s = &v["synced"];
+                Synced {
+                    user: super::json::int(s, "user"),
+                    view: s.get("view").filter(|x| x.is_object()).map(View::read),
+                    drawings: by_market(s.get("drawings")),
+                    scripts: Shelf::read(&s["scripts"], &s["scriptsOff"]),
+                }
             },
         }
     }
@@ -325,12 +477,25 @@ mod tests {
 
     #[test]
     fn a_view_comes_back_as_it_was_saved() {
-        let mut v = View { style: Style::HeikinAshi, log: true, trade_bar: "bottom".into(), ..View::default() };
+        let mut v = View {
+            style: Style::HeikinAshi,
+            log: true,
+            trade_bar: "bottom".into(),
+            ..View::default()
+        };
         v.study("rsi", true);
         v.study("ema20", true);
         v.hide("ema20", true);
         v.place("rsi", Some(ChartBox::first(0)));
-        v.place("volume", Some(ChartBox { x: 0.1, y: 0.1, w: 0.5, h: 0.2 }));
+        v.place(
+            "volume",
+            Some(ChartBox {
+                x: 0.1,
+                y: 0.1,
+                w: 0.5,
+                h: 0.2,
+            }),
+        );
         v.show("grid", false);
         assert!(studies::set(&mut v.settings, "rsi", "period", json!(21)));
         assert_eq!(View::read(&v.to_json()), v);
@@ -341,8 +506,19 @@ mod tests {
 
     #[test]
     fn odd_values_fall_back_one_by_one() {
-        let v = View::read(&json!({"style": "x", "volume": "y", "studies": ["nope", "rsi", "rsi"], "off": ["grid", "zz"], "boxes": {"rsi": {"x": 5}}, "compare": "a b"}));
-        assert_eq!((v.style, v.volume.as_str(), v.studies.len(), v.off.len(), v.boxes.len()), (Style::Candles, "bottom", 1, 1, 0));
+        let v = View::read(
+            &json!({"style": "x", "volume": "y", "studies": ["nope", "rsi", "rsi"], "off": ["grid", "zz"], "boxes": {"rsi": {"x": 5}}, "compare": "a b"}),
+        );
+        assert_eq!(
+            (
+                v.style,
+                v.volume.as_str(),
+                v.studies.len(),
+                v.off.len(),
+                v.boxes.len()
+            ),
+            (Style::Candles, "bottom", 1, 1, 0)
+        );
         assert!(v.levels && v.compare.is_empty());
     }
 
@@ -353,10 +529,38 @@ mod tests {
         let mut s = usual.clone();
         s.lots.insert("XAUUSD".into(), 0.2);
         s.one_click.push("acct-1".into());
-        s.panes.push(Pane { symbol: "BTCUSD".into(), timeframe: "H1".into(), view: View { log: true, ..View::default() } });
+        s.panes.push(Pane {
+            symbol: "BTCUSD".into(),
+            timeframe: "H1".into(),
+            view: View {
+                log: true,
+                ..View::default()
+            },
+        });
+        s.windows.push(ChartWindow {
+            id: 1,
+            pane: Pane {
+                symbol: "US30".into(),
+                ..Pane::default()
+            },
+            size: (700, 500),
+            large: true,
+        });
+        s.synced = Synced {
+            user: 7,
+            view: Some(View {
+                log: true,
+                ..View::default()
+            }),
+            ..Synced::default()
+        };
+        s.synced.drawings.insert("XAUUSD".into(), json!([]));
         assert_eq!(AppState::read(&s.to_json(), &usual), s);
         assert_eq!(AppState::read("broken", &usual), usual);
-        let odd = AppState::read(r#"{"charts":[{"symbol":"../x","timeframe":"M7"}],"window":[1,1],"lots":{"A":-1}}"#, &usual);
+        let odd = AppState::read(
+            r#"{"charts":[{"symbol":"../x","timeframe":"M7"}],"window":[1,1],"lots":{"A":-1}}"#,
+            &usual,
+        );
         assert_eq!(odd, usual);
     }
 }

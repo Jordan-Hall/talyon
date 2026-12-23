@@ -1,20 +1,46 @@
 //! Price alerts. The hub watches them, so they work with this computer off.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::json::{flag, int, num_opt, text};
 use super::markets::{friendly, plain as plain_symbol};
 use super::money::{plain, typed};
 
-pub const KINDS: [(&str, &str); 4] = [("cross", "Crosses"), ("above", "At or above"), ("below", "At or below"), ("pct_move", "Moves by %")];
-pub const DIRECTIONS: [(&str, &str); 3] = [("either", "Either way"), ("up", "▲ Up"), ("down", "▼ Down")];
-pub const WINDOWS: [(&str, &str); 5] = [("300000", "5 minutes"), ("900000", "15 minutes"), ("3600000", "1 hour"), ("14400000", "4 hours"), ("86400000", "1 day")];
-pub const SOUNDS: [(&str, &str); 4] = [("default", "Default"), ("chime", "Chime"), ("bell", "Bell"), ("silent", "Silent")];
-pub const SIDES: [(&str, &str); 3] = [("mid", "Middle"), ("bid", "Bid (▼ Sell)"), ("ask", "Ask (▲ Buy)")];
+pub const KINDS: [(&str, &str); 4] = [
+    ("cross", "Crosses"),
+    ("above", "At or above"),
+    ("below", "At or below"),
+    ("pct_move", "Moves by %"),
+];
+pub const DIRECTIONS: [(&str, &str); 3] =
+    [("either", "Either way"), ("up", "▲ Up"), ("down", "▼ Down")];
+pub const WINDOWS: [(&str, &str); 5] = [
+    ("300000", "5 minutes"),
+    ("900000", "15 minutes"),
+    ("3600000", "1 hour"),
+    ("14400000", "4 hours"),
+    ("86400000", "1 day"),
+];
+pub const SOUNDS: [(&str, &str); 4] = [
+    ("default", "Default"),
+    ("chime", "Chime"),
+    ("bell", "Bell"),
+    ("silent", "Silent"),
+];
+pub const SIDES: [(&str, &str); 3] = [
+    ("mid", "Middle"),
+    ("bid", "Bid (▼ Sell)"),
+    ("ask", "Ask (▲ Buy)"),
+];
 
 /// The price it waits for, when it waits for one.
 pub fn level(a: &Value) -> Option<f64> {
-    matches!(text(&a["trigger"], "type").as_str(), "above" | "below" | "cross").then(|| num_opt(&a["trigger"], "level")).flatten()
+    matches!(
+        text(&a["trigger"], "type").as_str(),
+        "above" | "below" | "cross"
+    )
+    .then(|| num_opt(&a["trigger"], "level"))
+    .flatten()
 }
 
 pub fn live(a: &Value) -> bool {
@@ -25,7 +51,14 @@ pub fn status(a: &Value) -> String {
     match text(a, "status").as_str() {
         "watching" if flag(a, "flow_paused") => {
             let why = text(a, "flow_note");
-            format!("○ {}", if why.is_empty() { "Paused: no live order flow".into() } else { why })
+            format!(
+                "○ {}",
+                if why.is_empty() {
+                    "Paused: no live order flow".into()
+                } else {
+                    why
+                }
+            )
         }
         "watching" => "● Watching".into(),
         "paused" => "○ Paused".into(),
@@ -48,10 +81,19 @@ pub fn words(a: &Value) -> String {
         "cross" => format!("{market} crosses{way} {price}"),
         "pct_move" => {
             let within = text(t, "window_ms");
-            let within = WINDOWS.iter().find(|w| w.0 == within).map_or_else(|| format!("{} minutes", int(t, "window_ms") / 60_000), |w| w.1.to_string());
-            format!("{market} moves{way} {}% within {within}", plain(num_opt(t, "pct").unwrap_or(0.0)))
+            let within = WINDOWS.iter().find(|w| w.0 == within).map_or_else(
+                || format!("{} minutes", int(t, "window_ms") / 60_000),
+                |w| w.1.to_string(),
+            );
+            format!(
+                "{market} moves{way} {}% within {within}",
+                plain(num_opt(t, "pct").unwrap_or(0.0))
+            )
         }
-        _ => format!("{market}: {} in the order flow", text(t, "event").replace('_', " ")),
+        _ => format!(
+            "{market}: {} in the order flow",
+            text(t, "event").replace('_', " ")
+        ),
     }
 }
 
@@ -59,7 +101,16 @@ pub fn words(a: &Value) -> String {
 pub fn draft(a: &Value) -> Value {
     let mut d = a.clone();
     if let Some(o) = d.as_object_mut() {
-        for key in ["status", "fired_count", "last_fired_ms", "version", "created_ms", "updated_ms", "flow_paused", "flow_note"] {
+        for key in [
+            "status",
+            "fired_count",
+            "last_fired_ms",
+            "version",
+            "created_ms",
+            "updated_ms",
+            "flow_paused",
+            "flow_note",
+        ] {
             o.remove(key);
         }
         if text(a, "webhook_url").is_empty() {
@@ -148,15 +199,24 @@ impl Form {
             return Some("Choose a market.");
         }
         match self.kind.as_str() {
-            "pct_move" if !typed(&self.percent).is_some_and(|p| p > 0.0 && p <= 100.0) => return Some("Enter a move between 0 and 100%."),
-            "above" | "below" | "cross" if !typed(&self.level).is_some_and(|p| p > 0.0) => return Some("Enter the price to watch."),
+            "pct_move" if !typed(&self.percent).is_some_and(|p| p > 0.0 && p <= 100.0) => {
+                return Some("Enter a move between 0 and 100%.")
+            }
+            "above" | "below" | "cross" if !typed(&self.level).is_some_and(|p| p > 0.0) => {
+                return Some("Enter the price to watch.")
+            }
             _ => {}
         }
         let hook = self.webhook.trim();
-        if !hook.is_empty() && (!hook.starts_with("https://") || hook.len() > 500 || hook.contains(char::is_whitespace)) {
+        if !hook.is_empty()
+            && (!hook.starts_with("https://")
+                || hook.len() > 500
+                || hook.contains(char::is_whitespace))
+        {
             return Some("The web address must start with https://.");
         }
-        (self.every && typed(&self.pause_minutes).is_none()).then_some("Enter the pause between repeats in minutes.")
+        (self.every && typed(&self.pause_minutes).is_none())
+            .then_some("Enter the pause between repeats in minutes.")
     }
 
     pub fn to_draft(&self) -> Value {
@@ -165,7 +225,9 @@ impl Form {
         let level = typed(&self.level).unwrap_or(0.0);
         d["trigger"] = match self.kind.as_str() {
             "cross" => json!({ "type": "cross", "level": level, "direction": self.direction }),
-            "pct_move" => json!({ "type": "pct_move", "pct": typed(&self.percent).unwrap_or(0.0), "window_ms": self.window.parse::<i64>().unwrap_or(3_600_000), "direction": self.direction }),
+            "pct_move" => {
+                json!({ "type": "pct_move", "pct": typed(&self.percent).unwrap_or(0.0), "window_ms": self.window.parse::<i64>().unwrap_or(3_600_000), "direction": self.direction })
+            }
             "above" | "below" => json!({ "type": self.kind, "level": level }),
             // A kind this form does not offer is kept as it was.
             _ => self.base["trigger"].clone(),
@@ -180,7 +242,11 @@ impl Form {
         }
         d["side"] = json!(self.side);
         d["repeat"] = json!(if self.every { "every" } else { "once" });
-        d["cooldown_ms"] = json!(if self.every { (typed(&self.pause_minutes).unwrap_or(1.0) * 60_000.0).round() as i64 } else { 60_000 });
+        d["cooldown_ms"] = json!(if self.every {
+            (typed(&self.pause_minutes).unwrap_or(1.0) * 60_000.0).round() as i64
+        } else {
+            60_000
+        });
         d["note"] = json!(self.note.trim().chars().take(1000).collect::<String>());
         d
     }
@@ -204,9 +270,15 @@ mod tests {
         assert_eq!(paused(&a, true)["paused"], true);
         assert_eq!(Form::of(&a).to_draft(), draft(&a));
         f.webhook = "http://a".into();
-        assert_eq!(f.problem(), Some("The web address must start with https://."));
+        assert_eq!(
+            f.problem(),
+            Some("The web address must start with https://.")
+        );
         f.webhook = " https://a.example/x ".into();
-        assert_eq!((f.problem(), f.to_draft()["webhook_url"].clone()), (None, json!("https://a.example/x")));
+        assert_eq!(
+            (f.problem(), f.to_draft()["webhook_url"].clone()),
+            (None, json!("https://a.example/x"))
+        );
         f.level = "x".into();
         assert!(f.problem().is_some());
         f.kind = "pct_move".into();

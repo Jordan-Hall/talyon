@@ -1,0 +1,262 @@
+//! What the brand's AI said about a market, and the limits it is asked to
+//! keep to. It never places anything.
+
+use serde_json::{json, Value};
+
+use super::json::{flag, num, text};
+use super::money::{plain, typed};
+
+/// Asked at a press.
+pub const QUICK: [&str; 5] = [
+    "Should I scalp XAUUSD right now?",
+    "Check NAS100 and USDJPY setups and market structure targets",
+    "Teach me how to code the GER40 strategy with structure exits",
+    "Which AI strategies work best on data they had not seen?",
+    "How should I size my risk and avoid revenge trading?",
+];
+pub const MODES: [(&str, &str); 3] = [
+    ("auto", "Auto (15 minutes)"),
+    ("scalp", "Scalp (5 minutes)"),
+    ("swing", "Swing (1 hour)"),
+];
+
+/// Its view of one market.
+#[derive(Debug, Clone, PartialEq)]
+pub struct View {
+    pub raw: Value,
+    pub symbol: String,
+    /// None: it says wait.
+    pub buy: Option<bool>,
+    pub entry: f64,
+    pub stop: f64,
+    pub target: f64,
+    pub rr: f64,
+}
+
+impl View {
+    pub fn read(v: &Value) -> Option<Self> {
+        let symbol = text(v, "symbol");
+        (!symbol.is_empty()).then(|| Self {
+            symbol,
+            buy: match text(v, "action").as_str() {
+                "BUY" => Some(true),
+                "SELL" => Some(false),
+                _ => None,
+            },
+            entry: num(v, "entry"),
+            stop: num(v, "stop_loss"),
+            target: num(v, "take_profit"),
+            rr: num(v, "rr"),
+            raw: v.clone(),
+        })
+    }
+
+    /// Its call in the app's own words: never colour alone.
+    pub fn call(&self) -> &'static str {
+        match self.buy {
+            Some(true) => "▲ Buy",
+            Some(false) => "▼ Sell",
+            None => "Wait",
+        }
+    }
+
+    pub fn chances(&self) -> String {
+        ["p_buy", "p_sell", "p_flat"]
+            .map(|k| format!("{:.0}%", num(&self.raw, k) * 100.0))
+            .join(" / ")
+    }
+
+    /// Whether its own limits let the idea be offered as a trade.
+    pub fn allowed(&self) -> bool {
+        self.buy.is_some() && flag(&self.raw["discipline"], "allow_execution")
+    }
+}
+
+pub fn price(v: f64) -> String {
+    if !v.is_finite() || v == 0.0 {
+        "—".into()
+    } else {
+        format!(
+            "{v:.*}",
+            if v >= 500.0 {
+                2
+            } else if v >= 20.0 {
+                3
+            } else {
+                5
+            }
+        )
+    }
+}
+
+/// "Stop: 4010.00. Below the last low": one step of where it would get out.
+pub fn step(plan: &Value, label: &str, at: &str, rr: &str, why: &str) -> String {
+    let more = if rr.is_empty() {
+        String::new()
+    } else {
+        format!(" ({:.2} R)", num(plan, rr))
+    };
+    format!(
+        "{label}: {}{more}. {}",
+        price(num(plan, at)),
+        text(plan, why)
+    )
+}
+
+pub fn unseen(v: &Value) -> String {
+    let r = num(v, "unseen_net_r");
+    let sign = if r.abs() < 0.05 {
+        ""
+    } else if r > 0.0 {
+        "+"
+    } else {
+        "−"
+    };
+    format!(
+        "On unseen data: profit factor {:.2}, {sign}{:.1} R.",
+        num(v, "unseen_pf"),
+        r.abs()
+    )
+}
+
+pub fn way(v: &Value) -> &'static str {
+    if matches!(text(v, "side").to_lowercase().as_str(), "buy" | "long") {
+        "▲ Buy"
+    } else {
+        "▼ Sell"
+    }
+}
+
+/// (key, words, least, most, usual)
+pub const LIMITS: [(&str, &str, f64, f64, f64); 7] = [
+    ("risk_per_trade_pct", "Risk per trade (%)", 0.1, 3.0, 0.5),
+    ("max_daily_loss_pct", "Daily loss cap (%)", 0.5, 10.0, 2.0),
+    (
+        "max_consecutive_losses",
+        "Most losses in a row",
+        1.0,
+        10.0,
+        3.0,
+    ),
+    ("max_spread_r", "Widest spread (R)", 0.05, 0.5, 0.25),
+    ("min_rr", "Least reward for the risk (R)", 1.0, 4.0, 1.25),
+    ("current_daily_loss_pct", "Lost today (%)", 0.0, 20.0, 0.0),
+    (
+        "current_consecutive_losses",
+        "Losses in a row now",
+        0.0,
+        10.0,
+        0.0,
+    ),
+];
+
+/// The limits the AI is asked to keep to. They bind its ideas, not the
+/// member's orders.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Limits([f64; 7]);
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self(LIMITS.map(|l| l.4))
+    }
+}
+
+impl Limits {
+    pub fn get(&self, key: &str) -> f64 {
+        LIMITS
+            .iter()
+            .position(|l| l.0 == key)
+            .map_or(0.0, |i| self.0[i])
+    }
+
+    /// An error is why it was not taken.
+    pub fn set(&mut self, key: &str, said: &str) -> Result<(), String> {
+        let Some(i) = LIMITS.iter().position(|l| l.0 == key) else {
+            return Ok(());
+        };
+        let (_, words, least, most, _) = LIMITS[i];
+        let v = typed(said)
+            .filter(|v| (least..=most).contains(v))
+            .ok_or_else(|| format!("{words}: {} to {}.", plain(least), plain(most)))?;
+        if key.contains("consecutive") && v.fract() != 0.0 {
+            return Err(format!("{words}: a whole number."));
+        }
+        self.0[i] = v;
+        Ok(())
+    }
+
+    pub fn body(&self) -> Value {
+        LIMITS
+            .iter()
+            .zip(self.0)
+            .map(|(l, v)| {
+                (
+                    l.0.to_string(),
+                    if l.0.contains("consecutive") {
+                        json!(v as i64)
+                    } else {
+                        json!(v)
+                    },
+                )
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_waits_unless_it_says_buy_or_sell_and_may() {
+        let v = |action: &str, may: bool| {
+            View::read(&json!({"symbol": "XAUUSD", "action": action, "p_buy": 0.62, "p_sell": 0.2, "p_flat": 0.18, "discipline": {"allow_execution": may}})).unwrap()
+        };
+        assert!(
+            v("BUY", true).allowed() && !v("BUY", false).allowed() && !v("WAIT", true).allowed()
+        );
+        assert_eq!(
+            (v("SELL", true).call(), v("odd", true).call()),
+            ("▼ Sell", "Wait")
+        );
+        assert_eq!(v("BUY", true).chances(), "62% / 20% / 18%");
+        assert!(View::read(&Value::Null).is_none());
+        assert_eq!(
+            (price(0.0), price(1.085), price(4010.0)),
+            ("—".into(), "1.08500".into(), "4010.00".into())
+        );
+        assert_eq!(
+            unseen(&json!({"unseen_pf": 1.4, "unseen_net_r": -3.21})),
+            "On unseen data: profit factor 1.40, −3.2 R."
+        );
+        assert_eq!(
+            step(
+                &json!({"tp1": 30.0, "tp1_rr": 1.5, "why": "At the high"}),
+                "First target",
+                "tp1",
+                "tp1_rr",
+                "why"
+            ),
+            "First target: 30.000 (1.50 R). At the high"
+        );
+    }
+
+    #[test]
+    fn its_limits_stay_in_range() {
+        let mut l = Limits::default();
+        assert!(
+            l.set("risk_per_trade_pct", "9").is_err()
+                && l.set("max_consecutive_losses", "2.5").is_err()
+        );
+        assert!(l.set("risk_per_trade_pct", "1").is_ok());
+        assert_eq!(
+            (
+                l.get("risk_per_trade_pct"),
+                l.body()["risk_per_trade_pct"].as_f64()
+            ),
+            (1.0, Some(1.0))
+        );
+        assert_eq!(l.body()["max_consecutive_losses"], json!(3));
+    }
+}
