@@ -3,6 +3,7 @@
 ;   /DAppName="..." /DAppPublisher="..." /DAppPublisherURL="..." /DAppVersion="1.0.2"
 ;   /DAppExeName="KedgeDesktop.exe" /DAppIdGuid="{...}" /DSourceDir="..." /DOutputBaseFilename="..."
 ;   /DSetupIcon="..." (optional)
+;   /DOldName="..." /DOldExeName="Old.exe" (optional: what the app was called before)
 #ifndef AppName
   #define AppName "Kedge Desktop"
 #endif
@@ -75,6 +76,13 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; The folder belongs to this version alone: nothing from an older build is left to load.
 [InstallDelete]
 Type: files; Name: "{app}\*.dll"
+; An app that was renamed: its old program and shortcuts would open next to the new one.
+#ifdef OldName
+Type: files; Name: "{app}\{#OldExeName}"
+Type: files; Name: "{app}\{#StringChange(OldExeName, '.exe', '.pri')}"
+Type: files; Name: "{autoprograms}\{#OldName}.lnk"
+Type: files; Name: "{autodesktop}\{#OldName}.lnk"
+#endif
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
