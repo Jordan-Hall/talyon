@@ -192,3 +192,42 @@ it("keeps each desktop download on its own published file and name", async () =>
   at("/app?os=macos", { ...plain, site: { ...site, app: "other" } });
   expect(await link("Download for Mac")).toBe("/pkg/macos/OwnApp-macOS.zip");
 });
+
+it("says the Windows app can trade only when its release file does", async () => {
+  const talyon = { ...plain, name: "Talyon", site: { ...site, name: "Talyon", package_files: "Talyon" } };
+  const publish = (more: object) =>
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      url === "/pkg/windows/latest.json"
+        ? new Response(JSON.stringify({ brand: "own", version: "1.3.0", url: "https://x.test/Talyon-Setup-x64.exe", ...more }))
+        : new Response("{}", { status: 404 })));
+  publish({});
+  at("/app?os=windows", talyon);
+  expect(await screen.findByText(/Version 1.3.0/)).toBeTruthy();
+  expect(screen.getByText(/view only in it for now/)).toBeTruthy();
+  expect(screen.getByText("Its own app. Broker accounts are view only")).toBeTruthy();
+  cleanup();
+  publish({ trading: true });
+  at("/app?os=windows", talyon);
+  expect(await screen.findByText(/It can place real trades/)).toBeTruthy();
+  expect(screen.queryByText(/accounts are view only/)).toBeNull();
+  cleanup();
+  at("/", talyon);
+  expect(await screen.findByText(/the app for Android or Windows/)).toBeTruthy();
+});
+
+it("judges the Android app's name by its own release file, not the desktop files", async () => {
+  const talyon = { ...plain, name: "Talyon", site: { ...site, name: "Talyon", package: "trading-field-guide", package_files: "Talyon" } };
+  const publish = (more: object) =>
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      String(url).startsWith("/v1/app/own/")
+        ? new Response(JSON.stringify({ version_code: 5, version_name: "1.0.5", size: 1, ...more }))
+        : new Response("{}", { status: 404 })));
+  publish({});
+  at("/app?os=android", talyon);
+  expect(await screen.findByText("Trading Field Guide")).toBeTruthy();
+  cleanup();
+  publish({ app_name: "Talyon" });
+  at("/app?os=android", talyon);
+  expect(await screen.findByText(/Version 1.0.5/)).toBeTruthy();
+  expect(screen.queryByText(/our earlier name/)).toBeNull();
+});

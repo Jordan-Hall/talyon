@@ -252,6 +252,7 @@ export const appReleaseDecoder = object({
   version_name: str,
   size: withDefault(num, 0),
   notes: withDefault(str, ""),
+  app_name: withDefault(str, ""),
 });
 export type AppRelease = Infer<typeof appReleaseDecoder>;
 

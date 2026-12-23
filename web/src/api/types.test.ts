@@ -33,7 +33,7 @@ describe("reading the hub's replies", () => {
     const a = decodeJson(accountDecoder, JSON.stringify({ id: 3, login: 123456, server: "VantageInternational-Live 3", extra: { x: 1 } }));
     expect(a).toEqual({ id: 3, login: 123456, server: "VantageInternational-Live 3", broker: "", mode: "real", created_ms: 0 });
     const r = decodeJson(appReleaseDecoder, JSON.stringify({ version_code: 2609301200, version_name: "1.0.40", url: "https://elsewhere/app.apk" }));
-    expect(r).toEqual({ version_code: 2609301200, version_name: "1.0.40", size: 0, notes: "" });
+    expect(r).toEqual({ version_code: 2609301200, version_name: "1.0.40", size: 0, notes: "", app_name: "" });
   });
 });
 

@@ -12,6 +12,7 @@ import { isHouse } from "../brand/house";
 import { LimitDemo } from "../site/LimitDemo";
 import { OrderDemo } from "../site/OrderDemo";
 import { PlanTable } from "../site/PlanTable";
+import { useDesktop } from "../site/downloads";
 import { CODE_URL, Handset, Shot, SitePage } from "../site/SitePage";
 import chartDraw from "../site/img/chart-draw.webp";
 import chartFour from "../site/img/chart-four.webp";
@@ -131,6 +132,7 @@ export function LandingPage() {
   const name = site.name;
   const house = isHouse(brand);
   const open = brand.registration === "open";
+  const windows = useDesktop(house && site.package ? "windows" : null, site.app);
 
   const questions: [string, ReactNode][] = [
     ...(house
@@ -300,7 +302,7 @@ export function LandingPage() {
                 <h2 className="st-h2 st-h2-big">Your desk goes where you go</h2>
                 <p className="st-lead">
                   Move your stop to breakeven, take part of the profit or close the trade, from wherever you are. Use your
-                  browser or the Android app, or watch your account from the Windows app.
+                  {windows?.trading ? "browser, or the app for Android or Windows." : "browser or the Android app, or watch your account from the Windows app."}
                 </p>
                 <Link to="/app" className="st-btn">
                   Download the app

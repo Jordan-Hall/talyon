@@ -8,6 +8,7 @@ import { useApp } from "../app/context";
 import { Link } from "../app/router";
 import { isHouse } from "../brand/house";
 import { MiniCandles } from "../site/candles";
+import { fileStem, useDesktop, type DesktopManifest } from "../site/downloads";
 import { Handset, SitePage } from "../site/SitePage";
 import phoneChart from "../site/img/phone-chart.webp";
 import phoneTrades from "../site/img/phone-trades.webp";
@@ -43,6 +44,9 @@ const LINUX_TABS: [LinuxTab, string][] = [
   ["dnf", "Fedora and RHEL"],
   ["arch", "Arch"],
 ];
+
+/** "trading-field-guide" as "TradingFieldGuide". */
+const words = (pkg: string) => pkg.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("");
 
 /** The name the packages were built under, when it is not the site's name now. */
 export function earlierName(files: string, name: string): string | null {
@@ -133,38 +137,15 @@ function AndroidPanel({ app, href, browser }: { app: AppRelease | null; href: st
   );
 }
 
-interface DesktopManifest {
-  brand?: string;
-  version: string;
-  size?: number;
-  url: string;
-}
-
-/** What is published for one desktop system. Each has its own: they are not all rebuilt, or renamed, at once. */
-function useDesktop(device: Device, app: string | null): DesktopManifest | null {
-  const [release] = useLoad(async () => {
-    if (device !== "windows" && device !== "macos" && device !== "linux") return null;
-    try {
-      const r = await fetch(`/pkg/${device}/latest.json`, { cache: "no-store" });
-      const found = r.ok ? ((await r.json()) as DesktopManifest) : null;
-      // Another brand's package is not this site's to offer.
-      if (found?.url && (!found.brand || found.brand === app)) return { device, found };
-    } catch {
-      // The downloads have fixed addresses too.
-    }
-    return null;
-  }, [device, app]);
-  return release.state === "ready" && release.value?.device === device ? release.value.found : null;
-}
-
-/** "TradingFieldGuide" from ".../TradingFieldGuide-macOS.zip". */
-const fileStem = (url: string) => url.slice(url.lastIndexOf("/") + 1).split("-")[0] ?? "";
-
 function WindowsPanel({ files, found }: { files: string; found: DesktopManifest | null }) {
   return (
     <Panel
       title="A real Windows app."
-      lead="Search for your MT5 broker, pick its server and log in, straight from your PC. Your broker accounts are view only in it for now, so place real trades in the browser or on Android."
+      lead={
+        found?.trading
+          ? "Search for your MT5 broker, pick its server and log in, straight from your PC. It can place real trades. Tick “View only” when you add an account you just want to watch."
+          : "Search for your MT5 broker, pick its server and log in, straight from your PC. Your broker accounts are view only in it for now, so place real trades in the browser or on Android."
+      }
       steps={
         <ol className="st-steps">
           <li>Open the file. Windows may warn you, because it doesn’t know the publisher yet.</li>
@@ -275,9 +256,16 @@ export function GetAppPage() {
     },
     [hub, site.app, brand.id],
   );
-  const desktop = useDesktop(device, site.app);
-  const earlier = pkg && earlierName(desktop ? fileStem(desktop.url) : pkg.files, name);
+  const windows = useDesktop("windows", site.app);
+  const other = useDesktop(device === "macos" || device === "linux" ? device : null, site.app);
+  const desktop = device === "windows" ? windows : other;
   const android = release.state === "ready" && release.value.app ? release.value : null;
+  // The Android feed says what its app is called; one from before it did was built under the package's name.
+  const built =
+    device === "android"
+      ? android && pkg && (android.app?.app_name || words(pkg.pkg))
+      : pkg && (desktop ? fileStem(desktop.url) : pkg.files);
+  const earlier = built ? earlierName(built, name) : null;
   const start = user ? "/trade" : "/chart";
   const browser = (
     <Link className="st-btn" to={start}>
@@ -287,7 +275,7 @@ export function GetAppPage() {
   const rows: [string, string, string][] = [
     ["Any browser", `Charts, trading${site.training ? " and training" : ""}, nothing to install`, "Encrypted, through our server, which can’t read it"],
     ...(android ? ([["Android", "Its own app", "Straight from your phone"]] as [string, string, string][]) : []),
-    ...(pkg ? ([["Windows", "Its own app. Broker accounts are view only", "Straight from your PC"], ["Mac and Linux", "The website in its own window", "The same way as the browser"]] as [string, string, string][]) : []),
+    ...(pkg ? ([["Windows", windows?.trading ? "Its own app" : "Its own app. Broker accounts are view only", "Straight from your PC"], ["Mac and Linux", "The website in its own window", "The same way as the browser"]] as [string, string, string][]) : []),
     ["iPhone and iPad", "The website", "The same way as the browser"],
   ];
 
