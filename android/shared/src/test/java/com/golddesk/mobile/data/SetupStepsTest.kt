@@ -14,7 +14,7 @@ class SetupStepsTest {
         assertEquals(listOf(SetupTarget.CONNECT, SetupTarget.RULES, SetupTarget.CHANNELS, SetupTarget.ARM), lines.map { it.target })
         assertTrue(lines.none { it.done })
         assertEquals("Pick a channel to follow", lines[2].title)
-        assertEquals("Until then nothing can trade", lines[3].detail)
+        assertEquals("No real trade is placed until then", lines[3].detail)
     }
 
     @Test

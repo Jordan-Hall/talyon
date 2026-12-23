@@ -9,7 +9,7 @@ import type { Channel, ChannelRecord, Signal } from "../api/types";
 import { useApp } from "../app/context";
 import { Link } from "../app/router";
 import { SignalCard } from "../signals/SignalCard";
-import { ErrorNote, Loading, Page, SubTabs, useLoad } from "../ui/ui";
+import { ErrorNote, Loading, Page, useLoad } from "../ui/ui";
 import { NotEntitled } from "./shared";
 
 const PAGE = 30;
@@ -90,14 +90,6 @@ const SIGNALS_INTRO: Record<SignalsView, string> = {
 export function SignalsPage({ view = "inbox", settings }: { view?: SignalsView; settings?: ReactNode }) {
   return (
     <Page title="Signals" intro={SIGNALS_INTRO[view]}>
-      <SubTabs
-        label="Signals views"
-        tabs={[
-          { to: "/signals", label: "Inbox", current: view === "inbox" },
-          { to: "/signals/performance", label: "Performance", current: view === "performance" },
-          { to: "/signals/settings", label: "Channel settings", current: view === "settings" },
-        ]}
-      />
       {view === "inbox" && <History showChannel />}
       {view === "performance" && <ChannelList />}
       {view === "settings" && settings}

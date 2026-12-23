@@ -27,12 +27,15 @@ function estimateOrderPreview(
   perUnit: number | null,
   equity: number,
   leverage: number,
-  riskPct: number,
+  riskPct: number | null,
+  lotsTyped: number,
   slDistRaw: number,
-): { lots: number; margin: number; riskCash: number } | null {
-  if (!quote || perUnit === null || equity <= 0 || leverage <= 0 || riskPct <= 0 || !(slDistRaw > 0)) return null;
-  const lots = lotsForRisk(perUnit, equity, riskPct, quote.ask, quote.ask - slDistRaw);
-  return { lots, margin: marginFor(perUnit, lots, quote.ask, leverage), riskCash: lots * slDistRaw * perUnit };
+): { lots: number; margin: number; riskCash: number | null } | null {
+  const stop = slDistRaw > 0;
+  if (!quote || perUnit === null || equity <= 0 || leverage <= 0 || (riskPct !== null && !stop)) return null;
+  const lots = riskPct !== null ? lotsForRisk(perUnit, equity, riskPct, quote.ask, quote.ask - slDistRaw) : lotsTyped;
+  if (!(lots > 0)) return null;
+  return { lots, margin: marginFor(perUnit, lots, quote.ask, leverage), riskCash: stop ? lots * slDistRaw * perUnit : null };
 }
 
 /** A price as its market writes it. */
@@ -102,8 +105,11 @@ export function PaperPage() {
   // Order ticket state
   const [orderSymbol, setOrderSymbol] = useState(DEFAULT_MARKET);
   const [riskPct, setRiskPct] = useState(0.5);
-  const [slDist, setSlDist] = useState("8.0");
-  const [tpDist, setTpDist] = useState("16.0");
+  const [byRisk, setByRisk] = useState(false);
+  const [lots, setLots] = useState("0.10");
+  // Empty is none: a stop and target are the trader's own choice.
+  const [slDist, setSlDist] = useState("");
+  const [tpDist, setTpDist] = useState("");
   const [comment, setComment] = useState("");
 
   const applyQuotes = (nextQuotes: PaperSymbolQuote[]) => {
@@ -214,7 +220,7 @@ export function PaperPage() {
           ? "Licensed live price"
           : "Live market price");
   const orderPreview = active
-    ? estimateOrderPreview(quote, moneyPerUnit(orderSymbol, active.currency, symbols), active.equity, active.leverage || 100, riskPct, Number(slDist))
+    ? estimateOrderPreview(quote, moneyPerUnit(orderSymbol, active.currency, symbols), active.equity, active.leverage || 100, byRisk ? riskPct : null, Number(lots), Number(slDist))
     : null;
 
   const openEditFor = (acct: PaperAccount) => {
@@ -295,45 +301,31 @@ export function PaperPage() {
 
   const handleOrder = async (side: "buy" | "sell") => {
     if (!active || !quote) return;
-    const sDist = Number(slDist);
-    const tDist = Number(tpDist);
-    if (!(sDist > 0) || !(tDist > 0)) {
-      setError("Enter a stop and target distance.");
+    const sDist = Number(slDist || 0);
+    const tDist = Number(tpDist || 0);
+    if (!(sDist >= 0) || !(tDist >= 0)) {
+      setError("The stop and target distances must be numbers.");
+      return;
+    }
+    if (byRisk && !sDist) {
+      setError("Sizing by risk needs a stop distance. Add one, or choose a size in lots.");
       return;
     }
     const entry = side === "buy" ? quote.ask : quote.bid;
-    const sl = side === "buy" ? entry - sDist : entry + sDist;
-    const tp = side === "buy" ? entry + tDist : entry - tDist;
+    const up = side === "buy" ? 1 : -1;
+    const sl = sDist ? Number((entry - up * sDist).toFixed(5)) : 0;
+    const tp = tDist ? Number((entry + up * tDist).toFixed(5)) : 0;
+    const order = { symbol: quote.symbol, side, ...(byRisk ? { risk_pct: riskPct } : { volume: Number(lots) }), ...(sl ? { sl } : {}), ...(tp ? { tp } : {}), comment };
 
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
       const nextAccts = isAnon
-        ? AnonPaperStore.placeOrder(
-            active.id,
-            {
-              symbol: quote.symbol,
-              side,
-              risk_pct: riskPct,
-              sl: Number(sl.toFixed(5)),
-              tp: Number(tp.toFixed(5)),
-              comment,
-            },
-            symbolsRef.current,
-          )
-        : (
-            await api.placeOrder(active.id, {
-              symbol: quote.symbol,
-              side,
-              risk_pct: riskPct,
-              sl: Number(sl.toFixed(5)),
-              tp: Number(tp.toFixed(5)),
-              comment,
-            })
-          ).accounts;
+        ? AnonPaperStore.placeOrder(active.id, order, symbolsRef.current)
+        : (await api.placeOrder(active.id, order)).accounts;
       setAccounts(nextAccts);
-      setNotice(`Opened ${side.toUpperCase()} ${quote.symbol} (${riskPct}% risk, SL ${px(sl)} / TP ${px(tp)}).`);
+      setNotice(`${side === "buy" ? "▲ Bought" : "▼ Sold"} ${quote.symbol}, ${sl ? `stop ${px(sl)}` : "no stop"}, ${tp ? `target ${px(tp)}` : "no target"}.`);
       setComment("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Order refused.");
@@ -396,8 +388,8 @@ export function PaperPage() {
 
   return (
     <Page
-      title="Paper Practice Desk"
-      intro="Built-in multi-asset demo & PropGuard simulation on real live prices — practise completely anonymously with zero broker signup, or sign in when ready for 24/7 cloud sync."
+      title="Paper accounts"
+      intro="Practise on real live prices with pretend money. No broker needed."
     >
       <div className="pp-shell">
         <div className="pp-card">
@@ -703,7 +695,7 @@ export function PaperPage() {
             <div className="pp-grid">
               <section className="pp-card">
                 <div className="pp-bar">
-                  <h3>ATM Practice Order Ticket</h3>
+                  <h3>New order</h3>
                   <span className="tr-badge">{sourceLabel}</span>
                 </div>
                 {quote && (
@@ -720,12 +712,9 @@ export function PaperPage() {
                       value={orderSymbol}
                       onChange={(e) => {
                         setOrderSymbol(e.target.value);
-                        const next = symbols.find((s) => s.symbol === e.target.value);
-                        if (next) {
-                          const step = next.symbol.includes("USD") && next.price < 10 ? 0.0025 : next.price > 10000 ? 120 : 8;
-                          setSlDist(String(step));
-                          setTpDist(String(step * 2));
-                        }
+                        // A distance in one market means nothing in the next.
+                        setSlDist("");
+                        setTpDist("");
                       }}
                     >
                       {!symbols.some((s) => s.symbol === orderSymbol) && (
@@ -739,21 +728,34 @@ export function PaperPage() {
                     </select>
                   </label>
                   <label className="tr-field">
-                    <span>SL Distance</span>
+                    <span>Stop distance (optional)</span>
                     <input type="number" step="any" value={slDist} onChange={(e) => setSlDist(e.target.value)} />
                   </label>
                   <label className="tr-field">
-                    <span>TP Distance</span>
+                    <span>Target distance (optional)</span>
                     <input type="number" step="any" value={tpDist} onChange={(e) => setTpDist(e.target.value)} />
                   </label>
+                  {!byRisk && (
+                    <label className="tr-field">
+                      <span>Size in lots</span>
+                      <input type="number" step="0.01" min="0.01" value={lots} onChange={(e) => setLots(e.target.value)} />
+                    </label>
+                  )}
                 </div>
                 <div className="pp-tabs">
+                  <button type="button" className={byRisk ? "tr-pill" : "tr-pill tr-pill-active"} aria-pressed={!byRisk} onClick={() => setByRisk(false)}>
+                    Size in lots
+                  </button>
                   {ATM_RISK_PRESETS.map((p) => (
                     <button
                       key={p.id}
                       type="button"
-                      className={riskPct === p.pct ? "tr-pill tr-pill-active" : "tr-pill"}
-                      onClick={() => setRiskPct(p.pct)}
+                      className={byRisk && riskPct === p.pct ? "tr-pill tr-pill-active" : "tr-pill"}
+                      aria-pressed={byRisk && riskPct === p.pct}
+                      onClick={() => {
+                        setByRisk(true);
+                        setRiskPct(p.pct);
+                      }}
                     >
                       {p.label}
                     </button>
@@ -771,7 +773,7 @@ export function PaperPage() {
                   <p className="tr-muted">
                     Est. size: <strong>{orderPreview.lots.toFixed(2)} lots</strong> · Risk:{" "}
                     <strong>
-                      {active.currency} {orderPreview.riskCash.toFixed(2)}
+                      {orderPreview.riskCash === null ? "no stop set" : `${active.currency} ${orderPreview.riskCash.toFixed(2)}`}
                     </strong>{" "}
                     · Req. margin @ 1:{active.leverage}:{" "}
                     <strong className={orderPreview.margin > active.free_margin ? "pp-pos-bad" : ""}>
@@ -787,7 +789,7 @@ export function PaperPage() {
                     disabled={busy || !quote || active.status === "breached"}
                     onClick={() => handleOrder("buy")}
                   >
-                    Buy {orderSymbol} {quote ? `@ ${px(quote.ask)}` : "—"}
+                    ▲ Buy {orderSymbol} {quote ? `@ ${px(quote.ask)}` : "—"}
                   </button>
                   <button
                     type="button"
@@ -795,7 +797,7 @@ export function PaperPage() {
                     disabled={busy || !quote || active.status === "breached"}
                     onClick={() => handleOrder("sell")}
                   >
-                    Sell {orderSymbol} {quote ? `@ ${px(quote.bid)}` : "—"}
+                    ▼ Sell {orderSymbol} {quote ? `@ ${px(quote.bid)}` : "—"}
                   </button>
                 </div>
               </section>
@@ -803,7 +805,7 @@ export function PaperPage() {
               <section className="pp-card">
                 <h3>Open Paper Positions ({active.positions.length})</h3>
                 {active.positions.length === 0 ? (
-                  <p className="tr-muted">No open paper positions. Every paper trade enforces mandatory SL &amp; TP.</p>
+                  <p className="tr-muted">No trades are open.</p>
                 ) : (
                   <div className="pp-table-wrap">
                     <table className="pp-table">
@@ -828,7 +830,7 @@ export function PaperPage() {
                             <td>{px(pos.entry_price)}</td>
                             <td>{pos.margin_used.toFixed(2)}</td>
                             <td>
-                              {px(pos.sl)} / {px(pos.tp)}
+                              {pos.sl ? px(pos.sl) : "none"} / {pos.tp ? px(pos.tp) : "none"}
                             </td>
                             <td className={pos.floating_pnl === null ? "" : pos.floating_pnl >= 0 ? "pp-pos-good" : "pp-pos-bad"}>
                               {pos.floating_pnl === null

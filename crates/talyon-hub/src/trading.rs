@@ -182,13 +182,17 @@ pub fn allowed(method: &str, path: &str) -> bool {
             [
                 "state" | "bars" | "deals" | "events" | "settings" | "markup" | "drawings"
                 | "alerts" | "labels" | "ranker" | "log" | "signals" | "performance" | "standings"
-                | "calendar" | "execution",
+                | "calendar" | "execution" | "rulebook" | "propguard",
             ],
         ) => true,
         (
             "GET",
             ["signals", "history"]
             | ["strategies", "stats"]
+            | ["propguard", "status" | "presets"]
+            | ["analytics", "excursion" | "heatmap"]
+            | ["scanner", "matrix"]
+            | ["diagnostics", "execution-quality"]
             | ["execution", "policy" | "low-account-override"],
         ) => true,
         ("GET", ["scripts", "examples"]) => true,
@@ -210,13 +214,24 @@ pub fn allowed(method: &str, path: &str) -> bool {
             | ["standings", "hold"]
             | ["trade-groups"]
             | ["trade-groups", "split"]
-            | ["ranker", "train"],
+            | ["ranker", "train"]
+            | ["rulebook", "rules" | "read" | "clarify" | "status"]
+            | ["orders", "batch" | "oco"]
+            | ["strategies", "sweep"]
+            | ["strategies", "sweep", "choices"],
         ) => true,
-        ("PUT", ["settings" | "drawings"] | ["execution", "policy" | "low-account-override"]) => {
-            true
-        }
+        (
+            "PUT",
+            ["settings" | "drawings" | "propguard"]
+            | ["execution", "policy" | "low-account-override"],
+        ) => true,
         ("POST", ["positions", id, "trailing"]) => id.parse::<i64>().is_ok_and(|v| v > 0),
-        ("POST", ["signals", id, "approve" | "reject"] | ["strategies", id, "backtest"]) => {
+        (
+            "POST",
+            ["signals", id, "approve" | "reject"]
+            | ["strategies", id, "backtest" | "group_backtest" | "split"],
+        ) => valid_id(id),
+        ("PUT" | "DELETE", ["rulebook", "rules", id]) | ("DELETE", ["rulebook", "pending", id]) => {
             valid_id(id)
         }
         ("DELETE", ["drawings" | "alerts", id]) => valid_id(id),
@@ -265,5 +280,41 @@ mod tests {
         assert!(!allowed("PUT", "alerts"));
         assert!(!allowed("DELETE", "alerts/"));
         assert!(!allowed("DELETE", "alerts/../mutate"));
+    }
+
+    #[test]
+    fn the_rules_guardian_and_strategy_screens_reach_their_routes() {
+        for (method, path) in [
+            ("GET", "rulebook"),
+            ("POST", "rulebook/rules"),
+            ("PUT", "rulebook/rules/daily-loss_1"),
+            ("DELETE", "rulebook/rules/daily-loss_1"),
+            ("DELETE", "rulebook/pending/daily-loss_1"),
+            ("POST", "rulebook/read"),
+            ("POST", "rulebook/clarify"),
+            ("POST", "rulebook/status"),
+            ("GET", "propguard"),
+            ("PUT", "propguard"),
+            ("GET", "propguard/status"),
+            ("GET", "propguard/presets"),
+            ("POST", "strategies/sweep"),
+            ("POST", "strategies/sweep/choices"),
+            ("POST", "strategies/orb/split"),
+            ("POST", "strategies/orb/group_backtest"),
+            ("POST", "orders/batch"),
+            ("POST", "orders/oco"),
+            ("GET", "scanner/matrix"),
+            ("GET", "analytics/excursion"),
+            ("GET", "analytics/heatmap"),
+            ("GET", "diagnostics/execution-quality"),
+        ] {
+            assert!(allowed(method, path), "{method} {path}");
+        }
+        assert!(!allowed("PUT", "rulebook"));
+        assert!(!allowed("PUT", "rulebook/rules/"));
+        assert!(!allowed("PUT", "rulebook/pending/daily-loss_1"));
+        assert!(!allowed("DELETE", "rulebook/rules/a/b"));
+        assert!(!allowed("POST", "orders/guards"));
+        assert!(!allowed("PUT", "copier/rules"));
     }
 }

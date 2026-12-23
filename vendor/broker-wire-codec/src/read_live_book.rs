@@ -166,6 +166,19 @@ impl NativeLiveBook {
     pub(crate) fn order(&self, ticket: u64) -> Option<Order> {
         self.state.as_ref()?.orders.get(&ticket).cloned()
     }
+    /// The markets, waiting orders and open positions, as they stand.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn records(&self) -> Result<(Vec<&Symbol>, Vec<&Order>, Vec<&Deal>)> {
+        let state = self
+            .state
+            .as_ref()
+            .ok_or_else(|| error("Native observed book is closed"))?;
+        Ok((
+            state.symbols.values().collect(),
+            state.orders.values().collect(),
+            state.positions.values().collect(),
+        ))
+    }
     pub(crate) fn symbols(&self) -> Result<Vec<Symbol>> {
         let state = self
             .state

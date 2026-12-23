@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -125,6 +124,8 @@ internal fun WatchPane(
     modifier: Modifier,
     linkedTime: Long? = null,
     onCrosshairTime: (Long?) -> Unit = {},
+    /** What the Layout sheet turned off; it holds for every chart on screen. */
+    switchedOff: Set<String> = emptySet(),
 ) {
     val tfSeconds = com.golddesk.mobile.chart.Timeframes.seconds(pane.timeframe)
     val model = remember(session, pane) {
@@ -132,6 +133,7 @@ internal fun WatchPane(
     }
     // The shared moment: shown here when another pane holds the crosshair,
     // published from here when this one does.
+    LaunchedEffect(model, switchedOff) { model.switchedOff = switchedOff; model.touch() }
     LaunchedEffect(model, linkedTime) { model.linkedTime = linkedTime; model.touch() }
     LaunchedEffect(model) {
         snapshotFlow { model.crosshair?.let { com.golddesk.mobile.chart.CrosshairLink.timeAt(model, it.first) } }.collect(onCrosshairTime)

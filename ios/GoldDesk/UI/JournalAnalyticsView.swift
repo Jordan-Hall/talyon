@@ -9,6 +9,7 @@ import SwiftUI
 struct JournalAnalyticsView: View {
     let trades: [ClosedTrade]
     let currency: String
+    var days = 30
 
     @State private var monthOffset: Int = 0
     @State private var selectedDayKey: String?
@@ -144,7 +145,7 @@ struct JournalAnalyticsView: View {
                         }
                     }
                     .padding(14)
-                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+                    .background(Color.panelFill, in: RoundedRectangle(cornerRadius: 14))
 
                     // Monthly Calendar P&L Grid
                     calendarCard
@@ -158,6 +159,7 @@ struct JournalAnalyticsView: View {
                     if !symbols.isEmpty {
                         edgeCard(title: "Symbol attribution", subtitle: "Best & worst instruments", buckets: Array(symbols.prefix(10)))
                     }
+                    InsightCards(days: days)
                 }
                 .padding()
             }
@@ -197,7 +199,8 @@ struct JournalAnalyticsView: View {
             }
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
-                ForEach(["M", "T", "W", "T", "F", "S", "S"], id: \.self) { h in
+                // By place: T and S are each there twice.
+                ForEach(Array(["M", "T", "W", "T", "F", "S", "S"].enumerated()), id: \.offset) { _, h in
                     Text(h).font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 }
                 ForEach(0..<firstDow, id: \.self) { _ in Color.clear.frame(height: 44) }
@@ -251,7 +254,7 @@ struct JournalAnalyticsView: View {
             }
         }
         .padding(14)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+        .background(Color.panelFill, in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func edgeCard(title: String, subtitle: String, buckets: [Bucket]) -> some View {
@@ -282,7 +285,7 @@ struct JournalAnalyticsView: View {
             }
         }
         .padding(14)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+        .background(Color.panelFill, in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func kpiBox(_ label: String, _ value: String, _ color: Color) -> some View {
@@ -292,7 +295,7 @@ struct JournalAnalyticsView: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+        .background(Color.tileFill, in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func fmtMoney(_ v: Double) -> String {

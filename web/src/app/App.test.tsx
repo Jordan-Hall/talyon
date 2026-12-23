@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { Hub } from "../api/hub";
 import type { Brand } from "../api/types";
+import { acceptDisclaimer } from "../legal/disclaimer";
 import { App } from "./App";
 import { AppProvider } from "./context";
 
@@ -54,12 +55,14 @@ const routes: Record<string, () => unknown> = {
     events: [call],
     latest_id: 41,
   }),
+  "GET /v1/signals?before=0&limit=3": () => ({ events: [call], latest_id: 41 }),
   "GET /v1/signals?before=0&limit=1": () => ({ events: [call], latest_id: 41 }),
 };
 
 beforeEach(() => {
   refreshes = 0;
   window.localStorage.clear();
+  acceptDisclaimer();
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -157,34 +160,18 @@ it("restores a remembered session once and shows signals in plain English", asyn
   ).toBe("page");
 });
 
-it("opens a signed-in member on Home, with every section and no sample data", async () => {
+it("opens a signed-in member on Home: what to do first, and no sample data", async () => {
   window.localStorage.setItem("gd.session.tmt", "ref-0");
   renderAt("/", closed);
-  expect(
-    await screen.findByRole("region", { name: "Live calls" }),
-  ).toBeTruthy();
-  expect(window.location.pathname).toBe("/");
-  // Home is in the side navigation and in the phone tab bar; the side one marks the page.
-  expect(
-    screen.getAllByRole("link", { name: "Home" }).some((l) => l.getAttribute("aria-current") === "page"),
-  ).toBe(true);
-  for (const section of [
-    "Signals",
-    "Channels",
-    "Chart",
-    "Trades",
-    "Journal",
-    "Market news",
-    "Traders",
-    "Hubs & events",
-  ]) {
-    expect(screen.getByRole("region", { name: section })).toBeTruthy();
-  }
-  expect(
-    screen.getByRole("link", { name: "Open Signals" }).getAttribute("href"),
-  ).toBe("/signals");
   expect(await screen.findByText("Buy Gold (XAUUSD) at 4390.")).toBeTruthy();
-  expect(screen.getAllByText("Unavailable").length).toBeGreaterThan(0);
+  expect(window.location.pathname).toBe("/");
+  expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["Home"]);
+  expect(screen.getAllByRole("link", { name: "Home" }).some((l) => l.getAttribute("aria-current") === "page")).toBe(true);
+  for (const section of ["Latest signals", "Calendar"]) expect(screen.getByRole("region", { name: section })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open Latest signals" }).getAttribute("href")).toBe("/signals");
+  // This test's hub answers nothing about accounts or news: both say so, and no figure is made up.
+  expect(await screen.findByText(/The calendar did not load, so check for news before you trade/)).toBeTruthy();
+  expect(screen.queryByText("Equity")).toBeNull();
 });
 
 it("offers sign-up when the brand has it open, with no MT5 password anywhere", async () => {
@@ -206,25 +193,48 @@ it("closes navigation after route changes and Escape without losing section acce
   renderAt("/signals", closed);
   await screen.findByText("Buy Gold (XAUUSD) at 4390.");
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  expect(
-    screen
-      .getByRole("button", { name: "Close menu" })
-      .getAttribute("aria-expanded"),
-  ).toBe("true");
-  fireEvent.keyDown(document, { key: "Escape" });
-  expect(
-    screen
-      .getByRole("button", { name: "Open menu" })
-      .getAttribute("aria-expanded"),
-  ).toBe("false");
+  fireEvent.keyDown(screen.getByRole("dialog", { name: "Partner Brand" }), { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  fireEvent.click(screen.getByRole("link", { name: "Account" }));
-  await screen.findByRole("heading", { name: "Your account" });
-  expect(
-    screen
-      .getByRole("button", { name: "Open menu" })
-      .getAttribute("aria-expanded"),
-  ).toBe("false");
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Menu" })).getByRole("link", { name: /^Settings/ }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeTruthy();
+  expect(window.location.pathname).toBe("/settings");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("finds a page from anywhere with Ctrl+K", async () => {
+  window.localStorage.setItem("gd.session.tmt", "ref-0");
+  renderAt("/signals", closed);
+  await screen.findByText("Buy Gold (XAUUSD) at 4390.");
+  fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+  const box = await screen.findByRole("searchbox", { name: "Search" });
+  expect(document.activeElement).toBe(box);
+  fireEvent.change(box, { target: { value: "drawdown" } });
+  expect(within(screen.getByRole("list", { name: "Results" })).getAllByRole("link")[0]?.textContent).toContain("Account Guardian");
+  fireEvent.change(box, { target: { value: "licences" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  await waitFor(() => expect(window.location.pathname).toBe("/settings/about"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("moves a place between the bar and the menu, and remembers it", async () => {
+  window.localStorage.setItem("gd.session.tmt", "ref-0");
+  const view = renderAt("/signals", closed);
+  await screen.findByText("Buy Gold (XAUUSD) at 4390.");
+  const bar = () => within(screen.getByRole("navigation", { name: "Main" })).getAllByRole("link").map((l) => l.textContent);
+  fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+  fireEvent.click(screen.getByRole("button", { name: "Choose what is on the bar" }));
+  // Five are on, so a sixth waits until one comes off.
+  expect(screen.getByRole<HTMLInputElement>("switch", { name: "Rules and non-negotiables" }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("switch", { name: "History" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Rules and non-negotiables" }));
+  expect(bar()).toEqual(["Home", "Signals", "Chart", "Trades", "Rules"]);
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(within(screen.getByRole("navigation", { name: "Menu" })).getByRole("link", { name: /^History/ })).toBeTruthy();
+  view.unmount();
+  renderAt("/signals", closed);
+  await screen.findByText("Buy Gold (XAUUSD) at 4390.");
+  expect(bar()).toEqual(["Home", "Signals", "Chart", "Trades", "Rules"]);
 });
 
 it("requires sign-in before exposing the local broker connection form", async () => {
@@ -234,30 +244,27 @@ it("requires sign-in before exposing the local broker connection form", async ()
   expect(screen.queryByRole("heading", {name: "Log in to MT5"})).toBeNull();
 });
 
-it("gives a member the Android app's five tabs and one menu in three groups, with nothing listed twice", async () => {
+it("gives a member the Android app's five tabs, with every other place beside them and in the menu", async () => {
   window.localStorage.setItem("gd.session.tmt", "ref-0");
   renderAt("/signals", closed);
   await screen.findByText("Buy Gold (XAUUSD) at 4390.");
   const tabs = within(screen.getByRole("navigation", { name: "Main" })).getAllByRole("link");
   expect(tabs.map((l) => l.textContent)).toEqual(["Home", "Signals", "Chart", "Trades", "History"]);
   expect(tabs.filter((l) => l.getAttribute("aria-current") === "page").map((l) => l.textContent)).toEqual(["Signals"]);
-  const menu = screen.getByRole("navigation", { name: "Menu" });
-  const groups = within(menu).getAllByRole("group");
-  expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["Trading tools", "Learn and connect", "Account and app"]);
-  // This brand has opened no community section, so Learn and connect holds only what every brand has.
-  expect(groups.map((g) => within(g).getAllByRole("link").map((l) => l.textContent))).toEqual([
-    ["AI Trading Desk", "Trade management", "Price alerts", "Calendar & news", "Strategy lab", "Markets"],
-    ["Training", "Paper practice"],
-    ["Account", "Settings"],
-  ]);
-  const names = [...tabs, ...within(menu).getAllByRole("link")].map((l) => l.textContent);
-  expect(new Set(names).size).toBe(names.length);
-  // The old bar's Trade, Paper and Learn, and the old side list's Channels and Journal, are gone.
-  for (const old of ["Trade", "Paper", "Learn", "Channels", "Journal"]) expect(screen.queryByRole("link", { name: old })).toBeNull();
+  const more = within(screen.getByRole("navigation", { name: "More" })).getAllByRole("link");
+  expect(more.map((l) => l.textContent)).toEqual(["Rules", "Strategies", "Scripts", "Learn", "Settings"]);
+  fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+  const menu = within(screen.getByRole("navigation", { name: "Menu" })).getAllByRole("link");
+  // Everything but the views a brand has not opened, and no address twice.
+  const to = menu.map((l) => l.getAttribute("href"));
+  for (const path of ["/rules", "/rules/guardian", "/strategies", "/scripts", "/chart?scripts=studio", "/chart?scripts=marketplace", "/training", "/settings", "/ai", "/alerts", "/calendar", "/markets", "/signals/settings"]) expect(to).toContain(path);
+  for (const path of ["/admin", "/live-calls", "/events", "/traders"]) expect(to).not.toContain(path);
+  expect(new Set(to).size).toBe(to.length);
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   // Signals is one page: its views are inside it.
   expect(within(screen.getByRole("navigation", { name: "Signals views" })).getAllByRole("link").map((l) => l.textContent)).toEqual([
     "Inbox",
-    "Performance",
+    "Channels",
     "Channel settings",
   ]);
 });
@@ -277,9 +284,9 @@ it("sends each address that moved to its new place and marks where that is", asy
   await waitFor(() => expect(window.location.pathname).toBe("/history"));
   await waitFor(() => expect(current()).toEqual(["History"]));
   history.unmount();
-  const management = renderAt("/settings", closed);
-  await waitFor(() => expect(window.location.pathname).toBe("/trade-management"));
-  await waitFor(() => expect(current()).toEqual(["Trade management"]));
+  const management = renderAt("/trade-management", closed);
+  await waitFor(() => expect(window.location.pathname).toBe("/rules/management"));
+  await waitFor(() => expect(current()).toEqual(["Rules"]));
   expect(await screen.findByRole("heading", { level: 1, name: "Trade management" }, { timeout: 10_000 })).toBeTruthy();
   // The trading desk's tab strip is gone: its parts are destinations now.
   expect(screen.queryByRole("navigation", { name: "Trading sections" })).toBeNull();

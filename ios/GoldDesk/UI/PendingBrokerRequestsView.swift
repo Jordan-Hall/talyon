@@ -15,7 +15,7 @@ struct PendingBrokerRequestsView: View {
 
     private struct Identity: Hashable { let login: Int64; let server: String; let scope: BrokerReceiptScope }
     private var identity: Identity? {
-        guard let state = model.state, model.connected else { return nil }
+        guard let state = model.engineState, model.engineConnected else { return nil }
         return Identity(login: state.login, server: state.server,
                         scope: BrokerReceiptScope.capture(brand: model.brand.id, accountMode: state.accountMode, source: hub.historySource))
     }
@@ -23,29 +23,29 @@ struct PendingBrokerRequestsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             if !actions.isEmpty || !entries.isEmpty {
-                Text("Check saved broker requests").textRole(.titleS)
-                Text("These requests were already approved. Check their original result before making another change.").textRole(.bodyM).foregroundStyle(Theme.textMuted)
+                Text("Waiting for an answer").textRole(.titleS)
+                Text("These were sent, but the answer never came. Check each one before you make another change.").textRole(.bodyM).foregroundStyle(Theme.textMuted)
                 ForEach(actions, id: \.reviewId) { action in
                     if let metadata = try? action.metadata() {
                         VStack(alignment: .leading, spacing: Theme.Space.xs) {
                             Text("\(metadata["symbol"] ?? "") · #\(metadata["ticket"] ?? "")").textRole(.labelL)
                             Text(details(action.request)).textRole(.bodyM).foregroundStyle(Theme.textMuted)
                             checkButton { check(action: action) }
-                        }.padding(Theme.Space.s).background(Theme.surface).clipShape(RoundedRectangle(cornerRadius: 12))
+                        }.padding(Theme.Space.s).background(Theme.surface).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel))
                     }
                 }
                 ForEach(entries, id: \.id) { entry in
                     if let metadata = try? entry.metadata() {
                         VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                            Text("\(metadata["symbol"] as? String ?? "") · \(metadata["side"] as? String ?? "") entry").textRole(.labelL)
-                            Text("Original order · \(entry.id)").textRole(.bodyM).foregroundStyle(Theme.textMuted)
+                            Text("\(marketName(model.markets.label(metadata["symbol"] as? String ?? ""))), \(metadata["side"] as? String ?? "")").textRole(.labelL)
+                            Text("New order, \(Format.volume(metadata["volume"] as? Double ?? 0)) lots").textRole(.bodyM).foregroundStyle(Theme.textMuted)
                             checkButton { check(entry: entry) }
-                        }.padding(Theme.Space.s).background(Theme.surface).clipShape(RoundedRectangle(cornerRadius: 12))
+                        }.padding(Theme.Space.s).background(Theme.surface).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel))
                     }
                 }
             }
             if let message { Text(message).textRole(.bodyM).accessibilityLabel(message) }
-            if message != nil { Button("Refresh saved requests") { reload() }.disabled(busy) }
+            if message != nil { Button("Look again") { reload() }.disabled(busy) }
         }
         .task(id: identity) { reload() }
         .onReceive(NotificationCenter.default.publisher(for: .brokerReceiptsChanged)) { _ in reload() }
@@ -55,16 +55,16 @@ struct PendingBrokerRequestsView: View {
     }
 
     private func checkButton(_ action: @escaping () -> Void) -> some View {
-        Button("Check original request", action: action).buttonStyle(.borderedProminent).disabled(busy || phase != .active)
+        Button("Ask what happened", action: action).buttonStyle(.borderedProminent).foregroundStyle(Theme.onAccent).disabled(busy || phase != .active)
             .frame(minHeight: Theme.minTap)
     }
     private func details(_ data: Data) -> String {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let operation = object["operation"] as? [String: Any] else { return "Original reviewed change" }
+              let operation = object["operation"] as? [String: Any] else { return "A change to a trade" }
         let fields = ["entry", "sl", "tp", "volume", "price"].compactMap { key in
-            (operation[key] as? NSNumber).map { "\(key.uppercased()) \($0.stringValue)" }
+            (operation[key] as? NSNumber).map { "\(["sl": "stop", "tp": "target", "volume": "lots"][key] ?? key) \($0.stringValue)" }
         }
-        return ([operation["action"] as? String ?? "Change"] + fields).joined(separator: " · ")
+        return ([operation["action"] as? String ?? "Change"] + fields).joined(separator: ", ")
     }
     private func reload() {
         guard phase == .active, let identity else { actions = []; entries = []; return }
@@ -72,7 +72,7 @@ struct PendingBrokerRequestsView: View {
             actions = try nativeStore.pending(login: String(identity.login), server: identity.server, scope: identity.scope)
                 + rnStore.pending(login: String(identity.login), server: identity.server, scope: identity.scope)
             entries = try entryStore.pending(login: identity.login, server: identity.server, scope: identity.scope)
-        } catch { actions = []; entries = []; message = "Saved requests could not be read. Keep the original files and check the account in MT5." }
+        } catch { actions = []; entries = []; message = "What was sent before could not be read. Look at the account in MT5 before you make a change." }
     }
     private func check(action: PendingTradeAction) {
         let store = action.origin == .native ? nativeStore : rnStore
@@ -81,7 +81,7 @@ struct PendingBrokerRequestsView: View {
     }
     private func check(entry: PendingEntryOrder) {
         check(login: String(entry.login), server: entry.server, scope: entry.scope,
-              send: { client in try await client.mutateSaved(entry.request) }, settle: { try entryStore.settle(entry.id) })
+              send: { client in try await client.sendOrder(entry.request) }, settle: { try entryStore.settle(entry.id) })
     }
     private func check(login: String, server: String, scope: BrokerReceiptScope,
                        send: @escaping (DeskClient) async throws -> BrokerResult, settle: @escaping () throws -> Void) {
@@ -96,11 +96,11 @@ struct PendingBrokerRequestsView: View {
                       BrokerReceiptScope.capture(brand: model.brand.id, accountMode: state.accountMode, source: hub.historySource) == scope else { throw RecoveryProblem.changed }
                 let result = try await send(client)
                 try settle()
-                message = result.ok ? "The original request is confirmed." : "The original request was refused: \(result.error)"
+                message = result.ok ? "It went through." : "It was refused: \(result.error.isEmpty ? "no reason given" : result.error)"
                 reload()
                 await model.refresh()
             } catch {
-                message = "The original result remains unconfirmed. Check this same request again when the original account is available."
+                message = "Still no answer. Ask again when the account it was for is connected."
             }
         }
     }

@@ -78,4 +78,14 @@ describe("training drill grader", () => {
     expect(disciplined.passed).toBe(true);
     expect(disciplined.scorePct).toBe(100);
   });
+
+  it("closes a trade whose stop was moved to the entry, and still grades its first risk", () => {
+    const open = { side: "buy" as const, entryBar: 0, entryPrice: 100, sl: 100, firstSl: 98, tp: 104, riskPct: 0.5, mfeR: 0, maeR: 0, movedToBe: true };
+    const bar = (high: number, low: number) => ({ time: 0, open: 101, high, low, close: 101, volume: 1 });
+    expect(stepReplayPosition(open, 1, bar(102, 101)).exitBar).toBeUndefined();
+    const flat = stepReplayPosition(open, 2, bar(101, 99.5));
+    expect(flat).toMatchObject({ exitBar: 2, exitPrice: 100, outcomeR: 0, reason: "Closed at Breakeven" });
+    expect(stepReplayPosition(open, 2, bar(104.5, 101)).outcomeR).toBe(2);
+    expect(gradeReplaySession([flat]).disciplinedSlTp).toBe(true);
+  });
 });

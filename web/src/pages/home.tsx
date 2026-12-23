@@ -1,42 +1,26 @@
-// Home: the member's start page. The brand, what the hub knows about this
+// Home is Today: how the account stands, what is waiting, and what is next.
+// Each card opens the place it belongs to, and nothing here is sample data.
 
-// member, and a card for every section, each one link from it. Sections the
+import { useEffect, useMemo, useState } from "react";
 
-// hub does not serve yet say what they will hold; nothing here is sample data.
-
+import { array, num, object, str, withDefault } from "../api/decode";
+import type { Signal } from "../api/types";
 import { siteOf } from "../api/types";
-import { useEffect, useState } from "react";
-
-import type { Account, Channel, Signal } from "../api/types";
-
 import { useApp, useSwitch } from "../app/context";
-import { ArmedAccounts } from "../trading/ArmedAccounts";
-
+import { PageTitle } from "../app/PageTitle";
 import { Link } from "../app/router";
-
 import { clockOffset, winRateWords } from "../community/words";
-
+import { ConnectCard } from "../components/ConnectCard";
 import { formatWhen } from "../signals/SignalCard";
-
 import { describe, kindLabel } from "../signals/describe";
-
-import { ErrorNote, useLoad, type Loaded } from "../ui/ui";
-
-import {
-  SectionUnavailable,
-  CountdownCard,
-  EventsCard,
-  moneyTone,
-  moneyWords,
-  SectionCard,
-  StatTile,
-  TradersCard,
-} from "../ui/sections";
-
+import { ArmedAccounts } from "../trading/ArmedAccounts";
+import { useDayResult } from "../trading/day-result";
+import { useDesk, useDeskLive } from "../trading/desk";
+import { displayPrice, displayVolume, formatMoney } from "../trading/format";
+import { ErrorNote, useLoad } from "../ui/ui";
+import { CountdownCard, EventsCard, moneyTone, moneyWords, SectionCard, StatTile, TradersCard } from "../ui/sections";
 import { toCard } from "./events";
-
 import { useLiveAlerts } from "./liveCalls";
-
 import { toProfile } from "./traders";
 
 /** The journal on Home: net and win rate, and Log a trade. */
@@ -47,7 +31,7 @@ function JournalHome() {
   const [summary] = useLoad(() => community.journalSummary(), [community]);
 
   return (
-    <SectionCard title="Journal" icon="journal" to="/journal" wide>
+    <SectionCard title="Journal" icon="journal" to="/history">
       {summary.state === "loading" && (
         <p className="muted small">Loading your journal…</p>
       )}
@@ -224,186 +208,138 @@ export function greeting(hour: number): string {
   return "Good evening";
 }
 
-function count<T>(loaded: Loaded<T[]>): string {
-  return loaded.state === "ready"
-    ? String(loaded.value.length)
-    : loaded.state === "loading"
-      ? "…"
-      : "—";
+/** ▲ or ▼ with the sign, so profit and loss never rest on colour. */
+function result(value: number, currency: string): string {
+  return Math.abs(value) < 0.005 ? formatMoney(0, currency) : `${value > 0 ? "▲ +" : "▼ −"}${formatMoney(Math.abs(value), currency)}`;
+}
+const tone = (value: number) => (Math.abs(value) < 0.005 ? undefined : value > 0 ? "is-pos" : "is-neg");
+
+function OpenTrades() {
+  const { state } = useDeskLive();
+  if (!state) return null;
+  const { positions, orders } = state;
+  return (
+    <SectionCard title="Open trades" icon="trades" to="/trade">
+      {positions.length === 0 ? <p className="muted small">Nothing open.</p> : (
+        <ul className="home-list">
+          {positions.slice(0, 5).map((p) => {
+            const money = p.profit + p.swap + p.commission, buy = !p.side.toLowerCase().includes("sell");
+            return (
+              <li key={p.ticket}>
+                <span><strong>{buy ? "▲ Buy" : "▼ Sell"} {p.symbol}</strong><span className="muted small">{displayVolume(p.volume, p.symbol, state)} lots at {displayPrice(p.price_open, p.symbol, state)}{p.sl ? "" : ", no stop"}</span></span>
+                <strong className={tone(money)}>{result(money, state.currency)}</strong>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {positions.length > 5 && <p className="muted small">And {positions.length - 5} more.</p>}
+      {orders.length > 0 && <p className="muted small">{orders.length} waiting {orders.length === 1 ? "order" : "orders"}.</p>}
+    </SectionCard>
+  );
+}
+
+function SignalsHome() {
+  const { hub } = useApp();
+  const [latest] = useLoad<Signal[]>(() => hub.signalHistory(0, 3), [hub]);
+  return (
+    <SectionCard title="Latest signals" icon="signals" to="/signals">
+      {latest.state === "loading" && <p className="muted small">Loading your signals…</p>}
+      {latest.state === "failed" && <p className="muted small">Your signals did not load: {latest.message}</p>}
+      {latest.state === "ready" && latest.value.length === 0 && <p className="muted small">None yet. Each call from your channels shows here in plain English.</p>}
+      {latest.state === "ready" && latest.value.length > 0 && (
+        <ul className="home-list">
+          {latest.value.map((s) => <li key={s.id}><span><strong>{describe(s)[0] ?? kindLabel(s)}</strong><span className="muted small">{s.channel || "Channel"}, {formatWhen(s.at_ms)}</span></span></li>)}
+        </ul>
+      )}
+    </SectionCard>
+  );
+}
+
+const newsDecoder = object({
+  ok: withDefault((v: unknown) => v !== false, true),
+  events: withDefault(array(object({ name: withDefault(str, ""), currency: withDefault(str, ""), importance: withDefault(str, ""), timestamp: num })), []),
+});
+const IMPACT: Record<string, string> = { high: "◆ High", medium: "▲ Medium", low: "● Low" };
+
+/** What is still to come today and tomorrow, for one currency or all. */
+function NewsHome() {
+  const { hub } = useApp();
+  const [news] = useLoad(() => hub.call("/v1/market/calendar", newsDecoder), [hub]);
+  const [currency, setCurrency] = useState("");
+  const now = Date.now() / 1000;
+  const coming = useMemo(() => (news.state === "ready" ? news.value.events.filter((e) => e.timestamp > now && e.timestamp < now + 48 * 3600).sort((a, b) => a.timestamp - b.timestamp) : []), [news]);
+  const currencies = [...new Set(coming.map((e) => e.currency).filter(Boolean))].sort();
+  const shown = coming.filter((e) => !currency || e.currency === currency);
+  return (
+    <SectionCard title="Calendar" icon="news" to="/calendar">
+      {news.state === "loading" && <p className="muted small">Loading the calendar…</p>}
+      {(news.state === "failed" || (news.state === "ready" && !news.value.ok)) && <p className="muted small">The calendar did not load, so check for news before you trade.</p>}
+      {currencies.length > 1 && (
+        <div className="quick" role="group" aria-label="Currency">
+          {["", ...currencies].map((c) => <button key={c} type="button" aria-pressed={c === currency} onClick={() => setCurrency(c)}>{c || "All"}</button>)}
+        </div>
+      )}
+      {news.state === "ready" && news.value.ok && shown.length === 0 && <p className="muted small">Nothing scheduled in the next two days.</p>}
+      <ul className="home-list">
+        {shown.slice(0, 5).map((e, i) => (
+          <li key={i}><span><strong>{e.currency} {e.name}</strong><span className="muted small">{IMPACT[e.importance] ?? e.importance}, {formatWhen(e.timestamp * 1000)}</span></span></li>
+        ))}
+      </ul>
+    </SectionCard>
+  );
+}
+
+function Standing() {
+  const { user } = useApp();
+  const { account, accounts, link } = useDesk();
+  const { state } = useDeskLive();
+  const day = useDayResult();
+  const name = user?.name.trim().split(/\s+/)[0] ?? "";
+  if (accounts?.length === 0) return <section className="hero"><div><h2 className="hero-greeting">Welcome{name && `, ${name}`}. Connect an account to begin.</h2><p className="muted">The calendar and charts already work.</p></div></section>;
+  const open = state?.positions.length ?? 0;
+  return (
+    <section className="hero" aria-label="Today">
+      <div>
+        <p className="muted">{greeting(new Date().getHours())}{name && `, ${name}`}</p>
+        <h2 className="hero-greeting">{!account ? "No account in use." : !state ? "Reading your account…" : open === 0 ? "Nothing open." : `${open} ${open === 1 ? "trade" : "trades"} open.`}</h2>
+        <div className="hero-actions">
+          <Link to="/chart" className="button primary">Open the chart</Link>
+          <Link to="/trade" className="button">See your trades</Link>
+        </div>
+      </div>
+      {state && (
+        <dl className="hero-figures">
+          <div><dt>Equity</dt><dd className="hero-equity">{formatMoney(state.equity, state.currency)}</dd></div>
+          <div><dt>Today</dt><dd className={day ? tone(day.money) : undefined}>{day ? `${result(day.money, state.currency)}${day.pct === null ? "" : ` (${day.pct.toFixed(2)}%)`}` : "Reading…"}</dd></div>
+          {link.state === "reconnecting" && <p role="status" className="muted small">Reconnecting. These are the last figures.</p>}
+        </dl>
+      )}
+    </section>
+  );
 }
 
 export function HomePage() {
-  const { hub, brand, user } = useApp();
-
-  const [logoBroken, setLogoBroken] = useState(false);
-
-  const [accounts] = useLoad<Account[]>(() => hub.accounts(), [hub]);
-
-  const [channels] = useLoad<Channel[]>(() => hub.channels(), [hub]);
-
-  const [latest] = useLoad<Signal[]>(() => hub.signalHistory(0, 1), [hub]);
-
-  const journalOn = useSwitch("journal");
-
-  const liveOn = useSwitch("live_calls");
-
-  const eventsOn = useSwitch("hubs_and_events");
-
-  const tradersOn = useSwitch("trader_profiles");
-
+  const { brand } = useApp();
+  const { account } = useDesk();
+  const journalOn = useSwitch("journal"), liveOn = useSwitch("live_calls"), eventsOn = useSwitch("hubs_and_events"), tradersOn = useSwitch("trader_profiles");
   useEffect(() => {
     document.title = `Home · ${siteOf(brand).name}`;
   }, [brand]);
-
-  const newest = latest.state === "ready" ? (latest.value[0] ?? null) : null;
-
-  const firstName = user?.name.trim().split(/\s+/)[0] ?? "";
-
   return (
     <div className="home">
-      <section className="hero" aria-labelledby="page-title">
-        <div className="hero-top">
-          {brand.logo_url && !logoBroken ? (
-            <img
-              className="hero-mark"
-              src={brand.logo_url}
-              alt=""
-              width={36}
-              height={36}
-              onError={() => setLogoBroken(true)}
-            />
-          ) : (
-            <span className="hero-mark brand-mark" aria-hidden="true">
-              {siteOf(brand).name.charAt(0).toUpperCase()}
-            </span>
-          )}
-
-          <span className="hero-brand">{siteOf(brand).name}</span>
-        </div>
-
-        <h1 id="page-title" className="hero-greeting">
-          {greeting(new Date().getHours())}
-
-          {firstName && `, ${firstName}`}
-        </h1>
-
-        <p className="muted">Everything at {siteOf(brand).name} in one place.</p>
-        <div className="hero-actions">
-          <Link to="/trade" className="button primary">
-            Open Trades
-          </Link>
-          <Link to="/chart" className="button">
-            Open chart
-          </Link>
-        </div>
-
-        <dl className="snapshot">
-          <StatTile
-            label="MT5 accounts"
-            value={count(accounts)}
-            caption="linked to this login"
-          />
-
-          <StatTile
-            label="Channels"
-            value={count(channels)}
-            caption="you can follow"
-          />
-
-          <StatTile
-            label="Latest signal"
-            value={
-              newest
-                ? formatWhen(newest.at_ms)
-                : latest.state === "loading"
-                  ? "…"
-                  : "—"
-            }
-            caption={newest ? newest.channel || "Channel" : undefined}
-          />
-        </dl>
-
-        <p className="muted small">
-          <Link to="/trade">Connect an MT5 account</Link> to see equity,
-          open trades and broker history.
-        </p>
-      </section>
-
+      <PageTitle>Home</PageTitle>
+      <Standing />
+      {!account && <ConnectCard words="Your balance, open trades and today's result appear here." />}
       <ArmedAccounts />
-
       <div className="sections">
-        <SectionCard title="Signals" icon="signals" to="/signals">
-          {newest ? (
-            <>
-              <p className="item-title">
-                {describe(newest)[0] ?? kindLabel(newest)}
-              </p>
-
-              <p className="muted small">
-                {newest.channel || "Channel"} · {formatWhen(newest.at_ms)}
-              </p>
-            </>
-          ) : (
-            <p className="muted small">
-              Calls from your channels in plain English, newest first, with the
-              channel's own words.
-            </p>
-          )}
-        </SectionCard>
-
-        <SectionCard title="Channels" icon="channels" to="/channels">
-          <p className="muted small">
-            Each channel's record over the last 30 days, and its own history of
-            calls.
-          </p>
-        </SectionCard>
-
-        <SectionCard title="Chart" icon="chart" to="/chart">
-          <p className="muted small">
-            Live price charts, and the lines your traders share.
-          </p>
-        </SectionCard>
-
-        <SectionCard title="Trades" icon="trades" to="/trade">
-          <p>
-            Your open positions, pending orders and account balance. Place and
-            manage trades with the same engine as the app.
-          </p>
-        </SectionCard>
-
-        {journalOn ? (
-          <JournalHome />
-        ) : (
-          <SectionCard title="Journal" icon="journal" wide>
-            <SectionUnavailable>
-              The journal is not turned on for your brand yet.
-
-            </SectionUnavailable>
-          </SectionCard>
-        )}
-
-        <SectionCard title="Market news" icon="news" to="/calendar">
-          <p>
-            This week’s economic releases, impact filters and trading calendar.
-          </p>
-        </SectionCard>
-
-        <SectionCard title="Mobile & desktop apps" icon="trades" to="/app">
-          <p className="muted small">
-            Download the Android APK or install the 240fps+ native Windows, macOS
-            and Linux desktop apps.
-          </p>
-        </SectionCard>
-      </div>
-
-      <h2 className="group-title">Learn and connect</h2>
-
-      <div className="sections">
-        {liveOn ? <LiveHome /> : <CountdownCard session={null} />}
-
-        {tradersOn ? <TradersHome /> : <TradersCard profiles={null} />}
-
-        {eventsOn ? <EventsHome /> : <EventsCard events={null} />}
+        {account && <OpenTrades />}
+        <SignalsHome />
+        <NewsHome />
+        {journalOn && <JournalHome />}
+        {liveOn && <LiveHome />}
+        {tradersOn && <TradersHome />}
+        {eventsOn && <EventsHome />}
       </div>
     </div>
   );

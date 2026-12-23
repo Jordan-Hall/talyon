@@ -445,7 +445,7 @@ internal fun ProfilesSection(hub: HubSession, onInfo: (String) -> Unit) {
     }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s)) {
         Text("Broker profiles", style = MaterialTheme.typography.headlineMedium)
-        Hint("The connection details the MT5 emulator needs for each broker server. Members' phones fetch them from here when they add an account.")
+        Hint("What phones need to connect to each broker server. Members' phones fetch them from here when they add an account.")
         Problem(error ?: loadError)
         WideButton(if (busy) "Working…" else "Import a profile file", enabled = !busy && profiles != null) {
             picker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
@@ -455,7 +455,7 @@ internal fun ProfilesSection(hub: HubSession, onInfo: (String) -> Unit) {
         val shown = profiles.orEmpty().filter { query.isBlank() || it.server.contains(query.trim(), true) || it.broker.contains(query.trim(), true) }
         when {
             profiles == null && loadError == null -> Hint("Loading profiles…")
-            profiles?.isEmpty() == true -> Hint("No broker profiles yet. Members can only use the MT5 emulator on servers listed here.")
+            profiles?.isEmpty() == true -> Hint("No broker profiles yet. Members can only connect to servers listed here.")
             profiles != null && shown.isEmpty() -> Hint("No profile matches.")
         }
         for (p in shown) {
@@ -487,7 +487,7 @@ internal fun ProfilesSection(hub: HubSession, onInfo: (String) -> Unit) {
     removing?.let { p ->
         DestructiveConfirmSheet(
             title = "Remove ${p.server}?",
-            body = "New accounts on ${p.server} can no longer use the MT5 emulator until a profile is added again. Accounts already on phones keep working.",
+            body = "New accounts on ${p.server} cannot connect until a profile is added again. Accounts already on phones keep working.",
             confirm = "Remove ${p.server}",
             onConfirm = {
                 removing = null; busy = true; error = null

@@ -11,7 +11,7 @@ public enum Link
 }
 
 /// <summary>The account card's status, in the words the card shows.</summary>
-public sealed record AccountStatus(Link Link, string Title, string Detail);
+public sealed record AccountStatus(Link Link, string Title, string Detail, bool Armed = false);
 
 /// <summary>What switching to another account says before it happens.</summary>
 public sealed record SwitchWords(string Warning, string Action, bool Loud);
@@ -58,14 +58,16 @@ public static class AccountWords
     /// a switch). An armed account being left is named in the warning and on the
     /// button, so nobody leaves one armed, or arms another, by accident.
     /// </summary>
-    public static SwitchWords? Switch(bool inUse, string? leavingName, string toName, bool armed)
+    public static SwitchWords? Switch(bool inUse, string? leavingName, string toName, bool armed, bool leavingPaper = false, bool toPaper = false)
     {
         if (inUse) return null;
         var leaving = string.IsNullOrWhiteSpace(leavingName) ? "the account in use" : leavingName;
-        return armed
-            ? new SwitchWords($"{leaving} is armed and trading on its own. Switching disarms it, and {toName} starts disarmed until you arm it.",
+        var next = toPaper ? $"{toName} uses pretend money." : $"{toName} starts disarmed until you arm it.";
+        // Leaving a paper account stops nothing that a broker holds.
+        return armed && !leavingPaper
+            ? new SwitchWords($"{leaving} is armed and trading on its own. Switching disarms it, and {next}",
                 $"Disarm {leaving} and switch", Loud: true)
-            : new SwitchWords($"This leaves {leaving}. {toName} starts disarmed until you arm it.", $"Switch to {toName}", Loud: false);
+            : new SwitchWords($"This leaves {leaving}.{(leavingPaper ? " Its trades stay as they are." : "")} {next}", $"Switch to {toName}", Loud: false);
     }
 
     /// <summary>
@@ -84,11 +86,11 @@ public static class AccountWords
     }
 
     /// <summary>Where a saved connection points: the MT5 login and server.</summary>
-    public static string Where(TradingAccount a) => $"{a.MtLogin} on {a.MtServer}";
+    public static string Where(TradingAccount a) => a.Paper ? "paper account" : $"{a.MtLogin} on {a.MtServer}";
 
     /// <summary>"50123456 on Example-Live 2, real money" (or "demo"), then "view only".</summary>
     public static string ByLine(TradingAccount a) =>
-        $"{Where(a)}, {(a.RealMoney ? "real money" : "demo")}{(a.ViewOnly ? ", view only" : "")}";
+        a.Paper ? "Paper account" : $"{Where(a)}, {(a.RealMoney ? "real money" : "demo")}{(a.ViewOnly ? ", view only" : "")}";
 
     /// <summary>What removing a saved connection does, and what it leaves alone.</summary>
     public static string Remove(TradingAccount a) =>

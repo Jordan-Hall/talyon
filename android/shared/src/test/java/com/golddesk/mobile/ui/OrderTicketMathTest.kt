@@ -85,10 +85,12 @@ class OrderTicketMathTest {
         mode: OrderTicketMath.SizingMode = OrderTicketMath.SizingMode.RISK_PCT,
         lots: Double = 0.01,
         split: Boolean = false,
+        rule: String? = null,
+        target: Double? = 2615.0,
     ) = OrderTicketMath.calculate(
         isBuy = true, orderKind = "market", bid = 2599.80, ask = 2600.00, customEntry = null,
-        stopPrice = stop, targetPrice = 2615.0, sizingMode = mode, riskPctInput = 1.0, riskCashInput = 0.0,
-        fixedLotsInput = lots, equity = 10_000.0, freeMargin = 8_000.0, spec = spec, splitTarget = split,
+        stopPrice = stop, targetPrice = target, sizingMode = mode, riskPctInput = 1.0, riskCashInput = 0.0,
+        fixedLotsInput = lots, equity = 10_000.0, freeMargin = 8_000.0, spec = spec, splitTarget = split, stopRule = rule,
     )
 
     @Test
@@ -103,10 +105,20 @@ class OrderTicketMathTest {
     }
 
     @Test
-    fun anOrderWithoutAStopCannotBeReviewed() {
-        val p = plan(stop = null, mode = OrderTicketMath.SizingMode.FIXED_LOTS, lots = 0.10)
-        assertNotNull(p.error)
-        assertTrue(p.error!!.contains("stop"))
+    fun aStopIsAskedForOnlyByTheTradersRuleOrBySizingOnRisk() {
+        val lots = OrderTicketMath.SizingMode.FIXED_LOTS
+        val free = plan(stop = null, target = null, mode = lots, lots = 0.10)
+        assertNull(free.error)
+        assertEquals(0.0, free.stopPrice, 0.0)
+        assertEquals(0.0, free.targetPrice, 0.0)
+        assertEquals(0.10, free.lots, 1e-9)
+        val ruled = plan(stop = null, mode = lots, lots = 0.10, rule = "Every trade carries a stop")
+        assertTrue(ruled.error!!.contains("Every trade carries a stop"))
+        assertNull(plan(mode = lots, lots = 0.10, rule = "Every trade carries a stop").error)
+        assertTrue(plan(stop = null).error!!.contains("size by risk"))
+        // A stop typed wrongly stops the order. It is not "no stop".
+        assertTrue(plan(stop = Double.NaN, mode = lots, lots = 0.10).error!!.contains("stop is not a price"))
+        assertTrue(plan(target = Double.NaN, mode = lots, lots = 0.10).error!!.contains("target is not a price"))
     }
 
     @Test

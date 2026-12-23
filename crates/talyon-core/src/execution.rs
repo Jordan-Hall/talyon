@@ -90,7 +90,8 @@ pub fn entry_risk(
     entry_risk_policy(command, snapshot, false)
 }
 
-/// An explicitly submitted manual market order may have no stop. Its loss is
+/// An order placed by hand may have no stop: a stop is asked for by the
+/// trader's own rules, not by us. A stop-limit order still needs one. Its loss is
 /// unknown: reserve account equity, as for existing unprotected positions.
 pub(crate) fn entry_risk_policy(
     command: &BrokerCommand,
@@ -137,9 +138,11 @@ pub(crate) fn entry_risk_policy(
                     return Err("invalid_stop_limit_price".into());
                 }
                 let sign = kind.side().sign();
-                if !positive(*sl)
-                    || (*price - *sl) * sign <= 0.0
-                    || (*stop_limit - *sl) * sign <= 0.0
+                let no_stop = allow_unprotected && *sl == 0.0;
+                if !no_stop
+                    && (!positive(*sl)
+                        || (*price - *sl) * sign <= 0.0
+                        || (*stop_limit - *sl) * sign <= 0.0)
                 {
                     return Err("protective_stop_required_on_correct_side".into());
                 }
@@ -182,13 +185,13 @@ pub(crate) fn entry_risk_policy(
     if !steps.is_finite() || (steps - steps.round()).abs() > 1e-7 {
         return Err("volume_not_on_broker_step".into());
     }
-    if allow_unprotected && matches!(command, BrokerCommand::Market { .. }) && stop == 0.0 {
+    if allow_unprotected && stop == 0.0 {
         if !positive(entry)
             || !target.is_finite()
             || target < 0.0
             || (target > 0.0 && (target - entry) * side.sign() <= 0.0)
         {
-            return Err("invalid_unprotected_market_prices".into());
+            return Err("invalid_unprotected_prices".into());
         }
         return Ok(Some(snapshot.equity));
     }
@@ -298,6 +301,33 @@ mod tests {
             entry_risk(&cmd, &snap).unwrap_err(),
             "volume_not_on_broker_step"
         );
+    }
+    #[test]
+    fn a_stop_limit_order_needs_a_stop_only_when_the_rules_ask_for_one() {
+        let mut snap = AccountSnapshot {
+            equity: 10_000.0,
+            ..Default::default()
+        };
+        snap.specs.insert("XAUUSD".into(), SymbolSpec::xauusd());
+        let order = |sl, tp| BrokerCommand::Pending {
+            symbol: "XAUUSD".into(),
+            kind: OrderKind::BuyStopLimit,
+            volume: 0.1,
+            price: 2010.0,
+            sl,
+            tp,
+            stop_limit: 2005.0,
+            expiry: 0,
+            comment: String::new(),
+        };
+        assert!(entry_risk_policy(&order(0.0, 0.0), &snap, true).is_ok());
+        assert_eq!(
+            entry_risk_policy(&order(0.0, 0.0), &snap, false).unwrap_err(),
+            "protective_stop_required_on_correct_side"
+        );
+        // A stop that is given must still be on the right side.
+        assert!(entry_risk_policy(&order(2007.0, 0.0), &snap, true).is_err());
+        assert!(entry_risk_policy(&order(0.0, 2007.0), &snap, true).is_err());
     }
     #[test]
     fn tiny_broker_minimum_never_produces_zero_sized_or_partial_volume() {

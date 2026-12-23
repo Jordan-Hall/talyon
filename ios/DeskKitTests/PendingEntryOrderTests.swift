@@ -43,4 +43,15 @@ final class PendingEntryOrderTests: XCTestCase {
         XCTAssertThrowsError(try store.remember(PendingEntryOrder(id: id, login: order.login, server: order.server, request: try JSONSerialization.data(withJSONObject: body), scope: scope)))
         XCTAssertEqual(try store.pending(login: order.login, server: order.server, scope: scope), [order])
     }
+    func testAnOrderWithNoStopIsKeptAndResentOnTheRouteThatAllowsIt() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = PendingEntryOrderStore(file: directory.appendingPathComponent("orders.json"))
+        let plain = try OrderCommand.body(OrderCommand.market(symbol: "XAUUSD", buy: true, volume: 0.1, sl: 0, tp: 0), id: "rn:\(id)")
+        let order = PendingEntryOrder(id: id, login: 42, server: "Broker", request: plain, scope: scope)
+        try store.remember(order)
+        XCTAssertEqual(try store.pending(login: 42, server: "Broker", scope: scope), [order])
+        XCTAssertEqual(try OrderCommand.path(body: order.request), "/one-click")
+        XCTAssertEqual(try OrderCommand.path(body: saved().request), "/mutate")
+    }
 }

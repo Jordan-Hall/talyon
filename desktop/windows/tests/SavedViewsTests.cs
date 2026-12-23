@@ -32,10 +32,13 @@ public class SavedViewsTests
     [Fact]
     public void AnUpdateKeepsWhatOnlyOtherAppsShow()
     {
-        var saved = Obj("""{"views":[{"id":"w","name":"Web","symbol":"XAUUSD","timeframe":"M5","overlays":{"vwap":true,"ema20":true},"oscPane":"macd","volumeDock":"left","x":1}]}""");
-        Assert.Equal("w", SavedViews.Save(saved, "w", "Web", "XAUUSD", "H1", new ChartView(), null, 5));
+        var saved = Obj("""{"views":[{"id":"w","name":"Web","symbol":"XAUUSD","timeframe":"M5","overlays":{"vwap":true,"ema20":true,"later":true},"oscPane":"macd","volumeDock":"left","x":1}]}""");
+        var view = SavedViews.Open(saved, "w")!.View;
+        Assert.True(view is { Vwap: true, Macd: true, Volume: "left", Ema20: true });
+        Assert.Equal("w", SavedViews.Save(saved, "w", "Web", "XAUUSD", "H1", view with { Ema20 = false }, null, 5));
         var o = saved["views"]![0]!;
         Assert.True((bool)o["overlays"]!["vwap"]!);
+        Assert.True((bool)o["overlays"]!["later"]!);
         Assert.False((bool)o["overlays"]!["ema20"]!);
         Assert.Equal("macd", (string)o["oscPane"]!);
         Assert.Equal("left", (string)o["volumeDock"]!);

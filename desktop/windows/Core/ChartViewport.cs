@@ -22,10 +22,57 @@ public sealed class ChartViewport
     /// <summary>True while the chart scrolls along with new candles.</summary>
     public bool FollowLatest { get; private set; } = true;
 
-    /// <summary>A fresh chart for new data: the latest candles at a comfortable width.</summary>
+    /// <summary>The price window set by hand, or null while the chart fits its candles. It stays through new prices.</summary>
+    public (double Min, double Max)? HandPrices { get; private set; }
+
+    /// <summary>Back to fitting the candles.</summary>
+    public void FitPrices() => HandPrices = null;
+
+    /// <summary>
+    /// Drags the price scale by <paramref name="dy"/> pixels: down shows more
+    /// prices, up shows fewer. The middle stays where it is.
+    /// </summary>
+    public void ScalePrices(double dy, double plotHeight, (double Min, double Max) shown, bool log)
+    {
+        if (!(plotHeight > 0) || !(shown.Max > shown.Min)) return;
+        var factor = Math.Exp(Math.Clamp(dy / plotHeight, -1, 1) * 2);
+        SetPrices(shown, log && shown.Min > 0, (lo, hi) =>
+        {
+            var (mid, half) = ((lo + hi) / 2, (hi - lo) / 2 * factor);
+            return (mid - half, mid + half);
+        });
+    }
+
+    /// <summary>Moves a hand-set price window up or down with the pointer.</summary>
+    public void PanPrices(double dy, double plotHeight, bool log)
+    {
+        if (HandPrices is not { } shown || !(plotHeight > 0)) return;
+        SetPrices(shown, log && shown.Min > 0, (lo, hi) =>
+        {
+            var by = dy / plotHeight * (hi - lo);
+            return (lo + by, hi + by);
+        });
+    }
+
+    private void SetPrices((double Min, double Max) from, bool log, Func<double, double, (double, double)> change)
+    {
+        var (lo, hi) = log ? change(Math.Log(from.Min), Math.Log(from.Max)) : change(from.Min, from.Max);
+        if (log) (lo, hi) = (Math.Exp(lo), Math.Exp(hi));
+        // Never so tight or so wide that no price can be told from another.
+        if (!double.IsFinite(lo) || !double.IsFinite(hi) || hi - lo < Math.Abs(hi) * 1e-7 || hi - lo > Math.Max(1e-9, Math.Abs(from.Max) + Math.Abs(from.Min)) * 50) return;
+        HandPrices = (lo, hi);
+    }
+
+    /// <summary>Drags the time scale: to the right shows fewer, wider candles. The latest candle's side stays put.</summary>
+    public void ScaleTime(double dx, double plotWidth, int barCount) =>
+        Zoom(Math.Exp(Math.Clamp(dx / Math.Max(1, plotWidth), -1, 1) * 2), plotWidth, plotWidth, barCount);
+
+    /// <summary>A fresh chart for new data: the latest candles at a comfortable width, or wider when there are too few to fill it.</summary>
     public void Reset(int barCount, double plotWidth)
     {
         BarsVisible = Math.Clamp(Math.Round(plotWidth / OpeningBarWidth), MinBars, MaxBars);
+        if (barCount > 0) BarsVisible = Math.Clamp(barCount + RightMarginBars, MinBars, BarsVisible);
+        FitPrices();
         GoToLatest(barCount);
     }
 
@@ -39,6 +86,15 @@ public sealed class ChartViewport
     public void OnBarsChanged(int barCount)
     {
         if (FollowLatest) FirstVisible = barCount - BarsVisible + RightMarginBars;
+    }
+
+    /// <summary>Shows these candles, from and to a part of one, and stays there.</summary>
+    public void Show(double from, double to)
+    {
+        if (!double.IsFinite(from) || !double.IsFinite(to) || to <= from) return;
+        BarsVisible = Math.Clamp(to - from, MinBars, MaxBars);
+        FirstVisible = from;
+        FollowLatest = false;
     }
 
     public double BarWidth(double plotWidth) => Math.Max(1.0, plotWidth) / BarsVisible;
@@ -93,6 +149,7 @@ public sealed class ChartViewport
     {
         var (first, last) = VisibleRange(bars.Count);
         if (bars.Count == 0 || first > last) return null;
+        if (HandPrices is { } hand) return hand;
         var lo = double.PositiveInfinity;
         var hi = double.NegativeInfinity;
         for (var i = first; i <= last; i++)

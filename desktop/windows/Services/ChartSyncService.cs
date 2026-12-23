@@ -70,6 +70,13 @@ internal sealed class ChartSyncService : IDisposable
             var before = state.SyncedDrawings.TryGetValue(market, out var b) ? b : null;
             merged[market] = ChartSync.MergeDrawings(saved, market, before, mine.GetValueOrDefault(market) ?? new List<Drawing>());
         }
+        var (scripts, off) = ((JsonArray)state.Scripts.DeepClone(), (JsonArray)state.ScriptsOff.DeepClone());
+        var scriptsNow = ScriptShelf.Merge(saved[ScriptShelf.On], state.SyncedScripts, scripts);
+        var offNow = ScriptShelf.Merge(saved[ScriptShelf.Off], state.SyncedScriptsOff, off);
+        // One put on the chart here while another app took it off is on it, not in both lists.
+        foreach (var twice in offNow.OfType<JsonObject>().Where(o => scriptsNow.Any(s => J.S(s, "id") == J.S(o, "id"))).ToList()) offNow.Remove(twice);
+        if (scriptsNow.Count > 0 || saved[ScriptShelf.On] is not null) saved[ScriptShelf.On] = scriptsNow.DeepClone();
+        if (offNow.Count > 0 || saved[ScriptShelf.Off] is not null) saved[ScriptShelf.Off] = offNow.DeepClone();
         if (!JsonNode.DeepEquals(original, saved))
         {
             try
@@ -98,6 +105,11 @@ internal sealed class ChartSyncService : IDisposable
             if (!now.SequenceEqual(mine.GetValueOrDefault(market) ?? new List<Drawing>())) continue;
             state.SyncedDrawings[market] = list;
             if (!now.SequenceEqual(list)) DesktopSession.ReplaceDrawings(market, list);
+        }
+        if (JsonNode.DeepEquals(state.Scripts, scripts) && JsonNode.DeepEquals(state.ScriptsOff, off))
+        {
+            (state.SyncedScripts, state.SyncedScriptsOff) = ((JsonArray)scriptsNow.DeepClone(), (JsonArray)offNow.DeepClone());
+            if (!JsonNode.DeepEquals(scripts, scriptsNow) || !JsonNode.DeepEquals(off, offNow)) DesktopSession.Scripts.Take(scriptsNow, offNow);
         }
         if (view is not null && view == DesktopSession.MainView)
         {

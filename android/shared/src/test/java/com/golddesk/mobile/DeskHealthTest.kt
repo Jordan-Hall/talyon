@@ -34,11 +34,20 @@ class DeskHealthTest {
     }
 
     @Test
+    fun aTradeWithoutAStopNeverCoversDisarmed() {
+        val issues = deskIssues(true, true, state(armed = false, positions = listOf(gold(sl = 0.0))), emptyMap(), now)
+        assertEquals("Disarmed with trades open", issues.first().title)
+        assertTrue(issues.any { it.title.startsWith("No stop") })
+    }
+
+    @Test
     fun brokerDownOutranksEverythingElse() {
         val issues = deskIssues(true, true, state(armed = false, up = false, positions = listOf(gold(sl = 0.0))), emptyMap(), now)
         assertEquals("Broker link down", issues.first().title)
         assertTrue(issues.any { it.title.startsWith("No stop") })
         assertTrue(issues.any { it.title == "Disarmed with trades open" && it.tone == Tone.CAUTION })
+        // Both are put right in Accounts, so a tap opens it.
+        assertEquals(setOf("Broker link down", "Disarmed with trades open"), issues.filter { it.opensAccounts }.map { it.title }.toSet())
     }
 
     @Test

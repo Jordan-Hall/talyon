@@ -8,9 +8,9 @@ For every brand in design/tokens.json this writes ios/Brands/<id>/Assets.xcasset
   * LaunchBackground: the dark background colour;
   * LaunchMark: the same initials on a transparent ground, for the launch screen.
 
-These are placeholders until a brand's real icon arrives: replace the PNGs
-in its catalogue (keep the names) and stop running this for that brand with
---skip <id>. Standard library only (zlib and struct write the PNGs); the
+These are placeholders until a brand's real icon arrives: put app-icon.png
+(1024 px, no alpha) and launch-mark.png in design/brands/<id> and they are used
+instead, or leave a brand alone with --skip <id>. Standard library only (zlib and struct write the PNGs); the
 letters come from a small 5x7 bitmap font, so the output is identical on
 every machine. Run it by hand after adding a brand:
   python3 ios/scripts/gen_brand_assets.py
@@ -123,6 +123,12 @@ def launch_mark(brand):
     return png(width, height, pixels, alpha=True)
 
 
+def drawn(brand, name):
+    """The brand's real artwork in design/brands/<id>, once it has some."""
+    path = ROOT / "design" / "brands" / brand["id"] / name
+    return path.read_bytes() if path.is_file() else None
+
+
 def write_json(path, obj):
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
@@ -147,7 +153,7 @@ def main(argv):
             continue
         catalog = BRANDS / brand["id"] / "Assets.xcassets"
         write_json(catalog / "Contents.json", {"info": info})
-        write_bytes(catalog / "AppIcon.appiconset" / "AppIcon.png", icon(brand, background))
+        write_bytes(catalog / "AppIcon.appiconset" / "AppIcon.png", drawn(brand, "app-icon.png") or icon(brand, background))
         write_json(catalog / "AppIcon.appiconset" / "Contents.json", {
             "images": [{"filename": "AppIcon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}],
             "info": info,
@@ -158,7 +164,7 @@ def main(argv):
                 "alpha": "1.000", "red": "0x%02X" % r, "green": "0x%02X" % g, "blue": "0x%02X" % b}}, "idiom": "universal"}],
             "info": info,
         })
-        write_bytes(catalog / "LaunchMark.imageset" / "LaunchMark.png", launch_mark(brand))
+        write_bytes(catalog / "LaunchMark.imageset" / "LaunchMark.png", drawn(brand, "launch-mark.png") or launch_mark(brand))
         write_json(catalog / "LaunchMark.imageset" / "Contents.json", {
             "images": [{"filename": "LaunchMark.png", "idiom": "universal", "scale": "3x"}],
             "info": info,

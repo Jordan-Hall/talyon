@@ -301,6 +301,30 @@ pub fn routes(hub: Arc<Hub>) -> Routes {
             paper::place_order,
         )
         .add(
+            g.clone(),
+            "/v1/paper/accounts/:id/config",
+            SelfUser,
+            paper::get_config,
+        )
+        .add(
+            u.clone(),
+            "/v1/paper/accounts/:id/config",
+            SelfUser,
+            paper::put_config,
+        )
+        .add(
+            pa.clone(),
+            "/v1/paper/accounts/:id/orders/:order_id",
+            SelfUser,
+            paper::modify_order,
+        )
+        .add(
+            d.clone(),
+            "/v1/paper/accounts/:id/orders/:order_id",
+            SelfUser,
+            paper::cancel_order,
+        )
+        .add(
             pa.clone(),
             "/v1/paper/accounts/:id/positions/:pos_id",
             SelfUser,
@@ -589,6 +613,7 @@ pub fn routes(hub: Arc<Hub>) -> Routes {
             telegram_traders::put,
         )
         .add(g.clone(), "/v1/market/bars", SelfUser, me::market_bars)
+        .add(g.clone(), "/v1/market/calendar", SelfUser, me::calendar)
         .add(p.clone(), "/v1/me/speed", SelfUser, me::speed_report)
         .add(p.clone(), "/v1/me/device-logs", SelfUser, me::device_logs)
         .add(
@@ -717,7 +742,12 @@ pub fn routes(hub: Arc<Hub>) -> Routes {
         .add(g.clone(), "/v1/stream", SelfUser, stream::websocket)
         .add(g.clone(), "/v1/stream/sse", SelfUser, stream::sse)
         // Order flow (crate::orderflow): gated by the brand switch in the handler.
-        .add(g.clone(), "/v1/market-info", SelfUser, companies::market_info)
+        .add(
+            g.clone(),
+            "/v1/market-info",
+            SelfUser,
+            companies::market_info,
+        )
         .add(g.clone(), "/v1/orderflow", SelfUser, orderflow::list)
         .add(
             g.clone(),
@@ -1993,6 +2023,10 @@ pub const OPEN_ROUTES: &[(&str, &str)] = &[
     ("DELETE", "/v1/paper/accounts/:id"),
     ("POST", "/v1/paper/accounts/:id/reset"),
     ("POST", "/v1/paper/accounts/:id/orders"),
+    ("GET", "/v1/paper/accounts/:id/config"),
+    ("PUT", "/v1/paper/accounts/:id/config"),
+    ("PATCH", "/v1/paper/accounts/:id/orders/:order_id"),
+    ("DELETE", "/v1/paper/accounts/:id/orders/:order_id"),
     ("PATCH", "/v1/paper/accounts/:id/positions/:pos_id"),
     ("POST", "/v1/paper/accounts/:id/positions/:pos_id/close"),
     ("POST", "/v1/auth/register"),
@@ -2056,6 +2090,7 @@ pub const OPEN_ROUTES: &[(&str, &str)] = &[
     // Filtered in the handler by the channels the caller may see.
     ("GET", "/v1/telegram-traders"),
     ("GET", "/v1/market/bars"),
+    ("GET", "/v1/market/calendar"),
     ("POST", "/v1/me/speed"),
     ("POST", "/v1/me/device-logs"),
     ("POST", "/v1/me/telemetry/traces"),

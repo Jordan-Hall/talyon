@@ -28,8 +28,6 @@ internal enum FeedState
 /// </summary>
 internal sealed class PublicMarketFeed : IDisposable
 {
-    public const string DefaultBaseUrl = "";
-
     private static readonly TimeSpan BarCacheTime = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan StreamIdleLimit = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan FirstRetry = TimeSpan.FromSeconds(3);
@@ -48,7 +46,7 @@ internal sealed class PublicMarketFeed : IDisposable
 
     public PublicMarketFeed(string? baseUrl, string appVersion)
     {
-        _baseUrl = string.IsNullOrWhiteSpace(baseUrl) ? DefaultBaseUrl : baseUrl.TrimEnd('/');
+        _baseUrl = HubAddress.BaseUrl(baseUrl);
         var agent = new ProductInfoHeaderValue("KedgeDesktop", string.IsNullOrWhiteSpace(appVersion) ? "1.0" : appVersion);
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         _http.DefaultRequestHeaders.UserAgent.Add(agent);

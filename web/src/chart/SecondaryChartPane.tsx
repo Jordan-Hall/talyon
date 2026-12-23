@@ -62,6 +62,7 @@ export function SecondaryChartPane({
 
   return (
     <UnifiedChart
+      secondary
       bars={bars}
       symbol={symbol}
       timeframe={timeframe}

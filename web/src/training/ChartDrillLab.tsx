@@ -144,6 +144,7 @@ export function ChartDrillLab({ initialDrillId, canSubmit, onSubmitResult }: Pro
         entryBar: visibleBars.length - 1,
         entryPrice: Number(entry.toFixed(2)),
         sl: Number(sl.toFixed(2)),
+        firstSl: Number(sl.toFixed(2)),
         tp: Number(tp.toFixed(2)),
         riskPct,
         mfeR: 0,

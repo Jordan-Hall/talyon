@@ -205,12 +205,12 @@ internal fun ProfitRadarBanner(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     signal.suggestedSwingStop?.let { stop ->
                         OutlinedButton(onClick = { onTrailSwing(stop) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)) {
-                            Text("Trail to ${String.format(Locale.UK, "%.${digits.coerceIn(0, 6)}f", stop)}")
+                            Text("Move stop to ${String.format(Locale.UK, "%.${digits.coerceIn(0, 6)}f", stop)}")
                         }
                     }
                     if (signal.canBankHalf) {
                         OutlinedButton(onClick = onBankHalf, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)) {
-                            Text("Bank 50%")
+                            Text("Close half")
                         }
                     }
                 }
@@ -321,108 +321,60 @@ internal fun BarReplayDeck(
     }
 }
 
-/**
- * Multi-Account Switcher + Prop-Firm DD/Target Tracker + Local Copier Sheet.
- */
+/** The account's own prop-challenge figures: what is left of each loss limit and how far to the target. */
 @Composable
-internal fun PropSwitcherSheet(
-    accounts: List<TradingAccount>,
-    activeId: String,
-    state: CoreState?,
-    onSwitch: (TradingAccount) -> Unit,
-    onAddAccount: () -> Unit,
-    onInfo: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
+internal fun PropLimitsCard(active: TradingAccount, state: CoreState, onInfo: (String) -> Unit) {
     val context = LocalContext.current
-    val active = accounts.firstOrNull { it.id == activeId } ?: accounts.firstOrNull()
-    var propRules by remember(active?.id) {
-        mutableStateOf(active?.let { PropAndCopierStore.loadPropRules(context, it.id) } ?: PropAccountRules(""))
-    }
+    var propRules by remember(active.id) { mutableStateOf(PropAndCopierStore.loadPropRules(context, active.id)) }
     var editProp by remember { mutableStateOf(false) }
-
-    Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.l).padding(bottom = Space.xl),
-        verticalArrangement = Arrangement.spacedBy(Space.m),
+    val dayStart = state.today?.startEquity?.takeIf { it > 0 } ?: state.balance
+    val effectiveRules = if (propRules.enabled) propRules else propRules.copy(startBalance = state.balance.coerceAtLeast(1.0))
+    val prog = PropAccountMath.progress(effectiveRules, state.equity, dayStart)
+    Surface(
+        shape = RoundedCornerShape(Radius.card),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Text("Accounts & Prop Guard", style = MaterialTheme.typography.headlineSmall)
-        if (active != null && state != null) {
-            val dayStart = state.today?.startEquity?.takeIf { it > 0 } ?: state.balance
-            val effectiveRules = if (propRules.enabled) propRules else propRules.copy(startBalance = state.balance.coerceAtLeast(1.0))
-            val prog = PropAccountMath.progress(effectiveRules, state.equity, dayStart)
-            Surface(
-                shape = RoundedCornerShape(Radius.card),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(active.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { editProp = !editProp }) { Text(if (editProp) "Done" else "Prop limits") }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                        BracketStat("Daily DD left", Money.format(prog.dailyDdRemainingCash, state.currency), if (prog.dailyDdUsedPct > 75) LossRed else ProfitGreen)
-                        BracketStat("Max DD left", Money.format(prog.maxDdRemainingCash, state.currency), if (prog.maxDdUsedPct > 75) LossRed else ProfitGreen)
-                        BracketStat("Target", String.format(Locale.UK, "%.0f%%", prog.profitProgressPct), MaterialTheme.colorScheme.primary)
-                    }
-                    if (editProp) {
-                        var startTxt by remember(propRules) { mutableStateOf(propRules.startBalance.toString()) }
-                        var dailyTxt by remember(propRules) { mutableStateOf(propRules.dailyDdLimitPct.toString()) }
-                        var maxTxt by remember(propRules) { mutableStateOf(propRules.maxDdLimitPct.toString()) }
-                        var tgtTxt by remember(propRules) { mutableStateOf(propRules.profitTargetPct.toString()) }
-                        OutlinedTextField(startTxt, { startTxt = it }, label = { Text("Challenge starting balance") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(dailyTxt, { dailyTxt = it }, label = { Text("Daily DD %") }, singleLine = true, modifier = Modifier.weight(1f))
-                            OutlinedTextField(maxTxt, { maxTxt = it }, label = { Text("Max DD %") }, singleLine = true, modifier = Modifier.weight(1f))
-                            OutlinedTextField(tgtTxt, { tgtTxt = it }, label = { Text("Target %") }, singleLine = true, modifier = Modifier.weight(1f))
-                        }
-                        Button(
-                            onClick = {
-                                val next = propRules.copy(
-                                    accountId = active.id,
-                                    startBalance = startTxt.toDoubleOrNull() ?: propRules.startBalance,
-                                    dailyDdLimitPct = dailyTxt.toDoubleOrNull() ?: propRules.dailyDdLimitPct,
-                                    maxDdLimitPct = maxTxt.toDoubleOrNull() ?: propRules.maxDdLimitPct,
-                                    profitTargetPct = tgtTxt.toDoubleOrNull() ?: propRules.profitTargetPct,
-                                    enabled = true,
-                                )
-                                propRules = next
-                                PropAndCopierStore.savePropRules(context, next)
-                                editProp = false
-                                onInfo("Prop challenge limits saved")
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Save challenge limits") }
-                    }
-                }
+        Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Prop limits", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { editProp = !editProp }) { Text(if (editProp) "Done" else "Change") }
             }
-        }
-
-        SectionTitle("Switch MT5 account")
-        for (a in accounts) {
-            val isCurrent = a.id == activeId
-            Surface(
-                shape = RoundedCornerShape(Radius.panel),
-                color = if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.panel)).clickable {
-                    if (!isCurrent) onSwitch(a)
-                    onDismiss()
-                },
-            ) {
-                Row(Modifier.padding(Space.m), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text((if (isCurrent) "● " else "") + a.name, style = MaterialTheme.typography.titleSmall)
-                        Text(Accounts.detail(a), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (!isCurrent) Text("Switch ›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                BracketStat((if (prog.dailyDdUsedPct > 75) "▲ " else "") + "Daily loss left", Money.format(prog.dailyDdRemainingCash, state.currency), if (prog.dailyDdUsedPct > 75) LossRed else ProfitGreen)
+                BracketStat((if (prog.maxDdUsedPct > 75) "▲ " else "") + "Total loss left", Money.format(prog.maxDdRemainingCash, state.currency), if (prog.maxDdUsedPct > 75) LossRed else ProfitGreen)
+                BracketStat("Target", String.format(Locale.UK, "%.0f%%", prog.profitProgressPct), MaterialTheme.colorScheme.primary)
             }
-        }
-
-        OutlinedButton(onClick = { onDismiss(); onAddAccount() }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) {
-            Text("Manage or add MT5 account")
+            if (editProp) {
+                var startTxt by remember(propRules) { mutableStateOf(propRules.startBalance.toString()) }
+                var dailyTxt by remember(propRules) { mutableStateOf(propRules.dailyDdLimitPct.toString()) }
+                var maxTxt by remember(propRules) { mutableStateOf(propRules.maxDdLimitPct.toString()) }
+                var tgtTxt by remember(propRules) { mutableStateOf(propRules.profitTargetPct.toString()) }
+                OutlinedTextField(startTxt, { startTxt = it }, label = { Text("Challenge starting balance") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(dailyTxt, { dailyTxt = it }, label = { Text("Daily DD %") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(maxTxt, { maxTxt = it }, label = { Text("Max DD %") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(tgtTxt, { tgtTxt = it }, label = { Text("Target %") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                Button(
+                    onClick = {
+                        val next = propRules.copy(
+                            accountId = active.id,
+                            startBalance = startTxt.toDoubleOrNull() ?: propRules.startBalance,
+                            dailyDdLimitPct = dailyTxt.toDoubleOrNull() ?: propRules.dailyDdLimitPct,
+                            maxDdLimitPct = maxTxt.toDoubleOrNull() ?: propRules.maxDdLimitPct,
+                            profitTargetPct = tgtTxt.toDoubleOrNull() ?: propRules.profitTargetPct,
+                            enabled = true,
+                        )
+                        propRules = next
+                        PropAndCopierStore.savePropRules(context, next)
+                        editProp = false
+                        onInfo("Prop challenge limits saved")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Save challenge limits") }
+            }
         }
     }
 }

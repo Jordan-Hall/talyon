@@ -53,5 +53,7 @@
       <Link>talyon_desktop_ffi.dll</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <!-- The heading font, with its licence beside it. -->
+    <Content Include="Assets\fraunces_semibold.ttf;Assets\fraunces-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -126,12 +126,25 @@ fn crossed(prev: f64, cur: f64, target_prev: f64, target_cur: f64, dir: CrossDir
 }
 
 /// Evaluate one alert against the latest live price/timestamp and optional recent bars.
+/// Prices in the message have two decimals; [`evaluate_with_digits`] takes the market's own.
 pub fn evaluate(
     alert: &SmartAlert,
     state: &mut EvalState,
     now_ms: i64,
     price: f64,
     bars: Option<&[Bar]>,
+) -> Option<TriggerEvent> {
+    evaluate_with_digits(alert, state, now_ms, price, bars, 2)
+}
+
+/// [`evaluate`], with prices in the message written to `digits` decimals.
+pub fn evaluate_with_digits(
+    alert: &SmartAlert,
+    state: &mut EvalState,
+    now_ms: i64,
+    price: f64,
+    bars: Option<&[Bar]>,
+    digits: usize,
 ) -> Option<TriggerEvent> {
     if alert.paused || state.finished || !price.is_finite() || price <= 0.0 {
         return None;
@@ -148,14 +161,14 @@ pub fn evaluate(
     let now_sec = now_ms.div_euclid(1000);
     let hit: Option<String> = match &alert.trigger {
         SmartTrigger::Above { level } => {
-            (price >= *level).then(|| format!("{} reached {:.2}", alert.symbol, level))
+            (price >= *level).then(|| format!("{} reached {:.digits$}", alert.symbol, level))
         }
         SmartTrigger::Below { level } => {
-            (price <= *level).then(|| format!("{} dropped to {:.2}", alert.symbol, level))
+            (price <= *level).then(|| format!("{} dropped to {:.digits$}", alert.symbol, level))
         }
         SmartTrigger::PriceCross { level, direction } => prev
             .filter(|&p| crossed(p, price, *level, *level, *direction))
-            .map(|_| format!("{} crossed {:.2}", alert.symbol, level)),
+            .map(|_| format!("{} crossed {:.digits$}", alert.symbol, level)),
         SmartTrigger::TrendlineCross {
             t1,
             p1,
@@ -166,7 +179,12 @@ pub fn evaluate(
         } => {
             let line_now = trendline_price_at(*t1, *p1, *t2, *p2, *extend_right, now_sec)?;
             prev.filter(|&p| crossed(p, price, line_now, line_now, *direction))
-                .map(|_| format!("{} crossed trendline at {:.2}", alert.symbol, line_now))
+                .map(|_| {
+                    format!(
+                        "{} crossed trendline at {:.digits$}",
+                        alert.symbol, line_now
+                    )
+                })
         }
         SmartTrigger::ZoneTouch { lo, hi, label } => {
             let (z_lo, z_hi) = if lo <= hi { (*lo, *hi) } else { (*hi, *lo) };
@@ -174,7 +192,7 @@ pub fn evaluate(
             let was_in = prev.is_some_and(|p| p >= z_lo && p <= z_hi);
             (in_now && !was_in).then(|| {
                 format!(
-                    "{} entered {} ({:.2}-{:.2})",
+                    "{} entered {} ({:.digits$}-{:.digits$})",
                     alert.symbol, label, z_lo, z_hi
                 )
             })
@@ -266,5 +284,21 @@ mod tests {
         assert!(ev.summary.contains("3620.00"));
         assert!(st.finished);
         assert!(evaluate(&alert, &mut st, 3_001_000, 3625.0, None).is_none());
+    }
+
+    #[test]
+    fn a_currency_pair_keeps_its_decimals_in_the_message() {
+        let alert = SmartAlert {
+            id: "a".into(),
+            symbol: "EURUSD".into(),
+            timeframe: "M15".into(),
+            trigger: SmartTrigger::Above { level: 1.06842 },
+            one_shot: true,
+            cooldown_ms: 0,
+            note: String::new(),
+            paused: false,
+        };
+        let ev = evaluate_with_digits(&alert, &mut EvalState::default(), 1, 1.0685, None, 5);
+        assert_eq!(ev.unwrap().summary, "EURUSD reached 1.06842");
     }
 }

@@ -73,7 +73,7 @@ function defaultAccount(id: number): PaperAccount {
   const now = Date.now();
   return {
     id,
-    name: "Anonymous $10k Practice",
+    name: "$10k practice",
     currency: "USD",
     starting_balance: 10_000,
     balance: 10_000,
@@ -88,12 +88,14 @@ function defaultAccount(id: number): PaperAccount {
     max_dd_pct: 0,
     profit_pct: 0,
     leverage: 100,
-    daily_dd_limit_pct: 5,
-    max_dd_limit_pct: 10,
-    profit_target_pct: 8,
+    daily_dd_limit_pct: 0,
+    max_dd_limit_pct: 0,
+    profit_target_pct: 0,
     status: "active",
     unpriced: 0,
     positions: [],
+    orders: [],
+    markets: [],
     recent_trades: [],
     created_ms: now,
     updated_ms: now,
@@ -154,7 +156,7 @@ export function markAndEvaluateAccounts(
       const mark = p.side === "buy" ? q.bid : q.ask;
       // A stop is filled at the price there is, a take profit at its own.
       let trigger: { reason: string; exit: number } | null = null;
-      if (autoExecuteSlTp && acct.status === "active") {
+      if (autoExecuteSlTp && acct.status !== "breached") {
         const past = (level: number) => level > 0 && (p.side === "buy" ? mark <= level : mark >= level);
         const reached = p.tp > 0 && (p.side === "buy" ? mark >= p.tp : mark <= p.tp);
         if (past(p.sl)) trigger = { reason: "Stop Loss hit (live)", exit: mark };
@@ -164,7 +166,7 @@ export function markAndEvaluateAccounts(
       if (trigger) {
         changed = true;
         const pnl = pnlFor(perUnit, p.side, p.volume, p.entry_price, trigger.exit);
-        const riskDist = Math.abs(p.entry_price - p.sl);
+        const riskDist = p.sl > 0 ? Math.abs(p.entry_price - p.sl) : 0;
         const rMult =
           riskDist > 0
             ? Math.round(((p.side === "buy" ? trigger.exit - p.entry_price : p.entry_price - trigger.exit) / riskDist) * 100) / 100
@@ -349,6 +351,8 @@ export const AnonPaperStore = {
       status: "active",
       unpriced: 0,
       positions: [],
+      orders: [],
+      markets: [],
       recent_trades: [],
       created_ms: now,
       updated_ms: now,
@@ -424,7 +428,7 @@ export const AnonPaperStore = {
 
   placeOrder(
     accountId: number,
-    input: { symbol: string; side: "buy" | "sell"; risk_pct: number; sl: number; tp: number; comment?: string },
+    input: { symbol: string; side: "buy" | "sell"; volume?: number; risk_pct?: number; sl?: number; tp?: number; comment?: string },
     quotes: PaperSymbolQuote[],
   ): PaperAccount[] {
     const accounts = this.list(quotes);
@@ -441,16 +445,24 @@ export const AnonPaperStore = {
     }
     const { bid, ask } = q;
     const fill = input.side === "buy" ? ask : bid;
-    if (input.side === "buy" && (input.sl >= fill || input.tp <= fill)) {
-      throw new Error("For a Buy, Stop Loss must be below entry and Take Profit above entry.");
+    // Neither is demanded; one that is given must be on its own side of the price.
+    const sl = input.sl ?? 0, tp = input.tp ?? 0, up = input.side === "buy" ? 1 : -1;
+    if ((sl > 0 && (fill - sl) * up <= 0) || (tp > 0 && (tp - fill) * up <= 0)) {
+      throw new Error(
+        input.side === "buy"
+          ? "For a buy, the stop goes below the price and the target above it."
+          : "For a sell, the stop goes above the price and the target below it.",
+      );
     }
-    if (input.side === "sell" && (input.sl <= fill || input.tp >= fill)) {
-      throw new Error("For a Sell, Stop Loss must be above entry and Take Profit below entry.");
+    let volume = Math.min(100, Math.floor((input.volume ?? 0) * 100 + 1e-6) / 100);
+    if (!input.volume) {
+      if (!(sl > 0)) throw new Error("Sizing by risk needs a stop. Add one, or choose a size in lots.");
+      volume = lotsForRisk(perUnit, acct.equity, input.risk_pct ?? 0, fill, sl);
+      if (volume < 0.01) {
+        throw new Error("Stop distance is too wide for that risk % on this balance (minimum 0.01 lots).");
+      }
     }
-    const volume = lotsForRisk(perUnit, acct.equity, input.risk_pct, fill, input.sl);
-    if (volume < 0.01) {
-      throw new Error("Stop distance is too wide for that risk % on this balance (minimum 0.01 lots).");
-    }
+    if (!(volume >= 0.01)) throw new Error("The smallest size is 0.01 lots.");
     const marginRequired = marginFor(perUnit, volume, fill, acct.leverage || 100);
     if (marginRequired > acct.free_margin) {
       throw new Error(
@@ -465,8 +477,8 @@ export const AnonPaperStore = {
       volume,
       entry_price: fill,
       mark_price: input.side === "buy" ? bid : ask,
-      sl: input.sl,
-      tp: input.tp,
+      sl,
+      tp,
       floating_pnl: pnlFor(perUnit, input.side, volume, fill, input.side === "buy" ? bid : ask),
       margin_used: marginRequired,
       opened_ms: Date.now(),
@@ -482,6 +494,12 @@ export const AnonPaperStore = {
     const idx = st.accounts.findIndex((a) => a.id === accountId);
     if (idx < 0) throw new Error("Account not found.");
     const acct = st.accounts[idx]!;
+    const pos = acct.positions.find((p) => p.id === posId);
+    if (!pos) throw new Error("Position not found.");
+    const { q } = priced(pos.symbol, acct.currency, quotes);
+    if (pos.side === "buy" ? q.bid <= pos.entry_price : q.ask >= pos.entry_price) {
+      throw new Error("This trade is not in profit, so its stop can't go to breakeven yet.");
+    }
     st.accounts[idx] = {
       ...acct,
       positions: acct.positions.map((p) => (p.id === posId ? { ...p, sl: p.entry_price } : p)),
@@ -505,7 +523,7 @@ export const AnonPaperStore = {
     const closeVol = frac >= 0.99 ? pos.volume : Math.max(0.01, Math.floor(pos.volume * frac * 100) / 100);
     const remVol = Math.round((pos.volume - closeVol) * 100) / 100;
     const pnl = pnlFor(perUnit, pos.side, closeVol, pos.entry_price, exit);
-    const riskDist = Math.abs(pos.entry_price - pos.sl);
+    const riskDist = pos.sl > 0 ? Math.abs(pos.entry_price - pos.sl) : 0;
     const rMult =
       riskDist > 0
         ? Math.round(((pos.side === "buy" ? exit - pos.entry_price : pos.entry_price - exit) / riskDist) * 100) / 100

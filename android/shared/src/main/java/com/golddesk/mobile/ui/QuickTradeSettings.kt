@@ -24,6 +24,7 @@ fun QuickTradeSettings(prefs: Prefs, symbol: String, label: String = symbol, swi
     var stop by remember(symbol) { mutableStateOf(initial.stopDistance.toString()) }
     var target by remember(symbol) { mutableStateOf(initial.targetDistance.toString()) }
     var oneClick by remember { mutableStateOf(prefs.oneClick) }
+    var askOneClick by remember { mutableStateOf(false) }
     var protection by remember { mutableStateOf(prefs.quickTradeProtection) }
     var useGlobal by remember(symbol) { mutableStateOf(symbol != "GLOBAL" && !prefs.hasQuickTradeOverride(symbol)) }
     var saved by remember(symbol) { mutableStateOf(false) }
@@ -31,10 +32,12 @@ fun QuickTradeSettings(prefs: Prefs, symbol: String, label: String = symbol, swi
         cash.toDoubleOrNull() ?: 0.0, unit, stop.toDoubleOrNull() ?: 0.0, target.toDoubleOrNull() ?: Double.NaN)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (switches) Text("Quick trade · $label", style = MaterialTheme.typography.titleMedium)
-        if (switches) ToggleRow("One-click trading", "The chart's Buy and Sell buttons send at once instead of opening the order to review. Applies to every market.", oneClick) {
-            oneClick = it; saved = false
+        if (switches) ToggleRow("1-click trading", "Buy and Sell on the chart send at once, with no confirmation. A stop and target can be added either way. Applies to every market.", oneClick) {
+            if (it) askOneClick = true else oneClick = false
+            saved = false
         }
-        if (switches) ToggleRow("Attach the preset stop and target", "Quick trades carry the stop and target distances below, so their worst case is known. The engine can refuse an order without a stop.", protection) {
+        if (askOneClick) OneClickDialog("", null, onYes = { oneClick = true; askOneClick = false }, onNo = { askOneClick = false })
+        if (switches) ToggleRow("Add a stop and target to quick trades", "Off: they go with no stop or target. On: they use the distances below.", protection) {
             protection = it; saved = false
         }
         if (symbol != "GLOBAL") ToggleRow("Use the sizing for every market", "Turn off to size $label on its own.", useGlobal) {
@@ -60,15 +63,15 @@ fun QuickTradeSettings(prefs: Prefs, symbol: String, label: String = symbol, swi
             FilterChip(selected = unit == "pips", onClick = { unit = "pips"; useGlobal = false; saved = false }, label = { Text("Distances in pips") })
             FilterChip(selected = unit == "price", onClick = { unit = "price"; useGlobal = false; saved = false }, label = { Text("Price movement") })
         }
-        OutlinedTextField(stop, { stop = it; useGlobal = false; saved = false }, label = { Text(if (protection) "Stop distance" else "Move used for sizing (no stop placed)") },
+        OutlinedTextField(stop, { stop = it; useGlobal = false; saved = false }, label = { Text(if (protection) "Stop distance" else "Stop distance (not used)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(target, { target = it; useGlobal = false; saved = false }, label = { Text("Target distance (0 for none)") },
+        OutlinedTextField(target, { target = it; useGlobal = false; saved = false }, label = { Text(if (protection) "Target distance (0 for none)" else "Target distance (not used)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
         Explain(title = "Distances", words = if (unit == "price") "A distance from entry, not a stop price: 5 puts the stop 5 below a buy."
             else "Distances use this market’s broker pip size. Risk sizing is before fees.")
         Button(onClick = {
             if (useGlobal && symbol != "GLOBAL") prefs.clearQuickTradeOverride(symbol) else prefs.saveQuickTrade(symbol, value)
-            if (switches) { prefs.oneClick = oneClick; prefs.quickTradeProtection = protection }; saved = true; onSaved()
+            if (switches) { if (oneClick != prefs.oneClick) prefs.oneClick = oneClick; prefs.quickTradeProtection = protection }; saved = true; onSaved()
         },
             enabled = value.valid, modifier = Modifier.fillMaxWidth()) { Text(if (saved) "Saved" else "Save quick trade") }
         if (!value.valid) Text("Enter a size and a stop distance above zero; the target may be zero.", color = WarnAmber)

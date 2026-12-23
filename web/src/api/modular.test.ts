@@ -1,5 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
-import { createModularClient } from "./modular";
+import { batchWords, createModularClient } from "./modular";
+
+describe("batches", () => {
+  it("sends the distance the engine needs to move winners to breakeven", async () => {
+    const core = vi.fn(async () => ({ ok: true }) as never);
+    await createModularClient({ core }).runBatch("move_winners_to_be");
+    expect(core).toHaveBeenCalledWith("/orders/batch", expect.anything(), "POST", { kind: "move_winners_to_be", cushion_price: 0 });
+  });
+
+  it("names every part the broker refused", () => {
+    expect(batchWords("Close winners", { ok: true, executed: [{ ok: true, ticket: 1 }] })).toBe("Close winners: 1 done.");
+    expect(batchWords("Close winners", { ok: true, executed: [] })).toBe("Close winners: nothing to do.");
+    expect(batchWords("Close winners", { ok: false, executed: [{ ok: true, ticket: 1 }, { ok: false, ticket: 2, error: "market closed" }] }))
+      .toBe("Close winners: 1 done, 1 did not go through: #2 (market closed).");
+  });
+});
 
 describe("createModularClient", () => {
   it("routes propguard, batch kill-switch, scanner, analytics and execution quality calls cleanly", async () => {
@@ -16,7 +31,7 @@ describe("createModularClient", () => {
     await client.getScannerMatrix(["XAUUSD", "BTCUSD"]);
     await client.getExcursion(30);
     await client.getExecutionQuality();
-    await client.flipPosition(42, 2.5);
+    await client.flipPosition(42);
 
     expect(calls.map((c) => `${c.method ?? "GET"} ${c.path}`)).toEqual([
       "GET /propguard",

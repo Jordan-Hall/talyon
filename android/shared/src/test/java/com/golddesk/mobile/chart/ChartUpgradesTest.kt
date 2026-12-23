@@ -84,6 +84,9 @@ class ChartUpgradesTest {
         assertNotNull(signals.first().suggestedSwingStop)
         assertTrue(signals.first().suggestedSwingStop!! > pos.sl)
         assertTrue(signals.first().canBankHalf)
+        // The price is already under the swing: a buy's stop there would be above the market.
+        val under = ProfitRadar.analyze(listOf(pos), markup, emptyList(), goldSpec, nowMs = 1_400_000L, symbolFilter = "XAUUSD", bid = 2641.0, ask = 2641.2)
+        assertEquals(null, under.first().suggestedSwingStop)
 
         val news = listOf(CalendarReading(name = "US CPI", currency = "USD", importance = "high", timestamp = 1_500.0, released = false))
         val newsSig = ProfitRadar.analyze(listOf(pos), markup, news, goldSpec, nowMs = 1_000_000L, symbolFilter = "XAUUSD")

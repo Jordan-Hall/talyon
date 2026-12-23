@@ -874,11 +874,32 @@ DEFINE FIELD OVERWRITE profit_target_pct ON paper_accounts TYPE number DEFAULT 0
 DEFINE FIELD OVERWRITE status ON paper_accounts TYPE string DEFAULT "active";
 DEFINE FIELD OVERWRITE created_ms ON paper_accounts TYPE int;
 DEFINE FIELD OVERWRITE updated_ms ON paper_accounts TYPE int;
+DEFINE FIELD OVERWRITE config_version ON paper_accounts TYPE int DEFAULT 0;
+DEFINE FIELD OVERWRITE settings_json ON paper_accounts TYPE string DEFAULT "{}";
+DEFINE FIELD OVERWRITE rulebook_json ON paper_accounts TYPE string DEFAULT "[]";
 DEFINE INDEX OVERWRITE paper_accounts_user ON paper_accounts FIELDS tenant_id, user_id;
 -- CHECK (length(name) BETWEEN 1 AND 80)
 -- CHECK (currency IN ('USD','GBP','EUR'))
 -- CHECK (starting_balance > 0)
 -- CHECK (status IN ('active','breached','passed'))
+
+-- ---- paper_orders (key: integer record id) ----
+DEFINE TABLE OVERWRITE paper_orders SCHEMAFULL;
+DEFINE FIELD OVERWRITE account_id ON paper_orders TYPE int;
+DEFINE FIELD OVERWRITE tenant_id ON paper_orders TYPE string;
+DEFINE FIELD OVERWRITE user_id ON paper_orders TYPE int;
+DEFINE FIELD OVERWRITE symbol ON paper_orders TYPE string;
+DEFINE FIELD OVERWRITE kind ON paper_orders TYPE string;
+DEFINE FIELD OVERWRITE volume ON paper_orders TYPE number;
+DEFINE FIELD OVERWRITE price ON paper_orders TYPE number;
+DEFINE FIELD OVERWRITE sl ON paper_orders TYPE number DEFAULT 0.0f;
+DEFINE FIELD OVERWRITE tp ON paper_orders TYPE number DEFAULT 0.0f;
+DEFINE FIELD OVERWRITE created_ms ON paper_orders TYPE int;
+DEFINE FIELD OVERWRITE comment ON paper_orders TYPE string DEFAULT "";
+DEFINE INDEX OVERWRITE paper_orders_account ON paper_orders FIELDS account_id;
+-- CHECK (kind IN ('buy_limit','buy_stop','sell_limit','sell_stop'))
+-- CHECK (volume > 0)
+-- CHECK (price > 0)
 
 -- ---- paper_positions (key: integer record id) ----
 DEFINE TABLE OVERWRITE paper_positions SCHEMAFULL;
@@ -897,6 +918,15 @@ DEFINE INDEX OVERWRITE paper_positions_account ON paper_positions FIELDS account
 -- CHECK (side IN ('buy','sell'))
 -- CHECK (volume > 0)
 -- CHECK (entry_price > 0)
+
+-- ---- paper_requests (key: [account_id, request_id]) ----
+DEFINE TABLE OVERWRITE paper_requests SCHEMAFULL;
+DEFINE FIELD OVERWRITE account_id ON paper_requests TYPE int;
+DEFINE FIELD OVERWRITE request_id ON paper_requests TYPE string;
+DEFINE FIELD OVERWRITE sent ON paper_requests TYPE string;
+DEFINE FIELD OVERWRITE answer ON paper_requests TYPE string;
+DEFINE FIELD OVERWRITE created_ms ON paper_requests TYPE int;
+DEFINE INDEX OVERWRITE paper_requests_pk ON paper_requests FIELDS account_id, request_id UNIQUE;
 
 -- ---- paper_trades (key: integer record id) ----
 DEFINE TABLE OVERWRITE paper_trades SCHEMAFULL;
@@ -1848,6 +1878,24 @@ DEFINE EVENT OVERWRITE fk_paper_accounts_1 ON TABLE paper_accounts WHEN ($event 
 DEFINE EVENT OVERWRITE fk_paper_accounts_1_parent ON TABLE tenants WHEN $event = "DELETE" THEN {
     IF count(SELECT VALUE id FROM paper_accounts WHERE tenant_id = record::id($before.id) LIMIT 1) > 0 { THROW "FOREIGN KEY constraint failed: paper_accounts still points at tenants" };
 };
+DEFINE EVENT OVERWRITE fk_paper_orders_0 ON TABLE paper_orders WHEN ($event = "CREATE" OR ($event = "UPDATE" AND ($before.user_id != $after.user_id))) AND $after.user_id != NONE THEN {
+    IF count(SELECT VALUE id FROM users WHERE id = type::record('users', $after.user_id) LIMIT 1) = 0 { THROW "FOREIGN KEY constraint failed: paper_orders.user_id -> users" };
+};
+DEFINE EVENT OVERWRITE fk_paper_orders_0_parent ON TABLE users WHEN $event = "DELETE" THEN {
+    DELETE paper_orders WHERE user_id = record::id($before.id);
+};
+DEFINE EVENT OVERWRITE fk_paper_orders_1 ON TABLE paper_orders WHEN ($event = "CREATE" OR ($event = "UPDATE" AND ($before.tenant_id != $after.tenant_id))) AND $after.tenant_id != NONE THEN {
+    IF count(SELECT VALUE id FROM tenants WHERE id = type::record('tenants', $after.tenant_id) LIMIT 1) = 0 { THROW "FOREIGN KEY constraint failed: paper_orders.tenant_id -> tenants" };
+};
+DEFINE EVENT OVERWRITE fk_paper_orders_1_parent ON TABLE tenants WHEN $event = "DELETE" THEN {
+    IF count(SELECT VALUE id FROM paper_orders WHERE tenant_id = record::id($before.id) LIMIT 1) > 0 { THROW "FOREIGN KEY constraint failed: paper_orders still points at tenants" };
+};
+DEFINE EVENT OVERWRITE fk_paper_orders_2 ON TABLE paper_orders WHEN ($event = "CREATE" OR ($event = "UPDATE" AND ($before.account_id != $after.account_id))) AND $after.account_id != NONE THEN {
+    IF count(SELECT VALUE id FROM paper_accounts WHERE id = type::record('paper_accounts', $after.account_id) LIMIT 1) = 0 { THROW "FOREIGN KEY constraint failed: paper_orders.account_id -> paper_accounts" };
+};
+DEFINE EVENT OVERWRITE fk_paper_orders_2_parent ON TABLE paper_accounts WHEN $event = "DELETE" THEN {
+    DELETE paper_orders WHERE account_id = record::id($before.id);
+};
 DEFINE EVENT OVERWRITE fk_paper_positions_0 ON TABLE paper_positions WHEN ($event = "CREATE" OR ($event = "UPDATE" AND ($before.user_id != $after.user_id))) AND $after.user_id != NONE THEN {
     IF count(SELECT VALUE id FROM users WHERE id = type::record('users', $after.user_id) LIMIT 1) = 0 { THROW "FOREIGN KEY constraint failed: paper_positions.user_id -> users" };
 };
@@ -1865,6 +1913,12 @@ DEFINE EVENT OVERWRITE fk_paper_positions_2 ON TABLE paper_positions WHEN ($even
 };
 DEFINE EVENT OVERWRITE fk_paper_positions_2_parent ON TABLE paper_accounts WHEN $event = "DELETE" THEN {
     DELETE paper_positions WHERE account_id = record::id($before.id);
+};
+DEFINE EVENT OVERWRITE fk_paper_requests_0 ON TABLE paper_requests WHEN ($event = "CREATE" OR ($event = "UPDATE" AND ($before.account_id != $after.account_id))) AND $after.account_id != NONE THEN {
+    IF count(SELECT VALUE id FROM paper_accounts WHERE id = type::record('paper_accounts', $after.account_id) LIMIT 1) = 0 { THROW "FOREIGN KEY constraint failed: paper_requests.account_id -> paper_accounts" };
+};
+DEFINE EVENT OVERWRITE fk_paper_requests_0_parent ON TABLE paper_accounts WHEN $event = "DELETE" THEN {
+    DELETE paper_requests WHERE account_id = record::id($before.id);
 };
 DEFINE EVENT OVERWRITE fk_paper_trades_0 ON TABLE paper_trades WHEN ($event = "CREATE" OR ($event = "UPDATE" AND ($before.user_id != $after.user_id))) AND $after.user_id != NONE THEN {
     IF count(SELECT VALUE id FROM users WHERE id = type::record('users', $after.user_id) LIMIT 1) = 0 { THROW "FOREIGN KEY constraint failed: paper_trades.user_id -> users" };

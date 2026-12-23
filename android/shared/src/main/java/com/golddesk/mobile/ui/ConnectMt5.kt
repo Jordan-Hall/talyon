@@ -110,11 +110,11 @@ fun defaultConnectionMode(signedIn: Boolean = false): ConnectionMode = Connectio
 
 /** What the form says when the MT5 emulator is chosen without a brand sign-in. */
 fun emulatorNeedsSignIn(brand: String): String =
-    "Sign in to $brand first: the MT5 emulator gets its connection details from your $brand account. The web terminal can watch an account but cannot place trades yet."
+    "Sign in to $brand first. Your $brand account gives the phone what it needs to connect to your broker."
 
 /** Why the MT5 emulator could not be set up for [server], without pointing anyone at the read-only web terminal. */
 fun emulatorUnavailable(server: String, brand: String, reason: String?): String =
-    "The MT5 emulator is not ready for $server yet, so this account cannot place trades from the phone. " +
+    "$brand cannot connect to $server yet, so this account cannot place trades from the phone. " +
         (reason?.takeIf { it.isNotBlank() }?.let { "$it " } ?: "") +
         "Try again later, or ask $brand to add $server."
 

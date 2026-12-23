@@ -1,404 +1,476 @@
 import DeskKit
-import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// A brand's administration inside the app: only the lists the signed-in
-/// role may use (`/v1/me/capabilities`), each row with one action. The hub
-/// checks every call again; a refusal is shown in its own words.
+/// A brand's administration inside the app: only the parts the signed-in role
+/// may use. The hub checks every call again; a refusal is shown in its own words.
 struct HubAdminView: View {
     @EnvironmentObject private var hub: HubModel
+    @State private var find = ""
+    @State private var powers: AdminPowers?
+    @State private var brands: [AdminBrand] = []
+    /// The brand being managed when it is not your own.
+    @State private var acting: String?
+    @State private var problem: String?
+
+    private var seat: AdminSeat? {
+        guard let client = hub.client, var powers else { return nil }
+        if let acting {
+            guard let other = brands.first(where: { $0.id == acting }) else { return nil }
+            powers.brand = other
+        }
+        return AdminSeat(desk: AdminDesk(client, tenant: acting), powers: powers)
+    }
+
+    private var sections: [HubAdminSection] {
+        guard let powers else { return [] }
+        let words = find.lowercased().split(separator: " ")
+        return HubAdminSection.visible(Array(powers.held)).filter { s in
+            // The platform's own lists belong to no one brand.
+            (acting == nil || s.group != "Platform") && words.allSatisfy { "\(s.title) \(s.group) \(s.purpose)".lowercased().contains($0) }
+        }
+    }
 
     var body: some View {
-        List {
-            if hub.permissions.sections.isEmpty {
-                EmptyCard(title: "Nothing to manage",
-                          message: "Your role at \(hub.brandName) has no administration. An owner can give you more.")
-                    .listRowBackground(Color.clear)
-            }
-            ForEach(hub.permissions.sections) { section in
-                NavigationLink {
-                    destination(section)
-                } label: {
-                    SettingsLinkLabel(title: section.title, summary: summary(section))
+        MemberPage(why: "Admin is for the brand\u{2019}s team.") {
+            if let problem { ProblemLine(problem); WideButton("Try again") { Task { await load() } } }
+            if let powers {
+                Card("Managing \(seat?.powers.brand.name ?? powers.brand.name)", note: acting == nil ? "Your team, members and brand settings." : "You are working in another brand. Changes apply to it.") {
+                    if powers.otherBrands, brands.count > 1 {
+                        Picker("Brand", selection: $acting) {
+                            Text("\(powers.brand.name) (yours)").tag(String?.none)
+                            ForEach(brands.filter { $0.id != powers.brand.id }) { Text($0.name).tag(String?.some($0.id)) }
+                        }
+                        .longPicker()
+                        .frame(minHeight: Theme.minTap)
+                    }
+                }
+                TextField("Search admin", text: $find).asTyped().autocorrectionDisabled().fieldBox()
+                let shown = sections
+                if shown.isEmpty { AdminEmpty(find.isEmpty ? "Your role has nothing to manage here. An owner can give you more." : "Nothing found for \u{201C}\(find)\u{201D}.") }
+                if let seat {
+                    ForEach(HubAdminSection.groups, id: \.self) { group in
+                        let part = shown.filter { $0.group == group }
+                        if !part.isEmpty { Card(group) { ForEach(part) { s in AdminRow(title: s.title, line: s.purpose) { page(s, seat) } } } }
+                    }
+                }
+            } else if problem == nil { ProgressView().frame(maxWidth: .infinity) }
+        }
+        .refreshable { await load() }
+        .task(id: hub.signedIn) { await load() }
+    }
+
+    @ViewBuilder private func page(_ s: HubAdminSection, _ seat: AdminSeat) -> some View {
+        switch s {
+        case .members: AdminMembersView(seat: seat)
+        case .users: AdminUsersView(seat: seat)
+        case .roles: AdminRolesView(seat: seat)
+        case .accounts: AdminAccountsView(seat: seat)
+        case .channels: AdminChannelsView(seat: seat)
+        case .profiles: AdminProfilesView(seat: seat)
+        case .live: AdminCallsView(seat: seat)
+        case .events: AdminEventsView(seat: seat)
+        case .traders: AdminTradersView(seat: seat)
+        case .training: AdminTrainingView(seat: seat)
+        case .branding: AdminBrandingView(seat: seat) { Task { await load() } }
+        case .telegram: AdminBotView(seat: seat)
+        case .audit: AdminAuditView(seat: seat, platform: false)
+        case .brands: AdminBrandsView(seat: seat)
+        case .partners: AdminPartnersView(seat: seat)
+        case .platformChannels: AdminPlatformChannelsView(seat: seat)
+        case .platformAudit: AdminAuditView(seat: seat, platform: true)
+        }
+    }
+
+    private func load() async {
+        guard hub.signedIn, let client = hub.client else { return }
+        do {
+            let now = try await AdminDesk(client).powers()
+            powers = now
+            brands = now.otherBrands ? try await AdminDesk(client).brands() : []
+            problem = nil
+        } catch { if !Task.isCancelled { problem = HubWords.problem(error, brand: hub.brandName) } }
+        await hub.refreshAccount()
+    }
+}
+
+// MARK: - members
+
+private struct AdminMembersView: View {
+    var seat: AdminSeat
+    @State private var typed = ""
+    @State private var find = ""
+
+    var body: some View {
+        AdminPage(title: "Members") {
+            FindBox("Name, email or number", typed: $typed, find: $find)
+            AdminLoad(key: find) { try await seat.desk.members(find) } content: { list, again in
+                if seat.can("users.manage") { Card { AdminRow(title: "Add a member", line: "Their contacts and MT5 numbers") { MemberForm(seat: seat, member: nil, changed: again) } } }
+                if list.isEmpty { AdminEmpty("No members match.") }
+                ForEach(list) { m in
+                    Card(m.name.isEmpty ? m.email : m.name, note: [m.email, m.removed ? "\u{2715} Removed" : m.state].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")) {
+                        Text(m.receives ? "\u{2713} Receives signals" : "\u{25CB} No signals").textRole(.bodyM)
+                        KeyValueRow(key: "MT5", value: m.logins.isEmpty ? "None" : m.logins.joined(separator: ", "))
+                        KeyValueRow(key: "WhatsApp", value: m.whatsapp.isEmpty ? "Not set" : m.whatsapp)
+                        KeyValueRow(key: "Telegram", value: (m.telegram.isEmpty ? "Not set" : m.telegram) + (m.linked ? ", linked" : ""))
+                        if seat.can("users.manage") {
+                            AdminRow(title: "Edit") { MemberForm(seat: seat, member: m, changed: again) }
+                            AdminAct(m.removed ? "Restore this member" : "Remove this member", m.removed ? .plain : .danger,
+                                     ask: m.removed ? "They get their access back." : "They lose their signals and the Telegram groups. You can restore them later.") {
+                                try await seat.desk.setMember(m.id, removed: !m.removed); again()
+                            }
+                        }
+                    }
                 }
             }
         }
-        .navigationTitle("Brand administration")
-        .task { await hub.refreshAccount() }
-    }
-
-    @ViewBuilder private func destination(_ s: HubAdminSection) -> some View {
-        switch s {
-        case .users: HubUsersView()
-        case .accounts: HubAccountsQueueView()
-        case .channels: HubChannelsView()
-        case .audit: HubAuditView()
-        case .branding: HubBrandingView()
-        }
-    }
-
-    private func summary(_ s: HubAdminSection) -> String {
-        switch s {
-        case .users: return hub.permissions.changesRoles ? "Who has a login, and their role" : "Who has a login"
-        case .accounts: return "The MT5 accounts members have added"
-        case .channels: return "Channels offered to \(hub.brandName), and who gets each"
-        case .audit: return "Every change, who made it and when"
-        case .branding: return "Name, colour, logo and sign-up"
-        }
     }
 }
 
-/// Loads a list, and says what went wrong in the app's voice.
-@MainActor
-private func adminLoad<T>(_ hub: HubModel, _ work: (HubClient) async throws -> T) async -> (T?, String?) {
-    guard let client = hub.client else { return (nil, "Not signed in.") }
-    do {
-        return (try await work(client), nil)
-    } catch {
-        return (nil, HubWords.problem(error, brand: hub.brandName))
-    }
-}
-
-private struct ProblemText: View {
-    var text: String?
+/// A search that is sent when it is finished, not at each letter.
+struct FindBox: View {
+    var prompt: String
+    @Binding var typed: String
+    @Binding var find: String
+    init(_ prompt: String, typed: Binding<String>, find: Binding<String>) { self.prompt = prompt; _typed = typed; _find = find }
     var body: some View {
-        if let text {
-            HStack(alignment: .top, spacing: Theme.Space.s) {
-                ToneMark(tone: .caution, color: Theme.caution, size: 10).padding(.top, Theme.Space.xs)
-                Text(text).textRole(.bodyM)
-            }
+        HStack {
+            TextField(prompt, text: $typed).asTyped().autocorrectionDisabled().fieldBox().onSubmit { find = typed }
+            Button("Find") { find = typed }.buttonStyle(.bordered).frame(minHeight: Theme.minTap)
         }
+        .onChange(of: typed) { _, now in if now.isEmpty { find = "" } }
     }
 }
 
-private let adminTime: DateFormatter = {
-    let f = DateFormatter()
-    f.locale = Locale(identifier: "en_GB")
-    f.dateFormat = "d MMM HH:mm"
-    return f
-}()
+private struct MemberForm: View {
+    var seat: AdminSeat
+    var member: AdminMember?
+    var changed: () -> Void
+    @State private var name = ""
+    @State private var email = ""
+    @State private var whatsapp = ""
+    @State private var telegram = ""
+    @State private var accounts = ""
+    @State private var password: String?
+
+    var body: some View {
+        AdminPage(title: member == nil ? "Add a member" : "Edit member") {
+            Card {
+                AdminField("Name", $name)
+                if member == nil { AdminField("Email", $email, keys: .email) }
+                AdminField("WhatsApp", $whatsapp, hint: "The full number, with the country.")
+                AdminField("Telegram username", $telegram, keys: .letters)
+                if member == nil { AdminField("MT5 account numbers", $accounts, hint: "Put a space or comma between them.", keys: .times) }
+                AdminAct("Save", .main, done: "Saved") {
+                    if let member { try await seat.desk.changeMember(member.id, name: name, whatsapp: whatsapp, telegram: telegram) }
+                    else { password = try await seat.desk.addMember(name: name, email: email, whatsapp: whatsapp, telegram: telegram, accounts: accounts) }
+                    changed()
+                }
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if let password { NewPassword(password: password) }
+        }
+        .onAppear { if let member, name.isEmpty { name = member.name; whatsapp = member.whatsapp; telegram = member.telegram } }
+    }
+}
 
 // MARK: - users
 
-struct HubUsersView: View {
-    @EnvironmentObject private var hub: HubModel
-    @State private var users: [HubUser] = []
-    @State private var query = ""
-    @State private var problem: String?
+private struct AdminUsersView: View {
+    var seat: AdminSeat
+    @State private var typed = ""
+    @State private var find = ""
+    @State private var month = Calendar.current.date(byAdding: .month, value: -1, to: Date()) ?? Date()
 
-    var body: some View {
-        List {
-            ProblemText(text: problem)
-            ForEach(users) { u in
-                NavigationLink {
-                    HubUserView(user: u)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(u.name.isEmpty ? u.email : u.name).textRole(.titleM)
-                        Text("\(u.email) \u{00B7} \(u.roleName.isEmpty ? u.role : u.roleName)\(u.status == "disabled" ? " \u{00B7} disabled" : "")")
-                            .textRole(.bodyS).foregroundStyle(Theme.textMuted)
-                    }
-                    .frame(minHeight: Theme.minTap, alignment: .leading)
-                }
-            }
-        }
-        .searchable(text: $query, prompt: "Email or name")
-        .onSubmit(of: .search) { Task { await load() } }
-        .navigationTitle("Users")
-        .task { await load() }
-        .refreshable { await load() }
+    private var monthKey: String {
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: month)
+        return String(format: "%04d-%02d", c.year ?? 2026, c.month ?? 1)
     }
 
-    private func load() async {
-        let (list, p) = await adminLoad(hub) { try await $0.users(query: query) }
-        if let list { users = list }
-        problem = p
+    var body: some View {
+        AdminPage(title: "Users") {
+            FindBox("Email or name", typed: $typed, find: $find)
+            AdminLoad(key: find) { try await seat.desk.users(find) } content: { list, again in
+                if seat.can("users.manage") { Card { AdminRow(title: "Add a user", line: "A login, with a role") { UserForm(seat: seat, changed: again) } } }
+                if list.isEmpty { AdminEmpty("No users match.") } else {
+                    Card { ForEach(list) { u in
+                        AdminRow(title: u.title, line: [u.email, u.roleName.isEmpty ? u.role : u.roleName, u.trader ? "trader" : "", u.active ? "" : "\u{2715} switched off"].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")) {
+                            AdminUserView(seat: seat, user: u, changed: again)
+                        }
+                    } }
+                }
+            }
+            Card("Order flow use", note: "Who used it in a month, as a table file.") {
+                DatePicker("A day in the month", selection: $month, in: ...Date(), displayedComponents: .date)
+                AdminFile(title: "Get \(DayWords.month(month))", name: "order-flow-\(monthKey).csv") { try await seat.desk.orderFlowUse(monthKey) }.id(monthKey)
+            }
+        }
     }
 }
 
-/// One user: their role (changed only to a role the hub says you may give)
-/// and the channels granted to them.
-struct HubUserView: View {
-    @EnvironmentObject private var hub: HubModel
-    var user: HubUser
-    @State private var role: String = ""
+private struct UserForm: View {
+    var seat: AdminSeat
+    var changed: () -> Void
+    @State private var name = ""
+    @State private var email = ""
+    @State private var telegram = ""
+    @State private var role = "customer"
     @State private var roles: [HubRole] = []
-    @State private var offers: [HubOffer] = []
-    @State private var grants: [HubGrant] = []
-    @State private var problem: String?
-    @State private var notice: String?
+    @State private var password: String?
 
     var body: some View {
-        List {
-            Section {
-                KeyValueRow(key: "Email", value: user.email)
-                KeyValueRow(key: "Role", value: roles.first { $0.key == role }?.name ?? role)
-                ProblemText(text: problem)
-                if let notice { Text(notice).textRole(.bodyM) }
+        AdminPage(title: "Add a user") {
+            Card {
+                AdminField("Name", $name)
+                AdminField("Email", $email, keys: .email)
+                AdminField("Telegram username", $telegram, keys: .letters)
+                if !roles.isEmpty {
+                    Text("Role").textRole(.titleS)
+                    ChoiceList(options: [(value: "customer", label: "Member")] + roles.filter { $0.editableByYou && $0.key != "customer" }.map { (value: $0.key, label: $0.name) }, selection: $role)
+                }
+                AdminAct("Make the login", .main, done: "Added") { password = try await seat.desk.addUser(name: name, email: email, telegram: telegram, role: role); changed() }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || !email.contains("@"))
             }
-            let assignable = hub.permissions.assignable(roles).filter { $0.key != role }
-            if !assignable.isEmpty {
-                Section {
-                    ForEach(assignable) { r in
-                        Button("Make \(r.name.isEmpty ? r.key : r.name)") { setRole(r) }
-                            .frame(minHeight: Theme.minTap)
+            if let password { NewPassword(password: password) }
+        }
+        .task { if seat.can("users.promote"), let list = try? await seat.desk.roles() { roles = list } }
+    }
+}
+
+private struct AdminUserView: View {
+    var seat: AdminSeat
+    @State var user: AdminUser
+    var changed: () -> Void
+    @State private var role = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        AdminPage(title: user.title) {
+            Card(user.title, note: user.email) {
+                KeyValueRow(key: "Role", value: user.roleName.isEmpty ? user.role : user.roleName)
+                KeyValueRow(key: "Sign-in", value: user.active ? "\u{2713} On" : "\u{2715} Off")
+                KeyValueRow(key: "Trader", value: user.trader ? "\u{2713} Yes" : "No")
+            }
+            if seat.can("users.promote") { roles }
+            if seat.can("channels.grant") { channels }
+            if seat.can("users.manage") {
+                Card("Sign-in") {
+                    AdminAct(user.trader ? "Stop listing as a trader" : "List as a trader", ask: user.trader ? "Their profile and shared charts stop showing to members." : "Members see their profile, and they can share charts.") {
+                        try await seat.desk.setTrader(user.id, !user.trader); user.trader.toggle(); changed()
                     }
-                } header: {
-                    Text("Change role")
-                } footer: {
-                    Text("Only roles no higher than yours are offered. It takes effect on their next request.")
+                    AdminAct("Email a password reset", ask: "\(user.email) gets a code to choose a new password.", done: "Sent") { try await seat.desk.sendReset(user.id) }
+                    AdminAct("Turn off two-step sign-in", .danger, ask: "Their authenticator, email codes and recovery codes stop working and every device is signed out. Make sure it is really them first.", done: "Turned off") { try await seat.desk.resetTwoStep(user.id) }
+                    AdminAct(user.active ? "Switch off this login" : "Switch on this login", user.active ? .danger : .plain, ask: user.active ? "They cannot sign in until you switch it on again." : "They can sign in again.") {
+                        try await seat.desk.setActive(user.id, !user.active); user.status = user.active ? "disabled" : "active"; changed()
+                    }
                 }
             }
-            if hub.permissions.grantsChannels && !offers.isEmpty {
-                Section {
-                    ForEach(offers) { o in
-                        let grant = grants.first { $0.channelId == o.channelId }
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(o.name).textRole(.titleM)
-                                Text(grantWords(grant, access: o.access)).textRole(.bodyS).foregroundStyle(Theme.textMuted)
-                            }
-                            Spacer()
-                            Button(grant?.allow == true ? "Take away" : "Grant") { setGrant(o, allow: grant?.allow != true) }
-                                .buttonStyle(.bordered)
-                                .frame(minHeight: Theme.minTap)
+            if seat.can("sessions.revoke") { AdminAct("Sign out all their devices", .danger, ask: "They have to sign in again everywhere.", done: "Signed out") { try await seat.desk.signOut(user.id) } }
+            if seat.can("push.manage") { devices }
+            if seat.can("users.manage") {
+                Card("Their data") {
+                    AdminFile(title: "Get everything held about them", name: "user-\(user.id)-data.json", ask: "Make sure the request came from them, and send the file to them safely.") { try await seat.desk.userData(user.id) }
+                    AdminAct("Erase this user for good", .danger, ask: "This erases their sign-in, name, email, contacts, MT5 numbers, journal, charts, scripts, bookings and alerts. It cannot be undone.") {
+                        try await seat.desk.erase(user.id); changed(); dismiss()
+                    }
+                }
+            }
+        }
+        .onAppear { if role.isEmpty { role = user.role } }
+    }
+
+    private var roles: some View {
+        AdminLoad { try await seat.desk.roles() } content: { list, _ in
+            let offered = list.filter { $0.editableByYou || $0.key == user.role }
+            Card("Role", note: "Only roles no higher than yours can be given. It takes effect at their next step.") {
+                ChoiceList(options: offered.map { (value: $0.key, label: $0.name) }, selection: $role)
+                if role != user.role, !role.isEmpty, let next = offered.first(where: { $0.key == role }) {
+                    AdminAct("Change to \(next.name)", .main, ask: "\(user.title) changes from \(user.roleName.isEmpty ? user.role : user.roleName) to \(next.name).") {
+                        try await seat.desk.setRole(user.id, role); user.role = role; user.roleName = next.name; changed()
+                    }
+                }
+            }
+        }
+    }
+
+    private var channels: some View {
+        AdminLoad { (offers: try await seat.desk.offers(), access: try await seat.desk.access(user.id)) } content: { got, again in
+            Card("Channels", note: got.offers.isEmpty ? "This brand has no channels yet." : "What they receive, and what you have set.") {
+                ForEach(got.offers) { o in
+                    let given = got.access.given[o.id]
+                    VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                        Text(o.title).textRole(.titleS)
+                        Text("\(got.access.receives.contains(o.id) ? "\u{2713} Receives it" : "\u{25CB} Does not receive it")\(given == false ? ", because you refused it" : "")").textRole(.bodyS).foregroundStyle(Theme.textMuted)
+                        if given != nil { AdminAct(given == true ? "Take it away" : "Stop refusing it") { try await seat.desk.setAccess(user.id, o.id, nil); again() } }
+                        if given != true { AdminAct("Give it") { try await seat.desk.setAccess(user.id, o.id, true); again() } }
+                        if given != false { AdminAct("Refuse it", .danger, ask: "They will not get \(o.title), even if their account would normally receive it.") { try await seat.desk.setAccess(user.id, o.id, false); again() } }
+                    }
+                }
+            }
+        }
+    }
+
+    private var devices: some View {
+        AdminLoad { try await seat.desk.devices(user.id) } content: { list, again in
+            Card("Devices that get messages") {
+                if list.isEmpty { AdminEmpty("None.") }
+                ForEach(list) { d in
+                    KeyValueRow(key: d.kind, value: "Added \(DayWords.when(d.addedMs))")
+                    AdminAct("Remove it", .danger, ask: "It stops getting messages until they sign in on it again.") { try await seat.desk.removeDevice(user.id, d.id); again() }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - roles
+
+private struct AdminRolesView: View {
+    var seat: AdminSeat
+    var body: some View {
+        AdminPage(title: "Roles") {
+            AdminLoad { try await seat.desk.roles() } content: { list, again in
+                Card { AdminRow(title: "Add a role", line: "Choose what it may do") { RoleForm(seat: seat, role: nil, changed: again) } }
+                ForEach(list) { r in
+                    Card(r.name, note: "\(r.users) \(r.users == 1 ? "person" : "people")") {
+                        Text(r.capabilities.isEmpty ? "No team powers." : r.capabilities.map(PowerWords.label).joined(separator: ", ") + ".").textRole(.bodyM).fixedSize(horizontal: false, vertical: true)
+                        if r.editableByYou {
+                            AdminRow(title: "Edit") { RoleForm(seat: seat, role: r, changed: again) }
+                            if !r.builtin { AdminAct("Delete this role", .danger, ask: "Only a role nobody has can be deleted.") { try await seat.desk.removeRole(r.key); again() } }
                         }
                     }
-                } header: {
-                    Text("Channel access")
                 }
             }
         }
-        .navigationTitle(user.name.isEmpty ? user.email : user.name)
-        .task { await load() }
-    }
-
-    private func grantWords(_ g: HubGrant?, access: String) -> String {
-        switch g?.allow {
-        case true?: return "\u{2713} Granted"
-        case false?: return "\u{2715} Denied"
-        default: return "\u{25CB} Not granted"
-        }
-    }
-
-    private func load() async {
-        role = user.role
-        var problems: [String] = []
-        if hub.permissions.changesRoles {
-            let (r, p) = await adminLoad(hub) { try await $0.roles() }
-            roles = r ?? []
-            if let p { problems.append(p) }
-        }
-        if hub.permissions.grantsChannels {
-            let (o, p1) = await adminLoad(hub) { try await $0.adminChannels() }
-            offers = o ?? []
-            let (g, p2) = await adminLoad(hub) { try await $0.grants(user: user.id) }
-            grants = g ?? []
-            problems += [p1, p2].compactMap { $0 }
-        }
-        problem = problems.first
-    }
-
-    private func setRole(_ r: HubRole) {
-        Task {
-            let (done, p) = await adminLoad(hub) { try await $0.setRole(user: user.id, role: r.key) }
-            problem = p
-            if done != nil {
-                role = r.key
-                notice = "\(user.email) is now \(r.name)"
-            }
-        }
-    }
-
-    private func setGrant(_ o: HubOffer, allow: Bool) {
-        Task {
-            let (done, p) = await adminLoad(hub) { (client: HubClient) async throws -> Void in
-                if allow { try await client.setGrant(user: user.id, channel: o.channelId, allow: true) }
-                else { try await client.removeGrant(user: user.id, channel: o.channelId) }
-            }
-            problem = p
-            if done != nil {
-                let (g, _) = await adminLoad(hub) { try await $0.grants(user: user.id) }
-                grants = g ?? grants
-            }
-        }
     }
 }
 
-// MARK: - MT5 accounts
-
-struct HubAccountsQueueView: View {
-    @EnvironmentObject private var hub: HubModel
-    @State private var accounts: [HubAccount] = []
-    @State private var problem: String?
-
-    var body: some View {
-        List {
-            ProblemText(text: problem)
-            if accounts.isEmpty && problem == nil {
-                Text("No accounts yet. An account a customer adds in the app shows here.")
-                    .textRole(.bodyS).foregroundStyle(Theme.textMuted)
-            }
-            ForEach(accounts) { row($0) }
-        }
-        .navigationTitle("MT5 accounts")
-        .task { await load() }
-        .refreshable { await load() }
-    }
-
-    private func row(_ a: HubAccount) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            Text("\(String(a.login)) \u{00B7} \(a.server)").textRole(.titleM).figures()
-            Text(HubWords.accountKind(a)).textRole(.bodyS).foregroundStyle(Theme.textMuted)
-        }
-        .padding(.vertical, Theme.Space.xs)
-    }
-
-    private func load() async {
-        let (list, p) = await adminLoad(hub) { try await $0.adminAccounts() }
-        if let list { accounts = list }
-        problem = p
-    }
-}
-
-// MARK: - channels
-
-struct HubChannelsView: View {
-    @EnvironmentObject private var hub: HubModel
-    @State private var offers: [HubOffer] = []
-    @State private var problem: String?
-
-    var body: some View {
-        List {
-            ProblemText(text: problem)
-            if offers.isEmpty && problem == nil {
-                Text("No channels yet. The platform offers channels to \(hub.brandName); they show here when it does.")
-                    .textRole(.bodyS).foregroundStyle(Theme.textMuted)
-            }
-            ForEach(offers) { o in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(o.label.isEmpty ? o.name : o.label).textRole(.titleM)
-                    Text("Only customers you grant it to" + (o.live ? "" : " \u{00B7} switched off"))
-                        .textRole(.bodyS).foregroundStyle(Theme.textMuted)
-                }
-                .frame(minHeight: Theme.minTap, alignment: .leading)
-            }
-        }
-        .navigationTitle("Channel access")
-        .task {
-            let (list, p) = await adminLoad(hub) { try await $0.adminChannels() }
-            offers = list ?? []
-            problem = p
-        }
-    }
-}
-
-// MARK: - audit
-
-struct HubAuditView: View {
-    @EnvironmentObject private var hub: HubModel
-    @State private var rows: [HubAuditRow] = []
-    @State private var problem: String?
-
-    var body: some View {
-        List {
-            ProblemText(text: problem)
-            ForEach(rows) { r in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(r.action.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: ".", with: " ")).textRole(.titleS)
-                    Text("\(r.target) \u{00B7} \(adminTime.string(from: Date(timeIntervalSince1970: TimeInterval(r.atMs) / 1000)))\(r.actor.map { " \u{00B7} by user \($0)" } ?? "")")
-                        .textRole(.bodyS).foregroundStyle(Theme.textMuted)
-                }
-            }
-        }
-        .navigationTitle("Audit log")
-        .task {
-            let (list, p) = await adminLoad(hub) { try await $0.audit() }
-            rows = list ?? []
-            problem = p
-        }
-    }
-}
-
-// MARK: - branding
-
-struct HubBrandingView: View {
-    @EnvironmentObject private var hub: HubModel
+private struct RoleForm: View {
+    var seat: AdminSeat
+    var role: HubRole?
+    var changed: () -> Void
+    @State private var key = ""
     @State private var name = ""
-    @State private var accent = ""
-    @State private var signUp = "closed"
-    @State private var logoItem: PhotosPickerItem?
-    @State private var problem: String?
-    @State private var notice: String?
+    @State private var powers: Set<String> = []
+    @State private var ready = false
+
+    private var fixed: Bool { role?.key == "customer" && role?.builtin == true }
 
     var body: some View {
-        Form {
-            Section {
-                TextField("Brand name", text: $name)
-                TextField("Accent, as #rrggbb", text: $accent).textInputAutocapitalization(.never).autocorrectionDisabled()
-                ChoiceBar(options: [(value: "open", label: "Anyone can sign up"), (value: "closed", label: "Staff make logins")], selection: $signUp)
-                    .listRowInsets(EdgeInsets(top: Theme.Space.s, leading: Theme.Space.l, bottom: Theme.Space.s, trailing: Theme.Space.l))
-                Button {
-                    save()
-                } label: {
-                    Text("Save branding").textRole(.labelL).frame(maxWidth: .infinity, minHeight: Theme.minTap)
+        AdminPage(title: role == nil ? "Add a role" : "Edit role") {
+            Card {
+                AdminField("Name", $name)
+                if role == nil { AdminField("Key", $key, hint: "Small letters, digits and underscores. It cannot be changed later.", keys: .letters) }
+            }
+            Card("What it may do", note: fixed ? "The sign-up role never has team powers. Make another role to give some." : "You can only give what you have.") {
+                if !fixed {
+                    ForEach(PowerWords.offered(seat.powers.held, platform: seat.powers.brand.platform), id: \.self) { p in
+                        SwitchRow(PowerWords.label(p), isOn: Binding(get: { powers.contains(p) }, set: { if $0 { powers.insert(p) } else { powers.remove(p) } }))
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .foregroundStyle(Theme.onAccent)
-            } footer: {
-                Text("The accent colours the sign-in page on the hub. The app itself keeps the colours it was built with, which pass the design's contrast checks.")
             }
-            Section {
-                PhotosPicker(selection: $logoItem, matching: .images) {
-                    Text("Choose a logo").frame(minHeight: Theme.minTap)
-                }
-            } footer: {
-                Text("PNG or JPEG, 256 KB or less.")
+            AdminAct(role == nil ? "Make the role" : "Save", .main, ask: role.map { "This changes \($0.users) \($0.users == 1 ? "person" : "people")." }, done: "Saved") {
+                if let role { try await seat.desk.changeRole(role, name: name, powers: powers) } else { try await seat.desk.addRole(key: key, name: name, powers: powers) }
+                changed()
             }
-            Section {
-                ProblemText(text: problem)
-                if let notice { Text(notice).textRole(.bodyM) }
-            }
+            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
         }
-        .navigationTitle("Branding")
-        .onAppear {
-            name = hub.hubBrand?.name ?? ""
-            accent = hub.hubBrand?.accent ?? ""
-            signUp = hub.hubBrand?.registration ?? "closed"
-        }
-        .onChange(of: logoItem) { _, item in
-            guard let item else { return }
-            Task { await upload(item) }
-        }
+        .onAppear { if !ready { ready = true; name = role?.name ?? ""; powers = Set(role?.capabilities ?? []) } }
     }
+}
 
-    private func save() {
-        Task {
-            let (done, p) = await adminLoad(hub) { try await $0.updateBranding(name: name, accent: accent, registration: signUp) }
-            problem = p
-            if done != nil {
-                notice = "Saved"
-                await hub.loadBrand()
+// MARK: - broker
+
+private struct AdminAccountsView: View {
+    var seat: AdminSeat
+    var body: some View {
+        AdminPage(title: "MT5 accounts") {
+            AdminLoad { try await seat.desk.accounts() } content: { list, _ in
+                if list.isEmpty { AdminEmpty("No accounts yet. One a member adds in the app shows here.") } else {
+                    Card { ForEach(list) { a in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(String(a.login)) \u{00B7} \(a.server)").textRole(.titleS).figures()
+                            Text("\(HubWords.accountKind(a)) \u{00B7} user \(a.userId)").textRole(.bodyS).foregroundStyle(Theme.textMuted)
+                        }
+                    } }
+                }
             }
         }
     }
+}
 
-    private func upload(_ item: PhotosPickerItem) async {
-        guard let data = try? await item.loadTransferable(type: Data.self) else {
-            problem = "That image could not be read."
-            return
+private struct AdminChannelsView: View {
+    var seat: AdminSeat
+    var body: some View {
+        AdminPage(title: "Channel access") {
+            Text("Only people given a channel receive its signals. Give one from the person\u{2019}s page under Users.").textRole(.bodyM).foregroundStyle(Theme.textMuted)
+            AdminLoad { try await seat.desk.offers() } content: { list, again in
+                if list.isEmpty { AdminEmpty("No channels yet. The platform offers channels to \(seat.powers.brand.name), and they show here.") }
+                ForEach(list) { ChannelCard(seat: seat, offer: $0, changed: again).id("\($0.id)|\($0.label)|\($0.trailing)") }
+            }
         }
-        // The hub checks the bytes; send the type they really are.
-        let type = data.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "image/png" : data.starts(with: [0xFF, 0xD8, 0xFF]) ? "image/jpeg" : ""
-        guard !type.isEmpty else {
-            problem = "The logo must be a PNG or JPEG image."
-            return
+    }
+}
+
+private struct ChannelCard: View {
+    var seat: AdminSeat
+    var offer: AdminOffer
+    var changed: () -> Void
+    @State private var label = ""
+
+    var body: some View {
+        Card(offer.title, note: "\(offer.live ? "\u{2713} On" : "\u{2715} Off") \u{00B7} \(offer.symbol)") {
+            if seat.can("channels.label") {
+                AdminField("Name members see", $label)
+                if label != offer.label { AdminAct("Save the name", .main) { try await seat.desk.nameChannel(offer.id, label); changed() } }
+            }
+            if seat.can("channels.trailing") {
+                Text(offer.trailing ? "\u{2713} Members\u{2019} apps may trail stops on its trades." : "\u{2715} Members\u{2019} apps never trail stops on its trades.").textRole(.bodyM)
+                AdminAct(offer.trailing ? "Stop trailing for this channel" : "Allow trailing for this channel", ask: "This changes trades from \(offer.title) for every member who gets it.") {
+                    try await seat.desk.setTrailing(offer.id, !offer.trailing); changed()
+                }
+            }
         }
-        let (done, p) = await adminLoad(hub) { try await $0.putLogo(data, contentType: type) }
-        problem = p
-        if done != nil {
-            notice = "Logo saved"
-            await hub.loadBrand()
+        .onAppear { label = offer.label }
+    }
+}
+
+private struct AdminProfilesView: View {
+    @EnvironmentObject private var hub: HubModel
+    var seat: AdminSeat
+    @State private var picking = false
+    @State private var chosen: NativeProfileImport?
+    @State private var problem: String?
+
+    var body: some View {
+        AdminPage(title: "Broker profiles") {
+            AdminLoad { try await seat.desk.profiles() } content: { list, again in
+                Card("Add a profile", note: "The JSON file the desk exports, 64 KB at most. Any login in it is left out.") {
+                    WideButton("Choose the file") { problem = nil; picking = true }
+                    if let problem { ProblemLine(problem) }
+                    if let chosen {
+                        let old = list.first { $0.server == chosen.server }
+                        Text(chosen.server).textRole(.titleS)
+                        Text((chosen.broker.isEmpty ? "No broker name" : chosen.broker) + (old.map { ". It replaces the one from \(DayWords.when($0.updatedMs))." } ?? ". This server is new.")).textRole(.bodyM)
+                        AdminAct(old == nil ? "Add it" : "Replace it", .main) { try await seat.desk.addProfile(chosen, replacing: old?.updatedMs); self.chosen = nil; again() }
+                    }
+                }
+                if list.isEmpty { AdminEmpty("No profiles yet.") }
+                ForEach(list) { p in
+                    Card(p.server, note: "\(p.broker) \u{00B7} changed \(DayWords.when(p.updatedMs)) by user \(p.updatedBy)") {
+                        AdminAct("Delete", .danger, ask: "Members on this server may not be able to connect without it.") { try await seat.desk.removeProfile(p); again() }
+                    }
+                }
+            }
+        }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.json]) { result in
+            do {
+                let url = try result.get(), open = url.startAccessingSecurityScopedResource()
+                defer { if open { url.stopAccessingSecurityScopedResource() } }
+                let file = try FileHandle(forReadingFrom: url)
+                defer { try? file.close() }
+                chosen = try NativeProfileImport.read(file)
+            } catch { chosen = nil; problem = HubWords.problem(error, brand: hub.brandName) }
         }
     }
 }

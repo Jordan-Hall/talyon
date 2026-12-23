@@ -7,6 +7,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -105,6 +107,8 @@ internal fun FirstRunScreen(
     startAt: FirstRunStep?,
     onConnected: () -> Unit,
     onError: (Throwable) -> Unit,
+    /** Leaves the guide for a new paper account. */
+    onPaper: () -> Unit = {},
     /** True when the guide ran to its end with an account connected: the next thing is to arm it. */
     onFinished: (toArm: Boolean) -> Unit,
 ) {
@@ -186,9 +190,10 @@ internal fun FirstRunScreen(
             when (step) {
                 FirstRunStep.WELCOME -> {
                     Gap(8)
+                    BrandPicture()
                     Text(brand, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        if (hasBrand) "Live signals, charts and MT5 execution in one place." else "Your MT5 account, charts and risk rules in one place.",
+                        if (hasBrand) "Charts, signals and your MT5 account in one place." else "Your MT5 account, charts and risk rules in one place.",
                         style = MaterialTheme.typography.headlineSmall,
                     )
                     Text(
@@ -205,9 +210,9 @@ internal fun FirstRunScreen(
                     ) {
                         Column(Modifier.padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
                             var n = 1
-                            if (hasBrand) FirstRunRoadmapRow("${n++}", "Sign in to $brand", "Unlock live signals, channels and trade journal sync.")
-                            FirstRunRoadmapRow("${n++}", "Connect your MT5 broker", "Direct broker execution with stops & targets held in MT5.")
-                            FirstRunRoadmapRow("$n", "Set your trading guardrails", "Optional daily loss limits, session windows and alerts.")
+                            if (hasBrand) FirstRunRoadmapRow("${n++}", "Sign in to $brand", "For signals, and your journal on every device.")
+                            FirstRunRoadmapRow("${n++}", "Connect your MT5 broker", "Trades go straight to your broker. The stops and targets you set are kept there.")
+                            FirstRunRoadmapRow("$n", "Set your own rules", "Optional daily loss limits, session windows and alerts.")
                         }
                     }
                 }
@@ -427,9 +432,9 @@ internal fun FirstRunScreen(
                     Hint(FirstRunWords.RULE_TIMING)
                 }
                 FirstRunStep.ASSISTANT -> {
-                    Text("On-device assistant", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text("Assistant on this phone", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Text(FirstRunWords.ASSISTANT, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Hint("Optional — coming soon. Nothing to download right now.")
+                    Hint("Coming later. There is nothing to download now.")
                 }
             }
         }
@@ -437,21 +442,16 @@ internal fun FirstRunScreen(
             when (step) {
                 FirstRunStep.WELCOME -> {
                     if (hasBrand && !hubSignedIn) {
-                        FirstRunDock("Explore Live Charts Free (No Sign-In)", tag = "first-run-explore-free") {
-                            save(state.dismiss())
-                            onFinished(false)
-                        }
+                        FirstRunDock("Create a $brand account", tag = "first-run-next") { startCreatingAccount = true; done() }
                         OutlinedButton(
-                            onClick = { startCreatingAccount = true; done() },
-                            shape = RoundedCornerShape(Radius.control),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = MinTap).testTag("first-run-next"),
-                        ) { Text("Set up account & MT5") }
-                        TextButton(
                             onClick = { startCreatingAccount = false; done() },
+                            shape = RoundedCornerShape(Radius.control),
                             modifier = Modifier.fillMaxWidth().heightIn(min = MinTap),
-                        ) { Text("I already have an account") }
+                        ) { Text("Sign in") }
+                        PaperStart { save(state.dismiss()); onPaper() }
                     } else {
                         FirstRunDock("Get started", tag = "first-run-next") { done() }
+                        PaperStart { save(state.dismiss()); onPaper() }
                     }
                 }
                 FirstRunStep.ACCOUNT -> if (hubSignedIn) {
@@ -598,3 +598,18 @@ internal fun FinishSettingUpCard(prefs: Prefs, session: CoreSession?, onOpen: (S
         }
     }
 }
+
+/**
+ * The brand's big picture, from its own resources (`brand_picture_dark` and
+ * `brand_picture_light`). A brand without one shows its name alone.
+ */
+@Composable
+private fun BrandPicture() {
+    val context = LocalContext.current
+    val name = if (Palette.dark) "brand_picture_dark" else "brand_picture_light"
+    val id = remember(name) { brandPicture(context, name) }
+    if (id != 0) Image(painterResource(id), contentDescription = null, modifier = Modifier.size(112.dp))
+}
+
+@android.annotation.SuppressLint("DiscouragedApi")
+private fun brandPicture(context: Context, name: String): Int = context.resources.getIdentifier(name, "drawable", context.packageName)

@@ -11,7 +11,7 @@ import {
   type Decoder,
 } from "./decode";
 import { accountDecoder } from "./types";
-import { riskReviewsDecoder, trackDecoder, type TrainingLesson } from "./training";
+import { lessonForHub, riskReviewsDecoder, trackDecoder, type TrainingLesson } from "./training";
 import { partnerTermsDecoder } from "../partners/plans";
 import type { Hub } from "./hub";
 import { Problem, seg } from "./http";
@@ -861,10 +861,11 @@ export class Admin {
     id: string;
     title: string;
     summary: string;
+    sort_order: number;
     published: boolean;
     lessons: TrainingLesson[];
   }) {
-    return this.change("/v1/admin/training/courses", body, "PUT");
+    return this.change("/v1/admin/training/courses", { ...body, lessons: body.lessons.map(lessonForHub) }, "PUT");
   }
   deleteTrainingCourse(id: string) {
     return this.change(`/v1/admin/training/courses/${seg(id)}`, {}, "DELETE");

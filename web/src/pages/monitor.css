@@ -55,6 +55,12 @@
   gap: 8px;
 }
 
+.is-member .mon-window-btn[aria-pressed="true"] {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+}
+
 .mon-dot {
   width: 8px;
   height: 8px;

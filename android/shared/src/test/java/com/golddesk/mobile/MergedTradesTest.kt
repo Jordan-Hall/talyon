@@ -80,10 +80,12 @@ class MergedTradesTest {
         }
     }
 
-    @Test fun levelsKeepTheOtherSideAndSkipUnprotected() {
+    @Test fun levelsKeepTheOtherSideAndAddNoStop() {
         val step = GroupPlans.levels(listOf(pos(1), pos(2, sl = 0.0)), null, 4030.0)!!
-        assertEquals(listOf(1L), step.tickets())
-        assertEquals(3990.0, step.steps.single().operation["sl"]!!.jsonPrimitive.content.toDouble(), 0.0)
+        assertEquals(listOf(1L, 2L), step.tickets())
+        // The one without a stop gets the target and stays without a stop.
+        assertEquals(listOf(3990.0, 0.0), step.steps.map { it.operation["sl"]!!.jsonPrimitive.content.toDouble() })
+        assertNull(GroupPlans.levels(listOf(pos(1)), null, null))
         assertNull(GroupPlans.half(listOf(pos(1, volume = 0.01)), spec))
     }
 

@@ -3,15 +3,13 @@ package com.golddesk.mobile.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.testTag
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -39,11 +37,20 @@ import com.golddesk.mobile.data.CoreSpec
 import com.golddesk.mobile.data.Money
 import com.golddesk.mobile.data.Sizing
 import com.golddesk.mobile.data.TicketRuleLine
+import com.golddesk.mobile.data.TypedNumber
 import com.golddesk.mobile.data.TicketRuleLines
 import kotlinx.coroutines.delay
 import com.golddesk.mobile.data.QuickTradeDefaults
 import kotlinx.coroutines.launch
 import java.util.Locale
+
+/** Which side of the price a waiting order has to be on. */
+internal fun pendingSideWords(kind: String): String = when (kind) {
+    "buy_limit" -> "A buy limit goes below the price now."
+    "sell_limit" -> "A sell limit goes above the price now."
+    "buy_stop", "buy_stop_limit" -> "A ${kind.replace('_', ' ')} goes above the price now."
+    else -> "A ${kind.replace('_', ' ')} goes below the price now."
+}
 
 /** Values a chart long-press hands to the ticket. */
 data class TicketPrefill(
@@ -52,6 +59,20 @@ data class TicketPrefill(
     val assistant: Boolean = false,
     val lots: Double? = null, val sl: Double? = null, val tp: Double? = null, val riskPct: Double? = null,
 )
+
+/** The trader's rule that asks for a stop on this market, or null. Read again each minute, as a rule can start or end. */
+@Composable
+internal fun rememberStopRule(session: CoreSession, symbol: String): String? {
+    var book by remember(session) { mutableStateOf<com.golddesk.mobile.data.RulebookView?>(null) }
+    LaunchedEffect(session) {
+        while (true) {
+            // A failed read keeps the last answer; the engine still checks the rule on the order itself.
+            runCatching { session.client.rulebook() }.onSuccess { book = it }
+            delay(60_000)
+        }
+    }
+    return com.golddesk.mobile.data.StopRules.forSymbol(book, symbol)
+}
 
 /**
  * MT5-parity order ticket: market / limit / stop, lots or risk-% sizing,
@@ -63,6 +84,8 @@ fun TicketSheet(
     symbol: String,
     prefill: TicketPrefill,
     defaults: QuickTradeDefaults,
+    /** Start with the preset stop and target filled in. Off: both start empty. */
+    presetStops: Boolean,
     onRiskPctChanged: (Double) -> Unit,
     onDone: () -> Unit,
     onError: (Throwable) -> Unit,
@@ -106,10 +129,10 @@ fun TicketSheet(
     var lots by remember { mutableStateOf(if (spoken) prefill.lots?.let { AssistantModels.num(it) }.orEmpty() else defaults.lots.toString()) }
     val initialEntry = prefill.price ?: if (buy) ask else bid
     var slMode by remember { mutableStateOf(if (spoken) "price" else if (defaults.distanceUnit == "pips") "pips" else "price") }
-    var sl by remember { mutableStateOf(if (spoken) prefill.sl?.let { AssistantModels.num(it) }.orEmpty() else if (defaults.distanceUnit == "pips") defaults.stopDistance.toString()
+    var sl by remember { mutableStateOf(if (spoken) prefill.sl?.let { AssistantModels.num(it) }.orEmpty() else if (!presetStops) "" else if (defaults.distanceUnit == "pips") defaults.stopDistance.toString()
         else (initialEntry + (if (buy) -1 else 1) * defaults.stopDistance).toString()) }
     var tpMode by remember { mutableStateOf(if (spoken) "price" else if (defaults.distanceUnit == "pips") "pips" else "price") }
-    var tp by remember { mutableStateOf(if (spoken) prefill.tp?.let { AssistantModels.num(it) }.orEmpty() else if (defaults.distanceUnit == "pips" || defaults.targetDistance == 0.0) defaults.targetDistance.toString()
+    var tp by remember { mutableStateOf(if (spoken) prefill.tp?.let { AssistantModels.num(it) }.orEmpty() else if (!presetStops) "" else if (defaults.distanceUnit == "pips" || defaults.targetDistance == 0.0) defaults.targetDistance.toString()
         else (initialEntry + (if (buy) 1 else -1) * defaults.targetDistance).toString()) }
     var comment by remember { mutableStateOf("") }
     /** MT5's "fix the TP and SL ratio": while set, the target follows the stop at this many R. */
@@ -130,16 +153,16 @@ fun TicketSheet(
     // The side-aware entry and limit/stop direction follow the price relative to market.
     val entry: Double = when (type) {
         "market" -> if (buy) ask else bid
-        else -> price.toDoubleOrNull() ?: 0.0
+        else -> TypedNumber.read(price) ?: 0.0
     }
-    val slPrice = if (slMode == "pips") Sizing.stopFromPips(spec, entry, sl.toDoubleOrNull() ?: 0.0, buy, true) else (sl.toDoubleOrNull() ?: 0.0)
-    val tpPrice = if (tpMode == "pips") Sizing.stopFromPips(spec, entry, tp.toDoubleOrNull() ?: 0.0, buy, false) else (tp.toDoubleOrNull() ?: 0.0)
+    val slPrice = if (slMode == "pips") Sizing.stopFromPips(spec, entry, TypedNumber.read(sl) ?: 0.0, buy, true) else (TypedNumber.read(sl) ?: 0.0)
+    val tpPrice = if (tpMode == "pips") Sizing.stopFromPips(spec, entry, TypedNumber.read(tp) ?: 0.0, buy, false) else (TypedNumber.read(tp) ?: 0.0)
     val slPips = if (slPrice > 0 && entry > 0) Sizing.pipsBetween(spec, entry, slPrice) else 0.0
     val tpPips = if (tpPrice > 0 && entry > 0) Sizing.pipsBetween(spec, entry, tpPrice) else 0.0
-    val requestedLots = lots.toDoubleOrNull() ?: 0.0
+    val requestedLots = TypedNumber.read(lots) ?: 0.0
     val volume = when (sizeMode) {
-        "percent" -> Sizing.lotsForRisk(equity, riskPct.toDoubleOrNull() ?: 0.0, slPips, spec)
-        "cash" -> Sizing.lotsForCash(cashRisk.toDoubleOrNull() ?: 0.0, slPips, spec)
+        "percent" -> Sizing.lotsForRisk(equity, TypedNumber.read(riskPct) ?: 0.0, slPips, spec)
+        "cash" -> Sizing.lotsForCash(TypedNumber.read(cashRisk) ?: 0.0, slPips, spec)
         else -> if (requestedLots.isFinite() && requestedLots >= spec.volumeMin) Sizing.roundVolume(spec, requestedLots) else 0.0
     }
     val riskCash = Sizing.riskCash(spec, volume, entry, slPrice)
@@ -150,15 +173,18 @@ fun TicketSheet(
         "stop_limit" -> if (buy) "buy_stop_limit" else "sell_stop_limit"
         else -> if (buy) "buy_stop" else "sell_stop"
     }
-    val limit = limitPrice.toDoubleOrNull() ?: 0.0
+    val limit = TypedNumber.read(limitPrice) ?: 0.0
     val limitOk = type != "stop_limit" || (limit > 0 && if (buy) limit <= entry else limit >= entry)
     val expirySeconds: Long = when (expiry) {
         "day" -> (System.currentTimeMillis() / 1000) + 86_400
         "week" -> (System.currentTimeMillis() / 1000) + 7 * 86_400
         else -> 0L
     }
-    val slOk = slPrice <= 0 || (if (buy) slPrice < entry && (type != "stop_limit" || slPrice < limit) else slPrice > entry && (type != "stop_limit" || slPrice > limit))
-    val tpOk = tpPrice <= 0 || (if (buy) tpPrice > entry && (type != "stop_limit" || tpPrice > limit) else tpPrice < entry && (type != "stop_limit" || tpPrice < limit))
+    // Something typed that is not a price, or a distance that leaves no price, is a mistake and never "none".
+    val slTyped = TypedNumber.read(sl)
+    val tpTyped = TypedNumber.read(tp)
+    val slOk = slTyped != null && (slTyped == 0.0 || slPrice > 0) && (slPrice <= 0 || (if (buy) slPrice < entry && (type != "stop_limit" || slPrice < limit) else slPrice > entry && (type != "stop_limit" || slPrice > limit)))
+    val tpOk = tpTyped != null && (tpTyped == 0.0 || tpPrice > 0) && (tpPrice <= 0 || (if (buy) tpPrice > entry && (type != "stop_limit" || tpPrice > limit) else tpPrice < entry && (type != "stop_limit" || tpPrice < limit)))
     val pendingOk = type == "market" || (entry > 0 && when (kind) {
         "buy_limit" -> entry < ask
         "sell_limit" -> entry > bid
@@ -166,7 +192,16 @@ fun TicketSheet(
         else -> entry < bid
     })
     val partialProblem = if (partialsOn) PartialLines.problem(buy, entry, partialRows) else null
-    val canSend = volume > 0 && slPrice > 0 && slOk && tpOk && pendingOk && limitOk && partialProblem == null && !sending && (state?.engine?.armed == true)
+    // A stop is asked for by the trader's own rule, by sizing on risk, or by the order type itself.
+    val stopRule = rememberStopRule(session, symbol)
+    val stopNeeded = when {
+        slPrice > 0 || !slOk -> null
+        stopRule != null -> com.golddesk.mobile.data.StopRules.ask(stopRule)
+        sizeByRisk -> "Add a stop to size by risk, or choose Lots."
+        type == "stop_limit" -> "A stop limit order needs a stop."
+        else -> null
+    }
+    val canSend = volume > 0 && stopNeeded == null && slOk && tpOk && pendingOk && limitOk && partialProblem == null && !sending && (state?.engine?.armed == true)
 
     // The owner's rule status for this order, read before the tap (debounced; none on an older engine).
     var ruleLines by remember { mutableStateOf<List<TicketRuleLine>>(emptyList()) }
@@ -180,24 +215,20 @@ fun TicketSheet(
         ruleLines = runCatching { session.client.ruleStatus(symbol, buy, volume, slPrice, tpPrice) }.getOrDefault(ruleLines)
     }
 
-    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("$name${String.format(Locale.UK, "%.${d}f / %.${d}f", bid, ask)}", style = MaterialTheme.typography.titleMedium)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Text(String.format(Locale.UK, "%.${d}f / %.${d}f", bid, ask), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (state?.engine?.armed != true) Text("The account is disarmed. Arm it on the Account page first.", color = WarnAmber)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = buy, onClick = { buy = true }, label = { Text("Buy") }, colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = ProfitGreen.copy(alpha = 0.3f)))
-            FilterChip(selected = !buy, onClick = { buy = false }, label = { Text("Sell") }, colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = LossRed.copy(alpha = 0.3f)))
-        }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((t, label) in listOf("market" to "Market", "limit" to "Limit", "stop" to "Stop", "stop_limit" to "Stop limit")) {
-                FilterChip(selected = type == t, onClick = { type = t }, label = { Text(label) })
-            }
-        }
+        Segments(listOf(true to "▲ Buy", false to "▼ Sell"), buy) { buy = it }
+        Segments(listOf("market" to "Now", "limit" to "Limit", "stop" to "Stop", "stop_limit" to "Stop limit"), type) { type = it }
         if (type != "market") {
             OutlinedTextField(
                 value = price, onValueChange = { price = it },
                 label = { Text(if (type == "stop_limit") "Stop price (arms the order)" else "Entry price") },
                 singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth(), isError = !pendingOk,
+                modifier = Modifier.fillMaxWidth(), isError = price.isNotBlank() && !pendingOk,
             )
         }
         if (type == "stop_limit") {
@@ -205,7 +236,7 @@ fun TicketSheet(
                 value = limitPrice, onValueChange = { limitPrice = it },
                 label = { Text("Limit price (placed when the stop is hit)") },
                 singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth(), isError = !limitOk,
+                modifier = Modifier.fillMaxWidth(), isError = limitPrice.isNotBlank() && !limitOk,
             )
         }
         if (type != "market") {
@@ -216,59 +247,57 @@ fun TicketSheet(
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = sizeMode == "lots", onClick = { sizeMode = "lots" }, label = { Text("Lots") })
-            FilterChip(selected = sizeMode == "percent", onClick = { sizeMode = "percent" }, label = { Text("Risk %") })
-            FilterChip(selected = sizeMode == "cash", onClick = { sizeMode = "cash" }, label = { Text("Cash risk") })
-        }
+        Segments(listOf("lots" to "Lots", "percent" to "Risk %", "cash" to "Risk ${ccy.ifBlank { "money" }}"), sizeMode) { sizeMode = it }
         OutlinedTextField(value = when (sizeMode) { "percent" -> riskPct; "cash" -> cashRisk; else -> lots },
             onValueChange = { when (sizeMode) {
-                "percent" -> { riskPct = it; it.toDoubleOrNull()?.takeIf { v -> v.isFinite() && v > 0 }?.let(onRiskPctChanged) }
+                "percent" -> { riskPct = it; TypedNumber.read(it)?.takeIf { v -> v > 0 }?.let(onRiskPctChanged) }
                 "cash" -> cashRisk = it
                 else -> lots = it
             } }, label = { Text(when (sizeMode) { "percent" -> "% of equity"; "cash" -> "Risk (${state?.currency.orEmpty()})"; else -> "Lots" }) },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+        // Both in the same unit: a stop in pips beside a target in price is hard to read.
+        Segments(listOf("pips" to "Stop and target in pips", "price" to "As prices"), slMode) { unit ->
+            if (unit != slMode) sl = if (unit == "pips") (if (slPips > 0) slPips.toString() else "") else if (slPrice > 0) String.format(Locale.UK, "%.${d}f", slPrice) else ""
+            if (unit != tpMode) tp = if (unit == "pips") (if (tpPips > 0) tpPips.toString() else "") else if (tpPrice > 0) String.format(Locale.UK, "%.${d}f", tpPrice) else ""
+            slMode = unit; tpMode = unit
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(selected = slMode == "pips", onClick = { if (slMode != "pips") sl = slPips.toString(); slMode = "pips" }, label = { Text("SL pips") })
-            FilterChip(selected = slMode == "price", onClick = { slMode = "price"; sl = if (slPrice > 0) String.format(Locale.UK, "%.${d}f", slPrice) else "" }, label = { Text("SL price") })
             OutlinedTextField(value = sl, onValueChange = { text ->
                 sl = text
                 // The target keeps its distance in R of the new stop.
                 lockedRatio?.let { ratio ->
-                    val stop = if (slMode == "pips") Sizing.stopFromPips(spec, entry, text.toDoubleOrNull() ?: 0.0, buy, true) else (text.toDoubleOrNull() ?: 0.0)
+                    val stop = if (slMode == "pips") Sizing.stopFromPips(spec, entry, TypedNumber.read(text) ?: 0.0, buy, true) else (TypedNumber.read(text) ?: 0.0)
                     val pips = if (stop > 0 && entry > 0) Sizing.pipsBetween(spec, entry, stop) else 0.0
-                    if (pips > 0) { tpMode = "pips"; tp = String.format(Locale.UK, "%.1f", ratio * pips) }
+                    if (pips > 0) tp = if (tpMode == "pips") String.format(Locale.UK, "%.1f", ratio * pips) else String.format(Locale.UK, "%.${d}f", Sizing.stopFromPips(spec, entry, ratio * pips, buy, false))
                 }
-            }, label = { Text(if (slMode == "pips") "pips" else "price") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f), isError = !slOk)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(selected = tpMode == "pips", onClick = { if (tpMode != "pips") tp = tpPips.toString(); tpMode = "pips" }, label = { Text("TP pips") })
-            FilterChip(selected = tpMode == "price", onClick = { tpMode = "price"; tp = if (tpPrice > 0) String.format(Locale.UK, "%.${d}f", tpPrice) else "" }, label = { Text("TP price") })
-            OutlinedTextField(value = tp, onValueChange = { tp = it }, label = { Text(if (tpMode == "pips") "pips (0 = none)" else "price") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f), isError = !tpOk)
+            }, label = { Text("Stop") }, placeholder = { Text("None") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f), isError = !slOk)
+            OutlinedTextField(value = tp, onValueChange = { tp = it }, label = { Text("Target") }, placeholder = { Text("None") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f), isError = !tpOk)
         }
         // Keep the reward a set multiple of the risk while the stop moves.
         val ratioNow = if (slPips > 0 && tpPips > 0) tpPips / slPips else null
-        FilterChip(
+        if (lockedRatio != null || ratioNow != null) FilterChip(
             selected = lockedRatio != null, enabled = lockedRatio != null || ratioNow != null,
             onClick = { lockedRatio = if (lockedRatio != null) null else ratioNow },
-            label = { Text(lockedRatio?.let { "✓ Target kept at ${String.format(Locale.UK, "%.1f", it)} × the stop" } ?: "Keep the target at this R:R when the stop moves") },
+            label = { Text(lockedRatio?.let { "✓ Target kept at ${String.format(Locale.UK, "%.1f", it)} × the stop" } ?: "Keep the target at ${String.format(Locale.UK, "%.1f", ratioNow ?: 0.0)} × the stop") },
         )
         OutlinedTextField(
             value = comment,
             onValueChange = { comment = it.take(31) },
-            label = { Text("Comment (optional)") },
+            label = { Text("Note (optional)") },
             singleLine = true,
-            placeholder = { Text("mobile") },
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
             buildString {
-                append("Entry ${String.format(Locale.UK, "%.${d}f", entry)}  ·  ${String.format(Locale.UK, "%.2f", volume)} lots")
-                append("\nSL ${String.format(Locale.UK, "%.${d}f", slPrice)} (${String.format(Locale.UK, "%.1f", slPips)} pips)  risk ${if (moneyKnown) Money.format(riskCash, ccy) else "not known yet"}")
-                if (tpPrice > 0) append("\nTP ${String.format(Locale.UK, "%.${d}f", tpPrice)} (${String.format(Locale.UK, "%.1f", tpPips)} pips)  reward ${if (moneyKnown) Money.format(rewardCash, ccy) else "not known yet"}  R:R ${String.format(Locale.UK, "%.2f", rr)}")
-                if (volume <= 0 && sizeByRisk) append(if (moneyKnown) "\nRisk budget too small for the minimum lot." else "\nWaiting for the broker's details for this market, so sizing by risk is not ready yet. Enter lots instead.")
-                if (!slOk) append("\nStop must be on the losing side of the entry.")
-                if (!pendingOk && type != "market") append("\nA ${kind.replace('_', ' ')} triggers ${if (buy) "above" else "below"} the market.")
+                append(if (entry > 0) "Entry ${String.format(Locale.UK, "%.${d}f", entry)}, " else "No entry price yet, ")
+                append("${String.format(Locale.UK, "%.2f", volume)} lots")
+                if (slPrice <= 0) append(if (slOk) "\nNo stop" else "\nThe stop is not a price. Correct it, or clear the box for no stop.") else append("\nStop ${String.format(Locale.UK, "%.${d}f", slPrice)} (${String.format(Locale.UK, "%.1f", slPips)} pips), risk ${if (moneyKnown) Money.format(riskCash, ccy) else "not known yet"}")
+                if (tpPrice > 0) append("\nTarget ${String.format(Locale.UK, "%.${d}f", tpPrice)} (${String.format(Locale.UK, "%.1f", tpPips)} pips), reward ${if (moneyKnown) Money.format(rewardCash, ccy) else "not known yet"}, ${String.format(Locale.UK, "%.1f", rr)} × the risk")
+                stopNeeded?.let { append("\n$it") }
+                if (volume <= 0 && sizeByRisk && stopNeeded == null) append(if (moneyKnown) "\nRisk budget too small for the minimum lot." else "\nWaiting for the broker's details for this market, so sizing by risk is not ready yet. Enter lots instead.")
+                if (tpPrice <= 0 && !tpOk) append("\nThe target is not a price. Correct it, or clear the box for no target.")
+                if (!slOk && slPrice > 0) append("\nStop must be on the losing side of the entry.")
+                if (!pendingOk && type != "market") append("\n${pendingSideWords(kind)}")
                 if (!limitOk) append("\nThe limit must be ${if (buy) "at or below" else "at or above"} the stop price.")
             },
             style = MaterialTheme.typography.bodySmall,
@@ -287,7 +316,7 @@ fun TicketSheet(
                     partialRows.forEachIndexed { i, row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(value = row.price, onValueChange = { v -> partialsEdited = true; partialRows = partialRows.mapIndexed { j, r -> if (j == i) r.copy(price = v) else r } },
-                                label = { Text("TP${i + 1} price") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                                label = { Text("Price ${i + 1}") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                             OutlinedTextField(value = row.pct, onValueChange = { v -> partialsEdited = true; partialRows = partialRows.mapIndexed { j, r -> if (j == i) r.copy(pct = v) else r } },
                                 label = { Text("Close %") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(0.6f))
                             TextButton(onClick = { partialsEdited = true; partialRows = partialRows.filterIndexed { j, _ -> j != i } }) { Text("Remove") }
@@ -309,8 +338,8 @@ fun TicketSheet(
             Text(shown.words, style = MaterialTheme.typography.bodySmall, color = if (shown.blocking) WarnAmber else MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { confirm = true }, enabled = canSend, colors = ButtonDefaults.buttonColors(containerColor = if (buy) ProfitGreen else LossRed), modifier = Modifier.weight(1f)) {
-                Text(if (type == "market") (if (buy) "BUY at market" else "SELL at market") else "Place ${kind.replace('_', ' ')}")
+            Button(onClick = { confirm = true }, enabled = canSend, colors = ButtonDefaults.buttonColors(containerColor = if (buy) ProfitGreen else LossRed), modifier = Modifier.weight(1f).heightIn(min = MinTap)) {
+                Text(if (type == "market") (if (buy) "▲ Buy now" else "▼ Sell now") else (if (buy) "▲ " else "▼ ") + "Place ${kind.replace('_', ' ')}")
             }
             TextButton(onClick = onDone) { Text("Cancel") }
         }
@@ -320,10 +349,13 @@ fun TicketSheet(
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Confirm ${if (buy) "buy" else "sell"} $name") },
-            text = { Text("${String.format(Locale.UK, "%.2f", volume)} lots ${if (type == "market") "at market" else "$type @ ${String.format(Locale.UK, "%.${d}f", entry)}"}\nSL ${String.format(Locale.UK, "%.${d}f", slPrice)}${if (tpPrice > 0) "  TP ${String.format(Locale.UK, "%.${d}f", tpPrice)}" else ""}\nRisk ${if (moneyKnown) Money.format(riskCash, ccy) else "not known yet"}") },
+            text = { Text("${String.format(Locale.UK, "%.2f", volume)} lots ${if (type == "market") "at market" else "${type.replace('_', ' ')} at ${String.format(Locale.UK, "%.${d}f", entry)}"}\n${if (slPrice > 0) "Stop ${String.format(Locale.UK, "%.${d}f", slPrice)}" else "No stop"}${if (tpPrice > 0) ", target ${String.format(Locale.UK, "%.${d}f", tpPrice)}" else ", no target"}${if (slPrice > 0) "\nRisk ${if (moneyKnown) Money.format(riskCash, ccy) else "not known yet"}" else ""}") },
             confirmButton = {
                 Button(onClick = {
-                    confirm = false; sending = true
+                    confirm = false
+                    // Said before the order goes: on its own afterwards it would be a trade without what was asked for.
+                    if (partialsOn && session.paper != null) { onError(IllegalStateException(PaperWords.NO_PARTIALS)); return@Button }
+                    sending = true
                     scope.launch {
                         // One truth for the outcome: confirmed (with the ticket),
                         // refused (with the reason) or not confirmed yet. Never
@@ -333,11 +365,11 @@ fun TicketSheet(
                         val state = runCatching {
                             val cmd = if (type == "market") CoreCommands.market(symbol, buy, volume, slPrice, tpPrice, orderComment)
                             else CoreCommands.pending(symbol, kind, volume, entry, slPrice, tpPrice, stopLimit = limit, expiry = expirySeconds, comment = orderComment)
-                            session.client.mutate(cmd, riskCash = riskCash.takeIf { moneyKnown && it > 0 }).also { answer = it }
+                            session.client.placeByHand(cmd, riskCash = riskCash.takeIf { moneyKnown && it > 0 }).also { answer = it }
                         }.fold({ com.golddesk.mobile.data.SendState.of(it) }, { com.golddesk.mobile.data.SendState.of(it) })
-                        if (state is com.golddesk.mobile.data.SendState.Refused) onError(IllegalStateException("$what: ${state.words()}"))
+                        if (state is com.golddesk.mobile.data.SendState.Refused) onError(IllegalStateException("$what: ${state.words(session.paper != null)}"))
                         else {
-                            onInfo("$what: ${state.words()}")
+                            onInfo("$what: ${state.words(session.paper != null)}")
                             // Partials go on after the trade is in: a market order's position ticket from its fill, a pending order's own ticket.
                             // If they cannot be saved the trade stays and the owner is told how to add them.
                             if (partialsOn && state is com.golddesk.mobile.data.SendState.Confirmed) {

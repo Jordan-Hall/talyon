@@ -88,10 +88,10 @@ targetTemplates:
           UIColorName: LaunchBackground
           UIImageName: LaunchMark
         UIApplicationSupportsIndirectInputEvents: true
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         ITSAppUsesNonExemptEncryption: false
         UIBackgroundModes: [remote-notification]
-        NSFaceIDUsageDescription: Confirm it is you before the engine is armed.
+        NSFaceIDUsageDescription: Confirm it is you before the app opens or an account is armed.
         NSLocalNetworkUsageDescription: Connect to your trading desk on your own network.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true

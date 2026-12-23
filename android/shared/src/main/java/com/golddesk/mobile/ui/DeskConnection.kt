@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.Alignment
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
@@ -34,7 +33,7 @@ import kotlinx.coroutines.launch
 private fun shortLabel(mode: String) = when (mode) {
     "bridge" -> "Bridge"
     "webterm" -> "MT5 web terminal"
-    "native" -> "MT5 emulator"
+    "native" -> "MT5"
     else -> mode
 }
 

@@ -1985,6 +1985,10 @@ pub fn decide_trade(
                 discipline.checklist.len()
             )
         }
+    } else if model_used == "none" {
+        format!(
+            "WAIT on {sym}: there is no trained model for this market yet, so it gives no calls. The chart levels below are for information."
+        )
     } else if !model_gate.pass {
         format!(
             "WAIT on {sym}: the {model_used} model is research-only and may not call trades — it {}. Buy {:.1}% / Sell {:.1}% / Flat {:.1}% shown for information.",

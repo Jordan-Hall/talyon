@@ -34,4 +34,6 @@ sha2 = "0.10.9"
 hex = "0.4"
 semver = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
+async-trait = "0.1"
+futures = "0.3"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }

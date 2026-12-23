@@ -14,7 +14,7 @@ namespace Kedge.Desktop.Windows.Controls;
 /// One chart with its toolbar: the market, the timeframe, the live price and
 /// the candles. Every window has one. While the user's MT5 account is
 /// connected it shows the broker's own candles, prices and digits for that
-/// account; otherwise the shared public price feed. It cannot trade.
+/// account; otherwise the shared public price feed.
 /// </summary>
 public sealed partial class ChartPane : UserControl
 {
@@ -42,13 +42,21 @@ public sealed partial class ChartPane : UserControl
     {
         InitializeComponent();
         StudyEngine.Load();
-        foreach (var tf in Timeframes.All) TimeframeBox.Items.Add(tf);
+        foreach (var tf in Timeframes.All)
+        {
+            var item = new RadioMenuFlyoutItem { Text = $"{tf}, {Timeframes.Spoken(tf)}", Tag = tf, GroupName = "timeframe" };
+            item.Click += (_, _) => PickTimeframe(tf);
+            TimeframeFlyout.Items.Add(item);
+        }
         Chart.FollowLatestChanged += () => LatestButton.Visibility = Chart.FollowLatest ? Visibility.Collapsed : Visibility.Visible;
         _clock.Tick += (_, _) => OnClock();
         ActualThemeChanged += (_, _) => ShowPrice();
         Chart.DrawingChanged += OnDrawingChanged;
+        Chart.WordsWanted += at => _ = WriteAsync(at);
         _replayTimer.Tick += (_, _) => StepReplay(1);
         Unloaded += (_, _) => Stop();
+        StartLayout();
+        ActualThemeChanged += (_, _) => ShowLayout();
     }
 
     public string Symbol { get; private set; } = DesktopState.DefaultSymbol;
@@ -57,6 +65,7 @@ public sealed partial class ChartPane : UserControl
     /// <summary>The live price of this chart's market, when one has arrived.</summary>
     public Quote? LatestQuote => _quote;
     public int Digits => _digits;
+    public bool Replaying => _replay is not null;
 
     /// <summary>The market or the timeframe changed.</summary>
     public event Action? ViewChanged;
@@ -77,6 +86,8 @@ public sealed partial class ChartPane : UserControl
             DesktopSession.Account.Tick += OnBrokerTick;
             DesktopSession.Account.SourceChanged += OnSourceChanged;
             _watch = DesktopSession.Account.Watch(() => Symbol);
+            WatchOrders(true);
+            StartScripts();
             DesktopSession.AppearanceChanged += ShowPrice;
             DesktopSession.DrawingsChanged += OnDrawingsEdited;
             _clock.Start();
@@ -92,6 +103,7 @@ public sealed partial class ChartPane : UserControl
         symbol = symbol.Trim().ToUpperInvariant();
         if (symbol == Symbol || symbol.Length == 0) return;
         Symbol = symbol;
+        _orders.Clear();
         SetPickers();
         ViewChanged?.Invoke();
         _ = LoadAsync(freshView: true);
@@ -110,20 +122,15 @@ public sealed partial class ChartPane : UserControl
     }
 
     /// <summary>The AI on the member's own computer, beside the chart.</summary>
-    private void OnAiClicked(object sender, RoutedEventArgs e)
+    private void ShowAi(bool open)
     {
-        var open = AiButton.IsChecked == true;
         AiDock.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         AiDock.Child = !open ? null : new ComputerDock(
             () => _symbols,
             (symbol, v) => PriceAxis.FormatPrice(v, symbol == Symbol ? _digits : PriceAxis.FeedDigits(new[] { v })),
             () => Suggestions.Context(Symbol, Timeframe, _replay is not null, _replay is { } at ? _bars.Take(at).ToList() : _bars, View),
             AcceptAsync,
-            () =>
-            {
-                AiButton.IsChecked = false;
-                OnAiClicked(AiButton, e);
-            });
+            () => ShowAi(false));
     }
 
     private async Task AcceptAsync(Suggestion suggestion)
@@ -159,11 +166,14 @@ public sealed partial class ChartPane : UserControl
 
     private ViewsMenu? _views;
 
-    private void OnViewsOpening(object sender, object e)
+    private Flyout? _viewsFlyout;
+
+    private void ShowViews()
     {
-        _views ??= new ViewsMenu(this, ViewsFlyout.Hide);
-        ViewsFlyout.Content = _views;
+        _viewsFlyout ??= new Flyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
+        _viewsFlyout.Content = _views ??= new ViewsMenu(this, _viewsFlyout.Hide);
         _views.Refresh();
+        _viewsFlyout.ShowAt(MoreButton);
     }
 
     private void Stop()
@@ -175,6 +185,8 @@ public sealed partial class ChartPane : UserControl
         DesktopSession.Account.Tick -= OnBrokerTick;
         DesktopSession.Account.SourceChanged -= OnSourceChanged;
         _watch?.Dispose();
+        WatchOrders(false);
+        StopScripts();
         _watch = null;
         DesktopSession.AppearanceChanged -= ShowPrice;
         DesktopSession.DrawingsChanged -= OnDrawingsEdited;
@@ -206,31 +218,24 @@ public sealed partial class ChartPane : UserControl
         {
             // The chart's own market is always in the list, even if the feed no longer names it.
             var symbols = _symbols.Contains(Symbol) ? _symbols : _symbols.Prepend(Symbol).ToList();
-            if (SymbolBox.Items.Count != symbols.Count || !symbols.Select(MarketNames.WithSymbol).SequenceEqual(SymbolBox.Items.Cast<string>()))
-            {
-                SymbolBox.Items.Clear();
-                foreach (var s in symbols) SymbolBox.Items.Add(MarketNames.WithSymbol(s));
-            }
             _symbols = symbols;
-            SymbolBox.SelectedIndex = symbols.IndexOf(Symbol);
+            MarketText.Text = MarketNames.WithSymbol(Symbol);
+            ShowAccountLine();
             _compareChoices = symbols.Where(s => s != Symbol).Prepend("").ToList();
             if (View.Compare.Length > 0 && View.Compare != Symbol && !_compareChoices.Contains(View.Compare)) _compareChoices.Add(View.Compare);
             CompareBox.Items.Clear();
             foreach (var s in _compareChoices) CompareBox.Items.Add(s.Length == 0 ? "No other market" : MarketNames.WithSymbol(s));
             CompareBox.SelectedIndex = Math.Max(0, _compareChoices.IndexOf(View.Compare));
             StyleBox.SelectedIndex = (int)View.Style;
-            Ema20Box.IsChecked = View.Ema20;
-            Ema50Box.IsChecked = View.Ema50;
-            Ema200Box.IsChecked = View.Ema200;
-            BollingerBox.IsChecked = View.Bollinger;
-            RsiBox.IsChecked = View.Rsi;
             LogBox.IsChecked = View.Log;
-            foreach (var box in StudyList.Children.OfType<CheckBox>()) box.IsChecked = View.Has((string)box.Tag);
-            Chart.SetView(View);
-            TimeframeBox.SelectedItem = Timeframe;
+            foreach (var box in StudyList.Children.OfType<CheckBox>()) box.IsChecked = View.OnChart().Contains((string)box.Tag);
+            Chart.SetView(View.Drawn());
+            ShowLayout();
+            TimeframeText.Text = Timeframe;
+            foreach (var item in TimeframeFlyout.Items.OfType<RadioMenuFlyoutItem>()) item.IsChecked = (string)item.Tag == Timeframe;
             var spoken = $"Timeframe {Timeframes.Spoken(Timeframe)}. Change timeframe";
-            AutomationProperties.SetName(TimeframeBox, spoken);
-            ToolTipService.SetToolTip(TimeframeBox, spoken);
+            AutomationProperties.SetName(TimeframeButton, spoken);
+            ToolTipService.SetToolTip(TimeframeButton, spoken);
         }
         finally
         {
@@ -238,15 +243,65 @@ public sealed partial class ChartPane : UserControl
         }
     }
 
-    private void OnSymbolChanged(object sender, SelectionChangedEventArgs e)
+    /// <summary>The account under the market: a shape and words, filled only when an order could go there.</summary>
+    internal void ShowAccountLine()
     {
-        if (_settingPickers || SymbolBox.SelectedIndex < 0 || SymbolBox.SelectedIndex >= _symbols.Count) return;
-        ShowSymbol(_symbols[SymbolBox.SelectedIndex]);
+        var a = DesktopSession.Account.Active;
+        var word = a is null ? "" : DesktopSession.Account.Now is null ? "Not connected" : Arming.Word(a.Paper, a.ViewOnly, DesktopSession.Account.TradingOn);
+        var words = a is null ? "○ No account" : $"{(DesktopSession.Account.TradingOn && !a.ViewOnly ? "●" : "○")} {a.Name} · {a.Kind}{(word.Length > 0 ? $" · {word}" : "")}";
+        AccountText.Visibility = View.Shows("switches") ? Visibility.Visible : Visibility.Collapsed;
+        var name = $"{MarketText.Text}. {(a is null ? "No account in use" : $"Orders go to {a.Name}, {a.Kind}{(word.Length > 0 ? $", {word}" : "")}")}. Change the market or the account";
+        if (AccountText.Text == words && AutomationProperties.GetName(MarketButton) == name) return;
+        AccountText.Text = words;
+        AutomationProperties.SetName(MarketButton, name);
+        ToolTipService.SetToolTip(MarketButton, words[2..]);
     }
 
-    private void OnTimeframeChanged(object sender, SelectionChangedEventArgs e)
+    private void OnMarketsOpening(object? sender, object e)
     {
-        if (_settingPickers || TimeframeBox.SelectedItem is not string tf || tf == Timeframe) return;
+        var a = DesktopSession.Account.Active;
+        var account = Make.Button("", () => { MarketFlyout.Hide(); ShowAccounts(MarketButton); }, a is null ? "Add an account" : $"{a.Name}, {a.Kind}. Switch account");
+        account.Content = Make.Row(Make.Stack(1, Make.Text("Account", "KReason"), Make.Text(a is null ? "None in use" : $"{a.Name}, {a.Kind}", "KRowTitle")), Make.Text(a is null ? "Add one ›" : "Switch ›", "KReason"), line: false);
+        account.HorizontalAlignment = HorizontalAlignment.Stretch;
+        account.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        MarketAccount.Child = account;
+        MarketSearch.Text = "";
+        ListMarkets();
+    }
+
+    private void OnMarketsOpened(object? sender, object e) => MarketSearch.Focus(FocusState.Programmatic);
+
+    private List<string> _listed = new();
+
+    private void ListMarkets()
+    {
+        var typed = MarketSearch.Text.Trim();
+        _listed = _symbols.Where(s => typed.Length == 0 || MarketNames.WithSymbol(s).Contains(typed, StringComparison.OrdinalIgnoreCase)).ToList();
+        MarketList.ItemsSource = _listed.Select(MarketNames.WithSymbol).ToList();
+        MarketList.SelectedIndex = _listed.IndexOf(Symbol);
+        if (MarketList.SelectedItem is { } now) MarketList.ScrollIntoView(now);
+    }
+
+    private void OnMarketSearch(object sender, TextChangedEventArgs e) => ListMarkets();
+
+    private void OnMarketSearchKey(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key != global::Windows.System.VirtualKey.Enter || _listed.Count == 0) return;
+        e.Handled = true;
+        MarketFlyout.Hide();
+        ShowSymbol(_listed[0]);
+    }
+
+    private void OnMarketPicked(object sender, ItemClickEventArgs e)
+    {
+        var at = MarketList.Items.IndexOf(e.ClickedItem);
+        MarketFlyout.Hide();
+        if (at >= 0 && at < _listed.Count) ShowSymbol(_listed[at]);
+    }
+
+    private void PickTimeframe(string tf)
+    {
+        if (_settingPickers || tf == Timeframe) return;
         Timeframe = tf;
         SetPickers();
         ViewChanged?.Invoke();
@@ -254,21 +309,27 @@ public sealed partial class ChartPane : UserControl
     }
 
     /// <summary>
-    /// A narrow window keeps what matters most: the market, the timeframe and
-    /// the price stay; bid and ask, the button's words and then the day's
-    /// change give way as the space goes.
+    /// A narrow window keeps what matters most: the market and the timeframe
+    /// stay; the price, which the chart's own tag shows too, and the buttons'
+    /// words give way as the space goes, and then buttons move into the menu.
     /// </summary>
     private void OnToolbarSizeChanged(object sender, SizeChangedEventArgs e)
     {
         var width = e.NewSize.Width;
-        BidAskText.Visibility = width >= 1320 ? Visibility.Visible : Visibility.Collapsed;
-        ViewsLabel.Visibility = StudiesLabel.Visibility = DrawLabel.Visibility = ReplayLabel.Visibility = AiLabel.Visibility = width >= 1180 ? Visibility.Visible : Visibility.Collapsed;
-        NewWindowLabel.Visibility = width >= 1180 ? Visibility.Visible : Visibility.Collapsed;
-        ChangeText.Visibility = width >= 820 ? Visibility.Visible : Visibility.Collapsed;
-        CountdownText.Visibility = width >= 720 ? Visibility.Visible : Visibility.Collapsed;
+        var (shown, _, words) = ChartMenu.Plan(width);
+        StudiesLabel.Visibility = DrawLabel.Visibility = words ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var (tool, button) in new (ChartTool, FrameworkElement)[] { (ChartTool.Studies, StudiesButton), (ChartTool.Draw, DrawButton), (ChartTool.Order, OrderButton) })
+            button.Visibility = shown.Contains(tool) ? Visibility.Visible : Visibility.Collapsed;
+        PricePart.Visibility = width >= 880 ? Visibility.Visible : Visibility.Collapsed;
+        ChangeText.Visibility = width >= 1120 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void OnNewWindowClicked(object sender, RoutedEventArgs e) => NewWindowRequested?.Invoke();
+    private void OnNewWindowKey(Microsoft.UI.Xaml.Input.KeyboardAccelerator s, Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs e)
+    {
+        if (ActualWidth < 1) return;
+        e.Handled = true;
+        NewWindowRequested?.Invoke();
+    }
 
     /// <summary>The user asked for another chart window.</summary>
     public event Action? NewWindowRequested;
@@ -298,6 +359,7 @@ public sealed partial class ChartPane : UserControl
         {
             StopReplay(redraw: false);
             Chart.SetDrawings(DesktopSession.DrawingsFor(symbol));
+            Chart.SetCopied(DesktopSession.Copied.For(symbol, Timeframe));
             Chart.SetCompare(Array.Empty<Bar>());
             _ = LoadCompareAsync();
             _bars = new List<Bar>();
@@ -308,7 +370,7 @@ public sealed partial class ChartPane : UserControl
             Chart.SetBars(_bars, _digits, seconds, freshView: true);
             ShowPrice();
             ShowMessage(broker
-                ? $"Loading {MarketNames.Friendly(symbol)} candles from your broker…"
+                ? $"Loading {MarketNames.Friendly(symbol)} candles for this account…"
                 : $"Loading {MarketNames.Friendly(symbol)} candles…", busy: true, retry: false);
         }
 
@@ -334,7 +396,7 @@ public sealed partial class ChartPane : UserControl
             if (version != _loadVersion) return;
             if (_bars.Count == 0)
                 ShowMessage(broker
-                    ? $"Could not load {MarketNames.Friendly(symbol)} candles from your broker. Your broker may not offer this market. Trying again shortly."
+                    ? $"Could not load {MarketNames.Friendly(symbol)} candles for this account. It may not offer this market. Trying again shortly."
                     : $"Could not load {MarketNames.Friendly(symbol)} candles. Check your internet connection. Trying again shortly.", busy: false, retry: true);
             _nextRetry = DateTime.UtcNow + RetryAfter;
             return;
@@ -345,7 +407,7 @@ public sealed partial class ChartPane : UserControl
         {
             if (_bars.Count == 0)
                 ShowMessage(broker
-                    ? $"Your broker has no {timeframe} candles for {MarketNames.Friendly(symbol)} right now."
+                    ? $"This account has no {timeframe} candles for {MarketNames.Friendly(symbol)} right now."
                     : $"The price feed has no {timeframe} candles for {MarketNames.Friendly(symbol)} right now.", busy: false, retry: true);
             _nextRetry = DateTime.UtcNow + RetryAfter * 4;
             return;
@@ -372,7 +434,7 @@ public sealed partial class ChartPane : UserControl
 
         HideMessage();
         Chart.SetLevels(_levels);
-        Chart.SetLastPrice(_quote?.Mid ?? 0);
+        Chart.SetLastPrice(_quote?.Mid ?? 0, _quote);
         // A replay keeps its place while the candles behind it are refreshed.
         if (_replay is null) Chart.SetBars(_bars, _digits, seconds, freshView);
         else ShowReplay();
@@ -425,15 +487,17 @@ public sealed partial class ChartPane : UserControl
         var before = _bars.Count;
         LiveBars.ApplyTick(_bars, Timeframes.Seconds(Timeframe), quote.Mid, quote.UpdatedMs);
         if (_bars.Count != before && _replay is null) Chart.SetBars(_bars, _digits, Timeframes.Seconds(Timeframe), freshView: false);
-        Chart.SetLastPrice(quote.Mid);
+        Chart.SetLastPrice(quote.Mid, quote);
         ShowPrice();
     }
 
     private void OnClock()
     {
         var countdown = ChartScene.Countdown(_bars, Timeframes.Seconds(Timeframe), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-        CountdownText.Text = countdown ?? "";
+        // A closed market has no candle counting down; a dash keeps the button's height.
+        CountdownText.Text = countdown ?? "–";
         ToolTipService.SetToolTip(CountdownText, countdown is null ? null : $"Candle closes in {countdown}");
+        ScriptsClock();
         if (countdown is not null) Chart.Invalidate(); // the tag on the chart counts down too
 
         // A shut market's last price is not its price now.
@@ -463,13 +527,13 @@ public sealed partial class ChartPane : UserControl
         {
             PriceText.Text = "—";
             ChangeText.Text = "";
-            BidAskText.Text = "";
+            ToolTipService.SetToolTip(PriceText, null);
             return;
         }
         PriceText.Text = PriceAxis.FormatPrice(last, _digits);
-        BidAskText.Text = _quote is { } q
+        ToolTipService.SetToolTip(PriceText, _quote is { } q
             ? $"Bid {PriceAxis.FormatPrice(q.Bid, _digits)}  ·  Ask {PriceAxis.FormatPrice(q.Ask, _digits)}{(q.Note.Length > 0 ? $"  ·  {q.Note}" : "")}"
-            : _fromBroker ? "" : "Last candle close, no live price";
+            : _fromBroker ? "" : "Last candle close, no live price");
         if (_levels is { Close: > 0 } levels)
         {
             var change = last - levels.Close;
@@ -507,14 +571,10 @@ public sealed partial class ChartPane : UserControl
         {
             Style = (CandleStyle)Math.Max(0, StyleBox.SelectedIndex),
             Log = LogBox.IsChecked == true,
-            Ema20 = Ema20Box.IsChecked == true,
-            Ema50 = Ema50Box.IsChecked == true,
-            Ema200 = Ema200Box.IsChecked == true,
-            Bollinger = BollingerBox.IsChecked == true,
-            Rsi = RsiBox.IsChecked == true,
             Compare = compare,
         };
-        Chart.SetView(View);
+        Chart.SetView(View.Drawn());
+        ShowLayout();
         DesktopSession.SaveSoon();
         if (!changed) return;
         Chart.SetCompare(Array.Empty<Bar>());
@@ -533,17 +593,32 @@ public sealed partial class ChartPane : UserControl
     private void ListStudies()
     {
         var wanted = StudySearch.Text.Trim();
+        StudyList.Children.Clear();
+        foreach (var (title, keys) in new[]
+                 {
+                     ("On the candles", new[] { "ema20", "ema50", "ema200", "sma20", "bollinger", "vwap", "levels" }),
+                     ("Below them", new[] { "rsi", "macd" }), ("Volume", new[] { "volume" }),
+                 })
+        {
+            var own = keys.Where(k => $"{(k == "volume" ? "Volume" : StudyName(View, k))} {title}".Contains(wanted, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (own.Count == 0) continue;
+            StudyList.Children.Add(GroupTitle(title));
+            foreach (var key in own)
+            {
+                var name = key == "volume" ? "Volume" : StudyName(View, key);
+                var tick = new CheckBox { Content = name, IsChecked = View.OnChart().Contains(key), Tag = key };
+                tick.Click += (_, _) => Change(View.Switch(key, tick.IsChecked == true));
+                StudyList.Children.Add(tick);
+            }
+        }
         var shown = EngineStudies.Catalogue
             .Where(s => s.Listed || View.Has(s.Key))
             .Where(s => $"{s.Name} {s.About} {s.Group}".Contains(wanted, StringComparison.OrdinalIgnoreCase)).ToList();
-        StudyList.Children.Clear();
-        if (shown.Count == 0)
+        if (shown.Count == 0 && (StudyList.Children.Count == 0 || EngineStudies.Catalogue.Count == 0))
             StudyList.Children.Add(Quiet(EngineStudies.Catalogue.Count == 0 ? "The other studies could not be loaded. Reinstall the app to get them back." : "No study matches that."));
         foreach (var group in shown.GroupBy(s => s.Group))
         {
-            var heading = new TextBlock { Text = group.Key, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 2) };
-            AutomationProperties.SetHeadingLevel(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
-            StudyList.Children.Add(heading);
+            StudyList.Children.Add(GroupTitle(group.Key));
             foreach (var study in group)
             {
                 var words = new StackPanel();
@@ -553,13 +628,19 @@ public sealed partial class ChartPane : UserControl
                 AutomationProperties.SetName(box, study.Name);
                 box.Click += (_, _) =>
                 {
-                    View = View.With(study.Key, box.IsChecked == true);
-                    Chart.SetView(View);
-                    DesktopSession.SaveSoon();
+                    Change(View.Switch(study.Key, box.IsChecked == true));
                 };
                 StudyList.Children.Add(box);
             }
         }
+        ListScripts(wanted);
+    }
+
+    private static TextBlock GroupTitle(string text)
+    {
+        var heading = new TextBlock { Text = text, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 2) };
+        AutomationProperties.SetHeadingLevel(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
+        return heading;
     }
 
     private TextBlock Quiet(string text) => new()
@@ -613,6 +694,7 @@ public sealed partial class ChartPane : UserControl
     private void OnToolChosen(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuFlyoutItem { Tag: string tag } || !Enum.TryParse<DrawingKind>(tag, out var kind)) return;
+        if (!View.Shows("drawings")) Change(View.Show("drawings", true));
         Chart.Tool = kind;
         ShowHint();
     }
@@ -635,6 +717,22 @@ public sealed partial class ChartPane : UserControl
     private void OnDrawingsEdited(string symbol)
     {
         if (symbol == ChartSync.Market(Symbol)) Chart.Invalidate();
+    }
+
+    /// <summary>Asks for the words of a place just pressed, or of the picked drawing when <paramref name="at"/> is null.</summary>
+    private async System.Threading.Tasks.Task WriteAsync(Drawing? at)
+    {
+        var picked = at is null ? Chart.Selected : null;
+        if (at is null && picked is null) return;
+        var into = Drawn;
+        var box = Make.Field("Words", picked?.Words ?? "", hint: "Such as Weekly high", width: 320);
+        box.MaxLength = Drawing.MostWords;
+        if (!await Make.AskAsync(XamlRoot, at is null ? "Words on this drawing" : "Write on the chart", Make.Wrapped(box), "Save", ready: () => Drawing.Plain(box.Text).Length > 0 || picked is { Kind: not DrawingKind.Text })) return;
+        var words = Drawing.Plain(box.Text);
+        // The chart may have been moved to another market meanwhile.
+        if (!ReferenceEquals(into, Drawn)) return;
+        if (at is not null) { into.Add(at with { Words = words }); OnDrawingChanged(); Chart.Invalidate(); }
+        else if (ReferenceEquals(picked, Chart.Selected)) Chart.Reword(words);
     }
 
     private void Edit(Action<DrawingSet> change)
@@ -662,7 +760,14 @@ public sealed partial class ChartPane : UserControl
     private void OnUndoKey(Microsoft.UI.Xaml.Input.KeyboardAccelerator s, Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs e) => OnKey(e, Drawn.CanUndo, () => Edit(d => d.Undo()));
     private void OnRedoKey(Microsoft.UI.Xaml.Input.KeyboardAccelerator s, Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs e) => OnKey(e, Drawn.CanRedo, () => Edit(d => d.Redo()));
     private void OnDeleteKey(Microsoft.UI.Xaml.Input.KeyboardAccelerator s, Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs e) => OnKey(e, Chart.Selected is not null, Chart.DeleteSelected);
-    private void OnEscapeKey(Microsoft.UI.Xaml.Input.KeyboardAccelerator s, Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs e) => OnKey(e, Chart.Tool is not null || Chart.Selected is not null, Chart.CancelDrawing);
+    private void OnEscapeKey(Microsoft.UI.Xaml.Input.KeyboardAccelerator s, Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs e) => OnKey(e, true, () =>
+    {
+        // The nearest thing first: a price being picked, an order card, then a tool or a picked drawing or study.
+        if (_picking.Length > 0) StopPickingPrice();
+        else if (_orders.Clear()) return;
+        else Chart.PickBox("");
+        Chart.CancelDrawing();
+    });
 
     private void ShowHint()
     {
@@ -672,12 +777,16 @@ public sealed partial class ChartPane : UserControl
             DrawingKind.Horizontal => "Click the price for the level. Esc to cancel.",
             DrawingKind.Rectangle => "Drag from one corner to the other. Esc to cancel.",
             DrawingKind.Fibonacci => "Drag from the start of the move to its end. Esc to cancel.",
-            _ => Chart.Selected is not null ? "Drawing selected. Press Delete to remove it." : "",
+            DrawingKind.Text => "Click where the words go. Esc to cancel.",
+            _ => _picking.Length > 0 ? _picking : Chart.Selected is not null ? "Drawing picked. Drag it, or press Delete to remove it."
+                : Chart.PickedBox.Length > 0 ? $"{StudyName(View, Chart.PickedBox)} picked. Drag it or its edges. Esc when done." : "",
         };
+        ShowDrawingLooks();
         if (text.Length == 0 && _replay is { } at && at <= _bars.Count)
             text = "Replay: " + DateTimeOffset.FromUnixTimeSeconds(_bars[at - 1].Time).ToLocalTime()
                 .ToString(Timeframe == "D1" ? "d MMM yyyy" : "d MMM HH:mm", System.Globalization.CultureInfo.InvariantCulture);
         HintText.Text = text;
+        StopPicking.Visibility = _picking.Length > 0 && Chart.Tool is null ? Visibility.Visible : Visibility.Collapsed;
         ReplayControls.Visibility = _replay is null ? Visibility.Collapsed : Visibility.Visible;
         HintBar.Visibility = text.Length > 0 || _replay is not null ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -689,17 +798,15 @@ public sealed partial class ChartPane : UserControl
     private int? _replay;
     private long _replayTime;
 
-    private void OnReplayClicked(object sender, RoutedEventArgs e)
+    private void SwitchReplay()
     {
-        if (_replay is not null || _bars.Count < 30)
-        {
-            StopReplay(redraw: true);
-            return;
-        }
+        if (_replay is not null) { StopReplay(redraw: true); return; }
+        if (_bars.Count < 30) { DesktopSession.Tell("There are not enough candles here to replay yet."); return; }
         _replay = Math.Clamp(Chart.MiddleIndex + 1, 20, _bars.Count - 1);
         _replayTime = _bars[_replay.Value - 1].Time;
-        ReplayButton.IsChecked = true;
         Chart.Replaying = true;
+        _orders.Clear();
+        ShowLayout();
         ShowReplay(jump: true);
     }
 
@@ -731,10 +838,10 @@ public sealed partial class ChartPane : UserControl
     private void StopReplay(bool redraw)
     {
         PauseReplay();
-        ReplayButton.IsChecked = false;
         if (_replay is null) return;
         _replay = null;
         Chart.Replaying = false;
+        ShowLayout();
         ShowHint();
         if (!redraw) return;
         Chart.SetBars(_bars, _digits, Timeframes.Seconds(Timeframe), freshView: false);

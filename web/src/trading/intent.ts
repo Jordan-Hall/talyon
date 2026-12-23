@@ -108,6 +108,13 @@ export function definitiveRefusal(error: unknown) {
     ].includes(error.message)
   );
 }
+/**
+ * Whether a refusal settles the request. One asked before with no answer stays open:
+ * being turned away now (trading is off, another device is in charge) says nothing
+ * about whether the first try went through.
+ */
+export const refusalSettles = (error: unknown, askedBefore: boolean) =>
+  definitiveRefusal(error) && !(askedBefore && error instanceof HubError && error.status === 409);
 export function wireText(value: Json | undefined, fallback = "") {
   return typeof value === "number" || typeof value === "string"
     ? String(value)

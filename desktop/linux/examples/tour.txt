@@ -1,0 +1,18 @@
+# Signed out, then in, then a paper account of its own.
+size 1280 860
+shot 01-home-signed-out
+go /settings/accounts
+shot 02-accounts-empty
+press Sign in
+wait 500
+shot 03-sign-in
+type Email = sam@example.com
+type Talyon password = practice-pass
+shot 03-sign-in-filled
+press Sign in
+wait 2000
+shot 04-signed-in
+go /settings/accounts?add
+wait 600
+shot 05-add-account
+say

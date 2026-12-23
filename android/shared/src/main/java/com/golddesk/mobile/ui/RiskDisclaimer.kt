@@ -68,7 +68,7 @@ fun RiskDisclaimerGate(brand: String, onAccept: () -> Unit) {
 @Composable
 fun RiskDisclaimerText(brand: String) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(RiskDisclaimer.TITLE.uppercase(), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+        Text(RiskDisclaimer.TITLE, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
         RiskDisclaimer.paragraphs(brand).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
     }
 }

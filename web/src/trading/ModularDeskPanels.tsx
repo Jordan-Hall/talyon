@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  batchWords,
   createModularClient,
   type BrokerScorecard,
   type ExcursionSummary,
@@ -8,50 +9,57 @@ import {
   type PropRuleSet,
   type ScannerMatrix,
 } from "../api/modular";
+import { friendlyError } from "../api/http";
 import type { Trading } from "../api/trading";
+import { Sheet } from "../ui/Sheet";
 import {DEFAULT_MARKET} from "./markets";
 
 export function ModularGuardianPanel({
   api,
   ready,
   report,
+  paper = false,
 }: {
   api: Trading;
   ready: boolean;
   report: (e: unknown) => void;
+  /** Pretend money is never armed, so nothing is disarmed. */
+  paper?: boolean;
 }) {
   const client = createModularClient(api);
   const [rules, setRules] = useState<PropRuleSet | null>(null);
   const [status, setStatus] = useState<PropGuardStatus | null>(null);
   const [presets, setPresets] = useState<PropRuleSet[]>([]);
+  const [failed, setFailed] = useState("");
   const [busy, setBusy] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [note, setNote] = useState("");
 
   async function refresh() {
     try {
-      const [g, p] = await Promise.all([
-        client.getPropGuard().catch(() => null),
-        client.getPropGuardPresets().catch(() => null),
-      ]);
-      if (g && typeof g === "object") {
-        setRules(g.rules ?? null);
-        setStatus(g.status ?? null);
-      }
-      setPresets(Array.isArray(p?.presets) ? p.presets : []);
+      const [g, p] = await Promise.all([client.getPropGuard(), client.getPropGuardPresets()]);
+      setRules(g.rules ?? null);
+      setStatus(g.status ?? null);
+      setPresets(Array.isArray(p.presets) ? p.presets : []);
+      setFailed("");
     } catch (e) {
-      report(e);
+      setFailed(friendlyError(e));
     }
   }
-
   useEffect(() => {
     void refresh();
+    const timer = setInterval(() => void refresh(), 15_000);
+    return () => clearInterval(timer);
   }, [api]);
 
   async function applyPreset(p: PropRuleSet) {
     setBusy(true);
+    setNote("");
     try {
       const res = await client.savePropGuard(p);
       setRules(p);
       setStatus(res.status);
+      setNote(p.enabled ? `${p.preset_name} limits are on. Orders that would break them are refused.` : "The Guardian is off.");
     } catch (e) {
       report(e);
     } finally {
@@ -59,60 +67,72 @@ export function ModularGuardianPanel({
     }
   }
 
-  async function emergencyFlatten() {
-    if (!window.confirm("Close all open positions, cancel all pending orders, and disarm the engine?")) return;
+  async function closeEverything() {
     setBusy(true);
+    setNote("");
     try {
       await client.runBatch("emergency_flatten_and_disarm");
-      await refresh();
+      setNote(paper ? "Every trade is closed and waiting orders are cancelled." : "Every trade is closed, waiting orders are cancelled and trading is disarmed.");
     } catch (e) {
       report(e);
     } finally {
+      setClosing(false);
       setBusy(false);
+      void refresh();
     }
   }
 
+  const on = rules?.enabled === true;
+  const current = on ? rules.preset_name : presets.find((p) => !p.enabled)?.preset_name;
   return (
-    <section className="trading-card">
-      <h3>Account Guardian &amp; Kill-Switch</h3>
-      <p>
-        Status: <strong>{status ? status.level.toUpperCase() : "LOADING"}</strong>
-        {rules?.enabled ? ` · ${rules.preset_name}` : " · Off"}
-      </p>
-      {rules?.enabled && status && (
-        <div style={{ display: "grid", gap: 6, marginBottom: 10 }}>
-          <div>
-            Daily loss used: {status.daily_loss_used_pct.toFixed(1)}% ({status.daily_buffer_cash.toFixed(2)} left)
-          </div>
-          <div>
-            Max drawdown used: {status.total_dd_used_pct.toFixed(1)}% ({status.total_buffer_cash.toFixed(2)} left)
-          </div>
-          {status.blocked_reasons.length > 0 && (
-            <p style={{ color: "var(--loss, #e0524f)" }}>{status.blocked_reasons.join(" ")}</p>
-          )}
+    <>
+      <section className="trading-card guardian" aria-labelledby="guardian-title">
+        <h2 id="guardian-title">Prop firm limits</h2>
+        {failed ? <p role="alert">The Guardian could not be read: {failed}</p> : !status ? <p role="status">Reading the Guardian…</p> : (
+          <p><strong>{on ? GUARD_WORDS[status.level] : "Off"}</strong>{on ? `, using ${rules.preset_name} limits` : ". Pick your firm to turn it on."}</p>
+        )}
+        {on && status && (
+          <>
+            <Gauge label="Daily loss used" used={status.daily_loss_used_pct} left={status.daily_buffer_cash} />
+            <Gauge label="Total drawdown used" used={status.total_dd_used_pct} left={status.total_buffer_cash} />
+            {status.blocked_reasons.map((r) => <p key={r} role="alert">▲ {r}</p>)}
+          </>
+        )}
+        <div className="quick" role="group" aria-label="Firm limits">
+          {presets.map((p) => (
+            <button key={p.preset_name} type="button" disabled={!ready || busy} aria-pressed={p.preset_name === current} onClick={() => void applyPreset(p)}>
+              {p.enabled ? p.preset_name : "Off"}
+            </button>
+          ))}
         </div>
+        {on && <p className="trading-muted">Loses at most {rules.max_daily_loss_pct}% in a day and {rules.max_total_drawdown_pct}% in total, and risks at most {rules.max_trade_risk_pct}% on a trade. Check these against your firm's current rules.</p>}
+        {note && <p role="status">{note}</p>}
+      </section>
+      <section className="trading-card">
+        <h2>Close everything</h2>
+        <p>{paper ? "Closes every trade at the market and cancels every waiting order." : "Closes every trade at the market, cancels every waiting order and disarms."} For when you need out now.</p>
+        <button type="button" className="danger" disabled={!ready || busy} onClick={() => setClosing(true)}>Close everything…</button>
+      </section>
+      {closing && (
+        <Sheet title="Close everything?" onClose={() => setClosing(false)}>
+          <p>Every open trade closes at the market price now, whatever its profit or loss. Waiting orders are cancelled{paper ? "" : " and trading is disarmed"}. This cannot be undone.</p>
+          <div className="sheet-actions">
+            <button type="button" data-first onClick={() => setClosing(false)}>Keep them open</button>
+            <button type="button" className="danger" disabled={busy} onClick={() => void closeEverything()}>{busy ? "Closing…" : "Close everything"}</button>
+          </div>
+        </Sheet>
       )}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
-        {presets.map((p) => (
-          <button
-            key={p.preset_name}
-            type="button"
-            disabled={!ready || busy}
-            onClick={() => void applyPreset(p)}
-          >
-            {p.preset_name}
-          </button>
-        ))}
-      </div>
-      <button
-        type="button"
-        disabled={!ready || busy}
-        style={{ background: "#e0524f", color: "#fff" }}
-        onClick={() => void emergencyFlatten()}
-      >
-        Close everything and disarm
-      </button>
-    </section>
+    </>
+  );
+}
+
+const GUARD_WORDS: Record<PropGuardStatus["level"], string> = { off: "Off", clear: "✓ Within limits", caution: "▲ Close to a limit", blocked: "■ New trades are blocked" };
+function Gauge({ label, used, left }: { label: string; used: number; left: number }) {
+  return (
+    <div className="loss-meter">
+      <div className="sheet-split"><span>{label}</span><strong>{used.toFixed(1)}%, {left.toFixed(2)} left</strong></div>
+      <meter min={0} max={100} value={Math.min(100, Math.max(0, used))} aria-label={label} />
+    </div>
   );
 }
 
@@ -242,14 +262,14 @@ export function ModularCopierAndOcoPanel({
     const a = Number(legA);
     const b = Number(legB);
     if (!Number.isFinite(a) || !Number.isFinite(b) || a <= 0 || b <= 0) {
-      setNote("Enter two valid pending order ticket numbers.");
+      setNote("Enter the ticket numbers of two waiting orders.");
       return;
     }
     setBusy(true);
     setNote(null);
     try {
       await client.createOco(ocoSymbol.trim().toUpperCase(), a, b);
-      setNote(`Linked OCO pair #${a} ↔ #${b} on ${ocoSymbol.toUpperCase()}.`);
+      setNote(`Linked #${a} and #${b} on ${ocoSymbol.toUpperCase()}: when one fills, the other is cancelled.`);
       setLegA("");
       setLegB("");
     } catch (e) {
@@ -263,8 +283,7 @@ export function ModularCopierAndOcoPanel({
     setBusy(true);
     setNote(null);
     try {
-      await client.runBatch(kind);
-      setNote(`${label} sent to broker.`);
+      setNote(batchWords(label, await client.runBatch(kind)));
     } catch (e) {
       report(e);
     } finally {
@@ -275,48 +294,52 @@ export function ModularCopierAndOcoPanel({
   return (
     <div style={{ display: "grid", gap: 12, borderTop: "1px solid var(--border, #2b323d)", paddingTop: 12 }}>
       <div>
-        <h3>Quick Desk Actions (DOM / Batch)</h3>
+        <h3>All trades at once</h3>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-          <button type="button" disabled={busy} onClick={() => void batchAction("move_winners_to_be", "Move winners to BE")}>
-            Winners → BE
+          <button type="button" disabled={busy} onClick={() => void batchAction("move_winners_to_be", "Stops moved to entry")}>
+            Move winners to breakeven
           </button>
           <button
             type="button"
             disabled={busy}
             onClick={() => {
-              if (!window.confirm("Close all in profit?")) return;
+              if (!window.confirm("Close every trade that is in profit?")) return;
               void batchAction("close_winners", "Close all in profit");
             }}
           >
             Close all in profit
           </button>
-          <button type="button" disabled={busy} onClick={() => void batchAction("cancel_all_pending", "Cancel pending")}>
-            Cancel all pending
+          <button type="button" disabled={busy} onClick={() => {
+              if (!window.confirm("Cancel every waiting order?")) return;
+              void batchAction("cancel_all_pending", "Waiting orders cancelled");
+            }}>
+            Cancel all waiting orders
           </button>
         </div>
       </div>
 
       <div>
-        <h3>OCO Pending Pair Link</h3>
+        <h3>Link two waiting orders (one fills, the other is cancelled)</h3>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
           <input value={ocoSymbol} onChange={(e) => setOcoSymbol(e.target.value)} placeholder="Symbol" style={{ width: 90 }} />
           <input value={legA} onChange={(e) => setLegA(e.target.value)} placeholder="Order ticket A" style={{ width: 120 }} />
           <input value={legB} onChange={(e) => setLegB(e.target.value)} placeholder="Order ticket B" style={{ width: 120 }} />
           <button type="button" disabled={busy} onClick={() => void linkOco()}>
-            Link OCO
+            Link orders
           </button>
         </div>
       </div>
 
       <div>
-        <h3>Multi-Account Copier Rules ({copierRules.length})</h3>
+        <h3>Trade copier</h3>
+        <p>Copying is not switched on in Talyon yet. These rules are saved for when it is, and no trade is copied until then.</p>
         {copierRules.length === 0 ? (
-          <p style={{ opacity: 0.75 }}>No follower accounts configured yet. Add rules via /copier/rules or the desktop/mobile copier panel.</p>
+          <p style={{ opacity: 0.75 }}>No accounts added. Add them in the Talyon app on your phone.</p>
         ) : (
           <ul>
             {copierRules.map((r, i) => (
               <li key={i}>
-                <strong>{String(r.follower_account_id ?? `Follower ${i + 1}`)}</strong> · {String(r.enabled ? "Active" : "Paused")}
+                <strong>{String(r.follower_account_id ?? `Follower ${i + 1}`)}</strong> · {r.enabled ? "ready" : "switched off"}
               </li>
             ))}
           </ul>

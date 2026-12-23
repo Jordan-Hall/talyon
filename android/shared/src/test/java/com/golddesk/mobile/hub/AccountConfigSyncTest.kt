@@ -3,14 +3,12 @@ package com.golddesk.mobile.hub
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AccountConfigSyncTest {
@@ -115,20 +113,5 @@ class AccountConfigSyncTest {
         assertEquals(2L, AccountConfigSync.matchAccount(accounts, 10000003, "vantagemarkets-live 6")?.id)
         assertNull(AccountConfigSync.matchAccount(accounts, 10000003, "VantageMarkets-Demo"))
         assertNull(AccountConfigSync.matchAccount(accounts, 99999999, "VantageMarkets-Live 6"))
-    }
-
-    @Test
-    fun extractRuleDefinitionsUnwrapsRuleField() {
-        val raw = buildJsonObject {
-            put("rules", buildJsonArray {
-                add(buildJsonObject {
-                    put("id", "r1")
-                    put("rule", buildJsonObject { put("metric", "daily_loss_pct"); put("limit", 6.0) })
-                })
-            })
-        }
-        val defs = AccountConfigSync.extractRuleDefinitions(raw)
-        assertEquals(1, defs.size)
-        assertTrue((defs[0] as JsonObject).containsKey("metric"))
     }
 }

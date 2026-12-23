@@ -178,18 +178,20 @@ public struct BrokerResult: Decodable, Equatable {
 /// The engine's refusals of a trade change, in the owner's words.
 public enum TradeWords {
     public static func problem(_ e: DeskError) -> String {
+        // Names what is still open. Nothing may stand in for it or shorten it.
+        if e.isCloseIncomplete { return e.detail.isEmpty ? "Not everything was closed. Check Trades and close what is left in MT5." : e.detail }
         let text = "\(e.error) \(e.detail)"
-        if e.status == 404 { return "This engine needs the trade-management update. Nothing was sent." }
+        if e.status == 404 { return "This account needs an update before trades can be changed here. Nothing was sent." }
         if text.contains("trade_changed_refresh_and_review") { return "The trade changed at the broker. Review the new values and try again." }
         if text.contains("filled_position_keeps_stop_and_target") {
-            return "A position keeps both a stop and a target at the broker. Enter both, or close the position."
+            return "An open trade keeps the stop and target it already has. Move them, or close the trade."
         }
         if text.contains("position_already_closed") { return "This position is already closed." }
         if text.contains("pending_order_missing_or_already_filled") { return "This order has filled or is gone. Refresh to see it." }
         if text.contains("account_changed_refresh_required") { return "The account changed. Refresh before trying again." }
-        if e.error == "not_armed" { return "Arm the engine to change trades." }
-        if e.error == "stale_state" { return "The engine's broker values are too old. Wait for a fresh price and try again." }
-        if e.isUnauthorized { return "The desk refused the token. Check the pairing token on the desk." }
+        if e.error == "not_armed" { return "Arm your account on Accounts to change trades." }
+        if e.error == "stale_state" { return "The broker's prices are too old. Wait for a fresh price and try again." }
+        if e.isUnauthorized { return "Your computer refused \(DeviceWords.this). Pair it again in Settings." }
         return e.detail.isEmpty ? e.error.replacingOccurrences(of: "_", with: " ") : e.detail
     }
 
@@ -238,7 +240,7 @@ public enum TradeLevels {
     public static func pipText(_ p: Double?) -> String { p.map(Format.pips) ?? "—" }
 }
 
-/// What the desk is doing with a trade that came from a signal.
+/// What is being done with a trade that came from a signal.
 public struct DeskPlan: Equatable {
     public var channel: String
     public var targets: [Double]
@@ -254,7 +256,7 @@ public struct DeskPlan: Equatable {
     }
 }
 
-/// Each open ticket's desk plan, from the signal baskets that hold it.
+/// Each open ticket's plan, from the signal baskets that hold it.
 public func deskPlans(_ signals: SignalsState) -> [Int64: DeskPlan] {
     var plans: [Int64: DeskPlan] = [:]
     for b in signals.baskets {
@@ -265,13 +267,13 @@ public func deskPlans(_ signals: SignalsState) -> [Int64: DeskPlan] {
     return plans
 }
 
-/// Where the trade came from and what the desk does next, one line each
+/// Where the trade came from and what happens next, one line each
 /// (docs/DESIGN.md, Position card, desk line).
-public func deskLines(_ trade: ManagedTrade, plan: DeskPlan?, current: Double, pip: Double, digits: Int) -> [String] {
+public func deskLines(_ trade: ManagedTrade, plan: DeskPlan?, current: Double, pip: Double, digits: Int, paper: Bool = false) -> [String] {
     var lines: [String] = []
     guard let plan else {
         lines.append(trade.pending ? "Your order. It becomes a position when price reaches it."
-                                   : "Your trade. Breakeven and trailing follow Trade management.")
+                                   : paper ? "Your paper trade." : "Your trade. Breakeven and trailing follow Trade management.")
         let comment = trade.comment.trimmingCharacters(in: .whitespacesAndNewlines)
         if !comment.isEmpty && !comment.hasPrefix("mobile") { lines.append("Opened as \u{201C}\(comment)\u{201D}") }
         return lines
@@ -284,9 +286,9 @@ public func deskLines(_ trade: ManagedTrade, plan: DeskPlan?, current: Double, p
             let step = stepWords.map { ": \($0)" } ?? ""
             lines.append("Next target TP\(t.n) \(Format.price(t.price, digits: digits)) (\(away))\(step)")
         } else if !plan.targets.isEmpty && current > 0 {
-            lines.append("Past every posted target; the rest runs on the stop.")
+            lines.append("Past every posted target. The rest stays open until its stop or you close it.")
         }
     }
-    if plan.riskFree { lines.append("The stop is at breakeven: this trade can no longer lose.") }
+    if plan.riskFree { lines.append("The stop is at breakeven. A jump in price or fees can still cost a little.") }
     return lines
 }

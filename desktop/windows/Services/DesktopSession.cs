@@ -27,9 +27,21 @@ internal static class DesktopSession
     public static DesktopBrand Brand { get; private set; } = null!;
     public static PublicMarketFeed Feed { get; private set; } = null!;
 
-    /// <summary>The user's own MT5 account on this PC (read-only in this version).</summary>
+    /// <summary>The member's accounts on this PC, and the engine of the one in use.</summary>
     public static AccountService Account { get; private set; } = null!;
     public static DesktopState State { get; private set; } = new();
+
+    /// <summary>What the brand has opened for the signed-in member.</summary>
+    public static Member Member { get; private set; } = null!;
+
+    /// <summary>The member's price alerts, as the hub holds them.</summary>
+    public static AlertBook Alerts { get; private set; } = null!;
+
+    /// <summary>The scripts every chart draws.</summary>
+    public static ScriptBook Scripts { get; private set; } = null!;
+
+    /// <summary>Other members' drawings the member copies onto their charts.</summary>
+    public static CopiedCharts Copied { get; private set; } = null!;
 
     /// <summary>The profit and loss palette, or the dark/light choice, changed.</summary>
     public static event Action? AppearanceChanged;
@@ -38,7 +50,16 @@ internal static class DesktopSession
     public static ChartPalette Palette =>
         State.Palette ?? (Brand.ColourBlindDefault ? ChartPalette.ColourBlind : ChartPalette.Standard);
 
-    private static string StatePath => Path.Combine(BrandThemeService.DataFolder(Brand), "desktop-state.json");
+    /// <summary>The app's own folder. KEDGE_DESKTOP_DATA points a test run at another, for everything it keeps.</summary>
+    public static string DataFolder =>
+        Environment.GetEnvironmentVariable("KEDGE_DESKTOP_DATA") is { } custom && !string.IsNullOrWhiteSpace(custom) ? custom : BrandThemeService.DataFolder(Brand);
+
+    private static string StatePath => Path.Combine(DataFolder, "desktop-state.json");
+
+    /// <summary>Something to tell the member on whichever window they are looking at. May be raised on any thread.</summary>
+    public static event Action<string>? Notice;
+
+    public static void Tell(string words) => Notice?.Invoke(words);
 
     public static void Start()
     {
@@ -48,6 +69,13 @@ internal static class DesktopSession
         Feed = new PublicMarketFeed(Brand.HubUrl, Brand.AppVersion);
         Feed.Start();
         Account = new AccountService(Brand);
+        // A paper account trades at the public feed's prices.
+        Feed.Tick += Account.OnPublicTick;
+        Account.Notice += Tell;
+        Alerts = new AlertBook(Account);
+        Member = new Member(Account);
+        Scripts = new ScriptBook(Account);
+        Copied = new CopiedCharts(Account);
         Account.Start();
 
         _saveTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
@@ -60,6 +88,9 @@ internal static class DesktopSession
         ShowMainWindow();
         _sync = new ChartSyncService();
     }
+
+    /// <summary>The main window, for Windows' own file boxes.</summary>
+    public static nint WindowHandle => _main is null ? 0 : WinRT.Interop.WindowNative.GetWindowHandle(_main);
 
     /// <summary>Brings the main window forward, opening it again if it was closed.</summary>
     public static void ShowMainWindow()
@@ -126,6 +157,20 @@ internal static class DesktopSession
         _main.Activate();
     }
 
+    /// <summary>Opens a page of the main window, bringing it forward.</summary>
+    public static void Go(string to, string? setting = null)
+    {
+        ShowMainWindow();
+        _main!.Go(to, setting);
+    }
+
+    /// <summary>A market on the main window's chart.</summary>
+    public static void ShowMarket(string symbol)
+    {
+        ShowMainWindow();
+        _main!.ShowMarket(symbol);
+    }
+
     public static bool CanOpenChartWindow => ChartWindows.Count < DesktopState.MaxChartWindows;
 
     /// <summary>Closes every window, remembering all of them for next time.</summary>
@@ -137,6 +182,7 @@ internal static class DesktopSession
         _main?.Close();
         Feed.Dispose();
         _sync?.Dispose();
+        Alerts.Dispose();
         Account.Dispose();
     }
 
@@ -145,6 +191,26 @@ internal static class DesktopSession
         if (State.Palette == palette) return;
         State.Palette = palette;
         AppearanceChanged?.Invoke();
+        SaveSoon();
+    }
+
+    /// <summary>The places on the side bar changed.</summary>
+    public static event Action? TabsChanged;
+
+    public static void SetTabs(IEnumerable<string> tabs)
+    {
+        State.Tabs = Places.Tabs(tabs);
+        TabsChanged?.Invoke();
+        SaveSoon();
+    }
+
+    /// <summary>Whether orders on this account are sent without asking first. Off until the member turns it on.</summary>
+    public static bool OneClick(string accountId) => State.OneClick.Contains(accountId);
+
+    public static void SetOneClick(string accountId, bool on)
+    {
+        if (on) State.OneClick.Add(accountId);
+        else State.OneClick.Remove(accountId);
         SaveSoon();
     }
 
@@ -211,6 +277,7 @@ internal static class DesktopSession
         {
             Feed.Dispose();
             _sync?.Dispose();
+            Alerts.Dispose();
             Account.Dispose();
         }
     }
@@ -251,6 +318,14 @@ internal static class DesktopSession
     private static void ApplyBrandAccent()
     {
         var themes = Application.Current.Resources.ThemeDictionaries;
+        // Windows' own controls (a chosen chip, a switch, a tick) take the brand's accent too, not the colour this PC is set to.
+        Own(Brand.AccentDark, "SystemAccentColor", "SystemAccentColorLight1", "SystemAccentColorLight2", "SystemAccentColorLight3");
+        Own(Brand.AccentLight, "SystemAccentColorDark1", "SystemAccentColorDark2", "SystemAccentColorDark3");
+        void Own(string colour, params string[] keys)
+        {
+            try { foreach (var k in keys) Application.Current.Resources[k] = Ui.Colour(Argb.Parse(colour)); }
+            catch (FormatException) { /* As below. */ }
+        }
         Set("Dark", Brand.AccentDark, Brand.OnAccentDark);
         Set("Light", Brand.AccentLight, Brand.OnAccentLight);
 

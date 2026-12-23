@@ -1,12 +1,12 @@
 import DeskKit
 import SwiftUI
 
-/// Signals: what is waiting for an answer (Inbox), what the desk did with
-/// each message (History), and each channel's mode (Channels).
+/// Signals: what is waiting for an answer (Inbox), what became of each
+/// message (Past signals), and each channel's mode (Channels).
 struct SignalsView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var hub: HubModel
-    @State private var page: Page = .inbox
+    @EnvironmentObject private var router: Router
     @State private var history: [SignalRecord] = []
     @State private var lane: SignalCategory?
     @State private var error: String?
@@ -17,33 +17,29 @@ struct SignalsView: View {
     @State private var placing: CorePending?
     /// The channel about to be set to Auto, waiting for its confirmation.
     @State private var autoFor: SignalChannel?
-
-    enum Page: Hashable { case inbox, history, channels }
+    @StateObject private var care = ChannelCare()
+    @State private var rulesFor: SignalChannel?
+    @State private var telegram = false
+    @State private var traders = false
 
     var body: some View {
-        let waiting = model.signals.pending.count
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
-                ChoiceBar(options: [(value: Page.inbox, label: waiting > 0 ? "Inbox (\(waiting))" : "Inbox"),
-                                    (value: Page.history, label: "History"),
-                                    (value: Page.channels, label: "Channels")],
-                          selection: $page)
-                if let notice {
-                    Text(notice).textRole(.bodyM).foregroundStyle(Theme.text)
+        VStack(spacing: 0) {
+            pages.padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.s)
+            // The channels are settings: they have the settings search over them.
+            if router.signalsPage == .channels {
+                SettingsPage(page: .channels) {
+                    messages
+                    channelList.setting("channels.modes")
                 }
-                if let error {
-                    Text(error).textRole(.bodyM).foregroundStyle(Theme.caution)
-                }
-                if model.signalsLoaded == false {
-                    Text("The desk's signals did not load. Pull to refresh.").textRole(.bodyS).foregroundStyle(Theme.caution)
-                }
-                switch page {
-                case .inbox: inbox
-                case .history: historyList
-                case .channels: channelList
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
+                        messages
+                        if router.signalsPage == .pastSignals { historyList } else { inbox }
+                    }
+                    .padding(Theme.Space.l)
                 }
             }
-            .padding(Theme.Space.l)
         }
         .background(Theme.background)
         .navigationTitle("Signals")
@@ -56,6 +52,9 @@ struct SignalsView: View {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
+        .sheet(item: $rulesFor) { c in ChannelRulesSheet(channel: c).environmentObject(model).sheetRoom(width: 500, height: 680) }
+        .sheet(isPresented: $telegram) { TelegramLinkView().environmentObject(model).environmentObject(router).sheetRoom(width: 480, height: 640) }
+        .sheet(isPresented: $traders) { TelegramTradersView().environmentObject(model).environmentObject(hub).environmentObject(router).sheetRoom(width: 500, height: 680) }
         .confirmationDialog("Place this trade?", isPresented: Binding(get: { placing != nil }, set: { if !$0 { placing = nil } }),
                             titleVisibility: .visible, presenting: placing) { p in
             Button("Place trade") { decide(p, place: true) }
@@ -75,13 +74,30 @@ struct SignalsView: View {
 
     // MARK: - pages
 
+    private var pages: some View {
+        let waiting = model.signals.pending.count
+        return ChoiceBar(options: [(value: Page.signals, label: waiting > 0 ? "Inbox (\(waiting))" : "Inbox"),
+                                   (value: Page.pastSignals, label: "Past"),
+                                   (value: Page.channels, label: "Channels")],
+                         selection: $router.signalsPage)
+    }
+
+    @ViewBuilder private var messages: some View {
+        if model.onPaper && model.hasMt5 {
+            Text("Channels trade your MT5 account, not the paper account you are looking at.").textRole(.bodyM).foregroundStyle(Theme.textMuted)
+        }
+        if let notice { Text(notice).textRole(.bodyM).foregroundStyle(Theme.text) }
+        if let error { ProblemLine(error) }
+        if model.signalsLoaded == false { ProblemLine("Your signals did not load. Pull to refresh.") }
+    }
+
     @ViewBuilder private var inbox: some View {
         let pending = model.signals.pending
         if pending.isEmpty {
             EmptyCard(title: "Nothing waiting", message: "A signal from a channel set to Ask me shows here, with Decline and Place trade.")
         }
         ForEach(pending) { p in
-            SignalCard(pending: p, busy: busy == p.id, enabled: model.connected && busy == nil,
+            SignalCard(pending: p, busy: busy == p.id, enabled: model.engineConnected && busy == nil,
                        onDecline: { decide(p, place: false) }, onPlace: { placing = p })
         }
         let baskets = model.signals.baskets
@@ -112,25 +128,42 @@ struct SignalsView: View {
         if shown.isEmpty {
             EmptyCard(title: history.isEmpty ? "No messages yet" : "Nothing here",
                       message: history.isEmpty
-                        ? "Every message from a channel the desk reads shows here, with what the desk did with it."
+                        ? "Every message from your channels shows here, with what was done about it."
                         : "No message in this period was \(lane?.rawValue.lowercased() ?? "handled"). Choose All to see every message.")
         }
         ForEach(shown) { r in
-            SignalHistoryCard(record: r, offset: model.state?.serverUtcOffsetSeconds)
+            SignalHistoryCard(record: r, offset: model.engineState?.serverUtcOffsetSeconds)
         }
     }
 
-    @ViewBuilder private var channelList: some View {
+    private var channelList: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
         Text("Off reads and records but trades nothing. Ask me asks before each trade. Auto places it and tells you after.")
             .textRole(.bodyS).foregroundStyle(Theme.textMuted)
         if model.signals.channels.isEmpty {
             EmptyCard(title: "No channels yet",
-                      message: "Channels are added from Telegram on the desk or in the Android app. They appear here set to Off.")
+                      message: "Link your Telegram, or follow a back-tested trader. A new channel starts Off.")
         }
         ForEach(model.signals.channels) { c in
-            ChannelRow(channel: c, busy: busy == "ch-\(c.id)", enabled: model.connected && busy == nil) { mode in
+            ChannelRow(channel: c, busy: busy == "ch-\(c.id)", enabled: model.engineConnected && busy == nil) { mode in
                 choose(c, mode)
             }
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                WideButton("Trading rules\u{2026}") { rulesFor = c }.disabled(!model.engineConnected)
+                ChannelCareRow(care: care, channel: c.id)
+            }
+            .padding(.horizontal, Theme.Space.l)
+        }
+        if let problem = care.problem { ProblemLine(problem) }
+        Card("More channels") {
+            WideButton("Your Telegram") { telegram = true }
+            WideButton("Back-tested traders") { traders = true }
+        }
+        .setting("channels.add")
+        SourceScoresCard()
+        }
+        .task(id: model.client != nil) {
+            while !Task.isCancelled { await care.read(model); try? await Task.sleep(nanoseconds: 15_000_000_000) }
         }
     }
 
@@ -284,7 +317,7 @@ struct BasketRow: View {
     }
 }
 
-/// What the desk did with one message: channel and time, the outcome as a
+/// What became of one message: channel and time, the outcome as a
 /// mark and a word, the reason as a sentence, then the message.
 struct SignalHistoryCard: View {
     var record: SignalRecord
@@ -294,7 +327,7 @@ struct SignalHistoryCard: View {
         let warn = record.outcome == "failed" || record.outcome == "uncertain"
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             HStack {
-                Text(record.message.channel + (record.message.source == nil ? " · Legacy source unknown" : "")).textRole(.labelM).foregroundStyle(Theme.textMuted).lineLimit(1)
+                Text(record.message.channel + (record.message.source == nil ? " · Source not known" : "")).textRole(.labelM).foregroundStyle(Theme.textMuted).lineLimit(1)
                 Spacer()
                 Text(Format.brokerTime(record.receivedMs / 1000, offsetSeconds: offset)).textRole(.labelM).foregroundStyle(Theme.textMuted)
             }

@@ -795,6 +795,13 @@ fn serve(cfg: Config) -> Result<(), String> {
             }
         }
         hub.spawn_reference_poller();
+        hub.news.attach_dir(&hub.cfg.data_dir);
+        // Held until the hub stops: dropped, it would end the fetching.
+        let (_news_on, news_off) = tokio::sync::watch::channel(false);
+        tokio::spawn(hub.news.clone().run(
+            std::sync::Arc::new(talyon_core::calendar_feed::HttpFetch::from_env()),
+            news_off,
+        ));
         hub.spawn_ops_watch();
         hub.spawn_drift_check();
         hub.spawn_quiet_watch();

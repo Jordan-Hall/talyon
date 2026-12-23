@@ -60,13 +60,19 @@ internal fun StrategyReadScreen(
     label: (String) -> String,
     contentPadding: PaddingValues,
     initialText: String = "",
+    /** What was typed here before, kept while another way is looked at. */
+    typed: String = "",
+    onTyped: (String) -> Unit = {},
+    /** The choice of ways to build one. */
+    ways: @Composable () -> Unit = {},
     onError: (Throwable) -> Unit,
     onBack: () -> Unit,
     onOpen: (StrategyBuilder.Draft) -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    var text by remember(initialText) { mutableStateOf(initialText) }
+    var text by remember(initialText) { mutableStateOf(initialText.ifEmpty { typed }) }
+    LaunchedEffect(text) { onTyped(text) }
     var busy by remember { mutableStateOf(false) }
     var asked by remember { mutableStateOf(false) }
     var strategy by remember { mutableStateOf<Strategy?>(null) }
@@ -116,7 +122,8 @@ internal fun StrategyReadScreen(
     Column(Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = onBack) { Text("‹ Strategy lab") }
-        Text(if (pine) StrategyReadWords.PINE_TITLE else StrategyReadWords.WORDS_TITLE, style = MaterialTheme.typography.headlineMedium)
+        Text(StrategyReadWords.TITLE, style = MaterialTheme.typography.headlineMedium)
+        ways()
         Hint(if (pine) StrategyReadWords.PINE_LINE else StrategyReadWords.WORDS_LINE)
         Hint("Educational & testing tool only — not financial advice. Nothing beats manual judgement; automated rules and backtests can fail or contain bugs, and you stay responsible for every trade.")
         if (!pine) {

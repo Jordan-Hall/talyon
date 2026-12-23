@@ -8,6 +8,9 @@ public interface IEngineHost
     /// <summary>Starts the engine and returns its local port, or 0 or less when it could not start. May take a while.</summary>
     int Start(string configJson);
 
+    /// <summary>The same engine for an account this app speaks to itself: <paramref name="answer"/> gets each thing it asks for as JSON.</summary>
+    int StartPaper(string configJson, Func<string, Task<string>> answer);
+
     /// <summary>Stops the engine. Stopping disarms it. Safe when none is running.</summary>
     void Stop();
 
@@ -189,7 +192,7 @@ public sealed class AccountConnector
             if (password.Length == 0) throw new InvalidOperationException("Enter your MT5 password");
             var account = await ConnectFlow.NativeAccountAsync(hub, _brand, login, server, name, readOnly, _log, broker).ConfigureAwait(false);
             // The same login and server again is the same row, not a second one.
-            var saved = Book.Accounts.FirstOrDefault(a => a.MtLogin == account.MtLogin && string.Equals(a.MtServer, account.MtServer, StringComparison.OrdinalIgnoreCase));
+            var saved = Book.Accounts.FirstOrDefault(a => !a.Paper && a.MtLogin == account.MtLogin && string.Equals(a.MtServer, account.MtServer, StringComparison.OrdinalIgnoreCase));
             if (saved is not null) account = account with { Id = saved.Id, Name = string.IsNullOrWhiteSpace(name) ? saved.Name : account.Name };
             await SwitchToAsync(account, password).ConfigureAwait(false);
             _log.Report("mt5.connect.submit", true, fields);
@@ -214,6 +217,8 @@ public sealed class AccountConnector
     /// </summary>
     public async Task<TradingAccount> LogInAsync(IHubAccounts? hub, TradingAccount account, string typedPassword)
     {
+        // A paper account must never reach the MT5 path: it would be registered as a broker login.
+        if (account.Paper) throw new InvalidOperationException("A paper account has no MT5 login");
         _log.Scrubber.Add(typedPassword);
         var stage = "check";
         var saved = _vault.LoadPassword(account.Id) ?? "";
@@ -221,6 +226,8 @@ public sealed class AccountConnector
         await _one.WaitAsync().ConfigureAwait(false);
         try
         {
+            // Refused once: the same password is never tried again on its own.
+            if (typedPassword.Length == 0 && account.Refused.Length > 0) throw new InvalidOperationException("Your broker refused the saved password. Type it again");
             var password = typedPassword.Length > 0 ? typedPassword : saved;
             if (password.Length == 0) throw new InvalidOperationException("Enter your MT5 password");
             var updated = account;
@@ -265,7 +272,7 @@ public sealed class AccountConnector
     public async Task<bool> StartSavedAsync()
     {
         var account = Book.Active;
-        if (account is null) return false;
+        if (account is null || account.Paper || account.Refused.Length > 0) return false;
         var password = _vault.LoadPassword(account.Id);
         if (string.IsNullOrEmpty(password)) return false;
         _log.Scrubber.Add(password);
@@ -293,9 +300,86 @@ public sealed class AccountConnector
     /// it. The account and its password are saved before the engine starts, so a
     /// start that fails does not lose what was typed.
     /// </summary>
-    private async Task SwitchToAsync(TradingAccount account, string password)
+    private Task SwitchToAsync(TradingAccount account, string password)
     {
+        if (account.Paper) throw new InvalidOperationException("A paper account has no MT5 login");
+        account = account with { Refused = "" };
         ConnectionConfig.Validate(account, password, _brand);
+        return SwitchAsync(account, () => _vault.SavePassword(account.Id, password), token =>
+            // Always a fresh arm: a connected account starts with trading off.
+            _engine.Start(ConnectionConfig.Host(account, password, AccountsRoot, Book.EngineId, token, requireFreshArm: true, _brand)));
+    }
+
+    /// <summary>Makes a paper account the one in use. It starts with trading off, like any other.</summary>
+    public async Task<TradingAccount> OpenPaperAsync(PaperAccount paper, IEnumerable<string> markets, long version, JsonObject settings, JsonArray rules, Func<string, Task<string>> answer)
+    {
+        await _one.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var account = TradingAccount.ForPaper(paper);
+            await SwitchAsync(account, () => { }, token =>
+                _engine.StartPaper(ConnectionConfig.PaperHost(account, AccountsRoot, Book.EngineId, token, markets, version, settings, rules), answer)).ConfigureAwait(false);
+            _log.Report("paper.open", true, new Dictionary<string, string>());
+            return account;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            var safe = Safe(e);
+            _log.Report("paper.open", false, new Dictionary<string, string>(), safe.Message);
+            throw safe;
+        }
+        finally
+        {
+            _one.Release();
+        }
+    }
+
+    /// <summary>
+    /// The broker refused this login. The engine would go on trying the same
+    /// password, so it is stopped, and nothing tries it again until a password
+    /// is typed.
+    /// </summary>
+    public async Task LoginRefusedAsync(RunningEngine engine, string why)
+    {
+        await _one.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            lock (_state)
+            {
+                if (!ReferenceEquals(_running, engine)) return;
+                _running = null;
+            }
+            await Task.Run(_engine.Stop).ConfigureAwait(false);
+            if (Book.Accounts.FirstOrDefault(a => a.Id == engine.AccountId) is { } account)
+            {
+                Book.Upsert(account with { Refused = _log.Scrubber.Clean(why).Trim() });
+                SaveBook();
+            }
+        }
+        finally
+        {
+            _one.Release();
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Stops the engine and leaves the account chosen: the member signed out, and a paper account is theirs alone.</summary>
+    public async Task CloseEngineAsync()
+    {
+        await _one.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await Task.Run(Stop).ConfigureAwait(false);
+        }
+        finally
+        {
+            _one.Release();
+            Changed?.Invoke();
+        }
+    }
+
+    private async Task SwitchAsync(TradingAccount account, Action save, Func<string, int> start)
+    {
         lock (_state)
         {
             _running = null;
@@ -306,18 +390,16 @@ public sealed class AccountConnector
         try
         {
             await Task.Run(_engine.Stop).ConfigureAwait(false);
-            _vault.SavePassword(account.Id, password);
+            save();
             Book.Upsert(account);
             Book.ActiveId = account.Id;
             SaveBook();
 
             var token = ConnectionConfig.NewToken();
-            // Always a fresh arm: a connected account starts with trading off.
-            var config = ConnectionConfig.Host(account, password, AccountsRoot, Book.EngineId, token, requireFreshArm: true, _brand);
             int port;
             try
             {
-                port = await Task.Run(() => _engine.Start(config)).ConfigureAwait(false);
+                port = await Task.Run(() => start(token)).ConfigureAwait(false);
             }
             catch (Exception e)
             {

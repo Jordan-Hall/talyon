@@ -6,6 +6,8 @@ import type { DrawnStudy } from "./studies";
 export interface StudyPlot {
   from: number;
   to: number;
+  /** The candle whose value is read out, when it is not the last one drawn. */
+  latest?: number;
   width: number;
   barW: number;
   x: (index: number) => number;
@@ -166,24 +168,49 @@ export function studyValue(v: number): string {
   return v.toFixed(size >= 10 ? 1 : size >= 0.1 ? 2 : size === 0 ? 0 : 5);
 }
 
-/** A study in a pane of its own, below the candles. */
-export function drawPaneStudy(ctx: CanvasRenderingContext2D, s: DrawnStudy, p: StudyPlot, top: number, height: number, axisW: number, c: ChartColours) {
+/** Where a lower study is drawn: a pane under the candles, or a box on them. */
+export interface PaneRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** On the candles, so its figures go inside and the candles show faintly through. */
+  boxed: boolean;
+}
+
+/** The background and top edge of a lower study. */
+export function drawPaneBack(ctx: CanvasRenderingContext2D, r: PaneRect, axisW: number, c: ChartColours) {
+  ctx.fillStyle = r.boxed ? withAlpha(c.background, 0.88) : c.axisBackground;
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.strokeStyle = c.grid;
+  ctx.lineWidth = 1;
+  if (r.boxed) {
+    ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+    return;
+  }
+  ctx.beginPath();
+  ctx.moveTo(r.x, r.y);
+  ctx.lineTo(r.x + r.w + axisW, r.y);
+  ctx.stroke();
+}
+
+/** A level's figure: on the price axis for a pane, just inside the left edge for a box, clear of its name. */
+export function drawPaneFigure(ctx: CanvasRenderingContext2D, r: PaneRect, label: string, y: number) {
+  ctx.fillText(label, r.boxed ? r.x + 5 : r.x + r.w + 5, y);
+}
+
+/** A study in a pane of its own, or in a box on the chart. `p` covers the candles inside it. */
+export function drawPaneStudy(ctx: CanvasRenderingContext2D, s: DrawnStudy, p: StudyPlot, r: PaneRect, axisW: number, c: ChartColours) {
+  const { x: left, y: top, w: across, h: height } = r;
   const scale = paneScale(s, p.from, p.to);
   ctx.save();
   ctx.setLineDash([]);
-  ctx.fillStyle = c.axisBackground;
-  ctx.fillRect(0, top, p.width, height);
-  ctx.strokeStyle = c.grid;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(0, top);
-  ctx.lineTo(p.width + axisW, top);
-  ctx.stroke();
+  drawPaneBack(ctx, r, axisW, c);
   ctx.font = FONT;
   if (!scale) {
     const any = s.lines.some((l) => l.values.some((v) => typeof v === "number"));
     ctx.fillStyle = c.axisText;
-    ctx.fillText(`${paneName(s)}: ${any ? "nothing on this part of the chart" : s.volume ? "none from this market" : "needs more candles"}`, 6, top + 12);
+    ctx.fillText(`${paneName(s)}: ${any ? "nothing on this part of the chart" : s.volume ? "none from this market" : "needs more candles"}`, left + 6, top + 12);
     ctx.restore();
     return;
   }
@@ -191,15 +218,15 @@ export function drawPaneStudy(ctx: CanvasRenderingContext2D, s: DrawnStudy, p: S
   const y = (v: number) => top + 16 + ((hi - v) / (hi - lo)) * (height - 22);
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, top, p.width, height);
+  ctx.rect(left, top, across, height);
   ctx.clip();
   ctx.strokeStyle = withAlpha(c.series.neutral, 0.35);
   ctx.setLineDash([3, 4]);
   for (const level of s.levels) {
     if (level < lo || level > hi) continue;
     ctx.beginPath();
-    ctx.moveTo(0, y(level));
-    ctx.lineTo(p.width, y(level));
+    ctx.moveTo(left, y(level));
+    ctx.lineTo(left + across, y(level));
     ctx.stroke();
   }
   ctx.setLineDash([]);
@@ -221,12 +248,12 @@ export function drawPaneStudy(ctx: CanvasRenderingContext2D, s: DrawnStudy, p: S
   });
   ctx.restore();
   let last: number | null = null;
-  for (let i = p.to; i >= p.from && last === null; i--) last = at(s, 0, i);
+  for (let i = p.latest ?? p.to; i >= 0 && last === null; i--) last = at(s, 0, i);
   ctx.fillStyle = c.text;
-  ctx.fillText(`${paneName(s)} ${last === null ? "" : studyValue(last)}`.trim(), 6, top + 12);
+  ctx.fillText(`${paneName(s)} ${last === null ? "" : studyValue(last)}`.trim(), left + 6, top + 12);
   ctx.fillStyle = c.axisText;
   for (const v of s.levels.length > 0 ? s.levels : [hi, lo]) {
-    if (v >= lo && v <= hi) ctx.fillText(studyValue(v), p.width + 5, y(v) + 3);
+    if (v >= lo && v <= hi) drawPaneFigure(ctx, r, studyValue(v), y(v) + 3);
   }
   ctx.restore();
 }

@@ -60,10 +60,6 @@ class MainActivity : FragmentActivity() {
         Prefs(applicationContext).let {
             Palette.themeMode = it.themeMode
             Palette.colourBlind = it.colourBlind
-            // One-click shipped off and the stored value outlives a change of
-            // default, so an existing install keeps opening the ticket until
-            // this flips it. Once only; a later "off" is respected.
-            it.adoptOneClickDefault()
         }
         openFrom(intent)
         setContent {

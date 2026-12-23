@@ -84,7 +84,7 @@ pub fn hedging(
                     "sell"
                 };
                 return Err(Refusal::Invalid(format!(
-                    "hedging_not_allowed: a {open} on {symbol} is open (#{}). Close it first, or turn on hedging in Settings, Risk and safety.",
+                    "hedging_not_allowed: a {open} on {symbol} is open (#{}). Close it first, or allow hedging in Settings.",
                     position.ticket
                 )));
             }
@@ -113,8 +113,8 @@ pub fn entry_risk(
     declared: Option<f64>,
     one_click: bool,
 ) -> Result<(f64, bool), Refusal> {
-    let unprotected =
-        one_click && matches!(command, BrokerCommand::Market { sl, .. } if *sl == 0.0);
+    let unprotected = one_click
+        && matches!(command, BrokerCommand::Market { sl, .. } | BrokerCommand::Pending { sl, .. } if *sl == 0.0);
     let risk = crate::execution::entry_risk_policy(command, snapshot, unprotected)
         .map_err(Refusal::Invalid)?
         .ok_or_else(|| Refusal::Invalid("entry risk missing".into()))?

@@ -23,6 +23,37 @@ describe("the live chart every app shares", () => {
     expect(out).toEqual({ indicators: "ema:9", sub_charts: "rsi:14,volume:14", chart_split: "x", chart_scale: "log" });
   });
 
+  it("carries where volume was placed, and puts it back", () => {
+    const placed = { ...DEFAULT_LIVE, volumeDock: "bottom" as const, volumeBox: { x: 0.25, y: 0.1, w: 0.5, h: 0.3 } };
+    const out = writeLive({}, DEFAULT_LIVE, placed);
+    expect(readLive(JSON.parse(JSON.stringify(out)))).toEqual(placed);
+    expect(readLive(writeLive(out, placed, { ...placed, volumeBox: null })).volumeBox).toBeNull();
+    expect(readLive({ chart_volume_box: { x: 0.9, y: 0, w: 0.5, h: 0.2 } }).volumeBox).toBeNull();
+  });
+
+  it("moves one study without touching where another device put the rest", () => {
+    const rsi = { x: 0.1, y: 0.1, w: 0.4, h: 0.2 };
+    const phone = { stoch: { x: 0, y: 0, w: 1, h: 0.3 }, future: { odd: true } };
+    const out = writeLive({ chart_study_boxes: phone }, DEFAULT_LIVE, { ...DEFAULT_LIVE, studyBoxes: { rsi } });
+    expect(out.chart_study_boxes).toEqual({ ...phone, rsi });
+    expect(readLive(out).studyBoxes).toEqual({ stoch: phone.stoch, rsi });
+    const back = writeLive(out, readLive(out), { ...readLive(out), studyBoxes: { stoch: phone.stoch } });
+    expect(back.chart_study_boxes).toEqual(phone);
+    expect(readLive({ chart_study_boxes: [rsi] }).studyBoxes).toEqual({});
+  });
+
+  it("hides one study and one kind of line without undoing another device's", () => {
+    const phone = { chart_hidden: ["rsi", "later"], chart_show: { grid: false, future: 1 } };
+    const before = readLive(phone);
+    expect(before.show).toMatchObject({ grid: false, trades: true });
+    const after = { ...before, hidden: ["ema20", "later"], show: { ...before.show, trades: false } };
+    const meanwhile = { chart_hidden: ["rsi", "later", "macd"], chart_show: { grid: true, future: 1 } };
+    const out = writeLive(meanwhile, before, after);
+    expect(out.chart_hidden).toEqual(["later", "macd", "ema20"]);
+    expect(out.chart_show).toEqual({ grid: true, future: 1, trades: false });
+    expect(readLive({ chart_hidden: "x", chart_show: [] })).toMatchObject({ hidden: [], show: DEFAULT_LIVE.show });
+  });
+
   it("round-trips every style", () => {
     for (const style of ["candles", "hollow", "heikin_ashi", "line", "area"] as const) {
       const out = writeLive({}, { ...DEFAULT_LIVE, style: "bars" }, { ...DEFAULT_LIVE, style });

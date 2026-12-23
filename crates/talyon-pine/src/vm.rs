@@ -380,6 +380,10 @@ impl<'a> Vm<'a> {
                         let is_strat = name == "strategy";
                         self.is_strategy = is_strat;
                         let mut cfg = self.base_cfg.clone();
+                        // Pine's own default: a pane of its own unless the
+                        // script asks for the candles.
+                        self.overlay = false;
+                        cfg.overlay = false;
                         for (i, a) in args.iter().enumerate() {
                             let val = self.eval_const_expr(&a.value);
                             match (a.name.as_deref(), i) {
@@ -397,7 +401,7 @@ impl<'a> Vm<'a> {
                                         cfg.shorttitle = t;
                                     }
                                 }
-                                (Some("overlay"), _) => {
+                                (Some("overlay"), _) | (None, 2) => {
                                     self.overlay = val.as_bool();
                                     cfg.overlay = self.overlay;
                                 }

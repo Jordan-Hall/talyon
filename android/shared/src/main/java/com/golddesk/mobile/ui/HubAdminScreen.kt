@@ -58,6 +58,7 @@ fun HubAdminScreen(
             .onSuccess { powers = AdminPowers(it.capabilities.toSet(), owner = it.owner) }
             .onFailure { error = HubWords.error(it, BuildConfig.BRAND_NAME) }
     }
+    OnPageStart(Screen.HubAdmin::class) { part -> open = AdminSection.entries.firstOrNull { it.name == part } }
     androidx.activity.compose.BackHandler(enabled = open != null) { open = null }
     Column(Modifier.fillMaxSize().padding(contentPadding).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(Space.s)) {
         TextButton(onClick = { if (open != null) open = null else onBack() }, modifier = Modifier.heightIn(min = MinTap)) {
@@ -68,6 +69,8 @@ fun HubAdminScreen(
         val sections = p?.let { AdminSection.visible(it.capabilities) }.orEmpty()
         when {
             p == null && error == null -> Hint("Loading what you may manage…")
+            // The role could not be read: the reason is above, and no section opens on a guess.
+            p == null && open != null && open != AdminSection.Health -> {}
             open == null -> {
                 Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s)) {
                     Text("Brand admin", style = MaterialTheme.typography.headlineMedium)
@@ -100,7 +103,7 @@ private fun sectionSummary(s: AdminSection, p: AdminPowers): String = when (s) {
     AdminSection.Branding -> "Name, colour and logo"
     AdminSection.Members -> if (p.manageUsers) "Add, edit and remove members; their contacts and accounts" else "Who your members are"
     AdminSection.TelegramBot -> "Your bot, and the signal groups it lets members into"
-    AdminSection.Profiles -> "Connection details the MT5 emulator needs for each broker server"
+    AdminSection.Profiles -> "What phones need to connect to each broker server"
     AdminSection.Health -> "Which services are running, and how fast signals and orders go through"
     AdminSection.PlatformBrands -> "Every brand on the platform, its status and its channels"
     AdminSection.PlatformChannels -> "Every signal channel the platform reads"

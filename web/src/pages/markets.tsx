@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-import { stateDecoder, Trading } from "../api/trading";
-import { useApp } from "../app/context";
-import { navigate } from "../app/router";
+import { subscribePublicTicks } from "../api/paper";
+import { jsonDecoder } from "../api/trading";
+import { Link, navigate } from "../app/router";
 import { MarketHeatmap, type HeatmapQuote } from "../trading/MarketHeatmap";
 import { Page } from "../ui/ui";
+import { useDesk, useDeskLive } from "../trading/desk";
 import { DEFAULT_MARKETS } from "../trading/markets";
 
 export type MarketCategory = "All" | "Open" | "Metals" | "Forex" | "Indices" | "Crypto" | "Energy" | "Other";
@@ -103,11 +104,10 @@ function loadWatchlist(): string[] {
 }
 
 export function MarketsPage() {
-  const { hub } = useApp();
-  const trading = useMemo(() => new Trading(hub), [hub]);
+  const { trading, link } = useDesk();
+  const { state } = useDeskLive();
+  const [free, setFree] = useState<Record<string, { bid: number; ask: number }>>({});
   const [watchlist, setWatchlist] = useState<string[]>(() => loadWatchlist());
-  const [brokerSymbols, setBrokerSymbols] = useState<string[]>([]);
-  const [quotes, setQuotes] = useState<Record<string, QuoteRow>>({});
   const [sparklines, setSparklines] = useState<Record<string, number[]>>({});
   const [category, setCategory] = useState<MarketCategory>("All");
   const [sortBy, setSortBy] = useState<"watchlist" | "open" | "spread" | "az">("watchlist");
@@ -124,75 +124,55 @@ export function MarketsPage() {
     }
   }, [watchlist]);
 
-  // Poll live MT5 state from the trading endpoint when active, auto-adding any traded pair.
+  // The hub's own prices, for anyone with no broker connected and markets a broker does not send.
   useEffect(() => {
-    let alive = true;
-    async function poll() {
-      try {
-        const res = await trading.core("/state", stateDecoder);
-        if (!alive) return;
-        const specs = res.specs;
-        const liveQuotes = res.quotes;
-        const positions = res.positions;
-        const orders = res.orders;
+    const keep = (list: { symbol: string; bid: number; ask: number }[]) =>
+      setFree((old) => ({ ...old, ...Object.fromEntries(list.filter((q) => q.bid > 0 && q.ask > 0).map((q) => [q.symbol.toUpperCase(), { bid: q.bid, ask: q.ask }])) }));
+    return subscribePublicTicks({ onSnapshot: keep, onTick: (t) => keep([t]) });
+  }, []);
+  // A broker sends prices only for the markets asked for.
+  const asked = watchlist.join();
+  useEffect(() => {
+    if (link.state !== "on") return;
+    const ask = () => void trading.core("/watch", jsonDecoder, "POST", { symbols: asked.split(",") }).catch(() => undefined);
+    ask();
+    // The engine forgets a watched market after a minute and a half.
+    const again = window.setInterval(ask, 60_000);
+    return () => window.clearInterval(again);
+  }, [trading, link.state, asked]);
 
-        const allSyms = Object.keys(specs).sort();
-        if (allSyms.length > 0) setBrokerSymbols(allSyms);
-
-        // Auto-add any symbol traded on MT5.
-        const traded = Array.from(new Set([...positions.map((p) => p.symbol), ...orders.map((o) => o.symbol)])).filter(Boolean);
-        if (traded.length > 0) {
-          setWatchlist((prev) => {
-            const missing = traded.filter((s) => !prev.some((p) => p.toLowerCase() === s.toLowerCase()));
-            return missing.length === 0 ? prev : [...prev, ...missing];
-          });
-        }
-
-        const next: Record<string, QuoteRow> = {};
-        const targetSyms = new Set([...watchlist, ...traded, ...Object.keys(liveQuotes)]);
-        for (const sym of targetSyms) {
-          const q = liveQuotes[sym];
-          const sp = specs[sym];
-          const symPos = positions.filter((p) => p.symbol.toLowerCase() === sym.toLowerCase());
-          const symOrd = orders.filter((o) => o.symbol.toLowerCase() === sym.toLowerCase());
-          const digits = sp?.digits ?? (classifySymbol(sym) === "Forex" ? (sym.includes("JPY") ? 3 : 5) : 2);
-          const pipSize =
-            digits === 5 ? 0.0001 : digits === 3 ? 0.01 : digits === 2 ? 0.1 : Math.pow(10, -digits);
-          next[sym] = {
-            symbol: sym,
-            bid: q?.bid ?? 0,
-            ask: q?.ask ?? 0,
-            digits,
-            pipSize,
-            openPositions: symPos.length,
-            openPnl: symPos.reduce((acc, p) => acc + (p.profit || 0), 0),
-            pendingOrders: symOrd.length,
-          };
-        }
-        setQuotes(next);
-        setSparklines((prev) => {
-          const updated = { ...prev };
-          for (const [sym, row] of Object.entries(next)) {
-            if (row.bid > 0) {
-              const arr = updated[sym] ?? [];
-              if (arr[arr.length - 1] !== row.bid) {
-                updated[sym] = [...arr.slice(-27), row.bid];
-              }
-            }
-          }
-          return updated;
-        });
-      } catch {
-        // Offline or no active trading session yet — keep watchlist usable.
+  const brokerSymbols = useMemo(() => Object.keys(state?.specs ?? {}).sort(), [state?.specs]);
+  const traded = [...new Set([...(state?.positions ?? []), ...(state?.orders ?? [])].map((t) => t.symbol).filter(Boolean))].sort().join();
+  useEffect(() => {
+    if (traded) setWatchlist((prev) => {
+      const missing = traded.split(",").filter((s) => !prev.some((p) => p.toLowerCase() === s.toLowerCase()));
+      return missing.length === 0 ? prev : [...prev, ...missing];
+    });
+  }, [traded]);
+  const quotes = useMemo(() => Object.fromEntries(watchlist.map((sym): [string, QuoteRow] => {
+    const same = (t: { symbol: string }) => t.symbol.toLowerCase() === sym.toLowerCase();
+    const q = state?.quotes[sym] ?? free[sym.toUpperCase()], open = state?.positions.filter(same) ?? [];
+    const digits = state?.specs[sym]?.digits ?? (classifySymbol(sym) === "Forex" ? (sym.includes("JPY") ? 3 : 5) : 2);
+    return [sym, {
+      symbol: sym, bid: q?.bid ?? 0, ask: q?.ask ?? 0, digits,
+      pipSize: digits === 5 ? 0.0001 : digits === 3 ? 0.01 : digits === 2 ? 0.1 : Math.pow(10, -digits),
+      openPositions: open.length, openPnl: open.reduce((sum, p) => sum + p.profit, 0), pendingOrders: state?.orders.filter(same).length ?? 0,
+    }];
+  })), [watchlist, state, free]);
+  const latest = useRef(quotes);
+  latest.current = quotes;
+  // One point every few seconds, so the line shows a move and not every tick.
+  useEffect(() => {
+    const timer = window.setInterval(() => setSparklines((prev) => {
+      const next = { ...prev };
+      for (const [sym, row] of Object.entries(latest.current)) {
+        const line = next[sym] ?? [];
+        if (row.bid > 0 && line.at(-1) !== row.bid) next[sym] = [...line.slice(-27), row.bid];
       }
-    }
-    void poll();
-    const timer = window.setInterval(() => void poll(), 3000);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, [trading, watchlist]);
+      return next;
+    }), 3000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -240,190 +220,48 @@ export function MarketsPage() {
   const cats: MarketCategory[] = ["All", "Open", "Metals", "Forex", "Indices", "Crypto", "Energy"];
 
   return (
-    <Page title="Quotes & Markets">
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
-          <div>
-            <p style={{ margin: 0, opacity: 0.78, fontSize: 13 }}>
-              Live MT5 quotes · click any pair to chart · pairs you trade on MT5 are added automatically
-            </p>
-          </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter watchlist…"
-              style={{
-                padding: "8px 12px",
-                borderRadius: 10,
-                border: "1px solid var(--border, rgba(255,255,255,0.16))",
-                background: "var(--surface, rgba(255,255,255,0.04))",
-                color: "inherit",
-                minWidth: 200,
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => setCatalogOpen((v) => !v)}
-              style={{
-                padding: "8px 14px",
-                borderRadius: 10,
-                border: "none",
-                background: "var(--accent, #d4a64a)",
-                color: "#0b0f14",
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-            >
-              {catalogOpen ? "Close catalog" : "+ Add pair"}
-            </button>
-          </div>
+    <Page title="Markets">
+      <div className="mk">
+        <p className="muted small">
+          {state && !state.server.startsWith("Paper") ? `Prices from ${state.server}.` : "Live market prices. Your broker's own may differ a little."} Markets you trade are added for you.
+        </p>
+        <div className="mk-bar">
+          <input type="search" aria-label="Filter your markets" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter your markets" />
+          <button type="button" className="primary" aria-expanded={catalogOpen} onClick={() => setCatalogOpen((v) => !v)}>{catalogOpen ? "Done adding" : "+ Add a market"}</button>
         </div>
-
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {cats.map((c) => {
-              const active = category === c;
-              return (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setCategory(c)}
-                  style={{
-                    padding: "6px 12px",
-                    borderRadius: 999,
-                    border: `1px solid ${active ? "var(--accent, #d4a64a)" : "rgba(255,255,255,0.14)"}`,
-                    background: active ? "rgba(212,166,74,0.18)" : "transparent",
-                    color: active ? "var(--accent, #d4a64a)" : "inherit",
-                    fontSize: 12,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  {c}
-                </button>
-              );
-            })}
+        <div className="mk-bar is-split">
+          <div className="quick" role="group" aria-label="Kind of market">
+            {cats.map((c) => <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(c)}>{c}</button>)}
           </div>
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <button
-              type="button"
-              aria-pressed={viewMode === "list"}
-              onClick={() => setViewMode("list")}
-              style={{
-                padding: "6px 10px",
-                borderRadius: 8,
-                border: `1px solid ${viewMode === "list" ? "var(--accent, #d4a64a)" : "rgba(255,255,255,0.16)"}`,
-                background: viewMode === "list" ? "rgba(212,166,74,0.16)" : "transparent",
-                color: viewMode === "list" ? "var(--accent, #d4a64a)" : "inherit",
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-            >
-              List
-            </button>
-            <button
-              type="button"
-              aria-pressed={viewMode === "heatmap"}
-              onClick={() => setViewMode("heatmap")}
-              style={{
-                padding: "6px 10px",
-                borderRadius: 8,
-                border: `1px solid ${viewMode === "heatmap" ? "var(--accent, #d4a64a)" : "rgba(255,255,255,0.16)"}`,
-                background: viewMode === "heatmap" ? "rgba(212,166,74,0.16)" : "transparent",
-                color: viewMode === "heatmap" ? "var(--accent, #d4a64a)" : "inherit",
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-            >
-              Heatmap
-            </button>
-            <select
-              aria-label="Sort pairs"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as "watchlist" | "open" | "spread" | "az")}
-              style={{
-                padding: "6px 10px",
-                borderRadius: 8,
-                border: "1px solid rgba(255,255,255,0.16)",
-                background: "rgba(255,255,255,0.04)",
-                color: "inherit",
-                fontSize: 12,
-              }}
-            >
-              <option value="watchlist">Sort: Watchlist</option>
-              <option value="open">Sort: Open trades first</option>
-              <option value="spread">Sort: Tightest spread</option>
-              <option value="az">Sort: A–Z</option>
+          <div className="mk-bar">
+            <div className="quick" role="group" aria-label="View">
+              <button type="button" aria-pressed={viewMode === "list"} onClick={() => setViewMode("list")}>List</button>
+              <button type="button" aria-pressed={viewMode === "heatmap"} onClick={() => setViewMode("heatmap")}>Heatmap</button>
+            </div>
+            <select aria-label="Sort pairs" value={sortBy} onChange={(e) => setSortBy(e.target.value as "watchlist" | "open" | "spread" | "az")}>
+              <option value="watchlist">Your order</option>
+              <option value="open">Open trades first</option>
+              <option value="spread">Tightest spread</option>
+              <option value="az">A to Z</option>
             </select>
           </div>
         </div>
 
         {catalogOpen && (
-          <div
-            style={{
-              padding: 14,
-              borderRadius: 14,
-              border: "1px solid rgba(255,255,255,0.14)",
-              background: "rgba(255,255,255,0.03)",
-              display: "flex",
-              flexDirection: "column",
-              gap: 10,
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <strong>MT5 Broker Symbol Catalog</strong>
-              <input
-                type="search"
-                value={catalogQuery}
-                onChange={(e) => setCatalogQuery(e.target.value)}
-                placeholder="Search any pair (EURUSD, GBPJPY, NAS100, Oil)…"
-                style={{
-                  padding: "7px 11px",
-                  borderRadius: 8,
-                  border: "1px solid rgba(255,255,255,0.16)",
-                  background: "rgba(0,0,0,0.25)",
-                  color: "inherit",
-                  minWidth: 260,
-                }}
-              />
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 8, maxHeight: 260, overflowY: "auto" }}>
+          <section className="card mk-catalog" aria-label="Add a market">
+            <input type="search" aria-label="Search every market" value={catalogQuery} onChange={(e) => setCatalogQuery(e.target.value)} placeholder="Search every market, such as EURUSD, NAS100 or oil" />
+            <div className="mk-catalog-list">
               {catalogMatches.map((sym) => {
                 const added = watchlist.includes(sym);
                 return (
-                  <button
-                    key={sym}
-                    type="button"
-                    onClick={() => toggleSymbol(sym)}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      padding: "9px 11px",
-                      borderRadius: 10,
-                      border: `1px solid ${added ? "rgba(34,197,94,0.45)" : "rgba(255,255,255,0.12)"}`,
-                      background: added ? "rgba(34,197,94,0.10)" : "rgba(255,255,255,0.02)",
-                      color: "inherit",
-                      cursor: "pointer",
-                      textAlign: "left",
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: 13 }}>{sym}</div>
-                      <div style={{ fontSize: 11, opacity: 0.7 }}>{describeSymbol(sym)}</div>
-                    </div>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: added ? "#22c55e" : "var(--accent, #d4a64a)" }}>
-                      {added ? "✓ Added" : "+ Add"}
-                    </span>
+                  <button key={sym} type="button" aria-pressed={added} onClick={() => toggleSymbol(sym)}>
+                    <span><strong>{sym}</strong><span className="muted small">{describeSymbol(sym)}</span></span>
+                    <span>{added ? "✓ Added" : "+ Add"}</span>
                   </button>
                 );
               })}
             </div>
-          </div>
+          </section>
         )}
 
         {viewMode === "heatmap" && (
@@ -447,7 +285,7 @@ export function MarketsPage() {
           />
         )}
 
-        {viewMode === "list" && <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {viewMode === "list" && <div className="mk-list">
           {rows.map((r) => {
             const bidParts = splitPrice(r.bid, r.digits);
             const askParts = splitPrice(r.ask, r.digits);
@@ -468,102 +306,20 @@ export function MarketsPage() {
                 .join(" ");
             })();
             return (
-              <div
-                key={r.symbol}
-                onClick={() => navigate(`/chart?symbol=${encodeURIComponent(r.symbol)}`)}
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "minmax(170px, 1.4fr) 80px 64px minmax(110px, 0.9fr) minmax(110px, 0.9fr) auto",
-                  alignItems: "center",
-                  gap: 10,
-                  padding: "12px 14px",
-                  borderRadius: 14,
-                  border: `1px solid ${r.openPositions > 0 ? "rgba(212,166,74,0.45)" : "rgba(255,255,255,0.12)"}`,
-                  background: "rgba(255,255,255,0.03)",
-                  cursor: "pointer",
-                }}
-              >
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <strong style={{ fontSize: 15 }}>{r.symbol}</strong>
-                    <span style={{ fontSize: 11, opacity: 0.65 }}>{classifySymbol(r.symbol)}</span>
-                    {r.openPositions > 0 && (
-                      <span
-                        style={{
-                          fontSize: 11,
-                          padding: "2px 7px",
-                          borderRadius: 999,
-                          background: r.openPnl >= 0 ? "rgba(34,197,94,0.15)" : "rgba(239,68,68,0.15)",
-                          color: r.openPnl >= 0 ? "#22c55e" : "#ef4444",
-                          fontVariantNumeric: "tabular-nums",
-                        }}
-                      >
-                        {r.openPositions} open · {r.openPnl >= 0 ? "▲ +" : "▼ −"}
-                        {Math.abs(r.openPnl).toFixed(2)}
-                      </span>
-                    )}
-                  </div>
-                  <div style={{ fontSize: 12, opacity: 0.7 }}>{describeSymbol(r.symbol)}</div>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  {sparkPath ? (
-                    <svg width={72} height={22} viewBox="0 0 72 22" aria-hidden="true">
-                      <path d={sparkPath} fill="none" stroke={sparkUp ? "#22c55e" : "#ef4444"} strokeWidth={1.6} strokeLinecap="round" />
-                    </svg>
-                  ) : (
-                    <span style={{ fontSize: 11, opacity: 0.4 }}>—</span>
-                  )}
-                </div>
-                <div style={{ fontSize: 12, opacity: 0.72, fontVariantNumeric: "tabular-nums", textAlign: "center" }}>
-                  {spread}
-                </div>
-                <div
-                  style={{
-                    textAlign: "right",
-                    padding: "6px 9px",
-                    borderRadius: 8,
-                    background: "rgba(239,68,68,0.08)",
-                    border: "1px solid rgba(239,68,68,0.25)",
-                    fontVariantNumeric: "tabular-nums",
-                  }}
-                >
-                  <span style={{ fontSize: 11, opacity: 0.75 }}>{bidParts.prefix}</span>
-                  <strong style={{ fontSize: 16 }}>{bidParts.big}</strong>
-                  <sup style={{ fontSize: 10 }}>{bidParts.pipette}</sup>
-                </div>
-                <div
-                  style={{
-                    textAlign: "right",
-                    padding: "6px 9px",
-                    borderRadius: 8,
-                    background: "rgba(34,197,94,0.08)",
-                    border: "1px solid rgba(34,197,94,0.25)",
-                    fontVariantNumeric: "tabular-nums",
-                  }}
-                >
-                  <span style={{ fontSize: 11, opacity: 0.75 }}>{askParts.prefix}</span>
-                  <strong style={{ fontSize: 16 }}>{askParts.big}</strong>
-                  <sup style={{ fontSize: 10 }}>{askParts.pipette}</sup>
-                </div>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleSymbol(r.symbol);
-                  }}
-                  title="Remove from watchlist"
-                  style={{
-                    padding: "6px 9px",
-                    borderRadius: 8,
-                    border: "1px solid rgba(255,255,255,0.12)",
-                    background: "transparent",
-                    color: "inherit",
-                    opacity: 0.7,
-                    cursor: "pointer",
-                  }}
-                >
-                  ✕
-                </button>
+              <div key={r.symbol} className="mk-row" data-open={r.openPositions > 0 || undefined}>
+                <Link to={`/chart?symbol=${encodeURIComponent(r.symbol)}`} className="mk-name" aria-label={`${r.symbol}, ${describeSymbol(r.symbol)}. Open its chart`}>
+                  <strong>{r.symbol}</strong>
+                  <span className="muted small">{describeSymbol(r.symbol)}</span>
+                  {r.openPositions > 0 && <span className={`small ${r.openPnl >= 0 ? "is-pos" : "is-neg"}`}>{r.openPositions} open, {r.openPnl >= 0 ? "▲ +" : "▼ −"}{Math.abs(r.openPnl).toFixed(2)}</span>}
+                </Link>
+                <span className="mk-spark">
+                  {sparkPath && <svg width={72} height={22} viewBox="0 0 72 22" aria-hidden="true"><path d={sparkPath} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" className={sparkUp ? "is-pos" : "is-neg"} /></svg>}
+                </span>
+                <span className="mk-spread muted small" title="Spread">{spread}</span>
+                {([["Sell", bidParts, "is-sell"], ["Buy", askParts, "is-buy"]] as const).map(([side, p, tone]) => (
+                  <span key={side} className={`mk-price ${tone}`}><span className="mk-side">{side}</span><span>{p.prefix}<strong>{p.big}</strong><sup>{p.pipette}</sup></span></span>
+                ))}
+                <button type="button" className="icon-button" aria-label={`Take ${r.symbol} off your markets`} title="Take it off your markets" onClick={() => toggleSymbol(r.symbol)}>×</button>
               </div>
             );
           })}

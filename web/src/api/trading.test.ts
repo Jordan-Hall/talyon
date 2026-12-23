@@ -174,8 +174,11 @@ describe("mobile trading wire contract", () => {
       expect(() => positionDecoder({ ...position, ticket: invalid }, '')).toThrow();
       expect(() => orderDecoder({ ...order, ticket: invalid }, '')).toThrow();
       expect(() => dealDecoder({ ...deal, ticket: invalid }, '')).toThrow();
-      expect(() => statusDecoder({ connected: true, account_id: invalid, transport: 'native' }, '')).toThrow();
     }
+    for (const invalid of [rounded, 0, 1.5])
+      expect(() => statusDecoder({ connected: true, account_id: invalid, transport: 'native' }, '')).toThrow();
+    // A paper account is numbered below zero, so it can never be taken for a real one.
+    expect(statusDecoder({ connected: true, account_id: -3, transport: 'native' }, '').account_id).toBe(-3);
     expect(stateDecoder({ ...snapshot, login: 0 }, '').login).toBe(0);
     expect(positionDecoder({ ...position, ticket: Number.MAX_SAFE_INTEGER }, '').ticket).toBe(Number.MAX_SAFE_INTEGER);
   });

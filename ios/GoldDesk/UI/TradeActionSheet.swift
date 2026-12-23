@@ -2,9 +2,9 @@ import DeskKit
 import SwiftUI
 
 /// The confirming sheet behind every card action (docs/DESIGN.md, Actions and
-/// confirmation). It sends the Android app's request to
+/// confirmation). On MT5 it sends
 /// POST /execution/trade-action: the change, and the trade and account as
-/// the owner reviewed them, so the engine refuses it if either moved.
+/// the trader reviewed them, so the engine refuses it if either moved.
 ///
 /// An answer that never arrived may still have reached the broker, so that
 /// request is kept and only ever sent again byte for byte: the engine answers
@@ -15,13 +15,15 @@ struct TradeActionSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let action: TradeAction
+    let key: AccountKey
     let account: MobileAccount
     let reviewedScope: BrokerReceiptScope
     @State private var reviewed: ManagedTrade
     @State private var entryText: String
     @State private var stopText: String
     @State private var targetText: String
-    /// Pending orders only: a filled position always keeps a stop and a target.
+    /// For a waiting order or a paper trade. The engine never takes a stop or
+    /// target away from an open MT5 trade that has one.
     @State private var removeStop: Bool
     @State private var removeTarget: Bool
     @State private var lotsText: String
@@ -36,14 +38,15 @@ struct TradeActionSheet: View {
     init(item: TradeSheetItem, spec: CoreSpec?) {
         let t = item.trade
         action = item.action
+        key = item.key
         account = item.account
         reviewedScope = item.receiptScope
         _reviewed = State(initialValue: t)
         _entryText = State(initialValue: TradeMath.format(t.entry))
         _stopText = State(initialValue: t.sl > 0 ? TradeMath.format(t.sl) : "")
         _targetText = State(initialValue: t.tp > 0 ? TradeMath.format(t.tp) : "")
-        _removeStop = State(initialValue: t.pending && t.sl <= 0)
-        _removeTarget = State(initialValue: t.pending && t.tp <= 0)
+        _removeStop = State(initialValue: false)
+        _removeTarget = State(initialValue: false)
         var lots = ""
         if let limits = spec?.tradeLimits {
             if let half = TradeMath.fraction(t.volume, 50, limits) {
@@ -59,90 +62,117 @@ struct TradeActionSheet: View {
         let state = model.state
         let spec = state?.specs[reviewed.symbol]
         let quote = model.quotes[reviewed.symbol]
-        let digits = spec?.digits ?? 2
         let live = state?.findTrade(ticket: reviewed.ticket, pending: reviewed.pending)
-        let changed = live?.version != reviewed.version || state.map { MobileAccount($0) } != account
         let proposal = proposed(spec: spec, quote: quote)
         let unknown = sentBody != nil && !accepted
-        let armed = state?.engine.armed == true
-        let destructive = (action == .close || action == .cancel) && !accepted && !unknown
-        let canConfirm = !sending && (accepted || unknown || (proposal.operation != nil && !changed && armed && model.connected))
+        let sameAccount = model.account == key && state.map { MobileAccount($0) } == account
+        // It closed, filled or was cancelled while this was open, before anything was sent.
+        let gone = editable && state != nil && live == nil && sameAccount
+        let changed = live?.version != reviewed.version || !sameAccount
+        let canConfirm = !sending && (accepted || unknown || (proposal.operation != nil && !changed && model.tradingLocked == nil))
 
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    HStack(spacing: Theme.Space.s) {
-                        DirectionTag(wire: reviewed.direction)
-                        Text("\(marketName(model.markets.label(reviewed.symbol))) · #\(reviewed.ticket)").textRole(.titleM)
-                    }
-                    Text("\(Format.volume(reviewed.volume)) lots · \(account.currency) account \(account.login)")
-                        .textRole(.bodyS).foregroundStyle(Theme.textMuted)
+                    heading
                     Divider()
-
-                    switch action {
-                    case .edit: editFields(spec: spec, digits: digits)
-                    case .breakeven: breakevenFields(spec: spec, quote: quote, digits: digits)
-                    case .partial: partialFields(spec: spec)
-                    case .close:
-                        Text("Close all \(Format.volume(reviewed.volume)) lots of this position at market. This cannot be undone. Other positions and pending orders are not changed.")
-                            .textRole(.bodyL)
-                    case .cancel:
-                        Text("Cancel this unfilled order only. If it fills before the request arrives, it stays open as a position.")
-                            .textRole(.bodyL)
-                    }
-
-                    if let problem = proposal.problem, sentBody == nil, !accepted {
-                        Text(problem).textRole(.bodyM).foregroundStyle(Theme.caution)
-                    }
-                    if changed && sentBody == nil && !accepted {
-                        Text("This trade changed at the broker or is no longer open. Review the new values before going on.")
-                            .textRole(.bodyM).foregroundStyle(Theme.caution)
-                        if let live {
-                            Button("Review the new values") { reload(live) }
-                                .textRole(.labelL)
-                                .frame(minHeight: Theme.minTap)
+                    // Once it is sent, prices and warnings about the trade stop: only the answer counts.
+                    if editable {
+                        if gone {
+                            Text(reviewed.pending ? "This order is no longer waiting." : "This trade is no longer open.")
+                                .textRole(.bodyL)
+                        } else {
+                            fields(spec: spec, quote: quote)
+                            warnings(problem: proposal.problem, changed: changed, live: live)
                         }
                     }
-                    if !armed && !accepted {
-                        Text("Arm the engine on the Engine page to change trades.").textRole(.bodyM).foregroundStyle(Theme.textMuted)
+                    answer(unknown: unknown)
+                    if !gone {
+                        confirmButton(proposal.operation, unknown: unknown, enabled: canConfirm)
                     }
-                    if let message {
-                        Text(message).textRole(.bodyM).foregroundStyle(accepted ? Theme.text : Theme.caution)
-                    }
-                    if unknown {
-                        Text("Checking again sends the same request: if the engine already did it, it reports that and does nothing new.")
-                            .textRole(.bodyS).foregroundStyle(Theme.textMuted)
-                    }
-                    if sending { ProgressView().frame(maxWidth: .infinity) }
-
-                    Button {
-                        if accepted { dismiss() } else { submit(proposal.operation) }
-                    } label: {
-                        Text(confirmLabel(unknown: unknown)).textRole(.labelL)
-                            .frame(maxWidth: .infinity, minHeight: Theme.minTap)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(destructive ? Theme.down : Theme.accent)
-                    .foregroundStyle(destructive ? Color.white : Theme.onAccent)
-                    .disabled(!canConfirm)
-
-                    Button {
-                        dismiss()
-                    } label: {
-                        Text(unknown ? "Close this and check MT5" : (accepted ? "Close" : "Keep it as it is"))
-                            .textRole(.labelL)
-                            .frame(maxWidth: .infinity, minHeight: Theme.minTap)
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(sending)
+                    if !accepted { leaveButton(unknown: unknown, gone: gone) }
                 }
                 .padding(Theme.Space.l)
             }
             .background(Theme.background)
             .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .smallTitle()
         }
         .interactiveDismissDisabled(sending)
+    }
+
+    /// The trade as it was when the sheet opened.
+    @ViewBuilder private var heading: some View {
+        HStack(spacing: Theme.Space.s) {
+            DirectionTag(wire: reviewed.direction)
+            Text("\(marketName(model.markets.label(reviewed.symbol))) · #\(reviewed.ticket)").textRole(.titleM)
+        }
+        Text("\(Format.volume(reviewed.volume)) lots · \(key.isPaper ? "paper account" : "\(account.currency) account \(account.login)")")
+            .textRole(.bodyS).foregroundStyle(Theme.textMuted)
+    }
+
+    @ViewBuilder private func fields(spec: CoreSpec?, quote: CoreTick?) -> some View {
+        let digits = spec?.digits ?? 2
+        switch action {
+        case .edit: editFields(spec: spec, digits: digits)
+        case .breakeven: breakevenFields(spec: spec, quote: quote, digits: digits)
+        case .partial: partialFields(spec: spec)
+        case .close:
+            Text("Close all \(Format.volume(reviewed.volume)) lots of this position at market. This cannot be undone. Other positions and pending orders are not changed.")
+                .textRole(.bodyL)
+        case .cancel:
+            Text("Cancel this unfilled order only. If it fills before the request arrives, it stays open as a position.")
+                .textRole(.bodyL)
+        }
+    }
+
+    @ViewBuilder private func warnings(problem: String?, changed: Bool, live: ManagedTrade?) -> some View {
+        if let problem { Text(problem).textRole(.bodyM).foregroundStyle(Theme.caution) }
+        if changed {
+            Text("This trade or its account has changed. Look at the new values before you go on.")
+                .textRole(.bodyM).foregroundStyle(Theme.caution)
+            if let live {
+                Button("Show the new values") { reload(live) }
+                    .textRole(.labelL)
+                    .frame(minHeight: Theme.minTap)
+            }
+        }
+        if let locked = model.tradingLocked { Text(locked).textRole(.bodyM).foregroundStyle(Theme.textMuted) }
+    }
+
+    @ViewBuilder private func answer(unknown: Bool) -> some View {
+        if let message { Text(message).textRole(accepted ? .bodyL : .bodyM).foregroundStyle(accepted ? Theme.text : Theme.caution) }
+        if unknown, !sending {
+            Text("Asking again sends the same request, so nothing is done twice.")
+                .textRole(.bodyS).foregroundStyle(Theme.textMuted)
+        }
+        if sending { ProgressView().frame(maxWidth: .infinity) }
+    }
+
+    private func confirmButton(_ operation: TradeOperation?, unknown: Bool, enabled: Bool) -> some View {
+        let destructive = (action == .close || action == .cancel) && !accepted && !unknown
+        return Button {
+            if accepted { dismiss() } else { submit(operation) }
+        } label: {
+            Text(confirmLabel(unknown: unknown)).textRole(.labelL)
+                .frame(maxWidth: .infinity, minHeight: Theme.minTap)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(destructive ? Theme.down : Theme.accent)
+        .foregroundStyle(destructive ? Theme.background : Theme.onAccent)
+        .disabled(!enabled)
+    }
+
+    private func leaveButton(unknown: Bool, gone: Bool) -> some View {
+        Button {
+            dismiss()
+        } label: {
+            Text(unknown ? "Close this and check MT5" : gone ? "Close" : "Keep it as it is")
+                .textRole(.labelL)
+                .frame(maxWidth: .infinity, minHeight: Theme.minTap)
+        }
+        .buttonStyle(.bordered)
+        .disabled(sending)
     }
 
     // MARK: - fields
@@ -154,20 +184,18 @@ struct TradeActionSheet: View {
             LevelRow(label: "Entry (filled, cannot change)", value: Format.price(reviewed.entry, digits: digits))
         }
         PriceField(label: "Stop", text: $stopText, enabled: editable && !removeStop)
-        if reviewed.pending {
+        if canRemove && reviewed.sl > 0 {
             Toggle("Remove the stop", isOn: $removeStop).disabled(!editable).frame(minHeight: Theme.minTap)
         }
         PriceField(label: "Target", text: $targetText, enabled: editable && !removeTarget)
-        if reviewed.pending {
+        if canRemove && reviewed.tp > 0 {
             Toggle("Remove the target", isOn: $removeTarget).disabled(!editable).frame(minHeight: Theme.minTap)
-            if removeStop && reviewed.sl > 0 {
-                Text("You are removing the stop: nothing at the broker will limit a loss once it fills.")
-                    .textRole(.titleS).foregroundStyle(Theme.caution)
-            }
-        } else {
-            Text("A position keeps both a stop and a target at the broker. To take either away, close the position.")
-                .textRole(.bodyS).foregroundStyle(Theme.textMuted)
         }
+        Text(canRemove ? "Leave either one empty if you do not want it."
+             : reviewed.sl > 0 || reviewed.tp > 0
+                ? "You can move the stop or target this open trade has, but not take it away. Leave one it does not have empty if you do not want it."
+                : "Leave either one empty if you do not want it. Once an open trade has a stop or target, you can move it but not take it away.")
+            .textRole(.bodyS).foregroundStyle(Theme.textMuted)
         if let stop = try? TradeMath.parse(stopText), !removeStop {
             let entry = reviewed.pending ? ((try? TradeMath.parse(entryText)) ?? reviewed.entry) : reviewed.entry
             if let cash = TradeLevels.cashAt(buy: reviewed.buy, entry: entry, level: stop, volume: reviewed.volume, spec: spec) {
@@ -176,8 +204,27 @@ struct TradeActionSheet: View {
                     .textRole(.bodyS).foregroundStyle(Theme.textMuted)
             }
         }
-        LevelRow(label: "Stop", value: "\(Format.price(reviewed.sl, digits: digits)) → \(removeStop ? "none" : stopText)")
-        LevelRow(label: "Target", value: "\(Format.price(reviewed.tp, digits: digits)) → \(removeTarget ? "none" : targetText)")
+        LevelRow(label: "Stop", value: change(reviewed.sl, removeStop ? "" : stopText, digits))
+        LevelRow(label: "Target", value: change(reviewed.tp, removeTarget ? "" : targetText, digits))
+    }
+
+    /// Whether the stop or target it has can be taken away.
+    private var canRemove: Bool { reviewed.pending || key.isPaper }
+
+    /// "2,350.0 to 2,352.0", with "none" for one that is not there.
+    private func change(_ old: Double, _ new: String, _ digits: Int) -> String {
+        "\(old > 0 ? Format.price(old, digits: digits) : "none") → \(new.trimmingCharacters(in: .whitespaces).isEmpty ? "none" : new)"
+    }
+
+    /// A stop or target as typed; empty means none.
+    private func level(_ text: String, removed: Bool, had: Double, name: String, tick: Double) throws -> Double {
+        if removed { return 0 }
+        if text.trimmingCharacters(in: .whitespaces).isEmpty {
+            if had <= 0 { return 0 }
+            throw TradeProblem(canRemove ? "Enter the \(name), or choose Remove the \(name)."
+                                         : "This open trade has a \(name), so it keeps one. Move it, or close the trade.")
+        }
+        return try TradeMath.price(text, tick: tick)
     }
 
     @ViewBuilder private func breakevenFields(spec: CoreSpec?, quote: CoreTick?, digits: Int) -> some View {
@@ -185,9 +232,9 @@ struct TradeActionSheet: View {
             TradeMath.breakeven(buy: reviewed.buy, entry: reviewed.entry, currentStop: reviewed.sl,
                                 bid: quote?.bid ?? 0, ask: quote?.ask ?? 0, limits: $0.tradeLimits)
         }
-        LevelRow(label: "Stop now", value: Format.price(reviewed.sl, digits: digits))
+        LevelRow(label: "Stop now", value: reviewed.sl > 0 ? Format.price(reviewed.sl, digits: digits) : "none")
         LevelRow(label: "Stop at entry", value: be.map { Format.price($0.price, digits: digits) } ?? "not available yet")
-        LevelRow(label: "Target (unchanged)", value: Format.price(reviewed.tp, digits: digits))
+        LevelRow(label: "Target (unchanged)", value: reviewed.tp > 0 ? Format.price(reviewed.tp, digits: digits) : "none")
         Text(be?.explanation ?? "Waiting for the broker's details for this market.").textRole(.bodyM)
     }
 
@@ -211,7 +258,7 @@ struct TradeActionSheet: View {
             LevelRow(label: "Left open", value: "\(Format.volume(split.remaining)) lots")
             LevelRow(label: "About", value: Format.money(reviewed.net * split.close / reviewed.volume, currency: account.currency))
         }
-        Text("Percentages round down to the broker's lot step. This closes at market, so the result can differ. What is left keeps its stop and target.")
+        Text("Percentages round down to the broker's lot step. This closes at market, so the result can differ. What is left keeps any stop and target it has.")
             .textRole(.bodyS).foregroundStyle(Theme.textMuted)
     }
 
@@ -221,11 +268,11 @@ struct TradeActionSheet: View {
 
     private var title: String {
         switch action {
-        case .edit: return reviewed.pending ? "Edit pending order" : (reviewed.sl > 0 ? "Move stop" : "Set stop")
+        case .edit: return reviewed.pending ? "Change the order" : "Stop and target"
         case .breakeven: return "Breakeven"
         case .partial: return "Partial"
         case .close: return "Close position"
-        case .cancel: return "Cancel pending order"
+        case .cancel: return "Cancel the order"
         }
     }
 
@@ -233,7 +280,7 @@ struct TradeActionSheet: View {
     private func confirmLabel(unknown: Bool) -> String {
         if sending {
             switch action {
-            case .edit: return reviewed.pending ? "Saving…" : "Moving the stop…"
+            case .edit: return "Saving…"
             case .breakeven: return "Moving the stop…"
             case .partial: return "Closing part…"
             case .close: return "Closing…"
@@ -241,9 +288,9 @@ struct TradeActionSheet: View {
             }
         }
         if accepted { return "Done" }
-        if unknown { return "Check the same request again" }
+        if unknown { return "Ask what happened" }
         switch action {
-        case .edit: return reviewed.pending ? "Save the order" : (reviewed.sl > 0 ? "Move the stop" : "Set the stop")
+        case .edit: return reviewed.pending ? "Save the order" : "Save the stop and target"
         case .breakeven: return "Move the stop to breakeven"
         case .partial:
             let lots = (try? TradeMath.parse(lotsText)).map(Format.volume) ?? "part"
@@ -255,11 +302,11 @@ struct TradeActionSheet: View {
 
     private var doneMessage: String {
         switch action {
-        case .edit: return reviewed.pending ? "Order changed. The broker took it." : "Stop moved. The broker took it."
+        case .edit: return reviewed.pending ? "Order changed." : "Stop and target saved."
         case .breakeven: return "Stop at breakeven. Fees, financing and slippage are not covered."
-        case .partial: return "Part closed. The rest keeps its stop and target."
-        case .close: return "Closed. The broker took the close."
-        case .cancel: return "Cancelled. The broker took it."
+        case .partial: return "Part closed. The rest keeps any stop and target it has."
+        case .close: return "Closed."
+        case .cancel: return "Cancelled."
         }
     }
 
@@ -267,7 +314,7 @@ struct TradeActionSheet: View {
     private func proposed(spec: CoreSpec?, quote: CoreTick?) -> (operation: TradeOperation?, problem: String?) {
         switch action {
         case .close:
-            return reviewed.pending ? (nil, "Use Cancel for a pending order.") : (.close, nil)
+            return reviewed.pending ? (nil, "Use Cancel for a waiting order.") : (.close, nil)
         case .cancel:
             return reviewed.pending ? (.cancel, nil) : (nil, "Use Close for a position.")
         default:
@@ -280,19 +327,14 @@ struct TradeActionSheet: View {
         do {
             switch action {
             case .edit:
-                guard reviewed.editablePending else { throw TradeProblem("Edit this order in MT5, so its stop-limit or expiry is kept.") }
+                guard reviewed.editablePending else { throw TradeProblem("Change this order in MT5, so its stop-limit or expiry is kept.") }
+                let sl = try level(stopText, removed: removeStop, had: reviewed.sl, name: "stop", tick: limits.tick)
+                let tp = try level(targetText, removed: removeTarget, had: reviewed.tp, name: "target", tick: limits.tick)
                 if reviewed.pending {
-                    let sl = try removeStop ? 0 : TradeMath.price(stopText, tick: limits.tick)
-                    let tp = try removeTarget ? 0 : TradeMath.price(targetText, tick: limits.tick)
                     let entry = try TradeMath.price(entryText, tick: limits.tick)
                     return (.edit(sl: sl, tp: tp, entry: entry), nil)
                 }
-                guard !stopText.trimmingCharacters(in: .whitespaces).isEmpty else { throw TradeProblem("Enter a stop.") }
-                guard !targetText.trimmingCharacters(in: .whitespaces).isEmpty else {
-                    throw TradeProblem("Enter a target too: a position keeps both a stop and a target at the broker.")
-                }
-                let sl = try TradeMath.price(stopText, tick: limits.tick)
-                let tp = try TradeMath.price(targetText, tick: limits.tick)
+                guard sl != reviewed.sl || tp != reviewed.tp else { return (nil, nil) }
                 return (.edit(sl: sl, tp: tp, entry: nil), nil)
             case .breakeven:
                 let be = TradeMath.breakeven(buy: reviewed.buy, entry: reviewed.entry, currentStop: reviewed.sl,
@@ -311,6 +353,7 @@ struct TradeActionSheet: View {
     }
 
     private func submit(_ operation: TradeOperation?) {
+        if key.isPaper { changePaper(operation); return }
         guard !sending, !accepted, let client = model.client else { return }
         let checkingAgain = sentBody != nil
         let body: Data
@@ -331,7 +374,7 @@ struct TradeActionSheet: View {
                 try receiptStore.remember(saved)
                 receipt = saved
             } catch {
-                message = "The request could not be written: \(error.localizedDescription)"
+                message = "\(error.localizedDescription) Nothing was sent."
                 return
             }
         }
@@ -354,20 +397,33 @@ struct TradeActionSheet: View {
                 } else {
                     // A definite refusal: the next attempt is a new request.
                     sentBody = nil
-                    message = "The broker refused the change: \(result.error.isEmpty ? "no reason given" : result.error). Refresh before trying again."
+                    message = "The broker refused the change: \(result.error.isEmpty ? "no reason given" : result.error)"
                 }
             } catch let e as DeskError {
                 if !checkingAgain && !TradeWords.outcomeUnknown(e), let saved = receipt {
                     do { try receiptStore.settle(saved.reviewId); receipt = nil; sentBody = nil }
-                    catch { message = "The saved request could not be settled. Check the original request on Trades."; sending = false; return }
+                    catch { message = "What was sent could not be cleared. Check it on Trades."; sending = false; return }
                 }
                 let unknownNow = sentBody != nil
                 message = TradeWords.problem(e) + (unknownNow
-                    ? " The outcome is not confirmed. Check with the same request; do not make the change again as a new one."
+                    ? " It may or may not have gone through. Ask what happened before you change anything else."
                     : "")
             } catch {
-                message = "The answer did not arrive, so the outcome is not confirmed. Check with the same request. Nothing was repeated."
+                message = "The answer did not arrive, so this may or may not have gone through. Ask what happened."
             }
+            sending = false
+        }
+    }
+
+    /// A paper account answers at once and keeps no request to ask about.
+    private func changePaper(_ operation: TradeOperation?) {
+        guard !sending, !accepted, let operation else { return }
+        sending = true
+        message = nil
+        Task {
+            let result = await model.changeTrade(reviewed, operation, on: key)
+            accepted = result.isDone
+            message = accepted ? doneMessage : result.words
             sending = false
         }
     }
@@ -378,8 +434,8 @@ struct TradeActionSheet: View {
         entryText = TradeMath.format(live.entry)
         stopText = live.sl > 0 ? TradeMath.format(live.sl) : ""
         targetText = live.tp > 0 ? TradeMath.format(live.tp) : ""
-        removeStop = live.pending && live.sl <= 0
-        removeTarget = live.pending && live.tp <= 0
+        removeStop = false
+        removeTarget = false
         message = nil
     }
 }
@@ -388,8 +444,8 @@ private enum TradeReviewProblem: LocalizedError {
     case changed, pending
     var errorDescription: String? {
         switch self {
-        case .changed: return "The original account or member changed. Refresh Trades before reviewing again."
-        case .pending: return "A saved broker request is unconfirmed. Check the original request on Trades before making another change."
+        case .changed: return "The account changed. Go back to Trades and look again."
+        case .pending: return "An earlier order or change has no answer yet. Check it on Trades first."
         }
     }
 }
@@ -404,7 +460,7 @@ struct PriceField: View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             Text(label).textRole(.labelM).foregroundStyle(Theme.textMuted)
             TextField(label, text: $text)
-                .keyboardType(.decimalPad)
+                .keys(.decimal)
                 .textRole(.titleM)
                 .padding(.horizontal, Theme.Space.m)
                 .frame(minHeight: Theme.minTap)

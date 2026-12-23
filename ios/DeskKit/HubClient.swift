@@ -7,7 +7,7 @@ public protocol HubTransport {
     func send(_ request: URLRequest) async throws -> (Data, Int)
 }
 
-private final class HubRedirectPolicy: NSObject, URLSessionTaskDelegate {
+final class HubRedirectPolicy: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
@@ -224,6 +224,91 @@ public final class HubClient {
         _ = try await authed("POST", "/v1/devices", body: try Self.json(["kind": "apns", "token": token]))
     }
 
+    // MARK: - paper accounts
+
+    public func paperAccounts() async throws -> PaperList { try decode(try await authed("GET", "/v1/paper/accounts")) }
+    public func addPaperAccount(_ form: PaperForm) async throws { _ = try await authed("POST", "/v1/paper/accounts", body: try form.json()) }
+    public func renamePaperAccount(_ id: String, name: String) async throws {
+        _ = try await authed("PATCH", "/v1/paper/accounts/\(Self.component(id))", body: try Self.json(["name": name]))
+    }
+    public func resetPaperAccount(_ id: String) async throws {
+        _ = try await authed("POST", "/v1/paper/accounts/\(Self.component(id))/reset", body: Data("{}".utf8), refreshOn401: false)
+    }
+    public func deletePaperAccount(_ id: String) async throws { _ = try await authed("DELETE", "/v1/paper/accounts/\(Self.component(id))") }
+    /// The body carries its own `client_mutation_id`, so sending it again never places a second order.
+    public func placePaperOrder(_ id: String, body: Data) async throws {
+        _ = try await authed("POST", "/v1/paper/accounts/\(Self.component(id))/orders", body: body)
+    }
+    public func changePaperOrder(_ account: String, order: Int64, price: Double, sl: Double, tp: Double) async throws {
+        _ = try await authed("PATCH", "/v1/paper/accounts/\(Self.component(account))/orders/\(order)", body: try Self.json(["price": price, "sl": sl, "tp": tp]))
+    }
+    public func cancelPaperOrder(_ account: String, order: Int64) async throws {
+        _ = try await authed("DELETE", "/v1/paper/accounts/\(Self.component(account))/orders/\(order)")
+    }
+    public func changePaperPosition(_ account: String, position: Int64, sl: Double, tp: Double) async throws {
+        _ = try await authed("PATCH", "/v1/paper/accounts/\(Self.component(account))/positions/\(position)", body: try Self.json(["sl": sl, "tp": tp]))
+    }
+    /// Sent once: an answer that is lost is never followed by a second close.
+    public func closePaperPosition(_ account: String, position: Int64, percent: Double, reason: String = "Closed by you") async throws {
+        _ = try await authed("POST", "/v1/paper/accounts/\(Self.component(account))/positions/\(position)/close",
+                             body: try Self.json(["close_pct": percent, "reason": reason]), refreshOn401: false)
+    }
+    public func paperConfig(_ id: String) async throws -> Data { try await authed("GET", "/v1/paper/accounts/\(Self.component(id))/config") }
+    public func savePaperConfig(_ id: String, _ body: Data) async throws {
+        _ = try await authed("PUT", "/v1/paper/accounts/\(Self.component(id))/config", body: body)
+    }
+
+    // MARK: - the chart
+
+    public func marketBars(symbol: String, timeframe: String, count: Int = 500, before: Int64? = nil) async throws -> [CoreBar] {
+        let query = "?symbol=\(Self.component(symbol))&tf=\(Self.component(timeframe))&count=\(count)" + (before.map { "&before=\($0)" } ?? "")
+        let data = auth == nil ? try await send("GET", "/v1/public/market/bars" + query) : try await authed("GET", "/v1/market/bars" + query)
+        // A plain list, or one inside {"bars": [...]}.
+        if let bars = try? JSONDecoder().decode([CoreBar].self, from: data) { return bars }
+        return try (decode(data) as HubBarsEnvelope).bars
+    }
+    private struct HubBarsEnvelope: Decodable { let bars: [CoreBar] }
+
+    /// The releases the brand keeps, for when no MT5 account is connected.
+    public func calendar() async throws -> NewsCalendar { try NewsCalendar.parse(try await authed("GET", "/v1/market/calendar?symbol=")) }
+
+    public func chartWorkspace() async throws -> Data { try await authed("GET", "/v1/me/chart-workspace") }
+    /// Puts a view where others in the brand can look at it. Answers with its link.
+    public func shareChartView(_ view: ChartView) async throws -> URL {
+        let answer = try RawJSON.object(try await authed("POST", "/v1/charts/share-view", body: try RawJSON.data(["title": view.name, "view": view.json] as [String: Any]), refreshOn401: false))
+        guard let path = RawJSON.text(answer["url_path"]), let url = URL(string: path, relativeTo: baseURL)?.absoluteURL else { throw ConnectionProblem("The brand did not send the link.") }
+        return url
+    }
+    public func sharedChartView(_ slug: String) async throws -> (view: ChartView, owner: String) {
+        try ChartView.shared(try await authed("GET", "/v1/charts/shared/\(Self.component(slug))"), nowMs: Int64(Date().timeIntervalSince1970 * 1000))
+    }
+    public func saveChartWorkspace(_ body: Data) async throws -> Data { try await authed("PUT", "/v1/me/chart-workspace", body: body) }
+
+    // MARK: - the script marketplace
+
+    public func scriptMarketplaceJSON(query: String, sort: String, verifiedOnly: Bool) async throws -> Data {
+        guard ["trending", "top_rated", "verified", "most_installed"].contains(sort) else { throw HubError(status: 400, message: "Choose a sort order.") }
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return try await authed("GET", "/v1/scripts/marketplace?sort=\(sort)" + (q.isEmpty ? "" : "&q=\(Self.component(q))") + (verifiedOnly ? "&verified_only=true" : ""))
+    }
+    public func rateScript(_ id: Int64, stars: Int?) async throws {
+        guard id > 0 else { throw HubError(status: 400, message: "Invalid script.") }
+        if let stars { _ = try await authed("POST", "/v1/scripts/\(id)/boost", body: try Self.json(["rating": stars, "review": ""])) }
+        else { _ = try await authed("DELETE", "/v1/scripts/\(id)/boost") }
+    }
+
+    /// Starts the free days of a script that is paid for.
+    public func startScriptTrial(_ id: Int64) async throws {
+        guard id > 0 else { throw HubError(status: 400, message: "Invalid script.") }
+        _ = try await authed("POST", "/v1/scripts/\(id)/trial", body: try Self.json([:]))
+    }
+    /// Runs an installed script on the brand's server, so its code is never sent here. Answers with what it drew.
+    public func runInstalledScript(_ id: Int64, symbol: String, timeframe: String, bars: [CoreBar], inputs: [String: Any]) async throws -> [String: Any] {
+        guard id > 0 else { throw HubError(status: 400, message: "Invalid script.") }
+        let body: [String: Any] = ["symbol": symbol, "tf": timeframe, "inputs": inputs, "bars": bars.map(\.json)]
+        return RawJSON.dict(try RawJSON.object(try await authed("POST", "/v1/scripts/\(id)/run", body: try RawJSON.data(body)))["result"])
+    }
+
     // MARK: - brand administration (/v1/admin)
 
     public func users(query: String = "") async throws -> [HubUser] {
@@ -281,7 +366,7 @@ public final class HubClient {
         let speedData = try await authed("GET", "/v1/platform/speed?hours=\(hours)")
         let status = try JSONSerialization.jsonObject(with: statusData)
         let speed = try JSONSerialization.jsonObject(with: speedData)
-        return try JSONSerialization.data(withJSONObject: ["status": status, "speed": speed])
+        return try JSONSerialization.data(withJSONObject: ["status": status, "speed": speed] as [String: Any])
     }
 
     public func platformBrandsJSON() async throws -> Data { try await authed("GET", "/v1/platform/tenants") }
@@ -327,7 +412,7 @@ public final class HubClient {
         let venues = try JSONSerialization.jsonObject(with: await authed("GET", "/v1/admin/hubs"))
         let events = try JSONSerialization.jsonObject(with: await authed("GET", "/v1/admin/events?past=\(past)&limit=200"))
         try await auth.requireAuthority(authority)
-        return try JSONSerialization.data(withJSONObject: ["hubs": venues, "events": events])
+        return try JSONSerialization.data(withJSONObject: ["hubs": venues, "events": events] as [String: Any])
     }
     public func meetupRsvpsJSON(_ id: Int64) async throws -> Data {
         guard id > 0 else { throw HubError(status: 400, message: "Invalid event identity") }
@@ -518,7 +603,7 @@ public final class HubClient {
     }
 
     public func memberCrmListJSON(_ query: String) async throws -> Data {
-        try memberCrmResponse(await authed("GET","/v1/admin/members?q=\(Self.seg(query))"))
+        try memberCrmResponse(await authed("GET","/v1/admin/members?q=\(Self.component(query))"))
     }
     public func saveMemberCrmJSON(_ id: Int64?, payload: Data) async throws -> Data {
         guard id==nil || id!>0,payload.count<=2*1024*1024,let fields=try JSONSerialization.jsonObject(with:payload) as? [String:Any] else {throw HubError(status:400,message:"Invalid member fields.")}
@@ -620,15 +705,15 @@ public final class HubClient {
 
     // MARK: - plumbing
 
-    private static func component(_ s: String) -> String {
+    static func component(_ s: String) -> String {
         s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s
     }
 
-    static func json(_ object: [String: String]) throws -> Data {
+    static func json(_ object: [String: Any]) throws -> Data {
         try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     }
 
-    private func request(_ method: String, _ path: String, body: Data?, token: String?, contentType: String) -> URLRequest {
+    func request(_ method: String, _ path: String, body: Data?, token: String?, contentType: String, acting: String? = nil) -> URLRequest {
         var r = URLRequest(url: URL(string: baseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + path)!)
         r.httpMethod = method
         if path.hasPrefix("/v1/me/journal") || path.hasPrefix("/v1/journals/") {
@@ -636,6 +721,8 @@ public final class HubClient {
             r.setValue("no-cache, no-store", forHTTPHeaderField:"Cache-Control")
         }
         if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        // Staff of the platform working in another brand; the hub checks they may.
+        if let acting { r.setValue(acting, forHTTPHeaderField: "X-Tenant") }
         if let body {
             r.httpBody = body
             r.setValue(contentType, forHTTPHeaderField: "Content-Type")
@@ -654,20 +741,23 @@ public final class HubClient {
         return try check(data, status)
     }
 
+    /// Something anyone may read.
+    func openGet(_ path: String) async throws -> Data { try await send("GET", path) }
+
     /// A signed-in call. A 401 means the access token was refused: refresh
     /// once (sharing any refresh already in flight) and try again. A second
     /// 401 ends the session.
-    private func authed(_ method: String, _ path: String, body: Data? = nil, contentType: String = "application/json", refreshOn401: Bool = true) async throws -> Data {
+    func authed(_ method: String, _ path: String, body: Data? = nil, contentType: String = "application/json", refreshOn401: Bool = true, acting: String? = nil) async throws -> Data {
         guard let auth else { throw HubError.signedOut }
         guard let authority = await auth.sessionAuthority else { throw HubError.signedOut }
         let token = try await auth.accessToken()
         try await auth.requireAuthority(authority)
-        let (data, status) = try await transport.send(request(method, path, body: body, token: token, contentType: contentType))
+        let (data, status) = try await transport.send(request(method, path, body: body, token: token, contentType: contentType, acting: acting))
         try await auth.requireAuthority(authority)
         guard status == 401 && refreshOn401 else { return try check(data, status) }
         let fresh = try await auth.forceRefresh(stale: token)
         try await auth.requireAuthority(authority)
-        let (again, againStatus) = try await transport.send(request(method, path, body: body, token: fresh, contentType: contentType))
+        let (again, againStatus) = try await transport.send(request(method, path, body: body, token: fresh, contentType: contentType, acting: acting))
         try await auth.requireAuthority(authority)
         if againStatus == 401 { await auth.endSession(authority: authority, reason: "Your session ended. Sign in again.") }
         return try check(again, againStatus)

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json.Nodes;
 using Kedge.Desktop.Windows.Core;
 using Xunit;
 
@@ -36,6 +37,15 @@ public class EngineLibraryTests : IDisposable
 
     [DllImport("talyon_desktop_ffi", CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr gd_desktop_compute_studies([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void AskCallback(long id, IntPtr json);
+
+    [DllImport("talyon_desktop_ffi", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int gd_desktop_start_hosted([MarshalAs(UnmanagedType.LPUTF8Str)] string configJson, AskCallback ask);
+
+    [DllImport("talyon_desktop_ffi", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int gd_desktop_hosted_answer(long id, [MarshalAs(UnmanagedType.LPUTF8Str)] string reply);
 
     private static readonly string? Library = FindLibrary();
 
@@ -154,6 +164,97 @@ public class EngineLibraryTests : IDisposable
             Assert.False(Holds(bytes, Encoding.UTF8.GetBytes(Password)) || Holds(bytes, Encoding.Unicode.GetBytes(Password)),
                 $"{Path.GetFileName(file)} holds the password in plain text");
         }
+    }
+
+    /// <summary>The app's own path for a paper order, with the real engine and a made-up hub: nothing leaves this PC.</summary>
+    [Fact]
+    public async Task On_paper_the_other_side_waits_for_a_close_until_hedging_is_allowed_in_settings()
+    {
+        if (Library is null) return;
+        var positions = new JsonArray();
+        var made = new object();
+        var placed = 0;
+        string List()
+        {
+            lock (made)
+                return new JsonObject
+                {
+                    ["accounts"] = new JsonArray(new JsonObject
+                    {
+                        ["id"] = 7, ["name"] = "Practice", ["currency"] = "USD", ["starting_balance"] = 10000, ["balance"] = 10000, ["equity"] = 10000, ["leverage"] = 100, ["status"] = "active",
+                        ["trades_since_ms"] = 0, ["positions"] = positions.DeepClone(), ["orders"] = new JsonArray(), ["recent_trades"] = new JsonArray(),
+                        ["markets"] = new JsonArray(new JsonObject { ["symbol"] = "XAUUSD", ["digits"] = 2, ["contract_size"] = 100, ["per_unit"] = 100 }),
+                    }),
+                    ["symbols"] = new JsonArray(new JsonObject { ["symbol"] = "XAUUSD", ["bid"] = 2610, ["ask"] = 2610.2 }),
+                }.ToJsonString();
+        }
+        var desk = new PaperDesk(7, new PaperApi((method, path, body) =>
+        {
+            if (method == HttpMethod.Post && path.EndsWith("/orders", StringComparison.Ordinal))
+                lock (made)
+                {
+                    var o = (JsonObject)JsonNode.Parse(body!)!;
+                    positions.Add(new JsonObject
+                    {
+                        ["id"] = ++placed, ["symbol"] = "XAUUSD", ["side"] = (string)o["side"]!, ["volume"] = (double)o["volume"]!, ["entry_price"] = 2610, ["sl"] = 0, ["tp"] = 0,
+                        ["opened_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ["comment"] = (string?)o["comment"] ?? "",
+                    });
+                }
+            return Task.FromResult(List());
+        }), (_, _, _, _) => Task.FromResult(new List<Bar>()));
+        AskCallback ask = (id, json) =>
+        {
+            var request = Marshal.PtrToStringUTF8(json) ?? "";
+            _ = Task.Run(async () => gd_desktop_hosted_answer(id, await desk.AnswerAsync(request)));
+        };
+        var account = TradingAccount.ForPaper(PaperAccount.Read(JsonNode.Parse(List())!["accounts"]![0])!);
+        var token = ConnectionConfig.NewToken();
+        var port = gd_desktop_start_hosted(ConnectionConfig.PaperHost(account, Path.Combine(_root, "accounts"), "desktop-test", token, new[] { "XAUUSD" }, 0, new JsonObject(), new JsonArray()), ask);
+        Assert.True(port > 0, "the engine did not start: " + LastError());
+
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(20), BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        async Task<EngineAnswer> Post(string path, JsonObject body)
+        {
+            using var answer = await http.PostAsync(path, new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"));
+            return new EngineAnswer((int)answer.StatusCode, await answer.Content.ReadAsStringAsync());
+        }
+        async Task<EngineSnapshot> Until(Func<EngineSnapshot, bool> ready)
+        {
+            for (var i = 0; i < 60; i++)
+            {
+                if (EngineSnapshot.Parse(await http.GetStringAsync("/state")) is { } s && ready(s)) return s;
+                await Task.Delay(250);
+            }
+            throw new TimeoutException("the engine did not get there");
+        }
+        await Until(s => s.TransportUp);
+        var armed = await Post("/arm", new JsonObject { ["warning_read"] = true, ["real_account"] = false });
+        Assert.True(armed.Status == 200, armed.Body);
+
+        var orders = new OrderDesk(new HeldOrders(Path.Combine(_root, "held")));
+        Task<OrderOutcome> Send(bool buy) => orders.SendAsync(OrderDesk.Order(account.Id, OrderDraft.New("XAUUSD", buy, null, new Quote("XAUUSD", 2610, 2610.2, 1), 0.01, 2), "test"), Post);
+
+        var first = await Send(buy: true);
+        Assert.True(first.State == OrderState.Placed, first.Words);
+        await Until(s => s.Positions.Count == 1);
+
+        var other = await Send(buy: false);
+        Assert.Equal(OrderState.Refused, other.State);
+        Assert.StartsWith("Not placed. A buy on XAUUSD is open", other.Words);
+        Assert.EndsWith("Close it first, or allow hedging in Settings.", other.Words);
+        Assert.Equal(1, placed);
+
+        // The switch in Account limits, saved the way its page saves it.
+        var settings = (JsonObject)JsonNode.Parse(await http.GetStringAsync("/settings"))!;
+        settings["allow_hedging"] = true;
+        using (var saved = await http.PutAsync("/settings", new StringContent(settings.ToJsonString(), Encoding.UTF8, "application/json")))
+            Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+        var allowed = await Send(buy: false);
+        Assert.True(allowed.State == OrderState.Placed, allowed.Words);
+        Assert.Equal(2, placed);
+        gd_desktop_stop();
+        GC.KeepAlive(ask);
     }
 
     private static bool Holds(byte[] hay, byte[] needle)

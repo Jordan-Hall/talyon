@@ -109,6 +109,8 @@ export function analyzeTradeReplay(
   entryIndex: number | null,
   exitIndex: number | null,
   events: readonly StructureEvent[],
+  /** The market's own decimals; guessed from its price when they are not known. */
+  digits: number = distanceDecimals(review.entry),
 ): ReplayLearningSummary | null {
   if (bars.length === 0 || entryIndex === null || entryIndex < 0 || entryIndex >= bars.length) {
     return null;
@@ -188,17 +190,20 @@ export function analyzeTradeReplay(
   missedSetups.sort((a, b) => b.followThroughPts - a.followThroughPts);
   const topMissed = missedSetups.slice(0, 3);
 
+  const far = (v: number) => v.toFixed(digits);
+  const kept = `${exitCapturePct.toFixed(0)}%`;
   let lesson: string;
   if (possibleStopHunt) {
-    lesson = `Stop-hunt check: after closing at a loss, price moved +${postBestFromEntry.toFixed(2)} pts in your direction. A slightly wider stop or waiting for a sweep could have kept you in.`;
+    lesson = `You were taken out at a loss, then price went ${far(postBestFromEntry)} your way. A wider stop, or waiting for the sweep first, could have kept you in.`;
   } else if (!lostTrade && leftOnTablePts > Math.max(atr * 1.2, Math.abs(realizedPts) * 0.6)) {
-    lesson = `Left on the table: price continued +${leftOnTablePts.toFixed(2)} pts past your exit. Consider trailing a partial runner after TP1.`;
+    lesson = `Price ran ${far(leftOnTablePts)} further your way after you got out. Leaving part of the trade on with a trailing stop would have caught some of it.`;
   } else if (!lostTrade && avoidedReversalPts > atr) {
-    lesson = `Well-timed exit: captured ${exitCapturePct.toFixed(0)}% of peak move before price reversed ${avoidedReversalPts.toFixed(2)} pts against you.`;
+    lesson = `Good exit. You kept ${kept} of the best move, then price turned ${far(avoidedReversalPts)} against you.`;
   } else if (lostTrade && mfePts >= atr * 1.2) {
-    lesson = `Round-trip trade: moved +${mfePts.toFixed(2)} pts in your favour before closing red. Moving stop to breakeven after +1R would have protected it.`;
+    lesson = `This trade was ${far(mfePts)} in profit before it lost. Moving the stop to breakeven on the way would have protected it.`;
   } else {
-    lesson = `Trade ran +${mfePts.toFixed(2)} pts in favour against ${maePts.toFixed(2)} pts of drawdown heat (${exitCapturePct.toFixed(0)}% captured).`;
+    const went = `It went ${far(mfePts)} your way at best and ${far(maePts)} against you.`;
+    lesson = lostTrade ? went : `${went} You kept ${kept} of the best move.`;
   }
 
   return {
@@ -212,4 +217,9 @@ export function analyzeTradeReplay(
     lesson,
     missedSetups: topMissed,
   };
+}
+
+/** Decimals that keep a distance readable: 0.00025 on EURUSD, 1.250 on USDJPY, 12.40 on gold. */
+export function distanceDecimals(price: number): number {
+  return price < 20 ? 5 : price < 500 ? 3 : 2;
 }

@@ -15,13 +15,28 @@ namespace Kedge.Desktop.Windows.Core;
 /// <param name="NativeProfile">The connection profile from the brand's hub, as JSON text.</param>
 public sealed record TradingAccount(string Id, string Name, long MtLogin, string MtServer, string NativeAddress, string NativeProfile)
 {
+    /// <summary>The hub's number for a paper account; 0 for an MT5 account. A paper account has no login, password or broker.</summary>
+    public long PaperId { get; init; }
+
+    /// <summary>Why the broker refused the last login, or blank. While it is set, only a password typed again is tried.</summary>
+    public string Refused { get; init; } = "";
+
+    [JsonIgnore]
+    public bool Paper => PaperId > 0;
+
+    /// <summary>What kind of account it is, in words: never told by colour alone.</summary>
+    [JsonIgnore]
+    public string Kind => Paper ? "Paper" : RealMoney ? "Real money" : "Demo";
+
+    public static TradingAccount ForPaper(PaperAccount p) => new($"paper-{p.Id}", p.Name, p.Id, PaperAccount.Server, "", "") { PaperId = p.Id };
+
     /// <summary>
     /// The folder name for this account's data: the same key the Android app
     /// uses (TradingAccount.storageKey), SHA-256 of mode, server and login.
     /// </summary>
     [JsonIgnore]
     public string StorageKey =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"NATIVE\0{MtServer}\0{MtLogin}"))).ToLowerInvariant();
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Paper ? $"PAPER\0{PaperId}" : $"NATIVE\0{MtServer}\0{MtLogin}"))).ToLowerInvariant();
 
     /// <summary>The profile is marked read-only: the connection itself refuses to trade.</summary>
     [JsonIgnore]
@@ -29,9 +44,9 @@ public sealed record TradingAccount(string Id, string Name, long MtLogin, string
 
     /// <summary>Real money, by what the hub said the account is, else by the broker's server name.</summary>
     [JsonIgnore]
-    public bool RealMoney => ProfileAccount("mode") is { ValueKind: JsonValueKind.String } mode
+    public bool RealMoney => !Paper && ProfileAccount("mode") is { ValueKind: JsonValueKind.String } mode
         ? mode.GetString() == "real"
-        : AccountWords.LooksReal(MtServer);
+        : !Paper && AccountWords.LooksReal(MtServer);
 
     private JsonElement? ProfileAccount(string key)
     {
@@ -73,10 +88,10 @@ public static class Accounts
             return a with { Name = name.Length == 0 ? FallbackName(a) : name };
         }).ToList();
 
-    public static string FallbackName(TradingAccount a) => a.MtLogin > 0 ? $"{a.MtLogin} on {a.MtServer}" : a.Name;
+    public static string FallbackName(TradingAccount a) => a is { Paper: false, MtLogin: > 0 } ? $"{a.MtLogin} on {a.MtServer}" : a.Name;
 
     /// <summary>The second line under a nickname in the account switcher: the login and server.</summary>
-    public static string Detail(TradingAccount a) => $"{a.MtLogin} · {a.MtServer}";
+    public static string Detail(TradingAccount a) => a.Paper ? "Paper" : $"{a.MtLogin} · {a.MtServer}";
 
     /// <summary>An account registered with the brand, in words: its login, server and whether it is real money.</summary>
     public static string Detail(HubAccount a) =>
@@ -142,7 +157,7 @@ public sealed class AccountBook
             var book = JsonSerializer.Deserialize<AccountBook>(json, Json) ?? new AccountBook();
             book.Accounts = (book.Accounts ?? new List<TradingAccount>())
                 .Where(a => a is not null && !string.IsNullOrWhiteSpace(a.Id) && a.MtLogin > 0 && !string.IsNullOrWhiteSpace(a.MtServer))
-                .Select(a => a with { Name = a.Name ?? "", NativeAddress = a.NativeAddress ?? "", NativeProfile = a.NativeProfile ?? "" })
+                .Select(a => a with { Name = a.Name ?? "", NativeAddress = a.NativeAddress ?? "", NativeProfile = a.NativeProfile ?? "", Refused = a.Refused ?? "" })
                 .ToList();
             book.ActiveId ??= "";
             book.EngineId ??= "";

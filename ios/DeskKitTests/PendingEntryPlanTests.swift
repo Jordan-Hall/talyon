@@ -31,12 +31,17 @@ final class PendingEntryPlanTests: XCTestCase {
             if kind.hasSuffix("stop_limit") { XCTAssertEqual(reviewed.riskCash, 40, accuracy: 0.000001) }
         }
     }
+    func testNoStopIsAllowedAndStatesNoRisk() throws {
+        let reviewed = try plan("buy_stop", entry: 2002, stop: 0)
+        XCTAssertEqual(reviewed.riskCash, 0)
+        XCTAssertEqual(reviewed.stopLoss, 0)
+    }
     func testInvalidTriggerLimitAndExpiryCannotProduceReview() {
         XCTAssertThrowsError(try plan("buy_limit", entry: 2002, stop: 1998))
         XCTAssertThrowsError(try plan("sell_stop", entry: 2002, stop: 2003))
         XCTAssertThrowsError(try plan("buy_stop_limit", entry: 2002, limit: 2003, stop: 1998))
         XCTAssertThrowsError(try plan("buy_stop", entry: 2002, limit: 1999, stop: 1998))
-        XCTAssertThrowsError(try plan("buy_stop", entry: 2002, stop: 0))
+        XCTAssertThrowsError(try plan("buy_stop_limit", entry: 2002, limit: 1999, stop: 0))
         XCTAssertThrowsError(try plan("buy_stop", entry: 2002, stop: 1998, expiry: 100))
         XCTAssertThrowsError(try PendingEntryPlan(symbol: "XAUUSD", orderType: "buy_stop_limit", volume: 0.1,
             entry: 2002, stopLimit: 1999, stopLoss: 1998, takeProfit: 2001, expiry: 0,

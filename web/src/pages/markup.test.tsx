@@ -4,7 +4,7 @@ import { Hub } from '../api/hub';
 import { Markup } from '../api/markup';
 import { HubError, Problem } from '../api/http';
 import { AppProvider } from '../app/context';
-import { SharedChartsPage } from './markup';
+import { ScriptsPage, SharedChartsPage } from './markup';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -160,4 +160,28 @@ it('refreshes remote drawings while preserving a draft, then clears it after acc
   expect(screen.queryByText(/Remote support/)).toBeNull();
   view.unmount();
   expect(stop).toHaveBeenCalled();
+});
+
+it("opens the script the chart asked for, and only for its author", async () => {
+  const script = { id: 9, owner: { id: 1, name: 'Sam' }, name: 'Gold bands', description: '', visibility: 'private', version: 2, installed: true, mine: true, language: 'rhai' };
+  let mine = true;
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const path = new URL(String(input), 'http://test.local').pathname;
+    return new Response(JSON.stringify(path === '/v1/scripts/9' ? { script: { ...script, mine }, source: mine ? 'line(1)' : null, install: null, versions: [] } : { scripts: [] }));
+  }));
+  const page = () => {
+    window.history.replaceState(null, '', '/scripts?edit=9');
+    const hub = new Hub('tmt');
+    hub.session.accept({ access_token: 'acc', access_expires_in: 900, refresh_token: 'ref', refresh_expires_in: 86400, user: { id: 1, tenant_id: 'tmt', email: 'sam@example.com', name: 'Sam', role: 'customer', provider: false, must_change_password: false } });
+    return render(<AppProvider hub={hub} brand={{ id: 'tmt', name: 'TMT', accent: '#3366FF', logo_url: null, registration: 'closed' }}><ScriptsPage /></AppProvider>);
+  };
+  page();
+  await screen.findByRole('heading', { name: 'Edit script' });
+  expect(screen.getByDisplayValue('line(1)')).toBeTruthy();
+  cleanup();
+  mine = false;
+  page();
+  await screen.findByText("Only a script's author can edit it.");
+  expect(screen.queryByRole('heading', { name: 'Edit script' })).toBeNull();
+  window.history.replaceState(null, '', '/');
 });

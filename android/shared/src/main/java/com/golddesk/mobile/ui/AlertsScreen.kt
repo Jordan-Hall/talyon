@@ -2,7 +2,6 @@ package com.golddesk.mobile.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -146,10 +145,13 @@ fun AlertsScreen(
         editing = null
     }
 
+    var onDrawings by remember { mutableStateOf<List<com.golddesk.mobile.data.SmartAlertDto>>(emptyList()) }
     suspend fun refresh() {
         try {
             val list = PriceAlertSync.pull(hub, core)
             alerts = list.alerts; orderflow = list.orderflow; loaded = true
+            // Alerts on drawings live in the engine only; an older engine has none.
+            onDrawings = try { core?.smartAlerts().orEmpty() } catch (c: CancellationException) { throw c } catch (_: Exception) { onDrawings }
         } catch (cancelled: CancellationException) { throw cancelled } catch (error: Throwable) { onError(error) }
     }
 
@@ -356,6 +358,19 @@ fun AlertsScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+        if (onDrawings.isNotEmpty()) {
+            Text("On your drawings", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            onDrawings.forEach { a ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${PriceAlertWords.market(a.symbol)}, ${a.note.ifBlank { "drawing" }.lowercase()}", fontWeight = FontWeight.Medium)
+                        Text(when { a.paused && a.oneShot -> "Off. Set it again from the drawing."; a.paused -> "Paused"; else -> "Watching while the app is connected" },
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(enabled = !busy, onClick = { act { core?.deleteSmartAlert(a.id) } }) { Text("Remove") }
                 }
             }
         }

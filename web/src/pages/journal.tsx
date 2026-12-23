@@ -315,7 +315,7 @@ function NotesTab({ account }: { account: number | undefined }) {
 const TABS = ["Dashboard", "Trades", "Mindset", "Notes"] as const;
 type Tab = (typeof TABS)[number];
 
-function JournalBody({ title, above }: { title: string; above?: ReactNode }) {
+function JournalBody({ title }: { title: string }) {
   const { community } = useApp();
   const [tab, setTab] = useState<Tab>("Dashboard");
   const [account, setAccount] = useState<number | undefined>(undefined);
@@ -323,7 +323,6 @@ function JournalBody({ title, above }: { title: string; above?: ReactNode }) {
   const choices = accounts.state === "ready" ? accounts.value : [];
   return (
     <Page title={title} intro="Your trades, how they went and what you thought. Only you see it unless you share it.">
-      {above}
       <div className="toolbar">
         <Link to="/journal/new" className="button primary">
           Log a trade
@@ -358,11 +357,11 @@ function JournalBody({ title, above }: { title: string; above?: ReactNode }) {
   );
 }
 
-/** The journal's dashboard, trades, mindset and notes. History shows it under its own name, with its views above. */
-export function JournalPage({ title = "Journal", above }: { title?: string; above?: ReactNode } = {}) {
+/** The journal's dashboard, trades, mindset and notes. History shows it under its own name. */
+export function JournalPage({ title = "Journal" }: { title?: string } = {}) {
   return (
     <Gated name="journal" title={title}>
-      <JournalBody title={title} above={above} />
+      <JournalBody title={title} />
     </Gated>
   );
 }

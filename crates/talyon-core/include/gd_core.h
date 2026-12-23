@@ -42,6 +42,10 @@ void gd_string_free(char *text);
 int gd_chart_study(const double *input, size_t count, int kind, int period,
                    double *output, size_t output_len);
 
+/* One trade's review marks: market structure plus the marks that explain it (JSON in -> JSON out).
+ * Pure, but not instant: call off the main thread. Free with gd_string_free(). */
+char *gd_trade_review(const char *request_json);
+
 /* Pine Script v4/v5/v6 chart evaluation & dual-mode backtester (JSON in -> JSON out).
  * Free returned strings with gd_string_free(). */
 char *gd_pine_run(const char *request_json);

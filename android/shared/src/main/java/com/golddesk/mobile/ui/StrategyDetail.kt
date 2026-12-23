@@ -340,9 +340,10 @@ internal fun StrategyDetail(
 @Composable
 internal fun Fold(title: String, value: String, open: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    OpenForSetting(title, open, onToggle)
     Surface(shape = RoundedCornerShape(Radius.card), color = scheme.surface, border = BorderStroke(1.dp, scheme.outline), modifier = Modifier.fillMaxWidth()) {
         Column {
-            Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).heightIn(min = MinTap).padding(horizontal = 16.dp, vertical = 10.dp).testTag("fold-$title"),
+            Row(Modifier.fillMaxWidth().settingSpot(title).clickable(onClick = onToggle).heightIn(min = MinTap).padding(horizontal = 16.dp, vertical = 10.dp).testTag("fold-$title"),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleSmall)

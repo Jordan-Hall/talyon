@@ -99,4 +99,13 @@ class ChartProModelsTest {
         assertEquals(0xFF2196F3L, parsePineColor("#2196F3"))
         assertEquals(0x8000FF00L, parsePineColor("#00FF0080"))
     }
+
+    @Test
+    fun `a script's table fills its gaps and keeps its corner`() {
+        val raw = """{"title":"T","tables":[{"position":"bottom_left","cells":[{"row":0,"col":0,"text":"Trend","bg_color":null},{"row":1,"col":1,"text":"Up","bg_color":"#00FF00"}]},{"position":"top_right","cells":[]}]}"""
+        val t = PineChartOverlay.parseFromRunOutputJson(raw)!!.tables.single()
+        assertEquals(0f to 1f, t.across to t.down)
+        assertEquals(listOf(listOf("Trend", ""), listOf("", "Up")), t.rows.map { r -> r.map { it.text } })
+        assertEquals(null, t.rows[0][0].groundHex)
+    }
 }

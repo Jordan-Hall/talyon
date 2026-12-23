@@ -1,27 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Talyon: a J whose tail becomes the price, rising through a gold candle.
-  Drawn inside the 66dp safe circle of the 108dp adaptive canvas.
+  Talyon: three talons, two steel wings that make a face and a gold centre blade.
+  Sized so the wing tips stay inside the 66dp safe circle of the 108dp canvas.
+  Same paths as design/brands/talyon/mark.svg.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-
-    <!-- the J: stem, hook, and the serif that starts it -->
-    <path android:strokeColor="#E8ECF1" android:strokeWidth="5.5"
-        android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M62,32 L62,60 A11,11 0 0 1 40,60" />
-    <path android:strokeColor="#E8ECF1" android:strokeWidth="5.5" android:strokeLineCap="round"
-        android:pathData="M52,32 L72,32" />
-
-    <!-- the move, breaking up and to the right out of the hook -->
-    <path android:strokeColor="#3FBF7F" android:strokeWidth="4"
-        android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M40,72 L52,64 L62,70 L78,44" />
-    <path android:fillColor="#3FBF7F" android:pathData="M78,44 l-9,1.5 l6.5,5.5 z" />
-
-    <!-- one gold candle, the thing being traded -->
-    <path android:strokeColor="#D9A441" android:strokeWidth="2.6" android:strokeLineCap="round"
-        android:pathData="M32,40 L32,76" />
-    <path android:fillColor="#D9A441" android:pathData="M27,48 h10 v20 h-10 z" />
+    <group android:translateX="30.24" android:translateY="30.24" android:scaleX="0.4752" android:scaleY="0.4752">
+        <path android:fillColor="#F3F5F6" android:fillType="evenOdd"
+            android:pathData="M1,3L36,15.5V39C36,54 28.5,66 15,75C21.5,48 16.5,23 1,3ZM15,23C18,33 25,39 36,39V32Z" />
+        <path android:fillColor="#F3F5F6" android:fillType="evenOdd"
+            android:pathData="M99,3L64,15.5V39C64,54 71.5,66 85,75C78.5,48 83.5,23 99,3ZM85,23C82,33 75,39 64,39V32Z" />
+        <path android:fillColor="#E0AE4A"
+            android:pathData="M41,17.5L50,22.5L59,17.5V56C59,73 55.5,87 50,98C44.5,87 41,73 41,56Z" />
+    </group>
 </vector>

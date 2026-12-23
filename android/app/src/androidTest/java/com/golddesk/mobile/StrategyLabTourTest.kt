@@ -74,8 +74,9 @@ class StrategyLabTourTest {
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
                 waitFor(By.text("Trades"), 30_000)
-                tapText("More")
-                tap(By.text(Pattern.compile("Strategy lab|Build a strategy")), "Strategy lab")
+                tap(By.desc("Menu"), "Menu")
+                checkNotNull(waitFor(By.clazz(android.widget.EditText::class.java))) { "Missing the menu's search" }.text = "My strategies"
+                tap(By.text("My strategies").clazz("android.widget.TextView"), "My strategies")
                 waitFor(By.text("BTC H1 breakout"), 20_000)
                 delay(3000)
                 shot("01-list")

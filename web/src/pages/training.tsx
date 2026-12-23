@@ -1,4 +1,3 @@
-import { siteOf } from "../api/types";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useApp } from "../app/context";
 import { Link } from "../app/router";
@@ -9,6 +8,7 @@ import {
   type QuizAttemptResult,
   type RiskGateSubmission,
   type TrainingState,
+  trackDrill,
   type TrainingTrack,
   type UkSupportResource,
 } from "../api/training";
@@ -235,6 +235,19 @@ function FreeSeoTools() {
   );
 }
 
+/** A lesson's words: blank lines part paragraphs and **bold** is bold. Nothing else is read as markup. */
+export function LessonText({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/\n\s*\n/).filter((p) => p.trim()).map((p, i) => (
+        <p key={i} style={{ whiteSpace: "pre-line" }}>
+          {p.split("**").map((part, k) => (k % 2 ? <strong key={k}>{part}</strong> : part))}
+        </p>
+      ))}
+    </>
+  );
+}
+
 export function TrainingPage({
   initialTab = "curriculum",
   initialSlug,
@@ -242,7 +255,7 @@ export function TrainingPage({
   initialTab?: TrainingTab | undefined;
   initialSlug?: string | undefined;
 }) {
-  const { user, hub, brand } = useApp();
+  const { user, hub } = useApp();
   const api = useMemo(() => (user ? new TrainingApi(hub) : null), [user, hub]);
 
   const [tab, setTab] = useState<TrainingTab>(initialTab);
@@ -413,18 +426,17 @@ export function TrainingPage({
     window.speechSynthesis.speak(utt);
   };
 
-  const brandName = siteOf(brand).name;
 
   return (
     <Page
-      title={`${brandName} Training`}
+      title="Training"
       intro="Risk-first structured trading education, interactive live-chart & bar-by-bar replay labs, personalised journal coaching, and free risk calculators. Education only — capital at risk — not financial advice."
     >
       <div className="tr-shell">
         <header className="tr-hero">
           <div>
             <p className="tr-eyebrow">Education Only · Capital at Risk · Adults 18+</p>
-            <h1>Learn to protect capital before you risk a penny.</h1>
+            <h2>Learn to protect capital before you risk a penny.</h2>
             <p className="tr-muted">
               Nine structured tracks from Risk &amp; Vulnerability Foundations to Order Flow, PropGuard, and Pine Script v6 — unified across Web and native Android.
             </p>
@@ -483,8 +495,8 @@ export function TrainingPage({
             Free Risk Calculators (Public)
           </button>
           {user && (
-            <Link className="tr-btn-secondary" to="/paper">
-              Paper Practice Desk →
+            <Link className="tr-btn-secondary" to="/settings/accounts">
+              Practise on a paper account
             </Link>
           )}
           {!user && (
@@ -709,7 +721,7 @@ export function TrainingPage({
                         >
                           {quizInfo?.passed
                             ? `Quiz Passed (${quizInfo.best_pct ?? 100}%)`
-                            : tr.badge}
+                            : tr.free_public ? "Free" : tr.custom ? "From your desk" : "Members"}
                         </span>
                       </div>
                       <h3>{tr.title}</h3>
@@ -717,7 +729,7 @@ export function TrainingPage({
                     </div>
                     <div className="tr-track-footer">
                       <span className="tr-muted">
-                        {doneLessons}/{tr.lessons.length} lessons · {tr.estimated_minutes} min
+                        {doneLessons}/{tr.lessons.length} lessons · {tr.est_minutes} min
                       </span>
                       <button
                         type="button"
@@ -742,17 +754,17 @@ export function TrainingPage({
                 <div className="tr-lab-header">
                   <div>
                     <p className="tr-eyebrow">
-                      Track {selectedTrack.number} · {selectedTrack.badge}
+                      Track {selectedTrack.number}
                     </p>
                     <h2>{selectedTrack.title}</h2>
                   </div>
-                  {selectedTrack.drill_id && (
+                  {trackDrill(selectedTrack) && (
                     <button
                       type="button"
                       className="tr-btn-primary"
                       onClick={() => {
-                        setActiveDrillId(selectedTrack.drill_id);
-                        setTab(selectedTrack.drill_id.startsWith("pine:") ? "pine" : "drills");
+                        setActiveDrillId(trackDrill(selectedTrack));
+                        setTab(trackDrill(selectedTrack).startsWith("pine:") ? "pine" : "drills");
                       }}
                     >
                       Launch Interactive Lab →
@@ -796,7 +808,7 @@ export function TrainingPage({
                             className="tr-btn-secondary"
                             onClick={() =>
                               toggleListen(
-                                `${selectedLesson.title}. ${selectedLesson.summary}. ${selectedLesson.body}`,
+                                `${selectedLesson.title}. ${selectedLesson.summary}. ${selectedLesson.body_md.replace(/\*\*/g, "")}`,
                               )
                             }
                           >
@@ -815,14 +827,11 @@ export function TrainingPage({
                           </label>
                         </div>
 
-                        <p>{selectedLesson.body}</p>
-
-                        {selectedLesson.key_takeaways.length > 0 && (
-                          <ul className="tr-takeaways">
-                            {selectedLesson.key_takeaways.map((pt, i) => (
-                              <li key={i}>{pt}</li>
-                            ))}
-                          </ul>
+                        <LessonText text={selectedLesson.body_md} />
+                        {selectedLesson.video_url.startsWith("https://") && (
+                          <p>
+                            <a href={selectedLesson.video_url} target="_blank" rel="noreferrer">Watch the video</a>
+                          </p>
                         )}
 
                         {user ? (

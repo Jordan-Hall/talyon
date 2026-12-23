@@ -82,6 +82,12 @@ export function evaluate_chart_script(input_json: string): string;
 export function evaluate_chart_study(input_json: string): string;
 
 /**
+ * The trader's own rules and the checks on a new order, for a broker session the browser
+ * holds itself. One operation in, one answer out; see `desk`.
+ */
+export function evaluate_desk(input_json: string): string;
+
+/**
  * Pre-reservation checks only. Hosts must establish authority and book
  * completeness and enforce the shared cap before atomic reservation/dispatch.
  */
@@ -168,6 +174,7 @@ export interface InitOutput {
     readonly evaluate_chart_markup: (a: number, b: number, c: number) => void;
     readonly evaluate_chart_script: (a: number, b: number, c: number) => void;
     readonly evaluate_chart_study: (a: number, b: number, c: number) => void;
+    readonly evaluate_desk: (a: number, b: number, c: number) => void;
     readonly evaluate_entry_preflight: (a: number, b: number, c: number) => void;
     readonly evaluate_execution_policy: (a: number, b: number, c: number) => void;
     readonly evaluate_market_structure: (a: number, b: number, c: number) => void;

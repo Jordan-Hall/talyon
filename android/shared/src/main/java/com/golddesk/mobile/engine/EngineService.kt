@@ -98,6 +98,8 @@ class EngineService : Service() {
             return START_NOT_STICKY
         }
         serviceActive = true
+        // It is running again: the notice asking to open the app is out of date.
+        runCatching { getSystemService(NotificationManager::class.java).cancel(RESUME_ID) }
         if (intent?.action == ACTION_DISARM_ALL) {
             disarmAll()
             stopIfIdle()
@@ -780,6 +782,7 @@ class EngineService : Service() {
         private const val TAG = "EngineService"
         const val CHANNEL = "engine"
         const val NOTIFICATION_ID = 41
+        private const val RESUME_ID = 42
         const val ACTION_RECONNECT = "com.golddesk.mobile.engine.RECONNECT"
         const val ACTION_STOP = "com.golddesk.mobile.engine.STOP"
         const val ACTION_DISARM_ALL = "com.golddesk.mobile.engine.DISARM_ALL"
@@ -880,7 +883,7 @@ class EngineService : Service() {
             val notification = NotificationCompat.Builder(context, CHANNEL).setContentTitle("Your account connection needs attention")
                 .setContentText(reason).setStyle(NotificationCompat.BigTextStyle().bigText(reason))
                 .setSmallIcon(android.R.drawable.stat_notify_error).setContentIntent(open).setAutoCancel(true).build()
-            runCatching { context.getSystemService(NotificationManager::class.java).notify(42, notification) }
+            runCatching { context.getSystemService(NotificationManager::class.java).notify(RESUME_ID, notification) }
         }
     }
 }

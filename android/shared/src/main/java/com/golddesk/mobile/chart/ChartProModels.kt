@@ -238,6 +238,33 @@ data class PineBarColor(val time: Long, val colorHex: String)
 data class PineLineMark(val t1: Long, val p1: Double, val t2: Long, val p2: Double, val colorHex: String?, val width: Float)
 data class PineBoxMark(val t1: Long, val top: Double, val t2: Long, val bottom: Double, val borderHex: String?, val bgHex: String?, val text: String)
 data class PineLabelMark(val time: Long, val price: Double, val text: String, val colorHex: String?)
+/** One square of a script's table; [groundHex] null leaves the chart's own ground. */
+data class PineTableSquare(val text: String = "", val groundHex: String? = null)
+/** A table a script puts in a corner. [across] and [down]: 0 left or top, 0.5 the middle, 1 right or bottom. */
+data class PineTableMark(val across: Float, val down: Float, val rows: List<List<PineTableSquare>>) {
+    companion object {
+        /** Null for a table with no words in it. */
+        fun read(o: kotlinx.serialization.json.JsonObject): PineTableMark? {
+            fun kotlinx.serialization.json.JsonElement?.words() = (this as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+            val squares = HashMap<Pair<Int, Int>, PineTableSquare>()
+            for (el in o["cells"]?.jsonArray.orEmpty()) {
+                val c = el.jsonObject
+                val row = c["row"]?.jsonPrimitive?.longOrNull ?: continue
+                val col = c["col"]?.jsonPrimitive?.longOrNull ?: continue
+                if (row !in 0L until 40L || col !in 0L until 12L) continue
+                val text = c["text"].words().orEmpty().replace('\n', ' ').trim()
+                squares[row.toInt() to col.toInt()] = PineTableSquare(if (text.length > 60) text.take(59) + "…" else text, c["bg_color"].words())
+            }
+            if (squares.values.none { it.text.isNotEmpty() }) return null
+            val place = o["position"].words().orEmpty().lowercase()
+            return PineTableMark(
+                across = if ("left" in place) 0f else if ("center" in place) 0.5f else 1f,
+                down = if ("bottom" in place) 1f else if ("middle" in place) 0.5f else 0f,
+                rows = List(squares.keys.maxOf { it.first } + 1) { r -> List(squares.keys.maxOf { it.second } + 1) { c -> squares[r to c] ?: PineTableSquare() } },
+            )
+        }
+    }
+}
 
 /** Saved custom Pine chart script so ChartScreen auto-recomputes, toggles ON/OFF, and syncs across devices. */
 data class ActivePineChartScript(
@@ -284,6 +311,7 @@ object PineChartBus {
     fun hydrateFromPrefs(prefs: com.golddesk.mobile.data.Prefs, force: Boolean = false) {
         if (hydrated && !force) return
         hydrated = true
+        shelf.clear(); shelf.addAll(com.golddesk.mobile.hub.PineShelf.read(prefs.pineOffJson))
         val saved = com.golddesk.mobile.hub.ChartWorkspaceSync.decodePineScripts(prefs.pineChartScriptsJson)
         val existingOverlays = active.associateBy { it.id }
         active.clear()
@@ -308,6 +336,8 @@ object PineChartBus {
     ) {
         hydrated = true
         val existingOverlays = active.associateBy { it.id }
+        val kept = scripts.take(24).map { it.id }.toSet()
+        val takenOff = snapshotSynced().filter { it.id !in kept }
         active.clear()
         for (sc in scripts.take(24)) {
             active.add(
@@ -322,12 +352,33 @@ object PineChartBus {
                 ),
             )
         }
-        persist(prefs)
+        persist(prefs, takenOff)
     }
 
-    private fun persist(prefs: com.golddesk.mobile.data.Prefs?) {
+    private fun persist(prefs: com.golddesk.mobile.data.Prefs?, takenOff: List<com.golddesk.mobile.hub.SyncedPineChartScript> = emptyList()) {
         if (prefs == null) return
         prefs.pineChartScriptsJson = com.golddesk.mobile.hub.ChartWorkspaceSync.encodePineScripts(snapshotSynced())
+        // Taken off the chart is not deleted: it waits in My scripts, and leaves there once it is back on.
+        prefs.pineOffJson = com.golddesk.mobile.hub.PineShelf.shelve(prefs.pineOffJson, takenOff, active.map { it.id })
+        shelf.clear(); shelf.addAll(com.golddesk.mobile.hub.PineShelf.read(prefs.pineOffJson))
+    }
+
+    /** The member's own scripts that are not on the chart, newest first. */
+    val shelf = androidx.compose.runtime.mutableStateListOf<com.golddesk.mobile.hub.SyncedPineChartScript>()
+
+    /** Puts a script from the shelf back on the chart, drawn. False when it is no longer there or the chart is full. */
+    fun putBack(id: String, prefs: com.golddesk.mobile.data.Prefs): Boolean {
+        val sc = shelf.firstOrNull { it.id == id } ?: return false
+        if (active.size >= com.golddesk.mobile.hub.PineShelf.MAX || active.any { it.id == id }) return false
+        active.add(ActivePineChartScript(id = sc.id, title = sc.title, source = sc.source, inputsJson = sc.inputs.toString(), enabled = true, overlayFlag = sc.overlay, overlay = null))
+        persist(prefs)
+        return true
+    }
+
+    /** Off the shelf for good. The caller has asked first. */
+    fun deleteForGood(id: String, prefs: com.golddesk.mobile.data.Prefs) {
+        prefs.pineOffJson = com.golddesk.mobile.hub.PineShelf.shelve(prefs.pineOffJson, emptyList(), listOf(id))
+        shelf.removeAll { it.id == id }
     }
 
     fun apply(
@@ -366,12 +417,14 @@ object PineChartBus {
     }
 
     fun remove(id: String, prefs: com.golddesk.mobile.data.Prefs? = null) {
-        if (active.removeAll { it.id == id }) persist(prefs)
+        val takenOff = snapshotSynced().filter { it.id == id }
+        if (active.removeAll { it.id == id }) persist(prefs, takenOff)
     }
 
     fun clear(prefs: com.golddesk.mobile.data.Prefs? = null) {
+        val takenOff = snapshotSynced()
         active.clear()
-        persist(prefs)
+        persist(prefs, takenOff)
     }
 }
 
@@ -386,6 +439,7 @@ data class PineChartOverlay(
     val lines: List<PineLineMark> = emptyList(),
     val boxes: List<PineBoxMark> = emptyList(),
     val labels: List<PineLabelMark> = emptyList(),
+    val tables: List<PineTableMark> = emptyList(),
 ) {
     companion object {
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -467,7 +521,8 @@ data class PineChartOverlay(
                     o["color"]?.jsonPrimitive?.content,
                 )
             } ?: emptyList()
-            PineChartOverlay(title, overlay, plots, shapes, hlines, bgcolors, barcolors, lines, boxes, labels)
+            PineChartOverlay(title, overlay, plots, shapes, hlines, bgcolors, barcolors, lines, boxes, labels,
+                chart["tables"]?.jsonArray?.take(8)?.mapNotNull { PineTableMark.read(it.jsonObject) } ?: emptyList())
         }.getOrNull()
     }
 }

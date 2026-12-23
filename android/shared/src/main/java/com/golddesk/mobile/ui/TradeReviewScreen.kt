@@ -15,7 +15,6 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -34,14 +33,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardDoubleArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -83,11 +80,12 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.golddesk.mobile.chart.BarSeries
 import com.golddesk.mobile.chart.ChartState
 import com.golddesk.mobile.chart.MarkKind
@@ -162,21 +160,8 @@ internal data class ReviewPin(val cursor: Int, val animation: Float? = null)
  * Read only: nothing here can place, change or close an order.
  */
 @Composable
-fun TradeReviewDialog(review: TradeReview, title: String, digits: Int, loadBars: ReviewBarLoader?, onClose: () -> Unit) {
-    Dialog(
-        onDismissRequest = onClose,
-        // The dialog draws edge to edge and pads itself clear of the status
-        // bar, the navigation bar and any cutout: left to the platform, the
-        // play controls sat under the navigation bar (29 Nov, Pixel 7).
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                TradeReviewContent(review, title, digits, loadBars, onClose)
-            }
-        }
-    }
-}
+fun TradeReviewDialog(review: TradeReview, title: String, digits: Int, loadBars: ReviewBarLoader?, onClose: () -> Unit) =
+    FullPage(title, onClose) { TradeReviewContent(review, title, digits, loadBars, onClose) }
 
 @Composable
 internal fun TradeReviewContent(
@@ -214,42 +199,30 @@ internal fun TradeReviewContent(
         }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = Space.s, vertical = Space.xs)) {
-        // "▼ Sell XAUUSD  −$5.95" over "3,554.34 → 3,560.29 · 6m".
+        // Back, what was traded and at what prices, then what it made and how long it took.
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = false) { contentDescription = title }) {
-            Column(Modifier.weight(1f).padding(start = Space.xs)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        (if (review.isBuy) "▲ Buy " else "▼ Sell ") + review.symbol,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    review.net?.let { net ->
-                        val c = if (net >= 0.0) ProfitGreen else LossRed
-                        Text(
-                            com.golddesk.mobile.chart.ReviewScene.money(net, review.currency),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = c,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
-                val dur = reviewDuration(review.openTime, review.closeTime)
-                val sub = reviewSubline(review, digits) + if (dur.isNotEmpty()) " · $dur" else ""
-                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            LayersButton(layers) { layers = it }
-            IconButton(onClick = { legend = true }, modifier = Modifier.size(38.dp).semantics { contentDescription = "What the marks mean" }) {
-                Text("?", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            }
-            IconButton(onClick = onClose, modifier = Modifier.size(38.dp).semantics { contentDescription = "Close the review" }) {
+            IconButton(onClick = onClose, modifier = Modifier.size(ChartToolbarLayout.ICON.dp, MinTap).semantics { contentDescription = "Close the replay" }) {
                 Icon(Icons.Filled.Close, null)
             }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    (if (review.isBuy) "▲ Buy " else "▼ Sell ") + review.symbol, style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(reviewSubline(review, digits), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = Space.s)) {
+                review.net?.let { net ->
+                    Text(
+                        com.golddesk.mobile.chart.ReviewScene.money(net, review.currency), style = MaterialTheme.typography.titleSmall,
+                        color = if (net >= 0.0) ProfitGreen else LossRed, maxLines = 1, softWrap = false,
+                    )
+                }
+                val held = heldFor(review.openTime, review.closeTime)
+                if (held.isNotEmpty()) Text(held, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false,
+                    modifier = Modifier.semantics { contentDescription = "Held $held" })
+            }
+            ReviewMenu(layers, onChange = { layers = it }, onLegend = { legend = true })
         }
         when (val l = load) {
             ReviewLoad.Loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -274,34 +247,38 @@ internal fun TradeReviewContent(
     )
 }
 
-/** Chart context & structure layers for Trade Replay (EMA 20/50 & VWAP show what was on the chart at the time). */
+/** What can be drawn beside the trade. All off at first: the trade and the marks that explain it are the picture. */
 internal data class ReviewLayers(
-    val ema: Boolean = true,
-    val vwap: Boolean = true,
+    val ema: Boolean = false,
+    val vwap: Boolean = false,
     val swings: Boolean = false,
     val orderBlocks: Boolean = false,
     val allBreaks: Boolean = false,
 )
 
+/** Everything that is not playing the trade: extra lines to draw, and what the marks mean. */
 @Composable
-private fun LayersButton(layers: ReviewLayers, onChange: (ReviewLayers) -> Unit) {
+private fun ReviewMenu(layers: ReviewLayers, onChange: (ReviewLayers) -> Unit, onLegend: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(MinTap).semantics { contentDescription = "Layers" }) {
+        IconButton(onClick = { open = true }, modifier = Modifier.size(ChartToolbarLayout.ICON.dp, MinTap).semantics { contentDescription = "What to show" }) {
             Icon(Icons.Filled.Layers, null, tint = if (layers != ReviewLayers()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val rows: List<Triple<String, Boolean, (ReviewLayers) -> ReviewLayers>> = listOf(
-                Triple("EMA 20 & 50 (at the time)", layers.ema) { l -> l.copy(ema = !l.ema) },
-                Triple("Session VWAP (at the time)", layers.vwap) { l -> l.copy(vwap = !l.vwap) },
-                Triple("Swing highs and lows (H, L)", layers.swings) { l -> l.copy(swings = !l.swings) },
+                Triple("EMA 20 and 50", layers.ema) { l -> l.copy(ema = !l.ema) },
+                Triple("Session VWAP", layers.vwap) { l -> l.copy(vwap = !l.vwap) },
+                Triple("Swing highs and lows", layers.swings) { l -> l.copy(swings = !l.swings) },
                 Triple("Order blocks", layers.orderBlocks) { l -> l.copy(orderBlocks = !l.orderBlocks) },
                 Triple("Every BOS and CHoCH", layers.allBreaks) { l -> l.copy(allBreaks = !l.allBreaks) },
             )
+            // Stays open, so several can be switched in one go.
             for ((text, on, flip) in rows) DropdownMenuItem(
                 text = { Text((if (on) "✓ " else "    ") + text) }, onClick = { onChange(flip(layers)) },
                 modifier = Modifier.semantics { contentDescription = text + if (on) ", shown" else ", hidden" },
             )
+            androidx.compose.material3.HorizontalDivider()
+            DropdownMenuItem(text = { Text("What the marks mean") }, onClick = { open = false; onLegend() })
         }
     }
 }
@@ -368,12 +345,12 @@ private fun ReplayView(
     var frame by remember(ready) { mutableIntStateOf(0) }
     val fitted = remember(ready) { booleanArrayOf(false) }
     // The cursor the view was last framed for: smoothly follows while autoFollow is on,
-    // and yields immediately when the user pans/zooms manually (re-center pill snaps back).
+    // and yields immediately when the user pans/zooms manually (the pill snaps back).
     val framedFor = remember(ready) { intArrayOf(-1) }
     var autoFollow by remember(ready) { mutableStateOf(true) }
     var showLearning by remember(ready) { mutableStateOf(false) }
     val learning = remember(ready, review, tool) {
-        com.golddesk.mobile.chart.ReplayLearning.analyze(ready.bars, review, tool?.entryIndex, tool?.exitIndex, ready.events)
+        com.golddesk.mobile.chart.ReplayLearning.analyze(ready.bars, review, tool?.entryIndex, tool?.exitIndex, ready.events, digits)
     }
     val ema20 = remember(ready) { com.golddesk.mobile.chart.ReplayLearning.emaSeries(ready.bars, ready.bars.size, 20) }
     val ema50 = remember(ready) { com.golddesk.mobile.chart.ReplayLearning.emaSeries(ready.bars, ready.bars.size, 50) }
@@ -499,7 +476,7 @@ private fun ReplayView(
                 }
                 if (entryShown && tool != null) drawPriceAxisBadges(state, tool, revealed, axisPaint, digits)
             }
-            // Floating Re-center pill (top left, only shown after user pans/zooms away — never overlaps the price axis)
+            // Floating pill back to the trade (top left, only shown after user pans/zooms away — never overlaps the price axis)
             if (!autoFollow) {
                 Surface(
                     onClick = { autoFollow = true; framedFor[0] = -1; frame++ },
@@ -509,10 +486,10 @@ private fun ReplayView(
                     modifier = Modifier.align(Alignment.TopStart).padding(top = 6.dp, start = 8.dp),
                 ) {
                     Text(
-                        "↻ Re-center",
+                        "↻ Centre the trade",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     )
                 }
             }
@@ -527,56 +504,13 @@ private fun ReplayView(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            Box(Modifier.weight(1f)) { StatusLine(replay, full, tool, stampFmt) }
-            tool?.let { t ->
-                TextButton(
-                    onClick = { autoFollow = true; replay = replay.scrub(t.entryIndex + 1).pause() },
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                    modifier = Modifier.heightIn(min = 32.dp),
-                ) { Text("Entry", style = MaterialTheme.typography.labelSmall) }
-                t.exitIndex?.let { ex ->
-                    TextButton(
-                        onClick = { autoFollow = true; replay = replay.scrub(ex + 1).pause() },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        modifier = Modifier.heightIn(min = 32.dp),
-                    ) { Text("Exit", style = MaterialTheme.typography.labelSmall) }
-                }
-            }
-            if (learning != null) {
-                TextButton(
-                    onClick = { showLearning = !showLearning },
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                    modifier = Modifier.heightIn(min = 32.dp),
-                ) { Text(if (showLearning) "Hide" else "Missed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
-            }
-        }
-        if (showLearning && learning != null) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xs),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(Radius.panel),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(
-                    Modifier.heightIn(max = 120.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(learning.lesson, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-                    if (learning.missedSetups.isNotEmpty()) {
-                        learning.missedSetups.forEach { m ->
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("${m.label} (+${String.format(Locale.UK, "%.2f", m.followThroughPts)} pts)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                                TextButton(onClick = { autoFollow = true; replay = replay.scrub(m.index + 1).pause() }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.heightIn(min = 30.dp)) {
-                                    Text("Jump", style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        StatusLine(replay, full, tool, stampFmt)
         ScrubBar(replay.cursor, replay.total, tool) { autoFollow = true; replay = replay.scrub(it).pause() }
+        tool?.let { t ->
+            ReviewSteps(ReviewStep.of(t, replay.total), ReviewStep.at(replay.cursor, t)) { step ->
+                autoFollow = true; replay = replay.scrub(step.cursor(t, replay.total)).pause()
+            }
+        }
         ControlsRow(
             replay, timeframe,
             onRestart = { autoFollow = true; replay = replay.restart() },
@@ -586,6 +520,27 @@ private fun ReplayView(
             onSpeed = { replay = replay.withSpeed(it) },
             onTimeframe = onTimeframe,
         )
+        // What the trade teaches, once it is over: one line, and the rest when asked.
+        if (learning != null && !replay.playing && (tool == null || ReviewStep.at(replay.cursor, tool) >= ReviewStep.EXIT)) Surface(
+            onClick = { showLearning = !showLearning },
+            modifier = Modifier.fillMaxWidth().testTag("replay-lesson").semantics { stateDescription = if (showLearning) "Open" else "Closed" },
+            color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(Radius.control),
+        ) {
+            Column(Modifier.heightIn(max = 220.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = Space.m, vertical = Space.s)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(learning.lesson, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = if (showLearning) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(if (showLearning) " ▴" else " ▾", color = MaterialTheme.colorScheme.primary)
+                }
+                if (showLearning && learning.missedSetups.isNotEmpty()) {
+                    Text("Other set-ups in this window", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = Space.s))
+                    for (m in learning.missedSetups) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${m.label}, ran ${String.format(Locale.UK, "%.${digits}f", m.followThroughPts)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { autoFollow = true; showLearning = false; replay = replay.scrub(m.index + 1).pause() }, modifier = Modifier.heightIn(min = MinTap)) { Text("Show") }
+                    }
+                }
+            }
+        }
         // The notes scroll rather than being cut off, and never squeeze the chart away.
         if (ready.studyNote != null || ready.window.truncated) {
             Column(Modifier.fillMaxWidth().heightIn(max = 72.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).testTag("replay-notes")) {
@@ -625,13 +580,14 @@ private fun StatusLine(replay: Replay, full: BarSeries, tool: PositionTool?, fmt
         text,
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = Space.xs),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xs),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
 }
 
-private fun reviewDuration(openTime: Long, closeTime: Long): String {
+/** "35m", "6h 3m", "2d 4h"; "" when it is not known. */
+internal fun heldFor(openTime: Long, closeTime: Long): String {
     val secs = closeTime - openTime
     if (secs <= 0L) return ""
     val mins = secs / 60L
@@ -642,6 +598,58 @@ private fun reviewDuration(openTime: Long, closeTime: Long): String {
             if (m == 0L) "${h}h" else "${h}h ${m}m"
         }
         else -> "${mins / (24 * 60L)}d ${(mins % (24 * 60L)) / 60L}h"
+    }
+}
+
+/** The parts of a trade, in the order they happen: each one is a place to jump to. */
+internal enum class ReviewStep(val label: String) {
+    BEFORE("Before"), ENTRY("Entry"), EXIT("Exit"), AFTER("After");
+
+    /** How many candles are shown there: Before stops one short of the entry. */
+    fun cursor(t: PositionTool, total: Int): Int = when (this) {
+        BEFORE -> t.entryIndex.coerceAtLeast(1)
+        ENTRY -> t.entryIndex + 1
+        EXIT -> (t.exitIndex ?: t.entryIndex) + 1
+        AFTER -> total
+    }
+
+    companion object {
+        /** The parts this trade has: an open one has no exit, and one that closed on the last candle nothing after it. */
+        fun of(t: PositionTool, total: Int): List<ReviewStep> = entries.filter {
+            when (it) {
+                BEFORE -> t.entryIndex > 0
+                ENTRY -> true
+                EXIT -> t.exitIndex != null
+                AFTER -> t.exitIndex != null && t.exitIndex + 1 < total
+            }
+        }
+
+        fun at(cursor: Int, t: PositionTool): ReviewStep {
+            val last = cursor - 1
+            return when {
+                last < t.entryIndex -> BEFORE
+                t.exitIndex == null || last < t.exitIndex -> ENTRY
+                last == t.exitIndex -> EXIT
+                else -> AFTER
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewSteps(steps: List<ReviewStep>, now: ReviewStep, onStep: (ReviewStep) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(Radius.control)
+    Row(Modifier.fillMaxWidth().padding(horizontal = Space.xs).clip(shape).background(scheme.surfaceContainerLow).selectableGroup()) {
+        for (step in steps) Box(
+            Modifier.weight(1f).heightIn(min = (40f / DENSITY_SCALE).dp).clip(shape).background(if (step == now) scheme.secondaryContainer else Color.Transparent)
+                .selectable(selected = step == now, role = androidx.compose.ui.semantics.Role.Tab) { onStep(step) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(step.label, style = MaterialTheme.typography.labelLarge, fontWeight = if (step == now) FontWeight.Bold else FontWeight.Normal,
+                textDecoration = if (step == now) androidx.compose.ui.text.style.TextDecoration.Underline else null,
+                color = if (step == now) scheme.onSecondaryContainer else scheme.onSurface, maxLines = 1, softWrap = false)
+        }
     }
 }
 
@@ -700,7 +708,7 @@ private fun ControlsRow(
         FilledIconButton(onClick = onToggle, modifier = Modifier.size(MinTap).semantics { contentDescription = if (replay.playing) "Pause" else "Play" }) {
             Icon(if (replay.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null)
         }
-        IconButton(onClick = onNext, modifier = Modifier.size(MinTap).semantics { contentDescription = "Next candle" }) { Icon(Icons.Filled.KeyboardDoubleArrowRight, null) }
+        IconButton(onClick = onNext, modifier = Modifier.size(MinTap).semantics { contentDescription = "Next candle" }) { Icon(Icons.Filled.KeyboardArrowRight, null) }
         Spacer(Modifier.weight(1f))
         DropChoice("${replay.speed}x", "Speed ${replay.speed} times. Change speed", Replay.SPEEDS.map { "${it}x" to it }, replay.speed, onSpeed)
         DropChoice(timeframe, "Timeframe ${Timeframes.words(timeframe)}. Change timeframe", ReviewWindows.TIMEFRAMES.map { it to it }, timeframe, onTimeframe)
@@ -920,6 +928,8 @@ private fun DrawScope.drawPriceAxisBadges(st: ChartState, tool: PositionTool, re
             add(Triple(tool.exit, Color.White, bg))
         }
     }.filter { (p, _, _) -> p in st.priceMin..st.priceMax }
+        // A stop at the entry, or an exit at the target, is one price: said once.
+        .distinctBy { (p, _, _) -> com.golddesk.mobile.chart.ReviewScene.price(p, digits) }
         .sortedBy { (p, _, _) -> st.yOf(p) }
     val h = paint.textSize + 6f
     var lastBottom = -Float.MAX_VALUE

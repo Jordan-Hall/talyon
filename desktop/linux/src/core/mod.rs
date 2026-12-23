@@ -1,0 +1,39 @@
+//! What the app knows and decides, without a window: every part here is
+//! tested without a display.
+
+pub mod accounts;
+pub mod alerts;
+pub mod calendar;
+pub mod chart_box;
+pub mod chart_view;
+pub mod clock;
+pub mod colours;
+pub mod connection;
+pub mod drawings;
+pub mod engine_state;
+pub mod files;
+pub mod history;
+pub mod hub;
+pub mod journal;
+pub mod json;
+pub mod markets;
+pub mod money;
+pub mod order_draft;
+pub mod orders;
+pub mod paper;
+pub mod places;
+pub mod price_axis;
+pub mod replay;
+pub mod rule_draft;
+pub mod saved_settings;
+pub mod scene;
+pub mod saved_views;
+pub mod scripts;
+pub mod secrets;
+pub mod signals;
+pub mod staff;
+pub mod strategies;
+pub mod studies;
+pub mod trade_book;
+pub mod training;
+pub mod viewport;

@@ -30,7 +30,7 @@ internal object StudyDrawing {
         return lo - pad..hi + pad
     }
 
-    fun paneName(study: StudyOutputDto): String = study.name.ifEmpty { study.key } + when {
+    fun paneName(study: StudyOutputDto, lengths: String = ""): String = study.name.ifEmpty { study.key } + lengths + when {
         study.key == SubChart.CVD -> ", estimated from candles"
         study.volume -> ", tick volume"
         else -> ""

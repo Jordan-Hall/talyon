@@ -323,13 +323,18 @@ object ChartTrades {
 
     /**
      * Read the engine afresh, check it is connected, armed, priced in the last 10 seconds and
-     * has the market's details, then send one market order of the widget's lot size with the
-     * preset stop and target attached. Refusals send nothing.
+     * has the market's details, then send one market order of the widget's lot size, with the
+     * preset stop and target when the trader has those on. Refusals send nothing; one of the
+     * trader's own rules comes back from the engine in its own words.
      */
     suspend fun send(app: Context, glanceId: GlanceId, buy: Boolean) {
         val prefs = Prefs(app)
         // The switch is read again: turning it off between the taps stops the order.
         if (!prefs.widgetTrading) return result(app, glanceId, TapAgain.OFF, ok = false)
+        // The widget trades the MT5 account only, and the trader has chosen a paper one.
+        if (com.golddesk.mobile.ui.PaperInUse.read(app) != com.golddesk.mobile.data.AccountInUse.MT5) return result(app, glanceId, "Not sent. You are using a paper account, and this widget trades your MT5 account. Switch in the app first.", ok = false)
+        // This widget used to add a stop and target by itself. The chart says so once; nothing goes out before that is read.
+        if (prefs.quickTradeChangeUnread) return result(app, glanceId, "Not sent. Trades no longer add a stop or target for you: open the chart to choose.", ok = false)
         val widgetId = runCatching { GlanceAppWidgetManager(app).getAppWidgetId(glanceId) }.getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
         val symbol = (WidgetConfig.chart(app, widgetId) ?: WidgetConfig.defaultChart(WidgetData.load(app)))?.symbol
             ?: return result(app, glanceId, "Choose a market for this chart first.", ok = false)
@@ -340,13 +345,13 @@ object ChartTrades {
         val side = if (buy) "Buy" else "Sell"
         val title = "$side ${TapAgain.lots(lots)} $symbol from the widget"
         val outcome: SendState = try {
-            val client = CoreClient(endpoint.url, endpoint.token, prefs.connection)
+            val client = CoreClient(endpoint.url, endpoint.token, prefs.connection, byHandFor = com.golddesk.mobile.data.AccountInUse.MT5)
             val st = client.state()
             TapAgain.refusal(st, symbol, System.currentTimeMillis())?.let { return result(app, glanceId, it, ok = false) }
             val q = st.quotes.getValue(symbol)
             val plan = quickTradePlan(
                 prefs.quickTrade(symbol).copy(mode = "lots", lots = lots), st.specs[symbol], st.equity,
-                if (buy) q.ask else q.bid, buy, attachProtection = true,
+                if (buy) q.ask else q.bid, buy, attachProtection = prefs.quickTradeProtection,
             )
             plan.error?.let { return result(app, glanceId, "Not sent: $it.", ok = false) }
             SendState.of(client.oneClick(CoreCommands.market(symbol, buy, plan.volume, plan.stop, plan.target, "oneclick"), UUID.randomUUID().toString()))

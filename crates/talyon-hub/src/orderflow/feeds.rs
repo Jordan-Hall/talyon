@@ -410,7 +410,9 @@ async fn venue_task(
                 tracing::info!(feed = v.name, coin = v.coin, "order flow: disconnected");
                 backoff = Duration::from_secs(1);
             }
-            Err(e) => tracing::warn!(feed = v.name, coin = v.coin, %e, "order flow: connect failed"),
+            Err(e) => {
+                tracing::warn!(feed = v.name, coin = v.coin, %e, "order flow: connect failed")
+            }
         }
         tokio::time::sleep(backoff + Duration::from_millis(rand::random::<u64>() % 1000)).await;
         backoff = (backoff * 2).min(Duration::from_secs(60));

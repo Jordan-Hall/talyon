@@ -15,7 +15,7 @@ object ConnectionConfig {
 
     /** A native account with no connection details yet: they come from the brand's hub after a sign-in. */
     val NATIVE_NEEDS_SIGN_IN: String get() =
-        "This account has no MT5 emulator connection yet. Sign in to ${com.golddesk.mobile.BuildConfig.BRAND_NAME} and add the account again; the MT5 emulator is the connection that places trades."
+        "This account is not set up to connect to MT5 yet. Sign in to ${com.golddesk.mobile.BuildConfig.BRAND_NAME} and add the account again."
 
     private const val EXPORT_HINT = "export it on the desk with tools/export_native_connection.py"
     private val OBSOLETE_FIELDS = setOf("f28", "f35", "f28_hash", "f35_hash")
@@ -84,7 +84,7 @@ object ConnectionConfig {
     fun validate(account: TradingAccount) {
         when (account.mode) {
             ConnectionMode.REMOTE -> require(httpAddress(account.engineUrl) && account.engineToken.isNotBlank()) { "Enter the desk URL and pairing token" }
-            ConnectionMode.BRIDGE -> throw IllegalArgumentException("The MT5 terminal bridge is retired. Connect with the MT5 emulator, which places trades.")
+            ConnectionMode.BRIDGE -> throw IllegalArgumentException("Connecting through a computer is no longer supported. Add the account again with your MT5 login, server and password.")
             ConnectionMode.NATIVE, ConnectionMode.WEBTERM -> {
                 require(account.mtLogin > 0 && account.mtServer.isNotBlank() && account.mtPassword.isNotBlank()) { "Enter your MT5 login, server and password" }
                 if (account.mode == ConnectionMode.NATIVE) {

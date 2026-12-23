@@ -446,6 +446,35 @@ class Prefs(context: Context) {
         get() = prefs.getString(KEY_ORDER_BAR_POSITION, null).let { if (it == "bottom" || it == "chart") it else "top" }
         set(value) = prefs.edit().putString(KEY_ORDER_BAR_POSITION, if (value == "bottom" || value == "chart") value else "top").apply()
 
+    /** The place as every app saves it ("top", "bottom", "chart", "hidden"); null until one is chosen. Hiding keeps the last place. */
+    var tradeBarPlace: String?
+        get() = if (!showOrderBar) "hidden" else if (prefs.contains(KEY_ORDER_BAR_POSITION)) orderBarPosition else null
+        set(value) {
+            if (value != null && value !in TRADE_BAR_PLACES) return
+            showOrderBar = value != "hidden"
+            if (value == null) prefs.edit().remove(KEY_ORDER_BAR_POSITION).apply() else if (value != "hidden") orderBarPosition = value
+        }
+
+    /** Each study's own lengths, as `chart_study_settings` in the saved chart (StudyValues). [studySettings] has that name on this phone already. */
+    var chartStudyValues: String
+        get() = prefs.getString("chart_study_values", "").orEmpty()
+        set(value) = prefs.edit().putString("chart_study_values", value).apply()
+
+    /** What is on the chart but not drawn, as `chart_hidden` (ChartHidden). */
+    var chartHidden: String
+        get() = prefs.getString("chart_hidden", "").orEmpty()
+        set(value) = prefs.edit().putString("chart_hidden", value).apply()
+
+    /** What the Layout sheet turned off, as `chart_show` (ChartShown). */
+    var chartShow: String
+        get() = prefs.getString("chart_show", "").orEmpty()
+        set(value) = prefs.edit().putString("chart_show", value).apply()
+
+    /** Own scripts taken off the chart, as `pine_off` (PineShelf). */
+    var pineOffJson: String
+        get() = prefs.getString("chart_pine_off_json", "").orEmpty()
+        set(value) = prefs.edit().putString("chart_pine_off_json", value).apply()
+
     /**
      * Which screens sit on the bottom bar, in order, as a comma-separated list
      * of keys. Chart, Trades and History are the three the owner uses all day;
@@ -498,39 +527,17 @@ class Prefs(context: Context) {
     /**
      * Send market orders straight from the chart buttons, MT5 one-click style.
      *
-     * This shipped defaulting to off, so an install that never touched the
-     * setting has `false` stored and changing the default alone does nothing --
-     * the stored value wins. [adoptOneClickDefault] flips those once. A `false`
-     * the owner chose themselves is left alone.
+     * Off until the trader turns it on. An earlier version turned it on by
+     * itself once, so an "on" from then says nothing about what was wanted:
+     * [oneClickUnanswered] asks before the first order that would go at once.
      */
     var oneClick: Boolean
-        get() = prefs.getBoolean(KEY_ONE_CLICK, true)
-        set(value) = prefs.edit().putBoolean(KEY_ONE_CLICK, value).apply()
+        get() = OneClickChoice.of(prefs.getBoolean(KEY_ONE_CLICK, false), prefs.getBoolean(KEY_ONE_CLICK_ADOPTED, false), prefs.getBoolean(KEY_ONE_CLICK_CHOSEN, false)) == OneClickChoice.ON
+        set(value) = prefs.edit().putBoolean(KEY_ONE_CLICK, value).putBoolean(KEY_ONE_CLICK_CHOSEN, true).apply()
 
-    /**
-     * Turn one-click on once for installs that predate it being the default.
-     *
-     * Runs a single time, recorded by its own marker. Anyone who turns it off
-     * afterwards keeps it off: the marker is already set, so this never
-     * overrides a decision the owner actually made.
-     */
-    fun adoptOneClickDefault() {
-        // Two markers, not one. The first migration already ran on installs
-        // that have one-click on but protection off -- exactly the combination
-        // that builds an order the engine then refuses -- so a shared marker
-        // would skip the fix for the very phones that need it.
-        val edit = prefs.edit()
-        var changed = false
-        if (!prefs.getBoolean(KEY_ONE_CLICK_ADOPTED, false)) {
-            edit.putBoolean(KEY_ONE_CLICK, true).putBoolean(KEY_ONE_CLICK_ADOPTED, true)
-            changed = true
-        }
-        if (!prefs.getBoolean(KEY_PROTECTION_ADOPTED, false)) {
-            edit.putBoolean(KEY_ATTACH_PROTECTION, true).putBoolean(KEY_PROTECTION_ADOPTED, true)
-            changed = true
-        }
-        if (changed) edit.apply()
-    }
+    /** One-click is on only because an earlier version turned it on: ask, and send nothing at once until it is answered. */
+    val oneClickUnanswered: Boolean
+        get() = OneClickChoice.of(prefs.getBoolean(KEY_ONE_CLICK, false), prefs.getBoolean(KEY_ONE_CLICK_ADOPTED, false), prefs.getBoolean(KEY_ONE_CLICK_CHOSEN, false)) == OneClickChoice.ASK
 
     /** Lot size the chart's quick buy/sell buttons use. */
     var quickLots: Double
@@ -550,17 +557,24 @@ class Prefs(context: Context) {
     }
 
     /**
-     * Attach the preset stop and target to a one-click order.
+     * Put the preset stop and target on quick trades: the chart's Buy and
+     * Sell, the price ladder and the home-screen widget.
      *
-     * On by default, because the engine refuses an order it cannot price the
-     * loss of -- "protective_stop_required_on_correct_side" -- so with this off
-     * a one-click trade is built, sent and rejected, which looks exactly like
-     * one-click being broken. Attaching the preset is also simply the right
-     * default: a position with no stop has an unknown worst case.
+     * Off until the trader turns it on: no stop or target is placed that they
+     * did not ask for, and one is needed only when their own rules say so. A
+     * new key, because the old one was switched on for everybody and so does
+     * not say what anyone chose. The preset distances are kept.
      */
     var quickTradeProtection: Boolean
-        get() = prefs.getBoolean(KEY_ATTACH_PROTECTION, true)
-        set(value) = prefs.edit().putBoolean(KEY_ATTACH_PROTECTION, value).apply()
+        get() = prefs.getBoolean(KEY_ATTACH_PROTECTION, false)
+        set(value) = prefs.edit().putBoolean(KEY_ATTACH_PROTECTION, value).remove(KEY_PROTECTION_ADOPTED).apply()
+
+    /**
+     * True on a phone whose quick trades used to carry a stop and target
+     * without being asked, until the trader has read that they no longer do.
+     */
+    val quickTradeChangeUnread: Boolean get() = prefs.getBoolean(KEY_PROTECTION_ADOPTED, false) && prefs.getBoolean(KEY_OLD_PROTECTION, true)
+    fun quickTradeChangeRead() = prefs.edit().remove(KEY_PROTECTION_ADOPTED).apply()
 
     /**
      * Buy and Sell on the chart widget. Off by default: with it off the widget never sends
@@ -690,6 +704,16 @@ class Prefs(context: Context) {
         get() = prefs.getString("chart_volume_placement", "off").orEmpty()
         set(value) = prefs.edit().putString("chart_volume_placement", value).apply()
 
+    /** Where the volume bars were put on the chart, as saved for every app; blank for the standard place. See ChartBoxStore. */
+    var chartVolumeBox: String
+        get() = prefs.getString("chart_volume_box", "").orEmpty()
+        set(value) = prefs.edit().putString("chart_volume_box", value).apply()
+
+    /** The lower studies put on the chart, by name, as saved for every app, with any this app does not know. */
+    var chartStudyBoxes: String
+        get() = prefs.getString("chart_study_boxes", "").orEmpty()
+        set(value) = prefs.edit().putString("chart_study_boxes", value).apply()
+
     var newsOnChart: Boolean
         get() = prefs.getBoolean(KEY_NEWS_ON_CHART, false)
         set(value) = prefs.edit().putBoolean(KEY_NEWS_ON_CHART, value).apply()
@@ -795,10 +819,14 @@ class Prefs(context: Context) {
         const val KEY_SUBCHART_FRACTION = "subchart_fraction"
         const val KEY_ORDER_BAR = "order_bar"
         const val KEY_ORDER_BAR_POSITION = "order_bar_position"
+        val TRADE_BAR_PLACES = setOf("top", "bottom", "chart", "hidden")
         const val KEY_ORDER_BAR_SHOWN = "order_bar_shown"
         const val KEY_ONE_CLICK = "one_click"
+        /** Set by an earlier version when it turned one-click on by itself. */
         const val KEY_ONE_CLICK_ADOPTED = "one_click_default_adopted"
-        const val KEY_ATTACH_PROTECTION = "quick_trade_attach_protection"
+        const val KEY_ONE_CLICK_CHOSEN = "one_click_chosen"
+        const val KEY_ATTACH_PROTECTION = "quick_trade_add_stop_target"
+        const val KEY_OLD_PROTECTION = "quick_trade_attach_protection"
         const val KEY_PROTECTION_ADOPTED = "quick_trade_protection_adopted"
         const val KEY_QUICK_LOTS = "quick_lots"
         const val KEY_WIDGET_TRADING = "widget_trading"

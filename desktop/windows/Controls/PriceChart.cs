@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Kedge.Desktop.Windows.Core;
@@ -24,7 +25,8 @@ namespace Kedge.Desktop.Windows.Controls;
 /// candle countdown, and the previous day's high and low as tagged lines.
 ///
 /// Drag to scroll back, turn the wheel to zoom, double-click to return to the
-/// latest candle. What is drawn is worked out by <see cref="ChartScene"/>
+/// latest candle. Drag either scale to stretch it. Lines, drawings and studies
+/// that can move are dragged where they are. What is drawn is worked out by <see cref="ChartScene"/>
 /// (plain, tested code); this control paints it and places the text.
 /// </summary>
 public sealed class PriceChart : Grid
@@ -59,7 +61,6 @@ public sealed class PriceChart : Grid
     private bool _redrawQueued;
     private bool _freshViewPending;
     private bool _dragging;
-    private double _dragX;
     private Point? _pointer;
     private ChartView _view = new();
     private DrawingSet _drawings = new();
@@ -67,6 +68,15 @@ public sealed class PriceChart : Grid
     private DrawingKind? _tool;
     private Drawing? _draft;
     private Drawing? _selected;
+    private Drawing? _moved;
+    private IReadOnlyList<ChartLine> _lines = Array.Empty<ChartLine>();
+    private bool _fit;
+    private Quote? _quote;
+    private string _pickedBox = "";
+    private Action<double>? _pickPrice;
+    private InputSystemCursorShape? _cursor;
+    private readonly Ellipse _endA = EndMark();
+    private readonly Ellipse _endB = EndMark();
     private bool _replaying;
     private List<DrawnStudy> _studies = new();
     private bool _studiesStale = true;
@@ -80,6 +90,8 @@ public sealed class PriceChart : Grid
         _overlay.Clip = _clip;
         _overlay.Children.Add(_tagPrice);
         _overlay.Children.Add(_tagCountdown);
+        _overlay.Children.Add(_endA);
+        _overlay.Children.Add(_endB);
         _overlay.Children.Add(_crossH);
         _overlay.Children.Add(_crossV);
         _crossPrice.Child = new TextBlock { FontSize = AxisFontSize, FontFamily = AxisFont };
@@ -113,24 +125,30 @@ public sealed class PriceChart : Grid
         PointerPressed += OnPointerPressed;
         PointerMoved += OnPointerMoved;
         PointerReleased += OnPointerReleased;
-        PointerCaptureLost += (_, _) =>
-        {
-            _dragging = false;
-            if (_draft is null) return;
-            _draft = null;
-            Invalidate();
-        };
+        PointerCaptureLost += (_, _) => LetGo();
         PointerExited += (_, _) =>
         {
             _pointer = null;
             UpdateCrosshair();
         };
         PointerWheelChanged += OnPointerWheelChanged;
-        DoubleTapped += (_, _) => GoToLatest();
+        DoubleTapped += OnDoubleTapped;
+        KeyDown += OnKeyDown;
+        IsTabStop = true;
+        UseSystemFocusVisuals = true;
     }
 
     /// <summary>The drawing in hand was finished, or a drawing was picked or let go.</summary>
     public event Action? DrawingChanged;
+
+    /// <summary>A place was pressed for words, which are still to be written.</summary>
+    internal event Action<Drawing>? WordsWanted;
+
+    /// <summary>The picked drawing with other words.</summary>
+    internal void Reword(string words)
+    {
+        if (_selected is { } picked) Change(picked, picked with { Words = words });
+    }
 
     public Drawing? Selected => _selected;
 
@@ -143,15 +161,18 @@ public sealed class PriceChart : Grid
             _tool = value;
             _draft = null;
             _selected = null;
-            ProtectedCursor = value is null ? null : InputSystemCursor.Create(InputSystemCursorShape.Cross);
+            _pickPrice = null;
+            SetCursor(value is null ? null : InputSystemCursorShape.Cross);
             Invalidate();
         }
     }
 
     public void SetView(ChartView view)
     {
-        if (view.Studies != _view.Studies) _studiesStale = true;
-        _view = view;
+        if (view.Studies != _view.Studies || view.Settings != _view.Settings) _studiesStale = true;
+        // While a study is being dragged, where the pointer has it wins.
+        _view = _hold is { Kind: "box" } h ? (h.Hit.Key == "volume" ? view with { VolumeBox = BoxOf("volume") } : view.Place(h.Hit.Key, BoxOf(h.Hit.Key))) : view;
+        if (_pickedBox.Length > 0 && !(_pickedBox == "volume" ? view.Volume == "bottom" : view.StudyBoxes.ContainsKey(_pickedBox))) _pickedBox = "";
         Invalidate();
     }
 
@@ -188,6 +209,7 @@ public sealed class PriceChart : Grid
     {
         if (_selected is not { } picked) return;
         _selected = null;
+        _moved = null;
         _drawings.Remove(picked);
         DrawingChanged?.Invoke();
         Invalidate();
@@ -243,12 +265,29 @@ public sealed class PriceChart : Grid
         }
         if (wasFollowing != Viewport.FollowLatest) FollowLatestChanged?.Invoke();
         Invalidate();
+        BarsChanged?.Invoke();
+    }
+
+    /// <summary>The candles being shown, up to where a replay has got to.</summary>
+    internal IReadOnlyList<Bar> Bars => _bars;
+
+    /// <summary>Other candles are shown.</summary>
+    internal event Action? BarsChanged;
+
+    private IReadOnlyList<DrawnStudy> _scripts = Array.Empty<DrawnStudy>();
+
+    /// <summary>What the scripts on this chart draw, worked out by the pane it is in.</summary>
+    internal void SetScripts(IReadOnlyList<DrawnStudy> scripts)
+    {
+        _scripts = scripts;
+        Invalidate();
     }
 
     /// <summary>The live price for the current-price line, or 0 to use the last close.</summary>
-    public void SetLastPrice(double price)
+    public void SetLastPrice(double price, Quote? quote = null)
     {
         _lastPrice = price;
+        _quote = quote;
         Viewport.OnBarsChanged(_bars.Count);
         Invalidate();
     }
@@ -265,6 +304,17 @@ public sealed class PriceChart : Grid
         Viewport.GoToLatest(_bars.Count);
         if (!was) FollowLatestChanged?.Invoke();
         Redraw();
+    }
+
+    /// <summary>Shows these candles and stays there, whatever size the chart gets.</summary>
+    internal void Frame(double from, double to)
+    {
+        var was = Viewport.FollowLatest;
+        _freshViewPending = false;
+        Viewport.FitPrices();
+        Viewport.Show(from, to);
+        if (was) FollowLatestChanged?.Invoke();
+        Invalidate();
     }
 
     /// <summary>Redraws soon. Many changes in a row (a burst of live prices) become one redraw.</summary>
@@ -330,7 +380,12 @@ public sealed class PriceChart : Grid
             View = _view,
             Drawings = DrawingsToShow(),
             CompareBars = _compareBars,
-            Studies = StudiesNow(),
+            Studies = _scripts.Count == 0 ? StudiesNow() : StudiesNow().Concat(_scripts).ToList(),
+            // What is open now was not open then: a replay shows none of it.
+            FitLines = _fit,
+            Lines = _replaying ? Array.Empty<ChartLine>() : LinesToShow(),
+            Quote = _replaying ? null : _quote,
+            PickedBox = _pickedBox,
             Colours = _colours,
             FontSize = AxisFontSize,
             Measure = MeasureText,
@@ -340,6 +395,7 @@ public sealed class PriceChart : Grid
 
         Paint(scene, width, height);
         PlaceText(scene);
+        MarkEnds(scene);
         UpdateCrosshair();
         AutomationProperties.SetName(this, scene.LastTag is { } tag ? $"Candle chart. Last price {tag.Price}." : "Candle chart.");
     }
@@ -353,11 +409,46 @@ public sealed class PriceChart : Grid
         _studiesStale = false;
         _studiesEnd = _bars[^1];
         _studiesAt = Environment.TickCount64;
-        return _studies = StudyEngine.Draw(_bars, _view.StudyKeys);
+        return _studies = StudyEngine.Draw(_bars, _view.StudyKeys, _view.StudySet);
     }
 
-    private IReadOnlyList<Drawing> DrawingsToShow() =>
-        _draft is { } draft ? new List<Drawing>(_drawings.Items) { draft } : _drawings.Items;
+    private IReadOnlyList<Drawing> _copied = Array.Empty<Drawing>();
+
+    /// <summary>Drawings copied from other members: under the member's own, and not theirs to move.</summary>
+    internal void SetCopied(IReadOnlyList<Drawing> drawings)
+    {
+        _copied = drawings;
+        Invalidate();
+    }
+
+    private IReadOnlyList<Drawing> DrawingsToShow() => _copied.Count == 0 ? OwnDrawings() : _copied.Concat(OwnDrawings()).ToList();
+
+    private IReadOnlyList<Drawing> OwnDrawings() =>
+        _draft is { } draft ? new List<Drawing>(_drawings.Items) { draft }
+        : _moved is { } moved ? _drawings.Items.Select(d => ReferenceEquals(d, _hold?.Drawing) ? moved : d).ToList() : _drawings.Items;
+
+    private static Ellipse EndMark() => new() { Width = 9, Height = 9, StrokeThickness = 2, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+
+    /// <summary>Round marks on the ends of the picked drawing: what to drag.</summary>
+    private void MarkEnds(ChartScene scene)
+    {
+        var picked = scene.HasPrices && _view.Shows("drawings") ? _moved ?? _selected : null;
+        foreach (var (mark, first) in new[] { (_endA, true), (_endB, false) })
+        {
+            var show = picked is not null && (first || !picked.OnePoint);
+            if (show)
+            {
+                var x = picked!.Kind == DrawingKind.Horizontal ? scene.PlotWidth / 2 : XOfTime(first ? picked.Time1 : picked.Time2);
+                var y = scene.YOf(first ? picked.Price1 : picked.Price2);
+                show = x >= 0 && x <= scene.PlotWidth && y >= 0 && y <= scene.PlotHeight;
+                mark.Fill = Ui.Brush(_colours.Background);
+                mark.Stroke = Ui.Brush(_colours.LastPrice);
+                Canvas.SetLeft(mark, x - 4.5);
+                Canvas.SetTop(mark, y - 4.5);
+            }
+            mark.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
 
     private void Paint(ChartScene scene, double width, double height)
     {
@@ -484,7 +575,7 @@ public sealed class PriceChart : Grid
     private void UpdateCrosshair()
     {
         var scene = _scene;
-        var show = scene is not null && scene.HasPrices && !_dragging && _pointer is { } at
+        var show = scene is not null && scene.HasPrices && !_dragging && _view.Shows("crosshair") && _pointer is { } at
                    && at.X >= 0 && at.X <= scene.PlotWidth && at.Y >= 0 && at.Y <= scene.PlotHeight;
         var visibility = show ? Visibility.Visible : Visibility.Collapsed;
         _crossH.Visibility = visibility;
@@ -522,59 +613,140 @@ public sealed class PriceChart : Grid
         }
     }
 
+    // ── What the pointer holds ──────────────────────────────────────────────
+
+    /// <summary>What a press took hold of, until it is let go.</summary>
+    /// <param name="Kind">"pan", "price", "time", "line", "box" or "drawing".</param>
+    private sealed record Hold(string Kind, double X, double Y)
+    {
+        public ChartHit Hit { get; init; } = new("plot");
+        public double Price { get; init; }
+        public ChartBox Box { get; init; }
+        public Drawing? Drawing { get; init; }
+        /// <summary>For a drawing: "first", "second", or "" for all of it.</summary>
+        public string End { get; init; } = "";
+        public bool Moved { get; init; }
+    }
+
+    private Hold? _hold;
+
     private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
     {
         var point = e.GetCurrentPoint(this);
         if (point.PointerDeviceType == PointerDeviceType.Mouse && !point.Properties.IsLeftButtonPressed) return;
-        if (_scene is { HasPrices: true } scene && _bars.Count > 0
-            && point.Position.X <= scene.PlotWidth && point.Position.Y <= scene.PlotHeight)
+        Focus(FocusState.Pointer);
+        var (x, y) = (point.Position.X, point.Position.Y);
+        if (_scene is not { HasPrices: true } scene || _bars.Count == 0) return;
+        var hit = scene.Hit(x, y, _pickedBox);
+        if (_tool is { } tool && x <= scene.PlotWidth && y <= scene.PlotHeight)
         {
-            if (_tool is { } tool)
+            var (time, price) = AnchorAt(x, y);
+            _draft = new Drawing(tool, time, price, time, price);
+            CapturePointer(e.Pointer);
+            Redraw();
+            return;
+        }
+        if (_pickPrice is { } pick && x <= scene.PlotWidth && y <= scene.PlotHeight)
+        {
+            PickPrice = null;
+            pick(Rounded(scene.PriceOf(y)));
+            return;
+        }
+        var hold = new Hold(hit.Kind == "plot" ? "pan" : hit.Kind, x, y) { Hit = hit };
+        if (hit.Kind == "line")
+        {
+            // The lines may have changed since the last frame was drawn.
+            if (_lines.FirstOrDefault(l => l.Id == hit.Key && l.Part == hit.Part) is not { } line) return;
+            hold = hold with { Price = line.Price };
+        }
+        if (hit.Kind == "box") hold = hold with { Box = BoxOf(hit.Key) };
+        if (hit.Kind != "box") PickBox("");
+        else if (hit.Key != _pickedBox) PickBox(hit.Key);
+        if (hit.Kind == "plot" && y <= scene.PlotHeight)
+        {
+            var picked = _view.Shows("drawings") ? ChartDrawings.At(_drawings.Items, XOfTime, scene.YOf, x, y) : null;
+            if (picked is not null)
             {
-                var (time, price) = AnchorAt(point.Position.X, point.Position.Y);
-                _draft = new Drawing(tool, time, price, time, price);
-                CapturePointer(e.Pointer);
-                Redraw();
-                return;
+                bool Near(long t, double p) => Math.Abs(XOfTime(t) - x) <= 9 && Math.Abs(scene.YOf(p) - y) <= 9;
+                hold = hold with
+                {
+                    Kind = "drawing", Drawing = picked,
+                    End = picked.OnePoint ? "" : Near(picked.Time1, picked.Price1) ? "first" : Near(picked.Time2, picked.Price2) ? "second" : "",
+                };
             }
-            var picked = ChartDrawings.At(_drawings.Items, XOfTime, scene.YOf, point.Position.X, point.Position.Y);
             if (!ReferenceEquals(picked, _selected))
             {
                 _selected = picked;
                 DrawingChanged?.Invoke();
             }
         }
+        _hold = hold;
         _dragging = true;
-        _dragX = point.Position.X;
         CapturePointer(e.Pointer);
-        ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
-        UpdateCrosshair();
+        SetCursor(hold.Kind == "pan" ? InputSystemCursorShape.SizeWestEast : CursorFor(hit) ?? InputSystemCursorShape.SizeAll);
+        Redraw();
     }
 
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
         var position = e.GetCurrentPoint(this).Position;
         _pointer = new Point(position.X, position.Y);
-        if (_draft is { } draft && _scene is not null)
+        if (_scene is not { } scene) return;
+        if (_draft is { } draft)
         {
             var (time, price) = AnchorAt(position.X, position.Y);
-            _draft = draft.Kind == DrawingKind.Horizontal
-                ? draft with { Price1 = price, Price2 = price }
+            _draft = draft.OnePoint
+                ? draft with { Time1 = time, Price1 = price, Time2 = time, Price2 = price }
                 : draft with { Time2 = time, Price2 = price };
             Redraw();
             return;
         }
-        if (!_dragging || _scene is null)
+        if (_hold is not { } hold)
         {
+            if (_tool is null && _pickPrice is null)
+            {
+                var over = scene.HasPrices ? scene.Hit(position.X, position.Y, _pickedBox) : new ChartHit("plot");
+                var still = over.Kind == "line" && !_lines.Any(l => l.Id == over.Key && l.Part == over.Part && l.Drag);
+                SetCursor(still ? InputSystemCursorShape.Hand : CursorFor(over));
+            }
             UpdateCrosshair();
             return;
         }
-        var dx = position.X - _dragX;
-        if (Math.Abs(dx) < 0.5) return;
-        _dragX = position.X;
-        var was = Viewport.FollowLatest;
-        Viewport.Pan(dx, _scene.PlotWidth, _bars.Count);
-        if (was != Viewport.FollowLatest) FollowLatestChanged?.Invoke();
+        var (dx, dy) = (position.X - hold.X, position.Y - hold.Y);
+        if (!hold.Moved && Math.Abs(dx) < 3 && Math.Abs(dy) < 3) return;
+        switch (hold.Kind)
+        {
+            case "price":
+                Viewport.ScalePrices(dy, scene.PlotHeight, (scene.PriceMin, scene.PriceMax), scene.Log);
+                _hold = hold with { X = position.X, Y = position.Y, Moved = true };
+                break;
+            case "time":
+                Follow(() => Viewport.ScaleTime(dx, scene.PlotWidth, _bars.Count));
+                _hold = hold with { X = position.X, Y = position.Y, Moved = true };
+                break;
+            case "line" when !_lines.Any(l => l.Id == hold.Hit.Key && l.Part == hold.Hit.Part && l.Drag):
+                return;
+            case "line":
+                _hold = hold with { Moved = true, Price = Rounded(scene.PriceOf(Math.Clamp(position.Y, 0, scene.PlotHeight))) };
+                LineDragged?.Invoke(hold.Hit.Key, hold.Hit.Part, _hold.Price);
+                break;
+            case "box":
+                _hold = hold with { Moved = true };
+                ShowBox(hold.Hit.Key, hold.Box.Drag(hold.Hit.Grip, dx, dy, scene.PlotWidth, scene.PlotHeight));
+                break;
+            case "drawing" when hold.Drawing is { } was:
+                _hold = hold with { Moved = true };
+                var (toTime, toPrice) = AnchorAt(position.X, position.Y);
+                var (fromTime, fromPrice) = AnchorAt(hold.X, hold.Y);
+                _moved = hold.End.Length > 0 ? was.WithEnd(hold.End == "first", toTime, toPrice) : was.Moved(toTime - fromTime, toPrice - fromPrice);
+                break;
+            default:
+                Follow(() => Viewport.Pan(dx, scene.PlotWidth, _bars.Count));
+                // A price window set by hand moves up and down with the pointer too.
+                Viewport.PanPrices(dy, scene.PlotHeight, scene.Log);
+                _hold = hold with { X = position.X, Y = position.Y, Moved = true };
+                break;
+        }
         Redraw();
     }
 
@@ -585,7 +757,12 @@ public sealed class PriceChart : Grid
             _draft = null;
             ReleasePointerCapture(e.Pointer);
             // A click without a drag makes nothing, except a level, which needs only the one point.
-            if (draft.Kind == DrawingKind.Horizontal || draft.Time1 != draft.Time2 || draft.Price1 != draft.Price2)
+            if (draft.Kind == DrawingKind.Text)
+            {
+                Tool = null;
+                WordsWanted?.Invoke(draft);
+            }
+            else if (draft.OnePoint || draft.Time1 != draft.Time2 || draft.Price1 != draft.Price2)
             {
                 _drawings.Add(draft);
                 Tool = null;
@@ -594,11 +771,200 @@ public sealed class PriceChart : Grid
             Redraw();
             return;
         }
-        if (!_dragging) return;
+        if (_hold is not { } hold) return;
+        // Let go of first: losing the pointer means "never mind".
+        _hold = null;
         _dragging = false;
+        var moved = _moved;
+        _moved = null;
         ReleasePointerCapture(e.Pointer);
-        ProtectedCursor = null;
-        UpdateCrosshair();
+        SetCursor(null);
+        if (hold.Moved)
+        {
+            if (hold.Kind == "line") LineDropped?.Invoke(hold.Hit.Key, hold.Hit.Part, hold.Price);
+            if (hold.Kind == "box") BoxMoved?.Invoke(hold.Hit.Key, BoxOf(hold.Hit.Key));
+            if (hold.Kind == "drawing" && moved is not null) Change(hold.Drawing!, moved);
+        }
+        else if (hold.Kind == "line") LinePressed?.Invoke(hold.Hit.Key);
+        Redraw();
+    }
+
+    private void LetGo()
+    {
+        var hold = _hold;
+        _hold = null;
+        _dragging = false;
+        _moved = null;
+        if (hold is { Moved: true, Kind: "line" }) LineDragged?.Invoke(hold.Hit.Key, hold.Hit.Part, null);
+        if (hold is { Moved: true, Kind: "box" }) ShowBox(hold.Hit.Key, hold.Box);
+        if (hold is null && _draft is null) return;
+        _draft = null;
+        Invalidate();
+    }
+
+    private void Follow(Action change)
+    {
+        var was = Viewport.FollowLatest;
+        change();
+        if (was != Viewport.FollowLatest) FollowLatestChanged?.Invoke();
+    }
+
+    private double Rounded(double price) => Math.Max(1e-9, Math.Round(price, Math.Clamp(_digits, 0, 10), MidpointRounding.AwayFromZero));
+
+    private void SetCursor(InputSystemCursorShape? shape)
+    {
+        if (_cursor == shape) return;
+        _cursor = shape;
+        ProtectedCursor = shape is { } s ? InputSystemCursor.Create(s) : null;
+    }
+
+    private static InputSystemCursorShape? CursorFor(ChartHit hit) => hit.Kind switch
+    {
+        "price" or "line" => InputSystemCursorShape.SizeNorthSouth,
+        "time" => InputSystemCursorShape.SizeWestEast,
+        "box" => hit.Grip switch
+        {
+            "n" or "s" => InputSystemCursorShape.SizeNorthSouth,
+            "e" or "w" => InputSystemCursorShape.SizeWestEast,
+            "nw" or "se" => InputSystemCursorShape.SizeNorthwestSoutheast,
+            "ne" or "sw" => InputSystemCursorShape.SizeNortheastSouthwest,
+            _ => InputSystemCursorShape.SizeAll,
+        },
+        _ => null,
+    };
+
+    // ── Orders and other lines ──────────────────────────────────────────────
+
+    /// <summary>Trades, orders, alerts and an order being drawn.</summary>
+    public void SetLines(IReadOnlyList<ChartLine> lines, bool fit = false)
+    {
+        (_lines, _fit) = (lines, fit);
+        Invalidate();
+    }
+
+    /// <summary>A line is being dragged: its id, its part and the price it is at; null when it was let go of without a move.</summary>
+    public event Action<string, string, double?>? LineDragged;
+
+    /// <summary>A line's words were pressed and not dragged.</summary>
+    public event Action<string>? LinePressed;
+
+    /// <summary>A line was put down at a new price.</summary>
+    public event Action<string, string, double>? LineDropped;
+
+    /// <summary>The next click on the candles gives its price here, and nothing else. Null: clicks are the chart's own.</summary>
+    public Action<double>? PickPrice
+    {
+        get => _pickPrice;
+        set
+        {
+            _pickPrice = value;
+            SetCursor(value is null ? null : InputSystemCursorShape.Cross);
+        }
+    }
+
+    /// <summary>The price at a point over the candles, or null anywhere else.</summary>
+    public double? PriceAt(global::Windows.Foundation.Point at) =>
+        _scene is { HasPrices: true } s && at.X >= 0 && at.X <= s.PlotWidth && at.Y >= 0 && at.Y <= s.PlotHeight ? Rounded(s.PriceOf(at.Y)) : null;
+
+    /// <summary>How far down the candles a price is, from 0 at the top to 1; null when nothing is drawn.</summary>
+    public double? Fraction(double price) => _scene is { HasPrices: true } s ? s.YOf(price) / Math.Max(1, s.PlotHeight) : null;
+
+    /// <summary>How much price the chart shows from top to bottom.</summary>
+    public double PriceSpan => _scene is { HasPrices: true } s ? s.PriceMax - s.PriceMin : 0;
+
+    private IReadOnlyList<ChartLine> LinesToShow() => _hold is { Kind: "line", Moved: true } h
+        ? _lines.Select(l => l.Id == h.Hit.Key && l.Part == h.Hit.Part ? l with { Price = h.Price, Firm = true } : l).ToList() : _lines;
+
+    // ── Studies on the chart ────────────────────────────────────────────────
+
+    /// <summary>A study on the candles was moved or sized.</summary>
+    public event Action<string, ChartBox>? BoxMoved;
+
+    /// <summary>The study box picked to be moved or sized, or empty.</summary>
+    public string PickedBox => _pickedBox;
+
+    public void PickBox(string key)
+    {
+        if (_pickedBox == key) return;
+        _pickedBox = key;
+        DrawingChanged?.Invoke();
+        Invalidate();
+    }
+
+    private ChartBox BoxOf(string key) => key == "volume" ? _view.VolumeBox ?? ChartBox.Volume : _view.StudyBoxes.GetValueOrDefault(key);
+
+    private void ShowBox(string key, ChartBox box)
+    {
+        _view = key == "volume" ? _view with { VolumeBox = box } : _view.Place(key, box);
+        Invalidate();
+    }
+
+    // ── Keys ────────────────────────────────────────────────────────────────
+
+    private void OnKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (_scene is not { HasPrices: true } scene) return;
+        static bool Down(global::Windows.System.VirtualKey key) =>
+            InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var shift = Down(global::Windows.System.VirtualKey.Shift);
+        var (dx, dy) = e.Key switch
+        {
+            global::Windows.System.VirtualKey.Left => (-1, 0), global::Windows.System.VirtualKey.Right => (1, 0),
+            global::Windows.System.VirtualKey.Up => (0, -1), global::Windows.System.VirtualKey.Down => (0, 1), _ => (0, 0),
+        };
+        if (dx != 0 || dy != 0)
+        {
+            if (_pickedBox.Length > 0)
+            {
+                // Arrows move it; with Shift they size it.
+                ShowBox(_pickedBox, BoxOf(_pickedBox).Drag(shift ? (dx != 0 ? "e" : "s") : "move", dx * 12, dy * 12, scene.PlotWidth, scene.PlotHeight));
+                BoxMoved?.Invoke(_pickedBox, BoxOf(_pickedBox));
+            }
+            else if (_selected is { } picked)
+            {
+                Change(picked, picked.Moved(dx * _timeframeSeconds, -dy * (scene.PriceMax - scene.PriceMin) / 100));
+            }
+            else if (dx != 0) Follow(() => Viewport.Pan(-dx * 60, scene.PlotWidth, _bars.Count));
+            else Viewport.ScalePrices(dy * 24, scene.PlotHeight, (scene.PriceMin, scene.PriceMax), scene.Log);
+        }
+        else if (e.Key is global::Windows.System.VirtualKey.Add or (global::Windows.System.VirtualKey)187)
+            Follow(() => Viewport.Zoom(1.15, scene.PlotWidth, scene.PlotWidth, _bars.Count));
+        else if (e.Key is global::Windows.System.VirtualKey.Subtract or (global::Windows.System.VirtualKey)189)
+            Follow(() => Viewport.Zoom(1 / 1.15, scene.PlotWidth, scene.PlotWidth, _bars.Count));
+        else if (e.Key == global::Windows.System.VirtualKey.End) GoToLatest();
+        else if (e.Key == global::Windows.System.VirtualKey.Home) FitPrices();
+        else return;
+        e.Handled = true;
+        Redraw();
+    }
+
+    /// <summary>The price scale fits the candles again.</summary>
+    public void FitPrices()
+    {
+        Viewport.FitPrices();
+        Redraw();
+    }
+
+    /// <summary>The picked drawing in another colour or width.</summary>
+    public void Restyle(string? colour = null, int? width = null)
+    {
+        if (_selected is { } picked) Change(picked, picked with { Colour = colour ?? picked.Colour, Width = width ?? picked.Width });
+    }
+
+    private void Change(Drawing was, Drawing now)
+    {
+        _drawings.Replace(was, now);
+        _selected = now;
+        DrawingChanged?.Invoke();
+        Invalidate();
+    }
+
+    private void OnDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        var at = e.GetPosition(this);
+        var hit = _scene?.Hit(at.X, at.Y, _pickedBox).Kind;
+        if (hit == "price") FitPrices();
+        else if (hit is "plot" or "time") GoToLatest();
     }
 
     private void OnPointerWheelChanged(object sender, PointerRoutedEventArgs e)

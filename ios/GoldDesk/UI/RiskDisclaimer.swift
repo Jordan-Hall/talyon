@@ -25,7 +25,7 @@ struct RiskDisclaimerText: View {
     let brand: String
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(RiskDisclaimer.title.uppercased()).font(.title2.weight(.bold)).foregroundStyle(.red)
+            Heading(RiskDisclaimer.title)
             ForEach(RiskDisclaimer.paragraphs(brand), id: \.self) { Text($0).font(.body) }
         }
     }
@@ -42,9 +42,9 @@ struct RiskDisclaimerGate: View {
             VStack(alignment: .leading, spacing: 16) {
                 RiskDisclaimerText(brand: brand)
                 Toggle("I have read and accept this. I use \(brand) at my own risk.", isOn: $ticked).font(.body.weight(.semibold))
-                Button("Accept and continue", action: onAccept)
+                Button(action: onAccept) { Text("Accept and continue").frame(maxWidth: .infinity, minHeight: 30) }
                     .buttonStyle(.borderedProminent)
-                    .frame(maxWidth: .infinity)
+                    .foregroundStyle(Theme.onAccent)
                     .disabled(!ticked)
             }
             .padding(24)

@@ -26,10 +26,9 @@ enum NewsReleaseAlerts {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         let permission: String
         switch settings.authorizationStatus {
-        case .authorized, .provisional, .ephemeral: permission = "granted"
         case .denied: permission = "denied"
         case .notDetermined: permission = "not_requested"
-        @unknown default: permission = "unavailable"
+        default: permission = settings.authorizationStatus.allowsAlerts ? "granted" : "unavailable"
         }
         if permission != "granted" { UserDefaults.standard.set(false, forKey: enabledKey) }
         return ["enabled": UserDefaults.standard.bool(forKey: enabledKey) && permission == "granted",

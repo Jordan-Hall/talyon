@@ -27,9 +27,12 @@ public struct DeskIssue: Equatable {
     public var detail: String
 
     public var closeKey: String?
+    /// Put right on Accounts, where accounts connect and arm.
+    public var opensAccounts: Bool
 
-    public init(_ tone: StatusTone, _ title: String, _ detail: String, closeKey: String? = nil) {
+    public init(_ tone: StatusTone, _ title: String, _ detail: String, closeKey: String? = nil, opensAccounts: Bool = false) {
         self.closeKey = closeKey
+        self.opensAccounts = opensAccounts
         self.tone = tone
         self.title = title
         self.detail = detail
@@ -47,19 +50,19 @@ public let quoteStaleMs: Int64 = 120_000
 public func deskIssues(hasEngine: Bool, connected: Bool, state: CoreState?, quotes: [String: CoreTick],
                        nowMs: Int64, label: (String) -> String = { $0 }) -> [DeskIssue] {
     if !hasEngine {
-        return [DeskIssue(.alarm, "No engine running", "Nothing is watching your account. Tap to start or connect the engine.")]
+        return [DeskIssue(.alarm, "No account connected", "Nothing is watching your account. \(DeviceWords.press) to connect one.", opensAccounts: true)]
     }
     guard let state else {
-        return [DeskIssue(.alarm, "Connecting to the engine", "No account data yet. Tap for the engine and its last error.")]
+        return [DeskIssue(.alarm, "Connecting to your account", "No account data yet. \(DeviceWords.press) to see what it is waiting for.", opensAccounts: true)]
     }
     var out: [DeskIssue] = []
     let engine = state.engine
     if !connected {
-        out.append(DeskIssue(.alarm, "Engine not answering", "These are the last values it sent. Trade changes wait until it reconnects."))
+        out.append(DeskIssue(.alarm, "Account not answering", "These are the last values it sent. Trade changes wait until it reconnects."))
     }
     if !engine.transportUp {
         out.append(DeskIssue(.alarm, "Broker link down",
-                             "Orders cannot reach MT5. The engine keeps retrying; stops already at the broker still hold."))
+                             "Orders cannot reach MT5. The app keeps retrying; stops already at the broker still hold.", opensAccounts: true))
     }
     if let notice = engine.transportNotice, !notice.isEmpty {
         // The desk went back to the connection it was on; never silently.
@@ -70,9 +73,18 @@ public func deskIssues(hasEngine: Bool, connected: Bool, state: CoreState?, quot
         out.append(DeskIssue(.caution, "\(n) command\(n == 1 ? "" : "s") not confirmed",
                              "The broker has not said whether \(n == 1 ? "it" : "they") went through. Check the trade before sending it again."))
     }
+    // Before any missing stop: it is about every trade, and a missing stop is only about one.
+    if !engine.armed {
+        if !state.positions.isEmpty || !state.orders.isEmpty {
+            out.append(DeskIssue(.caution, "Disarmed with trades open",
+                                 "Breakeven, trailing and take-profit steps are paused. Stops at the broker still hold. \(DeviceWords.press) to arm.", opensAccounts: true))
+        } else {
+            out.append(DeskIssue(.ok, "Disarmed \u{00B7} nothing trades on its own", "\(DeviceWords.press) to arm.", opensAccounts: true))
+        }
+    }
     for p in state.positions where p.sl <= 0 {
         out.append(DeskIssue(.caution, "No stop on \(label(p.symbol)) #\(p.ticket)",
-                             "Nothing at the broker limits this loss. Open Trades and set a stop."))
+                             "Nothing at the broker limits this loss. You can set one on Trades."))
     }
     // Prices only matter where there is money on them.
     var exposed: [String] = []
@@ -106,14 +118,6 @@ public func deskIssues(hasEngine: Bool, connected: Bool, state: CoreState?, quot
         out.append(DeskIssue(.ok, "\(list) closed until \(MarketHours.clock(opens, nowMs))",
                              "Your broker stops still hold.",
                              closeKey: "closed:\(list):\(Int64(opens.timeIntervalSince1970))"))
-    }
-    if !engine.armed {
-        if !state.positions.isEmpty || !state.orders.isEmpty {
-            out.append(DeskIssue(.caution, "Disarmed with trades open",
-                                 "Breakeven, trailing and take-profit steps are paused. Stops at the broker still hold. Tap to arm."))
-        } else {
-            out.append(DeskIssue(.ok, "Disarmed · nothing trades on its own", "Tap to arm."))
-        }
     }
     // Worst first. Swift's sort is not stable, so equal tones keep the order
     // they were raised in explicitly.

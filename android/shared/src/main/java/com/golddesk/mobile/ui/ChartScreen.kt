@@ -34,11 +34,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.ui.platform.testTag
@@ -58,7 +56,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
+import com.golddesk.mobile.chart.ChartBox
+import com.golddesk.mobile.chart.ChartBoxStore
 import com.golddesk.mobile.chart.ChartCanvas
 import com.golddesk.mobile.chart.ChartModel
 import com.golddesk.mobile.chart.TradeTags
@@ -133,6 +134,13 @@ fun ChartScreen(
     assistantNav: AssistantNav? = null,
     /** Opens Pine Script Studio so users can add/edit custom Pine chart indicators & strategies. */
     onOpenPineStudio: ((com.golddesk.mobile.chart.ActivePineChartScript?) -> Unit)? = null,
+    /** Opens the marketplace of shared scripts. */
+    onOpenMarketplace: (() -> Unit)? = null,
+    /** The app's less-used screens that belong with the chart, listed at the end of its ⋮ menu. */
+    morePages: List<MenuAction> = emptyList(),
+    /** The account in use, for the chip above the chart; it opens every account. */
+    account: AccountWords.Chip? = null,
+    onAccounts: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     // Reads the chart makes on its own (bars, news, the price watch) fail while
@@ -162,17 +170,62 @@ fun ChartScreen(
             it.studies = prefs.studySettings
             it.subCharts = SubChart.parse(prefs.subCharts)
             it.activeRustStudies = prefs.rustStudies
+            it.studyValues = com.golddesk.mobile.chart.StudyValues.parse(prefs.chartStudyValues)
             it.state.subChartFraction = prefs.subChartFraction
             it.volumePlacement = com.golddesk.mobile.chart.VolumePlacement.entries
                 .firstOrNull { vp -> vp.name.equals(prefs.chartVolumePlacement, ignoreCase = true) }
                 ?: com.golddesk.mobile.chart.VolumePlacement.OFF
+            it.volumeBox = ChartBoxStore.volume(prefs.chartVolumeBox)
+            it.studyBoxes = ChartBoxStore.studies(prefs.chartStudyBoxes)
         }
     }
+    val parts = remember(model) { ChartParts(model, prefs, onInfo) }
+    // Settings may have changed them while another page was up.
+    LaunchedEffect(parts, shown) { if (shown) parts.load() }
     // 2-way cloud sync for chart workspace (indicators, overlays, custom Pine charts, layouts, watchlists).
     val workspaceCtx = androidx.compose.ui.platform.LocalContext.current
     var compareSymbol by remember { mutableStateOf(prefs.chartCompare.ifBlank { null }) }
     // Kept here, off the list on screen: a symbol that has not loaded yet looks like one with no lines.
     var drawingsChanged by remember { mutableStateOf(0) }
+    // Counted when a box is let go of, not while it moves.
+    var boxesChanged by remember { mutableStateOf(0) }
+    fun saveBox(id: String, box: ChartBox?) {
+        if (id == ChartBoxStore.DOCKED_VOLUME) {
+            prefs.chartVolumeBox = box?.let { ChartBoxStore.encode(it).toString() }.orEmpty()
+            model.volumeBox = box
+        } else {
+            // Over what is saved now, which another device may have added to since the chart read it.
+            prefs.chartStudyBoxes = ChartBoxStore.withStudy(prefs.chartStudyBoxes, id, box)
+            model.studyBoxes = ChartBoxStore.studies(prefs.chartStudyBoxes)
+        }
+        boxesChanged++
+        model.touch()
+    }
+    fun turnOffStudy(id: String) {
+        when (id) {
+            ChartBoxStore.DOCKED_VOLUME -> {
+                model.volumePlacement = com.golddesk.mobile.chart.VolumePlacement.OFF
+                prefs.chartVolumePlacement = "off"
+                model.touch()
+                return
+            }
+            // Switched off, not removed: the eye in the chart's list of scripts brings them back.
+            ChartBoxStore.PINE -> com.golddesk.mobile.chart.PineChartBus.active.toList()
+                .filter { it.enabled && !(it.overlay?.overlay ?: it.overlayFlag) }
+                .forEach { com.golddesk.mobile.chart.PineChartBus.toggle(it.id, prefs) }
+            else -> {
+                model.subCharts.firstOrNull { it.kind == id }?.let { sub ->
+                    model.subCharts = model.subCharts - sub
+                    prefs.subCharts = SubChart.serialise(model.subCharts)
+                }
+                if (id in model.activeRustStudies) {
+                    model.activeRustStudies = model.activeRustStudies - id
+                    prefs.rustStudies = model.activeRustStudies
+                }
+            }
+        }
+        saveBox(id, null)
+    }
     val syncAccount = com.golddesk.mobile.data.MyMarkets.accountKey(session.state?.login ?: 0L, session.state?.server.orEmpty())
     suspend fun syncWorkspace() {
         val symbol = model.symbol
@@ -193,8 +246,12 @@ fun ChartScreen(
         model.studies = prefs.studySettings
         model.lineChart = prefs.lineChart
         model.activeRustStudies = prefs.rustStudies
+        model.studyValues = com.golddesk.mobile.chart.StudyValues.parse(prefs.chartStudyValues)
         model.volumePlacement = com.golddesk.mobile.chart.VolumePlacement.entries
             .firstOrNull { it.name.equals(prefs.chartVolumePlacement, ignoreCase = true) } ?: com.golddesk.mobile.chart.VolumePlacement.OFF
+        model.volumeBox = ChartBoxStore.volume(prefs.chartVolumeBox)
+        model.studyBoxes = ChartBoxStore.studies(prefs.chartStudyBoxes)
+        parts.load()
         compareSymbol = prefs.chartCompare.ifBlank { null }
         com.golddesk.mobile.chart.PineChartBus.hydrateFromPrefs(prefs, force = true)
         if (drawings != null && model.symbol == symbol) {
@@ -210,8 +267,10 @@ fun ChartScreen(
         com.golddesk.mobile.hub.ChartWorkspaceSync.changed.collect { syncWorkspace() }
     }
     val activePineScripts = com.golddesk.mobile.chart.PineChartBus.active.toList()
+    val scriptShelf = com.golddesk.mobile.chart.PineChartBus.shelf.toList()
+    var failedScripts by remember { mutableStateOf<Set<String>>(emptySet()) }
     LaunchedEffect(model.indicators, model.subCharts, model.overlays, model.studies, model.lineChart, activePineScripts,
-        model.activeRustStudies, model.volumePlacement, compareSymbol, drawingsChanged) {
+        model.activeRustStudies, model.studyValues, model.volumePlacement, compareSymbol, drawingsChanged, boxesChanged, parts.changes, scriptShelf) {
         delay(2_500)
         syncWorkspace()
     }
@@ -224,8 +283,8 @@ fun ChartScreen(
         }
     }
     // Sync & auto-recompute enabled custom Pine chart scripts whenever symbol, timeframe, or bars change.
-    LaunchedEffect(activePineScripts, model.symbol, model.timeframe, model.series.size) {
-        val enabledScripts = activePineScripts.filter { it.enabled }
+    LaunchedEffect(activePineScripts, model.symbol, model.timeframe, model.series.size, model.hidden) {
+        val enabledScripts = activePineScripts.filter { it.enabled && !model.isHidden(com.golddesk.mobile.chart.ChartHidden.script(it.id)) }
         if (enabledScripts.isEmpty()) {
             if (model.pineOverlays.isNotEmpty()) {
                 model.pineOverlays = emptyList()
@@ -239,6 +298,7 @@ fun ChartScreen(
             model.touch()
             return@LaunchedEffect
         }
+        val failed = mutableSetOf<String>()
         val recomputed = withContext(Dispatchers.Default) {
             val barsJson = kotlinx.serialization.json.buildJsonArray {
                 for (i in 0 until sz) {
@@ -269,11 +329,12 @@ fun ChartScreen(
                     } else {
                         session.client.pineRun(req)
                     }
-                    com.golddesk.mobile.chart.PineChartOverlay.parseFromRunOutputJson(raw) ?: item.overlay
-                }.getOrDefault(item.overlay)
+                    com.golddesk.mobile.chart.PineChartOverlay.parseFromRunOutputJson(raw)
+                }.getOrNull().also { if (it == null) failed += item.id } ?: item.overlay
             }
         }
         model.pineOverlays = recomputed
+        failedScripts = failed
         model.touch()
     }
     // Multi-timeframe HTF overlay (Off / H1 / H4) rendered right on this chart.
@@ -338,13 +399,13 @@ fun ChartScreen(
     LaunchedEffect(session.connected) {
         if (session.connected && model.studyCatalogue.isEmpty()) runCatching { session.client.studyCatalogue() }.onSuccess { model.studyCatalogue = it }
     }
-    LaunchedEffect(model.symbol, model.timeframe, model.series.version, model.activeRustStudies, model.subCharts, session.connected) {
+    LaunchedEffect(model.symbol, model.timeframe, model.series.version, model.activeRustStudies, model.subCharts, model.studyValues, model.studyCatalogue, session.connected) {
         if (!session.connected || model.series.size < 5) return@LaunchedEffect
         val keys = com.golddesk.mobile.chart.StudyDrawing.keys(model.activeRustStudies, model.subCharts)
         val bars = (0 until model.series.size).map { model.series.bar(it) }
         if (keys.isNotEmpty()) {
             try {
-                val answer = session.client.chartStudies(bars, keys)
+                val answer = session.client.chartStudies(bars, com.golddesk.mobile.chart.StudyValues.specs(keys, model.subCharts, model.studyCatalogue, model.studyValues))
                 model.rustStudies = answer.studies
                 model.failedStudies = com.golddesk.mobile.chart.StudyDrawing.failed(keys, answer)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
@@ -406,28 +467,30 @@ fun ChartScreen(
     /** A trade tag's x was tapped: asks before closing the position or cancelling the order. */
     var tagCloseAsk by remember { mutableStateOf<TradeLine?>(null) }
     var tradesExpanded by remember { mutableStateOf(false) }
-    var showOrderBar by remember { mutableStateOf(prefs.showOrderBar) }
-    // Top (under the toolbar, MT5-style) unless the owner chose Bottom (above the tabs).
-    var orderBarPosition by remember { mutableStateOf(prefs.orderBarPosition) }
+    // Top (under the toolbar, MT5-style) unless the owner chose Bottom (above the tabs), On the chart or Hidden.
+    val showOrderBar = parts.barPlace != "hidden"
+    val orderBarPosition = parts.barPlace
     val groupActions = remember(session) { GroupActions(session, onInfo, onError) }
     var sheetOpen by remember { mutableStateOf(false) }
     var tradeDefaults by remember(model.symbol) { mutableStateOf(prefs.quickTrade(model.symbol)) }
     var showTradeSettings by remember { mutableStateOf(false) }
     var infoOpen by remember { mutableStateOf(false) }
     var readOpen by remember { mutableStateOf(false) }
-    var oneClick by remember { mutableStateOf(prefs.oneClick) }
+    val oneClick = parts.oneClick
     var attachProtection by remember { mutableStateOf(prefs.quickTradeProtection) }
+    var quickChangeUnread by remember { mutableStateOf(prefs.quickTradeChangeUnread) }
+    val stopRule = rememberStopRule(session, model.symbol)
     var loading by remember { mutableStateOf(false) }
     // The drawn layer -- your lines and the auto-charting -- still arriving
     // while the price is already on screen. Never blocks the chart.
     var overlaysLoading by remember { mutableStateOf(false) }
     var toolsTab by remember { mutableStateOf<String?>(null) }
     var drawingEditorId by remember { mutableStateOf<String?>(null) }
-    // Where the quick wheel is open, if it is: the tap that raised it.
+    // Where the quick panel is open, if it is: the tap that raised it.
     var wheelAt by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     var ticket by remember { mutableStateOf<TicketPrefill?>(null) }
     var loadingOlder by remember { mutableStateOf(false) }
-    // The quick wheel is a transient thing: the moment anything else opens — a
+    // The quick panel is a transient thing: the moment anything else opens — a
     // sheet, the ticket, the drawing tools — it should get out of the way rather
     // than sit there behind it.
     LaunchedEffect(sheetOpen, toolsTab, ticket) {
@@ -474,6 +537,11 @@ fun ChartScreen(
     // Read when a market is about to be removed: a strategy that is on keeps it.
     var marketSettings by remember(session) { mutableStateOf<com.golddesk.mobile.data.CoreSettings?>(null) }
     LaunchedEffect(session, editMarketsOpen) { if (editMarketsOpen) runCatching { session.client.settings() }.onSuccess { marketSettings = it } }
+    // Another account may have another name for the same market: the chart follows the account in use.
+    LaunchedEffect(session, session.state?.specs?.keys, model.symbol) {
+        val names = session.state?.specs?.keys?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
+        if (model.symbol !in names) com.golddesk.mobile.paper.PaperSymbols.match(model.symbol, names)?.let { model.symbol = it }
+    }
     // A chart saved on a market this build does not show, or under another
     // broker's name, opens on the first one it does.
     LaunchedEffect(markets) {
@@ -684,17 +752,18 @@ fun ChartScreen(
     }
 
     @Suppress("UNUSED_VARIABLE") val chartRevision = model.version
-    LaunchedEffect(model.series, model.series.version, model.indicators, model.subCharts, model.studies.oltg) {
+    LaunchedEffect(model.series, model.series.version, model.indicators, model.subCharts, model.studies.oltg, model.studyValues) {
         val source = model.series
         val version = source.version
         val closes = source.closes.copyOf(source.size)
         val indicators = model.studyIndicators(); val panes = model.subCharts
+        val lengths = com.golddesk.mobile.chart.StudyValues.macd(model.studyValues)
         val candles = if (indicators.any { it.kind == com.golddesk.mobile.chart.Indicator.VWAP }) NativeChartStudies.Candles(
             source.times.copyOf(source.size), source.highs.copyOf(source.size), source.lows.copyOf(source.size),
             source.volumes.copyOf(source.size), model.serverOffsetSeconds) else null
         try {
             val result = withContext(Dispatchers.Default) {
-                NativeChartStudies.calculate(closes, version, indicators, panes, candles)
+                NativeChartStudies.calculate(closes, version, indicators, panes, candles, lengths)
             }
             model.installStudies(source, version, result)
         } catch (t: Throwable) {
@@ -801,9 +870,12 @@ fun ChartScreen(
 
     // The one-click Sell | size | Buy bar, at the top or the bottom as chosen;
     // turned sideways it stays, as one tight row.
+    val orderDrag = remember(session, model) { OrderDrag() }
     val tradeBar: @Composable () -> Unit = {
         OrderBar(
-            model = model, session = session, defaults = tradeDefaults, oneClick = oneClick, attachProtection = attachProtection,
+            drag = orderDrag, onDrop = { buy, price -> wheelAt = null; startOrder(model, parts, session, tradeDefaults, buy, price, null, onInfo) },
+            model = model, session = session, defaults = tradeDefaults, oneClick = oneClick, asksOneClick = parts::asksOneClick, attachProtection = attachProtection, stopRule = stopRule,
+            changed = quickChangeUnread,
             expanded = showOrderBar,
             top = orderBarPosition == "top",
             compact = fullScreen,
@@ -964,6 +1036,48 @@ fun ChartScreen(
         }
         model.touch()
     }
+    // Close a trade and open the other way. It asks first unless one-click is on, and a no is never passed over.
+    var reverseAsk by remember(session) { mutableStateOf<com.golddesk.mobile.data.CorePosition?>(null) }
+    var reversing by remember(session) { mutableStateOf(false) }
+    fun reverseNow(p: com.golddesk.mobile.data.CorePosition) {
+        if (reversing) return
+        reversing = true
+        scope.launch {
+            try {
+                val res = session.client.flipPosition(p.ticket)
+                fun words(key: String) = (res[key] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() && it != "null" }
+                // The engine only carries a level over when the trader's own rules need one; say which it did.
+                fun level(key: String) = ((res["plan"] as? kotlinx.serialization.json.JsonObject)?.get(key) as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0
+                val given = listOfNotNull("stop".takeIf { level("new_sl") > 0.0 }, "target".takeIf { level("new_tp") > 0.0 }).joinToString(" and ")
+                if (words("ok") == "true") onInfo("Reversed to ${if (!p.isBuy) "▲ Buy" else "▼ Sell"}." + if (given.isEmpty()) "" else " Your rules need a $given, so it has your old trade's distance.")
+                else onError(IllegalStateException(words("detail") ?: words("error") ?: "The trade was not reversed."))
+                session.refresh()
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { onError(e) } finally { reversing = false }
+        }
+    }
+    // Anything that moves money asks first, unless 1-click is on.
+    var moneyAsk by remember(session) { mutableStateOf<MoneyAsk?>(null) }
+    fun askMoney(title: String, text: String, action: String, go: () -> Unit) { if (parts.oneClick) go() else moneyAsk = MoneyAsk(title, text, action, go) }
+    moneyAsk?.let { a ->
+        AlertDialog(
+            onDismissRequest = { moneyAsk = null }, title = { Text(a.title) }, text = { Text(a.text) },
+            confirmButton = { TextButton(onClick = { moneyAsk = null; a.go() }) { Text(a.action) } },
+            dismissButton = { TextButton(onClick = { moneyAsk = null }) { Text("Cancel") } },
+        )
+    }
+    fun askReverse(p: com.golddesk.mobile.data.CorePosition) { if (parts.oneClick) reverseNow(p) else reverseAsk = p }
+    reverseAsk?.let { p ->
+        val lots = String.format(Locale.UK, "%.2f", p.volume)
+        AlertDialog(
+            onDismissRequest = { reverseAsk = null },
+            title = { Text("Reverse ${marketName(p.symbol)}?") },
+            text = { Text("Closes your ${if (p.isBuy) "▲ buy" else "▼ sell"} of $lots lots, then opens a ${if (p.isBuy) "▼ sell" else "▲ buy"} of the same size." +
+                if (session.paper != null) " The new trade has no stop or target until you set them."
+                else " The new trade has no stop or target, unless your own rules need one. Then it keeps your old trade's distance.") },
+            confirmButton = { TextButton(onClick = { reverseAsk = null; reverseNow(p) }) { Text("Reverse") } },
+            dismissButton = { TextButton(onClick = { reverseAsk = null }) { Text("Cancel") } },
+        )
+    }
     // Dropping a line saves it after a short pause (another drop of the same trade replaces the wait); a refusal is said and the line goes back.
     val partialSaves = remember { HashMap<Long, kotlinx.coroutines.Job>() }
     fun partialPlanOf(ticket: Long, isOrder: Boolean) = partialPlans.firstOrNull { it.first == ticket && it.second == isOrder }?.third
@@ -1021,6 +1135,23 @@ fun ChartScreen(
     if (infoOpen) MarketInfoSheet(remember { alertHub() }, model.symbol, markets.label(model.symbol), model.bid) { infoOpen = false }
     if (readOpen) MarketReadSheet(session, model.symbol, model.timeframe, markets.label(model.symbol),
         marked = readMarks.isNotEmpty(), onMark = { readMarks = it.orEmpty() }) { readOpen = false }
+    // What the menu or the search asked the chart to open.
+    OnPageStart(Screen.Chart::class) { part ->
+        when (part) {
+            "layout" -> parts.layoutOpen = true
+            "studies" -> { studyTarget = null; toolsTab = "Studies" }
+            "draw" -> toolsTab = "Draw"
+            "view" -> toolsTab = "View"
+            "trade" -> toolsTab = "Trade"
+            "views" -> savedViewsOpen = true
+            "shared" -> if (shareGate?.anything == true) sharingOpen = true else onInfo("Shared charts show here once you are signed in to a brand that shares them.")
+            "orderflow" -> if (orderFlow.eligible) orderFlowSettingsOpen = true else onInfo("There is no order flow data for ${markets.label(model.symbol)} yet. Settings, Order flow data connects your own.")
+            "ladder" -> domLadderOpen = true
+            "data" -> infoOpen = true
+            "read" -> readOpen = true
+            "onetap" -> showTradeSettings = true
+        }
+    }
     // A market picked elsewhere (Today's watchlist) opens here, once.
     LaunchedEffect(ChartRequest.symbol) { ChartRequest.symbol?.let { model.symbol = it; ChartRequest.symbol = null } }
     Column(Modifier.fillMaxSize().padding(contentPadding)) {
@@ -1030,6 +1161,7 @@ fun ChartScreen(
                 symbols = symbols, labelOf = { markets.label(it) }, onSymbol = { model.symbol = it },
                 crosshairOn = model.crosshair != null,
                 onCrosshair = {
+                    parts.show(com.golddesk.mobile.chart.ChartShown.CROSSHAIR, true)
                     model.crosshairAnchor = null
                     model.crosshair = if (model.crosshair != null) null else model.state.plotWidth / 2 to model.state.plotHeight / 2
                 },
@@ -1041,60 +1173,71 @@ fun ChartScreen(
                 countdown = model.secondsToBarClose()?.let { com.golddesk.mobile.chart.Timeframes.countdown(it) },
                 onDraw = { toolsTab = "Draw" },
                 onSettings = { toolsTab = "View" },
-                overflow = listOf(
-                    ToolbarAction("Saved views (cloud)") { savedViewsOpen = true },
-                    ToolbarAction("Pine Script Studio") { onOpenPineStudio?.invoke(null) },
-                    ToolbarAction("Ask your computer's AI") {
-                        val hub = alertHub()
-                        if (hub == null) onInfo("Sign in under Account first") else computerChat = hub
-                    },
-                    ToolbarAction("New trade") { ticket = TicketPrefill(buy = true) },
-                    ToolbarAction("Visual bracket on chart") {
-                        val px = model.bid.takeIf { it > 0 } ?: model.series.let { if (it.size > 0) it.closes[it.size - 1] else 0.0 }
-                        if (px > 0) {
-                            model.bracketDraft = com.golddesk.mobile.chart.BracketDraft.around(true, px, model.markup?.atr ?: 0.0, model.spec, prefs.riskPct)
-                            model.touch()
-                        }
-                    },
-                    ToolbarAction(if (model.replaySession.active) "Exit bar replay" else "Bar replay practice") {
-                        if (model.replaySession.active) {
-                            val full = model.replaySession.bars
-                            model.replaySession = com.golddesk.mobile.chart.BarReplaySession()
-                            if (full.isNotEmpty()) model.setBars(full)
-                        } else if (model.series.size >= 25) {
-                            val all = (0 until model.series.size).map { model.series.bar(it) }
-                            val spec = model.spec
-                            val pipVal = spec.pipValue(1.0)
-                            val balance = session.state?.let { if (it.balance > 0.0) it.balance else it.equity } ?: 0.0
-                            if (pipVal <= 0.0 || spec.pipSize <= 0.0 || balance <= 0.0) {
-                                onInfo("Replay sizes its trades from your account. Wait for it to connect, then try again.")
-                            } else {
-                                val started = com.golddesk.mobile.chart.BarReplaySession(
-                                    startBalance = balance,
-                                    pipSize = spec.pipSize,
-                                    pipValuePerLot = pipVal,
-                                ).start(all)
-                                model.replaySession = started
-                                model.setBars(started.visibleBars)
+                shows = chartShows(model, parts),
+                groups = listOf(
+                    ChartMenuGroup("Trade", listOf(
+                        ToolbarAction("Order ticket") { ticket = TicketPrefill(buy = true) },
+                        ToolbarAction(if (parts.oneClick) "1-click: on" else "1-click: off") { parts.pressOneClick() },
+                        ToolbarAction("Plan stop and target") {
+                            val px = model.bid.takeIf { it > 0 } ?: model.series.let { if (it.size > 0) it.closes[it.size - 1] else 0.0 }
+                            if (px > 0) {
+                                model.bracketDraft = com.golddesk.mobile.chart.BracketDraft.around(true, px, model.markup?.atr ?: 0.0, model.spec, prefs.riskPct)
+                                model.touch()
                             }
-                        } else {
-                            onInfo("Wait for candles to load before starting bar replay")
-                        }
-                    },
-                    ToolbarAction(when (htfTf) { null -> "HTF overlay: H1"; "H1" -> "HTF overlay: H4"; else -> "HTF overlay: Off" }) {
-                        htfTf = when (htfTf) { null -> "H1"; "H1" -> "H4"; else -> null }
-                        onInfo(htfTf?.let { "$it FVG, Order Blocks & EMA-50 overlay enabled" } ?: "HTF overlay off")
-                    },
-                    ToolbarAction("Pending order…") { toolsTab = "Trade" },
-                    ToolbarAction("Market data") { infoOpen = true },
-                    ToolbarAction("What the chart is showing") { readOpen = true },
-                    ToolbarAction("Positions on this chart") { sheetOpen = true },
-                    ToolbarAction("One-tap size, stop and target") { showTradeSettings = true },
+                        },
+                        ToolbarAction("Trades on this chart") { sheetOpen = true },
+                        ToolbarAction(if (domLadderOpen) "Close price ladder" else "Price ladder") { domLadderOpen = !domLadderOpen },
+                        ToolbarAction("Size, stop and target") { showTradeSettings = true },
+                    )),
+                    ChartMenuGroup(LOOK_GROUP, listOf(
+                        ToolbarAction("Layout") { parts.layoutOpen = true },
+                        ToolbarAction("Saved views") { savedViewsOpen = true },
+                        ToolbarAction("Higher timeframe zones: ${htfTf ?: "off"}", stays = true) {
+                            htfTf = when (htfTf) { null -> "H1"; "H1" -> "H4"; else -> null }
+                        },
+                    ), line = "Colours, layout and saved views"),
+                    ChartMenuGroup("Tools", listOf(
+                        ToolbarAction(if (model.replaySession.active) "Exit bar replay" else "Bar replay") {
+                            if (model.replaySession.active) {
+                                val full = model.replaySession.bars
+                                model.replaySession = com.golddesk.mobile.chart.BarReplaySession()
+                                if (full.isNotEmpty()) model.setBars(full)
+                            } else if (model.series.size >= 25) {
+                                val all = (0 until model.series.size).map { model.series.bar(it) }
+                                val spec = model.spec
+                                val pipVal = spec.pipValue(1.0)
+                                val balance = session.state?.let { if (it.balance > 0.0) it.balance else it.equity } ?: 0.0
+                                if (pipVal <= 0.0 || spec.pipSize <= 0.0 || balance <= 0.0) {
+                                    onInfo("Replay sizes its trades from your account. Wait for it to connect, then try again.")
+                                } else {
+                                    val started = com.golddesk.mobile.chart.BarReplaySession(
+                                        startBalance = balance,
+                                        pipSize = spec.pipSize,
+                                        pipValuePerLot = pipVal,
+                                    ).start(all)
+                                    model.replaySession = started
+                                    model.setBars(started.visibleBars)
+                                }
+                            } else {
+                                onInfo("Wait for candles to load before starting bar replay")
+                            }
+                        },
+                        ToolbarAction("Market data") { infoOpen = true },
+                        ToolbarAction("What the chart is showing") { readOpen = true },
+                        ToolbarAction("Pine Studio") { onOpenPineStudio?.invoke(null) },
+                        ToolbarAction("Ask your computer's AI") {
+                            val hub = alertHub()
+                            if (hub == null) onInfo("Sign in under Account first") else computerChat = hub
+                        },
+                    ), line = "Bar replay, market data and Pine Studio"),
+                    ChartMenuGroup("Go to", morePages.map { ToolbarAction(it.label, onClick = it.onClick) }, line = morePages.take(3).joinToString(", ") { it.label }),
                 ),
                 onMenu = onMenu,
                 onAssistant = if (assistantNav != null && assistantSupported) ({ assistantOpen = true }) else null,
                 onAddMarket = { addMarketOpen = true },
                 onEditMarkets = { editMarketsOpen = true },
+                account = account?.takeIf { model.shows(com.golddesk.mobile.chart.ChartShown.SWITCHES) }, onAccounts = onAccounts,
+                onOrder = if (session.connected) ({ parts.orderKindsOpen = true }) else null,
             )
         }
         // What the assistant just did to the chart, in its words, with Undo for that one change.
@@ -1108,10 +1251,19 @@ fun ChartScreen(
                 }
             }
         }
+        // Said once, with the bar hidden or not: the ladder and the widget changed too. Until it is read nothing goes out on one tap.
+        if (quickChangeUnread && !showTradeSettings) AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Add a stop and target to quick trades?") },
+            text = { Text("Buy and Sell on the chart used to add them for you. Now they go with neither unless you ask for it. You can change this at any time in Trading settings.") },
+            confirmButton = { TextButton(onClick = { showTradeSettings = true }) { Text("Set them up") } },
+            dismissButton = { TextButton(onClick = { prefs.quickTradeChangeRead(); quickChangeUnread = false }) { Text("Trade without") } },
+        )
         if (orderBarPosition == "top") tradeBar()
 
         ChartPanes(split, Modifier.weight(1f).fillMaxWidth(), onResize = { i, f -> split = split.resized(i, f) }) { index, paneModifier ->
             if (index != split.focus) WatchPane(
+                switchedOff = model.switchedOff,
                 session = session, pane = split.panes[index], choices = symbols, markets = markets, lineChart = model.lineChart,
                 onPane = { p -> split = split.withPane(index, p) }, onFocus = { focusPane(index) }, onError = readError, modifier = paneModifier,
                 linkedTime = link?.takeIf { it.first != index }?.second,
@@ -1125,6 +1277,7 @@ fun ChartScreen(
                 val axisInset = with(LocalDensity.current) { model.state.priceAxisPx.toDp() } + 4.dp
                 ChartCanvas(
                     model = model,
+                    modifier = Modifier.onGloballyPositioned { orderDrag.chart = it },
                     onDrawingChanged = { d -> persist(d) },
                     onDrawingCreated = { d ->
                         persist(d); labelFor(d, true)
@@ -1152,6 +1305,9 @@ fun ChartScreen(
                     // "Order here" on the crosshair bar is how you act on one.
                     onLongPressPrice = { _, _ -> },
                     onQuickMenu = { wheelAt = it },
+                    onOrderPrice = { price -> model.orderSide?.let { startOrder(model, parts, session, tradeDefaults, it, price, parts.wantedKind, onInfo) } },
+                    onStudyBox = ::saveBox,
+                    onStudyOff = ::turnOffStudy,
                     underlay = if (orderFlow.active && orderFlow.link != null) ({
                         // Read so new order flow redraws the chart, at most about 30 times a second.
                         @Suppress("UNUSED_VARIABLE") val tick = orderFlow.tick.value
@@ -1164,19 +1320,18 @@ fun ChartScreen(
                         if (orderFlow.prefs.imbalance) orderFlow.imbalancePainter.draw(this, model, orderFlow.link.store, orderFlow.offset(), ProfitGreen, LossRed)
                     }) else null,
                 )
+                OrderDragLine(orderDrag, model)
                 wheelAt?.let { at ->
-                    QuickWheel(
-                        at = at,
-                        timeframes = favouriteTfs.ifEmpty { com.golddesk.mobile.chart.Timeframes.DEFAULT_FAVOURITES },
-                        current = model.timeframe,
-                        magnet = model.magnet,
-                        onTimeframe = { model.timeframe = it },
-                        onCrosshair = { model.crosshairAnchor = null; model.crosshair = at.x to at.y },
-                        onLayers = { toolsTab = "Studies" },
-                        onDraw = { toolsTab = "Draw" },
-                        onMagnet = { model.magnet = !model.magnet },
-                        onLatest = { model.state.unlockPrice(); model.state.snapToLatest(); model.touch() },
-                        onAutoFit = { model.state.unlockPrice(); model.touch() },
+                    ChartQuickPanel(
+                        at = at, model = model, parts = parts,
+                        favourites = favouriteTfs.ifEmpty { com.golddesk.mobile.chart.Timeframes.DEFAULT_FAVOURITES },
+                        canOrder = session.connected && model.bid > 0 && !model.replaySession.active,
+                        onTab = { toolsTab = it },
+                        onOrder = { buy, price -> startOrder(model, parts, session, tradeDefaults, buy, price, null, onInfo) },
+                        onAlert = { price ->
+                            saveAlert(null, com.golddesk.mobile.data.AlertDraft(symbol = model.symbol,
+                                trigger = com.golddesk.mobile.data.AlertTrigger("cross", level = price, direction = "either")), "Alert added at ${com.golddesk.mobile.chart.ChartOrder.price(price, model.spec.digits)}")
+                        },
                         onDismiss = { wheelAt = null },
                     )
                 }
@@ -1292,98 +1447,13 @@ fun ChartScreen(
                             TextButton(onClick = { close(); toolsTab = "View" }) { Text("Chart settings") }
                         },
                     )
-                    // TradingView-style On-Chart Pine Script Legend: Eye (hide/show), Edit (modify code/inputs), Close (remove).
-                    if (activePineScripts.isNotEmpty()) {
-                        Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            for (sc in activePineScripts) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.background.copy(alpha = if (sc.enabled) 0.86f else 0.56f),
-                                    shape = RoundedCornerShape(Radius.chip),
-                                ) {
-                                    Row(
-                                        Modifier.padding(start = 8.dp, end = 2.dp, top = 1.dp, bottom = 1.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Text(
-                                            (if (sc.enabled) "● " else "○ ") + sc.title + if (sc.overlayFlag) "" else " (pane)",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (sc.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.widthIn(max = 160.dp).clickable(onClickLabel = "Modify ${sc.title}") {
-                                                onOpenPineStudio?.invoke(sc)
-                                            },
-                                        )
-                                        IconButton(
-                                            onClick = { com.golddesk.mobile.chart.PineChartBus.toggle(sc.id, prefs) },
-                                            modifier = Modifier.size(28.dp),
-                                        ) {
-                                            Icon(
-                                                if (sc.enabled) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                                                contentDescription = if (sc.enabled) "Hide ${sc.title}" else "Show ${sc.title}",
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                        }
-                                        if (onOpenPineStudio != null) {
-                                            IconButton(
-                                                onClick = { onOpenPineStudio(sc) },
-                                                modifier = Modifier.size(28.dp),
-                                            ) {
-                                                Icon(
-                                                    Icons.Filled.Edit,
-                                                    contentDescription = "Modify ${sc.title}",
-                                                    modifier = Modifier.size(15.dp),
-                                                )
-                                            }
-                                        }
-                                        IconButton(
-                                            onClick = { com.golddesk.mobile.chart.PineChartBus.remove(sc.id, prefs) },
-                                            modifier = Modifier.size(28.dp),
-                                        ) {
-                                            Icon(
-                                                Icons.Filled.Close,
-                                                contentDescription = "Remove ${sc.title}",
-                                                modifier = Modifier.size(15.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                // The legend is one line at the foot of the chart, out of the
-                // candles. Tap it and each study gets TradingView's three
-                // controls: the eye hides it, the gear opens Studies, the cross
-                // takes it off.
-                if (model.indicators.isNotEmpty()) {
-                    var wide by remember { mutableStateOf(false) }
-                    Box(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 20.dp)) {
-                        if (wide) Surface(color = MaterialTheme.colorScheme.background.copy(alpha = 0.9f), shape = RoundedCornerShape(Radius.control)) {
-                            Column(Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
-                                for (ind in model.indicators) {
-                                    val hidden = ind.id in model.hiddenStudies
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(ind.label, style = MaterialTheme.typography.labelMedium, color = if (hidden) MaterialTheme.colorScheme.onSurfaceVariant else model.colorOf(ind),
-                                            maxLines = 1, modifier = Modifier.widthIn(min = 80.dp).clickable(onClickLabel = "Open ${ind.label} settings") { wide = false; studyTarget = com.golddesk.mobile.chart.StudyKeys.of(ind); toolsTab = "Studies" })
-                                        IconButton(onClick = { model.hiddenStudies = if (hidden) model.hiddenStudies - ind.id else model.hiddenStudies + ind.id; model.touch() }) {
-                                            Icon(if (hidden) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, if (hidden) "Show ${ind.label}" else "Hide ${ind.label}")
-                                        }
-                                        IconButton(onClick = { wide = false; studyTarget = com.golddesk.mobile.chart.StudyKeys.of(ind); toolsTab = "Studies" }) { Icon(Icons.Filled.Settings, "${ind.label} settings") }
-                                        IconButton(onClick = {
-                                            model.indicators = model.indicators.filterNot { it.id == ind.id }
-                                            prefs.indicators = com.golddesk.mobile.chart.Indicator.serialise(model.indicators); model.touch()
-                                        }) { Icon(Icons.Filled.Close, "Remove ${ind.label}") }
-                                    }
-                                }
-                                TextButton(onClick = { wide = false }) { Text("Done") }
-                            }
-                        } else Row(Modifier.clickable(onClickLabel = "Show the studies' controls") { wide = true }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (ind in model.indicators) Text(ind.label.substringAfter(' ', ind.label), style = MaterialTheme.typography.labelSmall,
-                                color = if (ind.id in model.hiddenStudies) MaterialTheme.colorScheme.onSurfaceVariant else model.colorOf(ind), maxLines = 1)
-                        }
-                    }
+                    ChartOnChart(model, parts, onChartRows(
+                        model, prefs, parts, activePineScripts, failedScripts, compareSymbol, compareFailed,
+                        onCompareOff = { compareSymbol = null; prefs.chartCompare = "" },
+                        saveBox = ::saveBox, turnOff = ::turnOffStudy,
+                        onSettings = { key -> studyTarget = key; toolsTab = "Studies" },
+                        onScript = onOpenPineStudio?.let { open -> { sc -> open(sc) } },
+                    ), onAdd = { studyTarget = null; toolsTab = "Studies" }, modifier = Modifier.padding(top = 4.dp))
                 }
                 // Scrolled back through time: one small arrow, bottom right,
                 // returns to the forming candle. Following live, it is gone.
@@ -1504,6 +1574,8 @@ fun ChartScreen(
                         }
                     }
                 }
+                if (shown) ChartOrderOverlay(model, parts, session, stopRule, onInfo,
+                    Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp).padding(bottom = timeAxisDp + 6.dp))
                 // Visual Ghost Bracket HUD (Entry / SL / TP1 / TP2)
                 model.bracketDraft?.takeIf { shown }?.let { draft ->
                     val armedNow = session.state?.engine?.armed == true
@@ -1517,7 +1589,8 @@ fun ChartScreen(
                         armed = armedNow,
                         busy = bracketBusy,
                         onUpdate = { next -> model.bracketDraft = next; model.touch() },
-                        onPlace = { placed, lots ->
+                        onPlace = place@{ placed, lots ->
+                            if (placed.tp2 != null && session.paper != null) { onError(IllegalStateException("Nothing was sent. A paper account can't close part at the first target by itself. Take off the second target and place it again.")); return@place }
                             bracketBusy = true
                             scope.launch {
                                 try {
@@ -1606,22 +1679,7 @@ fun ChartScreen(
                                     .onFailure(onError)
                             }
                         },
-                        onReverse = {
-                            model.selectedTicket = null
-                            scope.launch {
-                                runCatching { session.client.flipPosition(selPos.ticket, rrMultiple = 2.0) }
-                                    .onSuccess { res ->
-                                        val ok = res["ok"]?.let { it.toString() == "true" } ?: false
-                                        if (ok) onInfo("Reversed to ${if (!selPos.isBuy) "Buy" else "Sell"}")
-                                        else onError(IllegalStateException(
-                                            res["detail"]?.toString()?.trim('"')?.takeIf { it.isNotBlank() }
-                                                ?: res["error"]?.toString()?.trim('"')
-                                                ?: "Flip refused"
-                                        ))
-                                        session.refresh()
-                                    }.onFailure(onError)
-                            }
-                        },
+                        onReverse = { model.selectedTicket = null; askReverse(selPos) },
                         onCard = {
                             val slice = (0 until model.series.size).map { model.series.bar(it) }
                             val card = com.golddesk.mobile.chart.TradeCardExporter.fromPosition(
@@ -1636,7 +1694,7 @@ fun ChartScreen(
                     )
                 }
                 // Pinned Favorite Drawing floating dock (left edge, 1-tap quick tools)
-                if (model.favoriteDockOpen && shown) {
+                if ((model.favoriteDockOpen || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 700 && model.shows(com.golddesk.mobile.chart.ChartShown.TOOLS)) && shown) {
                     Surface(
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                         shape = RoundedCornerShape(Radius.panel),
@@ -1689,10 +1747,13 @@ fun ChartScreen(
                                     px > (q?.bid ?: px) -> "sell_limit"
                                     else -> "sell_stop"
                                 }
-                                val slDist = (model.spec.pipSize.takeIf { it > 0.0 } ?: 0.1) * 25.0
-                                val sl = Sizing.roundPrice(model.spec, if (isBuy) px - slDist else px + slDist)
-                                val tp = Sizing.roundPrice(model.spec, if (isBuy) px + slDist * 2.0 else px - slDist * 2.0)
-                                runCatching { session.client.mutate(CoreCommands.pending(model.symbol, kind, lots, Sizing.roundPrice(model.spec, px), sl, tp, comment = "dom")) }
+                                val at = Sizing.roundPrice(model.spec, px)
+                                if (quickChangeUnread) { ticket = TicketPrefill(price = at, buy = isBuy); return@launch }
+                                val plan = quickTradePlan(tradeDefaults.copy(mode = "lots", lots = lots), session.state?.specs?.get(model.symbol), session.state?.equity ?: 0.0, at, isBuy, attachProtection)
+                                if (plan.error != null) { onError(IllegalStateException("Not sent: ${plan.error}")); return@launch }
+                                // The trader's rule wants a stop and none is set up: the ticket asks for it, at this price.
+                                if (stopRule != null && plan.stop <= 0.0) { ticket = TicketPrefill(price = at, buy = isBuy); return@launch }
+                                runCatching { session.client.placeByHand(CoreCommands.pending(model.symbol, kind, plan.volume, at, plan.stop, plan.target, comment = "dom")) }
                                     .onSuccess { r -> if (r.ok) onInfo("${kind.replace('_', ' ')} placed at ${String.format(Locale.UK, "%.${model.spec.digits}f", px)}") else onError(IllegalStateException(r.error)); session.refresh() }
                                     .onFailure(onError)
                             }
@@ -1709,14 +1770,7 @@ fun ChartScreen(
                             }
                         },
                         onReverseLatest = {
-                            val latest = model.positions.lastOrNull { it.symbol.equals(model.symbol, true) }
-                            if (latest != null) {
-                                scope.launch {
-                                    runCatching { session.client.flipPosition(latest.ticket) }
-                                        .onSuccess { onInfo("Flipped ${marketName(model.symbol)} position"); session.refresh() }
-                                        .onFailure(onError)
-                                }
-                            }
+                            model.positions.lastOrNull { it.symbol.equals(model.symbol, true) }?.let(::askReverse)
                         },
                         onClose = { domLadderOpen = false },
                         modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp),
@@ -1724,7 +1778,8 @@ fun ChartScreen(
                 }
                 // Quiet Live Structure & Profit-Protection Radar badge
                 val radarSignals = remember(model.positions, model.markup, model.news, model.symbol, model.nowMs / 15_000L) {
-                    com.golddesk.mobile.chart.ProfitRadar.analyze(model.positions, model.markup, model.news, model.spec, model.nowMs, model.symbol)
+                    com.golddesk.mobile.chart.ProfitRadar.analyze(model.positions, model.markup, model.news, model.spec, model.nowMs, model.symbol,
+                        bid = model.bid, ask = model.ask)
                 }
                 val topRadar = radarSignals.firstOrNull { "${it.ticket}:${it.headline}" != dismissedRadarKey }
                 if (topRadar != null && shown && model.bracketDraft == null && !model.replaySession.active) {
@@ -1734,32 +1789,32 @@ fun ChartScreen(
                             signal = topRadar,
                             digits = model.spec.digits,
                             armed = session.state?.engine?.armed == true,
-                            onTrailSwing = { stop ->
+                            onTrailSwing = { stop -> askMoney("Move the stop?", "The stop on your ${if (pos.isBuy) "▲ buy" else "▼ sell"} of ${marketName(pos.symbol)} moves to ${String.format(Locale.UK, "%.${model.spec.digits}f", stop)}.", "Move stop") {
                                 scope.launch {
                                     runCatching { session.client.mutate(CoreCommands.modifyPosition(pos.ticket, stop, pos.tp)) }
                                         .onSuccess { r ->
                                             if (r.ok) {
                                                 dismissedRadarKey = "${topRadar.ticket}:${topRadar.headline}"
-                                                onInfo("Stop trailed behind swing (${String.format(Locale.UK, "%.${model.spec.digits}f", stop)})")
+                                                onInfo("Stop moved to ${String.format(Locale.UK, "%.${model.spec.digits}f", stop)}")
                                             } else onError(IllegalStateException(r.error))
                                             session.refresh()
                                         }
                                         .onFailure(onError)
                                 }
-                            },
+                            } },
                             onBankHalf = {
                                 val vol = Sizing.roundVolume(model.spec, pos.volume / 2.0)
-                                scope.launch {
+                                askMoney("Close half?", "Closes ${String.format(Locale.UK, "%.2f", vol)} of your ${String.format(Locale.UK, "%.2f", pos.volume)} lots of ${marketName(pos.symbol)} at market.", "Close half") { scope.launch {
                                     runCatching { session.client.mutate(CoreCommands.close(pos.ticket, vol)) }
                                         .onSuccess { r ->
                                             if (r.ok) {
                                                 dismissedRadarKey = "${topRadar.ticket}:${topRadar.headline}"
-                                                onInfo("Banked 50% (${String.format(Locale.UK, "%.2f", vol)}L)")
+                                                onInfo("Closed ${String.format(Locale.UK, "%.2f", vol)} lots")
                                             } else onError(IllegalStateException(r.error))
                                             session.refresh()
                                         }
                                         .onFailure(onError)
-                                }
+                                } }
                             },
                             onDismiss = { dismissedRadarKey = "${topRadar.ticket}:${topRadar.headline}" },
                             modifier = Modifier.align(Alignment.TopCenter).padding(top = 36.dp),
@@ -1888,10 +1943,18 @@ fun ChartScreen(
                 WorkspaceTabs(current, listOf("Studies", "View", "Draw", "Trade")) { toolsTab = it }
                 when (current) {
                     "Studies" -> {
-                        ChartLayersSheet(model = model, prefs = prefs, onDone = { toolsTab = null; drawingEditorId = model.selectedId }, onPastTrades = { pastOn = it },
+                        if (studyTarget == null) MyScripts(activePineScripts, parts, prefs, onOpenPineStudio?.let { open -> { toolsTab = null; open(null) } }, onOpenMarketplace?.let { open -> { toolsTab = null; open() } }, onInfo)
+                        ChartLayersSheet(model = model, prefs = prefs,
+                            onPlace = { place ->
+                                if (place.box == null) saveBox(place.id, ChartBox.first(model.studyBoxes.size))
+                                model.tool = null; model.crosshair = null; model.crosshairAnchor = null
+                                model.selectedBox = place.id; toolsTab = null; model.touch()
+                            },
+                            onDone = { toolsTab = null; drawingEditorId = model.selectedId }, onPastTrades = { pastOn = it },
                             onNewsChanged = { newsTrigger++ },
                             openSettings = studyTarget, onSettingsClosed = { studyTarget = null })
-                        Row(Modifier.fillMaxWidth().heightIn(min = MinTap), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.runtime.CompositionLocalProvider(LocalSettingsPage provides SettingsIndex.page("Studies")) {
+                        Row(Modifier.fillMaxWidth().settingSpot("Compare with").heightIn(min = MinTap), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Compare with", style = MaterialTheme.typography.bodyLarge)
                                 Text(
@@ -1912,8 +1975,9 @@ fun ChartScreen(
                                 }
                             }
                         }
+                        }
                     }
-                    "View" -> {
+                    "View" -> SettingsSearch(SettingsIndex.page("Chart settings"), onLeave = { toolsTab = null }) {
                         ChartControls(
                             model,
                             onStyle = { prefs.lineChart = it },
@@ -1924,7 +1988,7 @@ fun ChartScreen(
                         )
                         // Pinch and scroll set how many candles show; this is the
                         // exact number, for when you want one.
-                        Row(Modifier.fillMaxWidth().heightIn(min = MinTap), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().settingSpot("Candles shown").heightIn(min = MinTap), verticalAlignment = Alignment.CenterVertically) {
                             Text("Candles shown", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                             var countMenu by remember { mutableStateOf(false) }
                             Box {
@@ -1947,16 +2011,7 @@ fun ChartScreen(
                                 }
                             }
                         }
-                        SectionTitle("Charts at once")
-                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (n in 1..SplitLayout.MAX_PANES) FilterChip(
-                                selected = split.panes.size == n,
-                                onClick = { split = split.withCount(n, symbols) },
-                                label = { Text(when (n) { 1 -> "One chart"; 4 -> "4, 2×2 grid"; else -> "$n, stacked" }) },
-                                modifier = Modifier.heightIn(min = MinTap),
-                            )
-                            if (split.panes.size > 1) TextButton(onClick = { split = split.equalHeights() }, modifier = Modifier.heightIn(min = MinTap)) { Text("Equal heights") }
-                        }
+                        SettingsLink("Layout", "Buy and Sell bar, one to four charts, and what shows on the chart", onClick = { toolsTab = null; parts.layoutOpen = true })
                         SettingsLink("Market data", "Sales, profit, price check and news for this market", onClick = { toolsTab = null; infoOpen = true })
                         SettingsLink("Saved views", "Save this chart, or open one you saved on any of your apps", onClick = { toolsTab = null; savedViewsOpen = true })
                         SettingsLink("Ask your computer's AI", "Use the AI on your own computer with this chart", onClick = {
@@ -1972,7 +2027,7 @@ fun ChartScreen(
                         }
                         val brokerTime = model.nowMs / 1000 + model.serverOffsetSeconds
                         KeyValue("Broker time", String.format(Locale.UK, "%02d:%02d", (brokerTime % 86_400) / 3600, (brokerTime % 3600) / 60))
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.settingSpot("Keep screen awake on chart").padding(top = 6.dp)) {
                             Column(Modifier.weight(1f)) {
                                 Text("Keep screen awake on chart", style = MaterialTheme.typography.bodyMedium)
                                 Text("Prevents the phone display from dimming while watching live price action", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1981,7 +2036,7 @@ fun ChartScreen(
                         }
                         SectionTitle("Touch controls")
                         Hint("Drag to pan · pinch to zoom · drag past the left edge for earlier candles · hold and drag to inspect a candle.")
-                        Hint("Drag the price axis to scale it. Tap a drawing to edit; drag it to move. Tap empty space for the quick wheel.")
+                        Hint("Drag the price axis to scale it. Tap a drawing to edit; drag it to move. Tap empty space for the quick panel.")
                     }
                     "Draw" -> {
                         Hint("Pick a tool, then tap the chart: ${DrawWords.TAPS}")
@@ -2033,23 +2088,14 @@ fun ChartScreen(
                         SettingsLink("DOM scalp ladder", if (domLadderOpen) "Open on this chart" else "1-tap Bid/Ask limit ladder over the candles", onClick = { toolsTab = null; domLadderOpen = !domLadderOpen })
                         SettingsLink("One-tap size, stop and target", "What a tap on Sell or Buy sends", onClick = { toolsTab = null; showTradeSettings = true })
                         SettingsLink("Positions on this chart", "Move a stop or close from a list", onClick = { toolsTab = null; sheetOpen = true })
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Show the buy and sell bar", Modifier.weight(1f))
-                            Switch(checked = showOrderBar, onCheckedChange = { showOrderBar = it; prefs.showOrderBar = it })
-                        }
-                        Text("Where Sell and Buy sit", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for ((key, label) in listOf("top" to "Top", "bottom" to "Bottom", "chart" to "On the chart")) {
-                                FilterChip(selected = orderBarPosition == key, onClick = { orderBarPosition = key; prefs.orderBarPosition = key },
-                                    label = { Text(label) }, modifier = Modifier.heightIn(min = MinTap))
-                            }
-                        }
-                        Hint(when (orderBarPosition) { "top" -> "A bar under the chart toolbar, as in MT5."; "bottom" -> "A bar above the tabs, in the thumb zone."; else -> "Two prices over the bottom left of the chart, so the candles keep the screen. Tap the size between them to change it." })
+                        SettingsLink("Layout", "Where Sell and Buy sit, or hide them", onClick = { toolsTab = null; parts.layoutOpen = true })
                     }
                 }
             }
         }
     }
+    ChartPartsSheets(model, parts, session, stopRule, charts = split.panes.size, onCharts = { split = split.withCount(it, symbols) },
+        onEqualHeights = { split = split.equalHeights() }, onFullTicket = { ticket = TicketPrefill(buy = true, type = "limit") })
     if (addMarketOpen) AddMarketSheet(
         all = session.state?.specs?.keys.orEmpty().filter { !markets.restricted || markets.allows(it) },
         shown = symbols, labelOf = { markets.label(it) },
@@ -2255,7 +2301,7 @@ fun ChartScreen(
                         )
                         scope.launch { runCatching { com.golddesk.mobile.hub.ChartWorkspaceSync.sync(workspaceCtx, prefs) } }
                         computerChat = null
-                        onInfo("Added \"${s.title}\" to chart — synced across devices")
+                        onInfo("Added \"${s.title}\" to the chart.")
                     }
                 }
             },
@@ -2323,7 +2369,7 @@ fun ChartScreen(
         if (pos == null && ord == null) { tagCloseAsk = null; return@let }
         val what = if (pos != null) TradeTags.positionTagText(pos.isBuy, pos.volume, pos.net, session.state?.currency)
             else TradeTags.pendingTagText(ord!!.kind, ord.isBuy, ord.volume)
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { tagCloseAsk = null },
             title = { Text(if (pos != null) "Close this position?" else "Cancel this order?") },
             text = { Text("${model.symbol} $what") },
@@ -2346,7 +2392,7 @@ fun ChartScreen(
     // A partial line, pressed: the way to remove it (dragging moves it).
     partialMenu?.let { line ->
         val priceText = String.format(Locale.UK, "%.${model.spec.digits}f", line.price)
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { partialMenu = null },
             title = { Text(line.label + " at " + priceText) },
             text = { Text("Drag the line to move it. " + com.golddesk.mobile.chart.PartialLines.NOTE) },
@@ -2402,8 +2448,8 @@ fun ChartScreen(
         ModalBottomSheet(onDismissRequest = { showTradeSettings = false }) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
                 QuickTradeSettings(prefs, model.symbol, label = markets.label(model.symbol)) {
-                    tradeDefaults = prefs.quickTrade(model.symbol); oneClick = prefs.oneClick
-                    attachProtection = prefs.quickTradeProtection; showTradeSettings = false
+                    tradeDefaults = prefs.quickTrade(model.symbol); parts.oneClick = prefs.oneClick
+                    attachProtection = prefs.quickTradeProtection; quickChangeUnread = prefs.quickTradeChangeUnread; showTradeSettings = false
                 }
             }
         }
@@ -2438,9 +2484,9 @@ fun ChartScreen(
     )
     val t = ticket
     if (t != null) {
-        ModalBottomSheet(onDismissRequest = { ticket = null }) {
+        ModalBottomSheet(onDismissRequest = { ticket = null }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                TicketSheet(session = session, symbol = model.symbol, prefill = t, defaults = tradeDefaults, onRiskPctChanged = { prefs.riskPct = it }, onDone = { ticket = null }, onError = onError, onInfo = onInfo)
+                TicketSheet(session = session, symbol = model.symbol, prefill = t, defaults = tradeDefaults, presetStops = attachProtection, onRiskPctChanged = { prefs.riskPct = it }, onDone = { ticket = null }, onError = onError, onInfo = onInfo)
             }
         }
     }
@@ -2575,11 +2621,20 @@ private fun PositionsSheet(model: ChartModel, session: CoreSession, groupActions
 
 @Composable
 private fun OrderBar(
+    /** Buy or Sell pulled onto the chart: [onDrop] gets the price it was let go at. */
+    drag: OrderDrag,
+    onDrop: (Boolean, Double) -> Unit,
     model: ChartModel,
     session: CoreSession,
     defaults: QuickTradeDefaults,
     oneClick: Boolean,
+    /** Asks about one-click first when it has never been answered; true when it asked, and then nothing is sent. */
+    asksOneClick: () -> Boolean,
     attachProtection: Boolean,
+    /** The trader's rule that asks for a stop here. With none set up, Buy and Sell open the ticket to ask for it. */
+    stopRule: String?,
+    /** Quick trades stopped carrying a stop and target by themselves, and this trader has not read that yet. */
+    changed: Boolean,
     onSettings: () -> Unit,
     expanded: Boolean,
     /** Under the toolbar (its divider below) rather than above the tabs (its divider above). */
@@ -2607,8 +2662,12 @@ private fun OrderBar(
     val buyPlan = quickTradePlan(defaults, spec, equity, quote?.ask ?: 0.0, true, attachProtection)
     val sellPlan = quickTradePlan(defaults, spec, equity, quote?.bid ?: 0.0, false, attachProtection)
 
+    // Sends on the tap. Otherwise the tap opens the ticket, which asks for a stop when a rule or sizing by risk needs one.
+    val direct = oneClick && !changed && (attachProtection || stopRule == null && defaults.mode == "lots")
+
     fun send(buy: Boolean) {
-        if (!oneClick) { onTicket(buy, null); return }
+        if (asksOneClick()) return
+        if (!direct) { onTicket(buy, null); return }
         if (!canSend || sending) return
         val symbol = model.symbol
         val plan = if (buy) buyPlan else sellPlan
@@ -2620,8 +2679,8 @@ private fun OrderBar(
                 val what = "${if (buy) "Buy" else "Sell"} $symbol ${com.golddesk.mobile.trading.TradeMath.format(volume)} lots"
                 val state = runCatching { session.client.oneClick(CoreCommands.market(symbol, buy, volume, plan.stop, plan.target, "oneclick")) }
                     .fold({ com.golddesk.mobile.data.SendState.of(it) }, { com.golddesk.mobile.data.SendState.of(it) })
-                if (state is com.golddesk.mobile.data.SendState.Refused) onError(IllegalStateException("$what: ${state.words()}"))
-                else onInfo("$what: ${state.words()}")
+                if (state is com.golddesk.mobile.data.SendState.Refused) onError(IllegalStateException("$what: ${state.words(session.paper != null)}"))
+                else onInfo("$what: ${state.words(session.paper != null)}")
                 session.refresh()
             } finally { sending = false }
         }
@@ -2633,11 +2692,11 @@ private fun OrderBar(
     // MT5's shape: Sell price | size stepper | Buy price, one compact row under
     // the toolbar or in the thumb zone. Hold either price for the full ticket (New trade).
     val priceWidth = if (floating) Modifier.widthIn(min = 100.dp).heightIn(min = MinTap) else null
-    Row((if (floating) Modifier else Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (compact) 2.dp else 4.dp)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row((if (floating) Modifier else Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         PriceButton(
             label = Glyph.DOWN + " Sell", price = quote?.bid ?: 0.0, live = freshQuote, digits = d, color = LossRed,
-            enabled = if (oneClick) canSend && sellPlan.error == null else !sending,
-            onClick = { send(false) }, onLongClick = { onTicket(false, null) }, modifier = priceWidth ?: Modifier.weight(1f),
+            enabled = if (direct) canSend && sellPlan.error == null else !sending,
+            onClick = { send(false) }, onLongClick = { onTicket(false, null) }, modifier = (priceWidth ?: Modifier.weight(1f)).dragsOrder(drag, model, false, onDrop),
         )
 
         // Size, with MT5's minus / plus either side of it. Stepping by the
@@ -2661,7 +2720,7 @@ private fun OrderBar(
                 modifier = Modifier.heightIn(min = MinTap).then(if (floating) Modifier.background(MaterialTheme.colorScheme.background.copy(alpha = 0.8f), RoundedCornerShape(Radius.control)) else Modifier)) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(sizeText(defaults), style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
-                    Text(when (defaults.mode) { "lots" -> "lots ⌄"; "percent" -> "risk ⌄"; else -> "cash ⌄" }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(barCaption(defaults, oneClick, attachProtection), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             DropdownMenu(expanded = sizeMenu, onDismissRequest = { sizeMenu = false }) {
@@ -2689,8 +2748,8 @@ private fun OrderBar(
 
         PriceButton(
             label = Glyph.UP + " Buy", price = quote?.ask ?: 0.0, live = freshQuote, digits = d, color = ProfitGreen,
-            enabled = if (oneClick) canSend && buyPlan.error == null else !sending,
-            onClick = { send(true) }, onLongClick = { onTicket(true, null) }, modifier = priceWidth ?: Modifier.weight(1f),
+            enabled = if (direct) canSend && buyPlan.error == null else !sending,
+            onClick = { send(true) }, onLongClick = { onTicket(true, null) }, modifier = (priceWidth ?: Modifier.weight(1f)).dragsOrder(drag, model, true, onDrop),
         )
     }
     // One line, only when it has something to say: why the prices cannot be
@@ -2705,7 +2764,7 @@ private fun OrderBar(
         sending -> "Placing trade…"
         !session.connected -> "Account offline"
         // Disarmed state is already shown cleanly in the top DeskStatusStrip — no duplicate line needed.
-        armed && freshQuote && oneClick -> sellPlan.error ?: buyPlan.error
+        armed && freshQuote && direct -> sellPlan.error ?: buyPlan.error
         else -> null
     }
     newsSoon?.takeIf { !compact }?.let { (ev, mins) ->
@@ -2715,6 +2774,14 @@ private fun OrderBar(
     note?.takeIf { !compact || sending }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis, modifier = noteBack.padding(start = if (floating) 6.dp else 12.dp, end = 12.dp, bottom = 4.dp)) }
     if (top && !floating) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
 }
+
+/** Under the size: what the number is, and what a tap will do that cannot be seen from the prices. */
+private class MoneyAsk(val title: String, val text: String, val action: String, val go: () -> Unit)
+
+internal fun barCaption(d: QuickTradeDefaults, oneClick: Boolean, protection: Boolean): String = listOfNotNull(
+    if (oneClick) "1-click" else when (d.mode) { "lots" -> "lots"; "percent" -> "risk"; else -> "cash" },
+    if (protection) (if (d.targetDistance > 0) "SL+TP" else "SL") else null,
+).joinToString(" ") + " ⌄"
 
 /** The bar's size as a number: lots, percent of equity or cash at risk. */
 private fun sizeText(d: QuickTradeDefaults): String = when (d.mode) {
@@ -2744,7 +2811,7 @@ internal fun withSize(d: QuickTradeDefaults, value: Double, step: Double, floor:
 private fun TypeSizeDialog(defaults: QuickTradeDefaults, onDismiss: () -> Unit, onSave: (Double) -> Unit) {
     var text by remember { mutableStateOf(sizeText(defaults).trimEnd('%')) }
     val value = text.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it.isFinite() }
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Trade size") },
         text = {
@@ -2848,7 +2915,7 @@ private fun SideButton(buy: Boolean, price: Double, digits: Int, modifier: Modif
         modifier = modifier.heightIn(min = MinTap).clip(RoundedCornerShape(Radius.control)).clickable(onClickLabel = if (buy) "Buy" else "Sell", onClick = onClick),
     ) {
         Column(Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (buy) "Buy" else "Sell", style = MaterialTheme.typography.labelLarge, color = ink)
+            Text(if (buy) Glyph.UP + " Buy" else Glyph.DOWN + " Sell", style = MaterialTheme.typography.labelLarge, color = ink)
             Text(if (price > 0) String.format(Locale.UK, "%.${digits}f", price) else "—", style = MaterialTheme.typography.titleLarge, color = ink, maxLines = 1)
         }
     }

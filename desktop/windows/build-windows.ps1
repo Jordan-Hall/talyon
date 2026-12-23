@@ -30,6 +30,11 @@ if (-not [string]::IsNullOrWhiteSpace($BrandDir) -and (Test-Path (Join-Path $Bra
     if (Test-Path $candIcon) { $IconPath = $candIcon }
 }
 
+if (-not $IconPath) {
+    $own = Join-Path $Root "design\brands\$BrandId\app.ico"
+    if (Test-Path $own) { $IconPath = $own }
+}
+
 Write-Host "==> Building Rust native library (talyon-desktop-ffi, Direct3D Instanced 240fps + Auto-Updater)"
 cargo build --manifest-path "$Root\Cargo.toml" -p talyon-desktop-ffi -p talyon-ai-harness --release
 $CargoTarget = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$Root\target" }

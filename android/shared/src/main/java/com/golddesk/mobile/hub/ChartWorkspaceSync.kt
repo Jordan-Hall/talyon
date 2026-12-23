@@ -1,6 +1,7 @@
 package com.golddesk.mobile.hub
 
 import android.content.Context
+import com.golddesk.mobile.chart.ChartBoxStore
 import com.golddesk.mobile.chart.Drawing
 import com.golddesk.mobile.data.Prefs
 import kotlinx.coroutines.CancellationException
@@ -13,7 +14,10 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -55,6 +59,14 @@ data class ChartWorkspacePayload(
     @SerialName("chart_compare") val chartCompare: String = "",
     @SerialName("rust_studies") val rustStudies: List<String> = emptyList(),
     @SerialName("pine_scripts") val pineScripts: List<SyncedPineChartScript> = emptyList(),
+    // As they came: a box another app wrote wrongly must not stop the rest being read.
+    @SerialName(ChartWorkspaceMerge.VOLUME_BOX) val volumeBox: JsonElement = JsonNull,
+    @SerialName(ChartWorkspaceMerge.STUDY_BOXES) val studyBoxes: JsonElement = JsonNull,
+    @SerialName(ChartWorkspaceMerge.TRADE_BAR) val tradeBar: JsonElement = JsonNull,
+    @SerialName(ChartWorkspaceMerge.HIDDEN) val hidden: JsonElement = JsonNull,
+    @SerialName(ChartWorkspaceMerge.SHOW) val show: JsonElement = JsonNull,
+    @SerialName(ChartWorkspaceMerge.STUDY_VALUES) val studyValues: JsonElement = JsonNull,
+    @SerialName(ChartWorkspaceMerge.PINE_OFF) val pineOff: JsonElement = JsonNull,
 )
 
 data class ChartWorkspaceEnvelope(
@@ -89,6 +101,13 @@ object ChartWorkspaceSync {
         chartCompare = prefs.chartCompare,
         rustStudies = prefs.rustStudies.sorted(),
         pineScripts = decodePineScripts(prefs.pineChartScriptsJson),
+        volumeBox = ChartBoxStore.element(prefs.chartVolumeBox) ?: JsonNull,
+        studyBoxes = ChartBoxStore.element(prefs.chartStudyBoxes) ?: JsonNull,
+        tradeBar = prefs.tradeBarPlace?.let { JsonPrimitive(it) } ?: JsonNull,
+        hidden = ChartBoxStore.element(prefs.chartHidden) ?: JsonNull,
+        show = ChartBoxStore.element(prefs.chartShow) ?: JsonNull,
+        studyValues = ChartBoxStore.element(prefs.chartStudyValues) ?: JsonNull,
+        pineOff = ChartBoxStore.element(prefs.pineOffJson) ?: JsonNull,
     )
 
     fun applyToLocal(prefs: Prefs, ws: ChartWorkspacePayload) {
@@ -106,6 +125,13 @@ object ChartWorkspaceSync {
         prefs.chartCompare = ws.chartCompare
         prefs.rustStudies = ws.rustStudies.toSet()
         prefs.pineChartScriptsJson = encodePineScripts(ws.pineScripts)
+        prefs.chartVolumeBox = if (ws.volumeBox is JsonNull) "" else ws.volumeBox.toString()
+        prefs.chartStudyBoxes = if (ws.studyBoxes is JsonNull) "" else ws.studyBoxes.toString()
+        prefs.tradeBarPlace = (ws.tradeBar as? JsonPrimitive)?.contentOrNull
+        prefs.chartHidden = if (ws.hidden is JsonNull) "" else ws.hidden.toString()
+        prefs.chartShow = if (ws.show is JsonNull) "" else ws.show.toString()
+        prefs.chartStudyValues = if (ws.studyValues is JsonNull) "" else ws.studyValues.toString()
+        prefs.pineOffJson = if (ws.pineOff is JsonNull) "" else ws.pineOff.toString()
     }
 
     fun parseEnvelope(raw: String): ChartWorkspaceEnvelope {
@@ -135,7 +161,7 @@ object ChartWorkspaceSync {
 
     fun onRemoteNotice() { _changed.tryEmit(Unit) }
 
-    private fun encode(ws: ChartWorkspacePayload) = JsonObject(
+    internal fun encode(ws: ChartWorkspacePayload) = JsonObject(
         json.encodeToJsonElement(ChartWorkspacePayload.serializer(), ws).jsonObject - "htf_overlays",
     )
 

@@ -3,6 +3,7 @@
 import {
   array,
   bool,
+  nullable,
   num,
   object,
   str,
@@ -25,14 +26,17 @@ export const ukSupportDecoder = object({
   note: text,
 });
 
+/** A lesson as the hub keeps it (`TrainingLesson` in crates/talyon-hub/src/training.rs). */
 export const lessonDecoder = object({
   id: str,
   title: str,
   minutes: withDefault(num, 6),
+  format: withDefault(str, "read"),
   summary: text,
-  body: text,
-  video_url: withDefault(str, ""),
-  key_takeaways: withDefault(array(str), []),
+  body_md: text,
+  video_url: text,
+  drill_id: text,
+  starter_pine: text,
 });
 
 export const quizQuestionDecoder = object({
@@ -47,16 +51,15 @@ export const trackDecoder = object({
   slug: str,
   title: str,
   subtitle: text,
-  badge: text,
-  free: withDefault(bool, false),
+  free_public: withDefault(bool, false),
   custom: withDefault(bool, false),
-  published: withDefault(bool, true),
-  estimated_minutes: withDefault(num, 20),
+  /** Null from a hub that does not say. */
+  published: withDefault(nullable(bool), null),
+  est_minutes: withDefault(num, 20),
   lessons: withDefault(array(lessonDecoder), []),
   quiz_id: text,
   quiz_pass_pct: withDefault(num, 80),
   quiz_questions: withDefault(array(quizQuestionDecoder), []),
-  drill_id: withDefault(str, ""),
 });
 
 export const trainingStateDecoder = object({
@@ -137,6 +140,15 @@ export const riskReviewsDecoder = object({
 export type UkSupportResource = Infer<typeof ukSupportDecoder>;
 export type TrainingLesson = Infer<typeof lessonDecoder>;
 export type TrainingTrack = Infer<typeof trackDecoder>;
+
+/** The first practice a track's lessons offer, or "" when it has none. */
+export const trackDrill = (t: TrainingTrack): string => t.lessons.find((l) => l.drill_id)?.drill_id ?? "";
+
+/** A lesson in the shape the hub takes: what is empty is left out. */
+export function lessonForHub(l: TrainingLesson) {
+  const { video_url, drill_id, starter_pine, ...rest } = l;
+  return { ...rest, ...(video_url && { video_url }), ...(drill_id && { drill_id }), ...(starter_pine && { starter_pine }) };
+}
 export type TrainingState = Infer<typeof trainingStateDecoder>;
 export type QuizAttemptResult = Infer<typeof quizResultDecoder>;
 export type CoachReport = Infer<typeof coachDecoder>;

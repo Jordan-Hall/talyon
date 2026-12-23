@@ -2,17 +2,26 @@ import DeskKit
 import SwiftUI
 
 /// Open positions and pending orders as position cards: how each is doing,
-/// its levels drawn to scale, what the desk does next, and the four things
+/// its levels drawn to scale, what happens next, and the four things
 /// you do to a moving trade, each behind a confirming sheet.
 struct TradesView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var hub: HubModel
+    @EnvironmentObject private var desk: ChartDesk
     @State private var pendingTab = false
     @State private var symbol = ""
     @State private var sheet: TradeSheetItem?
     @State private var confirmCloseInProfit = false
     @State private var closingInProfit = false
     @State private var closeInProfitNote: String?
+    @State private var askMoveWinners = false
+    /// The account that was on show when the question was asked.
+    @State private var moveWinnersFor: AccountKey?
+    @State private var movingWinners = false
+    @State private var byItself: ByItself?
+    @State private var flipping: ByItself?
+    @State private var flipBusy = false
+    private struct ByItself: Identifiable { var trade: ManagedTrade; var account: AccountKey; var id: String { trade.id } }
 
     var body: some View {
         let state = model.state
@@ -22,11 +31,9 @@ struct TradesView: View {
         let symbols = markets.offer(Array(Set(positions.map(\.symbol) + orders.map(\.symbol))).sorted())
         let trades = pendingTab ? orders.map { ManagedTrade(order: $0) } : positions.map { ManagedTrade(position: $0) }
         let shown = trades.filter { symbol.isEmpty || $0.symbol == symbol }
-        let plans = deskPlans(model.signals)
-        let armed = state?.engine.armed == true
-        let locked: String? = !model.connected
-            ? "Trade changes wait until the engine answers again."
-            : (armed ? nil : "Arm the engine on the Engine page to change trades.")
+        // Channels trade the MT5 account only.
+        let plans = deskPlans(model.onPaper ? SignalsState() : model.signals)
+        let locked = model.tradingLocked
 
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
@@ -35,6 +42,7 @@ struct TradesView: View {
                 if !inProfit.isEmpty {
                     Button(role: .destructive) { confirmCloseInProfit = true } label: {
                         Text(closingInProfit ? "Closing…" : "Close all in profit (\(inProfit.count))…")
+                            .textRole(.labelL).frame(maxWidth: .infinity, minHeight: Theme.minTap)
                     }
                     .buttonStyle(.bordered)
                     .disabled(locked != nil || closingInProfit)
@@ -45,12 +53,24 @@ struct TradesView: View {
                         Text("Every open position with net profit above zero closes at market.")
                     }
                 }
+                if !inProfit.isEmpty {
+                    Button { moveWinnersFor = model.account; if desk.oneClick(model.account) { moveWinners() } else { askMoveWinners = true } } label: {
+                        Text(movingWinners ? "Moving\u{2026}" : MoveWinnersWords.title + (desk.oneClick(model.account) ? "" : "\u{2026}"))
+                            .textRole(.labelL).frame(maxWidth: .infinity, minHeight: Theme.minTap)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(locked != nil || movingWinners || closingInProfit)
+                    .confirmationDialog(MoveWinnersWords.ask(inProfit.count), isPresented: $askMoveWinners, titleVisibility: .visible) {
+                        Button("Move the stops") { moveWinners() }
+                        Button("Leave them", role: .cancel) {}
+                    } message: { Text(MoveWinnersWords.about) }
+                }
                 if let note = closeInProfitNote {
                     Text(note).textRole(.labelM).foregroundStyle(Theme.textMuted)
                 }
-                PendingBrokerRequestsView()
+                if !model.onPaper { PendingBrokerRequestsView() }
                 ChoiceBar(options: [(value: false, label: "Positions (\(positions.count))"),
-                                    (value: true, label: "Pending (\(orders.count))")],
+                                    (value: true, label: "Waiting (\(orders.count))")],
                           selection: $pendingTab)
                 if symbols.count > 1 || !symbol.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -63,13 +83,15 @@ struct TradesView: View {
                     }
                 }
                 if shown.isEmpty {
-                    EmptyCard(title: pendingTab ? "No pending orders" : "No open positions",
+                    EmptyCard(title: pendingTab ? "No waiting orders" : "No open positions",
                               message: !symbol.isEmpty
                                 ? "Nothing open on \(marketName(markets.label(symbol))). Choose All markets to see every trade."
                                 : pendingTab
                                     ? "An order waiting to fill shows here, from a signal, the chart or MT5."
                                     : "A trade shows here the moment the broker fills it, from a signal, the chart or MT5.")
                 }
+                MergedTradesCard()
+                if pendingTab { LinkedOrdersCard(orders: orders); OrderGuardsCard(orders: orders) }
                 // Cards keep their own clock, so "price not live" appears
                 // even when a frozen feed sends nothing.
                 TimelineView(.periodic(from: .now, by: 5)) { context in
@@ -78,11 +100,22 @@ struct TradesView: View {
                         ForEach(shown) { t in
                             PositionCard(trade: t, spec: state?.specs[t.symbol], quote: model.quotes[t.symbol], nowMs: nowMs,
                                          currency: state?.currency ?? "", label: markets.label(t.symbol),
-                                         plan: plans[t.ticket], locked: locked) { action in
-                                if let state {
-                                    sheet = TradeSheetItem(trade: t, action: action, account: MobileAccount(state),
+                                         plan: plans[t.ticket], locked: locked, paper: model.onPaper) { action in
+                                if let state, let key = model.account {
+                                    sheet = TradeSheetItem(trade: t, action: action, key: key, account: MobileAccount(state),
                                         receiptScope: BrokerReceiptScope.capture(brand: model.brand.id, accountMode: state.accountMode, source: hub.historySource))
                                 }
+                            }
+                            if !t.pending {
+                                WideButton(flipBusy ? "Reversing\u{2026}" : desk.oneClick(model.account) ? "Reverse" : "Reverse\u{2026}") {
+                                    guard let key = model.account else { return }
+                                    if desk.oneClick(key) { flip(t, key) } else { flipping = ByItself(trade: t, account: key) }
+                                }
+                                .disabled(locked != nil || flipBusy)
+                                .accessibilityHint("Closes this trade and opens the other way")
+                            }
+                            if !model.onPaper, model.client != nil {
+                                WideButton("What it does by itself\u{2026}") { if let key = model.account { byItself = ByItself(trade: t, account: key) } }
                             }
                         }
                     }
@@ -104,46 +137,69 @@ struct TradesView: View {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
             }
         }
+        .confirmationDialog(flipping.map { "Reverse \(marketName(model.markets.label($0.trade.symbol)))?" } ?? "",
+                            isPresented: Binding(get: { flipping != nil }, set: { if !$0 { flipping = nil } }), titleVisibility: .visible, presenting: flipping) { item in
+            Button("Reverse", role: .destructive) { flip(item.trade, item.account) }
+            Button("Keep it as it is", role: .cancel) {}
+        } message: { item in Text(FlipWords.ask(item.trade, paper: item.account.isPaper)) }
+        .sheet(item: $byItself) { item in TradeAutomationSheet(trade: item.trade, account: item.account).environmentObject(model).sheetRoom(height: 680) }
         .sheet(item: $sheet) { item in
             TradeActionSheet(item: item, spec: model.state?.specs[item.trade.symbol])
                 .environmentObject(model)
+                .environmentObject(hub)
                 .presentationDetents([.large])
+                .sheetRoom(height: 680)
         }
     }
 
-    /// Close each position in profit at market, one request per ticket,
-    /// through the same trade-action path the close sheet uses.
+    /// Closes each position in profit at the market, one request for each, the
+    /// same way the close sheet does. It stops at one whose answer is lost.
     private func closeAllInProfit(_ picked: [CorePosition]) {
-        guard !closingInProfit, let client = model.client, let state = model.state else { return }
-        let account = MobileAccount(state)
+        guard !closingInProfit, let account = model.account else { return }
         closingInProfit = true
         closeInProfitNote = nil
         Task {
             var closed = 0
             var problems: [String] = []
             for p in picked {
-                do {
-                    let body = try TradeActionRequest(account: account, trade: ManagedTrade(position: p), operation: .close).json()
-                    let result = try await client.tradeAction(body)
-                    if result.ok { closed += 1 } else { problems.append(result.error.isEmpty ? "no reason given" : result.error) }
-                } catch let e as DeskError {
-                    problems.append(TradeWords.problem(e))
-                } catch {
-                    problems.append(error.localizedDescription)
-                }
+                // It may have turned while the others were closing.
+                guard let now = model.state?.positions.first(where: { $0.ticket == p.ticket }), now.net > 0 else { continue }
+                let result = await model.changeTrade(ManagedTrade(position: now), .close, on: account)
+                if result.isDone { closed += 1 } else { problems.append(result.words) }
+                if case .unsure = result { break }
             }
-            closeInProfitNote = problems.isEmpty
-                ? "Closed \(closed) of \(picked.count). The broker took the closes."
-                : "Closed \(closed) of \(picked.count). Not closed: \(problems.joined(separator: "; ")). Refresh before trying again."
-            closingInProfit = false
             await model.refresh()
+            closeInProfitNote = "Closed \(closed) of \(picked.count)." + (problems.isEmpty ? "" : " " + problems.joined(separator: " "))
+            closingInProfit = false
+        }
+    }
+
+    private func flip(_ trade: ManagedTrade, _ account: AccountKey) {
+        guard !flipBusy else { return }
+        flipBusy = true
+        closeInProfitNote = nil
+        Task {
+            let words = await model.flip(trade, on: account).words
+            closeInProfitNote = words
+            Device.say(words)
+            flipBusy = false
+        }
+    }
+
+    private func moveWinners() {
+        guard !movingWinners, let account = moveWinnersFor else { return }
+        movingWinners = true
+        closeInProfitNote = nil
+        Task {
+            closeInProfitNote = await model.moveWinners(on: account).words
+            movingWinners = false
         }
     }
 
     @ViewBuilder private func summary(_ state: CoreState?, positions: [CorePosition]) -> some View {
         let net = positions.reduce(0) { $0 + $1.net }
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            Text("Open P&L").textRole(.labelM).foregroundStyle(Theme.textMuted)
+            Text("Open result").textRole(.labelM).foregroundStyle(Theme.textMuted)
             if let state {
                 MoneyText(value: net, currency: state.currency, role: .display)
                 HStack {
@@ -166,7 +222,8 @@ enum TradeAction: String {
 struct TradeSheetItem: Identifiable {
     var trade: ManagedTrade
     var action: TradeAction
-    /// The account the owner was looking at when the sheet opened.
+    /// The account the trader was looking at when the sheet opened.
+    var key: AccountKey
     var account: MobileAccount
     var receiptScope: BrokerReceiptScope
 
@@ -183,8 +240,9 @@ struct PositionCard: View {
     /// The market as the brand names it (DXY for USDX).
     var label: String
     var plan: DeskPlan?
-    /// Why no action can be taken now, or nil when the desk is armed and answering.
+    /// Why no action can be taken now, or nil.
     var locked: String?
+    var paper = false
     var onAction: (TradeAction) -> Void
 
     var body: some View {
@@ -196,7 +254,6 @@ struct PositionCard: View {
             let p = trade.buy ? quote.bid : quote.ask
             return p > 0 ? p : 0
         }()
-        let noStop = trade.sl <= 0 && !trade.pending
         let limits = spec?.tradeLimits
         let breakeven = limits.map {
             TradeMath.breakeven(buy: trade.buy, entry: trade.entry, currentStop: trade.sl, bid: quote?.bid ?? 0, ask: quote?.ask ?? 0, limits: $0)
@@ -246,17 +303,16 @@ struct PositionCard: View {
             HStack(alignment: .top, spacing: Theme.Space.m) {
                 LevelCell(label: "Stop",
                           value: trade.sl > 0 ? Format.price(trade.sl, digits: digits) : "None",
-                          detail: trade.sl > 0 ? stopDetail(pip: pip) : "nothing limits the loss",
-                          warn: noStop)
+                          detail: trade.sl > 0 ? stopDetail(pip: pip) : "none set")
                 LevelCell(label: "Entry", value: Format.price(trade.entry, digits: digits),
                           detail: current > 0 ? "now \(Format.price(current, digits: digits))" : "")
                 LevelCell(label: "Target",
                           value: trade.tp > 0 ? Format.price(trade.tp, digits: digits) : "None",
-                          detail: trade.tp > 0 ? TradeLevels.pipText(TradeLevels.pips(buy: trade.buy, from: trade.entry, to: trade.tp, pip: pip)) : "runs on the stop",
+                          detail: trade.tp > 0 ? TradeLevels.pipText(TradeLevels.pips(buy: trade.buy, from: trade.entry, to: trade.tp, pip: pip)) : "none set",
                           trailing: true)
             }
 
-            DeskLine(lines: deskLines(trade, plan: plan, current: current, pip: pip, digits: digits))
+            DeskLine(lines: deskLines(trade, plan: plan, current: current, pip: pip, digits: digits, paper: paper))
 
             if trade.pending {
                 actionRow([
@@ -266,11 +322,11 @@ struct PositionCard: View {
                 if let locked {
                     reason(locked)
                 } else if !trade.editablePending {
-                    reason("This order has a stop-limit or an expiry. Edit it in MT5 so neither is lost.")
+                    reason("This order has a stop-limit or an expiry. Change it in MT5 so neither is lost.")
                 }
             } else {
                 actionRow([
-                    CardActionSpec(label: trade.sl > 0 ? "Move stop" : "Set stop", action: .edit, enabled: writable),
+                    CardActionSpec(label: "Stop, target", action: .edit, enabled: writable),
                     CardActionSpec(label: "Breakeven", action: .breakeven, enabled: writable && fresh && breakeven?.available == true),
                     CardActionSpec(label: "Partial", action: .partial, enabled: writable && canSplit),
                     CardActionSpec(label: "Close…", action: .close, enabled: writable, destructive: true),
@@ -288,7 +344,7 @@ struct PositionCard: View {
         }
         .padding(Theme.Space.l)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(Theme.surface))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(noStop ? Theme.caution : Theme.outline, lineWidth: noStop ? 1.5 : 1))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(Theme.outline))
     }
 
     /// "−60.0 pips · ▼ −17.76" for the stop.
@@ -358,15 +414,14 @@ struct LevelCell: View {
     var label: String
     var value: String
     var detail: String
-    var warn = false
     var trailing = false
 
     var body: some View {
         VStack(alignment: trailing ? .trailing : .leading, spacing: 2) {
             Text(label).textRole(.labelM).foregroundStyle(Theme.textMuted)
-            Text(value).textRole(.titleM).foregroundStyle(warn ? Theme.caution : Theme.text).lineLimit(1).minimumScaleFactor(0.8)
+            Text(value).textRole(.titleM).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.8)
             if !detail.isEmpty {
-                Text(detail).textRole(.bodyS).foregroundStyle(warn ? Theme.caution : Theme.textMuted)
+                Text(detail).textRole(.bodyS).foregroundStyle(Theme.textMuted)
                     .multilineTextAlignment(trailing ? .trailing : .leading)
             }
         }
@@ -375,7 +430,7 @@ struct LevelCell: View {
     }
 }
 
-/// Where the trade came from and what the desk does next.
+/// Where the trade came from and what happens next.
 struct DeskLine: View {
     var lines: [String]
 

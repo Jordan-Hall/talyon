@@ -23,6 +23,22 @@ export const paperPositionDecoder = object({
   comment: text,
 });
 
+export const paperOrderDecoder = object({
+  id: num,
+  account_id: num,
+  symbol: str,
+  kind: str,
+  volume: num,
+  price: num,
+  sl: num,
+  tp: num,
+  created_ms: num,
+  comment: text,
+});
+
+/** A market that can be valued in the account's currency now. */
+export const paperMarketDecoder = object({ symbol: str, digits: num, contract_size: num, per_unit: num });
+
 export const paperTradeDecoder = object({
   id: num,
   account_id: num,
@@ -64,6 +80,8 @@ export const paperAccountDecoder = object({
   /** Open positions with no live price: equity leaves them out and no limit is judged. */
   unpriced: withDefault(num, 0),
   positions: withDefault(array(paperPositionDecoder), []),
+  orders: withDefault(array(paperOrderDecoder), []),
+  markets: withDefault(array(paperMarketDecoder), []),
   recent_trades: withDefault(array(paperTradeDecoder), []),
   created_ms: num,
   updated_ms: num,
@@ -88,6 +106,7 @@ export const paperListDecoder = object({
 });
 
 export type PaperPosition = Infer<typeof paperPositionDecoder>;
+export type PaperOrder = Infer<typeof paperOrderDecoder>;
 export type PaperTrade = Infer<typeof paperTradeDecoder>;
 export type PaperAccount = Infer<typeof paperAccountDecoder>;
 export type PaperSymbolQuote = Infer<typeof paperSymbolDecoder>;
@@ -215,16 +234,37 @@ export class PaperApi {
       side: "buy" | "sell";
       volume?: number;
       risk_pct?: number;
-      sl: number;
-      tp: number;
+      /** Left out, there is none. */
+      sl?: number;
+      tp?: number;
+      /** The price to wait for; without one it fills at once. */
+      price?: number;
       mark_price?: number;
       comment?: string;
+      /** Sent again with the same one, the order is not placed twice. */
+      client_mutation_id?: string;
     },
   ) {
     return this.hub.call(
       `/v1/paper/accounts/${seg(accountId)}/orders`,
       object({ accounts: withDefault(array(paperAccountDecoder), []) }),
       { method: "POST", body },
+    );
+  }
+
+  modifyOrder(accountId: number, orderId: number, body: { price?: number; sl?: number; tp?: number }) {
+    return this.hub.call(
+      `/v1/paper/accounts/${seg(accountId)}/orders/${seg(orderId)}`,
+      object({ accounts: withDefault(array(paperAccountDecoder), []) }),
+      { method: "PATCH", body },
+    );
+  }
+
+  cancelOrder(accountId: number, orderId: number) {
+    return this.hub.call(
+      `/v1/paper/accounts/${seg(accountId)}/orders/${seg(orderId)}`,
+      object({ accounts: withDefault(array(paperAccountDecoder), []) }),
+      { method: "DELETE" },
     );
   }
 

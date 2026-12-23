@@ -169,7 +169,7 @@ object SetupSteps {
     fun lines(facts: SetupFacts, state: FirstRunState): List<SetupLine> = buildList {
         add(
             if (facts.connected) SetupLine(SetupTarget.CONNECT, "Account connected", null, true)
-            else SetupLine(SetupTarget.CONNECT, "Connect your MT5 account", "Nothing can trade without one", false),
+            else SetupLine(SetupTarget.CONNECT, "Connect your MT5 account", "So you can trade with your broker", false),
         )
         if (facts.needsKeepRunning) add(SetupLine(SetupTarget.KEEP_RUNNING, "Allow the app to keep running", "It watches your trades with the screen off", false))
         val rules = facts.rules ?: if (state.rulesAdded) 1 else 0
@@ -183,7 +183,7 @@ object SetupSteps {
         source(facts, state.ways)?.let(::add)
         add(
             if (facts.armed) SetupLine(SetupTarget.ARM, "Account armed", null, true)
-            else SetupLine(SetupTarget.ARM, "Arm the account when you are ready", "Until then nothing can trade", false),
+            else SetupLine(SetupTarget.ARM, "Arm the account when you are ready", "No real trade is placed until then", false),
         )
     }
 

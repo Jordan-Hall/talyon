@@ -229,11 +229,23 @@ mod tests {
     fn btc_settings_are_unchanged() {
         // Bitcoin keeps `Config::btc`'s bins, lots and detectors as they were.
         let cfg = BTC.three_venues("BTCUSD");
-        assert_eq!((cfg.price_decimals, cfg.lot, cfg.footprint_tick, cfg.imbalance_band), (2, 10_000, 100, 5_000));
+        assert_eq!(
+            (
+                cfg.price_decimals,
+                cfg.lot,
+                cfg.footprint_tick,
+                cfg.imbalance_band
+            ),
+            (2, 10_000, 100, 5_000)
+        );
         assert_eq!(cfg.detect, DetectConfig::for_btc());
         assert_eq!(
             cfg.venues[1].book.rule,
-            SyncRule::Checksum { levels: 10, price_decimals: 1, qty_decimals: 8 }
+            SyncRule::Checksum {
+                levels: 10,
+                price_decimals: 1,
+                qty_decimals: 8
+            }
         );
         // The subscriptions the hub always sent for Bitcoin.
         assert_eq!(
@@ -265,17 +277,35 @@ mod tests {
     #[test]
     fn each_coin_bins_near_a_hundred_thousandth_of_its_price() {
         // Rough prices, Dec 2026, in each coin's own price units.
-        for (c, price) in [(BTC, 9_000_000i64), (ETH, 300_000), (SOL, 15_000), (XRP, 200_000)] {
+        for (c, price) in [
+            (BTC, 9_000_000i64),
+            (ETH, 300_000),
+            (SOL, 15_000),
+            (XRP, 200_000),
+        ] {
             let cfg = c.three_venues(c.sym);
             let rows = price / cfg.footprint_tick;
             // SOL cannot go finer than its cent tick.
-            assert!((10_000..=200_000).contains(&rows), "{}: {rows} rows across the price", c.sym);
+            assert!(
+                (10_000..=200_000).contains(&rows),
+                "{}: {rows} rows across the price",
+                c.sym
+            );
             // A large lot is worth roughly the same dollars as two bitcoin.
-            let usd = cfg.detect.large_lot_qty as f64 / 1e8 * price as f64 / 10f64.powi(c.price_decimals as i32);
-            assert!((60_000.0..=400_000.0).contains(&usd), "{}: large lot ${usd:.0}", c.sym);
+            let usd = cfg.detect.large_lot_qty as f64 / 1e8 * price as f64
+                / 10f64.powi(c.price_decimals as i32);
+            assert!(
+                (60_000.0..=400_000.0).contains(&usd),
+                "{}: large lot ${usd:.0}",
+                c.sym
+            );
             // A lot is a few dollars.
             let lot_usd = c.lot as f64 / 1e8 * price as f64 / 10f64.powi(c.price_decimals as i32);
-            assert!((0.5..=20.0).contains(&lot_usd), "{}: lot ${lot_usd:.2}", c.sym);
+            assert!(
+                (0.5..=20.0).contains(&lot_usd),
+                "{}: lot ${lot_usd:.2}",
+                c.sym
+            );
         }
     }
 }

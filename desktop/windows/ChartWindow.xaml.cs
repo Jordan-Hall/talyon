@@ -11,6 +11,8 @@ namespace Kedge.Desktop.Windows;
 /// </summary>
 public sealed partial class ChartWindow : Window
 {
+    private readonly DispatcherTimer _toast = new() { Interval = System.TimeSpan.FromSeconds(8) };
+
     internal WindowFrame Frame { get; }
 
     internal ChartWindow(string symbol, string timeframe, ScreenRect? bounds, bool maximised, ScreenRect fallback, ChartView? view = null)
@@ -32,11 +34,15 @@ public sealed partial class ChartWindow : Window
         DesktopSession.Feed.StateChanged += OnFeedStateChanged;
         DesktopSession.Account.Changed += OnFeedStateChanged;
         DesktopSession.AppearanceChanged += Frame.ApplyTheme;
+        DesktopSession.Notice += OnNotice;
+        _toast.Tick += (_, _) => HideToast();
         Closed += (_, _) =>
         {
             DesktopSession.Feed.StateChanged -= OnFeedStateChanged;
             DesktopSession.Account.Changed -= OnFeedStateChanged;
             DesktopSession.AppearanceChanged -= Frame.ApplyTheme;
+            DesktopSession.Notice -= OnNotice;
+            _toast.Stop();
         };
         ShowStatus();
         // Start without a keyboard focus ring around the market picker.
@@ -67,6 +73,23 @@ public sealed partial class ChartWindow : Window
         // Whose prices these are: the connected account's broker, or the public feed.
         var text = AccountView.StatusLine(DesktopSession.Account.Active, DesktopSession.Account.Status, prices);
         if (StatusText.Text != text) StatusText.Text = text;
+    }
+
+    private void OnNotice(string words) => DispatcherQueue.TryEnqueue(() =>
+    {
+        ToastText.Text = words;
+        Toast.Visibility = Visibility.Visible;
+        Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(ToastText)?.RaiseAutomationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationEvents.LiveRegionChanged);
+        _toast.Stop();
+        _toast.Start();
+    });
+
+    private void OnToastClosed(object sender, RoutedEventArgs e) => HideToast();
+
+    private void HideToast()
+    {
+        _toast.Stop();
+        Toast.Visibility = Visibility.Collapsed;
     }
 
     private void OnShowMainClicked(object sender, RoutedEventArgs e) => DesktopSession.ShowMainWindow();

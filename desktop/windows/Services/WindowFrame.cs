@@ -138,4 +138,20 @@ internal static class Ui
         global::Windows.UI.Color.FromArgb(Argb.A(argb), Argb.R(argb), Argb.G(argb), Argb.B(argb));
 
     public static Microsoft.UI.Xaml.Media.SolidColorBrush Brush(uint argb) => new(Colour(argb));
+
+    /// <summary>
+    /// Takes parts that are kept from one drawing to the next out of the old
+    /// one. Call it before the old drawing is cleared: a part still held by it
+    /// cannot be put anywhere else, and trying closes the app.
+    /// </summary>
+    public static void Free(params FrameworkElement?[] kept)
+    {
+        foreach (var e in kept)
+            switch (e is null ? null : e.Parent ?? Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(e))
+            {
+                case Microsoft.UI.Xaml.Controls.Panel p: p.Children.Remove(e); break;
+                case Microsoft.UI.Xaml.Controls.Border b: b.Child = null; break;
+                case Microsoft.UI.Xaml.Controls.ContentControl c: c.Content = null; break;
+            }
+    }
 }

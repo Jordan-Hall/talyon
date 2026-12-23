@@ -171,7 +171,8 @@ export class InstalledNativeSocket {
     try { return { command: value.command, sequence: value.sequence, flags: value.flags, body: value.body.slice() }; }
     finally { value.free(); }
   }
-  async read(signal?: AbortSignal): Promise<NativePacket | null> {
+  /** `silenceMs`: how long the broker may say nothing before the connection counts as dead. */
+  async read(signal?: AbortSignal, silenceMs = this.timeoutMs): Promise<NativePacket | null> {
     if (this.ended) return null;
     if (this.stopped || !this.reader) throw this.error;
     if (this.reading) throw new Problem('A native packet read is already in progress.');
@@ -179,7 +180,7 @@ export class InstalledNativeSocket {
     this.reading = true;
     const abort = () => { void this.stop(new DOMException('The native read was cancelled.', 'AbortError')); };
     signal?.addEventListener('abort', abort, { once: true });
-    const timer = setTimeout(() => { void this.stop(new Problem('The native packet read timed out. Reconnect before reading the account.')); }, this.timeoutMs);
+    const timer = setTimeout(() => { void this.stop(new Problem('The native packet read timed out. Reconnect before reading the account.')); }, silenceMs);
     try {
       while (!this.stopped) {
         const queued = this.packet(); if (queued) return queued;

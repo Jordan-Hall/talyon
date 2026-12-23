@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.golddesk.mobile.chart.ChartModel
@@ -61,6 +63,7 @@ fun ChartLayersSheet(
     onDone: () -> Unit,
     onPastTrades: (Boolean) -> Unit = {},
     onNewsChanged: () -> Unit = {},
+    onPlace: (com.golddesk.mobile.chart.StudyPlace) -> Unit = {},
     /** A study whose settings open at once, e.g. from its legend on the chart ([com.golddesk.mobile.chart.StudyKeys]). */
     openSettings: String? = null,
     onSettingsClosed: () -> Unit = {},
@@ -68,7 +71,7 @@ fun ChartLayersSheet(
     var settings by remember { mutableStateOf(openSettings) }
     val key = settings
     if (key != null) StudySettingsPanel(key, model, prefs) { settings = null; onSettingsClosed() }
-    else ChartLayersList(model, prefs, onDone, onPastTrades, onNewsChanged) { settings = it }
+    else ChartLayersList(model, prefs, onDone, onPastTrades, onNewsChanged, onPlace) { settings = it }
 }
 
 @Composable
@@ -78,6 +81,8 @@ private fun ChartLayersList(
     onDone: () -> Unit,
     onPastTrades: (Boolean) -> Unit,
     onNewsChanged: () -> Unit,
+    /** Show the handles of a study that can be moved, on the chart. */
+    onPlace: (com.golddesk.mobile.chart.StudyPlace) -> Unit,
     onOpen: (String) -> Unit,
 ) {
     val studies = model.studies
@@ -112,13 +117,16 @@ private fun ChartLayersList(
     val periods = listOf("day" to "Previous day", "week" to "Previous week", "month" to "Previous month")
     val items = buildList {
         for (ind in (Indicator.PRESETS + model.indicators).distinctBy { it.id })
-            add(Study(ind.label, ChartAddWords.describe(ind.kind, ind.period), ChartAddWords.AVERAGES, model.colorOf(ind), model.indicators.any { it.id == ind.id },
-                if (ind.kind == Indicator.BB) null else com.golddesk.mobile.chart.StudyKeys.of(ind)) { toggle(ind) })
-        for (sub in SubChart.PRESETS)
-            add(Study(sub.label, ChartAddWords.describePane(sub.kind), ChartAddWords.PANES, subColor(sub.kind), model.subCharts.any { it.id == sub.id }) { toggle(sub) })
-        for (info in model.studyCatalogue.filter { i -> SubChart.PRESETS.none { it.kind == i.key } }.sortedBy { ChartAddWords.CATEGORIES.indexOf(ChartAddWords.categoryOf(it)) }) {
+            add(Study(com.golddesk.mobile.chart.StudyValues.name(ind, model.studyValues), ChartAddWords.describe(ind.kind, ind.period), ChartAddWords.AVERAGES, model.colorOf(ind), model.indicators.any { it.id == ind.id },
+                if (ind.kind == Indicator.BB) com.golddesk.mobile.chart.StudyTarget(com.golddesk.mobile.chart.StudyValues.BOLLINGER, ind.period).id else com.golddesk.mobile.chart.StudyKeys.of(ind)) { toggle(ind) })
+        // One set to another length here or elsewhere takes its usual one's row: it is the same study.
+        for (sub in SubChart.PRESETS.filter { p -> model.subCharts.none { it.kind == p.kind } } + model.subCharts)
+            add(Study(model.nameOf(sub), ChartAddWords.describePane(sub.kind), ChartAddWords.PANES, subColor(sub.kind), model.subCharts.any { it.id == sub.id },
+                gearOf(model, com.golddesk.mobile.chart.StudyValues.targetOf(sub))) { toggle(sub) })
+        for (info in model.studyCatalogue.filter { i -> i.listed && SubChart.PRESETS.none { it.kind == i.key } }.sortedBy { ChartAddWords.CATEGORIES.indexOf(ChartAddWords.categoryOf(it)) }) {
             val line = if (info.key in model.failedStudies) "Could not be drawn on this chart" else if (info.volume) info.about + ". Uses tick volume" else info.about
-            add(Study(info.name, line, ChartAddWords.categoryOf(info), Color(0xFF4DA3FF), info.key in model.activeRustStudies) { toggleStudy(info.key) })
+            add(Study(info.name + com.golddesk.mobile.chart.StudyValues.suffix(info.key, model.studyCatalogue, model.studyValues), line, ChartAddWords.categoryOf(info), Color(0xFF4DA3FF), info.key in model.activeRustStudies,
+                gearOf(model, com.golddesk.mobile.chart.StudyTarget(info.key))) { toggleStudy(info.key) })
         }
         add(Study("TPO profile", "How long price spent at each level", ChartAddWords.LEVELS, Color(0xFFE0B25C),
             com.golddesk.mobile.chart.StudyDrawing.TPO in model.activeRustStudies) { toggleStudy(com.golddesk.mobile.chart.StudyDrawing.TPO) })
@@ -186,6 +194,19 @@ private fun ChartLayersList(
                         label = { Text(vp.label) },
                     )
                 }
+            }
+            if (model.studyPlaces.isNotEmpty()) {
+                Text("Move or resize on the chart", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (place in model.studyPlaces) androidx.compose.material3.OutlinedButton(
+                        onClick = { onPlace(place) },
+                        modifier = Modifier.heightIn(min = MinTap).semantics { stateDescription = place.state },
+                    ) { Text(place.name, maxLines = 1) }
+                }
+                Hint("Drag its name to move it. Pull an edge or a corner to change its size.")
             }
             HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
         }
@@ -388,6 +409,12 @@ internal fun CustomIndicator(onAdd: (String, Int) -> Unit) {
             enabled = period.toIntOrNull()?.let { it in 2..500 } == true,
         ) { Icon(Icons.Filled.Add, "Add this indicator") }
     }
+}
+
+/** The settings sheet of a study that has lengths to set, or null when there is nothing to set or the engine has not said. */
+internal fun gearOf(model: ChartModel, t: com.golddesk.mobile.chart.StudyTarget): String? {
+    val values = com.golddesk.mobile.chart.StudyValues
+    return values.specOf(t.key, model.studyCatalogue)?.takeIf { values.fields(it, values.own(model.studyValues, t)).isNotEmpty() }?.let { t.id }
 }
 
 private fun subColor(kind: String): Color = when (kind) {

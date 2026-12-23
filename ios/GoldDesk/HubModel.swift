@@ -1,6 +1,9 @@
+import Combine
 import DeskKit
 import Foundation
+#if os(iOS)
 import UIKit
+#endif
 import UserNotifications
 import os
 
@@ -20,7 +23,7 @@ final class HubModel: ObservableObject {
     @Published private(set) var client: HubClient?
     /// The brand as the hub tells it: name and logo for the sign-in screen.
     @Published private(set) var hubBrand: HubBrand?
-    @Published private(set) var logo: UIImage?
+    @Published private(set) var logo: PlatformImage?
     @Published private(set) var signedIn = false {
         didSet { if oldValue != signedIn { reviewSessionId = UUID().uuidString } }
     }
@@ -46,6 +49,10 @@ final class HubModel: ObservableObject {
     @Published private(set) var email = ""
     @Published private(set) var roleName = ""
     @Published private(set) var permissions = HubPermissions([])
+    /// What the brand has switched on for its members.
+    @Published private(set) var switches = BrandSwitches()
+    /// Which pages this person sees.
+    var viewer: Viewer { Viewer(features: signedIn ? switches.on : [], powers: signedIn ? permissions.capabilities : []) }
     @Published private(set) var accounts: [HubAccount] = []
     @Published private(set) var feed = HubSignalFeed()
     /// One line on the stream, for the account page: "Live", "Reconnecting…".
@@ -100,6 +107,7 @@ final class HubModel: ObservableObject {
         accounts = []
         feed = HubSignalFeed()
         historyAccess = nil
+        switches = BrandSwitches()
         permissions = HubPermissions([])
         guard let url = HubClient.hubURL(address) else {
             client = nil
@@ -126,7 +134,7 @@ final class HubModel: ObservableObject {
         do {
             let b = try await client.brand(brand.hubTenant)
             hubBrand = b
-            if let path = b.logoURL, let data = try? await client.logo(path: path) { logo = UIImage(data: data) }
+            if let path = b.logoURL, let data = try? await client.logo(path: path) { logo = PlatformImage(data: data) }
         } catch {
             lastError = HubWords.problem(error, brand: brand.name)
         }
@@ -200,7 +208,7 @@ final class HubModel: ObservableObject {
         }
     }
 
-    private var deviceLabel: String { "\(UIDevice.current.model) (\(brand.name) iOS)" }
+    private var deviceLabel: String { Device.signInLabel(brand.name) }
 
     private func accept(_ tokens: HubTokens, auth: HubAuth, client: HubClient, expectedSession: String) async throws {
         guard !signingOut, reviewSessionId == expectedSession, self.client === client else { throw HubError(status: 409, message: "The sign-in changed. Start again.") }
@@ -250,6 +258,7 @@ final class HubModel: ObservableObject {
         signedIn = false
         historyAccess = nil
         accounts = []
+        switches = BrandSwitches()
         permissions = HubPermissions([])
         roleName = ""
         streamLine = "Not connected"
@@ -274,6 +283,7 @@ final class HubModel: ObservableObject {
             permissions = HubPermissions(caps.capabilities)
             roleName = caps.roleName
             accounts = try await client.accounts()
+            switches = try await client.switches()
         } catch {
             await settle(error)
         }
@@ -284,18 +294,18 @@ final class HubModel: ObservableObject {
         return try await client.searchMt5Servers(query)
     }
 
-    func addAccount(login: String, server: String, broker: String, mode: String) async -> String? {
-        guard let client else { return "Set the server address first." }
-        guard let number = Int64(login.trimmingCharacters(in: .whitespaces)), number > 0 else { return "Enter the MT5 login, a number." }
-        guard !server.trimmingCharacters(in: .whitespaces).isEmpty else { return "Choose your broker's server." }
-        do {
-            _ = try await client.addAccount(NewHubAccount(login: number, server: server, broker: broker, mode: mode))
-            accounts = try await client.accounts()
-            return nil
-        } catch {
-            await settle(error)
-            return HubWords.problem(error, brand: brandName)
-        }
+    /// The brand's record of an MT5 account, made when there is none. The
+    /// broker's server list needs it; the password is never part of it.
+    func account(login: Int64, server: String, broker: String) async throws -> HubAccount {
+        guard let client else { throw ConnectionProblem("Set the server address first.") }
+        let id = SavedMt5.id(login, server)
+        if let known = accounts.first(where: { SavedMt5.id($0.login, $0.server) == id }) { return known }
+        accounts = try await client.accounts()
+        if let known = accounts.first(where: { SavedMt5.id($0.login, $0.server) == id }) { return known }
+        let made = try await client.addAccount(NewHubAccount(login: login, server: server, broker: broker,
+                                                             mode: SavedMt5.looksReal(server) ? "real" : "demo"))
+        accounts = (try? await client.accounts()) ?? accounts + [made]
+        return made
     }
 
     /// The native connection bundle the hub holds for one of your
@@ -424,6 +434,8 @@ final class HubModel: ObservableObject {
                         heartbeat = TimeInterval(heartbeatSecs)
                         attempt = 0
                         streamLine = "Live"
+                        // One may have been asked for while the line was down.
+                        NotificationCenter.default.post(name: AppModel.leaseAsked, object: nil)
                     case .signal(let s):
                         handle(s)
                     case .ping(let id):
@@ -431,8 +443,8 @@ final class HubModel: ObservableObject {
                     case .reauth:
                         ending = .reauth
                         break receiving
-                    case .other:
-                        break
+                    case .other(let kind):
+                        if kind == "account_disarm" { NotificationCenter.default.post(name: AppModel.leaseAsked, object: nil) }
                     }
                 }
             } catch {
@@ -470,12 +482,14 @@ final class HubModel: ObservableObject {
     /// brand's iOS app. Without the push entitlement (not signed yet) iOS
     /// refuses the token and nothing else changes.
     private func offerPush() async {
+        #if os(iOS)
         guard let client, signedIn else { return }
         guard let config = try? await client.pushConfig(), config.apns else { return }
         apnsOffered = true
         let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
         guard granted else { return }
         UIApplication.shared.registerForRemoteNotifications()
+        #endif
     }
 
     /// The APNs token iOS handed the app.

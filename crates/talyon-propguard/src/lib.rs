@@ -65,6 +65,20 @@ impl Default for PropRuleSet {
     }
 }
 
+/// Every preset the apps offer, "Off" first.
+pub fn presets(initial_balance: f64) -> Vec<PropRuleSet> {
+    [
+        "off",
+        "ftmo",
+        "fundednext",
+        "alphacapital",
+        "the5ers",
+        "trailing_eval",
+    ]
+    .map(|key| preset(key, initial_balance))
+    .to_vec()
+}
+
 pub fn preset(key: &str, initial_balance: f64) -> PropRuleSet {
     match key.to_ascii_lowercase().as_str() {
         "ftmo" => PropRuleSet {

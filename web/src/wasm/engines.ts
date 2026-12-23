@@ -55,6 +55,10 @@ export function nativeReadCodec(module: Awaited<ReturnType<typeof loadNativeCode
     initial_snapshot_json: () => session.initial_snapshot_json(),
     live_book_json: () => session.live_book_json(),
     quote_prices_json: () => session.quote_prices_json(),
+    desk_snapshot_json: (nowMs, only) => session.desk_snapshot_json(nowMs, only),
+    desk_follow: names => session.desk_follow(names),
+    take_desk_ticks_json: () => session.take_desk_ticks_json(),
+    quote_subscription: ids => module.native_quote_subscription(ids),
     accept: packet => {
       const decoded = session.accept(packet.command, packet.sequence, packet.flags, packet.body);
       if (!decoded) return undefined;

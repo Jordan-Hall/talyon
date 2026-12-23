@@ -563,7 +563,7 @@ async fn signing_out_ends_that_sessions_stream_and_phone_pushes_at_once() {
     let t = start().await;
     t.channel(&[(JT, "grant")]);
     let (_, admin) = t.user(JT, "admin@x.io", "admin").await;
-    let (c_id, first) = t.user(JT, "c@x.io", "customer").await;
+    let (c_id, _) = t.user(JT, "c@x.io", "customer").await;
     assert_eq!(
         t.call(
             "PUT",
@@ -2563,6 +2563,50 @@ async fn market_info_needs_a_sign_in_and_is_off_without_a_contact() {
     );
 }
 
+/// The web page and the browser's trading rules read the week's releases here.
+/// Without a calendar the nearest one is unknown, which is not the same as none.
+#[tokio::test]
+async fn the_calendar_says_how_near_the_news_is_and_when_it_does_not_know() {
+    let t = start().await;
+    let (_, a) = t.user(JT, "a@x.io", "customer").await;
+    let path = "/v1/market/calendar?symbol=XAUUSD";
+    assert_eq!(t.call("GET", path, None, None).await.0, 401);
+    let (s, r) = t.call("GET", path, Some(&a), None).await;
+    assert_eq!(
+        (s, &r["ok"], &r["nearest"]),
+        (200, &json!(false), &Value::Null)
+    );
+
+    let now = talyon_hub::db::now_ms() / 1000;
+    let event = |name: &str, currency: &str, importance: &str, minutes: i64| json!({"name": name, "currency": currency, "importance": importance, "timestamp": now + minutes * 60});
+    let dir = std::env::temp_dir().join(format!("hub-news-{now}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("news_calendar.json"),
+        json!({"updated_ts": now, "events": [
+            event("Payrolls", "USD", "high", 40),
+            event("Sentiment", "USD", "low", 10),
+            event("Rate decision", "JPY", "high", 2),
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    t.hub.news.attach_dir(&dir);
+    std::fs::remove_dir_all(&dir).unwrap();
+    let (_, r) = t.call("GET", path, Some(&a), None).await;
+    let near = |k: &str| r["nearest"][k].as_f64().unwrap().round();
+    assert_eq!(
+        (&r["ok"], near("high"), near("any")),
+        (&json!(true), 40.0, 10.0),
+        "{r}"
+    );
+    let (_, all) = t.call("GET", "/v1/market/calendar", Some(&a), None).await;
+    assert_eq!(
+        (all["events"].as_array().unwrap().len(), &all["nearest"]),
+        (3, &Value::Null)
+    );
+}
+
 /// A broker no one has uploaded a profile for: the member finds its server in
 /// the public directory, and the hub builds the connection from that.
 #[tokio::test]
@@ -3239,6 +3283,18 @@ async fn account_config_two_way_sync_is_isolated_and_targetable() {
         .await;
     assert_eq!(st, 200);
     let a2_id = a2["account"]["id"].as_i64().unwrap();
+
+    // An account no app has opened yet says what it runs on, so the website can change it.
+    let (st, fresh) = t
+        .call(
+            "GET",
+            &format!("/v1/accounts/{a2_id}/config"),
+            Some(&tok1),
+            None,
+        )
+        .await;
+    assert_eq!((st, fresh["config"]["version"].as_i64()), (200, Some(0)));
+    assert!(fresh["defaults"]["max_quote_age_ms"].is_number());
 
     // Another user cannot read or write Alice's account config.
     assert_eq!(

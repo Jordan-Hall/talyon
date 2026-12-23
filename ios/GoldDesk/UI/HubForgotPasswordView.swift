@@ -18,12 +18,12 @@ struct HubForgotPasswordView: View {
                 if !sent {
                     Text("We'll email you a code to set a new password.").textRole(.bodyM)
                     TextField("Email", text: $email)
-                        .keyboardType(.emailAddress).textContentType(.username)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .keys(.email).holds(.username)
+                        .asTyped().autocorrectionDisabled()
                 } else {
                     Text("If \(email) has a \(hub.brandName) login, a code is on its way. It works for 20 minutes.").textRole(.bodyM)
-                    TextField("Code from the email", text: $code).keyboardType(.numberPad).textContentType(.oneTimeCode)
-                    SecureField("New password", text: $password).textContentType(.newPassword)
+                    TextField("Code from the email", text: $code).keys(.whole).holds(.code)
+                    SecureField("New password", text: $password).holds(.newPassword)
                 }
                 Button {
                     busy = true

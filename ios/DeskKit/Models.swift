@@ -26,6 +26,11 @@ public struct CoreBar: Decodable, Equatable {
         close = try c.decode(Double.self, forKey: .close)
         volume = try c.decode(Double.self, forKey: .volume)
     }
+
+    /// As the script engines take it.
+    public var json: [String: Any] {
+        ["time": time, "open": open, "high": high, "low": low, "close": close, "volume": volume]
+    }
 }
 
 public struct CoreTick: Decodable, Equatable {
@@ -173,6 +178,12 @@ public struct CoreOrder: Decodable, Equatable, Identifiable {
     public var id: Int64 { ticket }
     public var isBuy: Bool { kind.hasPrefix("buy") }
 
+    public init(ticket: Int64, symbol: String, kind: String, volume: Double, price: Double, sl: Double = 0, tp: Double = 0,
+                timeSetup: Int64 = 0, comment: String = "") {
+        self.ticket = ticket; self.symbol = symbol; self.kind = kind; self.volume = volume; self.price = price
+        self.sl = sl; self.tp = tp; self.timeSetup = timeSetup; self.comment = comment
+    }
+
     enum K: String, CodingKey { case ticket, symbol, kind, volume, price, sl, tp, time_setup, stop_limit, expiry, comment }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
@@ -282,9 +293,11 @@ public struct EngineStatus: Decodable, Equatable {
     public var version = ""
     /// Set for a while after the desk undid a connection switch: what happened.
     public var transportNotice: String?
+    /// Why the broker link is down, in the engine's words; nil while it is up.
+    public var brokerError: String?
 
     public init() {}
-    enum K: String, CodingKey { case engine_id, armed, lease, lease_mine, transport, capabilities, transport_up, stale_ms, uncertain, version, transport_notice }
+    enum K: String, CodingKey { case engine_id, armed, lease, lease_mine, transport, capabilities, transport_up, stale_ms, uncertain, version, transport_notice, broker_error }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         engineId = try c.value(.engine_id, "")
@@ -298,6 +311,7 @@ public struct EngineStatus: Decodable, Equatable {
         uncertain = try c.value(.uncertain, [])
         version = try c.value(.version, "")
         transportNotice = try c.optional(.transport_notice)
+        brokerError = try c.optional(.broker_error)
     }
 }
 
@@ -345,11 +359,13 @@ public struct CoreState: Decodable, Equatable {
     public var engine = EngineStatus()
     /// Null when the daily-target rule is off.
     public var dailyTarget: DailyTargetState?
+    /// Tickets the trader merged to act as one. A label: the broker keeps them apart.
+    public var tradeGroups: [[Int64]] = []
 
     public init() {}
     enum K: String, CodingKey {
         case login, account_mode, server_utc_offset_seconds, server, currency, balance, equity, margin, margin_free
-        case margin_level, positions, orders, specs, quotes, timestamp_ms, engine, daily_target
+        case margin_level, positions, orders, specs, quotes, timestamp_ms, engine, daily_target, trade_groups
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
@@ -370,6 +386,7 @@ public struct CoreState: Decodable, Equatable {
         timestampMs = try c.value(.timestamp_ms, 0)
         engine = try c.value(.engine, EngineStatus())
         dailyTarget = try c.optional(.daily_target)
+        tradeGroups = try c.value(.trade_groups, [])
     }
 
     /// Only a broker that says demo, contest or sim is not real money.

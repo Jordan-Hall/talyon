@@ -41,13 +41,11 @@ import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.GpsNotFixed
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -62,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
@@ -71,10 +70,13 @@ import androidx.compose.ui.unit.dp
 import com.golddesk.mobile.chart.Timeframes
 
 /** One overflow entry on the chart toolbar: its words and what it does. */
-internal data class ToolbarAction(val label: String, val onClick: () -> Unit)
+internal data class ToolbarAction(val label: String, /** Changes something in place: the menu stays open. */ val stays: Boolean = false, val onClick: () -> Unit)
+
+/** The menu group that holds how the chart looks; Chart settings leads it. */
+internal const val LOOK_GROUP = "Look"
 
 /** The chart toolbar's icon buttons that may move into the ⋮ menu on a narrow phone. */
-internal enum class ToolbarIconKind { CROSSHAIR, STUDIES, DRAW, ASSISTANT }
+internal enum class ToolbarIconKind { CROSSHAIR, STUDIES, DRAW, ASSISTANT, ORDER }
 
 /**
  * How the chart toolbar shares its width. The market and the timeframe come
@@ -90,14 +92,14 @@ internal object ChartToolbarLayout {
     /** Start padding of the row. */
     const val START = 4f
     /** The market button at its narrowest; a longer name ends in "…". */
-    const val MARKET_MIN = 96f
-    /** The "·" between market and timeframe. */
-    const val DOT = 8f
+    const val MARKET_MIN = 100f
     /** The timeframe button: "MN1 ▾" with the candle countdown under it, with a margin. */
-    const val TIMEFRAME = 88f
+    const val TIMEFRAME = 84f
+    /** An icon button's width: 44 dp on the screen, so three fit beside the market on an ordinary phone. Its height stays [MinTap]. */
+    const val ICON = 44f / DENSITY_SCALE
 
-    /** The order icons leave the row in: the crosshair first (it is on the long-press wheel too), studies last. */
-    val LEAVE_ORDER = listOf(ToolbarIconKind.CROSSHAIR, ToolbarIconKind.ASSISTANT, ToolbarIconKind.DRAW, ToolbarIconKind.STUDIES)
+    /** The order icons leave the row in: the crosshair first (it is on the quick panel too), placing an order last. */
+    val LEAVE_ORDER = listOf(ToolbarIconKind.CROSSHAIR, ToolbarIconKind.ASSISTANT, ToolbarIconKind.DRAW, ToolbarIconKind.STUDIES, ToolbarIconKind.ORDER)
 
     /** The icons on the row, the ones moved into ⋮, and the width left for market and timeframe. */
     data class Plan(val shown: List<ToolbarIconKind>, val inMenu: List<ToolbarIconKind>, val marketAndTimeframe: Float)
@@ -109,7 +111,7 @@ internal object ChartToolbarLayout {
      */
     fun plan(width: Float, tap: Float, menu: Float?, wanted: List<ToolbarIconKind>): Plan {
         val fixed = START + (menu ?: 0f) + tap
-        val left = width - fixed - (MARKET_MIN + DOT + TIMEFRAME)
+        val left = width - fixed - (MARKET_MIN + TIMEFRAME)
         val room = if (left <= 0f) 0 else (left / tap).toInt()
         val leaving = LEAVE_ORDER.filter { it in wanted }.take((wanted.size - room).coerceAtLeast(0)).toSet()
         val shown = wanted.filter { it !in leaving }
@@ -118,9 +120,10 @@ internal object ChartToolbarLayout {
 }
 
 /**
- * The chart's one slim toolbar, MT5-clean: the market on the left, then a
- * row of icons -- crosshair, studies, the current timeframe, drawing, chart
- * settings -- and an overflow for the rarer actions such as **New trade**.
+ * The chart's one toolbar, and with the Buy and Sell bar all there is above the
+ * candles: the market with the account it trades on under it, the timeframe
+ * with its countdown under it, then studies, drawing, placing a limit or stop
+ * order, and ⋮ for the rest. Nothing here has a row of its own.
  * The timeframe is one button that opens the picker, not a row of chips, and
  * it always keeps its place ([ChartToolbarLayout]).
  */
@@ -142,7 +145,9 @@ internal fun ChartToolbar(
     countdown: String?,
     onDraw: () -> Unit,
     onSettings: () -> Unit,
-    overflow: List<ToolbarAction>,
+    /** What the ⋮ menu switches on the chart, then its groups. */
+    shows: List<ChartSwitch>,
+    groups: List<ChartMenuGroup>,
     /** Opens the app's menu; the chart draws no top bar of its own. */
     onMenu: (() -> Unit)? = null,
     /** Opens the assistant; null while the engine has none. */
@@ -151,13 +156,18 @@ internal fun ChartToolbar(
     onAddMarket: (() -> Unit)? = null,
     /** Under the market list: remove markets from it. */
     onEditMarkets: (() -> Unit)? = null,
+    /** The account orders go to, under the market's name; null hides it. */
+    account: AccountWords.Chip? = null,
+    onAccounts: () -> Unit = {},
+    /** Limit and stop orders; null while no order can be placed. */
+    onOrder: (() -> Unit)? = null,
 ) = BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val wanted = listOfNotNull(ToolbarIconKind.CROSSHAIR, ToolbarIconKind.STUDIES, ToolbarIconKind.DRAW, onAssistant?.let { ToolbarIconKind.ASSISTANT })
-    val plan = ChartToolbarLayout.plan(maxWidth.value, MinTap.value, onMenu?.let { MinTap.value }, wanted)
+    val wanted = listOfNotNull(ToolbarIconKind.CROSSHAIR, ToolbarIconKind.STUDIES, ToolbarIconKind.DRAW, onAssistant?.let { ToolbarIconKind.ASSISTANT }, onOrder?.let { ToolbarIconKind.ORDER })
+    val plan = ChartToolbarLayout.plan(maxWidth.value, ChartToolbarLayout.ICON, if (onMenu != null) ChartToolbarLayout.ICON else null, wanted)
     val crosshairWords = if (crosshairOn) "Hide the crosshair" else "Crosshair"
     Row(Modifier.fillMaxWidth().heightIn(min = MinTap).padding(start = ChartToolbarLayout.START.dp), verticalAlignment = Alignment.CenterVertically) {
-        onMenu?.let { IconButton(onClick = it, modifier = Modifier.size(MinTap)) { Icon(Icons.Filled.Menu, "Menu") } }
-        // "XAUUSD ▾ · M15 ▾ 12:04": the market and its candle as one compact control, MT5-style.
+        onMenu?.let { IconButton(onClick = it, modifier = Modifier.size(ChartToolbarLayout.ICON.dp, MinTap)) { Icon(Icons.Filled.Menu, "Menu") } }
+        // "XAUUSD ▾ / ● live usd" and "M15 ▾ / 12:04": two controls, each with its second line.
         var symMenu by remember { mutableStateOf(false) }
         var tfMenu by remember { mutableStateOf(false) }
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -165,18 +175,31 @@ internal fun ChartToolbar(
             // takes what is left and a long name ends in "…".
             Box(Modifier.weight(1f, fill = false)) {
                 TextButton(onClick = { symMenu = true }, contentPadding = PaddingValues(start = 6.dp, end = 0.dp), modifier = Modifier.heightIn(min = MinTap)) {
-                    Text(marketLabel, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false,
-                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Column(Modifier.weight(1f, fill = false)) {
+                        Text(marketLabel, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        account?.let {
+                            Text(it.short, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("chart-account").semantics { contentDescription = it.spoken })
+                        }
+                    }
                     Icon(Icons.Filled.ArrowDropDown, "Choose market", tint = MaterialTheme.colorScheme.primary)
                 }
                 DropdownMenu(expanded = symMenu, onDismissRequest = { symMenu = false }) {
+                    account?.let { a ->
+                        DropdownMenuItem(text = {
+                            Column {
+                                Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(a.state + ", switch account", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }, onClick = { symMenu = false; onAccounts() })
+                        androidx.compose.material3.HorizontalDivider()
+                    }
                     symbols.forEach { sym -> DropdownMenuItem(text = { Text(labelOf(sym)) }, onClick = { symMenu = false; onSymbol(sym) }) }
                     // Add or remove markets, as strategies are added and deleted.
                     onAddMarket?.let { add -> DropdownMenuItem(text = { Text("+ Add a market…", color = MaterialTheme.colorScheme.primary) }, onClick = { symMenu = false; add() }) }
                     onEditMarkets?.let { edit -> DropdownMenuItem(text = { Text("Edit your markets…") }, onClick = { symMenu = false; edit() }) }
                 }
             }
-            Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Box {
                 TextButton(
                     onClick = { tfMenu = true },
@@ -210,26 +233,24 @@ internal fun ChartToolbar(
             ToolbarIconKind.STUDIES -> ToolbarIcon(false, "Studies", onStudies) { Icon(Icons.Outlined.Insights, null) }
             ToolbarIconKind.DRAW -> ToolbarIcon(false, "Draw", onDraw) { Icon(Icons.Outlined.Draw, null) }
             ToolbarIconKind.ASSISTANT -> onAssistant?.let { open -> ToolbarIcon(false, "Assistant", open) { Icon(Icons.Outlined.AutoAwesome, null) } }
+            ToolbarIconKind.ORDER -> onOrder?.let { open -> ToolbarIcon(false, "Limit or stop order", open) { PendingOrderIcon() } }
         }
-        // Chart settings lives in the ⋮ menu, first, so the market keeps its room;
-        // icons with no room on this phone follow it, in words.
-        val moved = plan.inMenu.mapNotNull { icon ->
+        // Icons with no room on this phone lead the menu, in words. The crosshair goes under Look: holding the chart brings it up too.
+        val moved = plan.inMenu.filter { it != ToolbarIconKind.CROSSHAIR }.mapNotNull { icon ->
             when (icon) {
-                ToolbarIconKind.CROSSHAIR -> ToolbarAction(crosshairWords, onCrosshair)
-                ToolbarIconKind.STUDIES -> ToolbarAction("Studies", onStudies)
-                ToolbarIconKind.DRAW -> ToolbarAction("Draw", onDraw)
-                ToolbarIconKind.ASSISTANT -> onAssistant?.let { ToolbarAction("Assistant", it) }
+                ToolbarIconKind.CROSSHAIR -> ToolbarAction(crosshairWords, onClick = onCrosshair)
+                ToolbarIconKind.STUDIES -> ToolbarAction("Studies", onClick = onStudies)
+                ToolbarIconKind.DRAW -> ToolbarAction("Draw", onClick = onDraw)
+                ToolbarIconKind.ASSISTANT -> onAssistant?.let { ToolbarAction("Assistant", onClick = it) }
+                ToolbarIconKind.ORDER -> onOrder?.let { ToolbarAction("Limit or stop order", onClick = it) }
             }
         }
-        val menu = listOf(ToolbarAction("Chart settings", onSettings)) + moved + overflow
+        val menu = groups.map { if (it.title == LOOK_GROUP) it.copy(items = listOf(ToolbarAction("Chart settings", onClick = onSettings)) + it.items +
+            (if (ToolbarIconKind.CROSSHAIR in plan.inMenu) listOf(ToolbarAction(if (crosshairOn) crosshairWords else "Put the crosshair on the chart", onClick = onCrosshair)) else emptyList())) else it }
         run {
             var more by remember { mutableStateOf(false) }
-            Box {
-                ToolbarIcon(false, "Chart settings and more", { more = true }) { Icon(Icons.Filled.MoreVert, null) }
-                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                    menu.forEach { a -> DropdownMenuItem(text = { Text(a.label) }, onClick = { more = false; a.onClick() }) }
-                }
-            }
+            ToolbarIcon(false, "Chart settings and more", { more = true }) { Icon(Icons.Filled.MoreVert, null) }
+            if (more) ChartMenuSheet(shows, listOf(ChartMenuGroup("On this chart", moved)) + menu, onDismiss = { more = false })
         }
     }
 }
@@ -239,11 +260,29 @@ private fun ToolbarIcon(selected: Boolean, description: String, onClick: () -> U
     val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(MinTap)
+        modifier = Modifier.size(ChartToolbarLayout.ICON.dp, MinTap)
             .then(if (selected) Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) else Modifier)
             .semantics { contentDescription = description; this.selected = selected },
     ) {
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides tint) { icon() }
+    }
+}
+
+/** An order that waits for its price: the price line with an order placed above it and one below. */
+@Composable
+private fun PendingOrderIcon() {
+    val up = ProfitGreen
+    val down = LossRed
+    val line = androidx.compose.material3.LocalContentColor.current
+    androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
+        val u = size.width / 24f
+        val dash = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3f * u, 2.4f * u))
+        drawLine(line, androidx.compose.ui.geometry.Offset(2f * u, 12f * u), androidx.compose.ui.geometry.Offset(22f * u, 12f * u), 1.8f * u, pathEffect = dash)
+        fun triangle(tipY: Float, baseY: Float, cx: Float, colour: Color) = drawPath(androidx.compose.ui.graphics.Path().apply {
+            moveTo(cx * u, tipY * u); lineTo((cx - 4.5f) * u, baseY * u); lineTo((cx + 4.5f) * u, baseY * u); close()
+        }, colour)
+        triangle(15f, 21.5f, 7.5f, up)
+        triangle(9f, 2.5f, 16.5f, down)
     }
 }
 

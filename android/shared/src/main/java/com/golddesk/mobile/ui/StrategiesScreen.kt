@@ -90,6 +90,7 @@ private fun StrategiesPages(
     var stats by remember(session) { mutableStateOf<Map<String, StrategyStats>>(emptyMap()) }
     var busy by remember(session) { mutableStateOf(false) }
     var page by remember(session) { mutableStateOf<LabPage>(LabPage.List) }
+    val typed = remember(session) { androidx.compose.runtime.mutableStateMapOf<Boolean, String>() }
     // A strategy tapped on the strategy watch widget opens at its detail.
     LaunchedEffect(session) {
         AppLinks.strategy.collect { id -> if (id != null) { page = LabPage.Detail(id); AppLinks.strategy.value = null } }
@@ -273,6 +274,18 @@ private fun StrategiesPages(
         }
         return
     }
+    OnPageStart(Screen.Strategies::class) { part ->
+        page = when (part) {
+            "Build" -> {
+                val market = markets.offer(s.symbols).firstOrNull() ?: s.symbols.firstOrNull() ?: DefaultMarkets.FIRST
+                LabPage.Build(StrategyBuilder.draft("breakout", market, "H1", label(market)), editing = false)
+            }
+            "Library" -> LabPage.Library
+            "Markets" -> LabPage.Markets
+            "Replay" -> LabPage.Replay
+            else -> { hubTab = part; LabPage.List }
+        }
+    }
     val rows = StrategyLabWords.rows(s.strategies, stats, hidden)
     /** Delete one of your own, or remove a built-in one from the list (it stops; "Removed strategies" adds it back). */
     fun removeRow(row: StrategyLabWords.Row, after: (CoreSettings) -> Unit = {}) =
@@ -317,6 +330,19 @@ private fun StrategiesPages(
             onDismiss = { deletingRow = null },
         )
     }
+    // One "Build a strategy", three ways in. Each keeps what was typed while another is looked at.
+    val ways: @Composable (BuildWay) -> Unit = { now ->
+        if (canRead == true) BuildWays(now) { way ->
+            page = when (way) {
+                BuildWay.STEPS -> {
+                    val market = markets.offer(s.symbols).firstOrNull() ?: s.symbols.firstOrNull() ?: DefaultMarkets.FIRST
+                    LabPage.Build(StrategyBuilder.draft("breakout", market, "H1", label(market)), editing = false)
+                }
+                BuildWay.WORDS -> LabPage.Read(pine = false)
+                BuildWay.PINE -> LabPage.Read(pine = true)
+            }
+        }
+    }
     BackHandler(enabled = page != LabPage.List) { page = LabPage.List }
     when (val p = page) {
         is LabPage.Detail -> {
@@ -343,13 +369,15 @@ private fun StrategiesPages(
             armed = armed, contentPadding = contentPadding, onError = onError, fromRead = p.fromRead, fromLibrary = p.fromLibrary,
             accountForAll = s.strategiesUseAccountManagement,
             accountMoves = { syms -> com.golddesk.mobile.data.StrategyPlan.accountMovesStops(s, syms) },
+            ways = { if (!p.editing && !p.fromRead && !p.fromLibrary) ways(BuildWay.STEPS) },
             onDone = { id, message -> message?.let(onInfo); scope.launch { runCatching { session.client.settings() }.onSuccess { settings = it } }; statsTick++; page = if (id != null) LabPage.Detail(id) else LabPage.List },
         )
-        is LabPage.Read -> StrategyReadScreen(
+        is LabPage.Read -> androidx.compose.runtime.key(p.pine) { StrategyReadScreen(
             session = session, pine = p.pine, defaultMarket = markets.offer(s.symbols).firstOrNull() ?: s.symbols.firstOrNull() ?: DefaultMarkets.FIRST,
             label = label, contentPadding = contentPadding, initialText = p.seed, onError = onError, onBack = { page = LabPage.List },
+            typed = typed[p.pine].orEmpty(), onTyped = { typed[p.pine] = it }, ways = { ways(if (p.pine) BuildWay.PINE else BuildWay.WORDS) },
             onOpen = { d -> page = LabPage.Build(d, editing = false, fromRead = true) },
-        )
+        ) }
         LabPage.Markets -> MarketsPage(s, markets, busy, contentPadding, onBack = { page = LabPage.List }) { sym -> write("$sym added to the watched markets", { it.copy(symbols = (it.symbols + sym).distinct()) }) }
         LabPage.Library, is LabPage.LibraryItem -> {}
         is LabPage.PineStudio -> PineStudioScreen(
@@ -474,9 +502,6 @@ private fun StrategiesPages(
                             SectionTitle("Tools & Studios")
                             SettingsLink("Pine Script Studio", "Backtest with real ticks, tune inputs with overfit guard, and edit Pine v4–v6", onClick = { page = LabPage.PineStudio() })
                             SettingsLink("Script Marketplace", "Open & protected scripts with verified out-of-sample & non-repainting checks", onClick = { page = LabPage.Marketplace })
-                            if (canRead == true) {
-                                SettingsLink(StrategyReadWords.PINE_TITLE, "Convert a TradingView Pine breakout strategy", onClick = { page = LabPage.Read(pine = true) })
-                            }
                             SettingsLink("Watched markets", s.symbols.joinToString(" · ") { label(it) }.ifEmpty { "None yet" }, onClick = { page = LabPage.Markets })
                             SettingsLink("Portfolio replay", "Compare strategies on a research file, with bid/ask costs", onClick = { page = LabPage.Replay })
                         }
@@ -519,7 +544,7 @@ private fun StrategiesPages(
                 }
                 if (hubTab == "Active") {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        BottomPrimary("+ Custom rule wizard", tag = "new-strategy") {
+                        BottomPrimary("+ " + StrategyReadWords.TITLE, tag = "new-strategy") {
                             val market = markets.offer(s.symbols).firstOrNull() ?: s.symbols.firstOrNull() ?: DefaultMarkets.FIRST
                             page = LabPage.Build(StrategyBuilder.draft("breakout", market, "H1", label(market)), editing = false)
                         }
@@ -529,6 +554,13 @@ private fun StrategiesPages(
         }
     }
 }
+
+/** The ways to build a strategy. */
+internal enum class BuildWay(val label: String) { STEPS("Step by step"), WORDS("In words"), PINE("From Pine") }
+
+@Composable
+private fun BuildWays(now: BuildWay, onPick: (BuildWay) -> Unit) =
+    Segments(BuildWay.entries.map { it.name to it.label }, now.name) { if (it != now.name) onPick(BuildWay.valueOf(it)) }
 
 /** The markets the engine watches, and adding one: a strategy can only trade what is watched once it is on. */
 @Composable

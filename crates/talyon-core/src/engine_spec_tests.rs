@@ -551,6 +551,20 @@ async fn arming_is_remembered_and_recovered_but_a_user_disarm_sticks() {
     e.rearm_if_intended();
     assert!(!e.armed());
 }
+/// "Close everything" used to be undone by the next heartbeat, seconds later.
+#[tokio::test]
+async fn closing_everything_stays_off_until_the_owner_arms_again() {
+    let (_, e) = ready(10_000.0).await;
+    assert!(e.armed());
+    e.execute_order_actions(vec![talyon_orders::OrderAction::DisarmEngine {
+        reason: "Emergency flatten kill-switch".into(),
+    }])
+    .await;
+    assert!(!e.armed());
+    e.rearm_if_intended();
+    e.heartbeat();
+    assert!(!e.armed(), "trading came back on by itself");
+}
 #[tokio::test]
 async fn an_account_change_disarms_but_keeps_the_owners_intent() {
     // The supervision refuses sends until the account is re-confirmed, but

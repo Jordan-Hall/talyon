@@ -31,6 +31,8 @@ export interface ReplayTrade {
   entryBar: number;
   entryPrice: number;
   sl: number;
+  /** The stop the trade was opened with: 1R stays that distance after the stop moves. */
+  firstSl?: number;
   tp: number;
   riskPct: number;
   exitBar?: number;
@@ -114,9 +116,12 @@ export function gradeChartMark(scenario: ChartDrillScenario, markedPrice: number
   };
 }
 
+/** What 1R is for this trade, in price. */
+export const riskOf = (t: ReplayTrade): number => Math.abs(t.entryPrice - (t.firstSl ?? t.sl));
+
 export function stepReplayPosition(trade: ReplayTrade, barIndex: number, bar: CandleBar): ReplayTrade {
   if (trade.exitBar !== undefined) return trade;
-  const riskDist = Math.abs(trade.entryPrice - trade.sl);
+  const riskDist = riskOf(trade);
   if (riskDist <= 0) return trade;
 
   const isBuy = trade.side === "buy";
@@ -176,7 +181,7 @@ export function gradeReplaySession(trades: ReplayTrade[]): ReplayGrade {
   const maxRiskPct = Math.max(...trades.map((t) => t.riskPct));
   const totalR = Number(trades.reduce((acc, t) => acc + (t.outcomeR ?? 0), 0).toFixed(2));
   const disciplinedSlTp = trades.every((t) => {
-    const risk = Math.abs(t.entryPrice - t.sl);
+    const risk = riskOf(t);
     const reward = Math.abs(t.tp - t.entryPrice);
     return risk > 0 && reward / risk >= 1.45;
   });

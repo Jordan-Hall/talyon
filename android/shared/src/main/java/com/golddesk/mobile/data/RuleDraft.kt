@@ -77,6 +77,10 @@ enum class RuleMetric(
 
     val isHolding: Boolean get() = event == "holding"
 
+    /** The range the engine takes, losses as negative numbers. */
+    val least: Double get() = lo
+    val most: Double get() = hi
+
     /** The range a person types in (losses are typed as positive numbers). */
     val typedMin: Double get() = if (negate) 0.0 else lo
     val typedMax: Double get() = hi

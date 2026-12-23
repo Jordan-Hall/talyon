@@ -5,8 +5,8 @@ import com.golddesk.mobile.data.QuickTradeDefaults
 
 /** The pages of Settings, in the order the home lists them. */
 internal enum class SettingsPage(val title: String) {
-    HOME("Settings"), ACCOUNT("Account"), TRADING("Trading"), CHART("Chart"), ORDER_FLOW("Order flow data"),
-    NOTIFICATIONS("Notifications"), APPEARANCE("Appearance"), UPDATES("App updates"), ASSISTANT("AI and voice"), VOICE("Offline voice"), WIDGETS("Widgets"), ABOUT("About"),
+    HOME("Settings"), ACCOUNT("Account settings"), TRADING("Trading settings"), CHART("Chart defaults"), ORDER_FLOW("Order flow data"),
+    NOTIFICATIONS("Notifications"), APPEARANCE("Appearance"), UPDATES("Updates"), ASSISTANT("AI and voice"), VOICE("Offline voice"), WIDGETS("Widgets"), ABOUT("About"),
 }
 
 /**
@@ -42,7 +42,7 @@ internal object SettingsWords {
         if (p.accountRiskCapPct > 0) "Risk cap ${plainNumber(p.accountRiskCapPct)}%" else "No risk cap"
 
     fun trading(oneClick: Boolean, size: QuickTradeDefaults, protections: Protections?): String = listOfNotNull(
-        if (oneClick) "One-click on" else "One-click off",
+        if (oneClick) "1-click on" else "1-click off",
         size(size),
         protections?.let(::riskCap),
     ).joinToString(" · ")

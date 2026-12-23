@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   candleAt, closedTrades, defaultTimeframe, knownEvents, placeMarks, replayOver, replayReducer, revealedMarks,
-  reviewBars, reviewFromDeals, reviewFromJournal, reviewWindow, signalTimeFor, type Replay, type ReviewDeal,
+  historyWords, reviewBars, reviewSteps, reviewFromDeals, reviewFromJournal, reviewWindow, signalTimeFor, type Replay, type ReviewDeal,
 } from './trade-replay';
 
 const deal = (o: Partial<ReviewDeal>): ReviewDeal => ({
@@ -171,4 +171,19 @@ describe('journal review from synced deals', () => {
     expect(r.marks.map((m) => [m.kind, m.time, m.volume])).toEqual([['entry', 1000, 0.1], ['partial', 1300, 0.05], ['exit', 1600, 0.05]]);
     expect(r.stop).toBe(2640);
   });
+});
+
+describe('the parts of a trade', () => {
+  const at = (entry: number, exit: number | null, total: number) => reviewSteps(entry, exit, total).map((s) => [s.id, s.cursor]);
+  it('has only the parts there are candles for', () => {
+    expect(at(10, 20, 40)).toEqual([['before', 10], ['entry', 11], ['exit', 21], ['after', 40]]);
+    expect(at(10, 39, 40)).toEqual([['before', 10], ['entry', 11], ['exit', 40]]);
+    expect(at(0, null, 5)).toEqual([['before', 1], ['entry', 1], ['after', 5]]);
+  });
+});
+
+it('sums up a period in words', () => {
+  expect(historyWords(0, 0, 7)).toBe('No closed trades in the last week');
+  expect(historyWords(1, 1, 30)).toBe('1 closed trade in the last month, 1 won (100%)');
+  expect(historyWords(3, 1, 90)).toBe('3 closed trades in the last 90 days, 1 won (33%)');
 });

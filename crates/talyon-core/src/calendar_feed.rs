@@ -564,6 +564,25 @@ impl Snapshot {
         self.updated_ts.map(|u| (now_secs - u as i64).max(0))
     }
 
+    /// The calendar and how fresh it is, as every app reads it.
+    pub fn json(&self, now_secs: i64) -> Value {
+        let cal = self.calendar.clone().unwrap_or_default();
+        json!({
+            "ok": self.calendar.is_some(),
+            "source": self.source,
+            "updated_ts": self.updated_ts.unwrap_or(0.0),
+            "age_secs": self.age_secs(now_secs),
+            "stale": self.age_secs(now_secs).is_some_and(|a| a > STALE_AFTER_SECS),
+            "refresh_failed": self.last_error.is_some(),
+            "last_attempt_ts": self.last_attempt_ts,
+            "next_attempt_ts": self.next_attempt_ts,
+            "note": self.note(now_secs),
+            // The weekly feed publishes no actual figures; the app says so instead of "not out yet".
+            "has_actuals": cal.events.iter().any(|e| e.actual.as_deref().is_some_and(|a| !a.trim().is_empty())),
+            "events": cal.readings(now_secs),
+        })
+    }
+
     /// One plain-English line for the app, or `None` when all is well.
     pub fn note(&self, now_secs: i64) -> Option<String> {
         let age = self.age_secs(now_secs).map(human_age);

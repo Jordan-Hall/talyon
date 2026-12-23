@@ -59,6 +59,10 @@
   min-width: 0;
   padding: 4px 0;
 }
+.crm-nav-search {
+  width: 100%;
+  margin-bottom: 14px;
+}
 .crm-nav-group + .crm-nav-group {
   margin-top: 23px;
 }
@@ -389,6 +393,9 @@
     color: var(--text);
     text-align: left;
     border: 0;
+  }
+  .crm-nav-search {
+    margin-bottom: 8px;
   }
   .crm-nav-groups {
     display: none;

@@ -8,12 +8,14 @@
 //! Zero Electron. Zero WebView. Zero wgpu bloat. Zero GPU->CPU readback on native GPU surfaces.
 
 pub mod brand;
+pub mod hosted;
 pub mod updater;
 pub use brand::{active_brand_profile, set_active_brand_json, DesktopBrandProfile};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_float, c_int, c_void, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 pub use talyon_ai_harness;
@@ -32,6 +34,8 @@ pub type EventCallback = extern "C" fn(*const c_char, *mut c_void);
 struct RunningHost {
     handle: Handle,
     runtime: tokio::runtime::Runtime,
+    /// Whose engine this is: every account keeps its own folder.
+    data_dir: PathBuf,
 }
 
 struct EventSink {
@@ -146,6 +150,93 @@ pub fn runtime_info() -> DesktopRuntimeInfo {
 }
 
 pub fn start_host_json(config_json: &str) -> Result<u16, String> {
+    start_host_with(config_json, None)
+}
+
+/// The same engine for an account the app itself speaks to: see [`hosted`].
+pub fn start_hosted_json(config_json: &str, ask: hosted::AskCallback) -> Result<u16, String> {
+    start_host_with(config_json, Some(ask))
+}
+
+/// What the app adds to the config of an account it speaks to: its markets, and
+/// the settings and rules the hub keeps for it.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct HostedSetup {
+    symbols: Vec<String>,
+    settings: Option<serde_json::Map<String, serde_json::Value>>,
+    rulebook: Option<serde_json::Value>,
+}
+
+/// A saved account's settings, or a new one's with every protection off, as
+/// `talyon_core::host::start` leaves them.
+async fn start_hosted(
+    mut cfg: HostConfig,
+    own: HostedSetup,
+    ask: hosted::AskCallback,
+) -> Result<Handle, String> {
+    use talyon_core::settings::{Settings, TransportConfig};
+    std::fs::create_dir_all(&cfg.data_dir).map_err(|e| format!("data dir: {e}"))?;
+    let ledger = Arc::new(
+        talyon_core::ledger::Ledger::open(&cfg.data_dir.join("ledger.db"))
+            .map_err(|e| format!("ledger: {e}"))?,
+    );
+    if cfg.clear_arm_intent_on_start {
+        ledger
+            .kv_set("arm_intent", "")
+            .map_err(|_| "cannot clear previous arm intent".to_string())?;
+    }
+    let bars = Arc::new(
+        talyon_core::candles::BarStore::open(&cfg.data_dir.join("bars.db"))
+            .map_err(|e| format!("bars: {e}"))?,
+    );
+    let mut settings: Settings = match ledger
+        .kv_get("settings")
+        .map_err(|e| format!("saved settings: {e}"))?
+    {
+        Some(raw) => serde_json::from_str(&raw)
+            .map_err(|e| format!("saved settings are invalid; refusing to reset policy: {e}"))?,
+        None => {
+            let mut new = cfg.initial_settings.take().unwrap_or_default();
+            new.retire_old_protection_defaults();
+            new
+        }
+    };
+    // What the member's other devices saved for this account comes first.
+    if let Some(theirs) = own.settings {
+        let mut all = serde_json::to_value(&settings).map_err(|e| e.to_string())?;
+        if let Some(all) = all.as_object_mut() {
+            all.extend(theirs);
+        }
+        settings = serde_json::from_value(all)
+            .map_err(|e| format!("this account's saved settings are not readable: {e}"))?;
+    }
+    if let Some(book) = own.rulebook {
+        let book: talyon_core::rulebook::Book = serde_json::from_value(book)
+            .map_err(|e| format!("this account's saved rules are not readable: {e}"))?;
+        let raw = serde_json::to_string(&book).map_err(|e| e.to_string())?;
+        ledger
+            .kv_set("rulebook", &raw)
+            .map_err(|_| "could not save this account's rules".to_string())?;
+    }
+    // The engine's own word for "no broker login here"; the link itself is ours.
+    settings.transport = TransportConfig::Sim;
+    if !own.symbols.is_empty() {
+        settings.symbols = own.symbols;
+    }
+    settings.normalize();
+    settings.clamp_saved_thresholds();
+    settings.validate()?;
+    let saved =
+        serde_json::to_string(&settings).map_err(|_| "could not encode settings".to_string())?;
+    ledger
+        .kv_set("settings", &saved)
+        .map_err(|_| "could not save settings".to_string())?;
+    let link = Arc::new(hosted::HostedTransport::new(ask));
+    talyon_core::host::start_with(cfg, settings, ledger, bars, link).await
+}
+
+fn start_host_with(config_json: &str, ask: Option<hosted::AskCallback>) -> Result<u16, String> {
     let value: serde_json::Value =
         serde_json::from_str(config_json).map_err(|e| format!("host config: {e}"))?;
     // The same key the phone sends: true clears what was armed before, so a
@@ -154,6 +245,11 @@ pub fn start_host_json(config_json: &str) -> Result<u16, String> {
         .get("require_fresh_arm")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
+    // Rules that cannot be read are an error, never "no rules".
+    let own: HostedSetup = match value.get("hosted") {
+        Some(v) => serde_json::from_value(v.clone()).map_err(|e| format!("account setup: {e}"))?,
+        None => HostedSetup::default(),
+    };
     let mut cfg: HostConfig =
         serde_json::from_value(value).map_err(|e| format!("host config: {e}"))?;
     if fresh_arm {
@@ -161,14 +257,22 @@ pub fn start_host_json(config_json: &str) -> Result<u16, String> {
     }
     let mut guard = HOST.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(running) = guard.as_ref() {
+        // Never hand one account's engine to somebody asking for another's.
+        if running.data_dir != cfg.data_dir {
+            return Err("another account's engine is still running; stop it first".into());
+        }
         return Ok(running.handle.addr.port());
     }
+    let data_dir = cfg.data_dir.clone();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
         .build()
         .map_err(|e| format!("tokio runtime: {e}"))?;
-    let handle = runtime.block_on(start(cfg))?;
+    let handle = match ask {
+        Some(ask) => runtime.block_on(start_hosted(cfg, own, ask))?,
+        None => runtime.block_on(start(cfg))?,
+    };
     let port = handle.addr.port();
 
     let mut rx = handle.engine.subscribe();
@@ -185,7 +289,11 @@ pub fn start_host_json(config_json: &str) -> Result<u16, String> {
         }
     });
 
-    *guard = Some(RunningHost { handle, runtime });
+    *guard = Some(RunningHost {
+        handle,
+        runtime,
+        data_dir,
+    });
     Ok(port)
 }
 
@@ -328,6 +436,71 @@ pub extern "C" fn gd_desktop_start(config_json: *const c_char) -> c_int {
             -1
         }
     }
+}
+
+/// Starts the engine for a paper account. `ask` is called with a request
+/// number and JSON for everything the engine wants from the account; the app
+/// answers each with `gd_desktop_hosted_answer`.
+#[unsafe(no_mangle)]
+pub extern "C" fn gd_desktop_start_hosted(
+    config_json: *const c_char,
+    ask: Option<hosted::AskCallback>,
+) -> c_int {
+    clear_error();
+    let (text, ask) = match (read_c(config_json), ask) {
+        (Ok(s), Some(ask)) => (s, ask),
+        (Err(e), _) => {
+            set_error(e);
+            return -1;
+        }
+        (_, None) => {
+            set_error("nothing to ask about the account");
+            return -1;
+        }
+    };
+    match catch_unwind(AssertUnwindSafe(|| start_hosted_json(&text, ask))) {
+        Ok(Ok(port)) => port as c_int,
+        Ok(Err(e)) => {
+            set_error(e);
+            -1
+        }
+        Err(_) => {
+            set_error("gd_desktop_start_hosted panicked");
+            -1
+        }
+    }
+}
+
+/// The reply to one request: 1 when it was still waited for, else 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn gd_desktop_hosted_answer(id: i64, reply_json: *const c_char) -> c_int {
+    let reply = read_c(reply_json)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        // Not readable is not an answer: the engine treats it as unknown.
+        .unwrap_or_else(|| serde_json::json!({ "unknown": true }));
+    hosted::answer(id, reply) as c_int
+}
+
+/// A live price for the account's markets.
+#[unsafe(no_mangle)]
+pub extern "C" fn gd_desktop_hosted_tick(
+    symbol: *const c_char,
+    bid: f64,
+    ask: f64,
+    time_ms: i64,
+) -> c_int {
+    let Ok(symbol) = read_c(symbol) else { return 0 };
+    if !(bid > 0.0 && ask >= bid && bid.is_finite() && ask.is_finite()) {
+        return 0;
+    }
+    hosted::tick(talyon_core::model::Tick {
+        symbol,
+        time_ms,
+        bid,
+        ask,
+    });
+    1
 }
 
 #[unsafe(no_mangle)]
@@ -1144,6 +1317,20 @@ pub extern "C" fn gd_pine_check(source: *const c_char) -> *mut c_char {
         }
     };
     into_c(val.to_string())
+}
+
+/// One trade's review marks (JSON in -> JSON out), as on Android and iPhone.
+#[unsafe(no_mangle)]
+pub extern "C" fn gd_trade_review(request_json: *const c_char) -> *mut c_char {
+    clear_error();
+    let raw = match read_c(request_json) {
+        Ok(s) => s,
+        Err(e) => {
+            set_error(e);
+            return std::ptr::null_mut();
+        }
+    };
+    into_c(talyon_core::market_review::evaluate_json(&raw))
 }
 
 #[unsafe(no_mangle)]

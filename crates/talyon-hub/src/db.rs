@@ -1221,6 +1221,36 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX tenant_domains_tenant ON tenant_domains(tenant_id);
     "#,
+    // 51: paper orders waiting for their price, and a paper account's own rules and settings.
+    r#"
+    CREATE TABLE paper_orders (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id  INTEGER NOT NULL REFERENCES paper_accounts(id) ON DELETE CASCADE,
+        tenant_id   TEXT NOT NULL REFERENCES tenants(id),
+        user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        symbol      TEXT NOT NULL,
+        kind        TEXT NOT NULL CHECK (kind IN ('buy_limit','buy_stop','sell_limit','sell_stop')),
+        volume      REAL NOT NULL CHECK (volume > 0),
+        price       REAL NOT NULL CHECK (price > 0),
+        sl          REAL NOT NULL DEFAULT 0.0,
+        tp          REAL NOT NULL DEFAULT 0.0,
+        created_ms  INTEGER NOT NULL,
+        comment     TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX paper_orders_account ON paper_orders(account_id);
+    -- What became of each order an app sent, so one sent again after a lost answer is not placed twice.
+    CREATE TABLE paper_requests (
+        account_id  INTEGER NOT NULL REFERENCES paper_accounts(id) ON DELETE CASCADE,
+        request_id  TEXT NOT NULL,
+        sent        TEXT NOT NULL,
+        answer      TEXT NOT NULL,
+        created_ms  INTEGER NOT NULL,
+        PRIMARY KEY (account_id, request_id)
+    );
+    ALTER TABLE paper_accounts ADD COLUMN config_version INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE paper_accounts ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE paper_accounts ADD COLUMN rulebook_json TEXT NOT NULL DEFAULT '[]';
+    "#,
 ];
 
 /// The hub's SQLite file, migrated: `sqlite` mode, and SQLite's half of `dual`.
@@ -1597,8 +1627,8 @@ mod tests {
         let v: i64 = c
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(v, 50);
-        assert_eq!(super::MIGRATIONS.len(), 50);
+        assert_eq!(v, 51);
+        assert_eq!(super::MIGRATIONS.len(), 51);
         // 32: the existing meetup is in person and its RSVP holds a place.
         let kind: String = c
             .query_row("SELECT kind FROM meetups WHERE id=7", [], |r| r.get(0))
