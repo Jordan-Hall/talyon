@@ -975,7 +975,7 @@ pub fn looks(p: &Pane, d: &Drawing) -> gtk::Box {
             "Write a label on this drawing"
         },
     );
-    line(&[&colour, &width, &words, &gone])
+    wrapped(&[&colour, &width, &words, &gone])
 }
 
 /// How every chart looks, for the settings page.

@@ -385,7 +385,11 @@ impl App {
             .application()
             .and_then(|a| a.active_window())
             .filter(|w| w.is_visible() && (*w == main || chart_window::toasts(w).is_some()))
-            .unwrap_or(main)
+            .unwrap_or_else(|| {
+                // None is in front. The main one may be hidden while charts are open.
+                let chart = chart_window::newest().filter(|_| !main.is_visible());
+                chart.unwrap_or(main)
+            })
     }
 
     fn keep_size(&self) {
@@ -468,44 +472,51 @@ impl App {
                 (was, news)
             },
             move |(was, news)| {
-                let a = app();
-                a.syncing.set(false);
-                if a.desk.auth.user().map(|u| u.id) != Some(user) {
-                    return;
-                }
-                let news = match news {
-                    Ok(n) => n,
-                    // Offline or busy: the next look does it.
-                    Err(e) => return drop(a.synced.replace(Some(Err(e)))),
-                };
-                a.synced
-                    .replace(Some(Ok(crate::core::markets::now_ms() / 1000)));
-                // A drawing in hand is not taken out of it: the next look does it.
-                if chart_page::all_open().iter().any(|p| p.chart.drawing()) {
-                    return;
-                }
-                let look = a.state.borrow().panes[0].view.clone();
-                let before = a.state.borrow().synced.clone();
-                let changed = chart_sync::take(&mut a.state.borrow_mut(), &was, news);
-                if changed != chart_sync::Changed::default() || a.state.borrow().synced != before {
-                    a.save();
-                }
-                if !changed.markets.is_empty() {
-                    a.drawings_replaced();
-                }
-                if changed.scripts {
-                    super::scripts::replaced();
-                }
-                if changed.view {
-                    if let Some(p) = chart_page::all_open()
-                        .into_iter()
-                        .find(|p| p.at == chart_page::Slot::Page(0))
-                    {
-                        p.looks_new(&look);
-                    }
-                }
+                app().landed(was, news, user);
             },
         );
+    }
+
+    /// The hub answered. A drawing in hand is not taken out of it: the answer
+    /// waits until it is let go.
+    fn landed(&self, was: AppState, news: Result<chart_sync::News, String>, user: i64) {
+        if chart_page::all_open().iter().any(|p| p.chart.drawing()) {
+            return drop(glib::timeout_add_local_once(
+                Duration::from_millis(300),
+                move || app().landed(was, news, user),
+            ));
+        }
+        self.syncing.set(false);
+        if self.desk.auth.user().map(|u| u.id) != Some(user) {
+            return;
+        }
+        let news = match news {
+            Ok(n) => n,
+            // Offline or busy: the next look does it.
+            Err(e) => return drop(self.synced.replace(Some(Err(e)))),
+        };
+        self.synced
+            .replace(Some(Ok(crate::core::markets::now_ms() / 1000)));
+        let look = self.state.borrow().panes[0].view.clone();
+        let before = self.state.borrow().synced.clone();
+        let changed = chart_sync::take(&mut self.state.borrow_mut(), &was, news);
+        if changed != chart_sync::Changed::default() || self.state.borrow().synced != before {
+            self.save();
+        }
+        if !changed.markets.is_empty() {
+            self.drawings_replaced();
+        }
+        if changed.scripts {
+            super::scripts::replaced();
+        }
+        if changed.view {
+            if let Some(p) = chart_page::all_open()
+                .into_iter()
+                .find(|p| p.at == chart_page::Slot::Page(0))
+            {
+                p.looks_new(&look);
+            }
+        }
     }
 
     // ---- places -------------------------------------------------------------

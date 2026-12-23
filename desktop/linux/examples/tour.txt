@@ -152,6 +152,20 @@ wait 500
 go /chart
 wait 2500
 shot 54-chart-light
+size 420 800
+wait 600
+press Draw
+press Box
+chart 0.2 0.5 0.6 0.7
+wait 500
+shot 55-picked-narrow
+press Delete this drawing
+wait 300
+press All the places
+wait 600
+shot 56-places-narrow
+go /chart
+wait 600
 size 1280 860
 
 # A chart in its own window, which has its own questions, and is remembered.
@@ -162,3 +176,13 @@ press Open in its own window
 wait 3500
 front 61-chart-window
 shot 62-main-behind
+
+# With a drawing picked and hardly any room, in both windows.
+go /settings/chart
+window 360 640
+wait 800
+press Draw
+press Box
+chart 0.2 0.5 0.6 0.7
+wait 500
+front 63-chart-window-narrow

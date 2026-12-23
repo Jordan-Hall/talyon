@@ -37,6 +37,10 @@ pub fn any() -> bool {
     !all().is_empty()
 }
 
+pub fn newest() -> Option<gtk::Window> {
+    all().last().map(|o| o.window.clone().upcast())
+}
+
 /// Where a chart window says things; none for any other window.
 pub fn toasts(w: &gtk::Window) -> Option<adw::ToastOverlay> {
     all()

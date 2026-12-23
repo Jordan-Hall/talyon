@@ -388,14 +388,26 @@ fn merged(saved: &Value, was: &Value, now: &Value) -> Value {
 /// Puts a drawing in the other apps' words. Their own look stays unless it was
 /// changed here since `was`.
 pub fn put_drawing(o: &mut Value, d: &Drawing, was: Option<&Drawing>) {
-    let point = |t: i64, p: f64| json!({ "time": t, "price": p });
     o["id"] = json!(d.id);
     o["tool"] = json!(TOOLS.iter().find(|t| t.0 == d.kind).map_or("", |t| t.1));
-    o["points"] = if d.kind.one_point() {
-        json!([point(d.t1, d.p1)])
-    } else {
-        json!([point(d.t1, d.p1), point(d.t2, d.p2)])
-    };
+    let ends = |d: &Drawing| (d.t1, d.p1, d.t2, d.p2);
+    if was.map(ends) != Some(ends(d)) {
+        // What another app keeps with a point stays with it.
+        let mut points = o["points"].as_array().cloned().unwrap_or_default();
+        let to = [(d.t1, d.p1), (d.t2, d.p2)];
+        for (i, (time, price)) in to
+            .iter()
+            .take(if d.kind.one_point() { 1 } else { 2 })
+            .enumerate()
+        {
+            if points.len() == i {
+                points.push(json!({}));
+            }
+            points[i]["time"] = json!(time);
+            points[i]["price"] = json!(price);
+        }
+        o["points"] = points.into();
+    }
     if o["color"].is_null() || d.colour != was.map_or("", |w| &w.colour) {
         o["color"] = json!(if d.colour.is_empty() {
             USUAL
@@ -607,8 +619,29 @@ pub fn merge(saved: &mut Value, state: &AppState, user: i64) -> News {
     }
 }
 
+/// What the hub has, with what was changed here since `was` put on top.
+fn on_top<T: Clone + PartialEq>(hub: &[T], was: &[T], now: &[T], id: fn(&T) -> &str) -> Vec<T> {
+    let find = |all: &[T], x: &T| all.iter().find(|o| id(o) == id(x)).cloned();
+    let mut all: Vec<T> = vec![];
+    for h in hub {
+        match (find(was, h), find(now, h)) {
+            // Deleted here since.
+            (Some(_), None) => {}
+            (before, Some(n)) if before.as_ref() != Some(&n) => all.push(n),
+            _ => all.push(h.clone()),
+        }
+    }
+    let new = now
+        .iter()
+        .filter(|n| find(hub, n).is_none() && find(was, n).as_ref() != Some(n));
+    all.extend(new.cloned());
+    all
+}
+
 /// Puts what a sync found on this computer. `was` is the state it was worked
-/// out from: anything changed here since then stays, and goes next time.
+/// out from: anything changed here since then stays, and goes next time. What
+/// the hub has is written down as such either way. Without that, a line added,
+/// sent and then moved would look like the hub's own and jump back.
 pub fn take(state: &mut AppState, was: &AppState, news: News) -> Changed {
     let mut changed = Changed::default();
     if state.synced.user != news.user {
@@ -619,29 +652,41 @@ pub fn take(state: &mut AppState, was: &AppState, news: News) -> Changed {
     }
     for (market, list) in news.drawings {
         let now = drawn(&state.drawings, &market);
-        if now != drawn(&was.drawings, &market) {
-            continue;
-        }
-        let v = Set::of(list.clone()).to_json();
-        if now != list {
-            state.drawings.insert(market.clone(), v.clone());
+        let new = on_top(&list, &drawn(&was.drawings, &market), &now, |d| &d.id);
+        if now != new {
+            state
+                .drawings
+                .insert(market.clone(), Set::of(new).to_json());
             changed.markets.push(market.clone());
         }
+        let v = Set::of(list.clone()).to_json();
         if list.is_empty() {
             state.synced.drawings.remove(&market)
         } else {
             state.synced.drawings.insert(market, v)
         };
     }
-    if state.scripts == was.scripts {
-        changed.scripts = state.scripts != news.scripts;
-        state.synced.scripts = news.scripts.clone();
-        state.scripts = news.scripts;
-    }
+    let on = on_top(&news.scripts.on, &was.scripts.on, &state.scripts.on, |s| {
+        &s.id
+    });
+    let mut off = on_top(
+        &news.scripts.off,
+        &was.scripts.off,
+        &state.scripts.off,
+        |s| &s.id,
+    );
+    off.retain(|o| on.iter().all(|s| s.id != o.id));
+    let scripts = Shelf { on, off };
+    changed.scripts = state.scripts != scripts;
+    state.scripts = scripts;
+    state.synced.scripts = news.scripts;
     if state.panes[0].view == was.panes[0].view {
         changed.view = state.panes[0].view != news.view;
         state.synced.view = Some(news.view.clone());
         state.panes[0].view = news.view;
+    } else if news.view == was.panes[0].view {
+        // The hub has what was sent, and nothing of anyone else's.
+        state.synced.view = Some(news.view);
     }
     changed
 }
@@ -981,9 +1026,89 @@ mod tests {
         let news = merge(&mut saved, &was, 7);
         put(&mut me, &[line("late", 1.0)]);
         me.panes[0].view.study("macd", true);
-        assert_eq!(take(&mut me, &was, news), Changed::default());
+        take(&mut me, &was, news);
+        assert_eq!(has(&me), ["web", "late"]);
         sync(&mut me, &mut saved, 7);
         assert_eq!(has(&me), ["web", "late"]);
+        assert_eq!(ids(&saved["drawings"]["XAUUSD"]), ["web", "late"]);
+        assert!(on(&me.panes[0].view, "macd") && me.panes[0].view.log);
+    }
+
+    #[test]
+    fn one_sent_and_then_moved_or_deleted_does_not_come_back() {
+        for deleted in [false, true] {
+            let (mut me, mut saved) = (AppState::default(), json!({}));
+            put(&mut me, &[line("a", 1.0), line("b", 2.0)]);
+            me.scripts.on =
+                vec![Script::read(&json!({"id": "s", "source": "plot(close)"})).unwrap()];
+            let was = me.clone();
+            let news = merge(&mut saved, &was, 7);
+            // Changed while the answer was on its way.
+            let moved = [line("a", 5.0), line("b", 2.0)];
+            put(&mut me, if deleted { &moved[1..] } else { &moved });
+            if deleted {
+                me.scripts.on.clear();
+            }
+            take(&mut me, &was, news);
+            for _ in 0..2 {
+                sync(&mut me, &mut saved, 7);
+            }
+            let want = if deleted {
+                vec![line("b", 2.0)]
+            } else {
+                moved.to_vec()
+            };
+            let hub: Vec<Drawing> = rows(&saved["drawings"]["XAUUSD"])
+                .into_iter()
+                .filter_map(read_drawing)
+                .collect();
+            assert_eq!((drawn(&me.drawings, "XAUUSD"), hub), (want.clone(), want));
+            assert_eq!(
+                (me.scripts.on.len(), ids(&saved[ON]).len()),
+                if deleted { (0, 0) } else { (1, 1) }
+            );
+        }
+    }
+
+    #[test]
+    fn when_the_answer_was_lost_the_saved_one_is_kept_and_nothing_is_lost() {
+        let (mut me, mut saved) = (AppState::default(), json!({}));
+        put(&mut me, &[line("a", 1.0)]);
+        merge(&mut saved, &me.clone(), 7);
+        // As in the Windows app: which of the two is newer cannot be told.
+        put(&mut me, &[line("a", 5.0), line("b", 2.0)]);
+        sync(&mut me, &mut saved, 7);
+        assert_eq!(
+            drawn(&me.drawings, "XAUUSD"),
+            [line("a", 1.0), line("b", 2.0)]
+        );
+    }
+
+    #[test]
+    fn what_another_app_keeps_with_a_point_stays() {
+        let mut o = json!({"id": "a", "tool": "hline", "points": [{"time": 10, "price": 1.0, "snap": "high"}], "color": "#e0b25c"});
+        let was = read_drawing(&o).unwrap();
+        let red = Drawing {
+            colour: "#EF4444".into(),
+            ..was.clone()
+        };
+        put_drawing(&mut o, &red, Some(&was));
+        assert_eq!(
+            o["points"],
+            json!([{"time": 10, "price": 1.0, "snap": "high"}])
+        );
+        put_drawing(
+            &mut o,
+            &Drawing {
+                p1: 3.0,
+                ..red.clone()
+            },
+            Some(&red),
+        );
+        assert_eq!(
+            o["points"],
+            json!([{"time": 10, "price": 3.0, "snap": "high"}])
+        );
     }
 
     #[test]

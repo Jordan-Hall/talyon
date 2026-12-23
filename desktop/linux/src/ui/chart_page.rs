@@ -225,7 +225,7 @@ impl Pane {
         paces.update_property(&[gtk::accessible::Property::Label("How fast it plays")]);
         let replay = line(&[&back, &play, &next, &paces, &end]);
         let looks = column(0);
-        let note = line(&[&says, &looks, &stop, &replay]);
+        let note = wrapped(&[&says, &looks, &stop, &replay]);
         note.add_css_class("chart-card");
         note.set_halign(gtk::Align::Center);
         note.set_valign(gtk::Align::Start);

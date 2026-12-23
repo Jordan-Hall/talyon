@@ -7,7 +7,7 @@
 //! four accent colours, as in deploy/desktop.
 //!
 //! A step is one line: `go /trade`, `press Buy`, `maybe OK`, `shut` (the menus), `open Edit`, `type Email = sam@example.com`,
-//! `front` (a picture of the newest chart window), `wait 500`, `shot name`, `size 900 700`, `dark`, `light`, `say` (what is on screen, in words).
+//! `front` (a picture of the newest chart window), `window 400 600` (its size), `wait 500`, `shot name`, `size 900 700`, `dark`, `light`, `say` (what is on screen, in words).
 
 use adw::prelude::*;
 use gtk::glib;
@@ -309,6 +309,11 @@ fn step(line: &str, folder: &std::path::Path) -> (u64, bool) {
         }
         "open" => open(rest),
         "type" => rest.split_once(" = ").is_some_and(|(k, v)| write(k, v)),
+        "window" => newest().is_some_and(|w| {
+            let v: Vec<i32> = rest.split(' ').filter_map(|n| n.parse().ok()).collect();
+            w.set_default_size(v[0], v[1]);
+            true
+        }),
         "size" => {
             let v: Vec<i32> = rest.split(' ').filter_map(|n| n.parse().ok()).collect();
             app().window.set_default_size(v[0], v[1]);

@@ -326,19 +326,18 @@ impl Ai {
             return quiet("It is held back by the limits below, so it is not offered as a trade.")
                 .upcast();
         }
-        if desk
+        let Some(market) = desk
             .now()
-            .and_then(|t| t.state.broker_symbol(&d.symbol))
-            .is_none()
-        {
+            .and_then(|t| t.state.broker_symbol(&d.symbol).map(|s| s.to_string()))
+        else {
             return quiet(&format!(
                 "{} does not offer {} at the moment.",
                 a.name, d.symbol
             ))
             .upcast();
-        }
+        };
         let idea = Idea {
-            market: d.symbol.clone(),
+            market,
             buy,
             stop: d.stop,
             target: d.target,

@@ -85,7 +85,14 @@ pub fn page(what: &str) -> gtk::Widget {
         sending: false,
     };
     if let Some(i) = idea {
-        (t.symbol, t.buy, t.sl, t.tp) = (i.market, i.buy, i.stop, i.target);
+        // To a price the market has.
+        let digits = app()
+            .desk
+            .now()
+            .and_then(|on| on.state.specs.get(&i.market).map(|s| s.digits));
+        let fit = |p: f64| digits.map_or(p, |d| format_price(p, d).parse().unwrap_or(p));
+        (t.sl, t.tp) = (fit(i.stop), fit(i.target));
+        (t.symbol, t.buy) = (i.market, i.buy);
         if i.risk_percent > 0.0 {
             (t.by, t.size) = (SizeBy::Percent, i.risk_percent);
         }

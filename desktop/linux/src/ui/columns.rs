@@ -188,6 +188,8 @@ impl InnerWrap {
             for (k, a) in line.drain(..) {
                 let down = if k.is::<gtk::Button>() || k.is::<gtk::CheckButton>() {
                     high - a.height()
+                } else if k.is::<gtk::Label>() {
+                    (high - a.height()) / 2
                 } else {
                     0
                 };
