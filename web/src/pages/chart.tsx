@@ -155,7 +155,7 @@ const TF_SEC: Record<Timeframe, number> = {
 };
 
 export function ChartPage() {
-  const { hub, user } = useApp();
+  const { hub, user, brand } = useApp();
   const dark = useDark();
   const source = useMemo(() => (user ? hubBars(hub) : publicHubBars(hub)), [hub, user]);
   const { desk, trading, account } = useDesk();
@@ -1364,9 +1364,11 @@ export function ChartPage() {
             scanner &amp; bar replay with zero sign-in.
           </span>
           <div className="uc-btn-group">
-            <Link className="uc-chip uc-chip-primary" to="/create-account">
-              Create free account
-            </Link>
+            {brand.registration === "open" && (
+              <Link className="uc-chip uc-chip-primary" to="/create-account">
+                Create free account
+              </Link>
+            )}
             <Link className="uc-chip" to="/sign-in">
               Sign in to sync &amp; connect MT5
             </Link>
