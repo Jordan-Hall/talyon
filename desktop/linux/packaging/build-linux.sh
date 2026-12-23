@@ -18,6 +18,10 @@ if [[ -n "$BRAND_DIR" && ! -f "$BRAND_DIR/brand.json" ]]; then
 fi
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
+if [[ "$FEATURES" == *view-only-brokers* ]]; then
+  # The engine must refuse before anything is built to be handed out.
+  cargo test --manifest-path "$HERE/../../Cargo.toml" -p talyon-desktop-ffi --features view-only-brokers --lib view_only_build
+fi
 cargo build --manifest-path "$HERE/Cargo.toml" --release --locked --features "$FEATURES"
 BIN_DIR="${CARGO_TARGET_DIR:-$HERE/target}/release"
 if [[ -n "$BRAND_DIR" ]]; then

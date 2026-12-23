@@ -89,6 +89,8 @@ gpg --batch --import /keys/private.asc >/dev/null 2>&1
 
 # The app itself, and a small launcher that starts it. Without the app beside it the launcher opens the website.
 STAGE=/tmp/stage
+# The address a package manager shows as its maintainer: packages@ the website.
+MAIL="packages@${WEB_URL#https://}"
 APP_ID=$(python3 -c "import json; print(json.load(open(\"/app/brand.json\"))[\"app_id\"])")
 LIB="$STAGE/usr/lib/trading-field-guide"
 mkdir -p "$STAGE/usr/bin" "$STAGE/usr/share/applications" "$STAGE/usr/share/icons/hicolor/1024x1024/apps" "$LIB"
@@ -136,7 +138,7 @@ Version: ${VERSION}
 Section: finance
 Priority: optional
 Architecture: amd64
-Maintainer: Talyon <packages@talyon.example>
+Maintainer: Talyon <$MAIL>
 Depends: xdg-utils, libc6 (>= 2.39), libgtk-4-1 (>= 4.12), libadwaita-1-0 (>= 1.5)
 Description: Talyon, a trading and charting app
  Charts, orders and trading rules for your MT5 and paper accounts.
@@ -170,7 +172,7 @@ Version:        ${VERSION}
 Release:        1
 Summary:        Talyon — Multi-Asset Trading & Training Desktop App
 License:        Proprietary
-URL:            https://talyon.example
+URL:            ${WEB_URL}
 BuildArch:      x86_64
 Requires:       xdg-utils, gtk4 >= 4.12, libadwaita >= 1.5
 
@@ -210,9 +212,9 @@ cat > /tmp/archpkg/.PKGINFO <<EOF
 pkgname = trading-field-guide
 pkgver = ${VERSION}-1
 pkgdesc = Talyon — Multi-Asset Trading & Training Desktop App
-url = https://talyon.example
+url = ${WEB_URL}
 builddate = ${BUILD_DATE}
-packager = Talyon <packages@talyon.example>
+packager = Talyon <$MAIL>
 size = ${INST_SIZE}
 arch = x86_64
 depend = xdg-utils
@@ -256,7 +258,7 @@ ${INST_SIZE}
 {sha256}
 
 %URL%
-https://talyon.example
+${WEB_URL}
 
 %ARCH%
 x86_64
@@ -265,7 +267,7 @@ x86_64
 ${BUILD_DATE}
 
 %PACKAGER%
-Talyon <packages@talyon.example>
+Talyon <$MAIL>
 
 %DEPENDS%
 xdg-utils
