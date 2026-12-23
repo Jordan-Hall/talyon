@@ -134,22 +134,33 @@ function AndroidPanel({ app, href, browser }: { app: AppRelease | null; href: st
 }
 
 interface DesktopManifest {
+  brand?: string;
   version: string;
   size?: number;
   url: string;
 }
 
-function WindowsPanel({ files }: { files: string }) {
-  const [release] = useLoad(async (): Promise<DesktopManifest | null> => {
+/** What is published for one desktop system. Each has its own: they are not all rebuilt, or renamed, at once. */
+function useDesktop(device: Device, app: string | null): DesktopManifest | null {
+  const [release] = useLoad(async () => {
+    if (device !== "windows" && device !== "macos" && device !== "linux") return null;
     try {
-      const r = await fetch("/pkg/windows/latest.json", { cache: "no-store" });
-      if (r.ok) return (await r.json()) as DesktopManifest;
+      const r = await fetch(`/pkg/${device}/latest.json`, { cache: "no-store" });
+      const found = r.ok ? ((await r.json()) as DesktopManifest) : null;
+      // Another brand's package is not this site's to offer.
+      if (found?.url && (!found.brand || found.brand === app)) return { device, found };
     } catch {
-      // The installer has a fixed address too.
+      // The downloads have fixed addresses too.
     }
     return null;
-  }, []);
-  const found = release.state === "ready" ? release.value : null;
+  }, [device, app]);
+  return release.state === "ready" && release.value?.device === device ? release.value.found : null;
+}
+
+/** "TradingFieldGuide" from ".../TradingFieldGuide-macOS.zip". */
+const fileStem = (url: string) => url.slice(url.lastIndexOf("/") + 1).split("-")[0] ?? "";
+
+function WindowsPanel({ files, found }: { files: string; found: DesktopManifest | null }) {
   return (
     <Panel
       title="A real Windows app."
@@ -179,7 +190,7 @@ function WindowsPanel({ files }: { files: string }) {
   );
 }
 
-function MacPanel({ files, pkg }: { files: string; pkg: string }) {
+function MacPanel({ files, pkg, found }: { files: string; pkg: string; found: DesktopManifest | null }) {
   const { brand } = useApp();
   return (
     <Panel
@@ -201,7 +212,7 @@ function MacPanel({ files, pkg }: { files: string; pkg: string }) {
         </div>
       }
     >
-      <a className="st-btn" href={`/pkg/macos/${files}-macOS.zip`} download>
+      <a className="st-btn" href={found?.url || `/pkg/macos/${files}-macOS.zip`} download>
         Download for Mac
       </a>
     </Panel>
@@ -264,7 +275,8 @@ export function GetAppPage() {
     },
     [hub, site.app, brand.id],
   );
-  const earlier = pkg && earlierName(pkg.files, name);
+  const desktop = useDesktop(device, site.app);
+  const earlier = pkg && earlierName(desktop ? fileStem(desktop.url) : pkg.files, name);
   const android = release.state === "ready" && release.value.app ? release.value : null;
   const start = user ? "/trade" : "/chart";
   const browser = (
@@ -355,8 +367,8 @@ export function GetAppPage() {
               {browser}
             </Panel>
           )}
-          {device === "windows" && pkg && <WindowsPanel files={pkg.files} />}
-          {device === "macos" && pkg && <MacPanel {...pkg} />}
+          {device === "windows" && pkg && <WindowsPanel files={pkg.files} found={desktop} />}
+          {device === "macos" && pkg && <MacPanel {...pkg} found={desktop} />}
           {device === "linux" && pkg && <LinuxPanel pkg={pkg.pkg} />}
         </div>
         {earlier && device !== "ios" && (

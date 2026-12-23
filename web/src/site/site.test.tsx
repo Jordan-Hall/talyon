@@ -170,3 +170,25 @@ it("says what the downloads are called only while it differs from the site's nam
   expect(earlierName("OwnApp", "Own App")).toBeNull();
   expect(earlierName("Talyon", "Talyon")).toBeNull();
 });
+
+it("keeps each desktop download on its own published file and name", async () => {
+  const published: Record<string, object> = {
+    "/pkg/windows/latest.json": { brand: "own", version: "1.3.0", url: "https://x.test/pkg/windows/Talyon-Setup-x64.exe" },
+    "/pkg/macos/latest.json": { brand: "own", version: "1.0.2", url: "https://x.test/pkg/macos/TradingFieldGuide-macOS.zip" },
+  };
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(published[url] ?? {}), { status: published[url] ? 200 : 404 })));
+  const talyon = { ...plain, name: "Talyon", site: { ...site, name: "Talyon", package_files: "Talyon" } };
+  const link = (name: string) => screen.findByRole("link", { name }).then((a) => a.getAttribute("href"));
+  at("/app?os=macos", talyon);
+  expect(await screen.findByText("Trading Field Guide")).toBeTruthy();
+  expect(await link("Download for Mac")).toBe("https://x.test/pkg/macos/TradingFieldGuide-macOS.zip");
+  cleanup();
+  at("/app?os=windows", talyon);
+  expect(await screen.findByText(/Version 1.3.0/)).toBeTruthy();
+  expect(await link("Download for Windows")).toBe("https://x.test/pkg/windows/Talyon-Setup-x64.exe");
+  expect(screen.queryByText(/our earlier name/)).toBeNull();
+  cleanup();
+  // Another brand's site never offers this one's file.
+  at("/app?os=macos", { ...plain, site: { ...site, app: "other" } });
+  expect(await link("Download for Mac")).toBe("/pkg/macos/OwnApp-macOS.zip");
+});
