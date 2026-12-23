@@ -257,6 +257,41 @@ fn server_message_id(v: &Value) -> Option<i64> {
     let id = number(v)?;
     (id > 0 && id & ((1 << 20) - 1) == 0).then_some(id >> 20)
 }
+/// The forum topic a message is in. TDLib counts topics by the server's own id
+/// here, so it needs no shift; channel comments and direct messages have
+/// topics of other kinds, which are not forum topics.
+fn forum_topic(v: &Value) -> Option<i64> {
+    (v["@type"] == "messageTopicForum")
+        .then(|| number(&v["forum_topic_id"]))
+        .flatten()
+        .filter(|t| *t > 0)
+}
+/// A topic's group, id and title, from `forumTopicInfo`.
+fn topic_title(info: &Value) -> Option<((i64, i64), String)> {
+    let name = info["name"].as_str().map(str::trim)?;
+    let key = (number(&info["chat_id"])?, number(&info["forum_topic_id"])?);
+    (!name.is_empty()).then(|| (key, name.to_string()))
+}
+/// How long after it was posted a message about a trade already on still counts.
+const LATE_MS: i64 = 24 * 60 * 60 * 1000;
+/// What to do with a message by when it was posted.
+#[derive(Debug, PartialEq)]
+enum Arrival {
+    /// Posted while this reader was up.
+    Live,
+    /// Posted while it was down: it may close a trade, never open one.
+    Late,
+    History,
+}
+fn arrival(at_ms: i64, started: i64, now: i64) -> Arrival {
+    if at_ms >= started {
+        Arrival::Live
+    } else if now - at_ms <= LATE_MS {
+        Arrival::Late
+    } else {
+        Arrival::History
+    }
+}
 pub fn message(v: &Value) -> Option<Inbound> {
     if v["is_outgoing"].as_bool() == Some(true) {
         return None;
@@ -284,10 +319,9 @@ pub fn message(v: &Value) -> Option<Inbound> {
         at_ms: number(&v["date"])?.checked_mul(1000)?,
         text: text(&v["content"])?.to_string(),
         voice: false,
-        // Forum topics are not read from TDLib yet: a forum channel read here
-        // manages by reply only, as any other channel does.
-        topic_id: None,
+        topic_id: forum_topic(&v["topic_id"]),
         topic: None,
+        late: false,
     })
 }
 fn auth_request(action: &Action, state: &str) -> Result<Value, String> {
@@ -405,6 +439,10 @@ fn worker(
     api.send(client, &json!({"@type":"getAuthorizationState"}))?;
     let started = crate::engine::now_ms();
     let mut titles = BTreeMap::new();
+    // Forum topics' titles, and the ones asked for: each is asked once.
+    let mut topics: BTreeMap<(i64, i64), String> = BTreeMap::new();
+    let mut asked = std::collections::BTreeSet::new();
+    let mut chat_pages = 0;
     let mut closing = false;
     let mut auth_pending = false;
     loop {
@@ -500,6 +538,21 @@ fn worker(
                     .to_string(),
                 );
             }
+            // One page of chats came; the next, until Telegram says 404. A
+            // channel past the first hundred could not be found or added.
+            "ok" if v["@extra"] == "owner_chats" && !closing => {
+                chat_pages += 1;
+                if chat_pages < 20 {
+                    api.send(client, &json!({"@type":"loadChats","chat_list":{"@type":"chatListMain"},"limit":100,"@extra":"owner_chats"}))?;
+                }
+            }
+            "updateForumTopicInfo" | "forumTopic" => {
+                if let Some((key, name)) = topic_title(&v["info"]) {
+                    topics.insert(key, name);
+                }
+            }
+            // A topic's title is a nicety: without it the topic is "Topic 6".
+            "error" if v["@extra"] == "topic_title" => {}
             "error"
                 if v["code"] == 404
                     && (v["@extra"] == "owner_chats" || v["@extra"] == "owner_auth") => {}
@@ -565,7 +618,16 @@ fn worker(
                         continue;
                     }
                     msg.channel = titles.get(&msg.channel_id).cloned().unwrap_or_default();
-                    if msg.at_ms < started || v["message"]["sending_state"].is_object() {
+                    if let Some(t) = msg.topic_id {
+                        let key = (msg.channel_id, t);
+                        msg.topic = topics.get(&key).cloned();
+                        if msg.topic.is_none() && asked.insert(key) {
+                            api.send(client, &json!({"@type":"getForumTopic","chat_id":key.0,"forum_topic_id":t,"@extra":"topic_title"}))?;
+                        }
+                    }
+                    let arrived = arrival(msg.at_ms, started, crate::engine::now_ms());
+                    msg.late = arrived == Arrival::Late;
+                    if arrived == Arrival::History || v["message"]["sending_state"].is_object() {
                         archive(&engine, &msg, "historical; never dispatched")?;
                         status.lock().unwrap().historical += 1;
                     } else {
@@ -716,6 +778,38 @@ mod tests {
         input["reply_to"]["message_id"] = json!((41_i64 << 20) + 1);
         assert_eq!(message(&input).unwrap().reply_to, Some(-1));
     }
+    #[test]
+    fn native_telegram_reads_the_forum_topic_and_its_title() {
+        let mut m = json!({"id": 5i64 << 20, "chat_id": -1001000000001i64, "date": 1_790_000_000,
+            "topic_id": {"@type": "messageTopicForum", "forum_topic_id": 19},
+            "content": {"@type": "messageText", "text": {"text": "Close trade"}}});
+        assert_eq!(message(&m).unwrap().topic_id, Some(19));
+        m["topic_id"] = json!({"@type": "messageTopicThread", "message_thread_id": 19i64 << 20});
+        assert_eq!(message(&m).unwrap().topic_id, None);
+        m["topic_id"] = Value::Null;
+        assert_eq!(message(&m).unwrap().topic_id, None);
+        assert_eq!(
+            topic_title(
+                &json!({"chat_id": -1001000000001i64, "forum_topic_id": 19, "name": " ONYX "})
+            ),
+            Some(((-1001000000001, 19), "ONYX".into()))
+        );
+        assert_eq!(
+            topic_title(&json!({"chat_id": 1, "forum_topic_id": 2, "name": ""})),
+            None
+        );
+    }
+
+    #[test]
+    fn a_message_from_before_the_reader_started_is_late_for_a_day() {
+        let (started, day) = (2_000_000_000, 24 * 60 * 60 * 1000);
+        let now = started + 5_000;
+        assert_eq!(arrival(started, started, now), Arrival::Live);
+        assert_eq!(arrival(started - 1, started, now), Arrival::Late);
+        assert_eq!(arrival(now - day, started, now), Arrival::Late);
+        assert_eq!(arrival(now - day - 1, started, now), Arrival::History);
+    }
+
     #[test]
     fn native_telegram_does_not_accept_a_code_in_the_wrong_auth_state() {
         assert!(

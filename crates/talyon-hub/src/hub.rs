@@ -173,6 +173,8 @@ pub struct Hub {
     pub orderflow: crate::orderflow::OrderFlow,
     /// What listed companies earn (`[companies]`), kept half a day each.
     pub companies: crate::companies::Companies,
+    /// The week's economic releases, fetched once here for everyone.
+    pub news: Arc<talyon_core::calendar_feed::NewsFeed>,
     /// The price-alert backstop's memory between quotes; see `price_alerts`.
     pub alert_watch: crate::price_alerts::Watch,
     /// Whether order-flow alerts are paused for a stopped live feed.
@@ -968,7 +970,7 @@ impl Hub {
                                             bid,
                                             ask,
                                             "live_broker_feed",
-                                            now,
+                                            quoted_ms(q, now),
                                         );
                                     }
                                 }
@@ -1464,6 +1466,17 @@ fn note_for(event: &signal::SignalEvent, kind: &str) -> PushNote {
     }
 }
 
+/// When the broker sent this price. The desk repeats its last one for as long as
+/// its broker link is down, so the time it was read says nothing: gold stood at
+/// 3603.54 as a live price for 15 hours from 22 Dec 2026. A quote with no time
+/// (an older desk) counts as read now.
+fn quoted_ms(quote: &serde_json::Value, now_ms: i64) -> i64 {
+    quote["time_ms"]
+        .as_i64()
+        .filter(|t| *t > 0)
+        .map_or(now_ms, |t| t.min(now_ms))
+}
+
 /// When the desk's Bitcoin price was quoted (it trades all week), else its
 /// newest price of any symbol.
 fn newest_price_ms(state: &serde_json::Value) -> Option<i64> {
@@ -1607,6 +1620,32 @@ mod setup_tests {
             Some((31.2, 1_764_000_000_000))
         );
         assert_eq!(meta(serde_json::json!({"regularMarketPrice": 31.2})), None);
+    }
+
+    #[test]
+    fn a_desk_price_its_broker_stopped_sending_is_not_live() {
+        let now = 1_790_000_000_000;
+        let refs = crate::signal::References::new(Default::default());
+        let put = |q: serde_json::Value| {
+            refs.set_live_quote(
+                "XAUUSD",
+                3603.0,
+                3604.0,
+                "live_broker_feed",
+                super::quoted_ms(&q, now),
+            )
+        };
+        put(json!({"time_ms": now - 15 * 3_600_000}));
+        assert_eq!(refs.live("XAUUSD", now), None);
+        put(json!({"time_ms": now - 2_000}));
+        assert_eq!(refs.live("XAUUSD", now), Some(3603.5));
+        put(json!({}));
+        assert_eq!(refs.live("XAUUSD", now), Some(3603.5));
+        // A broker clock running ahead cannot keep a price live for longer.
+        assert_eq!(
+            super::quoted_ms(&json!({"time_ms": now + 9_000_000}), now),
+            now
+        );
     }
 
     #[test]

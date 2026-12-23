@@ -63,10 +63,13 @@ fun HubAccountScreen(
         Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(Space.m),
     ) {
+        val mustChange by HubRuntime.passwordChangeDue.collectAsState()
+        val inside = hub?.auth?.state?.collectAsState()?.value is HubAuthState.SignedIn && !mustChange
+        SettingsSearch(SettingsIndex.page("Profile"), spacing = Space.m, field = inside) {
         if (hub == null) {
             Text("${BuildConfig.BRAND_NAME} account", style = MaterialTheme.typography.headlineMedium)
             Hint("${BuildConfig.BRAND_NAME} accounts are not available in this build.")
-            return@Column
+            return@SettingsSearch
         }
         val auth by hub.auth.state.collectAsState()
         var brand by remember(hub) { mutableStateOf<HubBrand?>(null) }
@@ -93,6 +96,7 @@ fun HubAccountScreen(
                 HubAuthForm(hub, brand, onDone = onInfo)
             }
             HubAuthState.SignedOut -> HubAuthForm(hub, brand, onDone = onInfo)
+        }
         }
     }
 }
@@ -530,7 +534,7 @@ private fun SignedIn(
         SettingsLink("Manage $name", sections.map { it.title }.distinct().joinToString(", "), onOpenAdmin)
     }
     Gap(8)
-    OutlinedButton(onClick = { scope.launch { hub.signOut(); onInfo("Signed out of $name") } }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) {
+    OutlinedButton(onClick = { scope.launch { hub.signOut(); onInfo("Signed out of $name") } }, modifier = Modifier.fillMaxWidth().settingSpot("Sign out").heightIn(min = MinTap)) {
         Text("Sign out of $name")
     }
 }

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_LIVE, readLive, writeLive } from "./liveChart";
 import { continues, loadStudies } from "./studies";
+import { OWN_SPECS, fieldsOf, ownName, withSetting } from "./studySettings";
 import { paneScale, panes, studyValue } from "./studyDrawing";
 import { applyToChart, readSuggestion } from "./suggestions";
 import { decodeWorkspacePayload, encodeWorkspacePayload } from "./workspace";
@@ -36,6 +37,47 @@ describe("the engine's studies", () => {
     expect(continues(bars.slice(0, 200), bars)).toBe(true);
     expect(continues(bars.slice(0, 200), bars.slice(1))).toBe(false);
     expect(continues(bars, bars.slice(0, 200))).toBe(false);
+  });
+});
+
+describe("a study's own settings", () => {
+  it("draws with the member's numbers, and with the usual ones for any it cannot use", async () => {
+    const e = await engine();
+    const usual = e.draw(bars, ["mfi"]).drawn[0]!, mine = e.draw(bars, ["mfi"], { mfi: { period: 5 } }).drawn[0]!;
+    expect(mine.key).toBe("mfi");
+    expect(mine.lines[0]!.values[6]).not.toBeNull();
+    expect(usual.lines[0]!.values[6]).toBeNull();
+    expect(e.draw(bars, ["mfi"], { mfi: { period: 0 } }).drawn[0]!.lines).toEqual(usual.lines);
+  });
+
+  it("can set every study that has a number, and the engine takes each change", async () => {
+    const e = await engine();
+    for (const s of e.catalogue) {
+      for (const f of fieldsOf(s.spec!, undefined)) {
+        const value = f.kind === "bool" ? !f.value : f.kind === "string" ? f.options!.find((o) => o !== f.value)! : f.kind === "int" ? Number(f.value) + 1 : Number(f.value) * 1.5;
+        const set = withSetting({}, s.key, s.spec!, f.name, value)!;
+        expect([s.key, f.name, set[s.key]]).toEqual([s.key, f.name, { [f.name]: value }]);
+        expect([s.key, f.name, e.draw(bars, [s.key], set).failed]).toEqual([s.key, f.name, []]);
+      }
+    }
+  });
+
+  it("keeps only what differs, and refuses what cannot be drawn", () => {
+    const spec = OWN_SPECS.ema20!;
+    expect(withSetting({}, "ema20", spec, "period", 34)).toEqual({ ema20: { period: 34 } });
+    expect(withSetting({ ema20: { period: 34 } }, "ema20", spec, "period", 20)).toEqual({});
+    for (const bad of [0, -3, 2.5, 501, NaN, "34"]) expect(withSetting({}, "ema20", spec, "period", bad)).toBeNull();
+    expect(ownName({ ema20: { period: 34 } }, "ema20")).toBe("EMA 34");
+  });
+
+  it("shares a length with the phone in the phone's own words", () => {
+    const extra = { indicators: "ema:20,ema:9", sub_charts: "rsi:14,volume:14" };
+    const was = readLive(extra);
+    const next = writeLive(extra, was, { ...was, settings: { ema20: { period: 34 }, rsi: { period: 7 } } });
+    expect(next).toMatchObject({ indicators: "ema:9,ema:34", sub_charts: "rsi:7,volume:14", chart_study_settings: { ema20: { period: 34 } } });
+    expect(readLive(next)).toMatchObject({ overlays: { ema20: true }, oscPane: "rsi", settings: { ema20: { period: 34 }, rsi: { period: 7 } } });
+    expect(readLive({ ...next, sub_charts: "rsi:21" }).settings.rsi).toEqual({ period: 21 });
+    expect(readLive({ ...next, sub_charts: "rsi:14" }).settings.rsi).toBeUndefined();
   });
 });
 

@@ -42,14 +42,25 @@ void gd_desktop_string_free(char *text);
 /* --- In-process gd-core engine lifecycle --- */
 int gd_desktop_start(const char *config_json);
 int gd_desktop_start_demo(const char *data_dir);
+/* An account the app itself speaks to (paper): ask is called with a request number and JSON. */
+typedef void (*gd_ask_callback_t)(int64_t id, const char *request_json);
+int gd_desktop_start_hosted(const char *config_json, gd_ask_callback_t ask);
+int gd_desktop_hosted_answer(int64_t id, const char *reply_json);
+int gd_desktop_hosted_tick(const char *symbol, double bid, double ask, int64_t time_ms);
 void gd_desktop_stop(void);
 char *gd_desktop_status(void);
 int gd_desktop_arm_with_biometric(int biometric_verified, const char *reason);
 int gd_desktop_disarm(const char *reason);
 int gd_desktop_subscribe_events(gd_event_callback_t callback, void *user_data);
 
+/* --- MT5 accounts (Mac, Linux): one JSON request, one JSON answer. Free the answer with
+ * gd_desktop_string_free. It may wait on the network: never call it on the main thread. --- */
+char *gd_accounts_call(const char *request_json);
+
 /* --- Pure modular crate direct in-process calls (zero HTTP overhead) --- */
 char *gd_desktop_compute_studies(const char *request_json);
+/* {"studies":[...]}: every study the engine draws. Free it with gd_desktop_string_free. */
+char *gd_desktop_study_catalogue(void);
 char *gd_desktop_compute_profile(const char *request_json);
 char *gd_desktop_trade_preview(const char *request_json);
 char *gd_desktop_propguard_presets(void);
@@ -78,6 +89,10 @@ int gd_chart_toggle_pine(int64_t chart_id, const char *script_id, int enabled);
 int gd_chart_remove_pine(int64_t chart_id, const char *script_id);
 int gd_chart_clear_pine(int64_t chart_id);
 char *gd_chart_pointer_event(int64_t chart_id, const char *event_json);
+
+/* One trade's review marks: market structure plus the marks that explain it (JSON in -> JSON out).
+ * Call off the main thread. Free with gd_desktop_string_free(). */
+char *gd_trade_review(const char *request_json);
 
 /* --- Custom Pine Script v4/v5/v6 Strategy & Chart Indicator Engine --- */
 char *gd_pine_check(const char *source);

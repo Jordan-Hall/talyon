@@ -13,6 +13,7 @@ export const evaluate_admission_cap: (a: number, b: number, c: number) => void;
 export const evaluate_chart_markup: (a: number, b: number, c: number) => void;
 export const evaluate_chart_script: (a: number, b: number, c: number) => void;
 export const evaluate_chart_study: (a: number, b: number, c: number) => void;
+export const evaluate_desk: (a: number, b: number, c: number) => void;
 export const evaluate_entry_preflight: (a: number, b: number, c: number) => void;
 export const evaluate_execution_policy: (a: number, b: number, c: number) => void;
 export const evaluate_market_structure: (a: number, b: number, c: number) => void;

@@ -48,7 +48,16 @@ pub struct Worker {
     pub renew: Arc<std::sync::atomic::AtomicBool>,
     /// Whether this worker holds a logged-in session right now.
     pub connected: Arc<std::sync::atomic::AtomicBool>,
+    /// The broker refused this login and has never taken it: neither this worker nor one
+    /// that defers to it asks again.
+    pub refused: Arc<std::sync::atomic::AtomicBool>,
 }
+
+/// The session another worker lets go first: whether it is logged in, and whether it was refused.
+pub type First = (
+    Arc<std::sync::atomic::AtomicBool>,
+    Arc<std::sync::atomic::AtomicBool>,
+);
 
 /// How long a worker that defers to another (the history session, to the
 /// prices session) waits for it before logging in anyway.
@@ -68,7 +77,7 @@ impl Worker {
         // download the account's ~160 KB synchronization at once otherwise,
         // and on a slow phone link neither finished inside its deadline, so
         // prices waited behind chart history that nobody could see yet.
-        defer_to: Option<Arc<std::sync::atomic::AtomicBool>>,
+        defer_to: Option<First>,
     ) -> Self {
         let (jobs, receiver) = mpsc::sync_channel::<Job>(64);
         let (quotes, _) = broadcast::channel(4096);
@@ -87,6 +96,8 @@ impl Worker {
         let renew_seen = renew.clone();
         let connected = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let connected_out = connected.clone();
+        let refused = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let refused_out = refused.clone();
         std::thread::Builder::new()
             .name("mt5-native".into())
             .spawn(move || {
@@ -136,6 +147,10 @@ impl Worker {
                 let mut unresolved: Vec<broker_wire_session::client::TradePending> = Vec::new();
                 let mut retry_at = Instant::now();
                 let mut failures = 0u32;
+                // A login the broker has taken before may be refused while it restarts, so it is
+                // tried again, slowly. One it has never taken is asked once: only the trader's
+                // own next connect (a new worker) asks again.
+                let mut accepted = false;
                 let mut last_error = TransportError::Unavailable("native session disconnected".into());
                 let mut pending: Vec<Job> = Vec::new();
                 let mut last_work = Instant::now();
@@ -183,11 +198,18 @@ impl Worker {
                     let job = job.filter(|job| !job.caller_gone.load(std::sync::atomic::Ordering::SeqCst));
                     if job.is_some() || !pending.is_empty() { last_work = Instant::now(); }
                     let needed = job.is_some() || !pending.is_empty() || !desired.lock().unwrap().is_empty();
-                    let first_ready = defer_to.as_ref().is_none_or(|other| other.load(std::sync::atomic::Ordering::SeqCst));
-                    let held = client.is_none() && !first_ready && needed
+                    let first_ready = defer_to.as_ref().is_none_or(|(ready, _)| ready.load(std::sync::atomic::Ordering::SeqCst));
+                    // The same login: what the broker refused there it would refuse here.
+                    if client.is_none() && !accepted
+                        && defer_to.as_ref().is_some_and(|(_, no)| no.load(std::sync::atomic::Ordering::SeqCst))
+                        && !refused_out.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                        last_error = TransportError::Unavailable("login refused; check the account number, password and server".into());
+                    }
+                    let refused = refused_out.load(std::sync::atomic::Ordering::SeqCst);
+                    let held = client.is_none() && !refused && !first_ready && needed
                         && deferring_since.get_or_insert_with(Instant::now).elapsed() < DEFER_AT_MOST;
                     if first_ready { deferring_since = None; }
-                    if client.is_none() && needed && Instant::now() >= retry_at && !held {
+                    if client.is_none() && needed && !refused && Instant::now() >= retry_at && !held {
                         match connect(failures) {
                             Ok(mut connected) => {
                                 for pending in unresolved.drain(..) {
@@ -201,14 +223,23 @@ impl Worker {
                                     tracing::info!(target: "talyon_core::native", "native session reconnected after {failures} failed attempts");
                                 }
                                 failures = 0;
+                                accepted = true;
                                 client = Some(connected);
                             }
                             Err(error) => {
-                                let wait = refusal_delay(failures + 1, &error);
+                                let wait = next_attempt(failures + 1, &error, accepted);
                                 failures += 1;
-                                tracing::warn!(target: "talyon_core::native", "native reconnect failed: {error}; next attempt in {}s", wait.as_secs());
+                                match wait {
+                                    Some(wait) => {
+                                        tracing::warn!(target: "talyon_core::native", "native reconnect failed: {error}; next attempt in {}s", wait.as_secs());
+                                        retry_at = Instant::now() + wait;
+                                    }
+                                    None => {
+                                        tracing::warn!(target: "talyon_core::native", "native login refused: {error}; not trying again by itself");
+                                        refused_out.store(true, std::sync::atomic::Ordering::SeqCst);
+                                    }
+                                }
                                 last_error = error;
-                                retry_at = Instant::now() + wait;
                             }
                         }
                     }
@@ -269,6 +300,7 @@ impl Worker {
             unsupported,
             renew,
             connected,
+            refused,
         }
     }
 
@@ -426,6 +458,15 @@ fn rejected_status(detail: &str) -> Option<u32> {
     tail[..end].parse().ok()
 }
 
+/// How long until the next attempt, or None when the broker refused a login it has never
+/// taken: repeating a wrong password is what gets an account locked.
+fn next_attempt(failures: u32, error: &TransportError, accepted: bool) -> Option<Duration> {
+    if !accepted && error.to_string().contains("login refused") {
+        return None;
+    }
+    Some(refusal_delay(failures, error))
+}
+
 fn refusal_delay(failures: u32, error: &TransportError) -> Duration {
     let detail = error.to_string();
     if rejected_status(&detail) == Some(SESSION_LIMIT) {
@@ -478,6 +519,21 @@ mod tests {
     }
 
     #[test]
+    fn a_login_the_broker_never_took_is_not_tried_again() {
+        let refused = error(ProtocolError::new("authentication rejected with status 64"));
+        assert_eq!(next_attempt(1, &refused, false), None);
+        assert_eq!(next_attempt(1, &refused, true), Some(retry_delay(1)));
+        for other in [
+            "server closed the connection",
+            "connect: timed out",
+            "authentication rejected with status 11",
+        ] {
+            let e = error(ProtocolError::new(other));
+            assert_eq!(next_attempt(1, &e, false), Some(refusal_delay(1, &e)));
+        }
+    }
+
+    #[test]
     fn what_is_wrong_is_said_and_not_blamed_on_the_password() {
         let e = |m: &str| error(ProtocolError::new(m)).to_string();
         for (raw, said) in [
@@ -527,6 +583,7 @@ mod tests {
             unsupported: Default::default(),
             renew: Default::default(),
             connected: Default::default(),
+            refused: Default::default(),
         });
         let pending = {
             let worker = worker.clone();
@@ -607,7 +664,7 @@ mod tests {
             path.to_string_lossy().into(),
             "Expected-Demo".into(),
             None,
-            Some(first.clone()),
+            Some((first.clone(), Default::default())),
         );
         let call = worker.call(|_| Ok(()));
         tokio::pin!(call);
@@ -623,5 +680,35 @@ mod tests {
             .expect("it dialed once the first session was up")
             .unwrap_err();
         assert!(error.to_string().contains("different account"), "{error}");
+    }
+
+    /// A login the prices session was refused is not tried a second time by the history one.
+    #[tokio::test]
+    async fn a_deferring_worker_does_not_repeat_a_refused_login() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let refused = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let worker = Worker::new(
+            listener.local_addr().unwrap().to_string(),
+            12345,
+            "synthetic".into(),
+            6182,
+            "no-such-profile.json".into(),
+            "Expected-Demo".into(),
+            None,
+            Some((Default::default(), refused)),
+        );
+        for _ in 0..2 {
+            let call = worker.call(|_| Ok(()));
+            let error = tokio::time::timeout(Duration::from_secs(5), call)
+                .await
+                .expect("it answers at once instead of waiting its turn")
+                .unwrap_err();
+            assert!(error.to_string().contains("login refused"), "{error}");
+        }
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
     }
 }

@@ -2,6 +2,8 @@
 // Shares the exact same JSON schema across Web, Android, and Desktop so every
 // device sees and quick-opens the exact same saved chart views.
 
+import { type ChartBox, parseBox, parseStudyBoxes } from "./chartBox";
+import { parseStudySettings, type StudySettings } from "./studySettings";
 import type { Hub } from "../api/hub";
 import { num, object, str, unknownValue } from "../api/decode";
 import { HubError, seg } from "../api/http";
@@ -49,10 +51,18 @@ export interface SavedChartView {
   overlays: SavedViewOverlays;
   oscPane: "none" | "rsi" | "macd" | "atr";
   volumeDock: "right" | "left" | "bottom" | "off";
+  /** Where volume along the bottom was moved to. */
+  volumeBox?: ChartBox | null;
+  /** Lower studies moved onto the chart, by key. */
+  studyBoxes?: Record<string, ChartBox>;
   drawings: ChartDrawing[];
   updatedMs: number;
   /** The engine's studies, by key. Older views have none. */
   studies?: string[];
+  /** What a study is set to, where that is not its usual setting. */
+  studySettings?: StudySettings;
+  /** Studies that are on the chart but not drawn. */
+  hidden?: string[];
   /** Custom Pine scripts attached to this saved chart (with enabled/hidden state & inputs). */
   pineScripts?: SavedPineChartScript[];
   /** Multi-window desktop and pop-out positions remembered per monitor (owner, 29 Nov). */
@@ -151,6 +161,7 @@ function parseView(raw: unknown): SavedChartView | null {
   const updatedMs = typeof o.updatedMs === "number" && Number.isFinite(o.updatedMs) ? o.updatedMs : Date.now();
 
   const studies = Array.isArray(o.studies) ? { studies: o.studies.filter((k): k is string => typeof k === "string" && /^\w+$/.test(k)).slice(0, 40) } : {};
+  const hidden = Array.isArray(o.hidden) ? { hidden: o.hidden.filter((k): k is string => typeof k === "string").slice(0, 80) } : {};
   const rawViewPine = Array.isArray(o.pineScripts) ? o.pineScripts : Array.isArray(o.pine_scripts) ? o.pine_scripts : null;
   const pineScripts = rawViewPine
     ? {
@@ -169,9 +180,15 @@ function parseView(raw: unknown): SavedChartView | null {
           .slice(0, 16),
       }
     : {};
-  const { studies: _, pineScripts: _ps, pine_scripts: _ps2, windows: _w, ...others } = o;
+  const box = parseBox(o.volumeBox);
+  const volumeBox = box ? { volumeBox: box } : {};
+  const boxes = parseStudyBoxes(o.studyBoxes);
+  const studyBoxes = Object.keys(boxes).length > 0 ? { studyBoxes: boxes } : {};
+  const own = parseStudySettings(o.studySettings);
+  const studySettings = Object.keys(own).length > 0 ? { studySettings: own } : {};
+  const { studySettings: _ss, studies: _, hidden: _h, volumeBox: _vb, studyBoxes: _sb, pineScripts: _ps, pine_scripts: _ps2, windows: _w, ...others } = o;
   // What another app keeps in a view stays in it.
-  return { ...others, id, name, symbol, timeframe, style, scaleMode, overlays, oscPane, volumeDock, drawings, updatedMs, ...studies, ...pineScripts, ...windows };
+  return { ...others, id, name, symbol, timeframe, style, scaleMode, overlays, oscPane, volumeDock, drawings, updatedMs, ...volumeBox, ...studyBoxes, ...studySettings, ...studies, ...hidden, ...pineScripts, ...windows };
 }
 
 function parseWindow(raw: unknown): SavedChartWindow | null {
@@ -188,7 +205,7 @@ function parseWindow(raw: unknown): SavedChartWindow | null {
   return monitor ? { symbol, timeframe, monitor, x, y, width, height } : { symbol, timeframe, x, y, width, height };
 }
 
-function parsePineScript(raw: unknown): SavedPineChartScript | null {
+export function parsePineScript(raw: unknown): SavedPineChartScript | null {
   const o = asObj(raw);
   const id = typeof o.id === "string" && o.id.trim() ? o.id.trim() : "";
   const title = typeof o.title === "string" && o.title.trim() ? o.title.trim() : "";

@@ -34,6 +34,8 @@ object ProfitRadar {
         spec: CoreSpec,
         nowMs: Long,
         symbolFilter: String? = null,
+        bid: Double = 0.0,
+        ask: Double = 0.0,
     ): List<RadarSignal> {
         val out = mutableListOf<RadarSignal>()
         val pip = spec.pipSize.takeIf { it > 0.0 } ?: 0.1
@@ -51,7 +53,7 @@ object ProfitRadar {
 
         for (p in targets) {
             val canHalf = p.volume >= (spec.volumeMin.takeIf { it > 0.0 } ?: 0.01) * 2.0
-            val swingStop = suggestSwingStop(p, swings, pip, tick)
+            val swingStop = suggestSwingStop(p, swings, pip, tick, if (p.isBuy) bid else ask)
 
             // 1. Imminent high-impact macro news (< 15 min)
             if (soonNews != null) {
@@ -62,7 +64,7 @@ object ProfitRadar {
                     symbol = p.symbol,
                     severity = RadarSeverity.ALERT,
                     headline = "${ev.name} in ${mins}m",
-                    detail = "High-impact release ahead while ${if (p.isBuy) "Buy" else "Sell"} #${p.ticket} is open. Consider trailing behind structure or banking 50%.",
+                    detail = "High-impact release ahead while ${if (p.isBuy) "Buy" else "Sell"} #${p.ticket} is open. You could move the stop behind the last swing, or close half.",
                     suggestedSwingStop = swingStop,
                     canBankHalf = canHalf,
                 )
@@ -80,7 +82,7 @@ object ProfitRadar {
                         symbol = p.symbol,
                         severity = if (p.net > 0.0) RadarSeverity.ALERT else RadarSeverity.CAUTION,
                         headline = "Opposing $kind ${if (!latestBreak.bullish) "▼" else "▲"}",
-                        detail = "Live structure shifted against ${if (p.isBuy) "Buy" else "Sell"} #${p.ticket}. Protect open gains.",
+                        detail = "Live structure shifted against ${if (p.isBuy) "Buy" else "Sell"} #${p.ticket}. You may want to protect it.",
                         suggestedSwingStop = swingStop,
                         canBankHalf = canHalf && p.net > 0.0,
                     )
@@ -95,6 +97,7 @@ object ProfitRadar {
         swingsDesc: List<com.golddesk.mobile.data.Swing>,
         pip: Double,
         tick: Double,
+        now: Double,
     ): Double? {
         val buffer = pip * 3.0
         val candidate = if (p.isBuy) {
@@ -109,6 +112,8 @@ object ProfitRadar {
             p.isBuy -> rounded > p.sl + tick
             else -> rounded < p.sl - tick
         }
-        return rounded.takeIf { tighter && abs(rounded - p.priceOpen) < p.priceOpen * 0.25 }
+        // A stop on the wrong side of the price would close the trade at once, or be refused.
+        val behind = now <= 0.0 || if (p.isBuy) rounded < now else rounded > now
+        return rounded.takeIf { tighter && behind && abs(rounded - p.priceOpen) < p.priceOpen * 0.25 }
     }
 }

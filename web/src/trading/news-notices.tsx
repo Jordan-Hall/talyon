@@ -72,8 +72,9 @@ export function useNewsNotices(context: object, scope: string | null) {
   const receive = useCallback((value: unknown) => { if (scope !== null) store.receive(value); }, [scope, store]);
   return { store, snapshot, receive };
 }
-export function NewsReleaseNotices({ store, snapshot }: { store: NewsNotices; snapshot: Snapshot }) {
-  return <section className="trading-news-notices" aria-label="Economic release notices"><details>
+export function NewsReleaseNotices({ store, snapshot, choices = true }: { store: NewsNotices; snapshot: Snapshot; choices?: boolean }) {
+  if (!choices && !snapshot.notices.length) return null;
+  return <section className="trading-news-notices" aria-label="Economic release notices">{choices && <details>
     <summary>Economic release notices{snapshot.notices.length ? ` · ${snapshot.notices.length} new` : ''}</summary>
     <div className="trading-news-controls">
       <label><input type="checkbox" checked={snapshot.enabled} onChange={event => store.configure(event.target.checked, snapshot.importance)} /> Show in-page release notices</label>
@@ -84,7 +85,7 @@ export function NewsReleaseNotices({ store, snapshot }: { store: NewsNotices; sn
     </div>
     <p>Shown while this trading page is open. Preferences apply to this broker account for this sign-in.</p>
     {snapshot.enabled && !snapshot.notices.length && <p>No matching releases received in this account session.</p>}
-    </details>
+    </details>}
     <div aria-live="polite" aria-relevant="additions" className="trading-news-list">
       {snapshot.notices.map(notice => <article key={notice.key} className="trading-news-release">
         <header><strong>{notice.title}</strong><span>{notice.currency} · {notice.importance}</span></header>

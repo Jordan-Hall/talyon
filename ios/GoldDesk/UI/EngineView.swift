@@ -2,134 +2,91 @@ import DeskKit
 import LocalAuthentication
 import SwiftUI
 
-/// What the engine is connected to, whether it is armed, and where it runs.
-/// Arming is the one action that lets money move on its own, so it is the
-/// page's single bold control, behind a warning read every time and Face ID.
-struct EngineView: View {
+/// How the connection is doing, and pairing with the owner's own computer.
+/// Accounts, arming and everything else has its own page.
+struct EnginePage: View {
     @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var hub: HubModel
-    @State private var armDialog = false
+    @EnvironmentObject private var router: Router
     @State private var uncertainOpen = false
-    @AppStorage(Theme.colourBlindKey) private var colourBlind = false
-    @AppStorage(Appearance.key) private var appearance = Appearance.system.rawValue
-    @AppStorage(NewsReleaseAlerts.enabledKey) private var newsAlerts = false
-    @AppStorage(NewsReleaseAlerts.importanceKey) private var newsImportance = "high"
+    @State private var address = ""
+    @State private var token = ""
+    @State private var busy = false
+    @State private var problem: String?
+    @State private var confirmLeave = false
 
     var body: some View {
-        let state = model.state
-        let engine = state?.engine
-        let armed = engine?.armed == true
-        List {
-            Section {
-                ArmedPanel(armed: armed, hint: EngineText.armHint(engine))
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                if armed {
-                    Button { Task { await model.disarm() } } label: {
-                        Text("Disarm").textRole(.labelL).frame(maxWidth: .infinity, minHeight: Theme.minTap)
-                    }
-                    .buttonStyle(.bordered)
-                } else {
-                    Button { armDialog = true } label: {
-                        Text("Arm the engine…").textRole(.labelL).frame(maxWidth: .infinity, minHeight: Theme.minTap)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .foregroundStyle(Theme.onAccent)
-                    .disabled(!model.connected)
-                }
-                if let summary = EngineText.uncertainSummary(engine?.uncertain ?? []) {
-                    Button { uncertainOpen.toggle() } label: {
-                        HStack(spacing: Theme.Space.s) {
-                            ToneMark(tone: .caution, color: Theme.caution, size: 12)
-                            Text(summary).textRole(.bodyM).foregroundStyle(Theme.text)
-                        }
-                        .frame(minHeight: Theme.minTap)
-                    }
-                    .buttonStyle(.plain)
-                    if uncertainOpen {
-                        ForEach(engine?.uncertain ?? [], id: \.self) { Text($0).textRole(.bodyS).foregroundStyle(Theme.textMuted) }
-                    }
-                }
-            }
-            .listRowSeparator(.hidden)
+        SettingsPage(page: .engine) {
+            health
+            computer
+            ConnectionCheckCard().setting("engine.check")
+            EngineLogCard().setting("engine.log")
+        }
+        .refreshable { await model.refresh() }
+        .onAppear { if address.isEmpty { address = model.deskURL } }
+        .confirmationDialog("Stop using your computer?", isPresented: $confirmLeave, titleVisibility: .visible) {
+            Button("Stop using it", role: .destructive) { Task { await model.leaveDesk() } }
+            Button("Keep it", role: .cancel) {}
+        } message: {
+            Text("\(DeviceWords.capital) forgets it. The computer itself carries on as it is: if it is armed, it keeps trading.")
+        }
+    }
 
-            Section {
-                HealthRow(tone: model.connected ? .ok : .alarm, title: "Engine",
-                          value: model.connected
-                            ? "\(engine?.engineId ?? "connected")\(model.mode == .inApp ? " on this phone" : "")"
-                            : "not answering\(model.lastError.map { ": \($0)" } ?? "")")
+    @ViewBuilder private var health: some View {
+        let state = model.engineState
+        Card("Health") {
+            if !model.hasMt5 {
+                Text("No MT5 account is connected on \(DeviceWords.this).").textRole(.bodyM).foregroundStyle(Theme.textMuted)
+                WideButton("Accounts") { router.open(.accounts) }
+            } else {
+                HealthRow(tone: model.engineConnected ? .ok : .alarm, title: "Engine",
+                          value: model.engineConnected ? (model.mode == .desk ? "Answering, on your computer" : "Answering, on \(DeviceWords.this)")
+                            : model.lastError ?? (model.connecting ? "Connecting…" : "Not answering"))
                 if let state {
                     HealthRow(tone: state.engine.transportUp ? .ok : .alarm, title: "Broker link", value: EngineText.brokerLink(state.engine))
-                    HealthRow(tone: .ok, title: "Account", value: "\(state.login) · \(state.server) · \(EngineText.accountKind(state))")
-                    KeyValueRow(key: "Balance", value: "\(Format.number(state.balance)) \(state.currency)")
-                    KeyValueRow(key: "Equity", value: "\(Format.number(state.equity)) \(state.currency)")
-                    if let target = state.dailyTarget {
-                        KeyValueRow(key: "Daily target", value: "\(Format.signed(target.gainPct)) % of \(Format.number(target.targetPct)) %\(target.hit ? " · reached" : "")")
+                    HealthRow(tone: .ok, title: "Account", value: "\(state.login) \u{00B7} \(state.server) \u{00B7} \(EngineText.accountKind(state))")
+                    HealthRow(tone: .ok, title: "Trading", value: state.engine.armed ? "Armed" : "Disarmed")
+                    if !state.engine.version.isEmpty { KeyValueRow(key: "Engine version", value: state.engine.version) }
+                    if let summary = EngineText.uncertainSummary(state.engine.uncertain) {
+                        Button { uncertainOpen.toggle() } label: { ProblemLine(summary).frame(minHeight: Theme.minTap) }.buttonStyle(.plain)
+                        if uncertainOpen {
+                            ForEach(state.engine.uncertain, id: \.self) { Text($0).textRole(.bodyS).foregroundStyle(Theme.textMuted) }
+                        }
                     }
                 }
-            } header: {
-                Text("Health")
-            }
-
-            Section {
-                KeyValueRow(key: "Engine runs on", value: model.mode == .desk ? "My desk" : "This phone")
-                if model.mode == .desk {
-                    KeyValueRow(key: "Desk", value: model.deskURL)
-                } else {
-                    KeyValueRow(key: "Engine", value: model.localEngineRunning ? "Runs while the app is open" : "Stopped")
+                if model.mode == .inApp {
+                    Text(Device.engineWords)
+                        .textRole(.bodyS).foregroundStyle(Theme.textMuted)
                 }
-                Button("Reconnect") { Task { await model.connect() } }.disabled(model.connecting)
-                Button("Change connection", role: .destructive) { Task { await model.disconnect() } }
-            } header: {
-                Text("Connection")
+                WideButton(model.connecting ? "Connecting…" : "Connect again") { Task { await model.connect() } }.disabled(model.connecting)
             }
-
-            Section {
-                Toggle("News release alerts", isOn: Binding(get: { newsAlerts }, set: { enabled in
-                    Task { await model.setNewsAlertPreferences(enabled: enabled, importance: NewsReleaseAlerts.importance) }
-                }))
-                    .frame(minHeight: Theme.minTap)
-                if newsAlerts {
-                    Picker("Importance", selection: Binding(get: { NewsReleaseAlerts.normalizedImportance(newsImportance) }, set: { importance in
-                        Task { await model.setNewsAlertPreferences(enabled: newsAlerts, importance: importance) }
-                    })) {
-                        Text("High only").tag("high")
-                        Text("Medium and high").tag("medium_high")
-                        Text("All releases").tag("all")
-                    }
-                }
-            } header: { Text("News") } footer: {
-                Text(model.newsAlertProblem ?? "Alerts show the published actual figure and forecast when the connected engine reports a release. The app needs a live connection; iOS may pause it in the background.")
-            }
-
-            Section {
-                ChoiceBar(options: Appearance.allCases.map { (value: $0.rawValue, label: $0.label) }, selection: $appearance)
-                    .listRowInsets(EdgeInsets(top: Theme.Space.s, leading: Theme.Space.l, bottom: Theme.Space.s, trailing: Theme.Space.l))
-                Toggle("Colour-blind palette", isOn: $colourBlind)
-                    .frame(minHeight: Theme.minTap)
-            } header: {
-                Text("Display")
-            } footer: {
-                Text("Colour-blind: blue and orange instead of green and red, a light yellow caution and a magenta alarm. Every figure is signed and every direction worded either way.")
-            }
-
-            Section {
-                NavigationLink {
-                    HubAccountView()
-                } label: {
-                    SettingsLinkLabel(title: "\(hub.brandName) account",
-                                      summary: !hub.enabled ? "Not set up: the app works with your own desk only"
-                                        : hub.signedIn ? "Signed in as \(hub.email)" : "Not signed in")
-                }
-            } header: {
-                Text("Brand account")
-            }
-
-            AppSection()
         }
-        .navigationTitle("Engine")
-        .refreshable { await model.refresh() }
-        .sheet(isPresented: $armDialog) { ArmSheet().presentationDetents([.medium, .large]) }
+        .setting("engine.health")
+    }
+
+    @ViewBuilder private var computer: some View {
+        Card("Your own computer", note: "If Talyon already runs on a computer of yours, \(DeviceWords.this) can show and control that one instead. Most people do not need this.") {
+            if model.mode == .desk && model.configured {
+                KeyValueRow(key: "Paired with", value: model.deskURL)
+                WideButton("Stop using it\u{2026}", .danger) { confirmLeave = true }
+            } else {
+                TextField("Address, such as 100.64.0.1:8791", text: $address)
+                    .keys(.address).asTyped().autocorrectionDisabled().fieldBox()
+                SecureField("Pairing token", text: $token).fieldBox()
+                WideButton(busy ? "Connecting…" : "Pair", .main) {
+                    busy = true
+                    Task {
+                        problem = await model.pairDesk(url: address, token: token)
+                        busy = false
+                        if problem == nil { token = "" }
+                    }
+                }
+                .disabled(busy || model.connecting || address.isEmpty || (token.isEmpty && model.deskToken.isEmpty))
+                Text("Both are shown on the computer. \(DeviceWords.capital) must be able to reach it, for example over Tailscale.")
+                    .textRole(.bodyS).foregroundStyle(Theme.textMuted)
+                if let problem { ProblemLine(problem) }
+            }
+        }
+        .setting("engine.desk")
     }
 }
 
@@ -191,10 +148,12 @@ struct ArmSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var read = false
     @State private var real = false
+    /// Why the Mac did not confirm who is arming.
+    @State private var refused: String?
     @State private var busy = false
 
     var body: some View {
-        let state = model.state
+        let state = model.engineState
         let looksReal = state?.looksReal ?? true
         NavigationStack {
             Form {
@@ -215,15 +174,15 @@ struct ArmSheet: View {
                             }
                         } failed: { busy = false }
                     } label: {
-                        Text(busy ? "Arming…" : "Arm the engine").textRole(.labelL).frame(maxWidth: .infinity, minHeight: Theme.minTap)
+                        Text(busy ? "Arming…" : "Arm").textRole(.labelL).frame(maxWidth: .infinity, minHeight: Theme.minTap)
                     }
                     .buttonStyle(.borderedProminent)
                     .foregroundStyle(Theme.onAccent)
                     .disabled(busy || !read || (looksReal && !real))
-                    if let error = model.lastError { Text(error).textRole(.bodyS).foregroundStyle(Theme.caution) }
+                    if let error = refused ?? model.lastError { Text(error).textRole(.bodyS).foregroundStyle(Theme.caution) }
                 }
             }
-            .navigationTitle("Arm the engine?")
+            .navigationTitle("Arm this account?")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Keep it disarmed") { dismiss() } } }
         }
     }
@@ -231,6 +190,13 @@ struct ArmSheet: View {
     /// Face ID, Touch ID or the passcode before arming: on a lost phone the
     /// desk connection alone must not be enough to let money move.
     private func confirmIdentity(_ run: @escaping () -> Void, failed: @escaping () -> Void) {
+        #if os(macOS)
+        Task { @MainActor in
+            let answer = await TouchIDGate.verifyForArm()
+            refused = answer.problem
+            if answer.ok { run() } else { failed() }
+        }
+        #else
         let context = LAContext()
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
@@ -238,35 +204,9 @@ struct ArmSheet: View {
             run()
             return
         }
-        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Arm the engine") { ok, _ in
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Arm") { ok, _ in
             DispatchQueue.main.async { ok ? run() : failed() }
         }
-    }
-}
-
-/// The brand, the build and where updates come from.
-struct AppSection: View {
-    @EnvironmentObject private var model: AppModel
-    @State private var desk: AppRelease?
-
-    var body: some View {
-        let info = Bundle.main.infoDictionary ?? [:]
-        Section {
-            KeyValueRow(key: "App", value: model.brand.name)
-            KeyValueRow(key: "Version", value: "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))")
-            KeyValueRow(key: "Markets", value: model.brand.symbols.joined(separator: ", "))
-            if let desk, desk.available, !model.brand.customerApp {
-                KeyValueRow(key: "Desk Android build", value: desk.versionName.isEmpty ? String(desk.versionCode) : desk.versionName)
-            }
-            RiskDisclaimerText(brand: model.brand.name).padding(.vertical, 8)
-        } header: {
-            Text("App")
-        } footer: {
-            Text("Updates for this app come through TestFlight or the App Store.")
-        }
-        .task(id: model.client != nil) {
-            guard model.mode == .desk, let client = model.client else { return }
-            desk = try? await client.appLatest()
-        }
+        #endif
     }
 }

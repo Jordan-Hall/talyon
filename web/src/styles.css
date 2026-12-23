@@ -200,6 +200,12 @@ h3 {
   color: var(--on-brand);
 }
 
+/* Talyon's own mark: the wings follow the text colour, the blade has a deeper gold on light. */
+.mark-talyon { display: block; color: var(--text); --mark-gold: #b57d14; }
+.mark-gold { fill: var(--mark-gold); }
+:root[data-theme="dark"] .mark-talyon { --mark-gold: #e0ae4a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mark-talyon { --mark-gold: #e0ae4a; } }
+
 .top nav {
   display: flex;
   gap: 4px;
@@ -440,9 +446,13 @@ select {
   color: var(--text);
 }
 
-input[type="radio"] {
+input[type="radio"],
+input[type="checkbox"] {
+  flex: none;
   width: 20px;
+  height: 20px;
   min-height: 20px;
+  padding: 0;
   margin: 0;
   accent-color: var(--brand);
 }
@@ -1486,8 +1496,8 @@ img.avatar {
 }
 
 .mobile-tab.is-active {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 12%, transparent);
 }
 
 @media (max-width: 779px) {

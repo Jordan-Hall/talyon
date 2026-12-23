@@ -18,6 +18,12 @@
         </Grid>
 
         <controls:ChartPane x:Name="Chart" Grid.Row="1" />
+        <Border x:Name="Toast" Grid.Row="1" Style="{StaticResource KNotice}" VerticalAlignment="Bottom" HorizontalAlignment="Center" MaxWidth="560" Margin="16" Visibility="Collapsed">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock x:Name="ToastText" MaxWidth="440" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                <Button Content="Close" Click="OnToastClosed" />
+            </StackPanel>
+        </Border>
 
         <Grid Grid.Row="2" Padding="12,2,6,2" ColumnSpacing="12" Background="{ThemeResource KSurfaceBrush}"
               BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="0,1,0,0">

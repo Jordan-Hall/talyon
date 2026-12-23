@@ -81,6 +81,7 @@ fn main() {
     let result = match args.first().map(String::as_str) {
         Some("init") => init(&cfg),
         Some("create-tenant") => create_tenant(&cfg, &args),
+        Some("set-logo") => set_logo(&cfg, &args),
         Some("create-user") => create_user(&cfg, &args),
         Some("copy-connection") => copy_connection(&cfg, &args),
         Some("reset-2fa") => reset_two_factor(&cfg, &args),
@@ -97,7 +98,7 @@ fn main() {
         Some("migrate-to-surreal") => migrate_to_surreal(&cfg, &args),
         Some("surreal-preflight") => surreal_preflight(&cfg, &args),
         Some("copy-back-from-surreal") => copy_back_from_surreal(&cfg, &args),
-        _ => Err("usage: talyon-hub init | create-tenant --id ID --name N [--accent #rrggbb] | create-user --email E [--name N] [--tenant ID] [--role KEY] | copy-connection --to ID [--from ID] | reset-2fa --email E [--tenant ID] | require-password-change --email E [--tenant ID] | retire-strategy-channels | remove-channels --ids ID,ID | name-topics --channel ID [--file F] | mail-check [--provider smtp|ses] | mail-test --to ADDRESS [--provider smtp] | vapid-keygen | migrate-to-surreal [--from F] [--dry-run | --into URL] [--verify-only] [--samples N] | surreal-preflight [--into URL] | serve   [--config FILE]".into()),
+        _ => Err("usage: talyon-hub init | create-tenant --id ID --name N [--accent #rrggbb] | set-logo --tenant ID --file F | create-user --email E [--name N] [--tenant ID] [--role KEY] | copy-connection --to ID [--from ID] | reset-2fa --email E [--tenant ID] | require-password-change --email E [--tenant ID] | retire-strategy-channels | remove-channels --ids ID,ID | name-topics --channel ID [--file F] | mail-check [--provider smtp|ses] | mail-test --to ADDRESS [--provider smtp] | vapid-keygen | migrate-to-surreal [--from F] [--dry-run | --into URL] [--verify-only] [--samples N] | surreal-preflight [--into URL] | serve   [--config FILE]".into()),
     };
     if let Err(e) = result {
         fail(&e);
@@ -165,6 +166,30 @@ fn create_tenant(cfg: &Config, args: &[String]) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
     println!("tenant {id} created");
+    Ok(())
+}
+
+/// The brand's logo from a file, as its staff would upload it.
+fn set_logo(cfg: &Config, args: &[String]) -> Result<(), String> {
+    let id = arg(args, "--tenant").ok_or("--tenant is required")?;
+    let file = arg(args, "--file").ok_or("--file is required")?;
+    let bytes = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
+    let kind = talyon_hub::snapshot::logo_type(&bytes)?;
+    let c = open_db(cfg)?;
+    store::tenant(&c, &id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("no tenant {id}"))?;
+    store::set_logo(&c, &id, kind, &bytes).map_err(|e| e.to_string())?;
+    store::audit(
+        &c,
+        &id,
+        None,
+        "branding.logo",
+        &format!("tenant:{id}"),
+        serde_json::json!({"bytes": bytes.len(), "type": kind, "by": "cli"}),
+    )
+    .map_err(|e| e.to_string())?;
+    println!("{id}: logo set ({kind}, {} bytes)", bytes.len());
     Ok(())
 }
 
@@ -795,6 +820,13 @@ fn serve(cfg: Config) -> Result<(), String> {
             }
         }
         hub.spawn_reference_poller();
+        hub.news.attach_dir(&hub.cfg.data_dir);
+        // Held until the hub stops: dropped, it would end the fetching.
+        let (_news_on, news_off) = tokio::sync::watch::channel(false);
+        tokio::spawn(hub.news.clone().run(
+            std::sync::Arc::new(talyon_core::calendar_feed::HttpFetch::from_env()),
+            news_off,
+        ));
         hub.spawn_ops_watch();
         hub.spawn_drift_check();
         hub.spawn_quiet_watch();

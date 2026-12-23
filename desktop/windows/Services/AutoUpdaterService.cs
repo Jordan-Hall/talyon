@@ -58,11 +58,15 @@ public sealed class AutoUpdaterService : IDisposable
         }, ct);
     }
 
+    /// <summary>Why the last check got no answer; empty when it did.</summary>
+    public string LastProblem { get; private set; } = "";
+
     public AvailableDesktopUpdate? CheckNow()
     {
         if (string.IsNullOrWhiteSpace(_feedUrl)) return null;
         var raw = GdDesktopBridge.TakeString(
             GdDesktopBridge.gd_desktop_check_update_json(_feedUrl, _currentVersion, _currentVersionCode));
+        LastProblem = string.IsNullOrWhiteSpace(raw) ? GdDesktopBridge.LastError() is { Length: > 0 } why ? why : "no answer" : "";
         if (string.IsNullOrWhiteSpace(raw)) return null;
         using var doc = JsonDocument.Parse(raw);
         var root = doc.RootElement;

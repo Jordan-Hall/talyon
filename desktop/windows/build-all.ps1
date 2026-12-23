@@ -34,6 +34,13 @@ param(
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 
+if (-not $Icon) {
+    # The brand's own: from its overlay folder, or drawn in design/brands.
+    foreach ($dir in @($BrandDir, (Join-Path $Root "design\brands\$BrandId"))) {
+        if ($dir -and (Test-Path (Join-Path $dir "app.ico"))) { $Icon = (Resolve-Path (Join-Path $dir "app.ico")).Path; break }
+    }
+}
+
 function Step([string]$what) { Write-Host ""; Write-Host "==> $what" }
 function Check([string]$what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (exit $LASTEXITCODE)." } }
 

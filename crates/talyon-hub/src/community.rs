@@ -188,7 +188,6 @@ pub fn time_ms(ms: i64, what: &str) -> Result<i64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::{params, q};
 
     #[test]
     fn labels_are_trimmed_deduplicated_and_bounded() {

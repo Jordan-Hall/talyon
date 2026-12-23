@@ -101,6 +101,8 @@ internal fun StrategyBuilderFlow(
     accountForAll: Boolean = false,
     /** Whether the account's break-even or trailing is on for these markets; null when not known. */
     accountMoves: (List<String>) -> Boolean? = { null },
+    /** The choice of ways to build one, over the first step. */
+    ways: @Composable () -> Unit = {},
     /** Finished: the saved strategy's id (null when cancelled) and what to tell the owner. */
     onDone: (String?, String?) -> Unit,
 ) {
@@ -211,6 +213,7 @@ internal fun StrategyBuilderFlow(
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (step == BuildStep.MARKET) ways()
             Text(step.question, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.testTag("builder-${step.name.lowercase()}"))
             Hint(step.line)
             when (step) {

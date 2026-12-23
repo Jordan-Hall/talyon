@@ -102,6 +102,10 @@ fun HomeScreen(
     hub: HubSession?,
     contentPadding: PaddingValues,
     onOpen: (Screen) -> Unit,
+    /** The MT5 account's engine, which signals, strategies and the calendar come from whatever account is in use. */
+    desk: CoreSession? = session,
+    /** The paper account in use, by name; null on MT5. */
+    paper: String? = null,
     /** This phone runs its own engine (not a remote desk's). */
     phoneHosted: Boolean = false,
     onError: (Throwable) -> Unit = {},
@@ -116,10 +120,10 @@ fun HomeScreen(
     val state = session?.state
     val markets = rememberMarkets(session)
 
-    var pending by remember(session) { mutableStateOf<List<CorePending>?>(null) }
+    var pending by remember(desk) { mutableStateOf<List<CorePending>?>(null) }
     val waiting = pending?.size
-    LaunchedEffect(session, shown) {
-        val s = session ?: return@LaunchedEffect
+    LaunchedEffect(desk, shown) {
+        val s = desk ?: return@LaunchedEffect
         if (!shown) return@LaunchedEffect
         while (true) {
             try { pending = s.client.signals().pending } catch (e: CancellationException) { throw e } catch (_: Exception) { }
@@ -140,7 +144,7 @@ fun HomeScreen(
             } catch (e: Exception) {
                 // Said on the card, not in a banner: Home is glanced at, and the
                 // calendar screen itself reports the failure in full.
-                calendarError = "The engine did not answer for the calendar. Trying again in a few minutes."
+                calendarError = "The calendar did not load. Trying again in a few minutes."
             }
             com.golddesk.mobile.engine.visibleDelay(5 * 60_000L)
         }
@@ -176,7 +180,7 @@ fun HomeScreen(
     var propGuardSheetOpen by remember { mutableStateOf(false) }
     // Several accounts at once: every engine on this phone. Empty with the setting off, and then nothing is added to Home.
     val accountsRunning by com.golddesk.mobile.engine.EngineService.accountsRunning.collectAsState()
-    val accountsNow = com.golddesk.mobile.engine.SeveralAccounts.withScreen(accountsRunning, accountsRunning.firstOrNull { it.onScreen }?.key, state?.engine?.armed, state?.login ?: 0L)
+    val accountsNow = com.golddesk.mobile.engine.SeveralAccounts.withScreen(accountsRunning, accountsRunning.firstOrNull { it.onScreen }?.key, desk?.state?.engine?.armed, desk?.state?.login ?: 0L)
 
     LazyColumn(
         Modifier.fillMaxSize().padding(contentPadding),
@@ -185,13 +189,14 @@ fun HomeScreen(
     ) {
         item {
             Hero(
-                brandName = brand?.name ?: BuildConfig.BRAND_NAME,
+                brandName = paper?.let { "$it, pretend money" } ?: brand?.name ?: BuildConfig.BRAND_NAME,
                 accent = hubAccent(brand?.accent, Palette.dark) ?: MaterialTheme.colorScheme.primary,
                 logo = logo,
                 session = session,
                 state = state,
                 waiting = waiting,
                 onOpen = onOpen,
+                paper = paper != null,
             )
         }
         // Every armed account is on Home, each with its own Disarm, and one Disarm all.
@@ -204,8 +209,54 @@ fun HomeScreen(
         }
         // What my other devices trade, with a Disarm that reaches them.
         if (hub != null && signedIn) item { ArmedElsewhereCard(hub, shown, onInfo, onError) }
+        // UX #3: One unified loss-limit card on Home (no duplicate meters side-by-side).
+        // When Account Guardian (prop limits) is enabled, it shows the daily + max drawdown meters;
+        // otherwise RiskGuardCard shows the account's daily loss limit and links straight to Settings > Protections.
+        if (paper == null && (session != null || state?.today != null)) {
+            item {
+                var propGuardOn by remember(session) { mutableStateOf(false) }
+                LaunchedEffect(session) {
+                    propGuardOn = session?.let { runCatching { it.client.propGuard().rules.enabled }.getOrDefault(false) } ?: false
+                }
+                if (session != null && propGuardOn) {
+                    PropGuardHudCard(session = session, onOpenSettings = { propGuardSheetOpen = true })
+                } else if (state?.today != null) {
+                    RiskGuardCard(state) { onOpen(Screen.Settings) }
+                }
+            }
+        }
+        // Signals expire, so they come before the trades that are already open.
+        item { WaitingCard(desk != null, pending, { markets.label(it) }) { onOpen(Screen.Signals) } }
+        item { OpenTradesCard(session, state, { markets.label(it) }) { onOpen(Screen.Positions) } }
+        // The next high-impact release, one line; amber inside 30 minutes.
+        item { NewsCard(hasEngine = desk != null, view = calendar, error = calendarError) { onOpen(Screen.Calendar) } }
+        // The next live call, counting down, while the brand holds them.
+        if (sections.liveCalls && api != null) item {
+            val next = community.next
+            CountdownCard(
+                session = next?.session?.let { c ->
+                    LiveSession(c.id.toString(), c.title, c.educator?.name.orEmpty().ifBlank { BuildConfig.BRAND_NAME }, c.startsMs, c.durationMin, alertsOn = community.alertsOn, joinUrl = c.joinUrl.takeIf { c.entitled })
+                },
+                modifier = Modifier.fillMaxWidth(),
+                skew = community.skew,
+                note = when {
+                    community.nextError != null -> community.nextError
+                    next == null -> "Loading the next live call…"
+                    else -> "No live call on the schedule yet. The next one counts down here as soon as it is booked."
+                },
+                onAlerts = { on ->
+                    scope.launch {
+                        try { community.alertsOn = api.setAlerts(on).on } catch (e: CancellationException) { throw e } catch (e: Exception) { community.nextError = hubError(e) }
+                    }
+                },
+                onJoin = next?.session?.takeIf { it.entitled }?.joinUrl?.let { url -> { openLink(context, url); Unit } },
+                onOpen = { onOpen(Screen.LiveCalls(next?.session?.id)) },
+            )
+        }
         if (setupCard != null) item { setupCard() }
-        item { BackgroundReliabilityBanner(session != null) }
+        // Health: what could stop the phone from watching.
+        item { BackgroundReliabilityBanner(desk != null) }
+        // Then the rest of the app, each a card to its own screen.
         // Live market candlestick mini-chart right on Home, identical on every brand.
         if (session != null) {
             item {
@@ -229,56 +280,14 @@ fun HomeScreen(
                 )
             }
         }
-        // UX #3: One unified loss-limit card on Home (no duplicate meters side-by-side).
-        // When Account Guardian (prop limits) is enabled, it shows the daily + max drawdown meters;
-        // otherwise RiskGuardCard shows the account's daily loss limit and links straight to Settings > Protections.
-        if (session != null || state?.today != null) {
-            item {
-                var propGuardOn by remember(session) { mutableStateOf(false) }
-                LaunchedEffect(session) {
-                    propGuardOn = session?.let { runCatching { it.client.propGuard().rules.enabled }.getOrDefault(false) } ?: false
-                }
-                if (session != null && propGuardOn) {
-                    PropGuardHudCard(session = session, onOpenSettings = { propGuardSheetOpen = true })
-                } else if (state?.today != null) {
-                    RiskGuardCard(state) { onOpen(Screen.Settings) }
-                }
-            }
-        }
-        // Signals expire, so they come before the trades that are already open.
-        item { WaitingCard(session != null, pending, { markets.label(it) }) { onOpen(Screen.Signals) } }
-        item { OpenTradesCard(session, state, { markets.label(it) }) { onOpen(Screen.Positions) } }
-        // The next high-impact release, one line; amber inside 30 minutes.
-        item { NewsCard(hasEngine = session != null, view = calendar, error = calendarError) { onOpen(Screen.Calendar) } }
         // Markets you trade, TradingView-style: price, today's change and the last two days.
         item { WatchlistCard(session, (if (markets.symbols.isNotEmpty()) markets.symbols else session?.quotes?.keys?.sorted().orEmpty()).take(5),
             label = { markets.label(it) }) { onOpen(Screen.Chart) } }
         if (sections.journal) item { HubJournalCard(community.journal, community.journalError, community.noNote, Modifier.fillMaxWidth(), onOpen = { onOpen(Screen.History) }, onLog = { onOpen(Screen.Journal("log")) }) }
         // The phone's own strategies, one tap from Home; off until turned on.
-        if (phoneHosted && session != null) item { LocalStrategiesHomeCard(session, onError) { onOpen(Screen.Strategies) } }
+        if (phoneHosted && desk != null) item { LocalStrategiesHomeCard(desk, onError) { onOpen(Screen.Strategies) } }
         item { SectionTitle("Learn and connect") }
-        item {
-            val next = community.next
-            if (sections.liveCalls && api != null) CountdownCard(
-                session = next?.session?.let { c ->
-                    LiveSession(c.id.toString(), c.title, c.educator?.name.orEmpty().ifBlank { BuildConfig.BRAND_NAME }, c.startsMs, c.durationMin, alertsOn = community.alertsOn, joinUrl = c.joinUrl.takeIf { c.entitled })
-                },
-                modifier = Modifier.fillMaxWidth(),
-                skew = community.skew,
-                note = when {
-                    community.nextError != null -> community.nextError
-                    next == null -> "Loading the next live call…"
-                    else -> "No live call on the schedule yet. The next one counts down here as soon as it is booked."
-                },
-                onAlerts = { on ->
-                    scope.launch {
-                        try { community.alertsOn = api.setAlerts(on).on } catch (e: CancellationException) { throw e } catch (e: Exception) { community.nextError = hubError(e) }
-                    }
-                },
-                onJoin = next?.session?.takeIf { it.entitled }?.joinUrl?.let { url -> { openLink(context, url); Unit } },
-                onOpen = { onOpen(Screen.LiveCalls(next?.session?.id)) },
-            ) else CountdownCard(session = null, modifier = Modifier.fillMaxWidth())
-        }
+        if (!sections.liveCalls || api == null) item { CountdownCard(session = null, modifier = Modifier.fillMaxWidth()) }
         item {
             if (sections.traders) TradersCard(
                 profiles = community.traders?.map { it.asCard() },
@@ -323,6 +332,7 @@ private fun Hero(
     state: CoreState?,
     waiting: Int?,
     onOpen: (Screen) -> Unit,
+    paper: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(Radius.hero)
@@ -346,7 +356,7 @@ private fun Hero(
             Spacer(Modifier.height(Space.s))
             if (state != null) {
                 // Where you stand, as a sentence, before any number.
-                Text(HomeWords.statusLine(session != null, session?.connected == true, state.engine?.armed == true, state.positions.size, state.orders.size, waiting),
+                Text(HomeWords.statusLine(session != null, session?.connected == true, state.engine?.armed == true, state.positions.size, state.orders.size, waiting, paper),
                     style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface, modifier = Modifier.testTag("today-status"))
                 Snapshot(state, onOpen)
             } else if (session != null) {
@@ -583,7 +593,7 @@ private fun HubJournalCard(summary: JournalSummary?, error: String?, noNote: Int
 private fun NewsCard(hasEngine: Boolean, view: CalendarView?, error: String?, onClick: () -> Unit) {
     SectionCard("Next news", Icons.Filled.Newspaper, Modifier.fillMaxWidth(), onClick = onClick) {
         when {
-            !hasEngine -> { Hint("The economic calendar comes from your engine. Connect an account to see the next high-impact release."); return@SectionCard }
+            !hasEngine -> { Hint("Connect an MT5 account to see the next big release."); return@SectionCard }
             error != null && view == null -> { Hint(error); return@SectionCard }
             view == null -> { Hint("Loading the calendar…"); return@SectionCard }
         }

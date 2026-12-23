@@ -32,7 +32,7 @@ fun DrawScope.drawOverlays(model: ChartModel, paint: Paint) {
     if (m.symbol != model.symbol || m.timeframe != model.timeframe) return
     val ordered = model.orderedMarkup()
     val st = model.state
-    val on = model.overlays
+    val on = model.overlays.filterNot { model.isHidden(it) }.toSet()
     if (on.isEmpty()) return
 
     // Behind lines and labels; inversion begins at its confirming candle,

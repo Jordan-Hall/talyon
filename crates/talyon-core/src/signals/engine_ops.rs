@@ -604,6 +604,18 @@ impl Engine {
                 default_reference,
             )
         });
+        // Posted while this engine was off: it opens nothing and adds nothing.
+        if msg.late
+            && (!matches!(parsed, Some(Intent::Manage(_)))
+                || cfg.as_ref().is_some_and(|c| {
+                    super::parse::read_layer(reader_id, &msg.text, &c.dialect, default_reference)
+                        .is_some()
+                }))
+        {
+            return Handled::Ignored {
+                reason: "posted while the engine was off: too late to trade".into(),
+            };
+        }
         let mut symbol = match &parsed {
             Some(Intent::Open(draft)) if !draft.symbol.is_empty() => draft.symbol.clone(),
             _ => default_symbol.to_string(),
@@ -1217,6 +1229,98 @@ impl Engine {
                 keep_all_layers,
             )
         };
+        // An edit of "close 50% now" that already closed half fixes its words:
+        // it does not close half of what is left.
+        let taken = |a: &Action| matches!(a, Action::PartialClose { .. });
+        let outcome = match (outcome, &cfg) {
+            (Outcome::Manage { basket, actions }, Some(c))
+                if msg.edited
+                    && actions.iter().any(taken)
+                    && self
+                        .ledger
+                        .signal_texts_managed(
+                            &self.signal_account(),
+                            msg.channel_id,
+                            msg.message_id,
+                        )
+                        .unwrap_or_default()
+                        .iter()
+                        .any(|text| {
+                            matches!(
+                                super::parse::read(
+                                    reader_id,
+                                    text,
+                                    &c.dialect,
+                                    &c.default_symbol,
+                                    reference,
+                                ),
+                                Intent::Manage(before) if before.iter().any(taken)
+                            )
+                        }) =>
+            {
+                let actions: Vec<Action> = actions.into_iter().filter(|a| !taken(a)).collect();
+                if actions.is_empty() {
+                    Outcome::Ignore(super::inbox::Ignored::AlreadySeen)
+                } else {
+                    Outcome::Manage { basket, actions }
+                }
+            }
+            (other, _) => other,
+        };
+        // A late message is about a trade that was on when it was posted, never
+        // about one opened since.
+        let outcome = if msg.late {
+            let was_on = |id: &String| {
+                self.signals
+                    .lock()
+                    .unwrap()
+                    .baskets
+                    .iter()
+                    .any(|b| &b.id == id && b.opened_ms <= msg.at_ms)
+            };
+            // Levels a newer message has set since stand.
+            let outdated = |id: &String| {
+                self.signals
+                    .lock()
+                    .unwrap()
+                    .levels_said
+                    .get(id)
+                    .is_some_and(|said| *said > msg.at_ms)
+            };
+            match outcome {
+                Outcome::Manage { basket, .. } if !was_on(&basket) => {
+                    Outcome::Ignore(super::inbox::Ignored::NothingToManage)
+                }
+                Outcome::Manage {
+                    basket,
+                    mut actions,
+                } if outdated(&basket) => {
+                    actions.retain(|a| !a.sets_levels());
+                    if actions.is_empty() {
+                        Outcome::Ignore(super::inbox::Ignored::NothingToManage)
+                    } else {
+                        Outcome::Manage { basket, actions }
+                    }
+                }
+                Outcome::ManageAll {
+                    mut baskets,
+                    actions,
+                } => {
+                    baskets.retain(was_on);
+                    if actions.iter().any(Action::sets_levels) {
+                        baskets.retain(|id| !outdated(id));
+                    }
+                    if baskets.is_empty() {
+                        Outcome::Ignore(super::inbox::Ignored::NothingToManage)
+                    } else {
+                        Outcome::ManageAll { baskets, actions }
+                    }
+                }
+                other => other,
+            }
+        } else {
+            outcome
+        };
         // "Stop copying at a loss": a channel whose copy stop has tripped takes
         // no new trade (a layer included) until the member taps Copy again.
         // Its management of trades already on still goes through.
@@ -1556,6 +1660,7 @@ impl Engine {
                     .await
                 {
                     Ok(said) => {
+                        self.note_levels(&basket, &actions, &msg);
                         // Every applied action wrote a sentence; an empty body
                         // means nothing actually changed (a no-op re-send, or a
                         // zone that never triggered), so raise no alert.
@@ -1587,6 +1692,7 @@ impl Engine {
                     );
                     match self.manage_basket_words(basket, &actions, &operation).await {
                         Ok(said) => {
+                            self.note_levels(basket, &actions, &msg);
                             if !said.body.is_empty() {
                                 self.tell(basket, &msg.channel, said);
                                 done.push(basket.clone());
@@ -1793,6 +1899,7 @@ impl Engine {
             voice: false,
             topic_id: p.topic_id,
             topic: None,
+            late: false,
         };
         let first = format!("bkt-{}-{}", p.channel_id.unsigned_abs(), p.message_id);
         let basket_id = if p.id.ends_with("-b") {
@@ -2653,6 +2760,21 @@ impl Engine {
             refused: Vec::new(),
             legs: total,
         })
+    }
+
+    /// Remember when this basket's levels were last said, for messages heard
+    /// late. An edit keeps its post's time, but it was said just now.
+    fn note_levels(&self, basket: &str, actions: &[Action], msg: &Inbound) {
+        if !actions.iter().any(Action::sets_levels) {
+            return;
+        }
+        let said = if msg.edited {
+            crate::engine::now_ms()
+        } else {
+            msg.at_ms
+        };
+        self.signals.lock().unwrap().levels_set(basket, said);
+        self.save_signals();
     }
 
     pub async fn manage_basket(&self, id: &str, actions: &[Action]) -> Result<String, EngineError> {

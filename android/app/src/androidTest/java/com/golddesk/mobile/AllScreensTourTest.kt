@@ -106,15 +106,25 @@ class AllScreensTourTest {
         tap(By.desc("Menu"), "the menu button")
         need(By.desc("Close navigation menu"), "the open menu")
     }
-    /** A menu entry, scrolling the menu (it is longer than the screen) to reach it. */
-    private fun menu(label: Pattern, what: String = label.pattern()) {
+    /** The menu's search field. An earlier visit may have left the menu scrolled down. */
+    private fun menuSearch(): UiObject2 {
         openMenu()
-        // From the top of the menu: an earlier visit may have left it scrolled down.
-        if (find(By.text(label)) == null) repeat(4) { swipeDown(device.displayWidth / 4) }
-        scrollTo(By.text(label), what, x = device.displayWidth / 4).click()
+        if (find(By.clazz(EditText::class.java)) == null) repeat(4) { swipeDown(device.displayWidth / 4) }
+        return need(By.clazz(EditText::class.java), "the menu's search")
+    }
+    /** A page, found by its name through the menu's search: every page is there, whichever group holds it. */
+    private fun menu(label: String) {
+        menuSearch().text = label
+        // The result, not the field that now holds the same words.
+        tap(By.text(label).clazz("android.widget.TextView"), label)
         Thread.sleep(800)
     }
-    private fun menu(label: String) = menu(Pattern.compile(Pattern.quote(label)), label)
+    /** One of the rows above the menu's groups: the accounts, and the brand account. */
+    private fun menuTop(label: String) {
+        menuSearch().text = ""
+        tap(By.text(label), label)
+        Thread.sleep(800)
+    }
 
     private fun hubSignIn(email: String) = runBlocking {
         val hub = checkNotNull(HubRuntime.session(context)) { "This build has no hub (set GD_HUB_URL)" }
@@ -159,7 +169,7 @@ class AllScreensTourTest {
             }
             screen("07-calendar") { menu("Calendar & news"); shot("07-calendar") }
             screen("09-strategy-lab") {
-                menu(Pattern.compile("Strategy lab|Build a strategy")); need(By.text("+ New strategy"), "strategy list", 20_000); shot("09-strategy-lab")
+                menu("My strategies"); need(By.text("+ New strategy"), "strategy list", 20_000); shot("09-strategy-lab")
                 tapText("+ New strategy"); need(By.text("Which market?"), "builder"); shot("09-builder-market")
                 need(By.text("Which timeframe?"), "timeframe question"); shot("09-builder-timeframe")
                 tapText("Next"); need(By.text("When does it buy or sell?"), "entry step"); shot("09-builder-entry")
@@ -171,18 +181,18 @@ class AllScreensTourTest {
                 tapText("Next"); need(By.text("Test it on recent candles"), "test step"); shot("09-builder-test")
                 tapText("✕ Cancel")
             }
-            screen("10-trade-management") { menu(Pattern.compile("Trade management|How trades are managed")); shot("10-trade-management"); swipeUp(); shot("10-trade-management-lower") }
-            screen("11-account") { menu(Pattern.compile("^(Account|Start & stop trading)$")); shot("11-account"); swipeUp(); shot("11-account-lower") }
-            screen("12-settings") { menu("Settings"); shot("12-settings"); swipeUp(); shot("12-settings-lower"); swipeUp(); shot("12-settings-end") }
+            screen("10-trade-management") { menu("Rules and trade management"); shot("10-trade-management"); swipeUp(); shot("10-trade-management-lower") }
+            screen("11-account") { menu("Connection and arming"); shot("11-account"); swipeUp(); shot("11-account-lower") }
+            screen("12-settings") { menu("All settings"); shot("12-settings"); swipeUp(); shot("12-settings-lower"); swipeUp(); shot("12-settings-end") }
             screen("13-price-alerts-mt5-only") { priceAlerts("13") }
             if (!customer) screen("14-diagnostics") { menu("Diagnostics"); shot("14-diagnostics") }
-            screen("15-mt5-accounts") { menu("MT5 accounts"); shot("15-mt5-accounts") }
-            screen("16-hub-sign-in") { menu("Sign in to ${BuildConfig.BRAND_NAME}"); need(By.text("Password"), "sign-in form"); shot("16-hub-sign-in") }
+            screen("15-mt5-accounts") { menuTop("Accounts"); shot("15-mt5-accounts"); device.pressBack() }
+            screen("16-hub-sign-in") { menuTop("Sign in to ${BuildConfig.BRAND_NAME}"); need(By.text("Password"), "sign-in form"); shot("16-hub-sign-in") }
 
             // ---- 2. A member on a one-time password ----
             screen("17-one-time-password") {
                 hubSignIn("new@example.invalid")
-                menu("Choose your own password"); need(By.text("Choose your own password"), "the forced step", 20_000); shot("17-choose-own-password")
+                menuTop("Choose your own password"); need(By.text("Choose your own password"), "the forced step", 20_000); shot("17-choose-own-password")
                 val f = fields()
                 check(f.size >= 3) { "Expected three password fields, saw ${f.size}" }
                 f[0].text = PASSWORD; f[1].text = "MyOwnPassword-22"; f[2].text = "MyOwnPassword-22"
@@ -192,10 +202,10 @@ class AllScreensTourTest {
 
             // ---- 3. The brand's owner ----
             hubSignOut(); hubSignIn("owner@example.invalid")
-            screen("18-hub-account") { menu("${BuildConfig.BRAND_NAME} account"); need(By.text("Sign-in and security"), "account page", 20_000); shot("18-hub-account"); swipeUp(); shot("18-hub-account-lower") }
-            screen("19-security") { menu("${BuildConfig.BRAND_NAME} account"); tapText("Sign-in and security"); need(By.text("Change password"), "security page", 20_000); shot("19-security") }
-            screen("20-your-data") { menu("${BuildConfig.BRAND_NAME} account"); scrollTo(By.text("Your data"), "Your data").click(); shot("20-your-data") }
-            screen("22-journal") { menu("Journal"); shot("22-journal") }
+            screen("18-hub-account") { menuTop("${BuildConfig.BRAND_NAME} account"); need(By.text("Sign-in and security"), "account page", 20_000); shot("18-hub-account"); swipeUp(); shot("18-hub-account-lower") }
+            screen("19-security") { menuTop("${BuildConfig.BRAND_NAME} account"); tapText("Sign-in and security"); need(By.text("Change password"), "security page", 20_000); shot("19-security") }
+            screen("20-your-data") { menuTop("${BuildConfig.BRAND_NAME} account"); scrollTo(By.text("Your data"), "Your data").click(); shot("20-your-data") }
+            screen("22-journal") { menu("Log a trade"); shot("22-journal") }
             screen("23-live-calls") { menu("Live calls"); shot("23-live-calls") }
             screen("24-events") { menu("Hubs & events"); shot("24-events") }
             screen("25-traders") { menu("Traders"); shot("25-traders") }

@@ -385,3 +385,20 @@ fn meta_and_downsampled_heat() {
     }
     assert_eq!(d.dur_ms, 5_000);
 }
+
+/// Hours of columns are kept packed: real ones come back exactly, and small.
+#[test]
+fn recorded_heat_columns_pack_small_and_come_back() {
+    use talyon_orderflow::packed::PackedHeat;
+    let (_, out, _) = run(&fixture(), &[]);
+    let (mut packed, mut plain) = (0, 0);
+    for o in &out {
+        if let Output::Heat(h) = o {
+            let p = PackedHeat::pack(h);
+            assert_eq!(&p.unpack(), h);
+            packed += p.bytes();
+            plain += h.cells.iter().map(|c| c.len() * 4).sum::<usize>();
+        }
+    }
+    assert!(packed > 0 && packed * 3 < plain, "{packed} of {plain}");
+}

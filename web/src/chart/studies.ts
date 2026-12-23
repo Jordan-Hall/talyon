@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { loadExecutionPolicy } from "../wasm/policy";
 import type { CandleBar } from "./chart-math";
+import { specWith, type StudySettings } from "./studySettings";
 
 export interface StudyInfo {
   key: string;
@@ -12,6 +13,8 @@ export interface StudyInfo {
   pane: "price" | "sub";
   volume: boolean;
   listed: boolean;
+  /** Its kind and its usual settings. */
+  spec?: Record<string, unknown>;
 }
 
 export interface StudyBox { name: string; start_time: number; end_time: number; high: number; low: number }
@@ -31,7 +34,7 @@ export interface DrawnStudy {
 
 export interface StudyEngine {
   catalogue: StudyInfo[];
-  draw: (bars: readonly CandleBar[], keys: readonly string[]) => { drawn: DrawnStudy[]; failed: string[] };
+  draw: (bars: readonly CandleBar[], keys: readonly string[], settings?: StudySettings) => { drawn: DrawnStudy[]; failed: string[] };
 }
 
 /** Drawn by this chart already, under its own buttons. */
@@ -53,12 +56,15 @@ export async function loadStudies(input?: BufferSource): Promise<StudyEngine> {
   const { studies } = JSON.parse(module.study_catalogue()) as { studies: StudyInfo[] };
   engine = {
     catalogue: studies,
-    draw(bars, keys) {
+    draw(bars, keys, settings = {}) {
       const answer = JSON.parse(
         module.chart_studies(
           JSON.stringify({
             bars: bars.map((b) => ({ time: Math.trunc(b.time), open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume ?? 0 })),
-            specs: keys.map((key) => ({ key })),
+            specs: keys.map((key) => {
+              const spec = settings[key] && studies.find((s) => s.key === key)?.spec;
+              return spec ? specWith(spec, settings[key]) : { key };
+            }),
           }),
         ),
       ) as { studies?: DrawnStudy[]; failed?: { index: number }[] };
@@ -95,13 +101,14 @@ export function continues(was: readonly CandleBar[], now: readonly CandleBar[]):
   return Boolean(a && b && end) && a!.time === b!.time && a!.open === b!.open && (was.length === 1 || a!.close === b!.close) && now[was.length - 1]?.time === end!.time;
 }
 
+const NO_SETTINGS: StudySettings = {};
 const NOTHING: { drawn: DrawnStudy[]; failed: string[] } = { drawn: [], failed: [] };
 
 /**
  * The studies for exactly these candles in a replay, which must never know a
  * later one. Live, at most every half second, and never another market's.
  */
-export function useDrawnStudies(e: StudyEngine | null, keys: readonly string[], bars: readonly CandleBar[], tag: string, exact: boolean) {
+export function useDrawnStudies(e: StudyEngine | null, keys: readonly string[], bars: readonly CandleBar[], tag: string, exact: boolean, settings: StudySettings = NO_SETTINGS) {
   const [held, setHeld] = useState({ tag, bars });
   const usable = held.tag === tag && continues(held.bars, bars);
   const stale = !exact && keys.length > 0 && (!usable || held.bars !== bars);
@@ -123,9 +130,9 @@ export function useDrawnStudies(e: StudyEngine | null, keys: readonly string[], 
     if (!e || !list || !use || use.length === 0) return NOTHING;
     const asked = list.split(",");
     try {
-      return e.draw(use, asked);
+      return e.draw(use, asked, settings);
     } catch {
       return { drawn: [], failed: asked };
     }
-  }, [e, list, use]);
+  }, [e, list, use, settings]);
 }

@@ -8,7 +8,7 @@ object NativeChartStudies {
     class Candles(val times: LongArray, val highs: DoubleArray, val lows: DoubleArray, val volumes: DoubleArray, val offsetNow: Long)
 
     fun calculate(
-        closes: DoubleArray, version: Int, indicators: List<Indicator>, panes: List<SubChart>, candles: Candles? = null,
+        closes: DoubleArray, version: Int, indicators: List<Indicator>, panes: List<SubChart>, candles: Candles? = null, lengths: MacdLengths = MacdLengths(),
     ): SeriesCache {
         val cache = SeriesCache()
         // VWAP is worked out here, not by the engine library, so it needs no native build.
@@ -38,7 +38,9 @@ object NativeChartStudies {
         for (pane in panes) {
             when (pane.kind) {
                 SubChart.RSI -> cache.get("rsi:${pane.period}", version) { study(3, pane.period) }
-                SubChart.MACD -> cache.getTriple("macd", version) {
+                // The engine library works out 12/26/9 only; other lengths are worked out here the same way.
+                SubChart.MACD -> if (lengths != MacdLengths()) cache.getTriple(lengths.id, version) { macd(closes, closes.size, lengths.fast, lengths.slow, lengths.signal) }
+                else cache.getTriple(lengths.id, version) {
                     val packed = study(4, 14)
                     val n = closes.size
                     Triple(packed.copyOfRange(0, n), packed.copyOfRange(n, 2*n), packed.copyOfRange(2*n, 3*n))

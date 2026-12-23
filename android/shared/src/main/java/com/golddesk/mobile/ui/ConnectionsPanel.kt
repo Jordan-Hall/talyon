@@ -473,7 +473,7 @@ internal fun removeConnectionWords(account: TradingAccount): String =
 @Composable
 private fun NicknameDialog(account: TradingAccount, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var typed by remember(account.id) { mutableStateOf(account.name) }
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Nickname") },
         text = {

@@ -1,112 +1,110 @@
 import AppKit
-import Foundation
+import DeskKit
+import SwiftUI
 
-struct AvailableMacUpdate: Equatable {
-    let version: String
-    let mandatory: Bool
-    let releaseNotes: String
-    let installerType: String
-    let manifestJSON: String
-}
+/// What About asks, whichever app it is in.
+typealias AppUpdater = AutoUpdaterService
 
+/// Looks for a newer version when the app opens and every six hours after.
 @MainActor
 final class AutoUpdaterService: ObservableObject {
-    @Published var availableUpdate: AvailableMacUpdate?
-    @Published var statusNote: String?
-    @Published var isApplying = false
-
-    private let feedURL: String
-    private let currentVersion: String
-    private let currentVersionCode: UInt64
-    private let downloadDir: String
-    private var periodicTask: Task<Void, Never>?
-
-    init(brand: DesktopBrandProfile) {
-        if let explicit = brand.updateFeedUrl, !explicit.isEmpty {
-            self.feedURL = explicit
-        } else if !brand.hubUrl.isEmpty {
-            self.feedURL = "\(brand.hubUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/")))/pkg/macos/latest.json"
-        } else {
-            self.feedURL = ""
-        }
-        self.currentVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
-            ?? brand.appVersion
-            ?? "1.0.0"
-        self.currentVersionCode = brand.appVersionCode ?? 10000
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        self.downloadDir = caches.appendingPathComponent("\(brand.id)-updates", isDirectory: true).path
+    struct Offer {
+        var version: String
+        var notes: String
+        var mandatory: Bool
+        var manifest: [String: Any]
     }
 
-    func startBackgroundChecks() {
-        guard !feedURL.isEmpty else { return }
-        periodicTask?.cancel()
-        periodicTask = Task {
+    @Published private(set) var offer: Offer?
+    @Published private(set) var installing = false
+    /// Why the last try to install did not work.
+    @Published var problem: String?
+
+    private let profile: DesktopBrandProfile
+    private var checkFailed: String?
+    private var timer: Task<Void, Never>?
+
+    init(_ profile: DesktopBrandProfile) { self.profile = profile }
+
+    var found: String? { offer?.version }
+    var nothingFound: String {
+        if profile.updateFeed.isEmpty { return "This build has no address to look for updates at." }
+        return checkFailed.map { "The update check did not work: \($0)" } ?? "No newer version was found."
+    }
+
+    func start() {
+        guard timer == nil, !profile.updateFeed.isEmpty else { return }
+        timer = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             while !Task.isCancelled {
-                await checkNow(silent: true)
+                await self?.check()
                 try? await Task.sleep(nanoseconds: 6 * 3600 * 1_000_000_000)
             }
         }
     }
 
-    func checkNow(silent: Bool = false) async {
-        guard !feedURL.isEmpty else { return }
-        let url = feedURL
-        let ver = currentVersion
-        let code = currentVersionCode
-        let raw = await Task.detached(priority: .utility) {
-            GDDesktopClient.shared.checkUpdateJSON(feedURL: url, currentVersion: ver, currentVersionCode: code)
-        }.value
-
-        guard let data = raw.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              (obj["update_available"] as? Bool) == true,
-              let manifest = obj["manifest"] as? [String: Any],
-              let manifestData = try? JSONSerialization.data(withJSONObject: manifest),
-              let manifestJSON = String(data: manifestData, encoding: .utf8)
-        else {
-            if !silent { statusNote = "Up to date (v\(currentVersion))" }
-            return
-        }
-
-        let version = manifest["version"] as? String ?? ""
-        let mandatory = obj["mandatory"] as? Bool ?? false
-        let notes = manifest["release_notes"] as? String ?? ""
-        let kind = manifest["installer_type"] as? String ?? "macos_zip"
-        availableUpdate = AvailableMacUpdate(
-            version: version,
-            mandatory: mandatory,
-            releaseNotes: notes,
-            installerType: kind,
-            manifestJSON: manifestJSON
-        )
+    func check(force: Bool = false) async {
+        guard !profile.updateFeed.isEmpty, !installing else { return }
+        do {
+            let answer = try await DesktopEngine.checkUpdate(feed: profile.updateFeed, version: profile.version, code: profile.versionCode)
+            checkFailed = nil
+            guard RawJSON.bool(answer["update_available"]) == true, let manifest = answer["manifest"] as? [String: Any] else { offer = nil; return }
+            offer = Offer(version: manifest["version"] as? String ?? "", notes: manifest["release_notes"] as? String ?? "",
+                          mandatory: RawJSON.bool(answer["mandatory"]) ?? false, manifest: manifest)
+        } catch { checkFailed = error.localizedDescription }
     }
 
-    func downloadAndApply() async {
-        guard let update = availableUpdate, !isApplying else { return }
-        isApplying = true
-        statusNote = "Downloading & verifying v\(update.version)..."
-        let dir = downloadDir
-        let result: (Bool, String) = await Task.detached(priority: .userInitiated) {
-            let dlRaw = GDDesktopClient.shared.downloadUpdateJSON(manifestJSON: update.manifestJSON, destDir: dir)
-            guard let data = dlRaw.data(using: .utf8),
-                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let path = obj["path"] as? String, !path.isEmpty
-            else {
-                return (false, "Download failed: \(GDDesktopClient.shared.lastError())")
-            }
-            let kind = obj["installer_type"] as? String ?? update.installerType
-            let ok = GDDesktopClient.shared.applyUpdate(filePath: path, installerType: kind)
-            return ok
-                ? (true, "Installing v\(update.version) and relaunching...")
-                : (false, "Update failed: \(GDDesktopClient.shared.lastError())")
-        }.value
+    func later() { if offer?.mandatory == false { offer = nil } }
 
-        statusNote = result.1
-        isApplying = false
-        if result.0 {
-            NSApplication.shared.terminate(nil)
+    func install() async {
+        guard let offer, !installing else { return }
+        installing = true
+        problem = nil
+        let folder = (FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory)
+            .appendingPathComponent("\(profile.brand.id)-updates", isDirectory: true)
+        do {
+            try await DesktopEngine.installUpdate(offer.manifest, into: folder.path)
+            // `installing` stays on, so quitting does not ask again.
+            // Asked for from outside this task: while quitting waits for the engine, nothing queued behind a running task would get its turn.
+            NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
+        } catch {
+            problem = "The update was not installed: \(error.localizedDescription)"
+            installing = false
+        }
+    }
+}
+
+struct MacUpdateBanner: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var updater: AppUpdater
+    @State private var asking = false
+
+    var body: some View {
+        if let offer = updater.offer {
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                HStack(spacing: Theme.Space.s) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(offer.mandatory ? "Required update" : "Update available"): \(offer.version)").textRole(.titleS)
+                        if !offer.notes.isEmpty { Text(offer.notes).textRole(.bodyS).foregroundStyle(Theme.textMuted).lineLimit(2) }
+                    }
+                    Spacer(minLength: 0)
+                    Button(updater.installing ? "Updating\u{2026}" : "Update") {
+                        if model.localEngineRunning { asking = true } else { Task { await updater.install() } }
+                    }
+                    .buttonStyle(.borderedProminent).foregroundStyle(Theme.onAccent).disabled(updater.installing)
+                    if !offer.mandatory { Button("Later") { updater.later() }.disabled(updater.installing) }
+                }
+                if let problem = updater.problem { ProblemLine(problem) }
+            }
+            .padding(.horizontal, Theme.Space.m)
+            .padding(.vertical, Theme.Space.s)
+            .background(Theme.surfaceRaised)
+            .confirmationDialog("Update now?", isPresented: $asking, titleVisibility: .visible) {
+                Button("Update and open again") { Task { await updater.install() } }
+                Button("Not now", role: .cancel) {}
+            } message: {
+                Text("The app closes to update, and trading is disarmed. Stops and targets stay at your broker. Arm again when it has opened.")
+            }
         }
     }
 }

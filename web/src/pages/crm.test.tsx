@@ -21,6 +21,7 @@ import {
 import { Admin, capabilitiesDecoder } from "../api/admin";
 import { Problem, HubError } from "../api/http";
 import { AppProvider } from "../app/context";
+import { parseRoute, usePath } from "../app/router";
 import { Hub } from "../api/hub";
 import { Session } from "../api/session";
 import type { Tokens } from "../api/types";
@@ -278,11 +279,17 @@ function show(caps: string[]) {
         registration: "closed",
       }}
     >
-      <CrmPage />
+      <AtAddress />
     </AppProvider>,
   );
 }
+/** The section comes from the address, as the site gives it. */
+function AtAddress() {
+  const route = parseRoute(usePath());
+  return <CrmPage section={route.page === "crm" ? route.section : undefined} />;
+}
 afterEach(() => {
+  window.history.replaceState(null, "", "/");
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -328,6 +335,7 @@ it("groups only permitted admin sections and preserves one button per section", 
       .getByRole("button", { name: "Users" })
       .getAttribute("aria-current"),
   ).toBe("page");
+  expect(window.location.pathname).toBe("/admin/users");
   expect(
     screen.getByText(
       "Manage sign-in access, roles, channel grants and registered devices.",
@@ -450,4 +458,16 @@ it('focuses cancellation and returns focus after Escape without sending a CRM mu
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(document.activeElement).toBe(trigger);
   expect(run).not.toHaveBeenCalled();
+});
+
+it("finds an admin section by what it is for, and lists only sections this role may open", async () => {
+  show(["profiles.manage", "users.view"]);
+  const search = await screen.findByRole("searchbox", { name: "Search admin settings" });
+  const sections = within(screen.getByRole("navigation", { name: "Brand admin sections" }));
+  fireEvent.change(search, { target: { value: "sign-in devices" } });
+  expect(sections.queryByRole("button", { name: /^Members/ })).toBeNull();
+  fireEvent.click(sections.getByRole("button", { name: /^Users/ }));
+  expect((search as HTMLInputElement).value).toBe("");
+  fireEvent.change(search, { target: { value: "telegram bot" } });
+  expect(sections.getByRole("status").textContent).toContain("Nothing found");
 });

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Checkbox
@@ -22,7 +21,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -89,7 +87,7 @@ internal fun RulebookCard(
     var editingLine by remember { mutableStateOf<RuleLine?>(null) }
     var removing by remember { mutableStateOf<RuleLine?>(null) }
     WorkspaceCard {
-        Text("Non-negotiables", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("non-negotiables"))
+        Text("Non-negotiables", style = MaterialTheme.typography.titleMedium, modifier = Modifier.settingSpot("Non-negotiables").testTag("non-negotiables"))
         Hint("Rules you set for yourself, checked on every trade. A new rule starts at once and is free to change for 24 hours. After that, any change takes 24 hours.")
         if (view.rules.isEmpty()) Text("None set yet.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
         for (line in view.rules) {

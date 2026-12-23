@@ -90,23 +90,20 @@ internal object GroupPlans {
             if (small > 0) "\n$small too small to split, left open." else "", "Close half", steps)
     }
 
-    /** A null level leaves that level as each trade has it. Null when no trade can take the change. */
+    /** A null level leaves that level as each trade has it. Null when neither is given. */
     fun levels(trades: List<ManagedTrade>, sl: Double?, tp: Double?): GroupAsk? {
-        val steps = trades.mapNotNull { t ->
+        // A trade with no stop or no target of its own stays without: only what was typed is set.
+        val steps = if (sl == null && tp == null) emptyList() else trades.map { t ->
             val stop = sl ?: t.sl
             val target = tp ?: t.tp
-            // A position always keeps both at the broker.
-            if (!t.pending && (stop <= 0 || target <= 0)) null
-            else GroupStep(t, buildJsonObject {
+            GroupStep(t, buildJsonObject {
                 put("action", "edit"); put("sl", stop); put("tp", target)
                 if (t.pending) put("entry", t.entry)
             })
         }
         if (steps.isEmpty()) return null
-        val left = trades.size - steps.size
         return GroupAsk("Change ${n(steps.size, "trade")}?", listOfNotNull(
             sl?.let { "Stop ${TradeMath.format(it)}" }, tp?.let { "Target ${TradeMath.format(it)}" }, tickets(steps),
-            "$left left unchanged: a position needs both a stop and a target.".takeIf { left > 0 },
         ).joinToString("\n"), "Save on ${n(steps.size, "trade")}", steps)
     }
 
@@ -126,8 +123,8 @@ internal object GroupPlans {
 
 internal data class GroupResult(val done: Int, val refused: List<String>, val unconfirmed: Long?) {
     val clean get() = refused.isEmpty() && unconfirmed == null
-    fun words(total: Int): String = listOfNotNull(
-        "$done of $total confirmed by the broker.",
+    fun words(total: Int, paper: Boolean = false): String = listOfNotNull(
+        if (paper) "$done of $total done on your paper account." else "$done of $total confirmed by the broker.",
         refused.takeIf { it.isNotEmpty() }?.joinToString("; ", "Refused: ", "."),
         unconfirmed?.let { "#$it is not confirmed yet, so the rest were not sent. Check your trades before trying again." },
     ).joinToString(" ")
@@ -137,7 +134,7 @@ internal data class GroupResult(val done: Int, val refused: List<String>, val un
 internal fun definiteRefusal(e: Throwable): Boolean = e is CoreError && when (e.code) {
     400 -> e.error == "invalid"
     422 -> e.error == "review_required"
-    409 -> e.error in setOf("not_armed", "lease_held_by", "stale_state", "stale_quote", "risk_cap_exceeded")
+    409 -> e.error in setOf("not_armed", "lease_held_by", "stale_state", "stale_quote", "risk_cap_exceeded", com.golddesk.mobile.data.AccountInUse.REFUSED)
     else -> false
 }
 
@@ -186,7 +183,7 @@ internal class GroupActions(val session: CoreSession, private val onInfo: (Strin
             "close" -> close(trades)
             "breakeven" -> breakeven(trades)
             "half" -> GroupPlans.half(trades, session.state?.specs?.get(trades.first().symbol))?.let { ask = it }
-                ?: onInfo("These are too small for your broker to split")
+                ?: onInfo("These are too small to split")
             "levels" -> levels = trades
         }
     }
@@ -198,7 +195,7 @@ internal class GroupActions(val session: CoreSession, private val onInfo: (Strin
             val result = runGroup(reviewed.steps) { s ->
                 session.client.manageTrade(s.trade.request(account, "mobile:${UUID.randomUUID()}", s.operation))
             }
-            val words = result.words(reviewed.steps.size)
+            val words = result.words(reviewed.steps.size, session.paper != null)
             if (result.clean) onInfo(words) else onError(IllegalStateException(words))
         } finally {
             ask = null
@@ -279,7 +276,7 @@ private fun GroupLevelsDialog(a: GroupActions, trades: List<ManagedTrade>) {
                         tp.takeIf { it.isNotBlank() }?.let { TradeMath.price(it, tick, false) },
                     )
                 }.onSuccess { q ->
-                    if (q == null) problem = "Set both: a position needs a stop and a target."
+                    if (q == null) problem = "Type a stop, a target or both."
                     else { a.levels = null; a.ask = q }
                 }.onFailure { problem = it.message ?: "Check these prices." }
             }) { Text("Review") }

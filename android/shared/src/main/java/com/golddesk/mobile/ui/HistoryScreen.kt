@@ -16,6 +16,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -127,14 +132,6 @@ fun aggregateTrades(deals: List<CoreDeal>): List<Trade> =
     }.sortedByDescending { it.closeTime }
 
 private fun fmtN(v: Double, digits: Int): String = String.format(Locale.UK, "%.${digits}f", v)
-
-@Composable
-private fun DetailRow(label: String, value: String, valueColor: androidx.compose.ui.graphics.Color? = null) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-        Text(value, style = MaterialTheme.typography.bodySmall, color = valueColor ?: MaterialTheme.colorScheme.onSurface)
-    }
-}
 
 /** The member's journal on the hub: given only while they are signed in and the brand offers it. */
 class HistoryJournal(val hub: HubSession, val api: Community, val traders: Boolean)
@@ -343,7 +340,8 @@ fun HistoryScreen(
     // background and only what changed; nothing here waits for it. Once the
     // channels are known, so each trade says which one it came from.
     LaunchedEffect(deals, known, login) {
-        if (known != null && login > 0 && deals.isNotEmpty()) com.golddesk.mobile.hub.JournalSyncer.offer(context, login, deals, refs)
+        // A paper account's trades are practice: they never go into the journal as a broker's.
+        if (session?.paper == null && known != null && login > 0 && deals.isNotEmpty()) com.golddesk.mobile.hub.JournalSyncer.offer(context, login, deals, refs)
     }
     val sourceOf = remember(refs) { { r: LedgerRow -> ClosedTradeLedger.source(r, refs) } }
     val channelOf = remember(refs) { { r: LedgerRow -> ClosedTradeLedger.channel(r, refs) } }
@@ -449,10 +447,10 @@ fun HistoryScreen(
                     append("position,symbol,side,open_time,close_time,entry,exit,volume,profit,swap,commission,net,source\n")
                     for (r in rows) {
                         val t = r.trade ?: ClosedTradeLedger.asTrade(r.entry!!)
-                        append("${if (r.kind == LedgerRow.Kind.LOGGED) "" else t.positionId},${t.symbol},${t.side},${fmt.format(Date(t.openTime * 1000))},${fmt.format(Date(t.closeTime * 1000))},${t.entry},${t.exit},${t.volume},${t.profit},${t.swap},${t.commission},${t.net},${sourceName(r).replace(",", " ")}\n")
+                        append("${if (r.kind == LedgerRow.Kind.LOGGED) "" else t.positionId},${csvText(t.symbol)},${t.side},${fmt.format(Date(t.openTime * 1000))},${fmt.format(Date(t.closeTime * 1000))},${t.entry},${t.exit},${t.volume},${t.profit},${t.swap},${t.commission},${t.net},${csvText(sourceName(r))}\n")
                     }
                 }
-                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/csv"; putExtra(Intent.EXTRA_SUBJECT, "gold-desk trades"); putExtra(Intent.EXTRA_TEXT, csv) }, "Export trades"))
+                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/csv"; putExtra(Intent.EXTRA_SUBJECT, "Talyon trades"); putExtra(Intent.EXTRA_TEXT, csv) }, "Export trades"))
             })
         })
     }
@@ -489,7 +487,8 @@ fun HistoryScreen(
             is HistoryView.Detail -> {
                 val t = v.row.trade
                 val facts: (@Composable () -> Unit)? = if (t == null) null else ({
-                    TradeFacts(t, marketName(markets.label(t.symbol)), digitsFor(t.symbol), serverZone, sourceName(v.row), onReview = if (session != null) ({ reviewing = t }) else null)
+                    TradeFacts(t, marketName(markets.label(t.symbol)), digitsFor(t.symbol), serverZone, sourceName(v.row), onReview = if (session != null) ({ reviewing = t }) else null,
+                        balanceAfter = state?.let { ClosedTradeLedger.balancesAfter(allRows, it.balance)[v.row.key] })
                 })
                 TradeDetailPage(
                     j.api, v.row, login.takeIf { it > 0 }, contentPadding, onInfo, bars, facts,
@@ -506,56 +505,61 @@ fun HistoryScreen(
         return
     }
 
-    // The closed trades are the screen. The period's result and the balance
-    // sit in one slim strip, the tabs and filters in compact rows under it.
-    Column(Modifier.fillMaxSize().padding(contentPadding)) {
-        androidx.compose.material3.Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Result for this period", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(if (mixedCurrencies) ClosedTradeLedger.totalWords(totals) else (if (total > 0.004) Glyph.UP + " " else if (total < -0.004) Glyph.DOWN + " " else "") + money(total),
-                            style = if (mixedCurrencies) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, maxLines = 2,
-                            color = if (mixedCurrencies || kotlin.math.abs(total) < 0.005) MaterialTheme.colorScheme.onSurface else if (total > 0) ProfitGreen else LossRed)
-                        Text(
-                            if (totalPct != null && !mixedCurrencies) "  " + signed(totalPct) + "%" else "",
-                            style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                            color = if (kotlin.math.abs(total) < 0.005) MaterialTheme.colorScheme.onSurfaceVariant else if (total > 0) ProfitGreen else LossRed,
-                            modifier = Modifier.padding(bottom = 2.dp),
-                        )
-                    }
-                    Text(
-                        // A trade closed at exactly nothing (a stop moved to entry) is
-                        // neither won nor lost, so it is named rather than left for the
-                        // reader to find as the gap between the counts.
-                        "${rows.size} trades: $wins won, $losses lost" +
-                            (rows.size - wins - losses).let { even -> if (even > 0) ", $even broke even" else "" } +
-                            if (rows.isNotEmpty()) String.format(Locale.UK, " · %.0f%% won", wins * 100.0 / rows.size) else "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    )
-                }
-                // Show equity prominently when broker credit or open P&L makes
-                // it differ from cash balance; otherwise balance alone.
-                if (state != null) Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 12.dp)) {
-                    val hasEquityDiff = state.equity > 0.0 && kotlin.math.abs(state.equity - state.balance) >= 0.01
-                    Text(if (hasEquityDiff) "Equity" else "Balance", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    Text(com.golddesk.mobile.data.Money.format(if (hasEquityDiff) state.equity else state.balance, state.currency), style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                    if (hasEquityDiff) {
-                        Text("Bal ${com.golddesk.mobile.data.Money.format(state.balance, state.currency)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    }
-                }
+    // The closed trades are the screen. What the period made is one card, the
+    // period is one row, and everything that narrows the list is behind Filter.
+    var filtering by remember { mutableStateOf(false) }
+    fun sourceLabel(s: String) = when (s) {
+        ClosedTradeLedger.LOGGED -> "Journal entries"
+        TradeOrigin.MANUAL -> "Manual trades"
+        else -> s
+    }
+    val active = buildList {
+        if (shownSource != "All") add(sourceLabel(shownSource) to { source = "All"; prefs.historySource = "All" })
+        if (shownChannel.isNotEmpty()) add(shownChannel to { channel = ""; prefs.historyChannel = "" })
+        if (shown.isNotEmpty()) add(markets.label(shown) to { symbol = ""; prefs.historySymbol = "" })
+        if (shownTag.isNotEmpty()) add("#$shownTag" to { tag = "" })
+    }
+    if (filtering) ModalBottomSheet(onDismissRequest = { filtering = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Filter trades", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                if (active.isNotEmpty()) TextButton(onClick = { active.forEach { it.second() } }, modifier = Modifier.heightIn(min = MinTap)) { Text("Clear all") }
+            }
+            SectionTitle("Where it came from")
+            val sources = listOf("All", TradeOrigin.SIGNALS, TradeOrigin.AUTO, TradeOrigin.MANUAL) +
+                listOfNotNull(TradeOrigin.OTHER.takeIf { hasOther || shownSource == it }, ClosedTradeLedger.LOGGED.takeIf { journal != null })
+            FilterChoices(sources.map { it to sourceLabel(it) }, shownSource) { source = it; prefs.historySource = it }
+            if (shownSource == TradeOrigin.SIGNALS && channels.size > 1) {
+                SectionTitle("Channel")
+                FilterChoices(listOf("" to "Every channel") + channels.map { it to it }, shownChannel) { channel = it; prefs.historyChannel = it }
+            }
+            if (symbols.size > 1) {
+                SectionTitle("Market")
+                FilterChoices(listOf("" to "Every market") + symbols.map { it to markets.label(it) }, shown) { symbol = it; prefs.historySymbol = it }
+            }
+            if (tags.isNotEmpty()) {
+                SectionTitle("Your tags")
+                FilterChoices(listOf("" to "Any") + tags.map { it to "#$it" }, shownTag) { tag = it }
+            }
+            androidx.compose.material3.Button(onClick = { filtering = false }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) {
+                Text(if (rows.size == 1) "Show 1 trade" else "Show ${rows.size} trades")
             }
         }
-        // Trades and Performance are tabs; under them the period is one
-        // segmented row with the date button pinned at its end, and the source,
-        // channel and market are one slim line of drop-downs. The three rows of
-        // large chips that stood here took a third of the screen.
-        HistoryTabs(
-            labels = listOf("Trades", "Performance"),
-            selected = if (showAnalytics) 1 else 0,
-            onSelect = { showAnalytics = it == 1 },
+    }
+    Column(Modifier.fillMaxSize().padding(contentPadding)) {
+        HistoryResult(
+            result = if (mixedCurrencies) ClosedTradeLedger.totalWords(totals) else (if (total > 0.004) Glyph.UP + " " else if (total < -0.004) Glyph.DOWN + " " else "") + money(total),
+            sign = if (mixedCurrencies || kotlin.math.abs(total) < 0.005) 0 else if (total > 0) 1 else -1,
+            percent = totalPct?.takeIf { !mixedCurrencies }?.let { signed(it) + "%" },
+            // A trade closed at exactly nothing (a stop moved to entry) is neither
+            // won nor lost, so it is named rather than left as a gap in the counts.
+            counts = if (rows.isEmpty()) "No closed trades" else (if (rows.size == 1) "1 trade" else "${rows.size} trades") + ", $wins won, $losses lost" +
+                (rows.size - wins - losses).let { even -> if (even > 0) ", $even even" else "" },
+            // Equity when broker credit or an open trade makes it differ from the balance.
+            account = state?.let { st ->
+                val differs = st.equity > 0.0 && kotlin.math.abs(st.equity - st.balance) >= 0.01
+                "Balance " + com.golddesk.mobile.data.Money.format(st.balance, st.currency) + if (differs) ", equity " + com.golddesk.mobile.data.Money.format(st.equity, st.currency) else ""
+            },
         )
         val customSet = customFrom > 0 && customTo > customFrom
         val customLabel = if (!customSet) null else {
@@ -572,68 +576,7 @@ fun HistoryScreen(
             onPickDates = { picking = true },
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
         )
-        // Signals vs the auto strategy vs by hand, the channel when signals are
-        // shown, then one instrument at a time. The channel and market lists
-        // hide when the period holds only one: a filter with a single choice
-        // is noise. "Manual trades" were placed by hand at the broker;
-        // "Journal entries" were written into the journal and MT5 has no deal.
-        fun sourceLabel(s: String) = when (s) {
-            ClosedTradeLedger.LOGGED -> "Journal entries"
-            TradeOrigin.MANUAL -> "Manual trades"
-            else -> s
-        }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val sources = listOf("All", TradeOrigin.SIGNALS, TradeOrigin.AUTO, TradeOrigin.MANUAL) +
-                listOfNotNull(TradeOrigin.OTHER.takeIf { hasOther || shownSource == it }, ClosedTradeLedger.LOGGED.takeIf { journal != null })
-            FilterDropdown(
-                label = "Source",
-                value = sourceLabel(shownSource),
-                options = sources.map { it to sourceLabel(it) },
-                selected = shownSource,
-                active = shownSource != "All",
-                onSelect = { s -> source = s; prefs.historySource = s },
-            )
-            if (shownSource == TradeOrigin.SIGNALS && channels.size > 1) {
-                FilterDropdown(
-                    label = "Channel",
-                    value = shownChannel.ifEmpty { "All" },
-                    options = listOf("" to "Every channel") + channels.map { it to it },
-                    selected = shownChannel,
-                    active = shownChannel.isNotEmpty(),
-                    onSelect = { ch -> channel = ch; prefs.historyChannel = ch },
-                )
-            }
-            if (symbols.size > 1) {
-                FilterDropdown(
-                    label = "Market",
-                    value = if (shown.isEmpty()) "All" else markets.label(shown),
-                    options = listOf("" to "Every market") + symbols.map { it to markets.label(it) },
-                    selected = shown,
-                    active = shown.isNotEmpty(),
-                    onSelect = { sym -> symbol = sym; prefs.historySymbol = sym },
-                )
-            }
-        }
-        // The member's tags, one at a time.
-        if (tags.isNotEmpty()) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                for (x in tags) {
-                    SmallChip(
-                        label = "#$x",
-                        selected = shownTag.equals(x, ignoreCase = true),
-                        onClick = { tag = if (shownTag.equals(x, ignoreCase = true)) "" else x },
-                    )
-                }
-            }
-        }
+        HistoryViewRow(showAnalytics, { showAnalytics = it }, active, onFilter = { filtering = true })
         if (showAnalytics) {
             LazyColumn(
                 Modifier.fillMaxWidth().weight(1f),
@@ -740,7 +683,6 @@ fun HistoryScreen(
                     onReview = if (r.trade != null && session != null) ({ reviewing = r.trade }) else null,
                     source = sourceName(r),
                     note = if (journal != null) r.note else null,
-                    onNote = if (journal != null) open else null,
                 ) { if (journal != null) open() else expandedTrade = if (r.key == expandedTrade) "" else r.key }
             }
         }
@@ -762,7 +704,7 @@ fun HistoryScreen(
                 }
             }
             if (state != null) {
-                SectionTitle("Account ${state.login}")
+                SectionTitle("Account now")
                 val c = state.currency
                 KeyValue("Equity", com.golddesk.mobile.data.Money.format(state.equity, c))
                 KeyValue("Margin used / free", "${com.golddesk.mobile.data.Money.format(state.margin, c)} / ${com.golddesk.mobile.data.Money.format(state.marginFree, c)}")
@@ -783,14 +725,59 @@ fun HistoryScreen(
     }
 }
 
+/** What the period made, how many trades it took, and what the account holds now. */
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+internal fun HistoryResult(result: String, sign: Int, percent: String?, counts: String, account: String?) {
+    val scheme = MaterialTheme.colorScheme
+    val tone = if (sign == 0) scheme.onSurface else if (sign > 0) ProfitGreen else LossRed
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp).testTag("history-result")) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(result, style = MaterialTheme.typography.headlineSmall, color = tone)
+            percent?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = tone, maxLines = 1) }
+        }
+        Text(counts, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+        account?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
+    }
+}
+
+/** Trades or Performance on the left, Filter on the right, and what the list is narrowed to under them, each with its own way off. */
+@Composable
+internal fun HistoryViewRow(performance: Boolean, onPerformance: (Boolean) -> Unit, active: List<Pair<String, () -> Unit>>, onFilter: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        HistoryTabs(listOf("Trades", "Performance"), if (performance) 1 else 0, { onPerformance(it == 1) }, Modifier.weight(1f))
+        TextButton(onClick = onFilter, modifier = Modifier.heightIn(min = MinTap)) {
+            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.FilterList, null, Modifier.size(20.dp))
+            Text(if (active.isEmpty()) " Filter" else " Filter (${active.size})", maxLines = 1, softWrap = false)
+        }
+    }
+    if (active.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((label, off) in active) androidx.compose.material3.InputChip(
+            selected = true, onClick = off, label = { Text(label, maxLines = 1) },
+            trailingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Close, "Remove this filter", Modifier.size(16.dp)) },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterChoices(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) =
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((key, label) in options) SmallChip(label, key == selected) { onSelect(key) }
+    }
+
+/** How it closed, in words that need no colour. */
+/** Text as one CSV cell: quoted when it holds a comma, a quote or a line break. */
+internal fun csvText(s: String): String =
+    if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
+
+private fun closedWords(t: Trade): String = when (t.closeReason) { "tp" -> "✓ Target"; "sl" -> "✕ Stop"; else -> "Closed" }
+
 /**
- * One closed trade in History: direction and size, when and at what prices,
- * the result with its sign, and how it closed in words beside the coloured
- * edge. A tap opens the full ticket under it, or the trade's page with the
- * journal. [market] is said only when the list holds more than one market.
- * [source] is where it came from. [note] is the first line of the member's
- * notes, under a gold rule; empty offers [onNote] as "Add a note"; null (no
- * journal) shows neither. [balanceAfter] is null for a trade off the account.
+ * One closed trade in History, always two lines: what it was and what it made,
+ * then when, for how long, where it came from and how it closed. Everything
+ * else is on its page, a tap away. [market] is said only when the list holds
+ * more than one. [note] is the first line of the member's own notes.
  */
 @Composable
 internal fun HistoryTradeRow(
@@ -803,147 +790,84 @@ internal fun HistoryTradeRow(
     onReview: (() -> Unit)? = null,
     source: String? = null,
     note: String? = null,
-    onNote: (() -> Unit)? = null,
     onToggle: () -> Unit,
 ) {
-    val fmt = remember(zone) { SimpleDateFormat("dd MMM HH:mm", Locale.UK).apply { timeZone = zone } }
-    val dayFmt = remember(zone) { SimpleDateFormat("d MMM", Locale.UK).apply { timeZone = zone } }
-    val timeFmt = remember(zone) { SimpleDateFormat("HH:mm", Locale.UK).apply { timeZone = zone } }
-    // Green edge if a target closed it, red if a stop did, none if it
-    // was closed by hand. The bar is the at-a-glance answer to "did
-    // this hit TP or get stopped".
-    val edge = when (t.closeReason) { "tp" -> ProfitGreen; "sl" -> LossRed; else -> Color.Transparent }
-    Column(
-        Modifier.fillMaxWidth()
-            .clickable(onClick = onToggle)
-            .padding(vertical = 5.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // The close-reason bar.
-            Box(Modifier.width(3.dp).height(34.dp).background(edge))
-            Gap(8)
-            Column(Modifier.weight(1f)) {
-                // The symbol is only worth repeating when the list has
-                // more than one in it.
-                val head = buildString {
-                    append(if (t.side == "buy") Glyph.UP else Glyph.DOWN).append(' ')
-                    append(t.side.replaceFirstChar { c -> c.uppercase() })
-                    if (market != null) append(" ").append(market)
-                    append(' ').append(String.format(Locale.UK, "%.2f", t.volume))
-                }
-                Text(head, style = MaterialTheme.typography.titleSmall, color = if (t.side == "buy") ProfitGreen else LossRed)
-                // Closed the same day it opened, which nearly all of
-                // them are, so the date is not said twice.
-                val open = Date(t.openTime * 1000)
-                val close = Date(t.closeTime * 1000)
-                val sameDay = dayFmt.format(open) == dayFmt.format(close)
-                // The day heading above already says the date, so a
-                // trade that opened and closed under it needs only
-                // the clock. One that ran overnight still says when.
-                val span = "Closed ${timeFmt.format(close)}, opened ${if (sameDay) timeFmt.format(open) else fmt.format(open)}"
-                val detail = buildString {
-                    append(span)
-                    // A trade logged by hand may have no prices.
-                    if (t.entry > 0 || t.exit > 0) {
-                        append("  ·  ")
-                        append(String.format(Locale.UK, "%.2f", t.entry))
-                        append(" → ").append(String.format(Locale.UK, "%.2f", t.exit))
-                    }
-                    // Costs are nearly always zero on this account, so
-                    // they are said only when they are not.
-                    if (kotlin.math.abs(t.swap) >= 0.005) append("  ·  swap ").append(signed(t.swap))
-                    if (kotlin.math.abs(t.commission) >= 0.005) append("  ·  commission ").append(signed(t.commission))
-                    if (t.deals.size > 2) append("  ·  ").append(t.deals.size).append(" deals")
-                    if (!source.isNullOrBlank()) append("  ·  ").append(source)
-                }
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                // Sign, arrow and colour; a trade that closed at nothing has none of them.
+    val scheme = MaterialTheme.colorScheme
+    val clock = remember(zone) { SimpleDateFormat("HH:mm", Locale.UK).apply { timeZone = zone } }
+    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Open this trade", onClick = onToggle)) {
+        Column(Modifier.fillMaxWidth().heightIn(min = MinTap).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    (if (t.net > 0.004) Glyph.UP + " " else if (t.net < -0.004) Glyph.DOWN + " " else "") + signed(t.net),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (kotlin.math.abs(t.net) < 0.005) MaterialTheme.colorScheme.onSurface else if (t.net > 0) ProfitGreen else LossRed,
+                    "${if (t.side == "buy") Glyph.UP + " Buy" else Glyph.DOWN + " Sell"}${market?.let { " $it" }.orEmpty()} ${com.golddesk.mobile.trading.TradeMath.format(t.volume)}",
+                    style = MaterialTheme.typography.titleSmall, color = scheme.onSurface, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
-                // How it closed, in words: the edge bar alone was colour only.
+                Text(signed(t.net), style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false,
+                    color = if (kotlin.math.abs(t.net) < 0.005) scheme.onSurface else if (t.net > 0) ProfitGreen else LossRed)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val held = heldFor(t.openTime, t.closeTime)
                 Text(
-                    when (t.closeReason) { "tp" -> "✓ target"; "sl" -> "✕ stop"; else -> "closed" } + (balanceAfter?.let { " · " + String.format(Locale.UK, "%.2f", it) } ?: ""),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    listOfNotNull(clock.format(Date(t.closeTime * 1000)), held.takeIf { it.isNotEmpty() }?.let { "held $it" }, source?.takeIf { it.isNotBlank() }).joinToString(", "),
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
+                Text(closedWords(t), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, softWrap = false)
             }
+            // The member's own words, marked as theirs by the gold.
+            if (!note.isNullOrEmpty()) Text("“$note”", style = MaterialTheme.typography.bodySmall, color = scheme.primary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
-        // The member's note, one line under a gold rule; or the way to write one.
-        val gold = MaterialTheme.colorScheme.primary
-        if (!note.isNullOrEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(start = 11.dp, top = 4.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(2.dp).fillMaxHeight().background(gold))
-                androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
-                Text(note, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
-        } else if (note != null && onNote != null) {
-            Text(
-                "Add a note",
-                style = MaterialTheme.typography.labelMedium, color = gold,
-                modifier = Modifier.padding(start = 11.dp).clickable(onClickLabel = "Add a note to this trade", onClick = onNote).heightIn(min = MinTap).padding(vertical = 12.dp),
-            )
-        }
-        if (expanded) {
-            Column(Modifier.fillMaxWidth().padding(start = 11.dp, top = 6.dp, bottom = 2.dp)) {
-                TradeTicket(t, digits, zone, onReview)
-            }
-        }
-        HorizontalDivider(Modifier.padding(top = 7.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+        if (expanded) Box(Modifier.padding(bottom = 8.dp)) { TradeTicket(t, digits, zone, onReview, balanceAfter) }
+        HorizontalDivider(color = scheme.outline.copy(alpha = 0.25f))
     }
 }
 
 /**
- * The full ticket, the way MT5 lays it out. Only the lines we actually know
- * are shown; the broker does not give us the resting SL/TP after the fact,
- * so what closed it, and at what level, is what we show.
+ * Replay first, then the trade's facts in pairs. The broker does not give us
+ * the resting stop and target after the fact, so what closed it, and at what
+ * level, is what we show. Costs are said only when there were any.
  */
 @Composable
-private fun TradeTicket(t: Trade, digits: Int, zone: TimeZone, onReview: (() -> Unit)?) {
-    val fmt = remember(zone) { SimpleDateFormat("dd MMM HH:mm", Locale.UK).apply { timeZone = zone } }
-    val edge = when (t.closeReason) { "tp" -> ProfitGreen; "sl" -> LossRed; else -> Color.Transparent }
-    // The trade on the chart at the time, with a candle-by-candle replay.
-    if (onReview != null) {
-        androidx.compose.material3.OutlinedButton(
-            onClick = onReview,
-            modifier = Modifier.fillMaxWidth().heightIn(min = MinTap).padding(bottom = 4.dp),
-        ) { Text("▶ Review on chart") }
+private fun TradeTicket(t: Trade, digits: Int, zone: TimeZone, onReview: (() -> Unit)?, balanceAfter: Double? = null) {
+    val fmt = remember(zone) { SimpleDateFormat("d MMM, HH:mm", Locale.UK).apply { timeZone = zone } }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (onReview != null) androidx.compose.material3.Button(onClick = onReview, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) { Text("▶ Replay this trade") }
+        val at = t.closeLevel?.let { " at ${fmtN(it, digits)}" }.orEmpty()
+        val facts = buildList {
+            add("Entry" to if (t.entry > 0) fmtN(t.entry, digits) else "Not known")
+            add("Exit" to if (t.exit > 0) fmtN(t.exit, digits) else "Not known")
+            add("Opened" to fmt.format(Date(t.openTime * 1000)))
+            add("Closed" to fmt.format(Date(t.closeTime * 1000)))
+            add("Size" to com.golddesk.mobile.trading.TradeMath.format(t.volume) + " lots")
+            add("Closed by" to if (t.closeReason.isEmpty()) "By hand or other" else closedWords(t) + at)
+            val costs = kotlin.math.abs(t.swap) >= 0.005 || kotlin.math.abs(t.commission) >= 0.005
+            if (costs) add("Before costs" to signed(t.profit))
+            if (kotlin.math.abs(t.swap) >= 0.005) add("Swap" to signed(t.swap))
+            if (kotlin.math.abs(t.commission) >= 0.005) add("Commission" to signed(t.commission))
+            add("Net" to signed(t.net))
+            balanceAfter?.let { add("Balance after" to String.format(Locale.UK, "%,.2f", it)) }
+            add("Ticket" to "#${t.positionId}")
+            if (t.openComment.isNotBlank()) add("Opened by" to t.openComment)
+            if (t.deals.size > 2) add("Deals" to "${t.deals.size}, layered")
+        }
+        for (pair in facts.chunked(2)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            for ((label, value) in pair) Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            }
+            if (pair.size == 1) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+        }
     }
-    DetailRow("Ticket", "#${t.positionId}")
-    DetailRow("Opened", fmt.format(Date(t.openTime * 1000)))
-    DetailRow("Closed", fmt.format(Date(t.closeTime * 1000)))
-    DetailRow("Entry → exit", "${fmtN(t.entry, digits)} → ${fmtN(t.exit, digits)}")
-    DetailRow("Size", String.format(Locale.UK, "%.2f lots", t.volume))
-    val closedBy = when (t.closeReason) {
-        "tp" -> "✓ Target" + (t.closeLevel?.let { " at ${fmtN(it, digits)}" } ?: "")
-        "sl" -> "✕ Stop" + (t.closeLevel?.let { " at ${fmtN(it, digits)}" } ?: "")
-        else -> "By hand or other"
-    }
-    DetailRow("Closed by", closedBy, edge.takeIf { t.closeReason.isNotEmpty() })
-    DetailRow("Profit", signed(t.profit), if (t.profit >= 0) ProfitGreen else LossRed)
-    if (kotlin.math.abs(t.swap) >= 0.005) DetailRow("Swap", signed(t.swap))
-    if (kotlin.math.abs(t.commission) >= 0.005) DetailRow("Commission", signed(t.commission))
-    DetailRow("Net", signed(t.net), if (t.net >= 0) ProfitGreen else LossRed)
-    if (t.openComment.isNotBlank()) DetailRow("Opened by", t.openComment)
-    if (t.deals.size > 2) DetailRow("Deals", "${t.deals.size} (layered)")
 }
 
-/** An account trade's locked facts on its page: what, the result, where from, then the ticket. */
+/** An account trade's locked facts on its page: what it made, where it came from, then the replay and the ticket. */
 @Composable
-private fun TradeFacts(t: Trade, market: String, digits: Int, zone: TimeZone, source: String, onReview: (() -> Unit)?) {
-    Text(
-        "${if (t.side == "buy") Glyph.UP else Glyph.DOWN} ${t.side.replaceFirstChar { it.uppercase() }} $market ${String.format(Locale.UK, "%.2f", t.volume)}",
-        style = MaterialTheme.typography.titleMedium, color = if (t.side == "buy") ProfitGreen else LossRed,
-    )
+internal fun TradeFacts(t: Trade, market: String, digits: Int, zone: TimeZone, source: String, onReview: (() -> Unit)?, balanceAfter: Double? = null) {
+    Text("${if (t.side == "buy") Glyph.UP + " Buy" else Glyph.DOWN + " Sell"} $market", style = MaterialTheme.typography.titleMedium)
     Text(
         signed(t.net), style = MaterialTheme.typography.headlineSmall,
         color = if (kotlin.math.abs(t.net) < 0.005) MaterialTheme.colorScheme.onSurface else if (t.net > 0) ProfitGreen else LossRed,
     )
-    Hint(source)
-    TradeTicket(t, digits, zone, onReview)
+    Hint(listOf(source, heldFor(t.openTime, t.closeTime).let { if (it.isEmpty()) "" else "held $it" }).filter { it.isNotBlank() }.joinToString(", "))
+    TradeTicket(t, digits, zone, onReview, balanceAfter)
 }
 
 /** Each closed trade's net added to the broker day it closed on, keyed by that day's number since 1970. */

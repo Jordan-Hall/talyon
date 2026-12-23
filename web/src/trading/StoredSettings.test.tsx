@@ -48,13 +48,20 @@ it("puts only the edits over a newer copy saved by another device", async () => 
   });
 });
 
-it("says what to do when the account never saved its settings", async () => {
-  hub.call.mockImplementation(async (path: string) =>
-    path === "/v1/accounts" ? { accounts: [account] } : { config: { version: 0, settings: {} } },
-  );
+it("starts an account that never saved its settings from the usual ones", async () => {
+  const puts: unknown[] = [];
+  hub.call.mockImplementation(async (path: string, _d: unknown, o?: { body: unknown }) => {
+    if (path === "/v1/accounts") return { accounts: [account] };
+    if (!o) return { config: { version: 0, settings: {} }, defaults: settings };
+    puts.push(o.body);
+    return {};
+  });
   render(<StoredSettings />);
-  await screen.findByText(/no saved settings yet/);
-  expect(screen.queryByRole("button")).toBeNull();
+  const cap = await screen.findByLabelText(/^Risk cap %/);
+  fireEvent.change(cap, { target: { value: "2" } });
+  fireEvent.submit(cap.closest("form")!);
+  await screen.findByText(/^Saved\./);
+  expect(puts).toEqual([{ base_version: 0, settings: { ...settings, account_risk_cap_pct: 2 }, source: "web" }]);
 });
 
 it("shows why a save was refused and keeps the edit", async () => {

@@ -32,33 +32,33 @@ pub fn parse_units(s: &str, decimals: u32) -> Option<i64> {
     }
     // digits = int_part ++ frac_part, scaled by 10^(exp - frac_len); we want
     // value * 10^decimals.
-    let shift = decimals as i32 + exp - frac_part.len() as i32;
-    let mut acc: i128 = 0;
-    let mut round_digit: Option<u8> = None;
-    let digits = int_part.bytes().chain(frac_part.bytes());
+    let shift = i64::from(decimals) + i64::from(exp) - frac_part.len() as i64;
     let total = int_part.len() + frac_part.len();
-    // Number of digits kept = total + shift (when shift < 0 the tail is dropped).
-    let keep = total as i32 + shift.min(0);
-    for (i, b) in digits.enumerate() {
-        let d = b - b'0';
-        if (i as i32) < keep {
-            acc = acc.checked_mul(10)?.checked_add(d as i128)?;
-            if acc > i64::MAX as i128 * 10 {
-                return None;
+    // Digits kept; the rest are below the last place. Negative when even the
+    // first digit is further down than the one that decides the rounding.
+    let keep = total as i64 + shift.min(0);
+    let mut acc: u64 = 0;
+    for (i, b) in int_part.bytes().chain(frac_part.bytes()).enumerate() {
+        let d = u64::from(b - b'0');
+        if (i as i64) < keep {
+            acc = acc.checked_mul(10)?.checked_add(d)?;
+        } else {
+            if i as i64 == keep && d >= 5 {
+                acc = acc.checked_add(1)?;
             }
-        } else if round_digit.is_none() {
-            round_digit = Some(d);
+            break;
         }
     }
-    if shift > 0 {
+    if acc != 0 {
         for _ in 0..shift {
             acc = acc.checked_mul(10)?;
         }
     }
-    if round_digit.is_some_and(|d| d >= 5) {
-        acc += 1;
-    }
-    let v = if neg { -acc } else { acc };
+    let v = if neg {
+        -i128::from(acc)
+    } else {
+        i128::from(acc)
+    };
     i64::try_from(v).ok()
 }
 
@@ -118,6 +118,14 @@ mod tests {
             "half rounds away from zero"
         );
         assert_eq!(parse_units("0.000000004", 8), Some(0));
+        assert_eq!(parse_units("5.1e-10", 8), Some(0), "far below one unit");
+        assert_eq!(parse_units("8.08809781e-97", 8), Some(0));
+        assert_eq!(parse_units("5e-9", 8), Some(1));
+        assert_eq!(parse_units("0e2000000000", 8), Some(0));
+        assert_eq!(parse_units("1e2147483647", 8), None);
+        assert_eq!(parse_units("1e-2147483648", 8), Some(0));
+        assert_eq!(parse_units("-9223372036854775808", 0), Some(i64::MIN));
+        assert_eq!(parse_units("9223372036854775808", 0), None);
         assert_eq!(parse_units("-1.5", 1), Some(-15));
         assert_eq!(parse_units("1e3", 0), Some(1000));
         assert_eq!(parse_units("abc", 2), None);

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { parseRoute } from "./app/router";
 import { accentColour, brandSource, contrast, textOn } from "./brand/brand";
 import { cleanBars, isTimeframe } from "./chart/bars";
-import { parseNewAccount } from "./pages/account";
 import { detectPlatform, sizeLabel } from "./pages/getApp";
 
 describe("brand", () => {
@@ -38,25 +37,9 @@ describe("pages", () => {
     expect(parseRoute("/channels/-1001234567890")).toEqual({ page: "channel", id: -1001234567890 });
     expect(parseRoute("/channels/abc")).toEqual({ page: "not-found" });
     expect(parseRoute("/channels/99999999999999999999")).toEqual({ page: "not-found" });
-    expect(parseRoute("/admin")).toEqual({ page: "not-found" });
-  });
-});
-
-describe("MT5 accounts", () => {
-  it("takes the number and server, and never a password", () => {
-    expect(parseNewAccount(" 5551234 ", " VantageInternational-Live 3 ", "demo")).toEqual({
-      login: 5551234,
-      server: "VantageInternational-Live 3",
-      mode: "demo",
-    });
-    expect(Object.keys(parseNewAccount("1", "S1", "real"))).toEqual(["login", "server", "mode"]);
-  });
-
-  it("explains what is wrong with a number or server", () => {
-    expect(() => parseNewAccount("12ab", "Vantage-Live", "real")).toThrow(/digits MT5 shows/);
-    expect(() => parseNewAccount("0", "Vantage-Live", "real")).toThrow(/digits MT5 shows/);
-    expect(() => parseNewAccount("123", "", "real")).toThrow(/server name/);
-    expect(() => parseNewAccount("123", "bad\u0007name", "real")).toThrow(/server name/);
+    expect(parseRoute("/admin")).toEqual({ page: "crm" });
+    expect(parseRoute("/admin/users")).toEqual({ page: "crm", section: "users" });
+    expect(parseRoute("/admin/../x")).toEqual({ page: "not-found" });
   });
 });
 

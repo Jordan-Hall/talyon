@@ -2,15 +2,20 @@ package com.golddesk.mobile.chart
 
 import android.graphics.Paint
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Studies that cannot share the price scale and so get a pane of their own
@@ -110,16 +115,24 @@ fun macd(closes: DoubleArray, size: Int, fast: Int = 12, slow: Int = 26, signal:
     return Triple(line, sig, hist)
 }
 
-/** Draw one pane at [top], [height] px tall, using the price pane's x-axis. */
-fun DrawScope.drawSubChart(model: ChartModel, sub: SubChart, top: Float, height: Float, paint: Paint) {
+/**
+ * Draw one pane at [top], [height] px tall, using the price pane's x-axis. In a
+ * [box] on the chart it is the same study on the same axis, cut to the candles
+ * the box covers and scaled to them.
+ */
+fun DrawScope.drawSubChart(model: ChartModel, sub: SubChart, top: Float, height: Float, paint: Paint, box: Rect? = null) {
     val st = model.state
     val s = model.series
     if (s.size == 0 || height < 20f) return
-    val from = max(0, st.firstIndex - 1)
-    val to = st.lastIndex
-    if (to <= from) return
+    val from = max(0, if (box == null) st.firstIndex - 1 else max(st.firstIndex, floor(st.indexOf(box.left)).toInt()) - 1)
+    val to = if (box == null) st.lastIndex else min(st.lastIndex, ceil(st.indexOf(box.right)).toInt())
+    val labelX = if (box == null) 6f else box.left + 6f + boxDotsPx
+    val name = model.nameOf(sub)
+    if (to <= from) { if (box != null) label(name, labelX, top, paint); return }
 
-    drawLine(PaneGrid, Offset(0f, top), Offset(st.plotWidth, top), 1f)
+    if (box == null) drawLine(PaneGrid, Offset(0f, top), Offset(st.plotWidth, top), 1f)
+    // A pane leaves its name out while it has nothing to show. A box keeps it: it is how it is moved.
+    fun nameOnly() { if (box != null) label(name, labelX, top, paint) }
 
     when (sub.kind) {
         SubChart.VOLUME -> {
@@ -131,10 +144,10 @@ fun DrawScope.drawSubChart(model: ChartModel, sub: SubChart, top: Float, height:
             // it are drawn at full height rather than dropped.
             val window = ArrayList<Double>(to - from + 1)
             for (i in from..to) window.add(s.volumes[i])
-            if (window.isEmpty()) return
+            if (window.isEmpty()) return nameOnly()
             window.sort()
             val peak = window[((window.size - 1) * 9) / 10].takeIf { it > 0.0 }
-                ?: window.last().takeIf { it > 0.0 } ?: return
+                ?: window.last().takeIf { it > 0.0 } ?: return nameOnly()
             val bw = max(1f, (st.barWidthPx * 0.7).toFloat())
             for (i in from..to) {
                 val h = (s.volumes[i] / peak).coerceAtMost(1.0).toFloat() * (height - 6f)
@@ -143,26 +156,26 @@ fun DrawScope.drawSubChart(model: ChartModel, sub: SubChart, top: Float, height:
                 val up = s.closes[i] >= s.opens[i]
                 drawRect((if (up) UpBar else DownBar).copy(alpha = 0.55f), Offset(x - bw / 2, top + height - h), Size(bw, h))
             }
-            label(sub.label, top, paint)
+            label(name, labelX, top, paint)
         }
         SubChart.RSI -> {
-            val v = model.cache.ready("rsi:${sub.period}", s.version) ?: return
+            val v = model.cache.ready("rsi:${sub.period}", s.version) ?: return nameOnly()
             fun y(value: Double) = top + height - (value.coerceIn(0.0, 100.0) / 100.0 * height).toFloat()
             for (level in listOf(30.0, 70.0)) {
                 drawLine(PaneGrid, Offset(0f, y(level)), Offset(st.plotWidth, y(level)), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f)))
             }
             paneLine(st, from, to, RsiColor, 1.6f) { i -> v.at(i).takeIf { !it.isNaN() }?.let { y(it) } }
             val last = v.getOrNull(to)?.takeIf { !it.isNaN() }
-            label(sub.label + (last?.let { String.format(Locale.UK, "  %.0f", it) } ?: ""), top, paint)
+            label(name + (last?.let { String.format(Locale.UK, "  %.0f", it) } ?: ""), labelX, top, paint)
         }
         SubChart.MACD -> {
-            val (line, sig, hist) = model.cache.readyTriple("macd", s.version) ?: return
+            val (line, sig, hist) = model.cache.readyTriple(StudyValues.macd(model.studyValues).id, s.version) ?: return nameOnly()
             var span = 0.0
             for (i in from..to) {
                 if (!line.at(i).isNaN()) span = max(span, abs(line.at(i)))
                 if (!sig.at(i).isNaN()) span = max(span, abs(sig.at(i)))
             }
-            if (span <= 0) return
+            if (span <= 0) return nameOnly()
             val mid = top + height / 2
             fun y(value: Double) = (mid - value / span * (height / 2 - 4f)).toFloat()
             drawLine(PaneGrid, Offset(0f, mid), Offset(st.plotWidth, mid), 1f)
@@ -177,20 +190,20 @@ fun DrawScope.drawSubChart(model: ChartModel, sub: SubChart, top: Float, height:
             }
             paneLine(st, from, to, MacdColor, 1.6f) { i -> line.at(i).takeIf { !it.isNaN() }?.let { y(it) } }
             paneLine(st, from, to, SignalColor, 1.4f) { i -> sig.at(i).takeIf { !it.isNaN() }?.let { y(it) } }
-            label(sub.label, top, paint)
+            label(name, labelX, top, paint)
         }
         else -> {
             val study = model.rustStudies.firstOrNull { it.key == sub.kind && it.pane == "sub" }
-            if (study == null) { label(sub.label + if (sub.kind in model.failedStudies) ", could not be drawn" else "", top, paint); return }
-            drawStudyPane(st, study, from, to, top, height, paint)
+            if (study == null) { label(name + if (sub.kind in model.failedStudies) ", could not be drawn" else "", labelX, top, paint); return }
+            drawStudyPane(st, study, if (sub.kind == SubChart.ATR) " ${sub.period}" else StudyValues.suffix(sub.kind, model.studyCatalogue, model.studyValues), from, to, top, height, labelX, paint)
         }
     }
 }
 
-private fun DrawScope.drawStudyPane(st: ChartState, study: com.golddesk.mobile.data.StudyOutputDto, from: Int, to: Int, top: Float, height: Float, paint: Paint) {
-    val name = StudyDrawing.paneName(study)
+private fun DrawScope.drawStudyPane(st: ChartState, study: com.golddesk.mobile.data.StudyOutputDto, lengths: String, from: Int, to: Int, top: Float, height: Float, labelX: Float, paint: Paint) {
+    val name = StudyDrawing.paneName(study, lengths)
     val scale = StudyDrawing.scale(study, from, to)
-    if (scale == null) { label(if (study.volume) "$name: none from this market" else "$name: needs more candles", top, paint); return }
+    if (scale == null) { label(if (study.volume) "$name: none from this market" else "$name: needs more candles", labelX, top, paint); return }
     val (lo, hi) = scale.start to scale.endInclusive
     fun y(v: Double) = top + height - 4f - ((v.coerceIn(lo, hi) - lo) / (hi - lo)).toFloat() * (height - 8f)
     for (level in study.levels) if (level in scale)
@@ -213,7 +226,7 @@ private fun DrawScope.drawStudyPane(st: ChartState, study: com.golddesk.mobile.d
         }
     }
     val last = study.lines.firstOrNull()?.values?.getOrNull(to)?.takeIf { it.isFinite() }
-    label(name + (last?.let { "  " + StudyDrawing.value(it) } ?: ""), top, paint)
+    label(name + (last?.let { "  " + StudyDrawing.value(it) } ?: ""), labelX, top, paint)
 }
 
 private fun DrawScope.paneLine(st: ChartState, from: Int, to: Int, color: Color, stroke: Float, y: (Int) -> Float?) {
@@ -230,8 +243,10 @@ private fun DrawScope.paneLine(st: ChartState, from: Int, to: Int, color: Color,
     if (any) drawPath(path, color, style = Stroke(stroke))
 }
 
-private fun DrawScope.label(text: String, top: Float, paint: Paint) {
-    paint.color = android.graphics.Color.argb(255, 138, 151, 168)
-    drawContext.canvas.nativeCanvas.drawText(text, 6f, top + paint.textSize + 2f, paint)
-    paint.color = android.graphics.Color.WHITE
+private fun DrawScope.label(text: String, x: Float, top: Float, paint: Paint) {
+    // The axis is written with the same paint: left white, its labels were lost on a light chart.
+    val ink = paint.color
+    paint.color = com.golddesk.mobile.ui.Palette.axisText.toArgb()
+    drawContext.canvas.nativeCanvas.drawText(text, x, top + paint.textSize + 2f, paint)
+    paint.color = ink
 }

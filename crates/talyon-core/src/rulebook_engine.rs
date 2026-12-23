@@ -5,7 +5,11 @@
 //! the snapshot and stored candles (no broker call, so it is safe on the
 //! order path). With no rules in the book it costs one ledger read.
 use super::*;
-use crate::rulebook::{self, Action, Book, Facts, Metric, Rule};
+pub use crate::rule_facts::RuleLine;
+use crate::{
+    rule_facts::{self, Counts},
+    rulebook::{self, Action, Book, Facts, Metric, Rule},
+};
 
 const BOOK: &str = "rulebook";
 const LATCH: &str = "rulebook_latch";
@@ -21,56 +25,6 @@ struct ChainClose {
     link: usize,
     message: String,
     tickets: Vec<i64>,
-}
-
-/// One line of the ticket's rule status.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct RuleLine {
-    pub rule_id: String,
-    pub text: String,
-    pub status: String,
-    pub blocking: bool,
-}
-
-/// Short words for a rule that applies and is not broken.
-fn rule_status_words(r: &Rule, f: &Facts) -> String {
-    use Metric::*;
-    let n = rulebook::num;
-    let v = r.limit.value;
-    let Some(m) = rulebook::measure(r, f) else {
-        return match r.limit.metric {
-            RiskPct => "measured once the trade has a stop".into(),
-            _ => "checked when you place it".into(),
-        };
-    };
-    let left = |used: f64| (v - used).max(0.0);
-    match r.limit.metric {
-        TradesDay => format!("{} of {} left today", n(left(m - 1.0)), n(v)),
-        TradesDaySymbol => format!("{} of {} left today on this market", n(left(m - 1.0)), n(v)),
-        OpenTrades => format!("{} of {} open slots free", n(left(m - 1.0)), n(v)),
-        OpenTradesSymbol => format!(
-            "{} of {} open slots free on this market",
-            n(left(m - 1.0)),
-            n(v)
-        ),
-        RiskPct => format!("{:.1}% of {}%", m, n(v)),
-        OpenRiskPct => format!("{:.1}% of {}% open risk", m, n(v)),
-        Lots => format!("{} of {} lots", n(m), n(v)),
-        LossesDay => format!("{} of {} losses today", n(m), n(v)),
-        LossStreak | WinStreak => format!("{} of {} in a row", n(m), n(v)),
-        DayPnlPct => format!("day at {:.1}%, line at {}%", m, n(v)),
-        WeekPnlPct => format!("week at {:.1}%, line at {}%", m, n(v)),
-        DrawdownPct => format!("{:.1}% below peak, limit {}%", m, n(v)),
-        MinutesSinceLoss | MinutesSinceLossSymbol => {
-            format!("{:.0} min since your last loss, wait {}", m, n(v))
-        }
-        RewardRisk => format!("target {:.2} times the risk, you ask {}", m, n(v)),
-        SpreadPips => format!("spread {:.1} of {} pips", m, n(v)),
-        MinutesToNews => format!("red-folder news {:.0} min away, you wait {}", m, n(v)),
-        MinutesToAllNews => format!("scheduled news {:.0} min away, you wait {}", m, n(v)),
-        SessionOpenWait => format!("{:.0} min since session open, you wait {}", m, n(v)),
-        _ => "within your rule".into(),
-    }
 }
 
 fn day_now() -> i64 {
@@ -136,6 +90,23 @@ impl Engine {
         let book = rulebook::remove(self.rulebook(), id, now_ms()).map_err(EngineError::Invalid)?;
         self.save_rulebook(&book)?;
         Ok(book)
+    }
+
+    /// A rule brought over from another of the owner's devices, as old as it is there.
+    pub fn rulebook_adopt(&self, rule: Rule) -> Result<Book, EngineError> {
+        let book =
+            rulebook::adopt(self.rulebook(), rule, now_ms()).map_err(EngineError::Invalid)?;
+        self.save_rulebook(&book)?;
+        Ok(book)
+    }
+
+    /// A change already waiting on another of the owner's devices: what is left of its wait
+    /// is served here, and one that is over applies now.
+    pub fn rulebook_adopt_change(&self, change: rulebook::Change) -> Result<Book, EngineError> {
+        let book = rulebook::adopt_change(self.rulebook(), change, now_ms())
+            .map_err(EngineError::Invalid)?;
+        self.save_rulebook(&book)?;
+        Ok(self.rulebook())
     }
 
     /// Call off a change that is still waiting.
@@ -269,38 +240,13 @@ impl Engine {
     /// Minutes to or since the nearest high-impact (red-folder) release that moves [symbol]; None with nothing in the calendar.
     fn minutes_to_news(&self, symbol: &str) -> Option<f64> {
         let cal = self.news.snapshot().calendar?;
-        let now = now_ms() as f64 / 1000.0;
-        let moves = crate::calendar::news_currencies(symbol);
-        cal.events
-            .iter()
-            .filter(|e| e.importance.eq_ignore_ascii_case("high"))
-            .filter(|e| {
-                moves.as_ref().map_or(true, |list| {
-                    list.iter().any(|c| e.currency.eq_ignore_ascii_case(c))
-                })
-            })
-            .map(|e| (e.timestamp - now).abs() / 60.0)
-            .fold(None, |best: Option<f64>, m| {
-                Some(best.map_or(m, |b| b.min(m)))
-            })
+        cal.minutes_to(symbol, true, now_ms() as f64 / 1000.0)
     }
 
     /// Minutes to or since ANY scheduled release (high, medium, or low) that moves [symbol].
     fn minutes_to_all_news(&self, symbol: &str) -> Option<f64> {
         let cal = self.news.snapshot().calendar?;
-        let now = now_ms() as f64 / 1000.0;
-        let moves = crate::calendar::news_currencies(symbol);
-        cal.events
-            .iter()
-            .filter(|e| {
-                moves.as_ref().map_or(true, |list| {
-                    list.iter().any(|c| e.currency.eq_ignore_ascii_case(c))
-                })
-            })
-            .map(|e| (e.timestamp - now).abs() / 60.0)
-            .fold(None, |best: Option<f64>, m| {
-                Some(best.map_or(m, |b| b.min(m)))
-            })
+        cal.minutes_to(symbol, false, now_ms() as f64 / 1000.0)
     }
 
     /// The clock and the account as every rule reads them.
@@ -324,82 +270,50 @@ impl Engine {
                 .unwrap_or(snap.equity)
         };
         let (week_start, peak) = self.week_start_and_peak(snap.equity, record);
-        let pct = |from: f64| {
-            if from > 0.0 {
-                (snap.equity - from) / from * 100.0
-            } else {
-                0.0
-            }
-        };
         let (losses_day, loss_streak) = self.losses_today();
-        let since = |at: Option<f64>| at.map(|ms| (now as f64 - ms) / 60_000.0);
-        Facts {
+        rule_facts::account_facts(
+            snap,
             own,
-            symbol: symbol.to_string(),
-            open_trades: snap.positions.len() as u32,
-            open_trades_symbol: snap.positions.iter().filter(|p| p.symbol == symbol).count() as u32,
-            day_pnl_pct: pct(day_start),
-            week_pnl_pct: pct(week_start),
-            drawdown_pct: if peak > 0.0 {
-                (peak - snap.equity) / peak * 100.0
-            } else {
-                0.0
+            symbol,
+            now,
+            &Counts {
+                day_start,
+                week_start,
+                peak,
+                trades_day: self.own_entries_today(),
+                trades_day_symbol: self.kv_today(&format!("rule_entries:{}", sym_key(symbol))),
+                losses_day,
+                loss_streak,
+                win_streak: self.kv_today("rule_win_streak"),
+                last_loss_ms: self.last_loss_ms(),
+                last_loss_symbol_ms: self
+                    .kv_num(&format!("rule_last_loss_ms:{}", sym_key(symbol)))
+                    .map(|v| v as i64),
             },
-            trades_day: self.own_entries_today(),
-            trades_day_symbol: self.kv_today(&format!("rule_entries:{}", sym_key(symbol))),
-            losses_day,
-            loss_streak,
-            win_streak: self.kv_today("rule_win_streak"),
-            minutes_since_loss: since(self.last_loss_ms().map(|v| v as f64)),
-            minutes_since_loss_symbol: since(
-                self.kv_num(&format!("rule_last_loss_ms:{}", sym_key(symbol))),
-            ),
-            // Thursday 1 Jan 1970 is weekday 4.
-            weekday: ((day_now() + 3).rem_euclid(7) + 1) as u8,
-            minute_of_day_utc: ((now / 60_000).rem_euclid(1440)) as u32,
-            day_utc: now / 86_400_000,
-            ..Facts::default()
-        }
+        )
     }
 
-    /// Everything an entry rule reads about this order. [order] is (symbol, buy, lots, entry price, sl, tp);
+    /// Everything an entry rule reads about this order.
     /// [risk] is what it loses at its stop, in money. With [record] false nothing is written.
     fn rule_entry_facts(
         &self,
         book: &Book,
         snap: &AccountSnapshot,
         own: bool,
-        order: (&str, bool, f64, f64, f64, f64),
+        order: rule_facts::OrderShape,
         risk: f64,
         unprotected: bool,
         record: bool,
     ) -> Facts {
-        let (symbol, buy, lots, entry, sl, tp) = order;
-        let mut facts = self.rule_facts_at(snap, own, symbol, record);
-        facts.buy = buy;
-        facts.lots = lots;
-        facts.has_stop = sl > 0.0;
-        let measured = sl > 0.0 && !unprotected && snap.equity > 0.0;
-        facts.risk_pct = measured.then(|| risk / snap.equity * 100.0);
-        facts.open_risk_pct = if snap.equity > 0.0 {
-            (self.ledger.reserved_total().unwrap_or(0.0) + if measured { risk } else { 0.0 })
-                / snap.equity
-                * 100.0
-        } else {
-            0.0
-        };
-        facts.reward_risk = (entry > 0.0 && sl > 0.0 && tp > 0.0 && (entry - sl).abs() > 0.0)
-            .then(|| (tp - entry).abs() / (entry - sl).abs());
-        let pip = snap.specs.get(symbol).map(|s| s.pip_size()).unwrap_or(0.0);
-        facts.spread_pips = snap
-            .quotes
-            .get(symbol)
-            .filter(|q| pip > 0.0 && q.ask >= q.bid && q.bid > 0.0)
-            .map(|q| (q.ask - q.bid) / pip);
-        facts.adding_to_loser = snap
-            .positions
-            .iter()
-            .any(|p| p.symbol == symbol && (p.side == Side::Buy) == buy && p.profit < 0.0);
+        let symbol = order.symbol;
+        let mut facts = rule_facts::with_order(
+            self.rule_facts_at(snap, own, symbol, record),
+            snap,
+            order,
+            risk,
+            unprotected,
+            self.ledger.reserved_total().unwrap_or(0.0),
+        );
         if book
             .rules
             .iter()
@@ -701,11 +615,6 @@ impl Engine {
                 });
             }
         }
-        let entry = snap
-            .quotes
-            .get(symbol)
-            .map(|q| if buy { q.ask } else { q.bid })
-            .unwrap_or(0.0);
         let cmd = BrokerCommand::Market {
             symbol: symbol.to_string(),
             side: if buy { Side::Buy } else { Side::Sell },
@@ -714,18 +623,13 @@ impl Engine {
             tp,
             comment: String::new(),
         };
+        let Some(order) = rule_facts::order_shape(&cmd, &snap) else {
+            return lines;
+        };
         let risk = crate::entry_preflight::entry_risk(&cmd, &snap, None, false)
             .map(|(r, _)| r)
             .unwrap_or(0.0);
-        let facts = self.rule_entry_facts(
-            &book,
-            &snap,
-            own,
-            (symbol, buy, lots, entry, sl, tp),
-            risk,
-            false,
-            false,
-        );
+        let facts = self.rule_entry_facts(&book, &snap, own, order, risk, false, false);
         for r in book
             .rules
             .iter()
@@ -748,7 +652,7 @@ impl Engine {
             let status = if broken {
                 format!("would refuse: {}", rulebook::refusal_text(r, &facts))
             } else {
-                rule_status_words(r, &facts)
+                rule_facts::status_words(r, &facts)
             };
             lines.push(RuleLine {
                 rule_id: r.id.clone(),
@@ -758,6 +662,36 @@ impl Engine {
             });
         }
         lines
+    }
+
+    /// Why the owner's rules would refuse this order of theirs on [snap], or None. Read-only.
+    pub(crate) fn rule_refusal(
+        &self,
+        cmd: &BrokerCommand,
+        snap: &AccountSnapshot,
+        risk: f64,
+        unprotected: bool,
+    ) -> Option<String> {
+        let book = self.rulebook();
+        if book.rules.is_empty() {
+            return None;
+        }
+        if let Some((until, message)) = self.latch()
+            && now_ms() < until
+        {
+            return Some(message);
+        }
+        let order = rule_facts::order_shape(cmd, snap)?;
+        let facts = self.rule_entry_facts(&book, snap, true, order, risk, unprotected, false);
+        let rules: Vec<Rule> = book
+            .rules
+            .iter()
+            .filter(|r| !self.chain_started(r))
+            .cloned()
+            .collect();
+        rulebook::check(&rules, rulebook::Event::Entry, &facts)
+            .err()
+            .map(|refusal| refusal.message)
     }
 
     /// The owner's rules against a new entry. [risk] is what it loses at its stop, in money.
@@ -785,51 +719,14 @@ impl Engine {
                 return Err(EngineError::Invalid(message));
             }
         }
-        let (symbol, buy, lots, entry, sl, tp) = match cmd {
-            BrokerCommand::Market {
-                symbol,
-                side,
-                volume,
-                sl,
-                tp,
-                ..
-            } => {
-                let buy = *side == Side::Buy;
-                (
-                    symbol.as_str(),
-                    buy,
-                    *volume,
-                    snap.quotes
-                        .get(symbol)
-                        .map(|q| if buy { q.ask } else { q.bid })
-                        .unwrap_or(0.0),
-                    *sl,
-                    *tp,
-                )
-            }
-            BrokerCommand::Pending {
-                symbol,
-                kind,
-                volume,
-                price,
-                sl,
-                tp,
-                ..
-            } => (
-                symbol.as_str(),
-                kind.side() == Side::Buy,
-                *volume,
-                *price,
-                *sl,
-                *tp,
-            ),
-            _ => return Ok(()),
+        let Some(order) = rule_facts::order_shape(cmd, snap) else {
+            return Ok(());
         };
         let facts = self.rule_entry_facts(
             &book,
             snap,
             !automatic_entry(id),
-            (symbol, buy, lots, entry, sl, tp),
+            order,
             risk,
             unprotected,
             true,
@@ -884,16 +781,11 @@ impl Engine {
         let Some(p) = snap.positions.iter().find(|p| p.ticket == ticket) else {
             return Ok(());
         };
-        let mut facts = self.rule_facts_now(&snap, !automatic_entry(id), &p.symbol);
-        facts.buy = p.side == Side::Buy;
-        facts.stop_removed = p.sl > 0.0 && new_sl <= 0.0;
-        facts.stop_further = p.sl > 0.0
-            && new_sl > 0.0
-            && if facts.buy {
-                new_sl < p.sl - 1e-9
-            } else {
-                new_sl > p.sl + 1e-9
-            };
+        let facts = rule_facts::with_stop_change(
+            self.rule_facts_now(&snap, !automatic_entry(id), &p.symbol),
+            p,
+            new_sl,
+        );
         rulebook::check(&book.rules, rulebook::Event::StopChange, &facts)
             .map_err(|r| EngineError::Invalid(r.message))
     }

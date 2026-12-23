@@ -28,6 +28,9 @@ internal object ArmWords {
         return Identity(false, "Account $login on $server · " + modeWords(mode), real)
     }
 
+    /** The engine is on another account than the one chosen: arming now would arm the wrong one. */
+    fun wrongAccount(chosen: Long, engine: Long): Boolean = chosen > 0 && engine > 0 && chosen != engine
+
     /** The Arm dialog's one tick: on real money it says so, so one tap covers both. */
     fun tick(real: Boolean): String = if (real) "I have read this, and this is or may be real money" else "I have read this"
 

@@ -36,6 +36,7 @@ const WORDS: Words = Words {
         "out at",
         "then be",
         "didn't set",
+        "didn't go",
         "profit secured",
     ],
     breakeven: &[
@@ -50,13 +51,21 @@ const WORDS: Words = Words {
         "breakeven this",
         "pips breakeven",
         "and breakeven",
+        "breakeven now",
+        "breakeven early",
+        "breakeven team",
+        "breakeven stay safe",
+        "stay safe be",
+        "let's breakeven",
+        "break even if",
     ],
     breakeven_limit: &[],
     bare_breakeven: true,
     breakeven_at_price: false,
     stop_verbs: &["move", "moving", "change", "extend", "set"],
     cancel: &["cancel"],
-    pull_pending: &[],
+    pull_pending: &["delete limit", "delete the limit"],
+    pull_alone: &["delete", "deleted", "cancelled", "canceled"],
     breakeven_from: &[],
     keep: &[],
     stop_is: &[],
@@ -68,6 +77,11 @@ const WORDS: Words = Words {
 /// A call: one naming its market with a side, or one with a side or "entry
 /// here" and a stop line and a target line.
 fn order(lower: &str, _reference: f64) -> Option<Intent> {
+    // "High riskSell xauusd 3742": the side run into the word before it.
+    let split = lower
+        .replace("risksell", "risk sell")
+        .replace("riskbuy", "risk buy");
+    let lower = split.as_str();
     let named = !crate::assistant::markets_named(lower).is_empty();
     if named && side_in(lower).is_some() {
         return call_of(lower);
@@ -290,6 +304,57 @@ mod tests {
         assert_eq!(
             actions(id(), "SL updated:\n2893"),
             vec![Action::SetStop(2893.0)]
+        );
+    }
+
+    #[test]
+    fn breakeven_and_pulled_limits_are_told_from_results() {
+        for text in [
+            "Breakeven now!",
+            "Breakeven early! keep what you have",
+            "Breakeven team",
+            "Breakeven stay safe",
+            "Stay safe be",
+            "Let\u{2019}s breakeven, missed tp by 10 pips",
+            "Break even if TP1 did not fill for you",
+        ] {
+            assert_eq!(actions(id(), text), vec![Action::Breakeven], "{text:?}");
+        }
+        for text in ["Delete limit", "Delete", "Cancelled"] {
+            assert_eq!(actions(id(), text), vec![Action::CancelPending], "{text:?}");
+        }
+        for text in [
+            "Breakeven missed tp by 10 pips",
+            "Breakeven tapped",
+            "Tapped out at be",
+            "Those that didn\u{2019}t go breakeven here, TP1 has been hit",
+            "Stream cancelled tonight",
+            "I will delete old posts later",
+        ] {
+            assert_eq!(
+                read(
+                    -1001,
+                    text,
+                    &super::super::testing::dialect(id()),
+                    "XAUUSD",
+                    2813.0
+                ),
+                Intent::None,
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_side_run_into_the_word_before_it_is_still_a_call() {
+        let d = open(
+            id(),
+            "High riskSell xauusd 2942\n\nSl 2950\n\nTP 2937\nTP 2932",
+            2942.0,
+        );
+        assert_eq!(
+            (d.side, d.entries.clone(), d.stop),
+            (Some(Side::Sell), vec![2942.0], Some(2950.0))
         );
     }
 

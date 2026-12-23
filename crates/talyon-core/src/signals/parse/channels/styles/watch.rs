@@ -61,6 +61,7 @@ const WORDS: Words = Words {
     ],
     cancel: &["cancel"],
     pull_pending: &["cancel limit", "cancel pending", "delete limit"],
+    pull_alone: &[],
     breakeven_from: &[],
     keep: &[],
     stop_is: &[],

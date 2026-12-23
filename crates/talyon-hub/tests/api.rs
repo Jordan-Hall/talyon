@@ -563,7 +563,7 @@ async fn signing_out_ends_that_sessions_stream_and_phone_pushes_at_once() {
     let t = start().await;
     t.channel(&[(JT, "grant")]);
     let (_, admin) = t.user(JT, "admin@x.io", "admin").await;
-    let (c_id, first) = t.user(JT, "c@x.io", "customer").await;
+    let (c_id, _) = t.user(JT, "c@x.io", "customer").await;
     assert_eq!(
         t.call(
             "PUT",
@@ -2563,6 +2563,50 @@ async fn market_info_needs_a_sign_in_and_is_off_without_a_contact() {
     );
 }
 
+/// The web page and the browser's trading rules read the week's releases here.
+/// Without a calendar the nearest one is unknown, which is not the same as none.
+#[tokio::test]
+async fn the_calendar_says_how_near_the_news_is_and_when_it_does_not_know() {
+    let t = start().await;
+    let (_, a) = t.user(JT, "a@x.io", "customer").await;
+    let path = "/v1/market/calendar?symbol=XAUUSD";
+    assert_eq!(t.call("GET", path, None, None).await.0, 401);
+    let (s, r) = t.call("GET", path, Some(&a), None).await;
+    assert_eq!(
+        (s, &r["ok"], &r["nearest"]),
+        (200, &json!(false), &Value::Null)
+    );
+
+    let now = talyon_hub::db::now_ms() / 1000;
+    let event = |name: &str, currency: &str, importance: &str, minutes: i64| json!({"name": name, "currency": currency, "importance": importance, "timestamp": now + minutes * 60});
+    let dir = std::env::temp_dir().join(format!("hub-news-{now}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("news_calendar.json"),
+        json!({"updated_ts": now, "events": [
+            event("Payrolls", "USD", "high", 40),
+            event("Sentiment", "USD", "low", 10),
+            event("Rate decision", "JPY", "high", 2),
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    t.hub.news.attach_dir(&dir);
+    std::fs::remove_dir_all(&dir).unwrap();
+    let (_, r) = t.call("GET", path, Some(&a), None).await;
+    let near = |k: &str| r["nearest"][k].as_f64().unwrap().round();
+    assert_eq!(
+        (&r["ok"], near("high"), near("any")),
+        (&json!(true), 40.0, 10.0),
+        "{r}"
+    );
+    let (_, all) = t.call("GET", "/v1/market/calendar", Some(&a), None).await;
+    assert_eq!(
+        (all["events"].as_array().unwrap().len(), &all["nearest"]),
+        (3, &Value::Null)
+    );
+}
+
 /// A broker no one has uploaded a profile for: the member finds its server in
 /// the public directory, and the hub builds the connection from that.
 #[tokio::test]
@@ -3239,6 +3283,18 @@ async fn account_config_two_way_sync_is_isolated_and_targetable() {
         .await;
     assert_eq!(st, 200);
     let a2_id = a2["account"]["id"].as_i64().unwrap();
+
+    // An account no app has opened yet says what it runs on, so the website can change it.
+    let (st, fresh) = t
+        .call(
+            "GET",
+            &format!("/v1/accounts/{a2_id}/config"),
+            Some(&tok1),
+            None,
+        )
+        .await;
+    assert_eq!((st, fresh["config"]["version"].as_i64()), (200, Some(0)));
+    assert!(fresh["defaults"]["max_quote_age_ms"].is_number());
 
     // Another user cannot read or write Alice's account config.
     assert_eq!(
@@ -8731,6 +8787,27 @@ async fn a_synced_trade_carries_its_deals_for_replay_and_older_apps_keep_them() 
         ),
         (3, &json!("VIP #123"))
     );
+    // A computer that cannot tell which channel opened it leaves what the phone said.
+    let mut unknown = trade(7, Some((30 * MIN, 26.0)));
+    unknown["origin"] = json!("");
+    unknown["comment"] = json!("");
+    let (_, b) = t
+        .call(
+            "POST",
+            "/v1/me/journal/sync",
+            Some(&me),
+            Some(json!({"account": 5001, "trades": [unknown]})),
+        )
+        .await;
+    assert_eq!(b["updated"], 1, "{b}");
+    let (_, b) = t
+        .call("GET", &format!("/v1/me/journal/{id}"), Some(&me), None)
+        .await;
+    let e = &b["entry"];
+    assert_eq!(
+        (&e["origin"], &e["comment"], &e["profit"]),
+        (&json!("Source VIP"), &json!("gd"), &json!(26.0))
+    );
     // New deals alone are a change.
     with["deals"] =
         json!([{"time_ms": J0 + 7 * MIN, "volume": 0.1, "price": 4390.0, "type": "in"}]);
@@ -8950,6 +9027,48 @@ async fn order_flow_follows_the_brand_switch_and_comes_with_a_backlog() {
     let live = ws.next_json(Duration::from_secs(5)).await.unwrap();
     assert_eq!(live["type"], "orderflow");
     assert!(live.get("id").is_none(), "never a resume point");
+
+    // The same backlog over SSE, compressed only for a client that asks.
+    let sse = |z: &str| {
+        let url = format!(
+            "{}/v1/stream/sse?orderflow=BTCUSD&kinds=heat,dom&back_s=600{z}",
+            t.base
+        );
+        let req = t.http.get(url).bearer_auth(&member);
+        let want = if z.is_empty() {
+            "backlog_end"
+        } else {
+            "event: orderflow_z"
+        };
+        async move {
+            let mut r = req.header("accept-encoding", "gzip").send().await.unwrap();
+            assert!(r.headers().get("content-encoding").is_none(), "a stream");
+            let mut text = String::new();
+            while !(text.contains(want) && text.ends_with("\n\n")) {
+                let c = tokio::time::timeout(Duration::from_secs(5), r.chunk());
+                text += std::str::from_utf8(&c.await.unwrap().unwrap().unwrap()).unwrap();
+            }
+            text
+        }
+    };
+    let data = |text: &str, event: &str| -> Vec<String> {
+        text.split("\n\n")
+            .filter(|b| b.lines().any(|l| l == format!("event: {event}")))
+            .filter_map(|b| b.lines().find_map(|l| l.strip_prefix("data: ")))
+            .map(str::to_string)
+            .collect()
+    };
+    let plain = data(&sse("").await, "orderflow");
+    let packed = sse("&z=1").await;
+    assert!(data(&packed, "orderflow").is_empty());
+    let mut lines = String::new();
+    for d in data(&packed, "orderflow_z") {
+        use base64::Engine as _;
+        let raw = base64::engine::general_purpose::STANDARD.decode(d).unwrap();
+        std::io::Read::read_to_string(&mut flate2::read::DeflateDecoder::new(&raw[..]), &mut lines)
+            .unwrap();
+    }
+    assert_eq!(lines.lines().collect::<Vec<_>>(), plain);
 
     // History, at one and at fifteen seconds.
     let (s, b) = t

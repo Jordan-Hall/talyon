@@ -172,9 +172,25 @@ impl ChartSurfaceEngine {
         self.overlay_dirty = true;
     }
 
+    /// Newer candles of the chart on screen keep where the user has scrolled to;
+    /// a chart left at its newest candle stays there as new ones arrive.
     pub fn set_bars(&mut self, bars: Vec<Bar>) {
+        let newest_was = self.bars.last().map(|b| b.time);
+        let at = newest_was.and_then(|t| bars.iter().rposition(|b| b.time == t));
+        self.viewport.first_bar = match at {
+            Some(at) => {
+                let (first, seen) = (self.viewport.first_bar, self.viewport.bars_visible);
+                let old_len = self.bars.len() as f64;
+                let new_len = if first + seen >= old_len {
+                    bars.len()
+                } else {
+                    at + 1
+                };
+                (first + new_len as f64 - old_len).max(0.0)
+            }
+            None => 0.0,
+        };
         self.bars = bars;
-        self.viewport.first_bar = 0.0;
         self.viewport.fit_bars(&self.bars);
         self.mark_base_dirty();
     }
@@ -389,6 +405,36 @@ mod tests {
                 }
             })
             .collect()
+    }
+
+    #[test]
+    fn newer_candles_keep_the_place_scrolled_to() {
+        let bars = |from: i64, to: i64| -> Vec<Bar> {
+            (from..to)
+                .map(|i| Bar {
+                    time: i * 60,
+                    open: 1.0,
+                    high: 2.0,
+                    low: 0.5,
+                    close: 1.5,
+                    volume: 1.0,
+                })
+                .collect()
+        };
+        let mut c = ChartSurfaceEngine::new("XAUUSD", "M1", 640.0, 360.0, 1.0);
+        c.set_bars(bars(0, 300));
+        let newest = c.viewport.first_bar;
+        assert!(newest > 0.0);
+        // At the newest candle: two more arrive (and two old ones drop off).
+        c.set_bars(bars(2, 302));
+        assert_eq!(c.viewport.first_bar, newest);
+        // Scrolled back: the same candle stays at the left edge.
+        c.viewport.first_bar = 100.0;
+        c.set_bars(bars(5, 305));
+        assert_eq!(c.viewport.first_bar, 97.0);
+        // Another chart starts at its newest candle.
+        c.set_bars(bars(10_000, 10_300));
+        assert_eq!(c.viewport.first_bar, newest);
     }
 
     #[test]

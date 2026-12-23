@@ -917,6 +917,28 @@ mod tests {
         assert_eq!(rep.execution_mode, "tradingview");
     }
 
+    /// Pine's own rule: its own pane, unless the script asks for the candles.
+    #[test]
+    fn a_script_is_drawn_on_the_candles_only_when_it_says_so() {
+        let on_candles = |declaration: &str| {
+            run(
+                &RunRequest {
+                    source: format!("//@version=5\n{declaration}\nplot(ta.rsi(close, 14))"),
+                    symbol: "XAUUSD".into(),
+                    tf: "H1".into(),
+                    bars: sample_bars(60),
+                    ..Default::default()
+                },
+                &Limits::default(),
+            )
+            .overlay
+        };
+        assert!(!on_candles("indicator(\"A\")"));
+        assert!(!on_candles("indicator(\"A\", overlay=false)"));
+        assert!(on_candles("indicator(\"A\", overlay=true)"));
+        assert!(on_candles("indicator(\"A\", \"a\", true)"));
+    }
+
     #[test]
     fn pine_v4_syntax_normalizes_transparently() {
         let src = r#"//@version=4

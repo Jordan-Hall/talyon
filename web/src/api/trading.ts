@@ -104,9 +104,15 @@ export const stateDecoder = object({
   }),
 });
 export const resultDecoder = object({ ok: bool, error: withDefault(str, "") });
+/** Paper accounts are numbered below zero, so they never meet a real one. */
+const accountNumber: Decoder<number> = (value, path) => {
+  const id = num(value, path);
+  if (!Number.isSafeInteger(id) || id === 0) throw new DecodeError(path, 'exact account number');
+  return id;
+};
 const baseStatusDecoder = object({
   connected: bool,
-  account_id: nullable(coreIdentifier),
+  account_id: nullable(accountNumber),
   transport: nullable(str),
 });
 export const statusDecoder: Decoder<

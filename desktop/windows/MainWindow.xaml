@@ -7,266 +7,150 @@
     <Grid x:Name="Root" Background="{ThemeResource KBackgroundBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="32" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
         <!-- Title bar: the app's name on the app's own ground. Windows draws the buttons. -->
-        <Grid x:Name="TitleBarArea" Grid.Row="0">
+        <Grid x:Name="TitleBarArea" Grid.ColumnSpan="2">
             <TextBlock x:Name="TitleText" Margin="14,0,0,0" VerticalAlignment="Center" FontSize="12"
                        Foreground="{ThemeResource KTextMutedBrush}" />
         </Grid>
 
-        <!-- Navigation: the five tabs, then the menu for everything else, then the account. -->
-        <Grid Grid.Row="1" Padding="6,0,12,0" ColumnSpacing="8"
-              BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="0,0,0,1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
+        <!-- The places the member picked, then the rest of them. -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="0,1,1,0">
+            <StackPanel x:Name="SideBar" Padding="8,10" Spacing="2" AutomationProperties.Name="Main" />
+        </ScrollViewer>
 
-            <SelectorBar x:Name="Tabs" Grid.Column="0" SelectionChanged="OnTabChanged">
-                <SelectorBarItem x:Name="HomeTab" Text="Home" Tag="home" />
-                <SelectorBarItem x:Name="SignalsTab" Text="Signals" Tag="signals" />
-                <SelectorBarItem x:Name="ChartTab" Text="Chart" Tag="chart" />
-                <SelectorBarItem x:Name="TradesTab" Text="Trades" Tag="trades" />
-                <SelectorBarItem x:Name="HistoryTab" Text="History" Tag="history" />
-            </SelectorBar>
+        <Grid Grid.Row="1" Grid.Column="1" BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="0,1,0,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
 
-            <DropDownButton Grid.Column="2" VerticalAlignment="Center" AutomationProperties.Name="Menu">
-                <StackPanel Orientation="Horizontal" Spacing="8">
+            <Grid Padding="10,6,12,6" ColumnSpacing="10" BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="0,0,0,1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="MenuButton" VerticalAlignment="Center" AutomationProperties.Name="Open menu" ToolTipService.ToolTip="Menu" Click="OnMenuClicked">
                     <FontIcon Glyph="&#xE700;" FontSize="14" />
-                    <TextBlock Text="Menu" />
-                </StackPanel>
-                <DropDownButton.Flyout>
-                    <MenuFlyout Placement="BottomEdgeAlignedRight">
-                        <MenuFlyoutItem Text="Trading tools" IsEnabled="False" />
-                        <MenuFlyoutItem Text="Trade management" Tag="trade-management" Click="OnMenuItemClicked" />
-                        <MenuFlyoutItem Text="Price alerts" Tag="price-alerts" Click="OnMenuItemClicked" />
-                        <MenuFlyoutItem Text="Calendar &amp; news" Tag="calendar" Click="OnMenuItemClicked" />
-                        <MenuFlyoutItem Text="Strategy lab" Tag="strategy-lab" Click="OnMenuItemClicked" />
-                        <MenuFlyoutItem Text="Markets" Tag="markets" Click="OnMenuItemClicked" />
-                        <MenuFlyoutSeparator />
-                        <MenuFlyoutItem Text="Learn and connect" IsEnabled="False" />
-                        <MenuFlyoutItem Text="Training" Tag="training" Click="OnMenuItemClicked" />
-                        <MenuFlyoutItem Text="Paper practice" Tag="paper" Click="OnMenuItemClicked" />
-                        <MenuFlyoutSeparator />
-                        <MenuFlyoutItem Text="Account and app" IsEnabled="False" />
-                        <MenuFlyoutItem Text="Account" Tag="account" Click="OnMenuItemClicked" />
-                        <MenuFlyoutItem Text="Settings" Tag="settings" Click="OnMenuItemClicked" />
-                        <MenuFlyoutItem Text="Check for updates" Click="OnCheckUpdatesClicked" />
-                        <MenuFlyoutSeparator />
-                        <MenuFlyoutItem Text="Exit" Click="OnExitClicked">
-                            <MenuFlyoutItem.KeyboardAccelerators>
-                                <KeyboardAccelerator Key="Q" Modifiers="Control" />
-                            </MenuFlyoutItem.KeyboardAccelerators>
-                        </MenuFlyoutItem>
-                    </MenuFlyout>
-                </DropDownButton.Flyout>
-            </DropDownButton>
-
-            <!-- One account button on every screen. -->
-            <!-- With accounts saved it opens the account switcher (as the Android menu's account picker does). -->
-            <Button x:Name="AccountButton" Grid.Column="3" VerticalAlignment="Center" Tag="account" Click="OnAccountButtonClicked"
-                    AutomationProperties.Name="Account: no account connected"
-                    ToolTipService.ToolTip="No MT5 account is connected. Trading is off.">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock x:Name="AccountButtonMark" Text="○" Foreground="{ThemeResource KTextMutedBrush}" />
-                    <TextBlock x:Name="AccountButtonText" Text="No account" MaxWidth="220" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-            </Button>
-        </Grid>
-
-        <!-- An update is ready (hidden until a verified release is available). -->
-        <Border x:Name="UpdateBanner" Grid.Row="2" Visibility="Collapsed" Padding="12,6"
-                Background="{ThemeResource KSurfaceRaisedBrush}" BorderThickness="0,0,0,1" BorderBrush="{ThemeResource KAccentBrush}">
-            <Grid ColumnSpacing="10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock x:Name="UpdateBannerText" Grid.Column="0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                           Foreground="{ThemeResource KTextBrush}" Text="An update is ready." />
-                <Button x:Name="UpdateApplyButton" Grid.Column="1" Content="Update and restart"
-                        Background="{ThemeResource KAccentBrush}" Foreground="{ThemeResource KOnAccentBrush}" Click="OnApplyUpdateClicked" />
-                <Button x:Name="UpdateLaterButton" Grid.Column="2" Content="Not now" Click="OnDismissUpdateClicked" />
-            </Grid>
-        </Border>
-
-        <Grid Grid.Row="3">
-            <!-- Chart: the chart fills the space; the account and the order ticket sit beside it. -->
-            <Grid x:Name="ChartView">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="304" />
-                </Grid.ColumnDefinitions>
-
-                <controls:ChartPane x:Name="Chart" Grid.Column="0" />
-
-                <ScrollViewer Grid.Column="1" BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="1,0,0,0"
-                              VerticalScrollBarVisibility="Auto">
-                    <StackPanel Padding="12" Spacing="12">
-
-                        <Border Style="{StaticResource KCard}">
-                            <StackPanel Spacing="8">
-                                <TextBlock Text="Account" Style="{StaticResource KSectionTitle}" />
-                                <TextBlock x:Name="SideAccountTitle" Text="○ No account connected" Style="{StaticResource KRowTitle}" TextWrapping="Wrap" />
-                                <TextBlock x:Name="SideAccountLine" Style="{StaticResource KReason}" Visibility="Collapsed" />
-                                <Grid x:Name="SideAccountMoney" ColumnSpacing="16" Visibility="Collapsed">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Spacing="2">
-                                        <TextBlock Text="Balance" Style="{StaticResource KReason}" />
-                                        <TextBlock x:Name="SideBalanceText" Text="—" Style="{StaticResource KRowTitle}" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Spacing="2">
-                                        <TextBlock Text="Equity" Style="{StaticResource KReason}" />
-                                        <TextBlock x:Name="SideEquityText" Text="—" Style="{StaticResource KRowTitle}" />
-                                    </StackPanel>
-                                </Grid>
-                                <TextBlock x:Name="SideAccountBody" Style="{StaticResource KBody}"
-                                           Text="Trading is off. The chart shows live public prices, not your broker's." />
-                                <Button x:Name="SideAccountButton" Content="Connect an MT5 account" HorizontalAlignment="Stretch" Margin="0,4,0,0"
-                                        Click="OnAccountClicked" />
-                            </StackPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource KCard}">
-                            <StackPanel Spacing="8">
-                                <TextBlock Text="Order ticket" Style="{StaticResource KSectionTitle}" />
-                                <Grid ColumnSpacing="8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Button Grid.Column="0" IsEnabled="False" HorizontalAlignment="Stretch" Padding="8,8"
-                                            AutomationProperties.Name="Sell. Unavailable: placing trades is not in this version of the desktop app.">
-                                        <StackPanel Spacing="2">
-                                            <TextBlock Text="▼ Sell" HorizontalAlignment="Center" FontWeight="SemiBold" />
-                                            <TextBlock x:Name="SellPriceText" Text="—" HorizontalAlignment="Center" FontSize="12" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button Grid.Column="1" IsEnabled="False" HorizontalAlignment="Stretch" Padding="8,8"
-                                            AutomationProperties.Name="Buy. Unavailable: placing trades is not in this version of the desktop app.">
-                                        <StackPanel Spacing="2">
-                                            <TextBlock Text="▲ Buy" HorizontalAlignment="Center" FontWeight="SemiBold" />
-                                            <TextBlock x:Name="BuyPriceText" Text="—" HorizontalAlignment="Center" FontSize="12" />
-                                        </StackPanel>
-                                    </Button>
-                                </Grid>
-                                <TextBlock x:Name="TicketReason" Style="{StaticResource KReason}"
-                                           Text="Placing trades is not in this version of the desktop app." />
-                            </StackPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource KCard}" Padding="16,16,8,8">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="Markets" Style="{StaticResource KSectionTitle}" Margin="0,0,0,4" />
-                                <StackPanel x:Name="MarketList" Spacing="0" Margin="-8,0,0,0" />
-                                <TextBlock x:Name="MarketListNote" Style="{StaticResource KReason}" Margin="0,4,8,8"
-                                           Text="Loading the markets on the live price feed…" />
-                            </StackPanel>
-                        </Border>
+                </Button>
+                <TextBlock x:Name="PageTitle" Grid.Column="1" Style="{StaticResource KHeadline}" FontSize="22" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="Level1" />
+                <Button x:Name="SearchButton" Grid.Column="2" VerticalAlignment="Center" AutomationProperties.Name="Search"
+                        ToolTipService.ToolTip="Search markets, pages and settings (Ctrl+K)" Click="OnSearchClicked">
+                    <Button.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="K" Modifiers="Control" />
+                    </Button.KeyboardAccelerators>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE721;" FontSize="14" />
+                        <TextBlock x:Name="SearchLabel" Text="Search" />
                     </StackPanel>
+                </Button>
+                <!-- One account button on every screen. -->
+                <Button x:Name="AccountButton" Grid.Column="3" VerticalAlignment="Center" Click="OnAccountButtonClicked"
+                        AutomationProperties.Name="Account: no account">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock x:Name="AccountButtonMark" Text="○" Foreground="{ThemeResource KTextMutedBrush}" />
+                        <TextBlock x:Name="AccountButtonText" Text="No account" MaxWidth="240" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+
+            <!-- An update is ready (hidden until a verified release is available). -->
+            <Border x:Name="UpdateBanner" Grid.Row="1" Visibility="Collapsed" Padding="12,6"
+                    Background="{ThemeResource KSurfaceRaisedBrush}" BorderThickness="0,0,0,1" BorderBrush="{ThemeResource KAccentBrush}">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="UpdateBannerText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               Foreground="{ThemeResource KTextBrush}" Text="An update is ready." />
+                    <Button x:Name="UpdateApplyButton" Grid.Column="1" Content="Update and restart" Style="{StaticResource KPrimaryButton}" Click="OnApplyUpdateClicked" />
+                    <Button x:Name="UpdateLaterButton" Grid.Column="2" Content="Not now" Click="OnDismissUpdateClicked" />
+                </Grid>
+            </Border>
+
+            <!-- The views inside the place on screen. -->
+            <ScrollViewer x:Name="ViewsBar" Grid.Row="2" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled"
+                          VerticalScrollBarVisibility="Disabled" BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="0,0,0,1">
+                <StackPanel x:Name="ViewsList" Orientation="Horizontal" Padding="8,0" Spacing="2" />
+            </ScrollViewer>
+
+            <Grid Grid.Row="3">
+                <!-- The chart stays where it was while other pages are open. -->
+                <Grid x:Name="ChartView">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <controls:ChartPane x:Name="Chart" />
+                    <ScrollViewer x:Name="ChartSide" Grid.Column="1" Width="272" BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="1,0,0,0"
+                                  VerticalScrollBarVisibility="Auto">
+                        <StackPanel Padding="12" Spacing="12">
+                            <Border x:Name="SideAccount" />
+                            <Border Style="{StaticResource KCard}" Padding="16,16,8,8">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="Markets" Style="{StaticResource KSectionTitle}" Margin="0,0,0,4" />
+                                    <StackPanel x:Name="MarketList" Spacing="0" Margin="-8,0,0,0" />
+                                    <TextBlock x:Name="MarketListNote" Style="{StaticResource KReason}" Margin="0,4,8,8"
+                                               Text="Loading the markets on the live price feed…" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <ScrollViewer x:Name="PageScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <Grid x:Name="PageArea" Padding="24,18,24,32" ColumnSpacing="24" RowSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <StackPanel x:Name="SettingsSide" Grid.Row="0" Grid.RowSpan="2" Width="250" Spacing="6" Visibility="Collapsed" />
+                        <Border x:Name="SettingsTop" Grid.Column="1" MaxWidth="1180" HorizontalAlignment="Stretch" Visibility="Collapsed" />
+                        <Border x:Name="PageHost" Grid.Row="1" Grid.Column="1" MaxWidth="1180" HorizontalAlignment="Stretch" VerticalAlignment="Top" />
+                    </Grid>
                 </ScrollViewer>
-            </Grid>
 
-            <!-- A place that is not built on desktop yet: present, named, and honest about it. -->
-            <Grid x:Name="ComingView" Visibility="Collapsed">
-                <Border Style="{StaticResource KCard}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                        MaxWidth="520" Padding="32" CornerRadius="18">
-                    <StackPanel Spacing="12">
-                        <TextBlock x:Name="ComingTitle" Style="{StaticResource KHeadline}" />
-                        <Border HorizontalAlignment="Left" Padding="10,3" CornerRadius="20"
-                                Background="{ThemeResource KSurfaceRaisedBrush}" BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="1">
-                            <TextBlock Text="Coming to desktop" FontSize="12" FontWeight="Medium" Foreground="{ThemeResource KTextBrush}" />
-                        </Border>
-                        <TextBlock x:Name="ComingBody" Style="{StaticResource KBody}" FontSize="15" />
-                        <TextBlock x:Name="ComingNote" Style="{StaticResource KReason}" />
-                        <Button Content="Open the chart" Margin="0,8,0,0" Click="OnOpenChartClicked" />
-                    </StackPanel>
+                <!-- What just happened, whichever page is open. -->
+                <Border x:Name="Toast" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="20,0,20,24" MaxWidth="620" Padding="14,10" CornerRadius="10"
+                        Background="{ThemeResource KSurfaceRaisedBrush}" BorderBrush="{ThemeResource KAccentBrush}" BorderThickness="1" Visibility="Collapsed">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="ToastText" Style="{StaticResource KBody}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive" />
+                        <Button Grid.Column="1" Content="×" AutomationProperties.Name="Close this note" Click="OnToastClosed" />
+                    </Grid>
                 </Border>
             </Grid>
-
-            <!-- Account: the MT5 account in use, the saved ones, connecting and the brand sign-in. -->
-            <controls:AccountPane x:Name="AccountPaneView" Visibility="Collapsed" />
-
-            <!-- Trades: the connected account's open positions and pending orders, to read. -->
-            <ScrollViewer x:Name="TradesView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                <StackPanel MaxWidth="820" HorizontalAlignment="Left" Padding="32,24" Spacing="16">
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="Trades" Style="{StaticResource KHeadline}" />
-                        <TextBlock x:Name="TradesIntro" Style="{StaticResource KReason}" />
-                    </StackPanel>
-                    <StackPanel x:Name="TradesList" Spacing="16" />
-                </StackPanel>
-            </ScrollViewer>
-
-            <!-- Settings -->
-            <ScrollViewer x:Name="SettingsView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                <StackPanel MaxWidth="640" HorizontalAlignment="Left" Padding="32,24" Spacing="16">
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="Settings" Style="{StaticResource KHeadline}" />
-                        <TextBlock Style="{StaticResource KBody}" Foreground="{ThemeResource KTextMutedBrush}"
-                                   Text="How the app looks on this PC. Your choices are kept between runs." />
-                    </StackPanel>
-
-                    <Border Style="{StaticResource KCard}">
-                        <StackPanel Spacing="8">
-                            <TextBlock Text="Colours for profit and loss" Style="{StaticResource KRowTitle}" />
-                            <RadioButtons x:Name="PaletteChoice" SelectionChanged="OnPaletteChanged">
-                                <RadioButton Content="Green and red" Tag="standard" />
-                                <RadioButton Content="Blue and orange (colour-blind friendly)" Tag="colourBlind" />
-                            </RadioButtons>
-                            <StackPanel Orientation="Horizontal" Spacing="16">
-                                <TextBlock x:Name="PaletteUpSample" Text="▲ +24.57" FontSize="15" FontWeight="SemiBold" />
-                                <TextBlock x:Name="PaletteDownSample" Text="▼ −24.57" FontSize="15" FontWeight="SemiBold" />
-                            </StackPanel>
-                            <TextBlock Style="{StaticResource KReason}"
-                                       Text="Changes candles and every profit and loss figure. Direction always has an arrow and a sign as well, never colour alone." />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource KCard}">
-                        <StackPanel Spacing="8">
-                            <TextBlock Text="Dark or light" Style="{StaticResource KRowTitle}" />
-                            <RadioButtons x:Name="ThemeChoiceBox" SelectionChanged="OnThemeChanged">
-                                <RadioButton Content="Match Windows" Tag="system" />
-                                <RadioButton Content="Dark" Tag="dark" />
-                                <RadioButton Content="Light" Tag="light" />
-                            </RadioButtons>
-                            <TextBlock Style="{StaticResource KReason}" Text="Match Windows follows the colour mode set in Windows Settings." />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource KCard}">
-                        <StackPanel Spacing="8">
-                            <TextBlock Text="About" Style="{StaticResource KRowTitle}" />
-                            <TextBlock x:Name="AboutText" Style="{StaticResource KBody}" />
-                            <Button Content="Check for updates" Click="OnCheckUpdatesClicked" />
-                            <TextBlock x:Name="UpdateResultText" Style="{StaticResource KReason}" />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </ScrollViewer>
         </Grid>
 
         <!-- Status: one short line in plain words. -->
-        <Grid Grid.Row="4" Padding="12,5" ColumnSpacing="12" Background="{ThemeResource KSurfaceBrush}"
+        <Grid Grid.Row="2" Grid.ColumnSpan="2" Padding="12,5" ColumnSpacing="12" Background="{ThemeResource KSurfaceBrush}"
               BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="0,1,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock x:Name="StatusText" Grid.Column="0" FontSize="12" TextTrimming="CharacterEllipsis"
-                       Foreground="{ThemeResource KTextMutedBrush}" />
+            <TextBlock x:Name="StatusText" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource KTextMutedBrush}" />
             <TextBlock x:Name="VersionText" Grid.Column="1" FontSize="12" Foreground="{ThemeResource KTextMutedBrush}" />
         </Grid>
     </Grid>

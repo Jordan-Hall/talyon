@@ -132,6 +132,14 @@ pub fn evaluate_admission_cap(input_json: &str) -> String {
 }
 mod cap;
 
+/// The trader's own rules and the checks on a new order, for a broker session the browser
+/// holds itself. One operation in, one answer out; see `desk`.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn evaluate_desk(input_json: &str) -> String {
+    desk::evaluate(input_json)
+}
+mod desk;
+
 /// Native chart formulas only, with explicit null warmup samples.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
 pub fn evaluate_chart_study(input_json: &str) -> String {

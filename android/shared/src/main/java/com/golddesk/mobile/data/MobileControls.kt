@@ -41,23 +41,22 @@ data class ManagedTrade(
     }
     /**
      * The `edit` operation, as gd-core accepts it. A pending order may drop its
-     * stop or target (0 means none). A filled position may not: gd-core refuses
-     * a zero stop or target on one (`filled_position_keeps_stop_and_target`,
-     * SL/TP always at the broker), so for a position both are real prices and
-     * the Remove switches do not apply. A position with no target needs one
-     * before its stop can move; blank never becomes zero.
+     * stop or target (0 means none). A filled position keeps any it has: gd-core
+     * refuses to take one off (`filled_position_keeps_stop_and_target`), so the
+     * Remove switches do not apply and a cleared box is an error, not "none".
+     * One it never had may stay empty: it was placed without it.
      */
     fun editOperation(sl: String, tp: String, entry: String, removeSl: Boolean, removeTp: Boolean, tick: Double) = buildJsonObject {
         put("action", "edit")
         if (pending) {
-            put("sl", TradeMath.price(sl, tick, removeSl))
-            put("tp", TradeMath.price(tp, tick, removeTp))
+            put("sl", TradeMath.price(sl, tick, removeSl || sl.isBlank() && this@ManagedTrade.sl <= 0))
+            put("tp", TradeMath.price(tp, tick, removeTp || tp.isBlank() && this@ManagedTrade.tp <= 0))
             put("entry", TradeMath.price(entry, tick, false))
         } else {
-            require(sl.isNotBlank()) { "Set a stop. A position changed from the phone always keeps a stop at the broker." }
-            require(tp.isNotBlank()) { "Set a target as well. The app changes a position's stop only when the position also has a target at the broker." }
-            put("sl", TradeMath.price(sl, tick, false))
-            put("tp", TradeMath.price(tp, tick, false))
+            require(sl.isNotBlank() || this@ManagedTrade.sl <= 0) { "Enter a stop. This box moves the stop; it does not take it off." }
+            require(tp.isNotBlank() || this@ManagedTrade.tp <= 0) { "Enter a target. This box moves the target; it does not take it off." }
+            put("sl", if (sl.isBlank()) 0.0 else TradeMath.price(sl, tick, false))
+            put("tp", if (tp.isBlank()) 0.0 else TradeMath.price(tp, tick, false))
         }
     }
     companion object {

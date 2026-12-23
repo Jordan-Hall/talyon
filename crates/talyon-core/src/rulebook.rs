@@ -592,6 +592,63 @@ pub fn remove(mut book: Book, id: &str, now: i64) -> Result<Book, String> {
     Ok(book)
 }
 
+/// [book] with a rule the owner already set on another of their devices, in force at once
+/// and as old as it is there: moving a rule across never gives it a second free day.
+pub fn adopt(book: Book, rule: Rule, now: i64) -> Result<Book, String> {
+    let since = rule.since_ms;
+    let mut book = add(book, rule, now)?;
+    if since > 0
+        && let Some(added) = book.rules.last_mut()
+    {
+        added.since_ms = since.min(now);
+    }
+    Ok(book)
+}
+
+/// [book] with a change that is already waiting on another of the owner's devices: the wait
+/// goes on from when it was asked for there, and never ends sooner than `WAIT_MS` after that
+/// or after the rule itself began. The same change already waiting here keeps the earlier end.
+pub fn adopt_change(mut book: Book, change: Change, now: i64) -> Result<Book, String> {
+    let i = position(&book, &change.id)?;
+    if change.requested_ms <= 0 || change.requested_ms > now {
+        return Err("That change does not say when it was asked for.".into());
+    }
+    let since = book.rules[i].since_ms;
+    let to = match change.to {
+        Some(mut to) => {
+            to.id = change.id.clone();
+            to.since_ms = since;
+            to.validate()?;
+            Some(to)
+        }
+        None => None,
+    };
+    let requested_ms = change.requested_ms.max(since);
+    let mut taken = Change {
+        id: change.id,
+        to,
+        requested_ms,
+        effective_ms: change.effective_ms.max(requested_ms + WAIT_MS),
+    };
+    if let Some(at) = book.pending.iter().position(|c| c.id == taken.id) {
+        let have = book.pending.remove(at);
+        let same = match (&have.to, &taken.to) {
+            (None, None) => true,
+            (Some(a), Some(b)) => {
+                let mut a = a.clone();
+                a.since_ms = b.since_ms;
+                a == *b
+            }
+            _ => false,
+        };
+        if same && have.effective_ms < taken.effective_ms {
+            taken = have;
+        }
+    }
+    book.pending.push(taken);
+    Ok(book)
+}
+
 /// [book] with the waiting change for [id] called off.
 pub fn cancel(mut book: Book, id: &str) -> Book {
     book.pending.retain(|c| c.id != id);
@@ -1651,6 +1708,65 @@ mod tests {
         let b = remove(b, &id, 41 * H).unwrap();
         assert_eq!(b.pending.len(), 1);
         assert_eq!(b.pending[0].to, None);
+    }
+
+    #[test]
+    fn a_rule_from_another_device_keeps_its_age() {
+        let old = Rule {
+            id: "rabc123".into(),
+            since_ms: 2 * H,
+            ..rule(TradesDay, 2.0)
+        };
+        let b = adopt(Book::default(), old.clone(), 40 * H).unwrap();
+        assert_eq!(b.rules[0].since_ms, 2 * H);
+        assert_eq!(remove(b, "rabc123", 41 * H).unwrap().rules.len(), 1);
+        // A clock that runs ahead, or no date at all, counts as now.
+        for since_ms in [90 * H, 0] {
+            let r = Rule {
+                since_ms,
+                ..old.clone()
+            };
+            let b = adopt(Book::default(), r, 40 * H).unwrap();
+            assert_eq!(b.rules[0].since_ms, 40 * H);
+        }
+    }
+
+    #[test]
+    fn a_wait_from_another_device_goes_on_instead_of_starting_again() {
+        let (b, id) = book_with(rule(TradesDay, 2.0), H);
+        let asked = |to: Option<f64>, requested_ms: i64, effective_ms: i64| Change {
+            id: id.clone(),
+            to: to.map(|v| rule(TradesDay, v)),
+            requested_ms,
+            effective_ms,
+        };
+        let taken = adopt_change(
+            b.clone(),
+            asked(Some(5.0), 30 * H, 30 * H + WAIT_MS),
+            50 * H,
+        )
+        .unwrap();
+        assert_eq!(taken.pending[0].effective_ms, 30 * H + WAIT_MS);
+        let (done, ids) = settle(taken.clone(), 30 * H + WAIT_MS);
+        assert_eq!((done.rules[0].limit.value, ids.len()), (5.0, 1));
+
+        // Never shorter than the 24 hours, whatever the other side says.
+        let short = adopt_change(b.clone(), asked(None, 49 * H, 50 * H), 50 * H).unwrap();
+        assert_eq!(short.pending[0].effective_ms, 49 * H + WAIT_MS);
+        let before = adopt_change(b.clone(), asked(None, 1, 2), 50 * H).unwrap();
+        assert_eq!(before.pending[0].effective_ms, H + WAIT_MS);
+        assert!(adopt_change(b.clone(), asked(None, 51 * H, 90 * H), 50 * H).is_err());
+        assert!(adopt_change(b.clone(), asked(None, 0, 0), 50 * H).is_err());
+        assert!(adopt_change(Book::default(), asked(None, 1, 2), 50 * H).is_err());
+
+        // The same change already waiting here keeps the earlier end; another one replaces it.
+        let here = change(b, &id, rule(TradesDay, 5.0), 28 * H).unwrap();
+        let same = adopt_change(here.clone(), asked(Some(5.0), 30 * H, 0), 50 * H).unwrap();
+        assert_eq!(same.pending.len(), 1);
+        assert_eq!(same.pending[0].effective_ms, 28 * H + WAIT_MS);
+        let other = adopt_change(here, asked(None, 30 * H, 0), 50 * H).unwrap();
+        assert_eq!(other.pending.len(), 1);
+        assert_eq!(other.pending[0].to, None);
     }
 
     #[test]

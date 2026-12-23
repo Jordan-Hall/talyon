@@ -2,19 +2,53 @@
 name = "talyon-desktop-linux"
 version = "0.1.0"
 edition = "2021"
-description = "Native Linux desktop application (GTK4 + Libadwaita + wgpu Vulkan) linked directly to talyon-desktop-ffi and talyon-chart-gpu"
+description = "The Talyon desktop app for Linux: GTK4 and libadwaita over the engine in talyon-desktop-ffi"
+publish = false
+
+# Its own workspace: the app is built on its own, with its own lock file.
+[workspace]
+
+[lib]
+name = "talyon_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "talyon-desktop"
+path = "src/main.rs"
+
+[[example]]
+name = "tour"
+required-features = ["native-gtk"]
 
 [features]
 default = []
-# Enable when building on Linux with libgtk-4-dev & libadwaita-1-dev installed:
+# The windows. Needs libgtk-4-dev and libadwaita-1-dev. Without it only the
+# logic and its tests are built, which runs anywhere:
 #   cargo build --release --features native-gtk
-native-gtk = ["dep:gtk4", "dep:libadwaita"]
+native-gtk = ["dep:gtk4", "dep:pangocairo", "dep:libadwaita", "dep:async-channel"]
 
 [dependencies]
-talyon-chart-gpu = { path = "../../crates/talyon-chart-gpu" }
 talyon-desktop-ffi = { path = "../../crates/talyon-desktop-ffi" }
-talyon-studies = { path = "../../crates/talyon-studies" }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-gtk4 = { version = "0.9", package = "gtk4", optional = true }
-libadwaita = { version = "0.7", package = "libadwaita", optional = true }
+serde_json = { version = "1", features = ["preserve_order"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
+sha2 = "0.10.9"
+hex = "0.4"
+base64 = "0.22"
+getrandom = "0.2"
+pangocairo = { version = "0.20", optional = true }
+async-channel = { version = "2", optional = true }
+gtk4 = { version = "0.9", optional = true, features = ["v4_12"] }
+libadwaita = { version = "0.7", optional = true, features = ["v1_5"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Passwords and the sign-in are kept in the desktop's own keyring.
+secret-service = { version = "4", features = ["rt-tokio-crypto-rust"] }
+
+[profile.dev]
+debug = "line-tables-only"
+
+# A patch only counts in the workspace being built, so the root's is repeated:
+# without it only one build of a broker's server could be logged in to.
+[patch.crates-io]
+broker-wire-codec = { path = "../../vendor/broker-wire-codec" }

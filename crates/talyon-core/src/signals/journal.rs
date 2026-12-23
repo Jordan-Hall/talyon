@@ -131,6 +131,32 @@ impl Ledger {
         })?
         .collect()
     }
+    /// The texts of this message that already changed a trade: it was posted,
+    /// acted on, and is now edited.
+    pub fn signal_texts_managed(
+        &self,
+        account: &str,
+        channel: i64,
+        message: i64,
+    ) -> rusqlite::Result<Vec<String>> {
+        let conn = self.lock();
+        conn.execute_batch(SCHEMA)?;
+        let mut q = conn.prepare("SELECT payload,outcome FROM signal_journal WHERE account=?1 AND channel_id=?2 AND message_id=?3 AND outcome IS NOT NULL")?;
+        let rows = q
+            .query_map(params![account, channel, message], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows
+            .into_iter()
+            .filter(|(_, outcome)| {
+                serde_json::from_str::<serde_json::Value>(outcome)
+                    .is_ok_and(|o| o["outcome"] == "managed")
+            })
+            .filter_map(|(payload, _)| serde_json::from_str::<Inbound>(&payload).ok())
+            .map(|m| m.text)
+            .collect())
+    }
     pub fn signal_message(
         &self,
         account: &str,

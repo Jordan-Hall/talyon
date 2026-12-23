@@ -33,6 +33,8 @@ struct Observation {
 struct State {
     catalog: BTreeMap<i32, Catalog>,
     observations: BTreeMap<i32, Observation>,
+    /// Markets whose price moved since the host last took them.
+    changed: BTreeSet<i32>,
 }
 
 #[derive(Serialize)]
@@ -76,6 +78,23 @@ fn price(value: &Observation, digits: i32) -> Price {
     } else {
         Price::Quoted { bid, ask }
     }
+}
+/// A price is as old as its older side.
+#[cfg(any(test, target_arch = "wasm32"))]
+fn quoted(value: &Observation) -> Option<crate::browser_desk::Price> {
+    let Price::Quoted { bid, ask } = price(value, value.catalog.digits) else {
+        return None;
+    };
+    let at = |side: Side| {
+        side.seconds
+            .checked_mul(1000)?
+            .checked_add(side.component.unwrap_or(0))
+    };
+    Some(crate::browser_desk::Price {
+        bid,
+        ask,
+        time_ms: at(value.bid?)?.min(at(value.ask?)?),
+    })
 }
 #[derive(Serialize)]
 struct QuoteView<'a> {
@@ -128,11 +147,33 @@ impl Default for QuotePrices {
             state: Some(State {
                 catalog: BTreeMap::new(),
                 observations: BTreeMap::new(),
+                changed: BTreeSet::new(),
             }),
         }
     }
 }
 impl QuotePrices {
+    /// Two-sided prices by market name, on the broker's clock.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn quoted(&self) -> std::collections::HashMap<&str, crate::browser_desk::Price> {
+        self.state
+            .iter()
+            .flat_map(|state| state.observations.values())
+            .filter_map(|value| Some((value.catalog.name.as_str(), quoted(value)?)))
+            .collect()
+    }
+    /// The same, for the markets that moved since the last call.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn take_changed(&mut self) -> Vec<(String, crate::browser_desk::Price)> {
+        let Some(state) = self.state.as_mut() else {
+            return Vec::new();
+        };
+        std::mem::take(&mut state.changed)
+            .into_iter()
+            .filter_map(|id| state.observations.get(&id))
+            .filter_map(|value| Some((value.catalog.name.clone(), quoted(value)?)))
+            .collect()
+    }
     pub(crate) fn has_catalog(&self) -> Result<bool> {
         Ok(!self
             .state
@@ -261,6 +302,7 @@ impl QuotePrices {
             value.seconds = seconds;
             value.component = component;
             value.command = command;
+            state.changed.insert(id);
         }
         self.state = Some(state);
         Ok(())

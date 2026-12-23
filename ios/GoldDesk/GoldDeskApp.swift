@@ -7,9 +7,10 @@ struct GoldDeskApp: App {
     /// The brand's gd-hub session; inert until a hub address is set.
     @StateObject private var hub = HubModel(brand: Theme.brand)
     @StateObject private var updater = IOSUpdaterModel(brand: Theme.brand)
+    @StateObject private var lock = AppLock()
     @UIApplicationDelegateAdaptor(PushDelegate.self) private var pushDelegate
     @Environment(\.scenePhase) private var scenePhase
-    /// "system", "light" or "dark", chosen on the Engine page.
+    /// "system", "light" or "dark", chosen on Appearance.
     @AppStorage(Appearance.key) private var appearance = Appearance.system.rawValue
     /// Nothing opens until the risk disclaimer is accepted (again when its version moves).
     @AppStorage(RiskDisclaimer.key) private var disclaimerAccepted = 0
@@ -23,10 +24,15 @@ struct GoldDeskApp: App {
                     RiskDisclaimerGate(brand: Theme.brand.name) { disclaimerAccepted = RiskDisclaimer.version }
                 }
             }
+                // Until the lock's own window is up, nothing shows here either.
+                .opacity(lock.locked ? 0 : 1)
+                .accessibilityHidden(lock.locked)
                 .environmentObject(model)
                 .environmentObject(hub)
                 .environmentObject(updater)
                 .onAppear {
+                    lock.start()
+                    model.hub = hub
                     PushDelegate.hub = hub
                     Task { await updater.check() }
                 }
@@ -34,11 +40,13 @@ struct GoldDeskApp: App {
                 .preferredColorScheme(Appearance(rawValue: appearance)?.scheme)
         }
         .onChange(of: scenePhase) { _, phase in
+            lock.phase(phase)
             switch phase {
             case .background:
                 model.enteredBackground()
                 hub.enteredBackground()
             case .active:
+                model.hub = hub
                 Task { await model.becameActive() }
                 Task { await hub.becameActive() }
                 Task { await updater.check() }
@@ -78,93 +86,10 @@ final class IOSUpdaterModel: ObservableObject {
     }
 }
 
-/// The theme the app draws in. System follows the phone.
-enum Appearance: String, CaseIterable {
-    case system, light, dark
+/// What About asks, whichever app it is in.
+typealias AppUpdater = IOSUpdaterModel
 
-    static let key = "appearance"
-
-    var scheme: ColorScheme? {
-        switch self {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .system: return "System"
-        case .light: return "Light"
-        case .dark: return "Dark"
-        }
-    }
-}
-
-struct RootView: View {
-    static let engineTab = 4
-    @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var hub: HubModel
-    @EnvironmentObject private var updater: IOSUpdaterModel
-    @Environment(\.openURL) private var openURL
-    @State private var tab = 0
-    /// Colours read the colour-blind setting when they are drawn; a new
-    /// identity redraws every screen the moment it changes.
-    @AppStorage(Theme.colourBlindKey) private var colourBlind = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if let offer = updater.offer {
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(offer.mandatory ? "Required update" : "Update available"): v\(offer.manifest.version)")
-                            .font(.footnote.weight(.semibold))
-                        if !offer.manifest.releaseNotes.isEmpty {
-                            Text(offer.manifest.releaseNotes)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-                    Spacer()
-                    if let url = offer.destinationURL {
-                        Button("Update") { openURL(url) }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                    }
-                    if !offer.mandatory {
-                        Button("Later") { updater.dismiss() }
-                            .font(.caption)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Theme.accent.opacity(0.16))
-            }
-            Group {
-                if model.client == nil && !model.configured {
-                    NavigationStack { ConnectView() }
-                } else {
-                    TabView(selection: $tab) {
-                        NavigationStack { TradesView().statusStrip { tab = RootView.engineTab } }
-                            .tabItem { Label("Trades", systemImage: "list.bullet.rectangle") }.tag(0)
-                        NavigationStack { MarketsView(onOpenChart: { _ in tab = 1 }).statusStrip { tab = RootView.engineTab } }
-                            .tabItem { Label("Markets", systemImage: "chart.line.uptrend.xyaxis") }.tag(6)
-                        NavigationStack { ChartView().statusStrip { tab = RootView.engineTab } }
-                            .tabItem { Label("Chart", systemImage: "chart.bar.xaxis") }.tag(1)
-                        NavigationStack { PineStudioView().statusStrip { tab = RootView.engineTab } }
-                            .tabItem { Label("Pine", systemImage: "chevron.left.forwardslash.chevron.right") }.tag(5)
-                        NavigationStack { SignalsView().statusStrip { tab = RootView.engineTab } }
-                            .tabItem { Label("Signals", systemImage: "antenna.radiowaves.left.and.right") }.tag(2)
-                        NavigationStack { HistoryView().statusStrip { tab = RootView.engineTab } }
-                            .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }.tag(3)
-                        NavigationStack { EngineView().statusStrip { tab = RootView.engineTab } }
-                            .tabItem { Label("Engine", systemImage: "bolt.shield") }.tag(RootView.engineTab)
-                    }
-                    .id(colourBlind)
-                }
-            }
-        }
-        .background(Theme.background.ignoresSafeArea())
-    }
+extension IOSUpdaterModel {
+    var found: String? { offer?.manifest.version }
+    var nothingFound: String { "No newer version was found." }
 }

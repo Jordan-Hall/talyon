@@ -992,8 +992,15 @@ class HubClient(
     suspend fun paperAccountsJson(): String = authed("/v1/paper/accounts")
     suspend fun createPaperAccount(payload: JsonObject): String = authedJson("/v1/paper/accounts", "POST", payload)
     suspend fun updatePaperAccount(accountId: Long, payload: JsonObject): String = authedJson("/v1/paper/accounts/$accountId", "PATCH", payload)
+    suspend fun deletePaperAccount(accountId: Long): String = authed("/v1/paper/accounts/$accountId", "DELETE")
     suspend fun resetPaperAccount(accountId: Long): String = authedJson("/v1/paper/accounts/$accountId/reset", "POST", buildJsonObject {})
     suspend fun placePaperOrder(accountId: Long, payload: JsonObject): String = authedJson("/v1/paper/accounts/$accountId/orders", "POST", payload)
+    /** A paper account's own rules and settings, as saved. */
+    suspend fun paperConfigJson(accountId: Long): String = authed("/v1/paper/accounts/$accountId/config")
+    /** Saves them over the version last read; a 409 means another device saved first. */
+    suspend fun putPaperConfigJson(accountId: Long, payload: JsonObject): String = authedJson("/v1/paper/accounts/$accountId/config", "PUT", payload)
+    suspend fun modifyPaperOrder(accountId: Long, orderId: Long, payload: JsonObject): String = authedJson("/v1/paper/accounts/$accountId/orders/$orderId", "PATCH", payload)
+    suspend fun cancelPaperOrder(accountId: Long, orderId: Long): String = authed("/v1/paper/accounts/$accountId/orders/$orderId", "DELETE")
     suspend fun modifyPaperPosition(accountId: Long, posId: Long, payload: JsonObject): String =
         authedJson("/v1/paper/accounts/$accountId/positions/$posId", "PATCH", payload)
     suspend fun closePaperPosition(accountId: Long, posId: Long, payload: JsonObject): String =

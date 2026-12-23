@@ -254,16 +254,12 @@ class OrderLifecycleTest {
                     return device.findObjects(By.text(text)).firstOrNull { it.visibleCenter.y in line.top..line.bottom }
                 }
                 checkNotNull(waitFor(By.desc("Menu"))) { "Missing control: Menu" }.click()
-                val management = By.text(java.util.regex.Pattern.compile("Trade management|How trades are managed"))
-                var entry = waitFor(management, 3_000)
-                repeat(3) {
-                    if (entry == null) {
-                        device.swipe(device.displayWidth / 4, device.displayHeight * 3 / 4, device.displayWidth / 4, device.displayHeight / 3, 20)
-                        entry = waitFor(management, 2_000)
-                    }
-                }
+                // The page is found by name: the menu's search has every page, whichever group holds it.
+                val page = "Rules and trade management"
+                checkNotNull(waitFor(By.clazz(android.widget.EditText::class.java))) { "Missing control: the menu's search" }.text = page
+                val entry = waitFor(By.text(page).clazz("android.widget.TextView"))
                 if (entry == null) capture("failure-missing-control")
-                checkNotNull(entry) { "Missing control: Trade management" }.click()
+                checkNotNull(entry) { "Missing control: $page" }.click()
                 val ruleLine = waitFor(By.text("✓ ${rule.text}"))
                 if (ruleLine == null) capture("failure-rulebook-rule")
                 checkNotNull(ruleLine) { "The rulebook card shows the rule: ${rule.text}" }

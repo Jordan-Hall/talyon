@@ -1,9 +1,8 @@
 import { currentNavigationPath } from "./navigation-path";
-import { rememberReturn, takeReturn } from "./return-to";
+import { rememberReturn } from "./return-to";
 import { siteOf } from "../api/types";
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { AccountPage } from "../pages/account";
 import { SecurityPage } from "../pages/security";
 import { ProfilePage } from "../pages/profile";
 import { LicencesPage } from "../pages/licences";
@@ -21,6 +20,7 @@ import { GetAppPage } from "../pages/getApp";
 import { EventPage, EventsPage, MyRsvpsPage, PlacePage } from "../pages/events";
 import { HistoryPage } from "../pages/history";
 import { HomePage } from "../pages/home";
+import { BrandMark } from "../brand/house";
 import { LandingPage } from "../pages/landing";
 import { PublicFrame } from "../site/PublicFrame";
 import { TrainingLanding } from "../site/TrainingLanding";
@@ -34,10 +34,9 @@ import { LiveCallPage, LiveCallsPage } from "../pages/liveCalls";
 import { MyProfilePage, TraderPage, TradersPage } from "../pages/traders";
 import { SettingsPage } from "../pages/settings";
 import { ChannelPage, SignalsPage } from "../pages/signals";
-import { Icon } from "../ui/sections";
 import { Loading, Page } from "../ui/ui";
 import { useApp } from "./context";
-import { PRIMARY, destinationLabel, destinationOf, menuFor, type Destination } from "./navigation";
+import { MemberFrame } from "./Frame";
 import { Link, navigate, parseRoute, usePath, type Route } from "./router";
 import { applyRouteSeo } from "./seo";
 import { DarkContext, useTheme, type ThemeChoice } from "./theme";
@@ -57,7 +56,9 @@ const MarketsPage = lazy(() =>
 const TradingPage = lazy(() =>
   import("../pages/trading").then((m) => ({ default: m.TradingPage })),
 );
-const LocalTradingPage = lazy(() => import('../pages/trading-local').then(m => ({default: m.LocalTradingPage})));
+const RulesPage = lazy(() =>
+  import("../pages/rules").then((m) => ({ default: m.RulesPage })),
+);
 const CrmPage = lazy(() =>
   import("../pages/crm").then((m) => ({ default: m.CrmPage })),
 );
@@ -86,11 +87,10 @@ const MEMBERS_ONLY = new Set<Route["page"]>([
   "signals",
   "channel",
   "markets",
-  "account",
   "security",
   "profile",
   "trading",
-  "local-trading",
+  "rules",
   "ai",
   "crm",
   "monitor",
@@ -157,6 +157,8 @@ function Content({ route, appearance }: { route: Route; appearance: ReactNode })
   if (route.page === "training" && route.tab === "curriculum" && !route.slug && !user) return <TrainingLanding />;
   if (MEMBERS_ONLY.has(route.page) && !user) return <Redirect to="/sign-in" from={currentNavigationPath(window.location)} />;
   if (SIGNED_OUT_ONLY.has(route.page) && user) return <Redirect to="/" />;
+  // A member's paper accounts sit with their others, and trade from the chart like them.
+  if (route.page === "paper" && user) return <Redirect to="/settings/accounts" />;
   // A one-time password from staff opens nothing until it is replaced.
   if (user?.must_change_password && route.page !== "security") return <Redirect to="/account/security" />;
   return <MemberContent route={route} appearance={appearance} />;
@@ -197,7 +199,7 @@ function MemberContent({ route, appearance }: { route: Route; appearance: ReactN
         />
       );
     case "settings":
-      return <SettingsPage appearance={appearance} />;
+      return <SettingsPage view={route.view} appearance={appearance} />;
     case "channel":
       return <ChannelPage id={route.id} />;
     case "chart":
@@ -214,8 +216,6 @@ function MemberContent({ route, appearance }: { route: Route; appearance: ReactN
       );
     case "app":
       return <GetAppPage />;
-    case "account":
-      return <AccountPage />;
     case "security":
       return <SecurityPage />;
     case "profile":
@@ -246,8 +246,12 @@ function MemberContent({ route, appearance }: { route: Route; appearance: ReactN
           <PaperPage />
         </Suspense>
       );
-    case "local-trading":
-      return <Suspense fallback={<Loading what="your local broker workspace" />}><LocalTradingPage/></Suspense>;
+    case "rules":
+      return (
+        <Suspense fallback={<Loading what="your rules" />}>
+          {route.view === "non-negotiables" ? <RulesPage /> : <TradingPage initialTab={route.view === "management" ? "Trade management" : "Guardian"} />}
+        </Suspense>
+      );
     case "trading":
       return (
         <Suspense fallback={<Loading what="your trades" />}>
@@ -257,7 +261,7 @@ function MemberContent({ route, appearance }: { route: Route; appearance: ReactN
     case "crm":
       return (
         <Suspense fallback={<Loading what="the CRM" />}>
-          <CrmPage />
+          <CrmPage section={route.section} />
         </Suspense>
       );
     case "monitor":
@@ -316,34 +320,6 @@ function MemberContent({ route, appearance }: { route: Route; appearance: ReactN
   }
 }
 
-/** The header's words for a page that is inside a destination, or outside all of them. */
-const WORKSPACE_TITLES: Partial<Record<Route["page"], string>> = {
-  "local-trading": "MT5 accounts",
-  crm: "Brand administration",
-  monitor: "Platform monitoring",
-  "shared-charts": "Shared charts",
-  scripts: "Chart scripts",
-  security: "Sign-in and security",
-  profile: "Your details",
-  app: "Get the app",
-};
-
-/** The staff's own places, shown only to those who may open them. */
-const STAFF: { crm: Destination; monitor: Destination } = {
-  crm: { label: "CRM", to: "/crm", icon: "channels" },
-  monitor: { label: "Monitoring", to: "/monitor", icon: "chart" },
-};
-
-/** One entry of the tabs or the menu; `here` is the destination the page belongs to. */
-function NavLink({ item, here }: { item: Destination; here: string | null }) {
-  return (
-    <Link to={item.to} aria-current={item.to === here ? "page" : undefined} className="nav-link">
-      <Icon name={item.icon} />
-      <span>{item.label}</span>
-    </Link>
-  );
-}
-
 /** A signed-out visitor's header link. */
 function PublicLink({ to, current, children }: { to: string; current: boolean; children: ReactNode }) {
   return (
@@ -358,29 +334,6 @@ const THEME_LABEL: Record<ThemeChoice, string> = {
   light: "Light",
   dark: "Dark",
 };
-const MONITOR_CAPABILITIES = new Set([
-  "channels.manage",
-  "tenants.manage",
-  "audit.view_all",
-]);
-const CRM_CAPABILITIES = new Set([
-  "profiles.manage",
-  "channels.manage",
-  "channels.label",
-  "channels.trailing",
-  "audit.view_all",
-  "users.view",
-  "roles.manage",
-  "accounts.view",
-  "channels.grant",
-  "branding.manage",
-  "audit.view",
-  "tenants.manage",
-  "live.manage",
-  "events.manage",
-  "traders.manage",
-]);
-
 function ThemePicker({
   choice,
   onChoice,
@@ -436,9 +389,9 @@ function PalettePicker({
 }
 
 export function App() {
-  const { hub, brand, user, switches, capabilities, restoring } = useApp();
+  const { brand, user, restoring } = useApp();
   const path = usePath();
-  const route = parseRoute(path);
+  const route = useMemo(() => parseRoute(path), [path]);
   const [choice, setChoice, dark] = useTheme();
   const [palette, setPalette] = usePalette();
   // The chart's colours (and, in the colour-blind palette, the site's profit
@@ -450,44 +403,12 @@ export function App() {
       ? parsePopoutParams(path.includes("?") ? path.slice(path.indexOf("?")) : "")
       : { popout: false };
   const [logoBroken, setLogoBroken] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
-  const handleSignOut = async () => {
-    if (signingOut) return;
-    setSigningOut(true);
-    try {
-      await hub.signOut();
-      takeReturn();
-      navigate("/sign-in", true);
-    } finally {
-      setSigningOut(false);
-      setMenuOpen(false);
-    }
-  };
   useEffect(() => {
-    setMenuOpen(false);
     // A popped-out chart names its own window after what it shows.
     if (!popout.popout) applyRouteSeo(route, siteOf(brand).name);
   }, [path, route, brand, popout.popout]);
-  useEffect(() => {
-    if (!menuOpen) return;
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setMenuOpen(false);
-        document.getElementById("menu-toggle")?.focus();
-      }
-    };
-    document.addEventListener("keydown", escape);
-    return () => document.removeEventListener("keydown", escape);
-  }, [menuOpen]);
   const page = route.page;
   const is = (...pages: Route["page"][]) => pages.includes(page);
-  const here = destinationOf(route);
-  const menu = menuFor(switches);
-  const staff = [
-    ...(capabilities.some((c) => CRM_CAPABILITIES.has(c)) ? [STAFF.crm] : []),
-    ...(capabilities.some((c) => MONITOR_CAPABILITIES.has(c)) ? [STAFF.monitor] : []),
-  ];
   const appearance = (
     <>
       <ThemePicker choice={choice} onChoice={setChoice} />
@@ -522,19 +443,48 @@ export function App() {
     );
   }
 
+  const body = (
+    <>
+      {page !== "terms" && <DisclaimerGate brand={siteOf(brand).name} />}
+      <main
+        id="main"
+        tabIndex={-1}
+        className={
+          (page === "trading" && (route.tab === "Trades" || route.tab === "New order")) || page === "chart"
+            ? "workspace-wide workspace-trading"
+            : page === "trading" || page === "rules" || page === "crm" || page === "monitor" || page === "home" || page === "app"
+              ? "workspace-wide"
+              : "workspace-standard"
+        }
+      >
+        <Content route={route} appearance={appearance} />
+      </main>
+    </>
+  );
+  const footer = page !== "chart" && (
+        <footer className="foot">
+          <Link to="/licences">Licences</Link>
+          <Link to="/terms">Terms &amp; Privacy</Link>
+          {siteOf(brand).partners && <Link to="/partners">For communities</Link>}
+          {siteOf(brand).partners && <Link to="/affiliates">Earn commission</Link>}
+          {!user && appearance}
+          <p className="muted small">
+            Trading carries a high risk of loss. The software is provided as is, may contain bugs, and is used entirely at your own risk; we accept no liability for any losses. Signals are not financial advice. <Link to="/terms">Read the full disclaimer</Link>.
+          </p>
+        </footer>
+  );
+
   return (
     <DarkContext.Provider value={dark}>
-      <div
-        className={`app-shell ${user ? "is-member" : "is-public"}${page === "chart" ? " is-chart-page" : ""}`}
-      >
+      <div className={`app-shell ${user ? "is-member" : "is-public"}${page === "chart" ? " is-chart-page" : ""}`}>
         <a className="skip" href="#main">
           Skip to content
         </a>
-        {!user && (
-          <div className="risk-banner" role="note">
-            <span>TRADING PLATFORM · CAPITAL AT RISK · NOT FINANCIAL ADVICE</span>
-          </div>
-        )}
+        {user ? <MemberFrame route={route} footer={footer}>{body}</MemberFrame> : (
+          <>
+        <div className="risk-banner" role="region" aria-label="Risk warning">
+          <span>TRADING PLATFORM · CAPITAL AT RISK · NOT FINANCIAL ADVICE</span>
+        </div>
         <header className="top">
           <Link to="/" className="brand">
             {brand.logo_url && !logoBroken ? (
@@ -546,166 +496,39 @@ export function App() {
                 onError={() => setLogoBroken(true)}
               />
             ) : (
-              <span className="brand-mark" aria-hidden="true">
-                {siteOf(brand).name.charAt(0).toUpperCase()}
-              </span>
+              <BrandMark brand={brand} />
             )}
             <span className="brand-name">{siteOf(brand).name}</span>
           </Link>
-          {user && (
-            <>
-              <button
-                id="menu-toggle"
-                className="menu-toggle"
-                aria-label={menuOpen ? "Close menu" : "Open menu"}
-                aria-expanded={menuOpen}
-                aria-controls="workspace-navigation"
-                onClick={() => setMenuOpen(!menuOpen)}
-              >
-                <span aria-hidden="true">{menuOpen ? "×" : "☰"}</span>
-              </button>
-              <div className="workspace-heading">
-                <strong>
-                  {WORKSPACE_TITLES[page] ?? destinationLabel(route) ?? page.replaceAll("-", " ")}
-                </strong>
-              </div>
-              {/* The one account button, on every screen. */}
-              <Link
-                className="member-chip"
-                to="/account"
-                aria-label="Your profile"
-              >
-                <span className="member-avatar" aria-hidden="true">
-                  {(user.name || user.email).charAt(0).toUpperCase()}
-                </span>
-                <span>{user.name || "Your account"}</span>
-              </Link>
-            </>
-          )}
-          {!user && (
-            <nav aria-label="Main">
-              <PublicLink to="/" current={is("home")}>
-                Overview
+          <nav aria-label="Main">
+            <PublicLink to="/" current={is("home")}>
+              Home
+            </PublicLink>
+            <PublicLink to="/chart" current={is("chart")}>
+              Chart
+            </PublicLink>
+            <PublicLink to="/paper" current={is("paper")}>
+              Practice
+            </PublicLink>
+            {siteOf(brand).training && (
+              <PublicLink to="/training" current={is("training")}>
+                Training
               </PublicLink>
-              <PublicLink to="/chart" current={is("chart")}>
-                Live Terminal
-              </PublicLink>
-              <PublicLink to="/paper" current={is("paper")}>
-                Paper Demo
-              </PublicLink>
-              {siteOf(brand).training && (
-                <PublicLink to="/training" current={is("training")}>
-                  Training
-                </PublicLink>
-              )}
-              <PublicLink to="/app" current={is("app")}>
-                Apps
-              </PublicLink>
-              <Link
-                to="/sign-in"
-                aria-current={is("sign-in") ? "page" : undefined}
-                className="button primary nav-cta"
-              >
-                Sign in
-              </Link>
-            </nav>
-          )}
-        </header>
-        {user && (
-          <>
-            {/* The five tabs, as on the Android app: a bar along the bottom of a
-                narrow screen, the top of the side rail on a wide one. */}
-            <nav className="primary-nav" aria-label="Main">
-              {PRIMARY.map((item) => (
-                <NavLink key={item.to} item={item} here={here} />
-              ))}
-            </nav>
-            {/* Everything else, in one menu of three groups that never repeats a tab. */}
-            <aside
-              id="workspace-navigation"
-              className="app-navigation"
-              data-open={menuOpen}
-            >
-              <nav aria-label="Menu">
-                {menu.map(
-                  (group) =>
-                    group.items.length > 0 && (
-                      <div key={group.title} className="nav-section" role="group" aria-label={group.title}>
-                        <span className="nav-group" aria-hidden="true">
-                          {group.title}
-                        </span>
-                        {group.items.map((item) => (
-                          <NavLink key={item.to} item={item} here={here} />
-                        ))}
-                      </div>
-                    ),
-                )}
-                {staff.length > 0 && (
-                  <div className="nav-section" role="group" aria-label="Staff">
-                    <span className="nav-group" aria-hidden="true">
-                      Staff
-                    </span>
-                    {staff.map((item) => (
-                      <NavLink key={item.to} item={item} here={here} />
-                    ))}
-                  </div>
-                )}
-              </nav>
-              <div className="sidebar-bottom">
-                <button
-                  type="button"
-                  className="sidebar-signout"
-                  disabled={signingOut}
-                  onClick={() => void handleSignOut()}
-                >
-                  {signingOut ? "Signing out…" : "Sign out"}
-                </button>
-              </div>
-            </aside>
-            {menuOpen && (
-              <button
-                className="nav-backdrop"
-                aria-label="Close navigation"
-                onClick={() => setMenuOpen(false)}
-              />
             )}
-          </>
-        )}
-
-        {page !== "terms" && <DisclaimerGate brand={siteOf(brand).name} />}
-        <main
-          id="main"
-          tabIndex={-1}
-          className={
-            (page === "trading" && (route.tab === "Trades" || route.tab === "New order")) || page === "chart"
-              ? "workspace-wide workspace-trading"
-              : page === "trading" ||
-                  page === "local-trading" ||
-                  page === "crm" ||
-                  page === "monitor" ||
-                  page === "home" ||
-                  page === "app"
-                ? "workspace-wide"
-                : "workspace-standard"
-          }
-        >
-          <Content route={route} appearance={appearance} />
-        </main>
-        {page !== "chart" && (
-          <footer className="foot">
-            <Link to="/licences">Licences</Link>
-            <Link to="/terms">Terms &amp; Privacy</Link>
-            {siteOf(brand).partners && <Link to="/partners">White label</Link>}
-            {siteOf(brand).partners && <Link to="/affiliates">Partners</Link>}
-            {page !== "settings" && appearance}
-            <p className="muted small">
-              Trading carries a high risk of loss. The software is provided as is, may contain bugs, and is used entirely at your own risk; we accept no liability for any losses. Signals are not financial advice. <Link to="/terms">Read the full disclaimer</Link>.
-            </p>
-          </footer>
-        )}
-
-        {/* A signed-out visitor's bottom bar on a phone (< 780px); a member has the five tabs above. */}
-        {!user && (
+            <PublicLink to="/app" current={is("app")}>
+              Download
+            </PublicLink>
+            <Link
+              to="/sign-in"
+              aria-current={is("sign-in") ? "page" : undefined}
+              className="button primary nav-cta"
+            >
+              Sign in
+            </Link>
+          </nav>
+        </header>
+        {body}
+        {/* A signed-out visitor's bottom bar on a phone (< 780px); a member has their own. */}
           <nav className="mobile-tabbar" aria-label="App navigation">
             <Link to="/" className={is("home") ? "mobile-tab is-active" : "mobile-tab"}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -743,6 +566,7 @@ export function App() {
               <span>App</span>
             </Link>
           </nav>
+          </>
         )}
       </div>
     </DarkContext.Provider>

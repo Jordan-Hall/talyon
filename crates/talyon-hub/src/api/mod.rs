@@ -62,6 +62,10 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, delete, get, patch, post, put};
 use axum::{Json, Router};
 use serde_json::json;
+use tower_http::compression::CompressionLayer;
+use tower_http::compression::predicate::{
+    DefaultPredicate, NotForContentType, Predicate, SizeAbove,
+};
 
 use crate::auth::Claims;
 use crate::caps::{self, Cap, Scope};
@@ -136,8 +140,36 @@ impl Routes {
                 cors::installed,
             ))
             .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+            .layer(compression())
             .with_state(self.hub)
     }
+}
+
+/// Gzip for replies over a packet or so. The members' edge is an ocean away
+/// from the hub, and each doubling of a reply beyond the first 14 KB costs
+/// another round trip. Never event streams (they must not wait in a
+/// compressor), nor images, app packages and archives (compressed already).
+fn compression() -> tower_http::compression::CompressionLayer<impl Predicate> {
+    CompressionLayer::new().compress_when(
+        DefaultPredicate::new()
+            .and(SizeAbove::new(1024))
+            .and(NotForContentType::const_new(
+                "application/vnd.android.package-archive",
+            ))
+            .and(NotForContentType::const_new("application/octet-stream"))
+            .and(NotForContentType::const_new("application/zip"))
+            .and(NotForContentType::const_new(
+                "application/vnd.debian.binary-package",
+            ))
+            .and(NotForContentType::const_new("application/x-rpm"))
+            .and(NotForContentType::const_new(
+                "application/x-apple-diskimage",
+            ))
+            .and(NotForContentType::const_new(
+                "application/vnd.microsoft.portable-executable",
+            ))
+            .and(NotForContentType::const_new("font/")),
+    )
 }
 
 pub fn router(hub: Arc<Hub>) -> Router {
@@ -299,6 +331,30 @@ pub fn routes(hub: Arc<Hub>) -> Routes {
             "/v1/paper/accounts/:id/orders",
             SelfUser,
             paper::place_order,
+        )
+        .add(
+            g.clone(),
+            "/v1/paper/accounts/:id/config",
+            SelfUser,
+            paper::get_config,
+        )
+        .add(
+            u.clone(),
+            "/v1/paper/accounts/:id/config",
+            SelfUser,
+            paper::put_config,
+        )
+        .add(
+            pa.clone(),
+            "/v1/paper/accounts/:id/orders/:order_id",
+            SelfUser,
+            paper::modify_order,
+        )
+        .add(
+            d.clone(),
+            "/v1/paper/accounts/:id/orders/:order_id",
+            SelfUser,
+            paper::cancel_order,
         )
         .add(
             pa.clone(),
@@ -589,6 +645,7 @@ pub fn routes(hub: Arc<Hub>) -> Routes {
             telegram_traders::put,
         )
         .add(g.clone(), "/v1/market/bars", SelfUser, me::market_bars)
+        .add(g.clone(), "/v1/market/calendar", SelfUser, me::calendar)
         .add(p.clone(), "/v1/me/speed", SelfUser, me::speed_report)
         .add(p.clone(), "/v1/me/device-logs", SelfUser, me::device_logs)
         .add(
@@ -717,7 +774,12 @@ pub fn routes(hub: Arc<Hub>) -> Routes {
         .add(g.clone(), "/v1/stream", SelfUser, stream::websocket)
         .add(g.clone(), "/v1/stream/sse", SelfUser, stream::sse)
         // Order flow (crate::orderflow): gated by the brand switch in the handler.
-        .add(g.clone(), "/v1/market-info", SelfUser, companies::market_info)
+        .add(
+            g.clone(),
+            "/v1/market-info",
+            SelfUser,
+            companies::market_info,
+        )
         .add(g.clone(), "/v1/orderflow", SelfUser, orderflow::list)
         .add(
             g.clone(),
@@ -1993,6 +2055,10 @@ pub const OPEN_ROUTES: &[(&str, &str)] = &[
     ("DELETE", "/v1/paper/accounts/:id"),
     ("POST", "/v1/paper/accounts/:id/reset"),
     ("POST", "/v1/paper/accounts/:id/orders"),
+    ("GET", "/v1/paper/accounts/:id/config"),
+    ("PUT", "/v1/paper/accounts/:id/config"),
+    ("PATCH", "/v1/paper/accounts/:id/orders/:order_id"),
+    ("DELETE", "/v1/paper/accounts/:id/orders/:order_id"),
     ("PATCH", "/v1/paper/accounts/:id/positions/:pos_id"),
     ("POST", "/v1/paper/accounts/:id/positions/:pos_id/close"),
     ("POST", "/v1/auth/register"),
@@ -2056,6 +2122,7 @@ pub const OPEN_ROUTES: &[(&str, &str)] = &[
     // Filtered in the handler by the channels the caller may see.
     ("GET", "/v1/telegram-traders"),
     ("GET", "/v1/market/bars"),
+    ("GET", "/v1/market/calendar"),
     ("POST", "/v1/me/speed"),
     ("POST", "/v1/me/device-logs"),
     ("POST", "/v1/me/telemetry/traces"),

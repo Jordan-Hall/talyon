@@ -58,6 +58,13 @@ pub struct TrainingTrack {
     pub quiz_pass_pct: u32,
     pub quiz_questions: Vec<TrainingQuizQuestion>,
     pub custom: bool,
+    /// False for a draft, which only staff are sent.
+    #[serde(default = "published_default")]
+    pub published: bool,
+}
+
+fn published_default() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -266,6 +273,7 @@ pub fn builtin_tracks() -> Vec<TrainingTrack> {
                 },
             ],
             custom: false,
+            published: true,
         },
         TrainingTrack {
             id: "track:02-trade-management".into(),
@@ -324,6 +332,7 @@ pub fn builtin_tracks() -> Vec<TrainingTrack> {
                 },
             ],
             custom: false,
+            published: true,
         },
         TrainingTrack {
             id: "track:03-charting-structure".into(),
@@ -375,6 +384,7 @@ pub fn builtin_tracks() -> Vec<TrainingTrack> {
                 },
             ],
             custom: false,
+            published: true,
         },
         TrainingTrack {
             id: "track:04-broker-mechanics".into(),
@@ -422,6 +432,7 @@ pub fn builtin_tracks() -> Vec<TrainingTrack> {
                 },
             ],
             custom: false,
+            published: true,
         },
         TrainingTrack {
             id: "track:05-gold-fundamentals".into(),
@@ -469,6 +480,7 @@ pub fn builtin_tracks() -> Vec<TrainingTrack> {
                 },
             ],
             custom: false,
+            published: true,
         },
         TrainingTrack {
             id: "track:06-orderflow-mastery".into(),
@@ -520,6 +532,7 @@ pub fn builtin_tracks() -> Vec<TrainingTrack> {
                 },
             ],
             custom: false,
+            published: true,
         },
         TrainingTrack {
             id: "track:07-prop-survival".into(),
@@ -571,6 +584,7 @@ pub fn builtin_tracks() -> Vec<TrainingTrack> {
                 },
             ],
             custom: false,
+            published: true,
         },
         TrainingTrack {
             id: "track:08-pine-script-lab".into(),
@@ -618,6 +632,7 @@ pub fn builtin_tracks() -> Vec<TrainingTrack> {
                 },
             ],
             custom: false,
+            published: true,
         },
         TrainingTrack {
             id: "track:09-psychology-review".into(),
@@ -669,6 +684,7 @@ pub fn builtin_tracks() -> Vec<TrainingTrack> {
                 },
             ],
             custom: false,
+            published: true,
         },
     ]
 }
@@ -705,7 +721,7 @@ pub fn catalogue_for_tenant(
             )
             .map_err(crate::storage::sqlite::error)?;
         for row in rows {
-            let (id, title, summary, sort_order, _pub, payload_str) =
+            let (id, title, summary, sort_order, published, payload_str) =
                 row.map_err(crate::storage::sqlite::error)?;
             let payload: Value = serde_json::from_str(&payload_str).unwrap_or_else(|_| json!({}));
             let lessons: Vec<TrainingLesson> = serde_json::from_value(
@@ -735,6 +751,7 @@ pub fn catalogue_for_tenant(
                 quiz_pass_pct: 80,
                 quiz_questions: Vec::new(),
                 custom: true,
+                published: published != 0,
             });
         }
     }

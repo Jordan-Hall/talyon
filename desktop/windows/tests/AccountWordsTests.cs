@@ -93,6 +93,33 @@ public class AccountWordsTests
     }
 
     [Fact]
+    public void Paper_is_never_called_armed_or_disarmed()
+    {
+        Assert.Equal("This leaves Main. 10k uses pretend money.", AccountWords.Switch(false, "Main", "10k", false, toPaper: true)!.Warning);
+        var leaving = AccountWords.Switch(false, "10k", "Main", armed: true, leavingPaper: true)!;
+        Assert.Equal("This leaves 10k. Its trades stay as they are. Main starts disarmed until you arm it.", leaving.Warning);
+        Assert.False(leaving.Loud);
+        Assert.Equal("Main is armed and trading on its own. Switching disarms it, and 10k uses pretend money.", AccountWords.Switch(false, "Main", "10k", true, toPaper: true)!.Warning);
+        Assert.DoesNotContain("arm", Arming.Off(paper: true).Why + Arming.Off(paper: true).Fix + Arming.Word(true, false, true) + Arming.Word(true, false, false) + Arming.While(true));
+    }
+
+    [Fact]
+    public void Only_a_paper_account_is_switched_on_by_itself_and_only_once()
+    {
+        var paper = new TradingAccount("paper-4", "10k", 4, "Paper", "", "") { PaperId = 4 };
+        var broker = new TradingAccount("acct-1", "Main", 4, "Example-Demo", "", "");
+        var state = EngineStateTests.Snapshot(login: 4, armed: false);
+        Assert.True(Arming.ByItself(paper, state, tried: false));
+        Assert.False(Arming.ByItself(paper, state, tried: true));
+        Assert.False(Arming.ByItself(paper, state with { Armed = true }, false));
+        Assert.False(Arming.ByItself(paper, state with { TransportUp = false }, false));
+        Assert.False(Arming.ByItself(paper, state with { Login = 5 }, false));
+        Assert.False(Arming.ByItself(paper, null, false));
+        Assert.False(Arming.ByItself(broker, state, false));
+        Assert.False(Arming.ByItself(broker with { MtServer = "Example-Live" }, state, false));
+    }
+
+    [Fact]
     public void Removing_says_what_is_deleted_and_what_is_not_touched()
     {
         var a = new TradingAccount("acct-1", "Main", 50123456, "Example-Live 2", "", "");

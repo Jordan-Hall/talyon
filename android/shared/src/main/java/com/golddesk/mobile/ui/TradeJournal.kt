@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -415,7 +414,7 @@ internal fun TradeDetailPage(
                                     (if (rows.isNotEmpty()) TradeReview.fromJournalDeals(e.symbol, e.side, rows, e.stopLoss, e.takeProfit, e.profit, signalTime) else null)
                                         ?: TradeReview.fromJournal(e.symbol, e.side, e.openedMs, e.closedMs, e.openPrice, e.closePrice, e.stopLoss, e.takeProfit, e.profit, signalTime)
                                 }
-                                if (review != null) OutlinedButton(onClick = { reviewing = review }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) { Text("▶ Review on chart") }
+                                if (review != null) androidx.compose.material3.Button(onClick = { reviewing = review }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) { Text("▶ Replay this trade") }
                                 KeyValue("Opened", dayTime(e.openedMs))
                                 e.closedMs?.let { KeyValue("Closed", dayTime(it)) }
                                 e.openPrice?.let { KeyValue("Entry", it.toString()) }

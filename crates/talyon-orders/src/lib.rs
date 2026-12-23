@@ -232,9 +232,6 @@ pub fn plan_batch(
             }
         }
         BatchRequest::EmergencyFlattenAndDisarm => {
-            out.push(OrderAction::DisarmEngine {
-                reason: "Emergency flatten kill-switch".into(),
-            });
             for (_, ticket) in pending {
                 out.push(OrderAction::CancelOrder {
                     ticket: *ticket,
@@ -247,6 +244,10 @@ pub fn plan_batch(
                     reason: "Emergency kill-switch".into(),
                 });
             }
+            // Last: a disarmed engine refuses every order, these closes included.
+            out.push(OrderAction::DisarmEngine {
+                reason: "Emergency flatten kill-switch".into(),
+            });
         }
     }
     out

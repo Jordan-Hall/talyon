@@ -40,6 +40,21 @@ public sealed class DesktopState
 
     public ThemeChoice Theme { get; set; } = ThemeChoice.System;
 
+    /// <summary>The places on the side bar.</summary>
+    public IReadOnlyList<string> Tabs { get; set; } = Places.UsualTabs;
+
+    /// <summary>The member's own market list.</summary>
+    public IReadOnlyList<string> Markets { get; set; } = Core.Markets.Usual;
+
+    /// <summary>The page that was open.</summary>
+    public string Page { get; set; } = "/";
+
+    /// <summary>Accounts whose orders are sent without asking first, by the app's own account id. Off until the member turns it on.</summary>
+    public HashSet<string> OneClick { get; } = new();
+
+    /// <summary>The size last chosen for each market, in lots.</summary>
+    public Dictionary<string, double> Lots { get; } = new();
+
     public ChartWindowState Main { get; set; } = new(DefaultSymbol, Timeframes.Default, null, false);
 
     public List<ChartWindowState> ChartWindows { get; } = new();
@@ -55,6 +70,12 @@ public sealed class DesktopState
     /// <summary>Views saved while signed out, in the form every app shares (SavedViews).</summary>
     public JsonObject LocalViews { get; private set; } = new();
 
+    /// <summary>The member's own scripts, on the chart and off it, and both as of the last sync.</summary>
+    public JsonArray Scripts { get; set; } = new();
+    public JsonArray ScriptsOff { get; set; } = new();
+    public JsonArray SyncedScripts { get; set; } = new();
+    public JsonArray SyncedScriptsOff { get; set; } = new();
+
     public string ToJson()
     {
         using var stream = new MemoryStream();
@@ -64,6 +85,13 @@ public sealed class DesktopState
             w.WriteNumber("version", 1);
             if (Palette is { } palette) w.WriteString("palette", palette == ChartPalette.ColourBlind ? "colourBlind" : "standard");
             w.WriteString("theme", Theme switch { ThemeChoice.Dark => "dark", ThemeChoice.Light => "light", _ => "system" });
+            WriteStrings(w, "tabs", Tabs);
+            WriteStrings(w, "markets", Markets);
+            w.WriteString("page", Page);
+            WriteStrings(w, "oneClick", OneClick);
+            w.WriteStartObject("lots");
+            foreach (var (symbol, lots) in Lots.Take(200)) w.WriteNumber(symbol, lots);
+            w.WriteEndObject();
             w.WritePropertyName("main");
             WriteWindow(w, Main);
             w.WriteStartArray("chartWindows");
@@ -76,6 +104,12 @@ public sealed class DesktopState
                 w.WritePropertyName("localViews");
                 LocalViews.WriteTo(w);
             }
+            foreach (var (name, list) in new[] { ("scripts", Scripts), ("scriptsOff", ScriptsOff), ("syncedScripts", SyncedScripts), ("syncedScriptsOff", SyncedScriptsOff) })
+            {
+                if (list.Count == 0) continue;
+                w.WritePropertyName(name);
+                list.WriteTo(w);
+            }
             w.WriteNumber("syncedUser", SyncedUser);
             if (SyncedView is { } synced)
             {
@@ -87,6 +121,17 @@ public sealed class DesktopState
         }
         return Encoding.UTF8.GetString(stream.ToArray());
     }
+
+    private static void WriteStrings(Utf8JsonWriter w, string name, IEnumerable<string> list)
+    {
+        w.WriteStartArray(name);
+        foreach (var s in list) w.WriteStringValue(s);
+        w.WriteEndArray();
+    }
+
+    private static IEnumerable<string>? ReadStrings(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : null;
 
     private static void WriteDrawings(Utf8JsonWriter w, string name, Dictionary<string, List<Drawing>> markets)
     {
@@ -104,6 +149,9 @@ public sealed class DesktopState
                 w.WriteNumber("p1", d.Price1);
                 w.WriteNumber("t2", d.Time2);
                 w.WriteNumber("p2", d.Price2);
+                if (d.Colour.Length > 0) w.WriteString("colour", d.Colour);
+                if (d.Width > 1) w.WriteNumber("width", d.Width);
+                if (d.Words.Length > 0) w.WriteString("words", d.Words);
                 w.WriteEndObject();
             }
             w.WriteEndArray();
@@ -132,10 +180,19 @@ public sealed class DesktopState
                 "light" => ThemeChoice.Light,
                 _ => ThemeChoice.System,
             };
+            state.Tabs = Places.Tabs(ReadStrings(root, "tabs"));
+            if (ReadStrings(root, "markets")?.Where(s => s.Length is > 0 and <= 40).Distinct().Take(Core.Markets.Most).ToList() is { Count: > 0 } markets) state.Markets = markets;
+            if (Text(root, "page") is { } page && Places.Of(page) is not null) state.Page = page;
+            state.OneClick.UnionWith(ReadStrings(root, "oneClick") ?? Array.Empty<string>());
+            if (root.TryGetProperty("lots", out var sizes) && sizes.ValueKind == JsonValueKind.Object)
+                foreach (var size in sizes.EnumerateObject().Take(200))
+                    if (Number(sizes, size.Name, out var lots)) state.Lots[size.Name] = lots;
             ReadDrawings(root, "drawings", state.Drawings);
             ReadDrawings(root, "syncedDrawings", state.SyncedDrawings);
             if (root.TryGetProperty("localViews", out var local) && local.ValueKind == JsonValueKind.Object)
                 state.LocalViews = (JsonObject)JsonNode.Parse(local.GetRawText())!;
+            JsonArray Kept(string name) => root.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array ? (JsonArray)JsonNode.Parse(list.GetRawText())! : new JsonArray();
+            (state.Scripts, state.ScriptsOff, state.SyncedScripts, state.SyncedScriptsOff) = (Kept("scripts"), Kept("scriptsOff"), Kept("syncedScripts"), Kept("syncedScriptsOff"));
             if (Long(root, "syncedUser", out var user)) state.SyncedUser = user;
             if (root.TryGetProperty("synced", out var synced) && synced.ValueKind == JsonValueKind.Object) state.SyncedView = ReadView(synced);
             if (root.TryGetProperty("main", out var main) && main.ValueKind == JsonValueKind.Object)
@@ -172,7 +229,8 @@ public sealed class DesktopState
                 if (e.ValueKind != JsonValueKind.Object || list.Count >= DrawingSet.MaxDrawings) continue;
                 if (!Enum.TryParse<DrawingKind>(Text(e, "kind"), out var kind) || !Enum.IsDefined(kind)) continue;
                 if (!Long(e, "t1", out var t1) || !Long(e, "t2", out var t2) || !Number(e, "p1", out var p1) || !Number(e, "p2", out var p2)) continue;
-                var made = new Drawing(kind, t1, p1, t2, p2);
+                var colour = Text(e, "colour") ?? "";
+                var made = new Drawing(kind, t1, p1, t2, p2) { Colour = Drawing.IsColour(colour) ? colour : "", Width = Int(e, "width", out var wide) ? Math.Clamp(wide, 1, 6) : 1, Words = Drawing.Plain(Text(e, "words") ?? "") };
                 list.Add(Text(e, "id") is { Length: > 0 } id ? made with { Id = id } : made);
             }
             if (list.Count > 0) into[market.Name] = list;
@@ -191,6 +249,17 @@ public sealed class DesktopState
         w.WriteBoolean("rsi", view.Rsi);
         w.WriteString("compare", view.Compare);
         w.WriteString("studies", view.Studies);
+        w.WriteBoolean("macd", view.Macd);
+        w.WriteBoolean("sma20", view.Sma20);
+        w.WriteBoolean("vwap", view.Vwap);
+        w.WriteBoolean("levels", view.Levels);
+        w.WriteString("volume", view.Volume);
+        w.WriteString("volumeBox", view.VolumeBox?.ToJson().ToJsonString() ?? "");
+        w.WriteString("boxes", view.Boxes);
+        w.WriteString("settings", view.Settings);
+        w.WriteString("hidden", view.Hidden);
+        w.WriteString("tradeBar", view.TradeBar);
+        w.WriteString("off", view.Off);
         w.WriteEndObject();
     }
 
@@ -209,7 +278,24 @@ public sealed class DesktopState
             Bollinger = On("bollinger"),
             Rsi = On("rsi"),
             Compare = compare.Length <= 24 && compare.All(char.IsLetterOrDigit) ? compare : "",
-        }.WithStudies((Text(v, "studies") ?? "").Split(','));
+            Macd = On("macd"),
+            Sma20 = On("sma20"),
+            Vwap = On("vwap"),
+            Levels = !v.TryGetProperty("levels", out var levels) || levels.ValueKind != JsonValueKind.False,
+            Volume = Text(v, "volume") is { } volume && ChartView.VolumePlaces.Contains(volume) ? volume : "right",
+            VolumeBox = ChartBox.Read(Node(Text(v, "volumeBox"))),
+            TradeBar = Text(v, "tradeBar") is { } bar && ChartView.TradeBarPlaces.Contains(bar) ? bar : "",
+            Off = string.Join(',', (Text(v, "off") ?? "").Split(',').Where(ChartView.Kinds.Contains)),
+        }.WithStudies((Text(v, "studies") ?? "").Split(','))
+            .WithHidden((Text(v, "hidden") ?? "").Split(','))
+            .WithSettings(Node(Text(v, "settings")))
+            .WithBoxes(ChartView.ReadBoxes(Node(Text(v, "boxes"))));
+    }
+
+    private static JsonNode? Node(string? json)
+    {
+        try { return string.IsNullOrEmpty(json) ? null : JsonNode.Parse(json); }
+        catch (JsonException) { return null; }
     }
 
     private static bool Long(JsonElement e, string name, out long value)

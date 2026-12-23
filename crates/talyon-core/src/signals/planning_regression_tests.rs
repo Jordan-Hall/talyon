@@ -26,6 +26,7 @@ fn hundred_dollars_preserves_hundred_pip_stop_at_minimum_lot() {
     assert_eq!(p.legs[0].volume, 0.01);
     assert!((p.risk_cash - 10.0).abs() < 1e-9);
     assert!(p.over_budget);
+    assert!((p.risk_pct - 10.0).abs() < 1e-9);
 }
 #[test]
 fn every_layer_is_kept_only_when_the_owner_opts_in() {
@@ -643,6 +644,7 @@ fn a_bare_call_inside_the_blocks_zone_is_that_trade() {
         risk_cash: 10.0,
         dropped_legs: 0,
         over_budget: false,
+        risk_pct: 0.0,
         source: None,
         zone: Some([2903.0, 2908.0]),
     };

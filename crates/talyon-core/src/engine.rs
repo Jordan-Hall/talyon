@@ -624,6 +624,9 @@ pub struct Engine {
     /// When the last broker command went out (ms): the account is read at full pace for a
     /// while after, so a fill is seen by the trade rules at once even with nothing open before.
     sent_ms: std::sync::atomic::AtomicI64,
+    /// The one entry being sent that was cleared to go without a stop: placed by
+    /// hand, and past the owner's own rules. The transport asks before it sends.
+    cleared_without_stop: Mutex<Option<String>>,
     /// When a chart or a client last asked for each symbol, unix ms.
     demand: Mutex<HashMap<String, i64>>,
     transport_up: AtomicBool,
@@ -767,6 +770,7 @@ impl Engine {
             find_only: AtomicBool::new(false),
             on_demand: AtomicBool::new(false),
             sent_ms: std::sync::atomic::AtomicI64::new(0),
+            cleared_without_stop: Mutex::new(None),
             demand: Mutex::new(HashMap::new()),
             transport_up: AtomicBool::new(false),
             last_transport_error: Mutex::new(None),
@@ -1602,11 +1606,13 @@ impl Engine {
     }
 
     pub fn disarm(&self, reason: &str) -> EngineStatus {
-        self.armed.store(false, Ordering::SeqCst);
-        let _ = self.ledger.release_lease(&self.engine_id);
-        if reason == "user" || reason == "handoff" {
+        // The intent goes first: the heartbeat re-arms from it, and must not
+        // find it between the two steps.
+        if !Self::disarm_is_temporary(reason) {
             self.persist("arm_intent", "");
         }
+        self.armed.store(false, Ordering::SeqCst);
+        let _ = self.ledger.release_lease(&self.engine_id);
         let st = self.status();
         self.emit(Event::Lease {
             armed: false,
@@ -1614,6 +1620,22 @@ impl Engine {
             reason: reason.into(),
         });
         st
+    }
+
+    /// The engine stopped by itself and may arm again once the trouble is
+    /// over. Every other reason is somebody's decision ("Close everything",
+    /// a switch in an app), and stays off until they arm it again.
+    fn disarm_is_temporary(reason: &str) -> bool {
+        matches!(
+            reason,
+            "lease_lost"
+                | "lease_expired"
+                | "account_state_unavailable"
+                | "account_changed"
+                | "find_only"
+                | "shutdown"
+                | "desktop_shutdown"
+        )
     }
 
     pub fn rearm_if_intended(&self) {
@@ -2241,7 +2263,9 @@ impl Engine {
             return m;
         }
         if let Some(snap) = snapshot.as_ref() {
-            if let Some(resolved) = resolve_broker_alias(requested, snap.specs.keys()) {
+            if let Some(resolved) =
+                crate::broker_words::resolve_broker_alias(requested, snap.specs.keys())
+            {
                 return resolved;
             }
         }
@@ -2962,14 +2986,22 @@ impl Engine {
         self.mutate_inner(req, false, false).await
     }
 
-    /// Explicit one-click market submission; never used by strategies/signals.
+    pub(crate) fn cleared_without_stop(&self, id: &str) -> bool {
+        self.cleared_without_stop.lock().unwrap().as_deref() == Some(id)
+    }
+
+    /// An order the owner placed by hand, which may have no stop unless their own
+    /// rules ask for one; never used by strategies/signals.
     pub async fn one_click(&self, mut req: MutateRequest) -> Result<BrokerResult, EngineError> {
         match &mut req.command {
-            BrokerCommand::Market { comment, .. } => *comment = "oneclick".into(),
+            BrokerCommand::Market { comment, .. } | BrokerCommand::Pending { comment, .. } => {
+                // The trader's own note stays; a strategy's tag is not theirs to use.
+                if comment.trim().is_empty() || comment.starts_with("st:") {
+                    *comment = "oneclick".into()
+                }
+            }
             _ => {
-                return Err(EngineError::Invalid(
-                    "one_click_requires_market_order".into(),
-                ));
+                return Err(EngineError::Invalid("one_click_requires_new_order".into()));
             }
         }
         let _guard = self.dispatch_lock.lock().await;
@@ -3187,6 +3219,7 @@ impl Engine {
                 tracing::info!(target: "talyon_core::engine", "provider risk override: {id} reserves {risk:.2} {} ({:.2}% equity); account cap not enforced for this signal", snap.currency, risk / snap.equity * 100.0);
             }
             if unprotected {
+                *self.cleared_without_stop.lock().unwrap() = Some(id.clone());
                 self.emit(Event::Warning { message: format!("one-click {id}: no protective stop; loss is unknown; equity reserved for exposure accounting") });
             }
             Ok(Some(risk))
@@ -3233,6 +3266,7 @@ impl Engine {
             _ => None,
         };
         let result = self.dispatch(&id, &cmd).await;
+        *self.cleared_without_stop.lock().unwrap() = None;
         if let Some((broker, sym, side, vol, req_px, pip, pip_val)) = req_meta {
             let done_ms = now_ms();
             match &result {
@@ -3318,20 +3352,11 @@ impl Engine {
     /// Include broker-visible manual/other-client positions and pending orders.
     /// Unknown or unprotected exposure consumes the account equity, not zero.
     fn sync_open_risk(&self, snap: &AccountSnapshot) -> Result<(), EngineError> {
-        let exposure = |symbol: &str, side: Side, entry: f64, stop: f64, volume: f64| -> f64 {
-            if stop > 0.0 && (entry - stop) * side.sign() <= 0.0 {
-                return 0.0;
-            }
-            snap.specs
-                .get(symbol)
-                .and_then(|s| crate::execution::loss_to_stop(s, entry, stop, volume).ok())
-                .unwrap_or(snap.equity.max(0.0))
-        };
         for p in &snap.positions {
             self.ledger.reserve(
                 &format!("t:{}", p.ticket),
                 &p.symbol,
-                exposure(&p.symbol, p.side, p.price_open, p.sl, p.volume),
+                crate::rule_facts::exposure(snap, &p.symbol, p.side, p.price_open, p.sl, p.volume),
                 f64::MAX,
                 now_ms(),
             )?;
@@ -3340,7 +3365,14 @@ impl Engine {
             self.ledger.reserve(
                 &format!("t:{}", o.ticket),
                 &o.symbol,
-                exposure(&o.symbol, o.kind.side(), o.price, o.sl, o.volume),
+                crate::rule_facts::exposure(
+                    snap,
+                    &o.symbol,
+                    o.kind.side(),
+                    o.price,
+                    o.sl,
+                    o.volume,
+                ),
                 f64::MAX,
                 now_ms(),
             )?;
@@ -3588,12 +3620,7 @@ impl Engine {
             }
         }
         let closes: Vec<f64> = bars.iter().map(|b| b.close).collect();
-        if closes.len() < 60 {
-            return None;
-        }
-        let fast = crate::rules::confirm::ema(&closes, 20)?;
-        let slow = crate::rules::confirm::ema(&closes, 50)?;
-        Some(fast > slow)
+        crate::rule_facts::trend_up(&closes)
     }
 
     pub(crate) fn day_start_equity(&self, equity: f64) -> f64 {
@@ -6147,85 +6174,6 @@ impl Engine {
             self.disarm("shutdown");
         }
     }
-}
-
-/// Canonical market-alias families across MT5 brokers (oil, metals, indices, crypto, dollar index).
-const BROKER_ALIAS_FAMILIES: &[&[&str]] = &[
-    &[
-        "USOIL", "XTIUSD", "WTI", "USOUSD", "WTIUSD", "CL", "CRUDEOIL", "USCRUDE",
-    ],
-    &[
-        "UKOIL", "XBRUSD", "BRENT", "UKOUSD", "XBR", "BRENTOIL", "UKCRUDE",
-    ],
-    &["XAUUSD", "GOLD"],
-    &["XAGUSD", "SILVER"],
-    &["NAS100", "USTEC", "US100", "NDX", "NQ100", "TECH100"],
-    &["SPX500", "US500", "SP500", "SPX"],
-    &["US30", "DJ30", "WS30", "DJI"],
-    &["GER40", "DE40", "GER30", "DE30", "DAX40", "DAX"],
-    &["UK100", "FTSE100", "FTSE"],
-    &["DXY", "USDX", "DX"],
-    &["BTCUSD", "BITCOIN"],
-    &["ETHUSD", "ETHEREUM"],
-];
-
-/// Strip common broker symbol suffixes (`EURUSDm`, `USOIL.cash`, `XTIUSD.r`, `XAUUSD+`, `US500#`)
-/// to obtain an uppercase canonical base name for fuzzy broker matching.
-fn strip_broker_suffix(symbol: &str) -> String {
-    let trimmed = symbol.trim();
-    // Strip dot/dash/underscore suffix (`.cash`, `.r`, `.raw`, `.pro`, `.i`, `-OIL`, etc.)
-    let base = trimmed
-        .split(['.', '_', '-'])
-        .next()
-        .unwrap_or(trimmed)
-        .trim_end_matches(['+', '#', '!']);
-    // Strip single lowercase broker account-type suffix (`EURUSDm`, `XAUUSDc`, `BTCUSDi`)
-    // when preceded by at least 4 uppercase/digit characters.
-    let bytes = base.as_bytes();
-    let stripped = if bytes.len() >= 5
-        && matches!(
-            bytes[bytes.len() - 1],
-            b'm' | b'c' | b'i' | b'r' | b'e' | b'p' | b's' | b'a'
-        )
-        && bytes[..bytes.len() - 1]
-            .iter()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
-    {
-        &base[..base.len() - 1]
-    } else {
-        base
-    };
-    stripped.to_ascii_uppercase()
-}
-
-/// Resolve a canonical requested symbol (e.g. `USOIL`, `NAS100`, `EURUSD`) to the broker's
-/// actual listed symbol name when an exact or case-insensitive match was not found.
-fn resolve_broker_alias<'a>(
-    requested: &str,
-    broker_specs: impl IntoIterator<Item = &'a String>,
-) -> Option<String> {
-    let req_norm = strip_broker_suffix(requested);
-    if req_norm.is_empty() {
-        return None;
-    }
-    let specs: Vec<&'a String> = broker_specs.into_iter().collect();
-    // 1. Direct suffix match (e.g. `EURUSD` -> `EURUSDm`, `USOIL` -> `USOIL.cash`).
-    if let Some(hit) = specs.iter().find(|s| strip_broker_suffix(s) == req_norm) {
-        return Some((*hit).clone());
-    }
-    // 2. Canonical market-alias family match (e.g. `USOIL` -> `USOUSD` / `XTIUSD` / `WTI`).
-    let family = BROKER_ALIAS_FAMILIES
-        .iter()
-        .find(|fam| fam.iter().any(|&a| a == req_norm))?;
-    for &alias in *family {
-        if let Some(hit) = specs.iter().find(|s| s.eq_ignore_ascii_case(alias)) {
-            return Some((*hit).clone());
-        }
-        if let Some(hit) = specs.iter().find(|s| strip_broker_suffix(s) == alias) {
-            return Some((*hit).clone());
-        }
-    }
-    None
 }
 
 fn structure_labels(bars: &[Bar], m: &Markup, price: f64) -> Vec<crate::decision::ChartLabel> {

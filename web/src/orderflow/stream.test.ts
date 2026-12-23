@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { deflateRawSync } from "node:zlib";
 import { fetchHistory, historyPath, sortForReplay } from "./api";
 import type { Frame, Message } from "./frames";
 import { fixtureLines } from "./fixture";
@@ -33,6 +34,8 @@ describe("subscription messages", () => {
     expect(subscribeMessage(SUB)).toEqual({ type: "orderflow_subscribe", sym: "BTCUSD", venues: [0, 1, 2], kinds: ["heat", "trades", "bar", "dom", "tape", "mark", "status"], back_s: 900 });
     expect(subscribeMessage({ ...SUB, back_s: 99999 }).back_s).toBe(3600);
     expect(UNSUBSCRIBE).toEqual({ type: "orderflow_unsubscribe" });
+    expect(ssePath({ ...SUB, kinds: ["heat", "dom"], back_s: 600 })).toBe("/v1/stream/sse?orderflow=BTCUSD&venues=0,1,2&kinds=heat,dom&back_s=600&z=1");
+    vi.stubGlobal("DecompressionStream", undefined);
     expect(ssePath({ ...SUB, kinds: ["heat", "dom"], back_s: 600 })).toBe("/v1/stream/sse?orderflow=BTCUSD&venues=0,1,2&kinds=heat,dom&back_s=600");
     expect(historyPath({ sym: "BTCUSD", from: 1, to: 2, venues: [0, 2], kinds: ["heat", "bar"], res: 5000 })).toBe("/v1/orderflow/history?sym=BTCUSD&from=1&to=2&venues=0,2&kinds=heat,bar&res=5000");
   });
@@ -88,7 +91,7 @@ describe("socket stream", () => {
     const stream = openOrderflowStream(async () => "tok", SUB, s, () => { const x = new FakeSocket(); sockets.push(x); return x; });
     sockets[0]!.drop();
     await vi.advanceTimersByTimeAsync(0);
-    expect(fetch).toHaveBeenCalledWith(`/v1/stream/sse?orderflow=BTCUSD&venues=0,1,2&kinds=heat,trades,bar,dom,tape,mark,status&back_s=900`, expect.objectContaining({ headers: { Accept: "text/event-stream", Authorization: "Bearer tok" } }));
+    expect(fetch).toHaveBeenCalledWith(`/v1/stream/sse?orderflow=BTCUSD&venues=0,1,2&kinds=heat,trades,bar,dom,tape,mark,status&back_s=900&z=1`, expect.objectContaining({ headers: { Accept: "text/event-stream", Authorization: "Bearer tok" } }));
     expect(messages).toHaveLength(3);
     expect(states.some((x) => x.kind === "open" && x.via === "events")).toBe(true);
     stream.stop();
@@ -99,6 +102,24 @@ describe("socket stream", () => {
 });
 
 describe("event stream", () => {
+  it("reads a compressed backlog in order with the live frames after it", async () => {
+    const lines = fixtureLines().slice(0, 4).map((l) => (typeof l === "string" ? l : JSON.stringify(l)));
+    const z = deflateRawSync(lines.slice(0, 3).join("\n") + "\n").toString("base64");
+    const body = `event: orderflow_z\ndata: ${z}\n\nevent: orderflow_z\ndata: AAAA\n\nevent: orderflow\ndata: ${lines[3]}\n\n`;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { headers: { "Content-Type": "text/event-stream" } })));
+    const { s, messages } = sink();
+    const stream = eventStream(async () => "tok", SUB, s);
+    await vi.waitFor(() => expect(messages).toHaveLength(4));
+    stream.stop();
+    const plain = sink();
+    const again = eventStream(async () => "tok", SUB, plain.s);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(lines.map((l) => `event: orderflow\ndata: ${l}\n\n`).join(""), { headers: { "Content-Type": "text/event-stream" } })));
+    await vi.waitFor(() => expect(plain.messages).toHaveLength(4));
+    again.stop();
+    expect(messages).toEqual(plain.messages);
+    expect(s.broken).toHaveBeenCalledTimes(1);
+  });
+
   it("reconnects with the new subscription and after reauth", async () => {
     vi.useFakeTimers();
     const fetch = vi.fn()

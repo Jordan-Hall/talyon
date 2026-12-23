@@ -46,6 +46,8 @@ python tools/kaggle/pipeline/run.py publish --yes    # back up and install on th
 
 There is next to nothing to find at 15 minutes and the spread is several times larger, so training longer on these features will not help. The 4-hour average is within chance and leaves out overnight swap. Its one pass (GER40) rests on 187 trades over two years, one of 33 combinations tried, so it is not evidence enough to ship.
 
+That pass was then tried on GER40's earlier years, which the recipe had never touched (`tools/index_4h_test.py`, pass rule fixed first, overnight financing and gaps through the stop charged). It failed: 460 trades over 2014 to 2020 averaged -0.048 (give or take 0.120). Trained on the longer history it lost in 2025 and 2026 too, so the first pass was luck. NAS100 (+0.041, too thin for the gate) and SPX500 (-0.054) also failed, and nearly every trade was a buy: mostly the index's own drift, not a forecast. No paper test was started.
+
 ## Local Dataset Verification (No GPU)
 
 ```bash

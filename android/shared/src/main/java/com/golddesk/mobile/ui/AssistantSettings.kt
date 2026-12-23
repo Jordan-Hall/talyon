@@ -67,7 +67,7 @@ internal fun ColumnScope.AssistantPage(session: CoreSession?, onInfo: (String) -
     var mobileData by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
 
-    Text("AI Provider (Bring Your Own Key)", style = MaterialTheme.typography.titleMedium)
+    Text("AI Provider (Bring Your Own Key)", modifier = Modifier.settingSpot("AI Provider"), style = MaterialTheme.typography.titleMedium)
     Hint("Connect your own OpenAI, Anthropic Claude, Google Gemini, OpenRouter, DeepSeek, Ollama, or local Inkling 2 Mini server — or keep Built-in Offline ($0/mo).")
     KeyValue("Active", cfg.displayLabel())
 
@@ -166,7 +166,7 @@ internal fun ColumnScope.AssistantPage(session: CoreSession?, onInfo: (String) -
     Hint(AssistantWords.WHAT)
 
     Gap(8)
-    Text("On-Device Open-Weight Models (llama.cpp)", style = MaterialTheme.typography.titleMedium)
+    Text("On-Device Open-Weight Models (llama.cpp)", modifier = Modifier.settingSpot("On-Device Open-Weight Models"), style = MaterialTheme.typography.titleMedium)
     Hint("Google Gemma 4 E2B is selected by default as the best all-round phone model for Pine Script, strategy JSON, and long context. You can switch tiers any time.")
     val selectedTier = ModelConfig.tierById(cfg.onDeviceModelId)
     val tierInstalled = models.isInstalled(selectedTier)

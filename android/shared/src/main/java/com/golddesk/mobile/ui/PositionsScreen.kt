@@ -132,6 +132,7 @@ fun PositionsScreen(session: CoreSession, contentPadding: PaddingValues, onError
     var fastBusy by remember { mutableStateOf(false) }
     var propGuardSheetOpen by remember { mutableStateOf(false) }
     var copierSheetOpen by remember { mutableStateOf(false) }
+    OnPageStart(Screen.Positions::class) { part -> if (session.paper != null) onInfo("That is for your MT5 account. Switch to it under Accounts.") else if (part == "guardian") propGuardSheetOpen = true else if (part == "copier") copierSheetOpen = true }
     LaunchedEffect(Unit) { while (isActive) { now = System.currentTimeMillis(); com.golddesk.mobile.engine.visibleDelay(1000) } }
     fun open(trade: ManagedTrade, operation: String) {
         selected = session.client.json.encodeToString(ManagedTrade.serializer(), trade); action = operation
@@ -177,7 +178,7 @@ fun PositionsScreen(session: CoreSession, contentPadding: PaddingValues, onError
             try {
                 val req = live.request(account, "mobile:${UUID.randomUUID()}", op.first)
                 val result = session.client.manageTrade(req)
-                if (result.ok) onInfo(op.second) else onError(IllegalStateException(result.error.ifBlank { "Broker refused the action" }))
+                if (result.ok) onInfo(op.second) else onError(IllegalStateException(result.error.ifBlank { "That was refused, with no reason given." }))
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { onError(e) }
             finally { fastBusy = false; runCatching { session.refresh() } }
@@ -188,8 +189,11 @@ fun PositionsScreen(session: CoreSession, contentPadding: PaddingValues, onError
     LaunchedEffect(account, positions, orders, bulkBusy) {
         setMenu(if (bulkBusy) emptyList() else buildList {
             add(MenuAction("Refresh account") { scope.launch { session.refresh() } })
-            add(MenuAction("Account Guardian…") { propGuardSheetOpen = true })
-            add(MenuAction("Multi-account copier…") { copierSheetOpen = true })
+            // Both belong to the MT5 account's engine.
+            if (session.paper == null) {
+                add(MenuAction("Account Guardian…") { propGuardSheetOpen = true })
+                add(MenuAction("Trade copier…") { copierSheetOpen = true })
+            }
             if (orders.isNotEmpty()) {
                 add(MenuAction("Cancel all pending (${orders.size})…") { requestBulkCancel(orders.map { ManagedTrade.from(it) }) })
             }
@@ -230,12 +234,12 @@ fun PositionsScreen(session: CoreSession, contentPadding: PaddingValues, onError
             onBulkCancel = ::requestBulkCancel,
             // The whole merged trade, whatever the list is filtered to.
             onGroup = { t, act -> groups.run(mergedTrades(session.state, t.first().ticket).ifEmpty { t }, act) },
-            onMerge = { groups.picking = it },
+            onMerge = if (session.paper != null) null else ({ groups.picking = it }),
             onSplit = { t -> scope.launch { groups.setMerged(mergedTrades(session.state, t.first().ticket).map { it.ticket }, false) } },
             onOpenEngine = onOpenEngine, onOpenHistory = onOpenHistory,
             topBanner = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PropGuardHudCard(session = session, onOpenSettings = { propGuardSheetOpen = true })
+                    if (session.paper == null) PropGuardHudCard(session = session, onOpenSettings = { propGuardSheetOpen = true })
                     if (positions.isNotEmpty() || orders.isNotEmpty()) {
                         HoldToFlattenButton(
                             enabled = writable,
@@ -245,7 +249,7 @@ fun PositionsScreen(session: CoreSession, contentPadding: PaddingValues, onError
                                 flattening = true
                                 scope.launch {
                                     runCatching { session.client.ordersBatch("emergency_flatten_and_disarm") }
-                                        .onSuccess { onInfo("Emergency kill-switch executed: all positions closed, pending orders cancelled, engine disarmed") }
+                                        .onSuccess { onInfo(session.paper?.let { "Everything on ${it.name} is closed and its waiting orders are cancelled. Your MT5 account was not touched." } ?: "Every trade is closed, waiting orders are cancelled and trading is off.") }
                                         .onFailure { onError(it) }
                                     flattening = false
                                     runCatching { session.refresh() }

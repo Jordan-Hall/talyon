@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import {RiskControls, riskPatch, validateRiskSettings, type RiskField} from './risk-controls';
 import { TradingPerformance } from "./performance";
 import { PortfolioResearch } from "./research";
-import { ModularAnalyticsAndScannerPanel, ModularGuardianPanel } from "./ModularDeskPanels";
+import { ModularAnalyticsAndScannerPanel } from "./ModularDeskPanels";
 import {
   ChannelRulesEditor,
   StrategyEditor,
@@ -13,7 +13,7 @@ import { GroupResult, hoursCopy } from "./backtest-result";
 import { backtestBody, liveFlowLine, startBalanceFor } from "./strategy-builder";
 import { hasCopies, splitFrom, strategiesPayload, strategyOrder, sweepBody, withCopies } from "./strategy-sessions";
 import { array } from "../api/decode";
-import { friendlyError } from "../api/http";
+import { friendlyError, Problem } from "../api/http";
 import { useApp } from "../app/context";
 import type { Me } from "../api/types";
 import { signalHistoryVisible } from "./history";
@@ -41,24 +41,33 @@ function text(value: Json | undefined) {
 }
 type Props = { api: Trading; ready: boolean; report: (e: unknown) => void };
 
+/** A part only the apps have reads as none here; any other failure is one. */
+function notHere(e: unknown): null {
+  if (e instanceof Problem) return null;
+  throw e;
+}
+
 export function TradingSignals({ api, ready, report }: Props) {
   const { hub, user } = useApp();
   const [historyAccess, setHistoryAccess] = useState<Me | null>(null);
   const [signals, setSignals] = useState<Document>({}),
     [settings, setSettings] = useState<Document>({}),
     [history, setHistory] = useState<Document[]>([]),
+    [here, setHere] = useState<boolean | null>(null),
     [busy, setBusy] = useState(false);
   async function load() {
     setHistoryAccess(null);
     const [s, c, h, access] = await Promise.all([
-      api.core("/signals", jsonObjectDecoder),
+      // Only the apps keep the waiting signals of a login held by the browser; the channel settings still work.
+      api.core("/signals", jsonObjectDecoder).catch(notHere),
       api.core("/settings", jsonObjectDecoder),
-      api.core("/signals/history", array(jsonObjectDecoder)),
+      api.core("/signals/history", array(jsonObjectDecoder)).catch(notHere),
       hub.me().catch(() => null),
     ]);
-    setSignals(s);
+    setHere(s !== null);
+    setSignals(s ?? {});
     setSettings(c);
-    setHistory(h);
+    setHistory(h ?? []);
     setHistoryAccess(access);
   }
   useEffect(() => {
@@ -98,10 +107,13 @@ export function TradingSignals({ api, ready, report }: Props) {
   }
   return (
     <section>
-      <TradingPerformance api={api} ready={ready} report={report} />
-      <ModularAnalyticsAndScannerPanel api={api} report={report} />
-      <h2>Waiting signals</h2>
-      {list(signals.pending).length === 0 && (
+      {here && <TradingPerformance api={api} ready={ready} report={report} />}
+      {here && <ModularAnalyticsAndScannerPanel api={api} report={report} />}
+      {here === false && (
+        <p className="notice">Signals are placed by the phone or computer app that trades this account, so they wait there for your answer. What you set here reaches it.</p>
+      )}
+      {here && <h2>Waiting signals</h2>}
+      {here && list(signals.pending).length === 0 && (
         <p>No signals waiting for approval.</p>
       )}
       {list(signals.pending).map((p) => (
@@ -158,7 +170,7 @@ export function TradingSignals({ api, ready, report }: Props) {
           onSaved={load}
         />
       ))}
-      <h2>Signal history</h2>
+      {here && <h2>Signal history</h2>}
       {history.filter((h) => signalHistoryVisible(h, user, historyAccess)).slice(0, 100).map((h, i) => (
         <article key={`${text(h.id)}:${i}`} className="trading-card">
           <b>{text(record(h.message).channel) || text(h.channel)}</b>
@@ -371,7 +383,6 @@ export function TradingSettings({
         </>
       ) : (
         <>
-          <ModularGuardianPanel api={api} ready={ready} report={report} />
           <RiskControls settings={settings} disabled={!ready || busy} onChange={updateRisk} />
         </>
       )}

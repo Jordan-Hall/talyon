@@ -65,7 +65,7 @@ public static class HubWords
     public static string Error(Exception e, string brand) => e switch
     {
         HubError { Code: 0 } => $"Cannot reach {brand}. Check your connection and try again.",
-        HubError { Error: "password_change_required" } => $"Choose your own password first: sign in to {brand} on the web or the phone app.",
+        HubError { Error: "password_change_required" } => "Choose your own password first: open Settings, then Sign-in and security.",
         HubError { Forbidden: true } h => $"Not allowed: {Capital(h.Error)}.",
         HubError h => Capital(h.Error).TrimEnd('.') + ".",
         _ => $"Something went wrong talking to {brand}.",
@@ -98,25 +98,30 @@ public sealed class HubClient : IHubAccounts
 
     public bool SignedIn => _auth?.SignedIn == true;
 
-    private async Task<string> ExecuteAsync(HttpMethod method, string path, string? body, string? token)
+    private Task<string> ExecuteAsync(HttpMethod method, string path, string? body, string? token, string? brand = null) =>
+        ExecuteAsync(method, path, body is null ? null : new StringContent(body, Encoding.UTF8, "application/json"), token, r => r.ReadAsStringAsync(), brand);
+
+    private async Task<T> ExecuteAsync<T>(HttpMethod method, string path, HttpContent? body, string? token, Func<HttpContent, Task<T>> read, string? brand = null)
     {
         using var request = new HttpRequestMessage(method, Base + path);
-        if (body is not null) request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+        request.Content = body;
         if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        // Which brand's admin this is for, when it is not the member's own. The hub refuses it to those who may not.
+        if (brand is not null) request.Headers.Add("X-Tenant", brand);
         int status;
         string text;
         try
         {
             using var response = await _http.SendAsync(request).ConfigureAwait(false);
             status = (int)response.StatusCode;
+            if (status is >= 200 and <= 299) return await read(response.Content).ConfigureAwait(false);
             text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException and not HubError)
         {
             throw new HubError(0, "could not reach the server");
         }
-        if (status is < 200 or > 299) throw new HubError(status, ErrorText(text, status));
-        return text;
+        throw new HubError(status, ErrorText(text, status));
     }
 
     /// <summary>The hub's own "error" sentence, or plain words for the status.</summary>
@@ -153,7 +158,9 @@ public sealed class HubClient : IHubAccounts
     private Task<string> PublicAsync(string path, string body) => ExecuteAsync(HttpMethod.Post, path, body, null);
 
     /// <summary>A signed-in call. A 401 refreshes the session once and repeats the call.</summary>
-    private async Task<string> AuthedAsync(HttpMethod method, string path, string? body = null)
+    private Task<string> AuthedAsync(HttpMethod method, string path, string? body = null) => AuthedAsync(token => ExecuteAsync(method, path, body, token));
+
+    private async Task<T> AuthedAsync<T>(Func<string, Task<T>> send)
     {
         var auth = _auth;
         if (auth is null || auth.State is not HubAuthState.SignedIn member) throw HubError.SignedOut("Sign in to use your account");
@@ -165,7 +172,7 @@ public sealed class HubClient : IHubAccounts
         RequireSession();
         try
         {
-            var text = await ExecuteAsync(method, path, body, token).ConfigureAwait(false);
+            var text = await send(token).ConfigureAwait(false);
             RequireSession();
             return text;
         }
@@ -174,7 +181,7 @@ public sealed class HubClient : IHubAccounts
             RequireSession();
             var refreshed = await auth.ForceRefreshAsync(token).ConfigureAwait(false);
             RequireSession();
-            var text = await ExecuteAsync(method, path, body, refreshed).ConfigureAwait(false);
+            var text = await send(refreshed).ConfigureAwait(false);
             RequireSession();
             return text;
         }
@@ -374,6 +381,68 @@ public sealed class HubClient : IHubAccounts
     }
 
     public Task DeleteAccessTokenAsync(long id) => AuthedAsync(HttpMethod.Delete, $"/v1/me/access-tokens/{id}");
+
+    /// <summary>The member's paper accounts.</summary>
+    public PaperApi Paper => new(AuthedAsync);
+
+    /// <summary>Any signed-in page of the hub's: its answer as JSON.</summary>
+    /// <summary>What the hub tells anyone, signed in or not.</summary>
+    public async Task<JsonNode?> PublicAsync(string path)
+    {
+        var text = await ExecuteAsync(HttpMethod.Get, path, null, null).ConfigureAwait(false);
+        try { return JsonNode.Parse(text); }
+        catch (JsonException) { throw new HubError(0, "the server's answer could not be read"); }
+    }
+
+    public async Task<JsonNode?> AskAsync(HttpMethod method, string path, JsonNode? body = null, string? brand = null)
+    {
+        var sent = body?.ToJsonString();
+        var text = await AuthedAsync(token => ExecuteAsync(method, path, sent, token, brand)).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        try { return JsonNode.Parse(text); }
+        catch (JsonException) { throw new HubError(0, "the server's answer could not be read"); }
+    }
+
+    /// <summary>A picture of the member's own, such as a journal screenshot.</summary>
+    public Task<byte[]> PictureAsync(string path) => path.StartsWith('/')
+        ? AuthedAsync(token => ExecuteAsync(HttpMethod.Get, path, null, token, r => r.ReadAsByteArrayAsync()))
+        : throw new HubError(0, "the picture could not be read");
+
+    /// <summary>A report the hub writes as plain text, such as a table for a spreadsheet.</summary>
+    public Task<string> TextAsync(string path, string? brand = null) => AuthedAsync(token => ExecuteAsync(HttpMethod.Get, path, null, token, brand));
+
+    public async Task<JsonNode?> SendPictureAsync(string path, byte[] picture, string type, HttpMethod? method = null, string? brand = null)
+    {
+        var text = await AuthedAsync(token =>
+        {
+            var content = new ByteArrayContent(picture);
+            content.Headers.ContentType = new MediaTypeHeaderValue(type);
+            return ExecuteAsync(method ?? HttpMethod.Post, path, content, token, r => r.ReadAsStringAsync(), brand);
+        }).ConfigureAwait(false);
+        try { return JsonNode.Parse(text); }
+        catch (JsonException) { throw new HubError(0, "the server's answer could not be read"); }
+    }
+
+    /// <summary>The platform's own candles for a market, oldest first. While its store does not answer, the public ones, which only go back so far.</summary>
+    public async Task<List<Bar>> BarsAsync(string symbol, string timeframe, int count, long? before)
+    {
+        var market = $"symbol={Uri.EscapeDataString(symbol)}&tf={Uri.EscapeDataString(timeframe)}";
+        try
+        {
+            return PublicFeedParser.ParseBars(await AuthedAsync(HttpMethod.Get,
+                $"/v1/market/bars?{market}&count={Math.Clamp(count, 1, 1000)}{(before is null ? "" : $"&before={before}")}").ConfigureAwait(false));
+        }
+        catch (HubError e) when (e.Code == 502)
+        {
+            List<Bar> bars;
+            try { bars = PublicFeedParser.ParseBars(await ExecuteAsync(HttpMethod.Get, $"/v1/public/market/bars?{market}&count=500", null, null).ConfigureAwait(false)); }
+            catch (HubError) { throw e; } // a market the public feed does not have
+            bars.RemoveAll(b => before is { } end && b.Time >= end);
+            // An empty answer would read as "there never were any".
+            if (bars.Count == 0) throw new HubError(502, "older candles for this market are not available right now. Try again later");
+            return bars.Count > count ? bars.GetRange(bars.Count - count, count) : bars;
+        }
+    }
 
     /// <summary>The member's own computers, whose AI answers here.</summary>
     public OwnComputers Computers => new(AuthedAsync);

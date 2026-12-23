@@ -16,6 +16,8 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
@@ -26,13 +28,14 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /** A failed core call: HTTP status plus the core's `error` code and detail. */
-class CoreError(val code: Int, val error: String, val detail: String) : java.io.IOException("$error: $detail") {
+class CoreError(val code: Int, val error: String, val detail: String) : java.io.IOException(if (error == "not_on_paper") detail else "$error: $detail") {
     val isLeaseHeld: Boolean get() = error == "lease_held_by"
     val isNotArmed: Boolean get() = error == "not_armed"
 }
@@ -42,7 +45,15 @@ class CoreError(val code: Int, val error: String, val detail: String) : java.io.
  * phone (loopback, random port) or on the desk/VPS (tailnet URL). Mirrors the
  * HTTP/SSE API in crates/talyon-core/src/api.rs.
  */
-class CoreClient(private val baseUrl: String, private val token: String = "", private val expectedAccount: TradingAccount? = null) {
+class CoreClient(
+    private val baseUrl: String,
+    private val token: String = "",
+    private val expectedAccount: TradingAccount? = null,
+    /** Set for a paper account: everything is answered there and nothing leaves for an engine. */
+    val desk: LocalDesk? = null,
+    /** The account a person's own orders on this client are for ([AccountInUse]); null for the background, which has no screen. */
+    private val byHandFor: String? = desk?.key,
+) {
 
     val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true; explicitNulls = false }
     private val jsonType = "application/json; charset=utf-8".toMediaType()
@@ -86,12 +97,30 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
     private suspend fun call(request: Request): String {
         // A write (an order, a close, a setting) holds off an app update until it is answered.
         val write = request.method != "GET"
+        // Last thing before it leaves: is this still the account the trader is on? No switch can come between.
+        val byHand = byHandFor != null && AccountInUse.byHand(request.method, request.url.encodedPath.removePrefix(basePath))
+        if (byHand) AccountInUse.begin(byHandFor!!)
         if (write) WritesInFlight.begin()
         try {
-            return send(request)
+            return if (desk != null) desk.answer(request.method, pathOf(request), textOf(request)) else send(request)
         } finally {
             if (write) WritesInFlight.end()
+            if (byHand) AccountInUse.end()
         }
+    }
+
+    private val basePath: String get() = url("/").toHttpUrlOrNull()?.encodedPath.orEmpty().trimEnd('/')
+    private fun pathOf(request: Request): String = request.url.encodedPath.removePrefix(basePath) + (request.url.encodedQuery?.let { "?$it" } ?: "")
+    private fun textOf(request: Request): String? = request.body?.let { b -> okio.Buffer().also { b.writeTo(it) }.readUtf8() }
+
+    /** For what goes round [call]: none of it exists on a paper account. */
+    private fun engineOnly() { if (desk != null) throw CoreError(404, "not_on_paper", "That isn't available on a paper account.") }
+
+    /** What a paper chart asks of the MT5 account's engine: reading, working out, and the trader's own lines ([LocalDesk] decides which). */
+    internal suspend fun forward(method: String, pathAndQuery: String, body: String?): String {
+        val path = pathAndQuery.substringBefore('?')
+        if (method != "GET" && (path.startsWith("/drawings") || path.startsWith("/alerts"))) checkWriteAccount()
+        return call(req(pathAndQuery).method(method, if (method == "GET") null else body?.toRequestBody(jsonType) ?: if (method == "DELETE") null else "{}".toRequestBody(jsonType)).build())
     }
 
     private suspend fun send(request: Request): String = suspendCancellableCoroutine { continuation ->
@@ -255,11 +284,11 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
     /** Verify a BYOK AI provider key / endpoint with a lightweight ping. */
     suspend fun studyCatalogue(): List<StudyInfoDto> {
         val root = json.parseToJsonElement(call(req("/chart/studies/catalogue").get().build())).jsonObject
-        return root["studies"]?.let { json.decodeFromJsonElement(ListSerializer(StudyInfoDto.serializer()), it) }.orEmpty().filter { it.listed }
+        return root["studies"]?.let { json.decodeFromJsonElement(ListSerializer(StudyInfoDto.serializer()), it) }.orEmpty()
     }
 
-    /** Draws studies by their catalogue [keys]. One that fails costs only itself. */
-    suspend fun chartStudies(bars: List<CoreBar>, keys: List<String>): ChartStudiesResponse {
+    /** Draws studies by their [specs]: `{"key":"mfi"}` for the usual one, or a whole one of the catalogue's. One that fails costs only itself. */
+    suspend fun chartStudies(bars: List<CoreBar>, specs: List<JsonObject>): ChartStudiesResponse {
         val body = buildJsonObject {
             putJsonArray("bars") {
                 for (b in bars) {
@@ -269,7 +298,7 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
                     })
                 }
             }
-            putJsonArray("specs") { for (k in keys) add(buildJsonObject { put("key", k) }) }
+            putJsonArray("specs") { for (s in specs) add(s) }
         }
         val answer = call(req("/chart/studies").post(body.toString().toRequestBody(jsonType)).build())
         return json.decodeFromString(ChartStudiesResponse.serializer(), answer)
@@ -417,9 +446,9 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
         return json.parseToJsonElement(post("/orders/batch", body.toString())).jsonObject
     }
 
-    suspend fun flipPosition(ticket: Long, rrMultiple: Double = 2.0, dryRun: Boolean = false): JsonObject =
+    suspend fun flipPosition(ticket: Long, dryRun: Boolean = false): JsonObject =
         json.parseToJsonElement(post("/positions/$ticket/flip", buildJsonObject {
-            put("rr_multiple", rrMultiple); put("dry_run", dryRun)
+            put("dry_run", dryRun)
         }.toString())).jsonObject
 
     suspend fun trailPreview(ticket: Long, modeJson: JsonObject, apply: Boolean = false): JsonObject =
@@ -526,6 +555,13 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
         return result.getOrThrow()
     }
 
+    /**
+     * Send a new order the trader placed by hand. With no stop it goes the way
+     * that allows that; the trader's own rules are checked either way.
+     */
+    suspend fun placeByHand(command: JsonObject, riskCash: Double? = null, id: String = UUID.randomUUID().toString()): BrokerResult =
+        if (CoreCommands.withoutStop(command)) oneClick(command, id) else mutate(command, id, riskCash)
+
     suspend fun oneClick(command: JsonObject, id: String = UUID.randomUUID().toString()): BrokerResult {
         val body = buildJsonObject { put("client_mutation_id", id); put("command", command) }
         return timed { json.decodeFromString(BrokerResult.serializer(), post("/one-click", body.toString())) }
@@ -535,6 +571,8 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
 
     /** The rulebook: rules in force and changes waiting. An older engine answers 404. */
     suspend fun rulebook(): RulebookView = json.decodeFromString(RulebookView.serializer(), get("/rulebook"))
+    /** A paper account's own rules alone, without the MT5 account's that hold there too. */
+    suspend fun ownRulebook(): RulebookView = json.decodeFromString(RulebookView.serializer(), get("/rulebook?own=true"))
     /** Rules typed in plain English, read into fixed rules. Saves nothing. */
     suspend fun readRulebook(text: String): RulebookReading =
         json.decodeFromString(RulebookReading.serializer(), post("/rulebook/read", buildJsonObject { put("text", JsonPrimitive(text)) }.toString()))
@@ -544,6 +582,10 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
     /** Add one rule, exactly as read. It starts at once. */
     suspend fun addRule(rule: JsonObject): RulebookView =
         json.decodeFromString(RulebookView.serializer(), post("/rulebook/rules", rule.toString()))
+    /** A rule set on another device: it keeps its id and the age it has there. An older engine answers 404. */
+    suspend fun adoptRule(rule: JsonObject) { post("/rulebook/synced/rules", rule.toString()) }
+    /** A change already waiting on another device (id, to, requested_ms, effective_ms): its wait goes on here. An older engine answers 404. */
+    suspend fun adoptRuleChange(change: JsonObject) { post("/rulebook/synced/changes", change.toString()) }
     /** Replaces rule [id]: at once in its first 24 hours, else as a change that waits. */
     suspend fun changeRule(id: String, rule: JsonObject): RulebookView =
         json.decodeFromString(RulebookView.serializer(), put("/rulebook/rules/${component(id)}", rule.toString()))
@@ -706,6 +748,7 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
     suspend fun telegramStatus(): TelegramStatus = json.decodeFromString(TelegramStatus.serializer(), get("/telegram"))
     suspend fun telegramAction(payload: JsonObject): TelegramStatus = json.decodeFromString(TelegramStatus.serializer(), post("/telegram", payload.toString()))
     suspend fun portfolioReplay(payload: String): JsonObject = withContext(Dispatchers.IO) {
+        engineOnly()
         val researchClient = writeClient.newBuilder().readTimeout(180, TimeUnit.SECONDS).build()
         researchClient.newCall(req("/research/portfolio").post(payload.toRequestBody(jsonType)).build()).execute().use { r ->
             val body = r.body?.string().orEmpty()
@@ -795,6 +838,8 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
      */
     suspend fun adoptSetups(recommended: Map<Long, JsonObject>, records: SetupLedger): Map<Long, SetupStep.Offer> {
         val offers = mutableMapOf<Long, SetupStep.Offer>()
+        // How each channel is read comes first, whatever the owner has changed.
+        runCatching { putReading(recommended) }
         for ((id, setup) in recommended) {
             val settings = runCatching { rawSettings() }.getOrNull() ?: break
             when (val step = SetupAdoption.decide(settings, id, setup, records.applied(engineKey, id), records.dismissed(engineKey, id))) {
@@ -805,6 +850,14 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
             }
         }
         return offers
+    }
+
+    /** Channels whose reader this client has already made sure of on its engine. */
+    internal val readersDone: MutableSet<Long> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Each of these channels read the way the hub says ([SetupAdoption.reading]); written only when something was wrong. */
+    suspend fun putReading(recommended: Map<Long, JsonObject>) {
+        SetupAdoption.reading(rawSettings(), recommended)?.let { putRaw(it) }
     }
 
     /** An offered setup taken by the owner: on the channel, its mode unchanged, and remembered as applied. */
@@ -912,6 +965,7 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
      * evidence on the strategy. It takes a minute or two, so it waits longer than a write.
      */
     suspend fun walkForward(id: String): WalkForward = withContext(Dispatchers.IO) {
+        engineOnly()
         checkWriteAccount()
         val slow = writeClient.newBuilder().readTimeout(300, TimeUnit.SECONDS).callTimeout(310, TimeUnit.SECONDS).build()
         slow.newCall(req("/strategies/$id/walkforward").post("{}".toRequestBody(jsonType)).build()).execute().use { r ->
@@ -923,6 +977,7 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
 
     /** A POST that may take minutes (several replays), so it waits longer than a write. */
     private suspend fun slowPost(path: String, payload: String): String = withContext(Dispatchers.IO) {
+        engineOnly()
         checkWriteAccount()
         val slow = writeClient.newBuilder().readTimeout(300, TimeUnit.SECONDS).callTimeout(310, TimeUnit.SECONDS).build()
         slow.newCall(req(path).post(payload.toRequestBody(jsonType)).build()).execute().use { r ->
@@ -1026,6 +1081,7 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
 
     /** Stream a file from the engine straight to disk (the APK is tens of MB). */
     suspend fun download(path: String, into: java.io.File): Unit = withContext(Dispatchers.IO) {
+        engineOnly()
         streamClient.newCall(req(path).get().build()).execute().use { resp ->
             if (!resp.isSuccessful) fail(resp.code, resp.body?.string().orEmpty())
             val body = resp.body ?: error("empty response")
@@ -1110,7 +1166,7 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
      * `/events` as a cold Flow. Cancelling the collector closes the stream; the
      * caller re-collects to reconnect. The first event is always a snapshot.
      */
-    fun events(): Flow<CoreEvent> = flow {
+    fun events(): Flow<CoreEvent> = desk?.events() ?: flow {
         val resp = streamClient.newCall(req("/events").get().build()).execute()
         if (!resp.isSuccessful) fail(resp.code, resp.body?.string().orEmpty())
         resp.body?.source()?.use { source ->
@@ -1146,6 +1202,11 @@ class CoreClient(private val baseUrl: String, private val token: String = "", pr
 
 /** Builders for the core's tagged command JSON. */
 object CoreCommands {
+    /** A new order with no stop. A stop-limit order always needs one. */
+    fun withoutStop(command: JsonObject): Boolean =
+        (command["sl"] as? JsonPrimitive)?.doubleOrNull == 0.0 &&
+            (command["kind"] as? JsonPrimitive)?.contentOrNull?.endsWith("stop_limit") != true
+
     fun market(symbol: String, buy: Boolean, volume: Double, sl: Double, tp: Double, comment: String = "") = buildJsonObject {
         put("type", "market"); put("symbol", symbol); put("side", if (buy) "buy" else "sell")
         put("volume", volume); put("sl", sl); put("tp", tp); put("comment", comment)

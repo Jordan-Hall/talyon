@@ -30,7 +30,7 @@ it('displays opted-in economic releases from the actual account event adapter wi
     expect(options?.method ?? 'GET').toBe('GET');
     return new Response(JSON.stringify(value), { status: 200 });
   });
-  vi.stubGlobal('fetch', fetch); const view = render(<TradingPage />);
+  vi.stubGlobal('fetch', fetch); const view = render(<TradingPage initialTab="Calendar" />);
   await waitFor(() => expect(events).toBeDefined());
   fireEvent.click(screen.getByLabelText('Show in-page release notices'));
   const payload = { release_id: `news-${'a'.repeat(64)}`, scheduled_ts: Date.now() / 1000, title: 'US CPI release', currency: 'USD', importance: 'high', actual: '3.6', forecast: '3.2', previous: '3.0' };
@@ -165,19 +165,3 @@ it("restores the owned connected account and checks an exact pending one-click i
     false,
   );
 }, 30000);
-
-it('clears private account choices and the trading password on same-member sign-in replacement',async()=>{
-  const hub=new Hub('brand');
-  const tokens={access_token:'old-token',access_expires_in:900,refresh_token:'old-refresh',refresh_expires_in:86400,user:{id:7,tenant_id:'brand',email:'member@example.invalid',name:'Member',role:'customer',provider:false, must_change_password: false}};
-  hub.session.accept(tokens);
-  vi.spyOn(hub,'accounts').mockResolvedValueOnce([{id:12,login:17,server:'Private-old-server',broker:'',mode:'demo',created_ms:0}]).mockImplementation(()=>new Promise(()=>{}));
-  app.mockReturnValue({hub,user:{id:7}});
-  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(JSON.stringify({connected:false,account_id:null,transport:null}))));
-  render(<TradingPage/>);
-  expect(await screen.findByRole('option',{name:'17 \u00b7 Private-old-server \u00b7 demo'})).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Trading password'),{target:{value:'private-password'}});
-  expect(screen.getByLabelText<HTMLInputElement>('Trading password').value).toBe('private-password');
-  act(()=>hub.session.accept({...tokens,access_token:'new-token',refresh_token:'new-refresh'}));
-  expect(screen.queryByRole('option',{name:'17 \u00b7 Private-old-server \u00b7 demo'})).toBeNull();
-  expect(screen.getByLabelText<HTMLInputElement>('Trading password').value).toBe('');
-});

@@ -65,6 +65,7 @@ fun RulesScreen(session: CoreSession, contentPadding: PaddingValues, onError: (T
     }
 
     Column(Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsSearch(SettingsIndex.page("Rules and trade management"), spacing = 8.dp) {
         // Your own rules over every trade, by hand or automatic: tighter now, looser after 24 hours.
         RulebookSection(session, onError, onInfo)
         Hint("These run on every tick, even with the app closed. Each market follows the default unless you give it its own.")
@@ -193,7 +194,7 @@ fun RulesScreen(session: CoreSession, contentPadding: PaddingValues, onError: (T
         }
 
         // Chart markup tuning is rarely changed, so it sits under More options.
-        MoreOptions {
+        MoreOptions(name = "Automatic markup") {
             SectionTitle("Automatic markup")
             Hint("How the app finds swings, levels and lines. Fewer, wider swings on a higher timeframe; more sensitive on a lower one.")
             NumberField("Swing needs N bars either side", s.markup.swingLeft.toDouble()) { v ->
@@ -246,6 +247,7 @@ fun RulesScreen(session: CoreSession, contentPadding: PaddingValues, onError: (T
                 }.onSuccess { settings = it; dirty = false; onInfo("Rules saved") }.onFailure(onError)
             }
         }, enabled = dirty, modifier = Modifier.fillMaxWidth()) { Text(if (dirty) "Save rules" else "Saved") }
+        }
     }
 }
 
@@ -253,7 +255,7 @@ fun RulesScreen(session: CoreSession, contentPadding: PaddingValues, onError: (T
 @Composable
 private fun Section(title: String, enabled: Boolean, onEnabled: (Boolean) -> Unit, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().settingSpot(title).padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             Switch(checked = enabled, onCheckedChange = onEnabled)
         }

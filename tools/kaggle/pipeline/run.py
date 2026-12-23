@@ -216,7 +216,11 @@ def gate_rows(out: Path) -> list[tuple[str, bool, str]]:
         p = out / f"{prof}.json"
         if p.exists():
             m = json.loads(p.read_text())
-            ok, why = gate(m.get("holdout_calls", 0), m.get("holdout_pf", 0.0), m.get("holdout_net_r", 0.0), [], None)
+            folds = (m.get("walk_forward") or {}).get("folds")
+            ok, why = gate(m.get("holdout_calls", 0), m.get("holdout_pf", 0.0), m.get("holdout_net_r", 0.0), [], folds)
+            if ok and not folds:
+                # One lucky stretch passed swing.json while year by year it lost.
+                ok, why = False, "no yearly results: run tools/walk_forward_swing.py --attach on it first"
             if ok and not (0 < m.get("holdout_logloss", 0) < m.get("baseline_logloss", 0)):
                 ok, why = False, "predicts no better than base rates"
             rows.append((p.name, ok, why))

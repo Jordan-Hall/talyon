@@ -24,7 +24,7 @@ public final class NativeProfileImportReviews {
         let entry = Entry(token: UUID().uuidString.lowercased(), profile: profile, member: member,
                           tenant: tenant, session: session, created: elapsedMs)
         let metadata = try JSONSerialization.data(withJSONObject: ["token": entry.token,
-            "server": profile.server, "broker": profile.broker, "tenant": tenant, "expires_in_ms": Self.ttlMs])
+            "server": profile.server, "broker": profile.broker, "tenant": tenant, "expires_in_ms": Self.ttlMs] as [String: Any])
         pending = entry
         return metadata
     }

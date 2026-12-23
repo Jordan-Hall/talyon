@@ -1,0 +1,30 @@
+app-id: com.talyon.desktop
+runtime: org.gnome.Platform
+runtime-version: '47'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: talyon-desktop
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --talk-name=org.freedesktop.secrets
+modules:
+  - name: talyon-desktop
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      # The parts it is built from are downloaded as it is built.
+      build-args:
+        - --share=network
+    build-commands:
+      - cargo build --manifest-path desktop/linux/Cargo.toml --release --locked --features native-gtk
+      - install -Dm755 desktop/linux/target/release/talyon-desktop /app/bin/talyon-desktop
+      - install -Dm644 desktop/linux/packaging/com.talyon.desktop.desktop /app/share/applications/com.talyon.desktop.desktop
+      - install -Dm644 design/brands/talyon/app-icon.svg /app/share/icons/hicolor/scalable/apps/com.talyon.desktop.svg
+    sources:
+      - type: dir
+        path: ../../..

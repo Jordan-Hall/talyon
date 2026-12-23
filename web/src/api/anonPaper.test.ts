@@ -35,6 +35,15 @@ test("a stop fills at the price there is, a target at its own", () => {
   expect(b!.recent_trades[0]!.exit_price).toBe(2520);
 });
 
+test("a stop and target are never demanded, and breakeven never closes a losing trade", () => {
+  const [open] = AnonPaperStore.placeOrder(id(), { symbol: "XAUUSD", side: "buy", volume: 0.1 }, [gold(2500)]);
+  expect(open!.positions[0]).toMatchObject({ volume: 0.1, sl: 0, tp: 0 });
+  const pos = open!.positions[0]!.id;
+  expect(() => AnonPaperStore.moveToBreakeven(id(), pos, [gold(2499)])).toThrow(/not in profit/);
+  expect(AnonPaperStore.moveToBreakeven(id(), pos, [gold(2510)])[0]!.positions[0]!.sl).toBeCloseTo(2500.3);
+  expect(() => AnonPaperStore.placeOrder(id(), { symbol: "XAUUSD", side: "buy", risk_pct: 1 }, [gold(2500)])).toThrow(/needs a stop/);
+});
+
 test("a position with no price has no profit and judges no limit", () => {
   AnonPaperStore.placeOrder(id(), order, [gold(2500)]);
   const [a] = AnonPaperStore.tick([]).accounts;

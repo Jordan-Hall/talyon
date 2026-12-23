@@ -106,7 +106,7 @@ fun DrawScope.drawIndicators(model: ChartModel) {
     if (to <= from) return
 
     for (ind in model.indicators) {
-        if (ind.id in model.hiddenStudies) continue
+        if (model.isHidden(ChartHidden.of(ind))) continue
         val colour = model.colorOf(ind)
         when (ind.kind) {
             Indicator.VWAP -> {
@@ -121,8 +121,9 @@ fun DrawScope.drawIndicators(model: ChartModel) {
             Indicator.BB -> {
                 val mid = model.cache.ready("bb-mid:${ind.period}", s.version) ?: continue
                 val sd = model.cache.ready("bb-sd:${ind.period}", s.version) ?: continue
-                polyline(st, from, to) { i -> mid.at(i) + 2 * sd.at(i) }?.let { drawPath(it, colour.copy(alpha = 0.55f), style = Stroke(model.widthOf(ind, 1.2f))) }
-                polyline(st, from, to) { i -> mid.at(i) - 2 * sd.at(i) }?.let { drawPath(it, colour.copy(alpha = 0.55f), style = Stroke(model.widthOf(ind, 1.2f))) }
+                val wide = StudyValues.deviations(model.studyValues)
+                polyline(st, from, to) { i -> mid.at(i) + wide * sd.at(i) }?.let { drawPath(it, colour.copy(alpha = 0.55f), style = Stroke(model.widthOf(ind, 1.2f))) }
+                polyline(st, from, to) { i -> mid.at(i) - wide * sd.at(i) }?.let { drawPath(it, colour.copy(alpha = 0.55f), style = Stroke(model.widthOf(ind, 1.2f))) }
                 polyline(st, from, to) { i -> mid.at(i) }?.let { drawPath(it, colour.copy(alpha = 0.35f), style = Stroke(1f)) }
             }
             else -> {
@@ -158,7 +159,7 @@ internal fun polyline(st: ChartState, from: Int, to: Int, value: (Int) -> Double
 
 /** Legend text for the top-left of the chart, e.g. "EMA 21 · EMA 50". */
 fun indicatorLegend(model: ChartModel): List<Pair<String, Color>> =
-    model.indicators.map { it.label to model.colorOf(it) }
+    model.indicators.map { StudyValues.name(it, model.studyValues) to model.colorOf(it) }
 
 /**
  * VWAP from each broker day ([week] false) or Monday, and its volume-weighted

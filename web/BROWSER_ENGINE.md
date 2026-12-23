@@ -5,8 +5,40 @@ browser-owned execution, risk and recovery contract while retaining their
 different broker transports. Selecting either engine must keep broker
 credentials, trade requests and trade receipts local to that browser account.
 Hub remains responsible for CRM and opt-in chart collaboration.
-The generated WASM modules are verified, but the application has not yet
-installed the execution provider described below.
+
+## What the site uses today
+
+This section is current. The sections after it record how the parts were built;
+where they differ from this one, this one is right.
+
+One desk serves every page: `trading/desk.ts` (`useDesk`, `useDeskLive`) over
+`trading/desk-store.ts`, which holds the login. The Accounts sheet
+(`components/AccountsSheet.tsx`) is the only place accounts are added, logged in
+to, armed and removed. `/trade/local` is gone and redirects there.
+
+- **Login.** The browser speaks native MT5. It cannot open a TCP socket, so the
+  bytes pass through the hub's `/v1/trading/native-tunnel`, already encrypted between
+  the browser and the broker. The hub sees neither the password nor the orders.
+  WebTerminal is not offered. A refused login is never sent again by itself; a
+  dropped line is picked up with the password kept in memory only, unless a
+  one-time code was needed. Self-hosters who set `allow_server_trading` let the
+  hub keep the login instead (`hosted`).
+- **Orders.** `api/browser-desk.ts` answers `/state`, `/watch`, `/bars`,
+  `/deals`, `/mutate`, `/one-click`, `/execution/trade-action`, `/arm`,
+  `/disarm`, `/settings`, `/trade-groups`, `/rulebook`, `/propguard` and the
+  emergency `/orders/batch`. Checks run in Rust (`gd_core`, `wasm_policy/desk.rs`),
+  the same code as the apps. An order is written down before it is sent, an
+  unanswered one blocks the next until the broker's records settle it, and one
+  `client_mutation_id` is never placed twice. No stop or target is required
+  unless one of the trader's own rules asks for it.
+- **Not in the browser.** Auto signals, strategies, breakeven, trailing, tests
+  and the copier run in the apps only. `automates(link)` says which kind of
+  login this is, and the pages word themselves by it.
+- **Paper accounts** go through the same `BrowserDesk`, with the hub as the
+  broker (`api/paper-desk.ts`).
+
+After changing `gd_core` or the codec, rebuild the modules with
+`node tools/build-browser-wasm.mjs --release gd_core mt5_native`.
 
 `Trading(hub, runtime)` explicitly selects browser-owned account execution. With a
 runtime installed, account lifecycle calls, `/core/*` operations and account

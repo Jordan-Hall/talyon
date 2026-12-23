@@ -2,9 +2,7 @@ import { useMemo, useState } from "react";
 import { Problem } from "../api/http";
 import { Security } from "../api/security";
 import { useApp } from "../app/context";
-import { Link } from "../app/router";
-import { AccessTokens } from "./accessTokens";
-import { OwnComputers } from "./computers";
+import { SignOut } from "./account";
 import {
   ErrorNote,
   Field,
@@ -155,9 +153,6 @@ function SecuritySettings() {
   ].includes(editing.kind);
   return (
     <Page title="Sign-in and security">
-      <p>
-        <Link to="/account">Your account</Link>
-      </p>
       {notice && <Notice>{notice}</Notice>}
       {status.state === "loading" && <Loading what="your security settings" />}
       {status.state === "failed" && (
@@ -217,8 +212,7 @@ function SecuritySettings() {
           )}
         </div>
       )}
-      {editing.kind === "none" && <AccessTokens />}
-      {editing.kind === "none" && <OwnComputers />}
+      {editing.kind === "none" && <SignOut />}
       {editing.kind === "codes" && (
         <section className="card">
           <h2>Save your recovery codes</h2>

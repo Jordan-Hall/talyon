@@ -15,6 +15,18 @@ pub fn native_bar_history_json(body: &[u8], symbol: &str) -> Result<String, JsVa
         .map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
+/// One history answer as chart candles of `frame` seconds, times in UTC.
+#[wasm_bindgen]
+pub fn native_chart_bars_json(
+    body: &[u8],
+    symbol: &str,
+    frame: i32,
+    offset_seconds: i32,
+) -> Result<String, JsValue> {
+    crate::browser_history::chart_bars_json(body, symbol, frame.into(), offset_seconds.into())
+        .map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
 #[wasm_bindgen]
 pub fn native_bar_month_request(
     symbol: &str,
@@ -25,6 +37,33 @@ pub fn native_bar_month_request(
     crate::browser_history::valid_symbol(symbol)
         .and_then(|_| crate::subscription::bar_month_request(symbol, year, month, day))
         .map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+/// The body of a deal-history read (command 101), broker-clock seconds.
+#[wasm_bindgen]
+pub fn native_deal_history_request(from: f64, to: f64) -> Result<Vec<u8>, JsValue> {
+    if [from, to]
+        .iter()
+        .any(|v| !v.is_finite() || v.fract() != 0.0 || v.abs() > 9_007_199_254_740_991.0)
+    {
+        return Err(JsValue::from_str(
+            "deal history times must be whole seconds",
+        ));
+    }
+    crate::browser_deals::request(from as i64, to as i64)
+        .map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn native_deal_history_json(body: &[u8]) -> Result<String, JsValue> {
+    crate::browser_deals::deals_json(body).map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+/// The body that follows exactly these markets' prices (command 105). The broker answers with
+/// quote messages, not with a reply to this command.
+#[wasm_bindgen]
+pub fn native_quote_subscription(ids: &[i32]) -> Result<Vec<u8>, JsValue> {
+    crate::browser_deals::subscription(ids).map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
 #[wasm_bindgen]
@@ -292,6 +331,26 @@ impl NativeReadSession {
     pub fn quote_prices_json(&mut self) -> Result<String, JsValue> {
         self.session
             .quote_prices_json()
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+    /// The account as the engine writes it (`AccountSnapshot`). `only` names the markets whose
+    /// details are wanted; empty means all. Traded markets are always there.
+    pub fn desk_snapshot_json(&self, now_ms: f64, only: Vec<String>) -> Result<String, JsValue> {
+        self.session
+            .desk_snapshot_json(now_ms as i64, &only)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+    /// Market ids for `native_quote_subscription`: these names, every open trade, and the pairs
+    /// that turn their money into the account's.
+    pub fn desk_follow(&self, names: Vec<String>) -> Result<Vec<i32>, JsValue> {
+        self.session
+            .desk_follow(&names)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+    /// `[{symbol, time_ms, bid, ask}]` for every price that moved since the last call, in UTC.
+    pub fn take_desk_ticks_json(&mut self) -> Result<String, JsValue> {
+        self.session
+            .take_desk_ticks_json()
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
     pub fn account_json(&mut self) -> Result<String, JsValue> {

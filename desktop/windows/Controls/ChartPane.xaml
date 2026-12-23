@@ -4,101 +4,109 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:Kedge.Desktop.Windows.Controls">
 
-    <Grid Background="{ThemeResource KBackgroundBrush}" SizeChanged="OnToolbarSizeChanged">
+    <Grid Background="{ThemeResource KBackgroundBrush}" SizeChanged="OnToolbarSizeChanged" KeyboardAcceleratorPlacementMode="Hidden">
+        <!-- On the pane and not on a button: a key it has no use for would press the button. -->
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="Z" Modifiers="Control" Invoked="OnUndoKey" />
+            <KeyboardAccelerator Key="Y" Modifiers="Control" Invoked="OnRedoKey" />
+            <KeyboardAccelerator Key="Delete" Invoked="OnDeleteKey" />
+            <KeyboardAccelerator Key="Escape" Invoked="OnEscapeKey" />
+            <KeyboardAccelerator Key="N" Modifiers="Control" Invoked="OnNewWindowKey" />
+        </Grid.KeyboardAccelerators>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- One slim toolbar: the market and its candle, the live price, then the window button. -->
-        <Grid Grid.Row="0" Padding="12,8" ColumnSpacing="10"
+        <!-- One row: the market with its account, the timeframe with its candle, then the buttons and the menu. -->
+        <Grid Grid.Row="0" Padding="12,6" ColumnSpacing="8"
               BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="0,0,0,1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <ComboBox x:Name="SymbolBox" Grid.Column="0" MinWidth="190" VerticalAlignment="Center"
-                      AutomationProperties.Name="Choose market" ToolTipService.ToolTip="Choose market"
-                      SelectionChanged="OnSymbolChanged" />
-            <ComboBox x:Name="TimeframeBox" Grid.Column="1" MinWidth="84" VerticalAlignment="Center"
-                      SelectionChanged="OnTimeframeChanged" />
-            <TextBlock x:Name="CountdownText" Grid.Column="2" VerticalAlignment="Center" MinWidth="44"
-                       FontSize="13" Foreground="{ThemeResource KTextMutedBrush}" />
+            <Button x:Name="MarketButton" Grid.Column="0" MinWidth="170" Padding="12,4,10,5" HorizontalContentAlignment="Stretch">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock x:Name="MarketText" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="220" />
+                        <TextBlock x:Name="AccountText" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="220" Foreground="{ThemeResource KTextMutedBrush}" />
+                    </StackPanel>
+                    <FontIcon Grid.Column="1" Glyph="&#xE70D;" FontSize="10" />
+                </Grid>
+                <Button.Flyout>
+                    <Flyout x:Name="MarketFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnMarketsOpening" Opened="OnMarketsOpened">
+                        <StackPanel Spacing="8" Width="300">
+                            <Border x:Name="MarketAccount" />
+                            <TextBox x:Name="MarketSearch" PlaceholderText="Search markets" AutomationProperties.Name="Search markets"
+                                     TextChanged="OnMarketSearch" KeyDown="OnMarketSearchKey" />
+                            <ListView x:Name="MarketList" MaxHeight="360" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="OnMarketPicked"
+                                      AutomationProperties.Name="Markets" />
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
+            <Button x:Name="TimeframeButton" Grid.Column="1" MinWidth="86" Padding="12,4,10,5" HorizontalContentAlignment="Stretch">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock x:Name="TimeframeText" FontWeight="SemiBold" />
+                        <TextBlock x:Name="CountdownText" FontSize="12" Foreground="{ThemeResource KTextMutedBrush}" />
+                    </StackPanel>
+                    <FontIcon Grid.Column="1" Glyph="&#xE70D;" FontSize="10" />
+                </Grid>
+                <Button.Flyout>
+                    <MenuFlyout x:Name="TimeframeFlyout" Placement="BottomEdgeAlignedLeft" />
+                </Button.Flyout>
+            </Button>
 
-            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" Margin="8,0,0,0">
+            <!-- Only where the window has room to spare: the chart's own price tag always shows it. -->
+            <StackPanel x:Name="PricePart" Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" Margin="8,0,0,0">
                 <TextBlock x:Name="PriceText" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"
                            Foreground="{ThemeResource KTextBrush}" Text="—" />
                 <TextBlock x:Name="ChangeText" FontSize="13" VerticalAlignment="Center"
                            ToolTipService.ToolTip="Change since the previous day's close" />
             </StackPanel>
 
-            <TextBlock x:Name="BidAskText" Grid.Column="5" VerticalAlignment="Center" FontSize="12"
-                       Foreground="{ThemeResource KTextMutedBrush}" />
-
-            <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <Button AutomationProperties.Name="Saved views" ToolTipService.ToolTip="Save this chart, or open one you saved on any of your apps">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon Glyph="&#xE8A9;" FontSize="14" />
-                        <TextBlock x:Name="ViewsLabel" Text="Views" />
-                    </StackPanel>
-                    <Button.Flyout>
-                        <Flyout x:Name="ViewsFlyout" Placement="BottomEdgeAlignedRight" Opening="OnViewsOpening" />
-                    </Button.Flyout>
-                </Button>
-                <Button AutomationProperties.Name="Indicators and chart style" ToolTipService.ToolTip="Indicators and chart style">
+            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Button x:Name="StudiesButton" AutomationProperties.Name="Studies" ToolTipService.ToolTip="Studies and scripts on this chart">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE9D9;" FontSize="14" />
                         <TextBlock x:Name="StudiesLabel" Text="Studies" />
                     </StackPanel>
                     <Button.Flyout>
-                        <Flyout Placement="BottomEdgeAlignedRight" Opening="OnStudiesOpening">
+                        <Flyout x:Name="StudiesFlyout" Placement="BottomEdgeAlignedRight" Opening="OnStudiesOpening">
                             <StackPanel Spacing="6" Width="300">
-                                <ComboBox x:Name="StyleBox" Header="Candles" HorizontalAlignment="Stretch" SelectionChanged="OnViewChoice">
-                                    <x:String>Candles</x:String>
-                                    <x:String>Hollow candles</x:String>
-                                    <x:String>Heikin Ashi</x:String>
-                                    <x:String>Line</x:String>
-                                </ComboBox>
-                                <ComboBox x:Name="CompareBox" Header="Compare with" HorizontalAlignment="Stretch" SelectionChanged="OnViewChoice" />
-                                <TextBlock x:Name="CompareNote" FontSize="12" TextWrapping="Wrap" MaxWidth="240"
-                                           Foreground="{ThemeResource KTextMutedBrush}" Text="Both start level at the left edge" />
-                                <CheckBox x:Name="Ema20Box" Content="EMA 20" Click="OnViewChoice" />
-                                <CheckBox x:Name="Ema50Box" Content="EMA 50" Click="OnViewChoice" />
-                                <CheckBox x:Name="Ema200Box" Content="EMA 200" Click="OnViewChoice" />
-                                <CheckBox x:Name="BollingerBox" Content="Bollinger bands" Click="OnViewChoice" />
-                                <CheckBox x:Name="RsiBox" Content="RSI 14" Click="OnViewChoice" />
-                                <CheckBox x:Name="LogBox" Content="Log scale" Click="OnViewChoice" />
-                                <TextBox x:Name="StudySearch" PlaceholderText="Search studies" Margin="0,8,0,0"
+                                <TextBox x:Name="StudySearch" PlaceholderText="Search studies"
                                          AutomationProperties.Name="Search studies" TextChanged="OnStudySearch" />
                                 <StackPanel x:Name="StudyList" Spacing="2" />
                             </StackPanel>
                         </Flyout>
                     </Button.Flyout>
                 </Button>
-                <Button AutomationProperties.Name="Drawing tools" ToolTipService.ToolTip="Drawing tools">
+                <Button x:Name="DrawButton" AutomationProperties.Name="Drawing tools" ToolTipService.ToolTip="Drawing tools">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE70F;" FontSize="14" />
                         <TextBlock x:Name="DrawLabel" Text="Draw" />
                     </StackPanel>
-                    <Button.KeyboardAccelerators>
-                        <KeyboardAccelerator Key="Z" Modifiers="Control" Invoked="OnUndoKey" />
-                        <KeyboardAccelerator Key="Y" Modifiers="Control" Invoked="OnRedoKey" />
-                        <KeyboardAccelerator Key="Delete" Invoked="OnDeleteKey" />
-                        <KeyboardAccelerator Key="Escape" Invoked="OnEscapeKey" />
-                    </Button.KeyboardAccelerators>
                     <Button.Flyout>
-                        <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnDrawMenuOpening">
+                        <MenuFlyout x:Name="DrawFlyout" Placement="BottomEdgeAlignedRight" Opening="OnDrawMenuOpening">
                             <MenuFlyoutItem Text="Trend line" Tag="Trend" Click="OnToolChosen" />
                             <MenuFlyoutItem Text="Price level" Tag="Horizontal" Click="OnToolChosen" />
                             <MenuFlyoutItem Text="Rectangle" Tag="Rectangle" Click="OnToolChosen" />
                             <MenuFlyoutItem Text="Fibonacci" Tag="Fibonacci" Click="OnToolChosen" />
+                            <MenuFlyoutItem Text="Words" Tag="Text" Click="OnToolChosen" />
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem x:Name="UndoItem" Text="Undo" KeyboardAcceleratorTextOverride="Ctrl+Z" Click="OnUndoClicked" />
                             <MenuFlyoutItem x:Name="RedoItem" Text="Redo" KeyboardAcceleratorTextOverride="Ctrl+Y" Click="OnRedoClicked" />
@@ -107,46 +115,56 @@
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
-                <ToggleButton x:Name="ReplayButton" Click="OnReplayClicked" AutomationProperties.Name="Replay past candles"
-                              ToolTipService.ToolTip="Replay past candles from the middle of the chart">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon Glyph="&#xE81C;" FontSize="14" />
-                        <TextBlock x:Name="ReplayLabel" Text="Replay" />
-                    </StackPanel>
-                </ToggleButton>
-                <ToggleButton x:Name="AiButton" Click="OnAiClicked" AutomationProperties.Name="Ask your computer's AI"
-                              ToolTipService.ToolTip="Ask the AI on your own computer about this chart">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon Glyph="&#xE8BD;" FontSize="14" />
-                        <TextBlock x:Name="AiLabel" Text="Ask AI" />
-                    </StackPanel>
-                </ToggleButton>
+                <Button x:Name="OrderButton" Content="Limit or stop order" Click="OnOrderClicked"
+                        ToolTipService.ToolTip="An order that waits for its price" />
+                <!-- Always here. What does not fit beside it is in its menu. -->
+                <Button x:Name="MoreButton" AutomationProperties.Name="Everything else on this chart" ToolTipService.ToolTip="Everything else on this chart"
+                        Click="OnMoreClicked">
+                    <FlyoutBase.AttachedFlyout>
+                        <Flyout x:Name="LookFlyout" Placement="BottomEdgeAlignedRight">
+                            <StackPanel Spacing="8" Width="300">
+                                <TextBlock Text="Chart settings" Style="{StaticResource KSectionTitle}" AutomationProperties.HeadingLevel="Level2" />
+                                <ComboBox x:Name="StyleBox" Header="Candles" HorizontalAlignment="Stretch" SelectionChanged="OnViewChoice">
+                                    <x:String>Candles</x:String>
+                                    <x:String>Hollow candles</x:String>
+                                    <x:String>Heikin Ashi</x:String>
+                                    <x:String>Line</x:String>
+                                </ComboBox>
+                                <ComboBox x:Name="CompareBox" Header="Compare with" HorizontalAlignment="Stretch" SelectionChanged="OnViewChoice" />
+                                <TextBlock x:Name="CompareNote" HorizontalAlignment="Left" FontSize="12" TextWrapping="Wrap" MaxWidth="240"
+                                           Foreground="{ThemeResource KTextMutedBrush}" Text="Both start level at the left edge" />
+                                <CheckBox x:Name="LogBox" Content="Log scale" Click="OnViewChoice" />
+                            </StackPanel>
+                        </Flyout>
+                    </FlyoutBase.AttachedFlyout>
+                    <FontIcon Glyph="&#xE712;" FontSize="14" />
+                </Button>
             </StackPanel>
-
-            <Button x:Name="NewWindowButton" Grid.Column="7" VerticalAlignment="Center" Click="OnNewWindowClicked"
-                    AutomationProperties.Name="New chart window"
-                    ToolTipService.ToolTip="Open another chart in its own window (Ctrl+N)">
-                <Button.KeyboardAccelerators>
-                    <KeyboardAccelerator Key="N" Modifiers="Control" />
-                </Button.KeyboardAccelerators>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <FontIcon Glyph="&#xE78B;" FontSize="14" />
-                    <TextBlock x:Name="NewWindowLabel" Text="New chart window" />
-                </StackPanel>
-            </Button>
         </Grid>
 
-        <Grid Grid.Row="1">
+        <!-- Buy and Sell where the member keeps it. -->
+        <Border x:Name="TopBarHost" Grid.Row="1" Visibility="Collapsed" BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="0,0,0,1" />
+        <Border x:Name="BottomBarHost" Grid.Row="3" Visibility="Collapsed" BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="0,1,0,0" />
+
+        <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Border x:Name="AiDock" Grid.Column="1" Visibility="Collapsed"
+            <Border x:Name="DrawRail" Grid.Column="0" BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="0,0,1,0" />
+            <Border x:Name="AiDock" Grid.Column="2" Visibility="Collapsed"
                     BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="1,0,0,0" />
-            <controls:PriceChart x:Name="Chart" />
+            <controls:PriceChart x:Name="Chart" Grid.Column="1" />
+
+            <Border x:Name="LegendHost" Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,8,0,0" />
+            <Border x:Name="FloatBarHost" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="190,8,96,0" Visibility="Collapsed"
+                    CornerRadius="12" Background="{ThemeResource KSurfaceBrush}" BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="1" />
+            <!-- What will be sent and where. It sits over the half of the chart the order is not in. -->
+            <Border x:Name="CardHost" Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12,56,96,40" MaxWidth="560" Visibility="Collapsed" />
 
             <!-- Loading and "could not load": named, in the middle of the chart, never a bare spinner. -->
-            <Border x:Name="MessagePanel" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"
+            <Border x:Name="MessagePanel" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"
                     Padding="20,16" CornerRadius="12" MaxWidth="420"
                     Background="{ThemeResource KSurfaceBrush}" BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="1">
                 <StackPanel Spacing="10">
@@ -159,11 +177,13 @@
                 </StackPanel>
             </Border>
 
-            <Border x:Name="HintBar" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,0" Visibility="Collapsed"
+            <Border x:Name="HintBar" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,0" Visibility="Collapsed"
                     Padding="12,6" CornerRadius="8" Background="{ThemeResource KSurfaceBrush}"
                     BorderBrush="{ThemeResource KOutlineBrush}" BorderThickness="1">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <TextBlock x:Name="HintText" VerticalAlignment="Center" Foreground="{ThemeResource KTextBrush}" />
+                    <Border x:Name="DrawingLooks" />
+                    <Button x:Name="StopPicking" Content="Cancel" Click="OnStopPicking" AutomationProperties.Name="Cancel this order" Visibility="Collapsed" />
                     <StackPanel x:Name="ReplayControls" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
                         <Button Content="Back" Click="OnReplayBack" AutomationProperties.Name="One candle back" />
                         <Button x:Name="ReplayPlay" Content="Play" Click="OnReplayPlay" />
@@ -178,7 +198,7 @@
                 </StackPanel>
             </Border>
 
-            <Button x:Name="LatestButton" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,96,40"
+            <Button x:Name="LatestButton" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,96,40"
                     Visibility="Collapsed" Click="OnLatestClicked" Padding="10,6"
                     AutomationProperties.Name="Jump to the latest candle"
                     ToolTipService.ToolTip="Jump to the latest candle">

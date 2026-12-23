@@ -2,54 +2,36 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Kedge.Desktop.Windows.Controls;
 using Kedge.Desktop.Windows.Core;
+using Kedge.Desktop.Windows.Pages;
 using Kedge.Desktop.Windows.Services;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
 namespace Kedge.Desktop.Windows;
 
 /// <summary>
-/// The main window: the five tabs and the menu named as on every platform, the
-/// chart with the account and order ticket beside it, and Settings. Places that
-/// are not built on desktop yet are present and say "Coming to desktop".
-///
-/// The user's own MT5 account can be connected (Account) and is shown
-/// read-only: balance and equity, the broker's prices on the chart, open
-/// trades on Trades. Nothing here can trade: the order ticket is disabled and
-/// says why, and there is no arm switch.
+/// The main window (web/src/app/Frame.tsx): the side bar of places the member
+/// picked, one menu for everything else, the account in use and one search on
+/// every page. The chart stays in place behind the other pages; each of those
+/// is made when it is opened.
 /// </summary>
 public sealed partial class MainWindow : Window
 {
-    /// <summary>A place that exists on Android and the web and is still to be built here.</summary>
-    private sealed record ComingPlace(string Title, string Body);
-
-    private static readonly Dictionary<string, ComingPlace> Coming = new()
-    {
-        ["home"] = new("Home", "Whether it is safe to trade, today's result, signals waiting and your open trades, on one screen."),
-        ["signals"] = new("Signals", "Signals from your channels as they arrive, and what was done with each one."),
-        ["history"] = new("History", "Closed trades with your journal notes and trade replay."),
-        ["price-alerts"] = new("Price alerts", "An alert when a market reaches a price you set."),
-        ["calendar"] = new("Calendar & news", "Economic releases and the news that moves your markets."),
-        ["strategy-lab"] = new("Strategy lab", "Build a strategy, test it on recent candles and run it."),
-        ["markets"] = new("Markets", "Every market your broker offers, with live prices. Until then, the Chart lists the markets on the live price feed."),
-        ["training"] = new("Training", "The structured course, one step at a time."),
-        ["paper"] = new("Paper practice", "Practise placing trades with pretend money on live prices."),
-    };
-
     private readonly DesktopBrand _brand;
     private readonly AutoUpdaterService _updater;
     private readonly DispatcherTimer _marketTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(9) };
     private readonly List<(string Symbol, TextBlock Price)> _marketRows = new();
     private AvailableDesktopUpdate? _pendingUpdate;
-    private string? _notice;
-    private bool _navigating;
-    private bool _settingChoices;
     private bool _accountQueued;
-    private string _tradesShape = "";
     private string _accountShape = "";
-    private string _place = "chart";
+    private string _at = "/chart";
+    private bool _wide = true;
+    private Flyout? _flyout;
 
     internal WindowFrame Frame { get; }
 
@@ -60,7 +42,6 @@ public sealed partial class MainWindow : Window
         Title = $"{_brand.Name} Desktop";
         TitleText.Text = Title;
         VersionText.Text = $"{_brand.Name} Desktop {_brand.AppVersion}";
-        AboutText.Text = $"{_brand.Name} Desktop, version {_brand.AppVersion}. A native Windows app: charts open in their own windows, and the app remembers where you put them.";
 
         Frame = new WindowFrame(this, Root, TitleBarArea);
         var saved = DesktopSession.State.Main;
@@ -74,193 +55,317 @@ public sealed partial class MainWindow : Window
         _updater.StartBackgroundChecks(update => DispatcherQueue.TryEnqueue(() => ShowAvailableUpdate(update)));
 
         Chart.ViewChanged += DesktopSession.SaveSoon;
-        Chart.PriceChanged += ShowTicketPrices;
         Chart.NewWindowRequested += OpenChartWindow;
         Chart.Start(saved.Symbol, saved.Timeframe, saved.View);
 
         DesktopSession.Feed.StateChanged += OnFeedStateChanged;
         DesktopSession.Account.Changed += OnAccountChanged;
-        AccountPaneView.Notice += Notify;
         DesktopSession.AppearanceChanged += OnAppearanceChanged;
-        Root.ActualThemeChanged += (_, _) =>
+        DesktopSession.Notice += OnNotice;
+        DesktopSession.TabsChanged += ShowPlaces;
+        DesktopSession.Member.Changed += OnMemberChanged;
+        Root.ActualThemeChanged += (_, _) => { _accountShape = ""; ShowAccount(); };
+        Root.SizeChanged += (_, e) =>
         {
-            ShowPaletteSamples();
-            _tradesShape = "";
-            _accountShape = "";
-            ShowAccount();
+            var wide = e.NewSize.Width >= 1080;
+            ChartSide.Visibility = e.NewSize.Width >= 1240 ? Visibility.Visible : Visibility.Collapsed;
+            SearchLabel.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
+            if (wide == _wide) return;
+            _wide = wide;
+            ShowPlaces();
         };
-        // Start with the chart in focus, not a keyboard focus ring on the first tab.
-        Root.Loaded += (_, _) => Chart.Focus(FocusState.Pointer);
+        var exit = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = global::Windows.System.VirtualKey.Q, Modifiers = global::Windows.System.VirtualKeyModifiers.Control };
+        exit.Invoked += (_, e) => { e.Handled = true; DesktopSession.ExitAll(); };
+        Root.KeyboardAccelerators.Add(exit);
+        Root.KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden;
+        // Start with the chart in focus, not a keyboard focus ring on the first place.
+        Root.Loaded += (_, _) => { if (_at == "/chart") Chart.Focus(FocusState.Pointer); };
         _marketTimer.Tick += (_, _) => ShowMarketPrices();
         _marketTimer.Start();
+        _toastTimer.Tick += (_, _) => HideToast();
         Closed += (_, _) =>
         {
             _marketTimer.Stop();
+            _toastTimer.Stop();
             DesktopSession.Feed.StateChanged -= OnFeedStateChanged;
             DesktopSession.Account.Changed -= OnAccountChanged;
             DesktopSession.AppearanceChanged -= OnAppearanceChanged;
+            DesktopSession.Notice -= OnNotice;
+            DesktopSession.TabsChanged -= ShowPlaces;
+            DesktopSession.Member.Changed -= OnMemberChanged;
             _updater.Dispose();
         };
 
-        ShowChoices();
         ShowStatus();
         ShowAccount();
-        Show("chart");
+        Go(DesktopSession.State.Page.Length > 0 ? DesktopSession.State.Page : "/chart");
         _ = LoadMarketListAsync();
     }
 
     internal void ShowView(Core.ChartView view) => Chart.ShowView(view);
 
-    internal bool Shows(Controls.ChartPane pane) => ReferenceEquals(Chart, pane);
+    internal bool Shows(ChartPane pane) => ReferenceEquals(Chart, pane);
 
     internal void ShowChart(ChartWindowState chart)
     {
-        Show("chart");
+        Go("/chart");
         Chart.ShowChart(chart);
+    }
+
+    internal void ShowMarket(string symbol)
+    {
+        Go("/chart");
+        Chart.ShowSymbol(symbol);
     }
 
     /// <summary>This window's chart and place, for the record of what was open.</summary>
     internal ChartWindowState Snapshot() => new(Chart.Symbol, Chart.Timeframe, Frame.RestoredBounds, Frame.IsMaximised) { View = Chart.View };
 
-    // ── Navigation ──────────────────────────────────────────────────────────
+    // ── Where you are ───────────────────────────────────────────────────────
 
-    private void OnTabChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    /// <summary>Opens a page by its address, the same as on the website, and brings a setting on it into view.</summary>
+    internal void Go(string to, string? setting = null)
     {
-        if (_navigating || sender.SelectedItem?.Tag is not string place) return;
-        // The tab bar opens the tab the keyboard focus lands on. When Windows moved the focus there by itself
-        // (the control that had it went away), nobody chose that tab: stay where we are.
-        if (sender.SelectedItem.FocusState == FocusState.Programmatic && place != _place)
+        _flyout?.Hide();
+        var places = DesktopSession.Member.Places;
+        // "/channels/5" belongs to the page it hangs off.
+        var place = PageMap.PlaceOf(to);
+        if (place is null || (place.Views.Any(v => v.To == to) && !places.Any(p => p.Views.Any(v => v.To == to)) && DesktopSession.Member.Switches is not null)) (to, place) = ("/", Places.Of("/"));
+        _at = to;
+        DesktopSession.State.Page = to;
+        DesktopSession.SaveSoon();
+
+        Chart.CloseSheet();
+        var chart = to == "/chart";
+        ChartView.Visibility = chart ? Visibility.Visible : Visibility.Collapsed;
+        PageScroll.Visibility = chart ? Visibility.Collapsed : Visibility.Visible;
+        var settings = place!.Key == "settings";
+        // The front of Settings has the whole width; a page of it has the others beside it.
+        var beside = settings && to != "/settings";
+        PageTitle.Text = to == "/settings" ? place.Label : settings ? place.Views.FirstOrDefault(v => v.To == to)?.Label ?? place.Label : place.Key is "rules" or "scripts" or "learn" && place.Views.Count > 1 ? place.FullName : place.Label;
+        if (!chart)
         {
-            Show(_place);
-            return;
+            var page = PageMap.Open(to, _updater, ShowAvailableUpdate);
+            PageHost.Child = page;
+            PageScroll.ChangeView(null, 0, null, disableAnimation: true);
+            if (setting is not null) _ = Finder.ShowAsync(page, setting);
         }
-        Show(place);
+        else
+        {
+            PageHost.Child = null;
+            if (setting is not null) Chart.ShowSetting(setting);
+        }
+
+        SettingsSide.Visibility = beside ? Visibility.Visible : Visibility.Collapsed;
+        SettingsTop.Visibility = !beside && Places.HasSettings(to) ? Visibility.Visible : Visibility.Collapsed;
+        SettingsSide.Children.Clear();
+        SettingsTop.Child = null;
+        if (beside)
+        {
+            SettingsSide.Children.Add(new SettingsSearch(places));
+            SettingsSide.Children.Add(NavButton("All settings", "\uE72B", "/settings", false));
+            foreach (var (title, rows) in SettingsFront.Beside(places))
+            {
+                SettingsSide.Children.Add(new TextBlock { Text = title, Style = Make.Style("KSectionTitle"), Margin = new Thickness(16, 8, 0, 0) });
+                foreach (var r in rows) SettingsSide.Children.Add(NavButton(r.Label, "", r.To, r.To == to));
+            }
+        }
+        else if (SettingsTop.Visibility == Visibility.Visible) SettingsTop.Child = new SettingsSearch(places);
+
+        ShowPlaces();
     }
 
-    private void OnMenuItemClicked(object sender, RoutedEventArgs e)
+    private void OnMemberChanged() => DispatcherQueue.TryEnqueue(() =>
     {
-        if (sender is not FrameworkElement { Tag: string place }) return;
-        if (place == "trade-management")
+        ShowPlaces();
+        if (DesktopSession.Member.MustChoosePassword && _at != "/account/security") { Go("/account/security"); return; }
+        // A page that has just closed to this member is not left open.
+        if (DesktopSession.Member.Switches is not null && Places.Of(_at) is not null && !DesktopSession.Member.Places.Any(p => p.Views.Any(v => v.To == _at))) Go("/");
+    });
+
+    private Button NavButton(string words, string glyph, string to, bool here, bool labelled = true)
+    {
+        var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        if (glyph.Length > 0) line.Children.Add(new FontIcon { Glyph = glyph, FontSize = 16 });
+        if (labelled) line.Children.Add(new TextBlock { Text = words, FontWeight = here ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal });
+        // The place you are in has a bar beside it and heavier words, not only another colour.
+        var mark = new Border { Width = 3, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 2, 9, 2), Opacity = here ? 1 : 0, Style = Make.Style("KMark") };
+        var button = new Button
         {
-            Show("account");
-            AccountPaneView.OpenSettings();
-        }
-        else Show(place);
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { mark, line } },
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(4, 8, 10, 8), BorderThickness = new Thickness(0), MinHeight = 38,
+        };
+        if (!here) button.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        AutomationProperties.SetName(button, here ? $"{words}, open now" : words);
+        ToolTipService.SetToolTip(button, labelled ? null : words);
+        button.Click += (_, _) => Go(to);
+        return button;
     }
 
-    private void OnAccountClicked(object sender, RoutedEventArgs e) => Show("account");
+    /// <summary>The side bar, and the views of the place on screen.</summary>
+    private void ShowPlaces()
+    {
+        var places = DesktopSession.Member.Places;
+        var here = PageMap.PlaceOf(_at)?.Key;
+        var tabs = Places.Tabs(DesktopSession.State.Tabs);
+        SideBar.Children.Clear();
+        SideBar.Width = _wide ? 176 : 60;
+        void Add(Place p) => SideBar.Children.Add(NavButton(p.Label, p.Glyph, p.To, p.Key == here, _wide));
+        foreach (var key in tabs) if (places.FirstOrDefault(p => p.Key == key) is { } p) Add(p);
+        SideBar.Children.Add(new Border { Height = 1, Margin = new Thickness(6, 8, 6, 8), Style = Make.Style("KRule") });
+        if (_wide) SideBar.Children.Add(new TextBlock { Text = "More", Style = Make.Style("KSectionTitle"), Margin = new Thickness(16, 0, 0, 4) });
+        foreach (var p in places.Where(p => !tabs.Contains(p.Key))) Add(p);
+
+        var place = places.FirstOrDefault(p => p.Key == here);
+        var show = place is { Views.Count: > 1 } && here != "settings";
+        ViewsBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        ViewsList.Children.Clear();
+        if (!show) return;
+        foreach (var v in place!.Views)
+        {
+            var on = v.To == PageMap.ViewOf(_at);
+            var button = new Button
+            {
+                Content = new TextBlock { Text = v.Label, FontWeight = on ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal },
+                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), CornerRadius = new CornerRadius(0), Padding = new Thickness(12, 7, 12, 7),
+                Style = Make.Style("KTab"), BorderThickness = new Thickness(0, 0, 0, on ? 3 : 0),
+            };
+            AutomationProperties.SetName(button, on ? $"{v.Label}, open now" : v.Label);
+            button.Click += (_, _) => Go(v.To);
+            ViewsList.Children.Add(button);
+        }
+    }
+
+    // ── Menu, search and accounts ───────────────────────────────────────────
+
+    private void Sheet(FrameworkElement at, UIElement content, bool left, double width = 380)
+    {
+        _flyout?.Hide();
+        _flyout = new Flyout
+        {
+            Content = new ScrollViewer { Content = content, Width = width, MaxHeight = Math.Max(300, Root.ActualHeight - 130), HorizontalScrollMode = ScrollMode.Disabled, Padding = new Thickness(4, 4, 12, 4) },
+            Placement = left ? Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft : Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight,
+        };
+        _flyout.ShowAt(at);
+    }
+
+    private void OnMenuClicked(object sender, RoutedEventArgs e) => ShowMenu();
 
     /// <summary>
-    /// The account switcher: every saved account by nickname with its login and
-    /// server, the one in use marked. Choosing another opens the switch
-    /// confirmation, which names the account being left: a switch is never one click.
+    /// The menu (Android's AppMenuUi.kt): one row for each group that is not on the
+    /// bar. A group with several pages lists them in the same place, with a way back.
     /// </summary>
-    private void OnAccountButtonClicked(object sender, RoutedEventArgs e)
+    private void ShowMenu()
     {
-        var book = DesktopSession.Account.Connector.Book;
-        if (book.Accounts.Count == 0)
+        var tabs = Places.Tabs(DesktopSession.State.Tabs);
+        var here = PageMap.PlaceOf(_at)?.Key;
+        var menu = Make.Stack(4);
+        void Front(string? from)
         {
-            Show("account");
-            return;
-        }
-        var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
-        menu.Items.Add(new MenuFlyoutItem { Text = "Switch account", IsEnabled = false });
-        foreach (var account in book.Accounts)
-        {
-            var inUse = account.Id == book.ActiveId;
-            var item = new RadioMenuFlyoutItem
+            menu.Children.Clear();
+            menu.Children.Add(Make.Heading(_brand.Name));
+            var search = Make.Button("Search markets, pages and features", ShowSearch);
+            search.HorizontalAlignment = HorizontalAlignment.Stretch;
+            menu.Children.Add(search);
+            foreach (var p in DesktopSession.Member.Places.Where(p => !tabs.Contains(p.Key)))
             {
-                Text = $"{account.Name}  ·  {Accounts.Detail(account)}{(inUse ? "  (in use)" : "")}",
-                IsChecked = inUse,
-                GroupName = "accounts",
-            };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item,
-                inUse ? $"{account.Name}, {Accounts.Detail(account)}, in use" : $"Switch to {account.Name}, {Accounts.Detail(account)}");
-            var id = account.Id;
-            item.Click += (_, _) =>
-            {
-                Show("account");
-                // The account in use opens the account screen; another one asks before switching.
-                if (!inUse) AccountPaneView.OpenSwitch(id);
-            };
-            menu.Items.Add(item);
+                var opens = p.Views.Count > 1 && p.Key != "settings";
+                var row = MenuRow(p.FullName, p.Line, p.Glyph, p.Key == here, opens, opens ? () => Inside(p) : () => Go(p.To));
+                menu.Children.Add(row);
+                if (p.Key == from) FocusWhenShown(row);
+            }
+            menu.Children.Add(SignedIn(DesktopSession.Account));
+            menu.Children.Add(Make.Button("Exit", DesktopSession.ExitAll, "Exit. Closes every window, Ctrl+Q"));
         }
-        menu.Items.Add(new MenuFlyoutSeparator());
-        var connect = new MenuFlyoutItem { Text = "Connect an MT5 account" };
-        connect.Click += (_, _) =>
+        void Inside(Place p)
         {
-            Show("account");
-            AccountPaneView.OpenConnect();
+            menu.Children.Clear();
+            var back = Make.Button("‹ Menu", () => Front(p.Key), "Back to the menu");
+            menu.Children.Add(back);
+            menu.Children.Add(Make.Heading(p.FullName));
+            foreach (var v in p.Views) menu.Children.Add(MenuRow(v.Label, v.Line, "", v.To == PageMap.ViewOf(_at), false, () => Go(v.To)));
+            FocusWhenShown(back);
+        }
+        Front(null);
+        Sheet(MenuButton, menu, left: true);
+
+        // The row that was pressed is gone, so the keyboard is put on what replaced it.
+        static void FocusWhenShown(Button b) => b.Loaded += (_, _) => b.Focus(FocusState.Programmatic);
+
+        UIElement SignedIn(AccountService account) => account.Auth.State is HubAuthState.SignedIn who
+            ? Make.Row(Make.Text($"Signed in as {(who.Name.Trim().Length > 0 ? who.Name : who.Email)}", "KReason"),
+                Make.Work("Sign out", async () => { await account.SignOutAsync(); _flyout?.Hide(); }, DesktopSession.Tell, busy: "Signing out…"), line: false)
+            : Make.Row(Make.Text("Signed out", "KReason"), Make.Button("Sign in", () => Go("/settings/accounts", "sign-in")), line: false);
+    }
+
+    private static Button MenuRow(string name, string line, string glyph, bool here, bool opens, Action open)
+    {
+        var words = Make.Stack(1, Make.Text(name, "KRowTitle"), line.Length > 0 ? Make.Text(line, "KReason") : null);
+        words.VerticalAlignment = VerticalAlignment.Center;
+        // The place you are in has a bar beside it, not only another colour.
+        var mark = new Border { Width = 3, CornerRadius = new CornerRadius(2), Opacity = here ? 1 : 0, Style = Make.Style("KMark") };
+        var grid = new Grid { ColumnSpacing = 12 };
+        foreach (var part in new FrameworkElement?[] { mark, glyph.Length > 0 ? new FontIcon { Glyph = glyph, FontSize = 17, Width = 22 } : null, words, opens ? new FontIcon { Glyph = "\uE76C", FontSize = 11, Opacity = 0.6 } : null })
+        {
+            if (part is null) continue;
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = part == words ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+            Grid.SetColumn(part, grid.ColumnDefinitions.Count - 1);
+            grid.Children.Add(part);
+        }
+        var button = new Button
+        {
+            Content = grid, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, BorderThickness = new Thickness(0),
+            Padding = new Thickness(4, 6, 10, 7), MinHeight = 50, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
         };
-        menu.Items.Add(connect);
-        var manage = new MenuFlyoutItem { Text = "Open the account screen" };
-        manage.Click += (_, _) => Show("account");
-        menu.Items.Add(manage);
-        menu.ShowAt(AccountButton);
+        AutomationProperties.SetName(button, $"{name}. {line}{(here ? ". Open now" : "")}{(opens ? ". Shows its pages" : "")}");
+        button.Click += (_, _) => open();
+        return button;
     }
 
-    private void OnOpenChartClicked(object sender, RoutedEventArgs e) => Show("chart");
+    private void OnSearchClicked(object sender, RoutedEventArgs e) => ShowSearch();
 
-    private void OnExitClicked(object sender, RoutedEventArgs e) => DesktopSession.ExitAll();
-
-    /// <summary>Shows a place: the chart, Trades, Account, Settings, or the "Coming to desktop" card for one not built yet.</summary>
-    private void Show(string place)
+    private void ShowSearch()
     {
-        _place = place;
-        var isChart = place == "chart";
-        var isSettings = place == "settings";
-        var isAccount = place == "account";
-        var isTrades = place == "trades";
-        var built = isChart || isSettings || isAccount || isTrades;
-        ChartView.Visibility = isChart ? Visibility.Visible : Visibility.Collapsed;
-        SettingsView.Visibility = isSettings ? Visibility.Visible : Visibility.Collapsed;
-        AccountPaneView.Visibility = isAccount ? Visibility.Visible : Visibility.Collapsed;
-        TradesView.Visibility = isTrades ? Visibility.Visible : Visibility.Collapsed;
-        ComingView.Visibility = built ? Visibility.Collapsed : Visibility.Visible;
-        if (isTrades)
+        var places = DesktopSession.Member.Places;
+        var markets = (DesktopSession.Account.Snapshot?.Specs.Keys.Select(EngineSnapshot.Plain) ?? Enumerable.Empty<string>()).Concat(_marketRows.Select(r => r.Symbol)).Distinct().ToList();
+        void Open(Found f)
         {
-            _tradesShape = "";
-            ShowTrades();
+            _flyout?.Hide();
+            if (f.Market is { } m) ShowMarket(m);
+            else Go(f.To, f.Setting);
         }
-        if (!built && Coming.TryGetValue(place, out var coming))
+        var box = new TextBox { PlaceholderText = "A market, a page or what you want to do" };
+        AutomationProperties.SetName(box, "Search");
+        var results = new StackPanel();
+        var found = new List<Found>();
+        void Show()
         {
-            ComingTitle.Text = coming.Title;
-            ComingBody.Text = coming.Body;
-            ComingNote.Text = "It works today in the Android app and on the web.";
+            found = Places.Search(box.Text, places, markets);
+            results.Children.Clear();
+            if (found.Count == 0) results.Children.Add(Make.Text($"Nothing found for “{box.Text.Trim()}”. Try a market such as XAUUSD, or a word such as alerts."));
+            foreach (var f in found) results.Children.Add(SettingsSearch.Row(f, () => Open(f)));
         }
-
-        // The tab bar shows where you are; a place from the menu is not a tab, so none is marked.
-        _navigating = true;
-        try
-        {
-            SelectorBarItem? tab = place switch
-            {
-                "home" => HomeTab,
-                "signals" => SignalsTab,
-                "chart" => ChartTab,
-                "trades" => TradesTab,
-                "history" => HistoryTab,
-                _ => null,
-            };
-            if (!ReferenceEquals(Tabs.SelectedItem, tab)) Tabs.SelectedItem = tab;
-        }
-        finally
-        {
-            _navigating = false;
-        }
+        box.TextChanged += (_, _) => Show();
+        box.KeyDown += (_, e) => { if (e.Key == global::Windows.System.VirtualKey.Enter && found.Count > 0) { e.Handled = true; Open(found[0]); } };
+        Show();
+        Sheet(SearchButton, Make.Stack(10, Make.Heading("Search"), box, results), left: false, width: 420);
+        box.Loaded += (_, _) => box.Focus(FocusState.Programmatic);
     }
+
+    private void OnAccountButtonClicked(object sender, RoutedEventArgs e) => Sheet(AccountButton, new AccountSheet(() => _flyout?.Hide()), left: false, width: 400);
 
     private void OpenChartWindow()
     {
         if (!DesktopSession.CanOpenChartWindow)
         {
-            Notify($"{DesktopState.MaxChartWindows} chart windows are open, which is the most the app keeps. Close one to open another.");
+            DesktopSession.Tell($"{DesktopState.MaxChartWindows} chart windows are open, which is the most the app keeps. Close one to open another.");
             return;
         }
         DesktopSession.OpenChartWindow(Chart.Symbol, Chart.Timeframe, beside: Frame.RestoredBounds, view: Chart.View);
     }
 
-    // ── Status ──────────────────────────────────────────────────────────────
+    // ── Status and notes ────────────────────────────────────────────────────
 
     private void OnFeedStateChanged() => DispatcherQueue.TryEnqueue(ShowStatus);
 
@@ -273,13 +378,28 @@ public sealed partial class MainWindow : Window
             FeedState.Connecting => "○ Connecting to live prices…",
             _ => "▲ Live prices have stopped. Reconnecting…",
         };
-        // Whose prices are on screen: the connected account's broker, or the public feed.
-        var line = AccountView.StatusLine(DesktopSession.Account.Active, DesktopSession.Account.Status, prices);
-        var text = _notice is null ? line : $"{line} {_notice}";
+        var text = AccountView.StatusLine(DesktopSession.Account.Active, DesktopSession.Account.Status, prices);
         if (StatusText.Text != text) StatusText.Text = text;
     }
 
-    // ── The connected account, read-only ────────────────────────────────────
+    private void OnNotice(string words) => DispatcherQueue.TryEnqueue(() =>
+    {
+        ToastText.Text = words;
+        Toast.Visibility = Visibility.Visible;
+        Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(ToastText)?.RaiseAutomationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationEvents.LiveRegionChanged);
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    });
+
+    private void OnToastClosed(object sender, RoutedEventArgs e) => HideToast();
+
+    private void HideToast()
+    {
+        _toastTimer.Stop();
+        Toast.Visibility = Visibility.Collapsed;
+    }
+
+    // ── The account in use ──────────────────────────────────────────────────
 
     private void OnAccountChanged()
     {
@@ -293,7 +413,7 @@ public sealed partial class MainWindow : Window
             })) _accountQueued = false;
     }
 
-    /// <summary>The account button, the account card beside the chart and the Trades list, from what the engine last reported.</summary>
+    /// <summary>The account button and the card beside the chart, from what the engine last reported.</summary>
     private void ShowAccount()
     {
         var service = DesktopSession.Account;
@@ -301,186 +421,53 @@ public sealed partial class MainWindow : Window
         var status = service.Status;
         var snapshot = service.Snapshot;
         var shows = service.ShowsBroker && snapshot is not null;
-        var colours = ChartColours.For(Root.ActualTheme == ElementTheme.Dark, DesktopSession.Palette);
-        if (_place == "trades") ShowTrades();
-
+        var armed = shows && service.TradingOn;
         // Asked every second while an engine runs: only what changed is drawn again.
-        var shape = string.Join("|", account?.Id, account?.Name, account?.ViewOnly, status?.Link, status?.Title, status?.Detail, shows,
-            shows ? Money.Format(snapshot!.Balance, snapshot.Currency) + Money.Format(snapshot.Equity, snapshot.Currency) : "",
-            service.Connector.Book.Accounts.Count, Root.ActualTheme, DesktopSession.Palette);
+        var shape = string.Join("|", account?.Id, account?.Name, account?.ViewOnly, status?.Link, status?.Title, status?.Detail, shows, armed,
+            shows ? Money.Format(snapshot!.Balance, snapshot.Currency) + Money.Format(snapshot.Equity, snapshot.Currency) : "", Root.ActualTheme, DesktopSession.Palette);
         if (shape == _accountShape) return;
         _accountShape = shape;
-
+        var colours = ChartColours.For(Root.ActualTheme == ElementTheme.Dark, DesktopSession.Palette);
         if (account is null || status is null)
         {
-            var saved = service.Connector.Book.Accounts.Count;
             AccountButtonMark.Text = "○";
             AccountButtonMark.Foreground = Ui.Brush(colours.TextMuted);
             AccountButtonText.Text = "No account";
-            Describe(AccountButton, "Account: no account connected", "No MT5 account is connected. Trading is off.");
-            SideAccountTitle.Text = "○ No account connected";
-            SideAccountLine.Visibility = Visibility.Collapsed;
-            SideAccountMoney.Visibility = Visibility.Collapsed;
-            SideAccountBody.Text = "Trading is off. The chart shows live public prices, not your broker's.";
-            SideAccountButton.Content = saved > 0 ? "Open your accounts" : "Connect an MT5 account";
-            TicketReason.Text = "Placing trades is not in this version of the desktop app. Connect an MT5 account to see its balance, prices and open trades.";
-        }
-        else
-        {
-            // A shape as well as a colour: filled for connected, hollow for waiting, a triangle for a problem.
-            var (mark, colour) = status.Link switch
-            {
-                Link.Connected => ("●", colours.Up),
-                Link.Connecting => ("○", colours.TextMuted),
-                _ => ("▲", colours.Down),
-            };
-            AccountButtonMark.Text = mark;
-            AccountButtonMark.Foreground = Ui.Brush(colour);
-            AccountButtonText.Text = account.Name;
-            Describe(AccountButton, $"Account: {account.Name}, {status.Title}", $"{account.Name}: {status.Title}. Trading is off.");
-            SideAccountTitle.Text = $"{mark} {account.Name}: {status.Title}";
-            SideAccountLine.Text = AccountWords.ByLine(account);
-            SideAccountLine.Visibility = Visibility.Visible;
-            SideAccountMoney.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
-            if (shows)
-            {
-                // The account's own currency, and only ever this account's figures.
-                SideBalanceText.Text = Money.Format(snapshot!.Balance, snapshot.Currency);
-                SideEquityText.Text = Money.Format(snapshot.Equity, snapshot.Currency);
-            }
-            SideAccountBody.Text = shows
-                ? "Trading is off. The chart shows your broker's prices for this account."
-                : $"{status.Detail} The chart shows live public prices, not your broker's.";
-            SideAccountButton.Content = status.Link == Link.Down ? "Log in again" : "Open the account";
-            TicketReason.Text = account.ViewOnly
-                ? "This account is view only: the app never places, changes or closes a trade on it."
-                : "Placing trades is not in this version of the desktop app: it shows the account and cannot change it.";
-        }
-    }
-
-    private static void Describe(Button button, string name, string tip)
-    {
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, name);
-        ToolTipService.SetToolTip(button, tip);
-    }
-
-    /// <summary>Open positions and pending orders for the connected account. To read: nothing here changes a trade.</summary>
-    private void ShowTrades()
-    {
-        var service = DesktopSession.Account;
-        var account = service.Active;
-        var snapshot = service.Snapshot;
-        var shows = service.ShowsBroker && snapshot is not null && account is not null;
-        var shape = !shows
-            ? $"none|{account?.Id}|{service.Status?.Title}"
-            : $"{account!.Id}|{snapshot!.Currency}|" +
-              string.Join(";", snapshot.Positions.Select(p => $"{p.Ticket}:{p.Volume}:{p.Sl}:{p.Tp}:{p.Net:F2}")) + "|" +
-              string.Join(";", snapshot.Orders.Select(o => $"{o.Ticket}:{o.Volume}:{o.Price}:{o.Sl}:{o.Tp}"));
-        if (shape == _tradesShape) return;
-        _tradesShape = shape;
-        TradesList.Children.Clear();
-
-        if (!shows)
-        {
-            TradesIntro.Text = "Your open positions and pending orders, as your broker holds them.";
-            var panel = new StackPanel { Spacing = 8 };
-            if (account is null)
-            {
-                panel.Children.Add(Controls.AccountPane.Text("○ No account connected", "KRowTitle"));
-                panel.Children.Add(Controls.AccountPane.Text("Connect an MT5 account to see its open trades here.", "KBody"));
-            }
-            else
-            {
-                var status = service.Status;
-                panel.Children.Add(Controls.AccountPane.Text($"{account.Name}: {status?.Title}", "KRowTitle"));
-                panel.Children.Add(Controls.AccountPane.Text($"{status?.Detail} Open trades show here once the account is connected.", "KBody"));
-            }
-            var open = new Button { Content = account is null ? "Connect an MT5 account" : "Open the account", Margin = new Thickness(0, 4, 0, 0) };
-            open.Click += (_, _) => Show("account");
-            panel.Children.Add(open);
-            TradesList.Children.Add(Controls.AccountPane.Card(panel));
+            AutomationProperties.SetName(AccountButton, "Account: no account in use");
+            SideAccount.Child = Make.Card(Make.Heading("○ No account in use"), Make.Text("The chart shows live public prices. Add your MT5 account, or a paper one with pretend money, to trade."),
+                Make.Button("Add an account", () => Go("/settings/accounts"), primary: true));
             return;
         }
-
-        var colours = ChartColours.For(Root.ActualTheme == ElementTheme.Dark, DesktopSession.Palette);
-        TradesIntro.Text = $"{account!.Name}, {AccountWords.Where(account)}, as your broker holds it. To read only: this version cannot change or close a trade.";
-
-        var positions = new StackPanel { Spacing = 0 };
-        positions.Children.Add(Controls.AccountPane.Text($"Open positions ({snapshot!.Positions.Count})", "KSectionTitle"));
-        if (snapshot.Positions.Count == 0) positions.Children.Add(Controls.AccountPane.Text("No open positions.", "KBody"));
-        foreach (var p in snapshot.Positions)
+        // A shape as well as a colour: filled for connected, hollow for waiting, a triangle for a problem.
+        var (mark, colour) = status.Link switch
         {
-            var digits = snapshot.DigitsFor(EngineSnapshot.Plain(p.Symbol)) ?? PriceAxis.DigitsBySize(p.PriceOpen);
-            var result = Controls.AccountPane.Text(AccountView.PositionResult(p, snapshot.Currency), "KRowTitle");
-            // Never colour alone: the result carries its arrow and sign.
-            result.Foreground = Ui.Brush(p.Net > 0 ? colours.Up : p.Net < 0 ? colours.Down : colours.TextMuted);
-            positions.Children.Add(TradeRow(AccountView.PositionTitle(p, digits), $"{AccountView.PositionDetail(p, digits)} · {p.Symbol} · ticket {p.Ticket}", result));
-        }
-        TradesList.Children.Add(Controls.AccountPane.Card(positions));
-
-        var orders = new StackPanel { Spacing = 0 };
-        orders.Children.Add(Controls.AccountPane.Text($"Pending orders ({snapshot.Orders.Count})", "KSectionTitle"));
-        if (snapshot.Orders.Count == 0) orders.Children.Add(Controls.AccountPane.Text("No pending orders.", "KBody"));
-        foreach (var o in snapshot.Orders)
-        {
-            var digits = snapshot.DigitsFor(EngineSnapshot.Plain(o.Symbol)) ?? PriceAxis.DigitsBySize(o.Price);
-            orders.Children.Add(TradeRow(AccountView.OrderTitle(o, digits), $"{AccountView.OrderDetail(o, digits)} · {o.Symbol} · ticket {o.Ticket}", null));
-        }
-        TradesList.Children.Add(Controls.AccountPane.Card(orders));
-    }
-
-    private static Border TradeRow(string title, string detail, TextBlock? result)
-    {
-        var row = new Grid { ColumnSpacing = 12 };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var words = new StackPanel { Spacing = 2 };
-        words.Children.Add(Controls.AccountPane.Text(title, "KRowTitle"));
-        words.Children.Add(Controls.AccountPane.Text(detail, "KReason"));
-        row.Children.Add(words);
-        if (result is not null)
-        {
-            result.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(result, 1);
-            row.Children.Add(result);
-        }
-        return new Border { Style = (Style)Application.Current.Resources["KDividerRow"], Child = row };
-    }
-
-    /// <summary>Adds a short note to the status line (the result of something the user asked for).</summary>
-    private void Notify(string? notice)
-    {
-        _notice = notice;
-        ShowStatus();
-        if (notice is null) return;
-        // A note is about something that just happened: it goes after a while, so it never contradicts the status beside it.
-        var timer = DispatcherQueue.CreateTimer();
-        timer.Interval = TimeSpan.FromSeconds(12);
-        timer.IsRepeating = false;
-        timer.Tick += (_, _) =>
-        {
-            if (!ReferenceEquals(_notice, notice)) return;
-            _notice = null;
-            ShowStatus();
+            Link.Connected => ("●", colours.Up),
+            Link.Connecting => ("○", colours.TextMuted),
+            _ => ("▲", colours.Down),
         };
-        timer.Start();
+        var trading = Arming.Word(account.Paper, account.ViewOnly, armed);
+        AccountButtonMark.Text = mark;
+        AccountButtonMark.Foreground = Ui.Brush(colour);
+        AccountButtonText.Text = $"{account.Name} · {account.Kind} · {(shows ? trading.Length > 0 ? trading : "Pretend money" : status.Title.TrimEnd('…'))}";
+        AutomationProperties.SetName(AccountButton, $"Account: {account.Name}, {account.Kind}, {status.Title}{(shows && trading.Length > 0 ? $", {trading}" : "")}");
+        ToolTipService.SetToolTip(AccountButton, $"{account.Name}: {status.Title}");
+        SideAccount.Child = Make.Card(
+            Make.Heading($"{mark} {account.Name}"), Make.Text($"{account.Kind}. {status.Title}.", "KReason"),
+            shows ? Make.Figures(("Balance", Money.Format(snapshot!.Balance, snapshot.Currency), null), ("Equity", Money.Format(snapshot.Equity, snapshot.Currency), null)) : Make.Text(status.Detail),
+            !shows || account.ViewOnly ? null : account.Paper ? armed ? null : Make.Text($"{Arming.Off(true).Why} {service.PaperTrouble}".Trim()) : Make.Text(armed ? "● Armed: orders go to this account." : "○ Disarmed: nothing can be sent."),
+            Make.Wrapped(
+                !shows || account.ViewOnly ? null : armed ? account.Paper ? null : Make.Button("Disarm", () => _ = TradeActions.DisarmAsync()) : Make.Button(Arming.Off(account.Paper).Fix, () => _ = TradeActions.ArmAsync(Root.XamlRoot), primary: true),
+                Make.Button(status.Link == Link.Down ? "Open accounts" : "Trades", () => Go(status.Link == Link.Down ? "/settings/accounts" : "/trade"))));
     }
 
-    // ── Side panel: order ticket prices and the market list ─────────────────
-
-    private void ShowTicketPrices()
+    private void OnAppearanceChanged()
     {
-        if (Chart.LatestQuote is { } q)
-        {
-            SellPriceText.Text = PriceAxis.FormatPrice(q.Bid, Chart.Digits);
-            BuyPriceText.Text = PriceAxis.FormatPrice(q.Ask, Chart.Digits);
-        }
-        else
-        {
-            SellPriceText.Text = "—";
-            BuyPriceText.Text = "—";
-        }
+        Frame.ApplyTheme();
+        ShowAccount();
+        ShowPlaces();
     }
+
+    // ── The market list beside the chart ────────────────────────────────────
 
     private async Task LoadMarketListAsync()
     {
@@ -550,48 +537,6 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    // ── Settings ────────────────────────────────────────────────────────────
-
-    private void OnAppearanceChanged()
-    {
-        Frame.ApplyTheme();
-        ShowChoices();
-    }
-
-    private void ShowChoices()
-    {
-        _settingChoices = true;
-        try
-        {
-            PaletteChoice.SelectedIndex = DesktopSession.Palette == ChartPalette.ColourBlind ? 1 : 0;
-            ThemeChoiceBox.SelectedIndex = DesktopSession.State.Theme switch { ThemeChoice.Dark => 1, ThemeChoice.Light => 2, _ => 0 };
-        }
-        finally
-        {
-            _settingChoices = false;
-        }
-        ShowPaletteSamples();
-    }
-
-    private void ShowPaletteSamples()
-    {
-        var colours = ChartColours.For(Root.ActualTheme == ElementTheme.Dark, DesktopSession.Palette);
-        PaletteUpSample.Foreground = Ui.Brush(colours.Up);
-        PaletteDownSample.Foreground = Ui.Brush(colours.Down);
-    }
-
-    private void OnPaletteChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_settingChoices || PaletteChoice.SelectedIndex < 0) return;
-        DesktopSession.SetPalette(PaletteChoice.SelectedIndex == 1 ? ChartPalette.ColourBlind : ChartPalette.Standard);
-    }
-
-    private void OnThemeChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_settingChoices || ThemeChoiceBox.SelectedIndex < 0) return;
-        DesktopSession.SetTheme(ThemeChoiceBox.SelectedIndex switch { 1 => ThemeChoice.Dark, 2 => ThemeChoice.Light, _ => ThemeChoice.System });
-    }
-
     // ── Updates ─────────────────────────────────────────────────────────────
 
     private void ShowAvailableUpdate(AvailableDesktopUpdate update)
@@ -602,36 +547,6 @@ public sealed partial class MainWindow : Window
         UpdateBannerText.Text = $"{prefix}: {_brand.Name} Desktop {update.Version}.{summary}";
         UpdateLaterButton.Visibility = update.Mandatory ? Visibility.Collapsed : Visibility.Visible;
         UpdateBanner.Visibility = Visibility.Visible;
-    }
-
-    private async void OnCheckUpdatesClicked(object sender, RoutedEventArgs e)
-    {
-        Say("Checking for updates…");
-        AvailableDesktopUpdate? found;
-        try
-        {
-            found = await Task.Run(() => _updater.CheckNow());
-        }
-        catch (Exception)
-        {
-            Say("Could not check for updates. Check your internet connection, then try again.");
-            return;
-        }
-        if (found is not null)
-        {
-            ShowAvailableUpdate(found);
-            Say($"Version {found.Version} is ready to install.");
-        }
-        else
-        {
-            Say($"{_brand.Name} Desktop {_brand.AppVersion} is up to date.");
-        }
-
-        void Say(string text)
-        {
-            UpdateResultText.Text = text;
-            Notify(text);
-        }
     }
 
     private async void OnApplyUpdateClicked(object sender, RoutedEventArgs e)

@@ -29,7 +29,8 @@ internal sealed partial class ComputersPanel : StackPanel
         _brand = brand;
         _hub = hub.Base;
         Spacing = 12;
-        Width = 440;
+        MaxWidth = 560;
+        HorizontalAlignment = HorizontalAlignment.Left;
         AutomationProperties.SetLiveSetting(_note, AutomationLiveSetting.Polite);
         Children.Add(AccountPane.Text("Ask the AI installed on your own computer from any of your devices. It uses your subscription; your sign-in stays on that computer.", "KReason"));
         Children.Add(_note);
@@ -239,7 +240,7 @@ internal sealed partial class ComputerDock : Grid
         Padding = new Thickness(12);
         RowSpacing = 8;
         Width = 340;
-        Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["KSurfaceBrush"];
+        Style = Make.Style("KPanel");
         for (var i = 0; i < 4; i++) RowDefinitions.Add(new RowDefinition { Height = i == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
 
         var head = new Grid();
@@ -299,7 +300,7 @@ internal sealed partial class ComputerDock : Grid
     private static TextBlock Quiet(string text)
     {
         var line = Line(text);
-        line.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["KTextMutedBrush"];
+        line.Style = Make.Style("KReason");
         return line;
     }
 
@@ -312,7 +313,7 @@ internal sealed partial class ComputerDock : Grid
             _log.Children.Clear();
             if (DesktopSession.Account.Auth.State is not HubAuthState.SignedIn)
             {
-                _log.Children.Add(Line("Sign in on the Account page to use the AI on your own computer."));
+                _log.Children.Add(Line("Sign in to use the AI on your own computer."));
             }
             else
             {
@@ -329,7 +330,7 @@ internal sealed partial class ComputerDock : Grid
                     _log.Children.Clear();
                     foreach (var c in _computers) _log.Children.Add(Line($"{c.Name}: {c.Words}"));
                     if (_computers.Count == 0)
-                        _log.Children.Add(Line("Use the AI you already have on your own computer. It answers here with your subscription, and your sign-in stays on that computer. Add a computer on the Account page."));
+                        _log.Children.Add(Line("Use the AI you already have on your own computer. It answers here with your subscription, and your sign-in stays on that computer. Add a computer in Settings, under AI and access."));
                 }
                 catch (Exception e)
                 {
@@ -440,7 +441,7 @@ internal sealed partial class ComputerDock : Grid
                     Child = Line(e.Text),
                     Padding = new Thickness(10, 8, 10, 8),
                     CornerRadius = new CornerRadius(8),
-                    Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["KBackgroundBrush"],
+                    Style = Make.Style("KSunken"),
                 });
                 break;
             case "text": _log.Children.Add(Line(e.Text)); break;
@@ -501,7 +502,7 @@ internal sealed partial class ComputerDock : Grid
             Padding = new Thickness(10),
             CornerRadius = new CornerRadius(8),
             BorderThickness = new Thickness(1),
-            BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["KOutlineBrush"],
+            Style = Make.Style("KOutlined"),
         });
     }
 

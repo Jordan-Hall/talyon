@@ -87,17 +87,23 @@ public class EngineStateTests
         Assert.False(AccountView.ShowsBroker(s, 0));
     }
 
+    internal static EngineSnapshot Snapshot(long login, bool armed) => EngineSnapshot.Parse(State)! with { Login = login, Armed = armed, TransportUp = true };
+
     [Fact]
     public void The_status_line_says_whose_prices_are_on_screen()
     {
         var account = new TradingAccount("acct-1", "Main", 50123456, "Example-Live 2", "", "");
         var connected = new AccountStatus(Link.Connected, "Connected", "Balance £1.00");
-        Assert.Equal("● Your broker's prices: Main, 50123456 on Example-Live 2. Trading is off.", AccountView.StatusLine(account, connected, "● Live prices."));
+        Assert.Equal("● Your broker's prices: Main, 50123456 on Example-Live 2. Disarmed.", AccountView.StatusLine(account, connected, "● Live prices."));
         Assert.Equal("● Live prices. Public prices, not your broker's. Main: Logging in to the broker…",
             AccountView.StatusLine(account, new AccountStatus(Link.Connecting, "Logging in to the broker…", ""), "● Live prices."));
         Assert.Equal("● Live prices. Public prices, not your broker's. Main: Broker login failed.",
             AccountView.StatusLine(account, new AccountStatus(Link.Down, "Broker login failed", ""), "● Live prices."));
-        Assert.Equal("● Live prices. No MT5 account connected.", AccountView.StatusLine(null, null, "● Live prices."));
+        // Pretend money is never called armed or disarmed.
+        var paper = account with { PaperId = 4, Name = "10k" };
+        Assert.Equal("● Live prices. 10k, paper account: pretend money.", AccountView.StatusLine(paper, connected with { Armed = true }, "● Live prices."));
+        Assert.Equal("● Live prices. 10k, paper account: pretend money. Trading is paused.", AccountView.StatusLine(paper, connected, "● Live prices."));
+        Assert.Equal("● Live prices. No account in use.", AccountView.StatusLine(null, null, "● Live prices."));
     }
 
     [Fact]

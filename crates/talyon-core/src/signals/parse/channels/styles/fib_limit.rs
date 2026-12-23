@@ -55,6 +55,7 @@ const WORDS: Words = Words {
     ],
     cancel: &["cancel"],
     pull_pending: &["you can delete", "close all other limits"],
+    pull_alone: &[],
     breakeven_from: &[],
     keep: &[],
     stop_is: &[],

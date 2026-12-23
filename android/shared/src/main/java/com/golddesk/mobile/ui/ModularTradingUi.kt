@@ -145,6 +145,7 @@ fun PropGuardSettingsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Account Guardian", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            SettingsSearch(SettingsIndex.page("Account Guardian"), spacing = 12.dp, onLeave = onDismiss) {
             Text(
                 "Blocks new trades before they can breach your daily loss, drawdown, session lockout, or news blackout limits.",
                 style = MaterialTheme.typography.bodySmall,
@@ -159,7 +160,7 @@ fun PropGuardSettingsSheet(
                     )
                 }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth().settingSpot("Hard-block violating orders"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Hard-block violating orders", style = MaterialTheme.typography.bodyMedium)
                 Switch(checked = draft.hardBlock, onCheckedChange = { draft = draft.copy(hardBlock = it) })
             }
@@ -216,6 +217,7 @@ fun PropGuardSettingsSheet(
                     }
                 },
             ) { Text(if (busy) "Saving…" else "Save guardian rules") }
+            }
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -644,7 +646,7 @@ fun CopierRulesSheet(
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${r.accountId}?") },
-            text = { Text("It stops copying once you save. Trades it already has open are left as they are.") },
+            text = { Text("Its rule is removed once you save.") },
             confirmButton = { TextButton(onClick = { rules = rules - r; removing = null }) { Text("Remove", color = LossRed) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep") } },
         )
@@ -659,9 +661,9 @@ fun CopierRulesSheet(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Multi-account trade copier", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Trade copier", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                "Mirror trades across funded & personal accounts with automatic risk scaling, cross-broker symbol aliasing (XAUUSD ↔ GOLD, GER40 ↔ DE40), and per-follower drawdown checks.",
+                "Copying is not switched on in Talyon yet. You can set up which accounts would copy this one and how big; no trade is copied until it is.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -675,7 +677,7 @@ fun CopierRulesSheet(
                     Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(r.accountId, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                            Text("Max slippage ${r.maxSlippagePips} pips${if (r.invert) " · Inverted" else ""}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Max slippage ${r.maxSlippagePips} pips${if (r.invert) " · Opposite way" else ""}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(checked = r.enabled, onCheckedChange = { on ->
                             rules = rules.toMutableList().also { it[idx] = r.copy(enabled = on) }
@@ -687,15 +689,15 @@ fun CopierRulesSheet(
             OutlinedTextField(
                 value = newAccount,
                 onValueChange = { newAccount = it },
-                label = { Text("Follower account label / login") },
+                label = { Text("Account that copies (name or login)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((k, lbl) in listOf("risk_pct_match" to "Match Risk %", "equity_ratio" to "Equity Ratio", "fixed_lot" to "Fixed 0.01")) {
+                for ((k, lbl) in listOf("risk_pct_match" to "Same risk %", "equity_ratio" to "By account size", "fixed_lot" to "Always 0.01")) {
                     FilterChip(selected = scaleMode == k, onClick = { scaleMode = k }, label = { Text(lbl) })
                 }
-                FilterChip(selected = invert, onClick = { invert = !invert }, label = { Text("Invert") })
+                FilterChip(selected = invert, onClick = { invert = !invert }, label = { Text("Opposite way") })
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
@@ -709,17 +711,17 @@ fun CopierRulesSheet(
                         newAccount = ""
                     },
                     modifier = Modifier.weight(1f),
-                ) { Text("+ Add follower") }
+                ) { Text("+ Add account") }
                 Button(
                     onClick = {
                         scope.launch {
                             runCatching { session.client.saveCopierRules(rules) }
-                                .onSuccess { onInfo("Saved ${rules.size} copier rule(s)"); onDismiss() }
+                                .onSuccess { onInfo("Saved. Nothing is copied yet."); onDismiss() }
                                 .onFailure { onError(it) }
                         }
                     },
                     modifier = Modifier.weight(1f),
-                ) { Text("Save copier") }
+                ) { Text("Save") }
             }
             Spacer(Modifier.height(16.dp))
         }

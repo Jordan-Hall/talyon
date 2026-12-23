@@ -29,6 +29,8 @@ talyon-orderflow = { version = "0.1.1", path = "../talyon-orderflow" }
 talyon-pine = { version = "0.1.1", path = "../talyon-pine" }
 # Pure modular charting studies shared by native and browser WASM.
 talyon-studies = { version = "0.1.1", path = "../talyon-studies" }
+# The account guardian, checked before an order by the engine and the browser.
+talyon-propguard = { version = "0.1.1", path = "../talyon-propguard" }
 # The bounded chart-script vocabulary is shared by native and browser WASM.
 rhai = { version = "1.26", default-features = false, features = ["std", "sync", "no_module", "no_time", "no_custom_syntax"] }
 
@@ -39,7 +41,6 @@ rhai = { version = "1.26", default-features = false, features = ["wasm-bindgen"]
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 talyon-alerts = { version = "0.1.1", path = "../talyon-alerts" }
 talyon-sizing = { version = "0.1.1", path = "../talyon-sizing" }
-talyon-propguard = { version = "0.1.1", path = "../talyon-propguard" }
 talyon-orders = { version = "0.1.1", path = "../talyon-orders" }
 talyon-positions = { version = "0.1.1", path = "../talyon-positions" }
 talyon-copier = { version = "0.1.1", path = "../talyon-copier" }

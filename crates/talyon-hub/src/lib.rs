@@ -270,6 +270,7 @@ pub fn build(
         snapshots: snapshot::Snapshots::new(fetcher),
         orderflow: Default::default(),
         companies: Default::default(),
+        news: Arc::new(talyon_core::calendar_feed::NewsFeed::from_env()),
         alert_watch: Default::default(),
         flow_pause: Default::default(),
         btc_users,

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { HubError } from "../api/http";
 import {
   definitiveRefusal,
+  refusalSettles,
   intentKey,
   pendingIntent,
   rememberIntent,
@@ -107,6 +108,12 @@ describe("unconfirmed broker intents across SPA navigation", () => {
     [409, "risk_cap_exceeded"],
   ])("accepts only a known pre-dispatch refusal %i %s", (status, message) => {
     expect(definitiveRefusal(new HubError(status, message))).toBe(true);
+  });
+  it("does not let a later refusal settle an order nobody has answered for", () => {
+    const off = new HubError(409, "not_armed");
+    expect(refusalSettles(off, false)).toBe(true);
+    expect(refusalSettles(off, true)).toBe(false);
+    expect(refusalSettles(new HubError(400, "invalid"), true)).toBe(true);
   });
 });
 describe("mobile-compatible cash and equity sizing", () => {

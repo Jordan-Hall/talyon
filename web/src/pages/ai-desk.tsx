@@ -226,24 +226,23 @@ export function AiDeskPage() {
   };
 
   return (
-    <Page title="AI Trading & Discipline Desk">
+    <Page title="Ask AI">
       <div className="ai-shell">
         <div className="ai-header">
           <div>
-            <h2>AI Trading, Scalping & Discipline Desk</h2>
             <p className="ai-muted">
               Per-market 7-timeframe models (ticks, 1m, 5m, 15m, 1h, 4h, 1d) + cross-year verified rules + hard Discipline Gate.
             </p>
           </div>
           <div className="ai-row">
             <button type="button" onClick={() => void runScan()} disabled={busyScan}>
-              {busyScan ? "Scanning 10 markets..." : "Scan All Markets"}
+              {busyScan ? "Scanning 10 markets…" : "Scan all markets"}
             </button>
             <button type="button" onClick={() => navigate(`/chart?symbol=${encodeURIComponent(symbol)}`)}>
-              Open {symbol} Chart
+              Open {symbol} chart
             </button>
-            <button type="button" onClick={() => navigate("/paper")}>
-              Paper Accounts ({accounts.length})
+            <button type="button" onClick={() => navigate("/settings/accounts")}>
+              Paper accounts ({accounts.length})
             </button>
           </div>
         </div>
@@ -393,7 +392,7 @@ export function AiDeskPage() {
                       </button>
                     </>
                   ) : (
-                    <button type="button" onClick={() => navigate("/paper")}>
+                    <button type="button" onClick={() => navigate("/settings/accounts")}>
                       Create a Paper Account to Forward-Test AI Trades
                     </button>
                   )}

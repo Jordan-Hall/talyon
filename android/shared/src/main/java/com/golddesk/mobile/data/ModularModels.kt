@@ -49,6 +49,8 @@ data class StudyInfoDto(
     val pane: String = "price",
     val volume: Boolean = false,
     val listed: Boolean = true,
+    /** Its usual settings, as the engine draws it; an older engine sends none. */
+    val spec: kotlinx.serialization.json.JsonObject? = null,
 )
 
 @Serializable

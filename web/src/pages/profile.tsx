@@ -7,7 +7,6 @@ import {
 } from "../api/decode";
 import { Problem } from "../api/http";
 import { useApp } from "../app/context";
-import { Link } from "../app/router";
 import {
   ErrorNote,
   Field,
@@ -68,9 +67,6 @@ export function ProfilePage() {
   });
   return (
     <Page title="Your details">
-      <p>
-        <Link to="/account">Your account</Link>
-      </p>
       {profile.state === "loading" && <Loading what="your details" />}
       {profile.state === "failed" && (
         <>

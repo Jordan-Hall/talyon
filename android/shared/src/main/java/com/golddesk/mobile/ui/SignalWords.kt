@@ -59,7 +59,7 @@ object SignalWords {
         val head = "$side ${marketName(plan.symbol)} $at$legs"
         val stop = if (plan.stop > 0) "Stop ${fmt(plan.stop)}" + (if (plan.stopAssumed) " (the channel gave none; this is the desk's)" else "") else "No stop"
         val targets = plan.targets.take(3).mapIndexed { i, t -> "TP${i + 1} ${fmt(t)}" }.joinToString(", ")
-        val risk = if (plan.riskCash > 0) "risks ${fmt(plan.riskCash)} if stopped" else null
+        val risk = if (plan.riskCash > 0) "risks ${fmt(plan.riskCash)}" + (if (plan.riskPct > 0) String.format(Locale.UK, " (%.1f%% of the account)", plan.riskPct) else "") + " if stopped" else null
         val budget = if (plan.overBudget) "more than your risk limit" else null
         return head to listOfNotNull(stop, targets.ifEmpty { null }, risk, budget).joinToString(" · ")
     }

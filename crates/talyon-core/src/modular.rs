@@ -394,12 +394,22 @@ impl Engine {
                     loaded
                 })
                 .flatten();
+            let digits = self.spec_for(&tick.symbol).digits.clamp(0, 8) as usize;
+            let mut spent: Vec<String> = Vec::new();
             let mut states = self.modular.alert_states.lock().unwrap();
             for alert in &alerts {
                 let st = states.entry(alert.id.clone()).or_default();
-                if let Some(ev) =
-                    talyon_alerts::evaluate(alert, st, tick.time_ms, mid, bars_cache.as_deref())
-                {
+                if let Some(ev) = talyon_alerts::evaluate_with_digits(
+                    alert,
+                    st,
+                    tick.time_ms,
+                    mid,
+                    bars_cache.as_deref(),
+                    digits,
+                ) {
+                    if alert.one_shot {
+                        spent.push(alert.id.clone());
+                    }
                     self.emit(Event::SmartAlert {
                         id: ev.alert_id,
                         symbol: ev.symbol,
@@ -408,6 +418,16 @@ impl Engine {
                         triggered_ms: ev.at_ms,
                     });
                 }
+            }
+            drop(states);
+            // A one-time alert that fired is kept paused, so a restart does not fire it again.
+            if !spent.is_empty() {
+                for a in self.modular.smart_alerts.lock().unwrap().iter_mut() {
+                    if spent.contains(&a.id) {
+                        a.paused = true;
+                    }
+                }
+                self.persist_modular_alerts();
             }
         }
 
@@ -510,7 +530,7 @@ impl Engine {
                         "ticket": ticket,
                         "reason": reason,
                         "ok": matches!(&res, Ok(r) if r.ok),
-                        "error": res.err().map(|e| e.to_string()),
+                        "error": why_not(res),
                     }));
                 }
                 talyon_orders::OrderAction::ClosePosition { ticket, reason } => {
@@ -529,7 +549,7 @@ impl Engine {
                         "ticket": ticket,
                         "reason": reason,
                         "ok": matches!(&res, Ok(r) if r.ok),
-                        "error": res.err().map(|e| e.to_string()),
+                        "error": why_not(res),
                     }));
                 }
                 talyon_orders::OrderAction::MoveStop {
@@ -559,12 +579,22 @@ impl Engine {
                         "new_sl": new_sl,
                         "reason": reason,
                         "ok": matches!(&res, Ok(r) if r.ok),
-                        "error": res.err().map(|e| e.to_string()),
+                        "error": why_not(res),
                     }));
                 }
             }
         }
         results
+    }
+}
+
+/// Why an order was not carried out, the broker's own refusal included; None when it was.
+fn why_not(res: Result<crate::model::BrokerResult, crate::engine::EngineError>) -> Option<String> {
+    match res {
+        Ok(r) if r.ok => None,
+        Ok(r) if r.error.is_empty() => Some("refused by the broker".into()),
+        Ok(r) => Some(crate::signals::words::reason(&r.error)),
+        Err(e) => Some(e.to_string()),
     }
 }
 

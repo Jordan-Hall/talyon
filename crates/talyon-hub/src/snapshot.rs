@@ -152,6 +152,15 @@ pub fn first_link(text: &str) -> Option<SnapshotId> {
     .find_map(snapshot_in)
 }
 
+/// The kind of image a brand's logo is, or why it cannot be one.
+pub fn logo_type(bytes: &[u8]) -> Result<&'static str, String> {
+    let kind = sniff_image(bytes).ok_or("the logo must be a PNG, JPEG or WebP image")?;
+    if bytes.len() > 256 * 1024 {
+        return Err("the logo must be at most 256 KB".into());
+    }
+    Ok(kind)
+}
+
 /// PNG, JPEG or WebP by its first bytes; nothing else is kept or served.
 pub fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {

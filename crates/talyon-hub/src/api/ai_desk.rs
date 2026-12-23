@@ -233,6 +233,7 @@ pub async fn paper_execute(
         risk_pct,
         sl: decision.stop_loss,
         tp: decision.take_profit,
+        price: None,
         mark_price: None,
         comment: format!(
             "AI {} ({:.0}% conf, {})",
@@ -240,6 +241,7 @@ pub async fn paper_execute(
             decision.confidence * 100.0,
             decision.model_used
         ),
+        client_mutation_id: None,
     };
 
     let c = hub.db.lock().unwrap();

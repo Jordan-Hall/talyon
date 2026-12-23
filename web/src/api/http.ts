@@ -30,6 +30,8 @@ export function friendlyError(e: unknown): string {
     if (e.status >= 500 && e.status !== 503)
       return "The server had a problem. Try again in a moment.";
     // A refused change ("invalid"): the engine's own words say why.
+    // A list of trades, so it can be longer than a refusal is.
+    if (e.message === "close_incomplete" && e.detail) return e.detail;
     if (e.status === 400 && plainWords(e.detail)) return capitalise(e.detail);
     return capitalise(e.message);
   }

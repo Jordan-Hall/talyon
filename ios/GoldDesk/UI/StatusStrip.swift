@@ -3,10 +3,11 @@ import SwiftUI
 
 /// The strip under the title bar of every screen but Setup (docs/DESIGN.md):
 /// the desk's worst problem in one line with "+N more", or a quiet
-/// all-clear. Tapping it opens the Engine page.
+/// all-clear. Tapping it opens Accounts, or Trades when that is where it is put right.
 struct StatusStrip: View {
     @EnvironmentObject private var model: AppModel
-    var onOpenEngine: () -> Void
+    @EnvironmentObject private var router: Router
+    var onOpen: () -> Void
     /// Notices the owner closed; shared, as every page has its own strip.
     @AppStorage("closedNotices") private var closedNotices = ""
 
@@ -19,10 +20,7 @@ struct StatusStrip: View {
     }
 
     private func issues(at date: Date) -> [DeskIssue] {
-        let markets = model.markets
-        return deskIssues(hasEngine: model.client != nil || model.connecting, connected: model.connected,
-                          state: model.state, quotes: model.quotes,
-                          nowMs: Int64(date.timeIntervalSince1970 * 1000)) { marketName(markets.label($0)) }
+        AccountIssues.now(model, at: date)
             .filter { $0.closeKey.map { !closedNotices.components(separatedBy: "\n").contains($0) } ?? true }
     }
 
@@ -31,7 +29,7 @@ struct StatusStrip: View {
         let tone = top?.tone ?? .ok
         let quiet = tone == .ok
         let more = issues.filter { $0.tone != .ok }.count - (quiet ? 0 : 1)
-        let title = top?.title ?? deskAllClear(model.state)
+        let title = top?.title ?? (model.onPaper ? "Paper account \u{00B7} pretend money at live prices" : deskAllClear(model.state))
         return HStack(spacing: 0) {
             opener(top: top, title: title, tone: tone, quiet: quiet, more: more)
             if let key = top?.closeKey {
@@ -49,7 +47,9 @@ struct StatusStrip: View {
     }
 
     private func opener(top: DeskIssue?, title: String, tone: StatusTone, quiet: Bool, more: Int) -> some View {
-        Button(action: onOpenEngine) {
+        Button {
+            if let top, !top.opensAccounts, router.tab != .trades { router.open(.trades) } else { onOpen() }
+        } label: {
             HStack(spacing: Theme.Space.m) {
                 // Armed and healthy: the dot takes the accent, the colour of
                 // the Armed panel, so live trading shows from the corner of an eye.
@@ -74,8 +74,41 @@ struct StatusStrip: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([top?.title ?? title, top?.detail ?? "", more > 0 ? "\(more) more" : ""].filter { !$0.isEmpty }.joined(separator: ". "))
-        .accessibilityHint("Opens the Engine page")
+        .accessibilityHint(top?.opensAccounts == false && router.tab != .trades ? "Opens Trades" : "Opens Accounts")
         .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// What needs attention on the account in use, worst first: the strip shows
+/// the first, Home shows them all.
+@MainActor
+enum AccountIssues {
+    static func now(_ model: AppModel, at date: Date) -> [DeskIssue] {
+        if model.onPaper {
+            let quiet = model.paperConnected || !model.paperLoaded && model.paperError == nil
+            let paper = quiet ? [] : [DeskIssue(.caution, "Paper account not answering", model.paperError ?? "These are the last values it sent.", opensAccounts: true)]
+            // With no MT5 account running there is nothing at a broker to watch. With
+            // one, its trouble is said here too: its trades are still real money.
+            guard model.client != nil else { return paper }
+            return paper + mt5(model, at: date).filter { $0.tone != .ok }.map {
+                DeskIssue($0.tone, "MT5: \($0.title)", $0.detail, closeKey: $0.closeKey, opensAccounts: true)
+            }
+        }
+        guard model.hasMt5 else {
+            return [DeskIssue(.ok, "No account yet", "\(DeviceWords.press) to add an MT5 or paper account.", opensAccounts: true)]
+        }
+        if let failure = model.loginFailure, !model.connecting {
+            return [DeskIssue(.alarm, failure.title, failure.errorDescription ?? "", opensAccounts: true)]
+        }
+        return mt5(model, at: date)
+    }
+
+    /// The MT5 account's own health, whichever account is in use.
+    private static func mt5(_ model: AppModel, at date: Date) -> [DeskIssue] {
+        let markets = model.markets
+        return deskIssues(hasEngine: model.client != nil || model.connecting, connected: model.engineConnected || model.connecting,
+                          state: model.engineState, quotes: model.engineQuotes,
+                          nowMs: Int64(date.timeIntervalSince1970 * 1000)) { marketName(markets.label($0)) }
     }
 }
 
@@ -124,7 +157,7 @@ struct DiamondShape: Shape {
 
 extension View {
     /// Puts the status strip under this screen's title bar.
-    func statusStrip(onOpenEngine: @escaping () -> Void) -> some View {
-        safeAreaInset(edge: .top, spacing: 0) { StatusStrip(onOpenEngine: onOpenEngine) }
+    func statusStrip(hidden: Bool = false, onOpen: @escaping () -> Void) -> some View {
+        safeAreaInset(edge: .top, spacing: 0) { if !hidden { StatusStrip(onOpen: onOpen) } }
     }
 }

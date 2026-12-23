@@ -1,0 +1,4 @@
+module GDDesktopMore {
+    header "gd_desktop_more.h"
+    export *
+}

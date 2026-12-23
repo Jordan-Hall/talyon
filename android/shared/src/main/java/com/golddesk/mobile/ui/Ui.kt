@@ -22,7 +22,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -47,7 +46,7 @@ import androidx.compose.ui.unit.dp
 /** Section heading: sentence case in the accent, generous space above. */
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: (@Composable RowScope.() -> Unit)? = null) {
-    Row(modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().settingSpot(text).padding(top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
         trailing?.invoke(this)
     }
@@ -122,7 +121,7 @@ fun Gap(height: Int = 8) = Spacer(Modifier.height(height.dp))
 fun SettingsLink(title: String, summary: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     Surface(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.panel)).clickable(onClick = onClick).heightIn(min = MinTap),
+        modifier.fillMaxWidth().settingSpot(title).clip(RoundedCornerShape(Radius.panel)).clickable(onClick = onClick).heightIn(min = MinTap),
         shape = RoundedCornerShape(Radius.panel), color = scheme.surface, border = BorderStroke(1.dp, scheme.outline),
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

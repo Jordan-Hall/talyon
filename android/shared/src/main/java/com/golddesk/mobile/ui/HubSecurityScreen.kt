@@ -86,6 +86,7 @@ fun HubSecurityScreen(contentPadding: PaddingValues, onInfo: (String) -> Unit) {
         Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState()).padding(horizontal = Space.xl, vertical = Space.m),
         verticalArrangement = Arrangement.spacedBy(Space.m),
     ) {
+        SettingsSearch(SettingsIndex.page("Sign-in and security"), spacing = Space.m, field = editing == null) {
         val s = security
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         when (val e = editing) {
@@ -218,12 +219,13 @@ fun HubSecurityScreen(contentPadding: PaddingValues, onInfo: (String) -> Unit) {
                 }
             }
         }
+        }
     }
 }
 
 @Composable
 private fun StatusRow(title: String, detail: String, on: Boolean, enabled: Boolean = true, onTurnOn: () -> Unit, onTurnOff: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().settingSpot(title).padding(vertical = Space.xs), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text((if (on) "● " else "○ ") + title, style = MaterialTheme.typography.titleMedium)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

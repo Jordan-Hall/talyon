@@ -407,6 +407,31 @@ export function evaluate_chart_study(input_json) {
 }
 
 /**
+ * The trader's own rules and the checks on a new order, for a broker session the browser
+ * holds itself. One operation in, one answer out; see `desk`.
+ * @param {string} input_json
+ * @returns {string}
+ */
+export function evaluate_desk(input_json) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(input_json, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.evaluate_desk(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        deferred2_0 = r0;
+        deferred2_1 = r1;
+        return getStringFromWasm0(r0, r1);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
  * Pre-reservation checks only. Hosts must establish authority and book
  * completeness and enforce the shared cap before atomic reservation/dispatch.
  * @param {string} input_json

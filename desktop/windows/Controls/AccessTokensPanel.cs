@@ -27,7 +27,8 @@ internal sealed partial class AccessTokensPanel : StackPanel
         _hub = hub;
         _brand = brand;
         Spacing = 12;
-        Width = 440;
+        MaxWidth = 560;
+        HorizontalAlignment = HorizontalAlignment.Left;
         var address = hub.Base + "/v1/mcp";
         AutomationProperties.SetLiveSetting(_note, AutomationLiveSetting.Polite);
         Children.Add(AccountPane.Text("Let an assistant that supports MCP read your account, and change only what you allow. Give it this address and an access token.", "KReason"));

@@ -7,27 +7,27 @@ namespace Kedge.Desktop.Windows.Security;
 
 /// <summary>
 /// True native Windows security integration:
-/// - Windows Hello biometric verification before arming live trade execution.
+/// - Windows Hello before a broker's account is armed, on a PC that has it set up.
 /// - Windows Credential Vault for broker tokens and Hub session secrets.
 /// </summary>
 internal static class WindowsHelloGate
 {
     private const string VaultResource = "KedgeDesktop.BrokerSecrets";
 
-    internal static async Task<(bool Verified, string Message)> VerifyBiometricForArmAsync()
+    /// <summary>
+    /// Asks Windows Hello who is there (face, finger or PIN). Null when this PC
+    /// has none set up, so nobody is locked out of their own account by that.
+    /// </summary>
+    internal static async Task<bool?> ConfirmAsync(nint window, string message)
     {
-        var availability = await UserConsentVerifier.CheckAvailabilityAsync();
-        if (availability != UserConsentVerifierAvailability.Available)
+        try
         {
-            return (false, $"Windows Hello unavailable ({availability}). Configure Windows Hello PIN or biometrics in Windows Settings to arm live trading.");
+            if (await UserConsentVerifier.CheckAvailabilityAsync() != UserConsentVerifierAvailability.Available) return null;
         }
-
-        var result = await UserConsentVerifier.RequestVerificationAsync(
-            $"Confirm your identity to arm live order execution in {Kedge.Desktop.Windows.Services.DesktopSession.Brand.Name}.");
-
-        return result == UserConsentVerificationResult.Verified
-            ? (true, "Verified via Windows Hello")
-            : (false, $"Verification cancelled or failed ({result})");
+        catch (Exception) { return null; }
+        // Set up, so from here only a yes is a yes. A desktop app must name the window it asks over.
+        try { return await UserConsentVerifierInterop.RequestVerificationForWindowAsync(window, message) == UserConsentVerificationResult.Verified; }
+        catch (Exception) { return false; }
     }
 
     internal static void SaveSecret(string key, string value)

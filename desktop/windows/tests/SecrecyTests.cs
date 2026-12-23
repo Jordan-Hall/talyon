@@ -31,6 +31,7 @@ public class SecrecyTests : IDisposable
         public Func<string, int> OnStart = _ => 51234;
         public string Error = "";
         public int Start(string configJson) { Configs.Add(configJson); return OnStart(configJson); }
+        public int StartPaper(string configJson, Func<string, Task<string>> answer) { Configs.Add(configJson); return OnStart(configJson); }
         public void Stop() => Stops++;
         public string LastError() => Error;
     }
@@ -88,6 +89,46 @@ public class SecrecyTests : IDisposable
         vault.Delete("acct-1");
         Assert.Null(vault.LoadPassword("acct-1"));
         Assert.Empty(Directory.GetFiles(Path.Combine(_root, "vault")));
+    }
+
+    [Fact]
+    public async Task A_refused_password_is_never_tried_again_by_itself()
+    {
+        var (connector, engine, _, client) = Build();
+        var account = await connector.ConnectNewAsync(client, Login, Server, Password, "", false);
+        await connector.LoginRefusedAsync(connector.Running!, "login refused; check the account number, password and server");
+        Assert.Null(connector.Running);
+        Assert.Contains("login refused", connector.Book.Active!.Refused);
+        var starts = engine.Configs.Count;
+        var restarted = new AccountConnector(_root, new AccountVault(Path.Combine(_root, "vault"), new DpapiProtector()), engine, new ConnectLog(_lines.Add), "Talyon");
+        Assert.False(await restarted.StartSavedAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => restarted.LogInAsync(client, restarted.Book.Active!, ""));
+        Assert.Equal(starts, engine.Configs.Count);
+        // Typed again, it is a new try.
+        var again = await restarted.LogInAsync(client, restarted.Book.Active!, Password);
+        Assert.Equal(account.Id, again.Id);
+        Assert.Equal("", restarted.Book.Active!.Refused);
+        Assert.Equal(starts + 1, engine.Configs.Count);
+        // An old engine's news does not touch the new one.
+        await restarted.LoginRefusedAsync(new RunningEngine(account.Id, Login, 1, "t"), "login refused");
+        Assert.NotNull(restarted.Running);
+    }
+
+    [Fact]
+    public async Task Opening_a_paper_account_stops_the_mt5_one_and_starts_with_trading_off()
+    {
+        var (connector, engine, _, client) = Build();
+        await connector.ConnectNewAsync(client, Login, Server, Password, "", false);
+        var stops = engine.Stops;
+        var paper = new PaperAccount(7, "Practice", "GBP", 1, 1, 1, 100, "active", 0, 0, 0, 0);
+        var account = await connector.OpenPaperAsync(paper, new[] { "XAUUSD" }, 0, new(), new(), Task.FromResult);
+        Assert.Equal(stops + 1, engine.Stops);
+        Assert.Equal(account.Id, connector.Running!.AccountId);
+        Assert.Contains("\"require_fresh_arm\":true", engine.Configs.Last());
+        Assert.DoesNotContain("password", engine.Configs.Last());
+        // The app cannot reopen it by itself: only a signed-in member can.
+        Assert.False(await connector.StartSavedAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => connector.LogInAsync(client, account, "x"));
     }
 
     [Fact]

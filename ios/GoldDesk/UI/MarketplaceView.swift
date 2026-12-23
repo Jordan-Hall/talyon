@@ -1,126 +1,148 @@
 import DeskKit
 import SwiftUI
 
-/// Native iOS Pine Script & Strategy Marketplace.
+/// Scripts other people share: find one, install it, rate it.
 struct MarketplaceView: View {
+    @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var hub: HubModel
-    var onOpenSource: ((String) -> Void)?
-
+    @EnvironmentObject private var desk: ChartDesk
+    @EnvironmentObject private var router: Router
     @State private var query = ""
     @State private var sort = "trending"
-    @State private var verifiedOnly = false
-    @State private var loading = false
-    @State private var error: String?
-    @State private var scripts: [MarketplaceScript] = []
-
-    struct MarketplaceScript: Identifiable {
-        let id: Int64
-        let name: String
-        let description: String
-        let owner: String
-        let language: String
-        let kind: String
-        let accessTier: String
-        let boosts: Int
-        let avgRating: Double
-        let installs: Int
-        let verifiedBadge: String?
-    }
+    @State private var verified = false
+    @State private var scripts: [MarketScript]?
+    @State private var problem: String?
+    @State private var note: String?
+    @State private var busy: Int64?
+    @State private var leaving: MarketScript?
 
     var body: some View {
-        List {
-            if !hub.signedIn {
-                Section {
-                    Text("Sign in to your brand account to browse, boost, and install marketplace Pine scripts.")
-                        .font(.footnote).foregroundStyle(Theme.textMuted)
-                }
-            } else {
-                Section {
-                    TextField("Search scripts & strategies…", text: $query)
-                    Picker("Sort", selection: $sort) {
-                        Text("Trending").tag("trending")
-                        Text("Top rated").tag("top_rated")
-                        Text("Verified").tag("verified")
-                        Text("Most installed").tag("most_installed")
-                    }.pickerStyle(.segmented)
-                    Toggle("Verified backtest only", isOn: $verifiedOnly)
-                }
-                if let error {
-                    Section { Text("▲ \(error)").foregroundStyle(Theme.down).font(.footnote) }
-                }
-                Section("Marketplace (\(scripts.count))") {
-                    if loading { ProgressView() }
-                    ForEach(scripts) { item in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(item.name).font(.headline)
-                                Spacer()
-                                Text(String(format: "★ %.1f (%d)", item.avgRating, item.boosts))
-                                    .font(.caption).foregroundStyle(Theme.accent)
-                            }
-                            Text("by \(item.owner) · \(item.language.uppercased()) \(item.kind) · \(item.accessTier)")
-                                .font(.caption).foregroundStyle(Theme.textMuted)
-                            if !item.description.isEmpty {
-                                Text(item.description).font(.footnote)
-                            }
-                            if let badge = item.verifiedBadge {
-                                Text("● \(badge)").font(.caption2).foregroundStyle(Theme.up)
-                            }
-                        }
-                        .padding(.vertical, 4)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Theme.Space.l) {
+                if hub.signedIn { content } else {
+                    Card("Sign in first", note: "The marketplace belongs to your \(hub.brandName) sign-in.") {
+                        WideButton("Sign in", .main) { router.open(.profile) }
                     }
                 }
             }
+            .padding(Theme.Space.l)
         }
-        .navigationTitle("Marketplace")
-        .task(id: "\(query)|\(sort)|\(verifiedOnly)|\(hub.signedIn)") { await load() }
+        .background(Theme.background)
+        .searchable(text: $query, prompt: "Search scripts")
+        .refreshable { await load() }
+        .task(id: "\(query)|\(sort)|\(verified)|\(hub.signedIn)") {
+            // Waits for the typing to stop.
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            if !Task.isCancelled { await load() }
+        }
+        .confirmationDialog("Uninstall this script?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }), titleVisibility: .visible, presenting: leaving) { s in
+            Button("Uninstall", role: .destructive) { install(s, false) }
+            Button("Keep it", role: .cancel) {}
+        } message: { Text("\($0.name) comes off your charts. You can install it again.") }
     }
 
-    @MainActor private func load() async {
-        guard hub.signedIn, let client = hub.client else { return }
-        loading = true; error = nil
-        defer { loading = false }
-        var comps = URLComponents(url: client.baseURL.appendingPathComponent("/v1/scripts/marketplace"), resolvingAgainstBaseURL: false)
-        var qItems = [URLQueryItem(name: "sort", value: sort)]
-        if !query.trimmingCharacters(in: .whitespaces).isEmpty { qItems.append(URLQueryItem(name: "q", value: query)) }
-        if verifiedOnly { qItems.append(URLQueryItem(name: "verified_only", value: "true")) }
-        comps?.queryItems = qItems
-        guard let url = comps?.url else { return }
-        do {
-            var req = URLRequest(url: url)
-            req.httpMethod = "GET"
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
-                error = "Sign in to load marketplace (\(http.statusCode))"
-                return
-            }
-            if let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let arr = root["scripts"] as? [[String: Any]] {
-                scripts = arr.compactMap { o in
-                    guard let id = (o["id"] as? NSNumber)?.int64Value else { return nil }
-                    let badge = (o["verified_backtest"] as? [String: Any]).map { b in
-                        let pf = (b["profit_factor"] as? NSNumber)?.doubleValue ?? 0
-                        let dd = (b["max_drawdown_pct"] as? NSNumber)?.doubleValue ?? 0
-                        let nr = (b["non_repainting"] as? Bool) == true ? "Non-repainting" : "Repaint warning"
-                        return String(format: "Verified PF %.2f · DD %.1f%% · %@", pf, dd, nr)
-                    }
-                    return MarketplaceScript(
-                        id: id,
-                        name: o["name"] as? String ?? "Script",
-                        description: o["description"] as? String ?? "",
-                        owner: (o["owner"] as? [String: Any])?["name"] as? String ?? "",
-                        language: o["language"] as? String ?? "pine",
-                        kind: o["kind"] as? String ?? "indicator",
-                        accessTier: o["access_tier"] as? String ?? "open",
-                        boosts: (o["boosts"] as? NSNumber)?.intValue ?? 0,
-                        avgRating: (o["avg_rating"] as? NSNumber)?.doubleValue ?? 0,
-                        installs: (o["install_count"] as? NSNumber)?.intValue ?? 0,
-                        verifiedBadge: badge
-                    )
+    @ViewBuilder private var content: some View {
+        Card {
+            HStack {
+                Text("Order").textRole(.bodyL)
+                Spacer()
+                Picker("Order", selection: $sort) {
+                    Text("Trending").tag("trending")
+                    Text("Top rated").tag("top_rated")
+                    Text("Verified").tag("verified")
+                    Text("Most installed").tag("most_installed")
                 }
             }
-        } catch {
-            self.error = error.localizedDescription
+            .frame(minHeight: Theme.minTap)
+            SwitchRow("Verified backtest only", isOn: $verified)
+        }
+        if let problem { ProblemLine(problem) }
+        if let note { Text(note).textRole(.bodyM) }
+        if let scripts {
+            if scripts.isEmpty { EmptyCard(title: "No scripts found", message: "Try another word, or turn off Verified backtest only.") }
+            ForEach(scripts) { card($0) }
+        } else if problem == nil { ProgressView().frame(maxWidth: .infinity) }
+    }
+
+    private func card(_ s: MarketScript) -> some View {
+        Card(s.name) {
+            Text(s.about).textRole(.bodyS).foregroundStyle(Theme.textMuted)
+            if !s.description.isEmpty { Text(s.description).textRole(.bodyM) }
+            Text(s.verified ?? "\u{25B2} Backtest not verified").textRole(.bodyM)
+            HStack(spacing: Theme.Space.s) {
+                if s.installed { WideButton("Uninstall\u{2026}") { leaving = s } } else {
+                    WideButton(!s.entitled && s.trialDays > 0 ? "Start \(s.trialDays) day trial" : "Install", .main) { install(s, true) }
+                }
+                if s.readable { WideButton("Open the code") { open(s) } }
+            }
+            .disabled(busy != nil)
+            if !s.mine { rating(s).disabled(busy != nil) }
+        }
+    }
+
+    private func rating(_ s: MarketScript) -> some View {
+        HStack(spacing: 0) {
+            Text(s.myRating > 0 ? "Your rating" : "Rate it").textRole(.bodyM)
+            Spacer()
+            ForEach(1...5, id: \.self) { n in
+                Button { rate(s, s.myRating == n ? nil : n) } label: {
+                    Image(systemName: n <= s.myRating ? "star.fill" : "star").frame(width: Theme.minTap, height: Theme.minTap)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.accent)
+                .accessibilityLabel(s.myRating == n ? "Take back your \(n) star rating" : "\(n) star\(n == 1 ? "" : "s")")
+            }
+        }
+    }
+
+    // MARK: - actions
+
+    private func load() async {
+        guard hub.signedIn, let client = hub.client else { scripts = nil; return }
+        do {
+            let found = try MarketScript.list(try await client.scriptMarketplaceJSON(query: query, sort: sort, verifiedOnly: verified))
+            guard !Task.isCancelled else { return }
+            scripts = found
+            problem = nil
+        } catch { if !Task.isCancelled { problem = model.describe(error) } }
+    }
+
+    private func install(_ s: MarketScript, _ on: Bool) {
+        busy = s.id; note = nil; problem = nil
+        Task {
+            let wrong = await desk.install(s.id, on: on)
+            await load()
+            if let wrong { problem = wrong } else { note = on ? "\(s.name) is installed and on your chart." : "\(s.name) is uninstalled." }
+            busy = nil
+        }
+    }
+
+    private func rate(_ s: MarketScript, _ stars: Int?) {
+        guard let client = hub.client else { return }
+        busy = s.id; problem = nil
+        Task {
+            var wrong: String?
+            do { try await client.rateScript(s.id, stars: stars) } catch { wrong = model.describe(error) }
+            await load()
+            if let wrong { problem = wrong }
+            busy = nil
+        }
+    }
+
+    private func open(_ s: MarketScript) {
+        guard let client = hub.client else { return }
+        busy = s.id; problem = nil
+        Task {
+            defer { busy = nil }
+            do {
+                let root = try RawJSON.object(try await client.scriptDetailJSON(s.id))
+                guard let source = RawJSON.text(root["source"]) ?? RawJSON.text(RawJSON.dict(root["script"])["source"]) else {
+                    problem = "The owner keeps this script\u{2019}s code private."
+                    return
+                }
+                desk.toEdit = ChartScript(title: s.name, source: source)
+                router.open(.pine)
+            } catch { problem = model.describe(error) }
         }
     }
 }

@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.golddesk.mobile.data.CoreCommands
 import com.golddesk.mobile.data.CoreSession
 import com.golddesk.mobile.data.CoreSpec
+import com.golddesk.mobile.data.TypedNumber
 import com.golddesk.mobile.data.MarketCatalog
 import com.golddesk.mobile.data.TicketRuleLine
 import kotlinx.coroutines.launch
@@ -138,13 +139,17 @@ object OrderTicketMath {
         spec: CoreSpec,
         splitTarget: Boolean = false,
         balance: Double = equity,
+        /** The trader's rule that asks for a stop on this market, if they have one. */
+        stopRule: String? = null,
+        splitEntry: Boolean = false,
     ): Plan {
         val entry = when (orderKind) {
             "market" -> if (isBuy) ask else bid
             else -> customEntry ?: if (isBuy) ask else bid
         }
-        val sl = stopPrice ?: 0.0
-        val tp = targetPrice ?: 0.0
+        // NaN is a box with something in it that is not a price. It must never be taken for "none".
+        val sl = stopPrice?.takeIf { !it.isNaN() } ?: 0.0
+        val tp = targetPrice?.takeIf { !it.isNaN() } ?: 0.0
         val pipSize = spec.pipSize.takeIf { it > 0 } ?: 0.01
         val tickSize = spec.tickSize.takeIf { it > 0 } ?: spec.point.takeIf { it > 0 } ?: 0.01
         // No spec means no money per tick: never guess one (a gold guess on EURUSD
@@ -211,8 +216,13 @@ object OrderTicketMath {
 
         val err = when {
             entry <= 0.0 -> "Waiting for live price from broker"
-            sl <= 0.0 -> "Set a stop: every order goes to the broker with its stop"
-            !validStop -> if (isBuy) "Stop must sit below entry" else "Stop must sit above entry"
+            stopPrice?.isNaN() == true -> "The stop is not a price. Correct it, or clear the box for no stop"
+            targetPrice?.isNaN() == true -> "The target is not a price. Correct it, or clear the box for no target"
+            sl <= 0.0 && stopRule != null -> com.golddesk.mobile.data.StopRules.ask(stopRule)
+            sl <= 0.0 && sizingMode != SizingMode.FIXED_LOTS -> "Add a stop to size by risk, or choose Lots"
+            sl <= 0.0 && splitTarget -> "Add a stop to split into two targets, or turn the split off"
+            sl <= 0.0 && splitEntry -> "Add a stop to split the entry, or turn the split off"
+            sl != 0.0 && !validStop -> if (isBuy) "Stop must sit below entry" else "Stop must sit above entry"
             !validTarget -> if (isBuy) "Target must sit above entry" else "Target must sit below entry"
             !moneyKnown && sizingMode != SizingMode.FIXED_LOTS -> "Waiting for this market's details from the broker: use fixed lots"
             splitTarget && !canSplit -> "Too small to split: each half must be at least ${spec.volumeMin} lots"
@@ -271,6 +281,8 @@ fun OrderTicketScreen(
     session: CoreSession,
     symbol: String,
     defaultRiskPct: Double = 1.0,
+    /** How the trader sizes quick trades; the ticket starts the same way. */
+    sizing: com.golddesk.mobile.data.QuickTradeDefaults = com.golddesk.mobile.data.QuickTradeDefaults(),
     contentPadding: PaddingValues = PaddingValues(0.dp),
     onDone: () -> Unit,
     onError: (Throwable) -> Unit,
@@ -287,10 +299,14 @@ fun OrderTicketScreen(
 
     var isBuy by remember { mutableStateOf(true) }
     var orderKind by remember { mutableStateOf("market") } // market | limit | stop
-    var sizingMode by remember { mutableStateOf(OrderTicketMath.SizingMode.RISK_PCT) }
-    var riskPct by remember { mutableDoubleStateOf(defaultRiskPct.coerceIn(0.25, 5.0)) }
-    var riskCashText by remember { mutableStateOf("100") }
-    var lotsText by remember { mutableStateOf(String.format(Locale.UK, "%.2f", spec.volumeMin)) }
+    var sizingMode by remember { mutableStateOf(when (sizing.mode) {
+        "percent" -> OrderTicketMath.SizingMode.RISK_PCT
+        "cash" -> OrderTicketMath.SizingMode.RISK_CASH
+        else -> OrderTicketMath.SizingMode.FIXED_LOTS
+    }) }
+    var riskPct by remember { mutableDoubleStateOf((if (sizing.mode == "percent") sizing.riskPct else defaultRiskPct).coerceIn(0.1, 5.0)) }
+    var riskCashText by remember { mutableStateOf(com.golddesk.mobile.trading.TradeMath.format(sizing.riskCash)) }
+    var lotsText by remember { mutableStateOf(com.golddesk.mobile.trading.TradeMath.format(sizing.lots.coerceAtLeast(spec.volumeMin))) }
     var entryText by remember { mutableStateOf("") }
     var slText by remember { mutableStateOf("") }
     var tpText by remember { mutableStateOf("") }
@@ -311,27 +327,37 @@ fun OrderTicketScreen(
     val bid = tick?.bid ?: 0.0
     val ask = tick?.ask ?: 0.0
 
+    var cancelIfTp1Hit by remember { mutableStateOf(false) }
+    var expiryHours by remember { mutableStateOf(0) } // 0 = GTC, 4 = 4h, 24 = End of day
+    var ocoStraddle by remember { mutableStateOf(false) }
+    var ocoSecondEntryText by remember { mutableStateOf("") }
+    var splitEntryZone by remember { mutableStateOf(false) }
+    var zoneSecondEntryText by remember { mutableStateOf("") }
+    val stopRule = rememberStopRule(session, symbol)
+
     val plan = remember(
         isBuy, orderKind, bid, ask, entryText, slText, tpText,
-        sizingMode, riskPct, riskCashText, lotsText, state?.equity, state?.marginFree, spec, splitTarget,
+        sizingMode, riskPct, riskCashText, lotsText, state?.equity, state?.marginFree, spec, splitTarget, stopRule, splitEntryZone,
     ) {
         OrderTicketMath.calculate(
             isBuy = isBuy,
             orderKind = orderKind,
             bid = bid,
             ask = ask,
-            customEntry = entryText.toDoubleOrNull(),
-            stopPrice = slText.toDoubleOrNull(),
-            targetPrice = tpText.toDoubleOrNull(),
+            customEntry = TypedNumber.read(entryText)?.takeIf { it > 0 },
+            stopPrice = TypedNumber.read(slText) ?: Double.NaN,
+            targetPrice = TypedNumber.read(tpText) ?: Double.NaN,
             sizingMode = sizingMode,
             riskPctInput = riskPct,
-            riskCashInput = riskCashText.toDoubleOrNull() ?: 0.0,
-            fixedLotsInput = lotsText.toDoubleOrNull() ?: spec.volumeMin,
+            riskCashInput = TypedNumber.read(riskCashText) ?: 0.0,
+            fixedLotsInput = TypedNumber.read(lotsText)?.takeIf { it > 0 } ?: spec.volumeMin,
             equity = state?.equity ?: 0.0,
             freeMargin = state?.marginFree ?: 0.0,
             spec = spec,
             splitTarget = splitTarget,
             balance = state?.balance?.takeIf { it > 0.0 } ?: (state?.equity ?: 0.0),
+            stopRule = stopRule,
+            splitEntry = orderKind != "market" && splitEntryZone,
         )
     }
 
@@ -340,12 +366,6 @@ fun OrderTicketScreen(
     var atmPresets by remember { mutableStateOf(AtmPresets.DEFAULTS) }
     var selectedAtmId by remember { mutableStateOf<String?>(null) }
     var serverPreview by remember { mutableStateOf<com.golddesk.mobile.data.TicketPreviewResponse?>(null) }
-    var cancelIfTp1Hit by remember { mutableStateOf(false) }
-    var expiryHours by remember { mutableStateOf(0) } // 0 = GTC, 4 = 4h, 24 = End of day
-    var ocoStraddle by remember { mutableStateOf(false) }
-    var ocoSecondEntryText by remember { mutableStateOf("") }
-    var splitEntryZone by remember { mutableStateOf(false) }
-    var zoneSecondEntryText by remember { mutableStateOf("") }
 
     LaunchedEffect(session) {
         if (session.connected) {
@@ -500,7 +520,7 @@ fun OrderTicketScreen(
                                     splitTarget = atm.usesSplitTarget
                                     cancelIfTp1Hit = atm.cancelIfTp1Hit
                                     expiryHours = if (atm.pendingExpiryMin >= 60) (atm.pendingExpiryMin / 60).coerceAtMost(24) else 0
-                                    val slPx = slText.toDoubleOrNull()
+                                    val slPx = TypedNumber.read(slText)
                                     if (slPx != null && slPx > 0.0 && plan.entryPrice > 0.0) {
                                         OrderTicketMath.targetForRR(isBuy, plan.entryPrice, slPx, atm.primaryRr)
                                             ?.let { tpText = fmtP(it) }
@@ -539,7 +559,7 @@ fun OrderTicketScreen(
                                     }
                                 }
                                 cancelIfTp1Hit = preset.cancelPendingIfTp1Hit
-                                val slPx = slText.toDoubleOrNull()
+                                val slPx = TypedNumber.read(slText)
                                 if (slPx != null && slPx > 0.0 && plan.entryPrice > 0.0) {
                                     OrderTicketMath.targetForRR(isBuy, plan.entryPrice, slPx, preset.defaultRr)?.let { tpText = fmtP(it) }
                                 }
@@ -616,7 +636,8 @@ fun OrderTicketScreen(
                             supportingText = {
                                 if (plan.validStop) Text("$MINUS${String.format(Locale.UK, "%.1f", plan.stopPips)} pips")
                                 else if (slText.isNotBlank()) Text("Wrong side", color = LossRed)
-                                else Text("None: nothing limits loss", color = WarnAmber)
+                                else if (stopRule != null) Text("Your rule asks for one", color = WarnAmber)
+                                else Text("Optional")
                             },
                             isError = slText.isNotBlank() && !plan.validStop,
                             singleLine = true,
@@ -781,7 +802,8 @@ fun OrderTicketScreen(
                     AnimatedVisibility(visible = showDetails) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             HorizontalDivider()
-                            if (plan.validStop) {
+                            // Stays while it is on, so it can always be turned off again.
+                            if (plan.validStop || splitTarget) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text("Split into two targets", style = MaterialTheme.typography.bodyMedium)
@@ -889,9 +911,9 @@ fun OrderTicketScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
                         if (plan.validStop) "Risk ▼ $MINUS${formatTicketMoney(plan.riskCash, currency)} (${String.format(Locale.UK, "%.1f%%", plan.riskPct)})"
-                        else "No stop set",
+                        else "No stop",
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (plan.validStop) LossRed else WarnAmber,
+                        color = if (plan.validStop) LossRed else MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         if (plan.rewardCash > 0) "Target ▲ +${formatTicketMoney(plan.rewardCash, currency)}" else "${String.format(Locale.UK, "%.2f", plan.lots)} lots",
@@ -927,6 +949,8 @@ fun OrderTicketScreen(
                             onClick = {
                                 val p = reviewed
                                 if (submitting || !placeReady || p == null) return@Button
+                                // Said before anything goes: two orders without their link are not what was asked for.
+                                if (session.paper != null && (ocoStraddle || orderKind != "market" && (cancelIfTp1Hit || expiryHours > 0))) { onError(IllegalStateException(PaperWords.NO_LINKS)); return@Button }
                                 submitting = true
                                 scope.launch {
                                     val side = if (isBuy) "buy" else "sell"
@@ -934,7 +958,7 @@ fun OrderTicketScreen(
                                         val comment = if (splitTarget) "mobile_split" else if (ocoStraddle) "mobile_oco" else if (splitEntryZone) "mobile_zone" else "mobile"
                                         val orders = when {
                                             orderKind != "market" && splitEntryZone -> {
-                                                val e2 = zoneSecondEntryText.toDoubleOrNull()
+                                                val e2 = TypedNumber.read(zoneSecondEntryText)
                                                 val entries = if (e2 != null && e2 > 0.0) listOf(p.entryPrice, e2) else listOf(p.entryPrice)
                                                 val zoneLegs = runCatching {
                                                     session.client.tradeSplitZone(symbol, isBuy, entries, p.stopPrice, p.riskCash.coerceAtLeast(1.0))
@@ -948,14 +972,15 @@ fun OrderTicketScreen(
                                                 }
                                             }
                                             orderKind != "market" && ocoStraddle -> {
-                                                val e2 = ocoSecondEntryText.toDoubleOrNull()
+                                                val e2 = TypedNumber.read(ocoSecondEntryText)
                                                 val slDist = abs(p.entryPrice - p.stopPrice)
-                                                val tpDist = if (p.targetPrice > 0.0) abs(p.targetPrice - p.entryPrice) else slDist * 2.0
+                                                val tpDist = if (p.targetPrice > 0.0) abs(p.targetPrice - p.entryPrice) else 0.0
                                                 val leg1 = buildTicketCommand(symbol, isBuy, orderKind, p.lots, p.entryPrice, p.stopPrice, p.targetPrice, comment) to p.riskCash
                                                 if (e2 != null && e2 > 0.0) {
                                                     val oppBuy = !isBuy
-                                                    val oppSl = if (oppBuy) e2 - slDist else e2 + slDist
-                                                    val oppTp = if (oppBuy) e2 + tpDist else e2 - tpDist
+                                                    // The other side gets a stop or target only when this one has it.
+                                                    val oppSl = if (p.stopPrice <= 0.0) 0.0 else if (oppBuy) e2 - slDist else e2 + slDist
+                                                    val oppTp = if (tpDist <= 0.0) 0.0 else if (oppBuy) e2 + tpDist else e2 - tpDist
                                                     listOf(leg1, buildTicketCommand(symbol, oppBuy, orderKind, p.lots, e2, oppSl, oppTp, comment) to p.riskCash)
                                                 } else {
                                                     listOf(leg1)
@@ -976,8 +1001,10 @@ fun OrderTicketScreen(
                                         var placed = 0
                                         var stopped: com.golddesk.mobile.data.SendState? = null
                                         val placedOrderTickets = mutableListOf<Long>()
+                                        // What was asked for with the order and did not take: said, never dropped quietly.
+                                        val left = mutableListOf<String>()
                                         for ((cmd, risk) in orders) {
-                                            val rawResult = runCatching { session.client.mutate(cmd, riskCash = risk.takeIf { it > 0.0 }) }
+                                            val rawResult = runCatching { session.client.placeByHand(cmd, riskCash = risk.takeIf { it > 0.0 }) }
                                             val answer = rawResult.fold({ com.golddesk.mobile.data.SendState.of(it) }, { com.golddesk.mobile.data.SendState.of(it) })
                                             if (answer is com.golddesk.mobile.data.SendState.Confirmed) {
                                                 placed++
@@ -994,19 +1021,20 @@ fun OrderTicketScreen(
                                                             invalidateAt = if (cancelIfTp1Hit && p.targetPrice > 0.0) p.targetPrice else null,
                                                             expireAtMs = expMs,
                                                         )
-                                                    }
+                                                    }.onFailure { left += "it will not cancel by itself" }
                                                 }
                                             } else { stopped = answer; break }
                                         }
                                         if (ocoStraddle && placedOrderTickets.size == 2) {
-                                            runCatching { session.client.createOco(symbol, placedOrderTickets[0], placedOrderTickets[1]) }
+                                            runCatching { session.client.createOco(symbol, placedOrderTickets[0], placedOrderTickets[1]) }.onFailure { left += "filling one will not cancel the other" }
                                         }
                                         val what = "${side.replaceFirstChar { it.uppercase() }} ${String.format(Locale.UK, "%.2f", p.lots)} $symbol"
                                         when {
-                                            stopped == null -> { onInfo("$what: confirmed by the broker"); onDone() }
-                                            placed > 0 -> { onError(IllegalStateException("$what: leg 1 is in, leg 2 ${stopped.words().replaceFirstChar { it.lowercase() }}")); onDone() }
-                                            stopped is com.golddesk.mobile.data.SendState.Refused -> { confirming = false; onError(IllegalStateException("$what: ${stopped.words()}")) }
-                                            else -> { onError(IllegalStateException("$what: ${stopped.words()} Check your trades before trying again.")); onDone() }
+                                            stopped == null && left.isNotEmpty() -> { onError(IllegalStateException("$what: placed, but ${left.distinct().joinToString(" and ")}. Do it yourself under Trades.")); onDone() }
+                                            stopped == null -> { onInfo("$what: ${if (session.paper != null) "done on your paper account" else "confirmed by the broker"}"); onDone() }
+                                            placed > 0 -> { onError(IllegalStateException("$what: leg 1 is in, leg 2 ${stopped.words(session.paper != null).replaceFirstChar { it.lowercase() }}")); onDone() }
+                                            stopped is com.golddesk.mobile.data.SendState.Refused -> { confirming = false; onError(IllegalStateException("$what: ${stopped.words(session.paper != null)}")) }
+                                            else -> { onError(IllegalStateException("$what: ${stopped.words(session.paper != null)} Check your trades before trying again.")); onDone() }
                                         }
                                     } finally {
                                         submitting = false
@@ -1047,7 +1075,7 @@ private fun OrderPriceRail(plan: OrderTicketMath.Plan, currency: String, digits:
                 Text(
                     if (plan.validStop) "■ Stop ${String.format(Locale.UK, "%.${digits}f", plan.stopPrice)}" else "■ Stop not set",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (plan.validStop) lossColor else WarnAmber,
+                    color = if (plan.validStop) lossColor else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 plan.rrRatio?.let { rr ->
                     Text(

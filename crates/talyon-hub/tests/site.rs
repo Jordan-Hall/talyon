@@ -477,3 +477,62 @@ async fn signal_history_is_newest_first_entitled_and_named_by_the_brand() {
         400
     );
 }
+
+/// Large text replies are gzipped for a client that takes it; small ones,
+/// and any reply to a client that does not ask, go as they are.
+#[tokio::test]
+async fn large_replies_are_compressed_and_small_ones_are_not() {
+    let t = start().await;
+    let big = "let a = 1;\n".repeat(4_000);
+    let assets = t.hub.cfg.web.dir.clone().unwrap().join("assets");
+    std::fs::write(assets.join("big-abc123.js"), &big).unwrap();
+    let ask = |path: &'static str, gzip: bool| {
+        let mut r = t
+            .http
+            .get(format!("{}{path}", t.base))
+            .header("host", "tmt.example");
+        if gzip {
+            r = r.header("accept-encoding", "gzip");
+        }
+        r.send()
+    };
+    let r = ask("/assets/big-abc123.js", true).await.unwrap();
+    assert_eq!(r.headers()["content-encoding"], "gzip");
+    assert_eq!(
+        r.headers()["cache-control"],
+        "public, max-age=31536000, immutable"
+    );
+    let sent = r.bytes().await.unwrap();
+    assert!(sent.len() * 10 < big.len(), "{}", sent.len());
+    let mut back = String::new();
+    std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&sent[..]), &mut back).unwrap();
+    assert_eq!(back, big);
+    let r = ask("/assets/big-abc123.js", false).await.unwrap();
+    assert!(r.headers().get("content-encoding").is_none());
+    assert_eq!(r.text().await.unwrap(), big);
+    let r = ask("/health", true).await.unwrap();
+    assert!(r.headers().get("content-encoding").is_none());
+}
+
+/// The page carries what `/v1/site` would answer, so the app need not ask.
+#[tokio::test]
+async fn the_page_carries_the_site_answer() {
+    let t = start().await;
+    let dir = t.hub.cfg.web.dir.clone().unwrap();
+    std::fs::write(
+        dir.join("index.html"),
+        "<head><!--brand-head--><!--/brand-head--></head>",
+    )
+    .unwrap();
+    let page = t.get("tmt.example", "/").await.text().await.unwrap();
+    let at = page.find("name=\"hub-site\" content=\"").expect("the tag") + 25;
+    let text = page[at..]
+        .split('"')
+        .next()
+        .unwrap()
+        .replace("&quot;", "\"")
+        .replace("&amp;", "&");
+    let inside: Value = serde_json::from_str(&text).unwrap();
+    let asked: Value = t.get("tmt.example", "/v1/site").await.json().await.unwrap();
+    assert_eq!(inside, asked);
+}

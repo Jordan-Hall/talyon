@@ -149,8 +149,11 @@ impl DesktopBrandProfile {
         }
         for p in candidates {
             if p.is_file() {
-                if let Ok(loaded) = Self::load_from_file(&p) {
-                    return loaded;
+                match Self::load_from_file(&p) {
+                    Ok(loaded) => return loaded,
+                    // Said out loud: the app would otherwise just open under
+                    // the wrong name.
+                    Err(e) => eprintln!("brand file ignored: {e}"),
                 }
             }
         }

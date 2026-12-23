@@ -5,7 +5,7 @@
 import type { ReactNode } from "react";
 
 import { useApp } from "../app/context";
-import { Loading, Page, SubTabs } from "../ui/ui";
+import { Loading, Page } from "../ui/ui";
 import { JournalPage } from "./journal";
 
 export type HistoryView = "journal" | "account";
@@ -16,25 +16,15 @@ export function HistoryPage({ view, account }: { view: HistoryView; account: Rea
   if (switches === null) return <Loading what="history" />;
   if (!switches.journal) {
     return (
-      <Page title="History" intro="Closed trades on your connected MT5 account, with a replay of each.">
-        <p className="muted">The journal is not open at {brand.name} yet. Your notes and tags appear here as soon as it is.</p>
+      <Page title="History">
         {account}
+        <p className="muted small">The journal is not open at {brand.name} yet. Your notes and tags appear here as soon as it is.</p>
       </Page>
     );
   }
-  const tabs = (
-    <SubTabs
-      label="History views"
-      tabs={[
-        { to: "/history", label: "Trades and notes", current: view === "journal" },
-        { to: "/history/account", label: "Account history", current: view === "account" },
-      ]}
-    />
-  );
-  if (view === "journal") return <JournalPage title="History" above={tabs} />;
+  if (view === "journal") return <JournalPage title="History" />;
   return (
-    <Page title="History" intro="Closed trades on your connected MT5 account, with a replay of each.">
-      {tabs}
+    <Page title="History">
       {account}
     </Page>
   );

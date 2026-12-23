@@ -1,6 +1,6 @@
 // Trade Review: one closed trade on the chart at the time it was taken, with
-// smooth auto-following replay, point-in-time indicators (EMA 20/50 + VWAP),
-// shared gd-core market structure, and post-exit "what we missed" learning.
+// a replay that follows the candles, studies as they were at each candle, and
+// what the trade teaches once it is over.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -14,7 +14,7 @@ import { computeMarketStructure, type StructureEvent } from '../wasm/structure';
 import { analyzeTradeReplay, computeEma, computeSessionVwap } from './replay-learning';
 import {
   MARK_LABEL, REVIEW_TIMEFRAMES, SPEEDS, defaultTimeframe, intervalMs, knownEvents, placeMarks, replayOver,
-  replayReducer, revealedMarks, reviewBars, reviewWindow,
+  replayReducer, revealedMarks, reviewBars, reviewSteps, reviewWindow,
   type PlacedMark, type Replay, type ReplayAction, type ReviewTimeframe, type ReviewWindow, type TradeReview,
 } from './trade-replay';
 import './trade-review.css';
@@ -59,10 +59,9 @@ export function TradeReviewPanel({ review, title, digits = 2, loadBars, onClose 
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [replay, setReplay] = useState<Replay | null>(null);
   const [autoFollow, setAutoFollow] = useState(true);
-  const [showEma, setShowEma] = useState(true);
-  const [showVwap, setShowVwap] = useState(true);
+  const [showEma, setShowEma] = useState(false);
+  const [showVwap, setShowVwap] = useState(false);
   const [showStructure, setShowStructure] = useState(true);
-  const [showLearning, setShowLearning] = useState(true);
   const act = useCallback((action: ReplayAction) => setReplay((r) => (r ? replayReducer(r, action) : r)), []);
 
   useEffect(() => {
@@ -98,11 +97,12 @@ export function TradeReviewPanel({ review, title, digits = 2, loadBars, onClose 
   // Keyboard shortcuts: Space = Play/Pause, Left/Right = Step 1 candle, Escape = Close
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === 'Escape') { onClose(); return; }
+      // A focused control keeps its own keys: Space on a button presses that button.
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, button, summary')) return;
       if (e.key === ' ') { e.preventDefault(); act({ type: 'toggle' }); }
       else if (e.key === 'ArrowRight') { e.preventDefault(); setAutoFollow(true); act({ type: 'stepForward' }); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); setAutoFollow(true); act({ type: 'stepBack' }); }
-      else if (e.key === 'Escape') { onClose(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -117,7 +117,7 @@ export function TradeReviewPanel({ review, title, digits = 2, loadBars, onClose 
   const now = ready && cursor > 0 ? ready.bars[cursor - 1]!.time : null;
 
   const learning = useMemo(
-    () => (ready ? analyzeTradeReplay(ready.bars, review, entryCandle, exitCandle, ready.events) : null),
+    () => (ready ? analyzeTradeReplay(ready.bars, review, entryCandle, exitCandle, ready.events, digits) : null),
     [ready, review, entryCandle, exitCandle],
   );
 
@@ -126,160 +126,133 @@ export function TradeReviewPanel({ review, title, digits = 2, loadBars, onClose 
     act({ type: 'scrub', to: Math.max(1, idx + 1) });
   }, [act]);
 
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const before = document.activeElement;
+    close.current?.focus();
+    return () => { if (before instanceof HTMLElement) before.focus(); };
+  }, []);
+
+  const steps = replay && entryCandle !== null ? reviewSteps(entryCandle, exitCandle, replay.total) : [];
+  const at = [...steps].reverse().find((s) => cursor >= s.cursor) ?? steps[0];
+  const over = at !== undefined && (at.id === 'exit' || at.id === 'after');
+  const move = (action: ReplayAction) => { setAutoFollow(true); act(action); };
+  const facts: [string, string][] = [
+    ['Entry', fmt(review.entry, digits)],
+    ['Exit', review.exit !== null ? fmt(review.exit, digits) : 'Still open'],
+    ['Stop', review.stop !== null ? fmt(review.stop, digits) : 'None'],
+    [review.targets.length > 1 ? 'Targets' : 'Target', review.targets.length ? review.targets.map((t) => fmt(t, digits)).join(', ') : 'None'],
+  ];
+
   return (
     <div className="trade-review" role="dialog" aria-modal="true" aria-label={`Trade review: ${title}`}>
-      <div className="trade-review-box">
-        <header className="trade-review-head">
+      <header className="trade-review-head">
+        <button ref={close} type="button" className="trade-review-pill" onClick={onClose}>← Back</button>
+        <h2>{title}</h2>
+        {review.net !== null && (
+          <strong className="trade-review-net" data-up={review.net >= 0}>{review.net >= 0 ? '▲ +' : '▼ −'}{Math.abs(review.net).toFixed(2)}</strong>
+        )}
+        <dl className="trade-review-facts">
+          {facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
+        </dl>
+        <details className="trade-review-show">
+          <summary className="trade-review-pill">What to show</summary>
           <div>
-            <h2>{title}</h2>
-            <p className="muted small" style={{ margin: '4px 0 0', fontVariantNumeric: 'tabular-nums' }}>
-              Entry {fmt(review.entry, digits)}
-              {review.exit !== null && <> → exit {fmt(review.exit, digits)}</>}
-              {review.stop !== null && <> · Stop {fmt(review.stop, digits)}</>}
-              {review.targets.map((t) => <span key={t}> · Target {fmt(t, digits)}</span>)}
-              {review.net !== null && <> · net {review.net >= 0 ? '▲ +' : '▼ −'}{Math.abs(review.net).toFixed(2)}</>}
-            </p>
-          </div>
-          <button type="button" className="trade-review-pill" onClick={onClose}>Close</button>
-        </header>
-
-        <div className="trade-review-toolbar">
-          <div className="trade-review-tfs" role="group" aria-label="Timeframe">
-            {REVIEW_TIMEFRAMES.map((tf) => (
-              <button key={tf} type="button" className="trade-review-pill" aria-pressed={tf === timeframe} onClick={() => setTimeframe(tf)}>{tf}</button>
+            {([['Moving averages (20 and 50)', showEma, setShowEma], ['VWAP', showVwap, setShowVwap], ['Market structure', showStructure, setShowStructure]] as const).map(([name, on, set]) => (
+              <label key={name}><input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />{name}</label>
             ))}
           </div>
-          <div className="trade-review-layers" role="group" aria-label="Chart layers at the time">
-            <button type="button" className="trade-review-pill" aria-pressed={showEma} onClick={() => setShowEma((v) => !v)}>EMA 20/50</button>
-            <button type="button" className="trade-review-pill" aria-pressed={showVwap} onClick={() => setShowVwap((v) => !v)}>VWAP</button>
-            <button type="button" className="trade-review-pill" aria-pressed={showStructure} onClick={() => setShowStructure((v) => !v)}>Structure</button>
-            {learning && (
-              <button type="button" className="trade-review-pill" aria-pressed={showLearning} onClick={() => setShowLearning((v) => !v)}>
-                What we missed
-              </button>
-            )}
-          </div>
-        </div>
+        </details>
+      </header>
 
-        <div className="trade-review-chart-wrap">
-          {ready && (
-            <button
-              type="button"
-              className="trade-review-follow-badge"
-              data-following={autoFollow}
-              onClick={() => setAutoFollow(true)}
-            >
-              {autoFollow ? '● Auto-follow on' : '↻ Re-center on candle'}
-            </button>
-          )}
-          <ReviewChart
-            load={ready}
-            cursor={cursor}
-            marks={marks}
-            entryShown={entryShown}
-            entryCandle={entryCandle}
-            review={review}
-            digits={digits}
-            dark={dark}
-            playing={playing}
-            autoFollow={autoFollow}
-            onManualPan={() => setAutoFollow(false)}
-            showEma={showEma}
-            showVwap={showVwap}
-            showStructure={showStructure}
-          />
-        </div>
-
-        {load.state === 'loading' && <p className="chart-note" aria-live="polite">Loading prices… broker history can take up to half a minute.</p>}
+      <div className="trade-review-chart-wrap">
+        {ready && !autoFollow && (
+          <button type="button" className="trade-review-follow-badge" onClick={() => setAutoFollow(true)}>Centre the trade</button>
+        )}
+        <ReviewChart
+          load={ready}
+          cursor={cursor}
+          marks={marks}
+          entryShown={entryShown}
+          entryCandle={entryCandle}
+          exitCandle={exitCandle}
+          review={review}
+          digits={digits}
+          dark={dark}
+          playing={playing}
+          autoFollow={autoFollow}
+          onManualPan={() => setAutoFollow(false)}
+          showEma={showEma}
+          showVwap={showVwap}
+          showStructure={showStructure}
+        />
+        {load.state === 'loading' && <p className="chart-note" aria-live="polite">Loading prices. Broker history can take up to half a minute.</p>}
         {load.state === 'failed' && <p className="chart-note" role="alert">Prices are not available. {load.message}</p>}
-        {ready?.structureNote && <p className="muted small">{ready.structureNote}</p>}
-        {ready?.window.truncated && <p className="muted small">This trade is longer than {timeframe} history allows: choose a higher timeframe to see the start.</p>}
+      </div>
 
-        {ready && replay && (
-          <div className="trade-review-transport">
-            <div className="trade-review-scrubber">
-              {entryCandle !== null && replay.total > 1 && (
-                <span className="trade-review-tick" title="Entry" style={{ left: `${(entryCandle / (replay.total - 1)) * 100}%`, background: '#e8ecf1' }} />
-              )}
-              {exitCandle !== null && replay.total > 1 && (
-                <span className="trade-review-tick" title="Exit" style={{ left: `${(exitCandle / (replay.total - 1)) * 100}%`, background: (review.net ?? 0) >= 0 ? '#3fbf7f' : '#e0524f' }} />
-              )}
-              <input
-                type="range"
-                min={1}
-                max={replay.total}
-                value={replay.cursor}
-                aria-label="Replay position"
-                onChange={(e) => { setAutoFollow(true); act({ type: 'scrub', to: Number(e.target.value) }); }}
-              />
-            </div>
-
-            <div className="trade-review-toolbar">
-              <div className="trade-review-buttons">
-                <button type="button" className="trade-review-pill" onClick={() => { setAutoFollow(true); act({ type: 'restart' }); }} aria-label="Back to replay start">⏮ Start</button>
-                <button type="button" className="trade-review-pill" onClick={() => { setAutoFollow(true); act({ type: 'stepBack' }); }} aria-label="One candle back">◀ 1</button>
-                <button type="button" className="trade-review-play" onClick={() => { setAutoFollow(true); act({ type: 'toggle' }); }}>
-                  {replay.playing ? '⏸ Pause' : '▶ Play'}
-                </button>
-                <button type="button" className="trade-review-pill" onClick={() => { setAutoFollow(true); act({ type: 'stepForward' }); }} aria-label="One candle forward">1 ▶</button>
-                <button type="button" className="trade-review-pill" onClick={() => { setAutoFollow(true); act({ type: 'showAll' }); }} aria-label="Show whole trade">⏭ All</button>
-                {entryCandle !== null && (
-                  <button type="button" className="trade-review-pill" onClick={() => jumpTo(entryCandle)}>Entry</button>
-                )}
-                {exitCandle !== null && (
-                  <button type="button" className="trade-review-pill" onClick={() => jumpTo(exitCandle)}>Exit</button>
-                )}
-              </div>
-
-              <span role="group" aria-label="Replay speed" className="trade-review-speeds">
-                {SPEEDS.map((s) => (
-                  <button key={s} type="button" className="trade-review-pill" aria-pressed={replay.speed === s} onClick={() => act({ type: 'speed', speed: s })}>{s}x</button>
-                ))}
-              </span>
-            </div>
-
-            <p className="muted small" style={{ margin: 0, fontVariantNumeric: 'tabular-nums' }} aria-live="off">
-              Candle {replay.cursor} of {replay.total}{now !== null && <> · {utc(now)}</>}
-              {entryCandle !== null && replay.cursor <= entryCandle && <> · entry in {entryCandle - replay.cursor + 1} candles</>}
-              {' · '}indicators &amp; structure show only what was known at this candle (Space = play/pause, ←/→ = step)
-            </p>
+      {/* Always here, so nothing moves when the prices arrive. */}
+      <footer className="trade-review-controls">
+        {steps.length > 0 && (
+          <div className="trade-review-steps" role="group" aria-label="Part of the trade">
+            {steps.map((s) => (
+              <button key={s.id} type="button" aria-pressed={s.id === at?.id} onClick={() => { move({ type: 'scrub', to: s.cursor }); }}>{s.label}</button>
+            ))}
           </div>
         )}
-
-        {ready && learning && showLearning && (
-          <section className="trade-review-learning" aria-label="Post-trade learning">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <strong style={{ fontSize: 13 }}>What happened &amp; what we missed</strong>
-              <span className="muted small" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                Heat −{learning.maePts.toFixed(2)} · Peak +{learning.mfePts.toFixed(2)} · Captured {learning.exitCapturePct.toFixed(0)}%
-                {learning.leftOnTablePts > 0.01 && <> · After exit +{learning.leftOnTablePts.toFixed(2)}</>}
-              </span>
-            </div>
-            <p style={{ margin: 0, fontSize: 13 }}>{learning.lesson}</p>
-            {learning.missedSetups.length > 0 && (
-              <div className="trade-review-missed-list">
-                <div className="muted small">Other high-follow-through setups in this window:</div>
-                {learning.missedSetups.map((m) => (
-                  <div key={`${m.kind}-${m.index}`} className="trade-review-missed-row">
-                    <span>
-                      <strong>{m.label}</strong> @ {fmt(m.price, digits)} ({utc(m.time)}) · moved +{m.followThroughPts.toFixed(2)} pts
-                    </span>
-                    <button type="button" className="trade-review-pill" onClick={() => jumpTo(m.index)}>
-                      Jump to candle
-                    </button>
-                  </div>
-                ))}
+        <input
+          type="range"
+          min={1}
+          max={replay?.total ?? 1}
+          value={replay?.cursor ?? 1}
+          disabled={!replay}
+          aria-label="Replay position"
+          aria-valuetext={now !== null ? utc(now) : undefined}
+          onChange={(e) => move({ type: 'scrub', to: Number(e.target.value) })}
+        />
+        <div className="trade-review-toolbar">
+          <div className="trade-review-buttons">
+            <button type="button" className="trade-review-pill" disabled={!replay} onClick={() => move({ type: 'stepBack' })} aria-label="One candle back">◀</button>
+            <button type="button" className="trade-review-play" disabled={!replay} onClick={() => move({ type: 'toggle' })}>{playing ? 'Pause' : '▶ Play'}</button>
+            <button type="button" className="trade-review-pill" disabled={!replay} onClick={() => move({ type: 'stepForward' })} aria-label="One candle forward">▶</button>
+          </div>
+          <span className="muted small trade-review-now">{now !== null ? utc(now) : ''}</span>
+          <label className="muted small">Speed{' '}
+            <select value={speed} disabled={!replay} onChange={(e) => act({ type: 'speed', speed: Number(e.target.value) as Replay['speed'] })}>
+              {SPEEDS.map((s) => <option key={s} value={s}>{s}x</option>)}
+            </select>
+          </label>
+          <label className="muted small">Candles{' '}
+            <select value={timeframe} onChange={(e) => setTimeframe(e.target.value as ReviewTimeframe)}>
+              {REVIEW_TIMEFRAMES.map((tf) => <option key={tf} value={tf}>{tf}</option>)}
+            </select>
+          </label>
+        </div>
+        {ready?.structureNote && <p className="muted small">{ready.structureNote}</p>}
+        {ready?.window.truncated && <p className="muted small">This trade is longer than {timeframe} history allows. Choose longer candles to see its start.</p>}
+        {learning && over && !playing && (
+          <details className="trade-review-lesson">
+            <summary>{learning.lesson}</summary>
+            <p className="muted small">
+              Furthest against you {fmt(learning.maePts, digits)}, furthest your way {fmt(learning.mfePts, digits)}. You kept {learning.exitCapturePct.toFixed(0)}% of the best move.
+              {learning.leftOnTablePts > 0 && <> It ran {fmt(learning.leftOnTablePts, digits)} further after you got out.</>}
+            </p>
+            {learning.missedSetups.length > 0 && <h3>Other set-ups in this window</h3>}
+            {learning.missedSetups.map((m) => (
+              <div key={`${m.kind}-${m.index}`} className="trade-review-missed-row">
+                <span>{m.label} at {fmt(m.price, digits)}, {utc(m.time)}, ran {fmt(m.followThroughPts, digits)}</span>
+                <button type="button" className="trade-review-pill" onClick={() => jumpTo(m.index)}>Show</button>
               </div>
-            )}
-          </section>
+            ))}
+          </details>
         )}
-      </div>
+        <p className="muted small trade-review-keys">Space plays and pauses, the arrow keys step one candle. Studies show only what was known at that candle.</p>
+      </footer>
     </div>
   );
 }
 
 function ReviewChart({
-  load, cursor, marks, entryShown, entryCandle, review, digits, dark, playing,
+  load, cursor, marks, entryShown, entryCandle, exitCandle, review, digits, dark, playing,
   autoFollow, onManualPan, showEma, showVwap, showStructure,
 }: {
   load: Extract<Load, { state: 'ready' }> | null;
@@ -287,6 +260,7 @@ function ReviewChart({
   marks: PlacedMark[];
   entryShown: boolean;
   entryCandle: number | null;
+  exitCandle: number | null;
   review: TradeReview;
   digits: number;
   dark: boolean;
@@ -389,14 +363,17 @@ function ReviewChart({
       const span = curRange && prev.bars === load.bars
         ? Math.max(24, Math.min(140, curRange.to - curRange.from))
         : FOLLOW_WINDOW;
-      const to = cursor - 1 + RIGHT_PAD;
-      const from = Math.max(-2, to - span);
+      // The whole trade shown at once is framed as a trade; anything else follows the newest candle.
+      const whole = cursor === load.bars.length && entryCandle !== null;
+      const last = whole ? Math.min(cursor - 1, (exitCandle ?? cursor - 1) + RIGHT_PAD) : cursor - 1;
+      const to = last + (whole && last < cursor - 1 ? 2 : RIGHT_PAD);
+      const from = Math.max(-2, whole ? Math.min(entryCandle - RIGHT_PAD, to - 24) : to - span);
       settingRangeRef.current = true;
       ts.setVisibleLogicalRange({ from, to });
       settingRangeRef.current = false;
     }
     shown.current = { bars: load.bars, cursor };
-  }, [load, cursor, playing, autoFollow, showEma, showVwap]);
+  }, [load, cursor, playing, autoFollow, showEma, showVwap, entryCandle, exitCandle]);
 
   // Structure and trade marks known by the cursor.
   useEffect(() => {

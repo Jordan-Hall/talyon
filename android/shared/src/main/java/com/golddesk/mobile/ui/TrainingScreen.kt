@@ -59,6 +59,7 @@ fun TrainingScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var activeTab by remember { mutableStateOf("curriculum") }
+    OnPageStart(Screen.Training::class) { activeTab = it }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
 

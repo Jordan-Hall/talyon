@@ -1,5 +1,14 @@
+import { OWN_SPECS, fieldsOf, ownName, ownSpec, withSetting, type StudySettings } from "./studySettings";
 import { OWN_STUDIES, useDrawnStudies, useStudyEngine, type StudyInfo } from "./studies";
-import { drawPaneStudy, drawPriceStudy, panes, type StudyPlot } from "./studyDrawing";
+import { ChartBoxFrame, PaneHandle } from "./ChartBoxFrame";
+import {
+  ChartLegend, OrderKinds, ScriptFinder, ScriptSettings, ShowList,
+  type LegendRow, type Placing, type ScriptRun,
+} from "./ChartControls";
+import { type ChartOrders, DraftLines, OneClickCard, OrderCard, TradeBar, WaitingCard } from "./OrderOnChart";
+import { addLine, brokerLots, draftProblem, entryOf, kindAt, moveLine, newDraft, orderCommand, type OrderDraft, type Side, type TradeBarPlace } from "./chartOrder";
+import { type ChartBox, firstBox, VOLUME_BOX } from "./chartBox";
+import { drawPaneBack, drawPaneFigure, drawPaneStudy, drawPriceStudy, type PaneRect, panes, type StudyPlot } from "./studyDrawing";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "../app/router";
 import { TIMEFRAMES, type Timeframe } from "./bars";
@@ -48,7 +57,9 @@ import {
   type SavedPineChartScript,
   type SavedViewOverlays,
 } from "./workspace";
-import { DEFAULT_LIVE, marketKey, readDrawings, readLive, same, writeDrawings, writeLive, type Extra, type LiveChart } from "./liveChart";
+import { DEFAULT_LIVE, marketKey, readDrawings, readLive, same, SHOW_ALL, writeDrawings, writeLive, type Extra, type LiveChart, type Shown } from "./liveChart";
+import { ScriptTables } from "./ScriptTables";
+import type { PineTable } from "./pineTable";
 import "./chart-terminal.css";
 
 export interface LiveChartTrade {
@@ -67,7 +78,15 @@ export interface LiveChartTrade {
   tickValue?: number | undefined;
 }
 
+export interface InstalledScript {
+  id: string;
+  title: string;
+  values: Record<string, unknown>;
+}
+
 export interface PineVisualOverlay {
+  /** The script that drew it. */
+  id?: string | undefined;
   title: string;
   overlay: boolean;
   plots?: { title: string; color?: string | null; width?: number; style?: string; overlay?: boolean; points: [number, number][] }[] | undefined;
@@ -78,6 +97,7 @@ export interface PineVisualOverlay {
   lines?: { t1: number; p1: number; t2: number; p2: number; color?: string | null; width?: number }[] | undefined;
   boxes?: { t1: number; top: number; t2: number; bottom: number; border_color?: string | null; bg_color?: string | null; text?: string }[] | undefined;
   labels?: { time: number; price: number; text: string; color?: string | null }[] | undefined;
+  tables?: PineTable[] | undefined;
 }
 
 export interface UnifiedChartProps {
@@ -97,7 +117,27 @@ export interface UnifiedChartProps {
   onSymbolChange?: (symbol: string) => void;
   onTimeframeChange?: (tf: Timeframe) => void;
   pineOverlays?: PineVisualOverlay[];
+  /** The member's own scripts that are on the chart. */
   pineScripts?: SavedPineChartScript[];
+  /** Installed from the marketplace. The hub runs them, so their code never comes here. */
+  installedScripts?: InstalledScript[];
+  /** What the last run of each script said, by its id. */
+  scriptRuns?: Record<string, ScriptRun>;
+  /** New settings for a script, own or installed. */
+  onScriptInputs?: ((id: string, values: Record<string, unknown>) => void) | undefined;
+  /** My scripts and the marketplace. Left out where scripts cannot be added. */
+  scripts?: Omit<Parameters<typeof ScriptFinder>[0], "query"> | undefined;
+  /** Opens the script editor or the marketplace in `pinePanel`. */
+  onOpenScripts?: ((tab: "editor" | "marketplace") => void) | undefined;
+  /** Opens that tab at once: a link from the menu asked for it. */
+  openScripts?: { tab: "editor" | "marketplace" } | null | undefined;
+  /** How many charts, and what else the page adds to the Layout sheet. */
+  layoutPanel?: ReactNode;
+  /** One of several charts: its legend starts closed and it has no switches of its own. */
+  secondary?: boolean;
+  /** The member's price alerts on this market. */
+  alertLines?: { id: string; price: number; paused: boolean }[] | undefined;
+  onMoveAlert?: ((id: string, price: number) => void) | undefined;
   onTogglePineScript?: (id: string) => void;
   onEditPineScript?: (script: SavedPineChartScript) => void;
   onRemovePineScript?: (id: string) => void;
@@ -107,6 +147,8 @@ export interface UnifiedChartProps {
   tradeHref?: string;
   liveLabel?: string | undefined;
   loading?: boolean;
+  /** Why there is nothing to draw, and how to ask again. */
+  empty?: { words: string; retry: () => void } | null;
   savedViews?: SavedChartView[];
   /** The chart settings and drawings every app shares; null until they are known. */
   shared?: Extra | null;
@@ -134,8 +176,8 @@ export interface UnifiedChartProps {
   onPlaceFromBox?: ((side: "buy" | "sell", entry: number, sl: number, tp: number) => void) | undefined;
   /** Right-axis `+` or selected-drawing alert trigger: creates a live hub-backed price alert. */
   onCreateAlertAtPrice?: ((price: number) => void) | undefined;
-  /** Right-axis `+` quick pending order placement (Limit or Stop at the clicked price). */
-  onQuickOrderAtPrice?: ((side: "buy" | "sell", kind: "limit" | "stop", price: number) => void) | undefined;
+  /** Placing orders from the chart. Left out when no account is connected. */
+  orders?: ChartOrders | undefined;
   /** Synchronized crosshair timestamp (UTC seconds) driven by sibling panes / pop-out windows. */
   syncedTimeSec?: number | null | undefined;
   /** Emitted whenever this chart's crosshair moves over a bar timestamp (or leaves). */
@@ -148,9 +190,22 @@ export interface UnifiedChartProps {
 
 const FITTED = ["upper", "lower", "middle", "trend", "cloud_a", "cloud_b"];
 
+const ONE_CLICK_KEY = "uc.one_click_account";
+function readOneClick(): string {
+  try {
+    return window.localStorage.getItem(ONE_CLICK_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 type OscillatorPane = "none" | "rsi" | "macd" | "atr";
 type VolumeDock = "right" | "left" | "bottom" | "off";
-type DrawerKind = "none" | "markets" | "views" | "indicators" | "style" | "pine" | "orderflow";
+type DrawerKind = "none" | "markets" | "views" | "indicators" | "style" | "pine" | "orderflow" | "order" | "script" | "study";
+const DRAWER_WORDS: Record<DrawerKind, string> = {
+  none: "", markets: "Markets", views: "Saved views", indicators: "Scripts and studies", style: "Chart layout",
+  pine: "Pine script", orderflow: "Order flow", order: "Place an order on the chart", script: "Script settings", study: "Study settings",
+};
 
 type OverlayFlags = SavedViewOverlays;
 
@@ -230,6 +285,17 @@ function fmtTimeLabel(epochSec: number, tf: string): string {
   return `${hh}:${mm}`;
 }
 
+const NO_SCRIPTS: InstalledScript[] = [];
+const NO_PINE: PineVisualOverlay[] = [];
+const NO_TRADES: LiveChartTrade[] = [];
+const NO_DRAWINGS: ChartDrawing[] = [];
+const NO_ALERTS: { id: string; price: number; paused: boolean }[] = [];
+const OVERLAY_WORDS: Record<keyof SavedViewOverlays, [string, string]> = {
+  ema20: ["EMA 20", "ema20"], ema50: ["EMA 50", "ema50"], ema200: ["EMA 200", "ema200"], sma20: ["SMA 20", "sma20"],
+  bollinger: ["Bollinger", "bb"], vwap: ["VWAP", "vwap"], supertrend: ["SuperTrend", "st"], levels: ["Day levels", "lvl"],
+};
+const VOLUME_WORDS = { right: "Volume profile, right", left: "Volume profile, left", bottom: "Volume" } as const;
+
 export function UnifiedChart({
   bars,
   symbol,
@@ -240,8 +306,18 @@ export function UnifiedChart({
   symbols = [symbol],
   onSymbolChange,
   onTimeframeChange,
-  pineOverlays = [],
+  pineOverlays: allPineOverlays = NO_PINE,
   pineScripts = [],
+  installedScripts = NO_SCRIPTS,
+  scriptRuns = {},
+  onScriptInputs,
+  scripts,
+  onOpenScripts,
+  openScripts,
+  layoutPanel,
+  secondary = false,
+  alertLines = NO_ALERTS,
+  onMoveAlert,
   onTogglePineScript,
   onEditPineScript,
   onRemovePineScript,
@@ -251,6 +327,7 @@ export function UnifiedChart({
   tradeHref = "/trade",
   liveLabel,
   loading = false,
+  empty = null,
   savedViews = [],
   activeViewId = null,
   viewsSyncing = false,
@@ -270,7 +347,7 @@ export function UnifiedChart({
   tradeNotice = "",
   onPlaceFromBox,
   onCreateAlertAtPrice,
-  onQuickOrderAtPrice,
+  orders,
   syncedTimeSec = null,
   onCrosshairTimeChange,
   replayCutoffTime = null,
@@ -304,7 +381,13 @@ export function UnifiedChart({
 
   // Slide-up drawers & collapsible drawing rail
   const [drawer, setDrawer] = useState<DrawerKind>("none");
+  useEffect(() => {
+    if (!openScripts) return;
+    onOpenScripts?.(openScripts.tab);
+    setDrawer("pine");
+  }, [openScripts]);
   const [drawRailOpen, setDrawRailOpen] = useState(false);
+  const [wide] = useState(() => typeof window !== "undefined" && window.innerWidth >= 900);
   const [fullscreen, setFullscreen] = useState(false);
   const [marketFilter, setMarketFilter] = useState("");
   const [viewNameDraft, setViewNameDraft] = useState("");
@@ -334,8 +417,37 @@ export function UnifiedChart({
   });
   const [oscPane, setOscPane] = useState<OscillatorPane>("none");
   const [volumeDock, setVolumeDock] = useState<VolumeDock>("right");
+  const [volumeBox, setVolumeBox] = useState<ChartBox | null>(null);
+  const [studyBoxes, setStudyBoxes] = useState<Record<string, ChartBox>>({});
+  const [tradeBar, setTradeBar] = useState<TradeBarPlace | null>(null);
+  const [heldDraft, setDraft] = useState<OrderDraft | null>(null);
+  // An order belongs to the market it was drawn on.
+  const draft = heldDraft?.symbol === symbol ? heldDraft : null;
+  const draggingOrder = useRef(false);
+  // Kept on this device and tied to one account, so switching accounts turns it off.
+  const [oneClickFor, setOneClickFor] = useState(() => readOneClick());
+  const [askOneClick, setAskOneClick] = useState(false);
+  const [dragAlert, setDragAlert] = useState<{ id: string; price: number } | null>(null);
+  const [chosenLots, setChosenLots] = useState<{ symbol: string; lots: number } | null>(null);
+  /** The placed study showing its handles: "volume" or a study's key. */
+  const [boxSelected, setBoxSelected] = useState<string | null>(null);
   const [studies, setStudies] = useState<string[]>([]);
+  /** What a study is set to, where that is not its usual setting. */
+  const [settings, setSettings] = useState<StudySettings>({});
   const [studyFilter, setStudyFilter] = useState("");
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [show, setShow] = useState<Record<Shown, boolean>>(SHOW_ALL);
+  const [legendOpen, setLegendOpen] = useState<boolean | null>(null);
+  /** The script whose settings are open. */
+  const [settingsFor, setSettingsFor] = useState("");
+  const [settingRefused, setSettingRefused] = useState("");
+  const [heldPlacing, setPlacing] = useState<(Placing & { symbol: string }) | null>(null);
+  // Beside the candles where there is room for it, and on asking anywhere.
+  const railOpen = drawRailOpen || (wide && !secondary && show.tools);
+  const placing = heldPlacing?.symbol === symbol ? heldPlacing : null;
+  const [placeHint, setPlaceHint] = useState("");
+  /** What volume goes back to when it is switched on again. */
+  const lastVolume = useRef<Exclude<VolumeDock, "off">>("bottom");
 
   // Bar Replay
   const [replayActive, setReplayActive] = useState(false);
@@ -360,6 +472,7 @@ export function UnifiedChart({
     | { kind: "y-axis"; startY: number; startMin: number; startMax: number }
     | { kind: "x-axis"; startX: number; startBars: number }
     | { kind: "trade-line"; ticket: number; role: "sl" | "tp" }
+    | { kind: "alert"; id: string; startY: number }
     | { kind: "drawing"; from: ChartDrawing; point: number; startX: number; startY: number; moved: boolean }
     | null
   >(null);
@@ -394,8 +507,8 @@ export function UnifiedChart({
   const syncedLive = useRef<LiveChart>(DEFAULT_LIVE);
   const syncedDrawings = useRef<{ market: string; list: ChartDrawing[] }>({ market: marketKey(symbol), list: [] });
   const live = useMemo<LiveChart>(
-    () => ({ overlays, oscPane, volumeDock, style, scaleMode, compare: compareSymbol, studies }),
-    [overlays, oscPane, volumeDock, style, scaleMode, compareSymbol, studies],
+    () => ({ overlays, oscPane, volumeDock, volumeBox, studyBoxes, tradeBar, style, scaleMode, compare: compareSymbol, studies, settings, hidden, show }),
+    [overlays, oscPane, volumeDock, volumeBox, studyBoxes, tradeBar, style, scaleMode, compareSymbol, studies, settings, hidden, show],
   );
   const unsent = useRef({ live, drawings });
   unsent.current = { live, drawings };
@@ -431,10 +544,16 @@ export function UnifiedChart({
         setOverlays(next.overlays);
         setOscPane(next.oscPane);
         setVolumeDock(next.volumeDock);
+        setVolumeBox(next.volumeBox);
+        setStudyBoxes(next.studyBoxes);
+        setTradeBar(next.tradeBar);
         setStyle(next.style);
         setScaleMode(next.scaleMode);
         setCompareSymbol(next.compare);
         setStudies(next.studies);
+        setSettings(next.settings);
+        setHidden(next.hidden);
+        setShow(next.show);
       }
     }
     const list = readDrawings(shared, market);
@@ -453,7 +572,7 @@ export function UnifiedChart({
     return () => window.clearTimeout(id);
   }, [shared, live, drawings, sendShared]);
   useEffect(() => sendShared, [sendShared]);
-  const selected = drawings.find((d) => d.id === selectedId) ?? null;
+  const selected = (show.drawings && drawings.find((d) => d.id === selectedId)) || null;
   const pinchRef = useRef<{
     startDistX: number;
     startDistY: number;
@@ -501,24 +620,54 @@ export function UnifiedChart({
     setCrosshair(null);
   }, [symbol, timeframe]);
 
+  // On the chart is one thing, drawn is another: these are what is drawn.
+  const seen = useMemo(
+    () => Object.fromEntries(Object.entries(overlays).map(([k, on]) => [k, on && !hidden.includes(k)])) as unknown as OverlayFlags,
+    [overlays, hidden],
+  );
+  const seenOsc: OscillatorPane = hidden.includes(oscPane) ? "none" : oscPane;
+  const seenVolume: VolumeDock = hidden.includes("volume") ? "off" : volumeDock;
+  const seenStudies = useMemo(() => studies.filter((k) => !hidden.includes(k)), [studies, hidden]);
+  const pineOverlays = useMemo(() => allPineOverlays.filter((o) => !o.id || !hidden.includes(`script:${o.id}`)), [allPineOverlays, hidden]);
+  const shownTrades = show.trades ? liveTrades : NO_TRADES;
+  const shownDrawings = show.drawings ? drawings : NO_DRAWINGS;
+  const shownAlerts = show.alerts ? alertLines : NO_ALERTS;
+  useEffect(() => {
+    if (volumeDock !== "off") lastVolume.current = volumeDock;
+  }, [volumeDock]);
+
   // Indicator computations (memoized)
-  const ema20 = useMemo(() => (overlays.ema20 ? computeEMA(activeBars, 20) : null), [activeBars, overlays.ema20]);
-  const ema50 = useMemo(() => (overlays.ema50 ? computeEMA(activeBars, 50) : null), [activeBars, overlays.ema50]);
-  const ema200 = useMemo(() => (overlays.ema200 ? computeEMA(activeBars, 200) : null), [activeBars, overlays.ema200]);
-  const sma20 = useMemo(() => (overlays.sma20 ? computeSMA(activeBars, 20) : null), [activeBars, overlays.sma20]);
-  const bb = useMemo(() => (overlays.bollinger ? computeBollinger(activeBars, 20, 2) : null), [activeBars, overlays.bollinger]);
-  const vwap = useMemo(() => (overlays.vwap ? computeVWAP(activeBars) : null), [activeBars, overlays.vwap]);
-  const supertrend = useMemo(() => (overlays.supertrend ? computeSuperTrend(activeBars, 10, 3) : null), [activeBars, overlays.supertrend]);
-  const sessionLevels = useMemo(() => (overlays.levels ? computeSessionLevels(activeBars) : null), [activeBars, overlays.levels]);
-  const rsi = useMemo(() => (oscPane === "rsi" ? computeRSI(activeBars, 14) : null), [activeBars, oscPane]);
-  const macd = useMemo(() => (oscPane === "macd" ? computeMACD(activeBars, 12, 26, 9) : null), [activeBars, oscPane]);
-  const atr = useMemo(() => (oscPane === "atr" ? computeATR(activeBars, 14) : null), [activeBars, oscPane]);
+  const ema20 = useMemo(() => (seen.ema20 ? computeEMA(activeBars, ownSpec(settings, "ema20").period!) : null), [activeBars, seen.ema20, settings]);
+  const ema50 = useMemo(() => (seen.ema50 ? computeEMA(activeBars, ownSpec(settings, "ema50").period!) : null), [activeBars, seen.ema50, settings]);
+  const ema200 = useMemo(() => (seen.ema200 ? computeEMA(activeBars, ownSpec(settings, "ema200").period!) : null), [activeBars, seen.ema200, settings]);
+  const sma20 = useMemo(() => (seen.sma20 ? computeSMA(activeBars, ownSpec(settings, "sma20").period!) : null), [activeBars, seen.sma20, settings]);
+  const bb = useMemo(() => (seen.bollinger ? computeBollinger(activeBars, ownSpec(settings, "bollinger").period, ownSpec(settings, "bollinger").deviations) : null), [activeBars, seen.bollinger, settings]);
+  const vwap = useMemo(() => (seen.vwap ? computeVWAP(activeBars) : null), [activeBars, seen.vwap]);
+  const supertrend = useMemo(() => (seen.supertrend ? computeSuperTrend(activeBars, ownSpec(settings, "supertrend").period, ownSpec(settings, "supertrend").multiplier) : null), [activeBars, seen.supertrend, settings]);
+  const sessionLevels = useMemo(() => (seen.levels ? computeSessionLevels(activeBars) : null), [activeBars, seen.levels]);
+  const rsi = useMemo(() => (seenOsc === "rsi" ? computeRSI(activeBars, ownSpec(settings, "rsi").period) : null), [activeBars, seenOsc, settings]);
+  const macd = useMemo(() => (seenOsc === "macd" ? computeMACD(activeBars, ownSpec(settings, "macd").fast, ownSpec(settings, "macd").slow, ownSpec(settings, "macd").signal) : null), [activeBars, seenOsc, settings]);
+  const atr = useMemo(() => (seenOsc === "atr" ? computeATR(activeBars, ownSpec(settings, "atr").period) : null), [activeBars, seenOsc, settings]);
 
   const { engine: studyEngine, unavailable: studiesUnavailable } = useStudyEngine(studies.length > 0 || drawer === "indicators");
-  const { drawn: drawnStudies, failed: failedStudies } = useDrawnStudies(studyEngine, studies, activeBars, `${symbol} ${timeframe} ${style}`, replayActive);
+  const { drawn: drawnStudies, failed: failedStudies } = useDrawnStudies(studyEngine, seenStudies, activeBars, `${symbol} ${timeframe} ${style}`, replayActive, settings);
   const priceStudies = useMemo(() => drawnStudies.filter((s) => s.pane === "price"), [drawnStudies]);
   const subStudies = useMemo(() => drawnStudies.filter((s) => s.pane === "sub"), [drawnStudies]);
-  const toggleStudy = (key: string) => setStudies((l) => (l.includes(key) ? l.filter((k) => k !== key) : [...l, key].sort()));
+  // Taking one off, or putting it on, forgets that it was hidden.
+  const unhide = (key: string) => setHidden((l) => (l.includes(key) ? l.filter((k) => k !== key) : l));
+  const toggleHidden = (key: string) => setHidden((l) => (l.includes(key) ? l.filter((k) => k !== key) : [...l, key].sort()));
+  const toggleStudy = (key: string) => {
+    unhide(key);
+    setStudies((l) => (l.includes(key) ? l.filter((k) => k !== key) : [...l, key].sort()));
+  };
+  const pickOsc = (pane: OscillatorPane) => {
+    unhide(pane);
+    setOscPane(pane);
+  };
+  const pickVolume = (dock: VolumeDock) => {
+    unhide("volume");
+    setVolumeDock(dock);
+  };
   const studyGroups = useMemo(() => {
     const q = studyFilter.trim().toLowerCase();
     const groups = new Map<string, StudyInfo[]>();
@@ -529,14 +678,6 @@ export function UnifiedChart({
     }
     return [...groups];
   }, [studyEngine, studyFilter, studies]);
-
-  const activeIndicatorCount = useMemo(() => {
-    let n = 0;
-    for (const v of Object.values(overlays)) if (v) n++;
-    if (oscPane !== "none") n++;
-    if (volumeDock !== "off") n++;
-    return n + studies.length;
-  }, [overlays, oscPane, volumeDock, studies]);
 
   useEffect(() => {
     if (!replayActive || !replayPlaying) return;
@@ -578,7 +719,7 @@ export function UnifiedChart({
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [fullscreen, drawRailOpen, replayActive]);
+  }, [fullscreen, railOpen, replayActive]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -587,6 +728,8 @@ export function UnifiedChart({
       if (e.key === "Escape") {
         setPendingPts([]);
         setTool("move");
+        setPlacing(null);
+        setPlaceHint("");
         setSelectedId(null);
         setDrawer("none");
         if (fullscreen) setFullscreen(false);
@@ -655,11 +798,52 @@ export function UnifiedChart({
   const height = size.height;
   const axisW = width < 480 ? 64 : 68;
   const timeH = 24;
-  const wantedPanes = (oscPane === "none" ? 0 : 1) + subStudies.length;
+  // Every lower study, in order: the built-in one first. One with a box is on the candles.
+  const lowerPanes = useMemo(
+    () => [
+      ...(seenOsc === "none" ? [] : [{ key: seenOsc as string, name: seenOsc.toUpperCase(), study: null }]),
+      ...subStudies.filter((s) => s.key !== seenOsc).map((s) => ({ key: s.key, name: s.name || s.key, study: s })),
+    ],
+    [seenOsc, subStudies],
+  );
+  const ownPanes = lowerPanes.filter((p) => !studyBoxes[p.key]);
+  const wantedPanes = ownPanes.length;
   const { count: shownPanes, each: oscEach } = panes(wantedPanes, height, timeH);
   const oscH = shownPanes * oscEach;
   const plotW = Math.max(100, width - axisW);
   const plotH = Math.max(160, height - timeH - oscH);
+
+  const pinePanes = pineOverlays.filter((o) => !o.overlay);
+  const pineH = Math.max(64, Math.min(156, Math.round(plotH * 0.24)));
+  const pineOwn: ChartBox = { x: 0, y: 1 - pineH / plotH, w: 1, h: pineH / plotH };
+  // Custom scripts that are not on the price share one box.
+  const pinePaneBox = useMemo(() => studyBoxes.pine ?? null, [studyBoxes]);
+  const placeStudy = (key: string, box: ChartBox | null) =>
+    setStudyBoxes(({ [key]: _, ...rest }) => (box ? { ...rest, [key]: box } : rest));
+  const removeStudy = (key: string) => {
+    placeStudy(key, null);
+    setBoxSelected(null);
+    unhide(key);
+    if (key === oscPane) setOscPane("none");
+    else setStudies((l) => l.filter((k) => k !== key));
+  };
+  /** Takes a study out of its pane. `at` is where it was dropped; without it, it lands clear of the others. */
+  const liftStudy = (key: string, at: { x: number; y: number } | null) => {
+    const box = firstBox(Object.keys(studyBoxes).length);
+    // Its name is at the top right, and that is what was held.
+    // Its own pane closes, so the candles it lands on are taller than they are now.
+    const tall = Math.max(160, height - timeH - (shownPanes - 1) * oscEach);
+    if (at) {
+      box.x = Math.max(0, Math.min(1 - box.w, (at.x + 40) / plotW - box.w));
+      box.y = Math.max(0, Math.min(1 - box.h, at.y / tall));
+    }
+    placeStudy(key, box);
+    setBoxSelected(key);
+  };
+
+  const canOrder = Boolean(orders) && !replayActive;
+  const lots = orders ? brokerLots(chosenLots?.symbol === symbol ? chosenLots.lots : orders.terms.volumeMin, orders.terms) : 0;
+  const barPlace: TradeBarPlace = tradeBar ?? (width < 700 ? "bottom" : "top");
 
   const firstVisible = Math.max(0, activeBars.length - barsVisible + rightOffset);
   const barW = plotW / Math.max(10, barsVisible);
@@ -675,7 +859,7 @@ export function UnifiedChart({
   const lastOpen = bars[bars.length - 1]?.time ?? 0;
   // Nothing to count down to while the market is shut.
   const countdown =
-    !replayActive && lastOpen > 0 && clock < lastOpen + 2 * barSeconds
+    show.countdown && !replayActive && lastOpen > 0 && clock < lastOpen + 2 * barSeconds
       ? barCountdown(lastOpen, barSeconds, clock)
       : "";
   const visStart = Math.max(0, Math.floor(firstVisible));
@@ -683,10 +867,10 @@ export function UnifiedChart({
 
   const compare = useMemo(
     () =>
-      compareBars.length > 0 && compareSymbol !== symbol
+      compareBars.length > 0 && compareSymbol !== symbol && !hidden.includes("compare")
         ? compareLine(activeBars, compareBars, Math.max(0, visStart))
         : null,
-    [activeBars, compareBars, compareSymbol, symbol, visStart],
+    [activeBars, compareBars, compareSymbol, symbol, visStart, hidden],
   );
   const autoRange = useMemo(() => {
     let lo = Infinity;
@@ -734,6 +918,86 @@ export function UnifiedChart({
 
   const minP = !autoScaleY && manualY ? manualY.min : autoRange.minP;
   const maxP = !autoScaleY && manualY ? manualY.max : autoRange.maxP;
+
+  const oneClick = Boolean(orders) && oneClickFor === orders?.account;
+  const setOneClick = (account: string) => {
+    setOneClickFor(account);
+    setAskOneClick(false);
+    try {
+      window.localStorage.setItem(ONE_CLICK_KEY, account);
+    } catch {
+      // Private windows may refuse. It then lasts until the page closes.
+    }
+  };
+  /** Sends without asking when 1-click is on and nothing about the order needs a decision. */
+  const sendAtOnce = (d: OrderDraft): boolean => {
+    if (!oneClick || !orders?.quote || draftProblem(d, orders.quote, orders.terms, orders.stopRule)) return false;
+    setDraft(null);
+    void orders.send(orderCommand(d));
+    return true;
+  };
+  const startOrder = (side: Side, price: number | null): OrderDraft | undefined => {
+    if (!orders || orders.blocked || orders.waiting || !orders.quote) return;
+    setAxisMenu(null);
+    setBoxSelected(null);
+    const bare = newDraft(symbol, side, price, orders.quote, lots, orders.terms.digits);
+    const d = orders.stopRule ? addLine(bare, "sl", orders.quote, maxP - minP, orders.terms.digits) : bare;
+    setDraft(d);
+    return d;
+  };
+  /** The price of the order picked from "Limit or stop order" was pressed. */
+  const placeOrderAt = (x: number, y: number) => {
+    if (!placing || !orders?.quote || x > plotW || y > plotH) return;
+    const price = yToPrice(y, minP, maxP, plotH, scaleMode);
+    if (kindAt(placing.side, price, orders.quote) !== placing.kind) {
+      const above = (placing.side === "buy") === (placing.kind === "stop");
+      setPlaceHint(`A ${placing.side} ${placing.kind} goes ${above ? "above" : "below"} the price now.`);
+      return;
+    }
+    setPlacing(null);
+    setPlaceHint("");
+    startOrder(placing.side, price);
+  };
+  /** Buy or Sell is being dragged: over the candles it is an order at that price, anywhere else it is nothing. */
+  const dragOrder = (side: Side, clientX: number, clientY: number) => {
+    const at = canvasRef.current?.getBoundingClientRect();
+    if (!at || !orders?.quote) return;
+    const [x, y] = [clientX - at.left, clientY - at.top];
+    if (x < 0 || x > plotW || y < 0 || y > plotH) {
+      setDraft(null);
+      return;
+    }
+    const price = yToPrice(y, minP, maxP, plotH, scaleMode);
+    if (draggingOrder.current && draft) setDraft(moveLine(draft, "entry", price, orders.terms.digits, orders.quote));
+    else startOrder(side, price);
+    draggingOrder.current = true;
+  };
+  const buySell = canOrder && orders && barPlace !== "hidden" && (
+    <TradeBar
+      place={barPlace}
+      bottom={height - plotH + 8}
+      orders={orders}
+      lots={lots}
+      price={fmtPrice}
+      onLots={(n) => {
+        setChosenLots({ symbol, lots: n });
+        if (draft) setDraft({ ...draft, lots: n });
+      }}
+      oneClick={oneClick}
+      onOneClick={() => (oneClick ? setOneClick("") : setAskOneClick(true))}
+      onPress={(side) => {
+        const d = startOrder(side, null);
+        // A stop the rule put there is a starting point, so the trader sets it before it goes.
+        if (d && !orders.stopRule) sendAtOnce(d);
+      }}
+      onDrag={dragOrder}
+      onDrop={(kept) => {
+        draggingOrder.current = false;
+        if (!kept) setDraft(null);
+        else if (draft && !orders.stopRule) sendAtOnce(draft);
+      }}
+    />
+  );
 
   const xOfIndex = useCallback((idx: number) => (idx - firstVisible) * barW + barW * 0.5, [firstVisible, barW]);
   const indexOfX = useCallback((x: number) => firstVisible + x / barW, [firstVisible, barW]);
@@ -796,12 +1060,13 @@ export function UnifiedChart({
       ctx.fillRect(0, plotH + oscH, plotW, timeH);
     }
 
+    const cross = show.crosshair && crosshair && crosshair.x <= plotW && crosshair.y <= plotH ? crosshair : null;
     // Precompute live badge & crosshair Y positions so grid labels NEVER collide with them
     const latest = activeBars[activeBars.length - 1];
     // The current price is the live bid when there is one, else the last close (Android).
     const lastPrice = !replayActive && liveQuote && liveQuote.bid > 0 ? liveQuote.bid : (latest?.close ?? 0);
     const lastBadgeY = lastPrice > 0 ? priceToY(lastPrice, minP, maxP, plotH, scaleMode) : -999;
-    const crossBadgeY = crosshair && crosshair.x <= plotW && crosshair.y <= plotH ? crosshair.y : -999;
+    const crossBadgeY = cross ? cross.y : -999;
 
     // Price grid + right Y-axis labels: round steps and the symbol's digits, the Android rule
     const axis = priceAxis({
@@ -817,7 +1082,9 @@ export function UnifiedChart({
       const p = tick.value;
       const y = priceToY(p, minP, maxP, plotH, scaleMode);
       if (!(y >= 0 && y <= plotH)) continue;
-      if (useGpu) {
+      if (!show.grid) {
+        // Its price still shows on the axis.
+      } else if (useGpu) {
         gpuBatch.pushColor(0, y - 0.5, plotW, 1, grid);
       } else {
         ctx.strokeStyle = grid;
@@ -860,7 +1127,7 @@ export function UnifiedChart({
       }
     }
     if (useGpu) {
-      for (const t of timeTicks) {
+      for (const t of show.grid ? timeTicks : []) {
         gpuBatch.pushColor(t.x - 0.5, 0, 1, plotH, grid);
       }
       gpuBatch.pushColor(plotW - 0.5, 0, 1, height, axisBorder);
@@ -868,7 +1135,7 @@ export function UnifiedChart({
     } else {
       ctx.strokeStyle = grid;
       ctx.lineWidth = 1;
-      for (const t of timeTicks) {
+      for (const t of show.grid ? timeTicks : []) {
         ctx.beginPath();
         ctx.moveTo(t.x, 0);
         ctx.lineTo(t.x, plotH);
@@ -894,7 +1161,7 @@ export function UnifiedChart({
     ctx.clip();
 
     // Volume: bottom histogram OR left/right VPVR with POC
-    if (volumeDock === "bottom") {
+    if (seenVolume === "bottom") {
       let maxVol = 0;
       for (let i = visStart; i <= visEnd; i++) {
         const b = activeBars[i];
@@ -903,22 +1170,33 @@ export function UnifiedChart({
         if (v > maxVol) maxVol = v;
       }
       if (maxVol > 0) {
-        const maxH = plotH * 0.18;
+        const box = volumeBox ?? VOLUME_BOX;
+        const boxX = box.x * plotW;
+        const boxY = box.y * plotH;
+        const boxW = box.w * plotW;
+        const boxH = box.h * plotH;
+        const boxBottom = boxY + boxH;
+        // Bars stay under their own candles: a shorter box shows fewer of them.
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(boxX, boxY, boxW, boxH);
+        ctx.clip();
         const vw = Math.max(1.5, barW * 0.68);
         for (let i = visStart; i <= visEnd; i++) {
           const b = activeBars[i];
           if (!b) continue;
           const v = b.volume ?? 0;
-          const h = (v / maxVol) * maxH;
+          const h = (v / maxVol) * boxH;
           if (useGpu) {
-            gpuBatch.pushClippedColor(xOfIndex(i) - vw / 2, plotH - h, vw, h, 0, 0, plotW, plotH, b.close >= b.open ? up : down, 0.28);
+            gpuBatch.pushClippedColor(xOfIndex(i) - vw / 2, boxBottom - h, vw, h, boxX, boxY, boxW, boxH, b.close >= b.open ? up : down, 0.28);
           } else {
             ctx.fillStyle = b.close >= b.open ? withAlpha(up, 0.28) : withAlpha(down, 0.28);
-            ctx.fillRect(xOfIndex(i) - vw / 2, plotH - h, vw, h);
+            ctx.fillRect(xOfIndex(i) - vw / 2, boxBottom - h, vw, h);
           }
         }
+        ctx.restore();
       }
-    } else if (volumeDock === "left" || volumeDock === "right") {
+    } else if (seenVolume === "left" || seenVolume === "right") {
       const bins = 24;
       const span = Math.max(1e-6, maxP - minP);
       const step = span / bins;
@@ -952,10 +1230,10 @@ export function UnifiedChart({
           const rowH = Math.max(1.5, Math.abs(yB - yA) - 1);
           const w = (vols[k]! / maxB) * maxBarW;
           if (useGpu) {
-            gpuBatch.pushClippedColor(volumeDock === "left" ? 0 : plotW - w, yTop, w, rowH, 0, 0, plotW, plotH, accent, 0.22);
+            gpuBatch.pushClippedColor(seenVolume === "left" ? 0 : plotW - w, yTop, w, rowH, 0, 0, plotW, plotH, accent, 0.22);
           } else {
             ctx.fillStyle = withAlpha(accent, 0.22);
-            ctx.fillRect(volumeDock === "left" ? 0 : plotW - w, yTop, w, rowH);
+            ctx.fillRect(seenVolume === "left" ? 0 : plotW - w, yTop, w, rowH);
           }
         }
         const pocY = priceToY(minP + (pocIdx + 0.5) * step, minP, maxP, plotH, scaleMode);
@@ -1316,6 +1594,153 @@ export function UnifiedChart({
     for (const st of priceStudies) drawPriceStudy(ctx, st, studyPlot, (v) => priceToY(v, minP, maxP, plotH, scaleMode), c);
     ctx.restore();
 
+    // A lower study, in a pane under the candles or in a box on them. Its candles
+    // stay where they are on the time axis, so a shorter box shows fewer.
+    const boxRect = (b: ChartBox) => ({ x: b.x * plotW, y: b.y * plotH, w: b.w * plotW, h: b.h * plotH });
+    const drawLower = (p: (typeof lowerPanes)[number], rect: PaneRect) => {
+      const from = Math.max(visStart, Math.floor(indexOfX(rect.x)) - 1);
+      const to = Math.min(visEnd, Math.ceil(indexOfX(rect.x + rect.w)));
+      if (p.study) {
+        drawPaneStudy(ctx, p.study, { ...studyPlot, from, to, latest: visEnd }, rect, axisW, c);
+        return;
+      }
+      // The figure is always the newest on screen, even when the box stops short of it.
+      const newest = (list: (number | null)[]) => list.slice(0, visEnd + 1).findLast((v) => v !== null && v !== undefined) ?? null;
+      const paneTop = rect.y;
+      ctx.save();
+      ctx.setLineDash([]);
+      drawPaneBack(ctx, rect, axisW, c);
+      if (!rect.boxed) {
+        ctx.beginPath();
+        ctx.moveTo(0, paneTop + rect.h);
+        ctx.lineTo(width, paneTop + rect.h);
+        ctx.stroke();
+      }
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(rect.x, rect.y, rect.w, rect.h);
+      ctx.clip();
+      if (seenOsc === "rsi" && rsi) {
+        const yRsi = (v: number) => paneTop + 12 + ((100 - v) / 100) * (rect.h - 20);
+        ctx.fillStyle = withAlpha(c.series.rsi, 0.08);
+        ctx.fillRect(rect.x, yRsi(70), rect.w, yRsi(30) - yRsi(70));
+        ctx.strokeStyle = withAlpha(c.series.neutral, 0.35);
+        ctx.setLineDash([3, 4]);
+        for (const lvl of [70, 30]) {
+          ctx.beginPath();
+          ctx.moveTo(rect.x, yRsi(lvl));
+          ctx.lineTo(rect.x + rect.w, yRsi(lvl));
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        ctx.strokeStyle = c.series.rsi;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        let started = false;
+        for (let i = from; i <= to; i++) {
+          const v = rsi[i];
+          if (v === null || v === undefined) continue;
+          const x = xOfIndex(i);
+          const y = yRsi(v);
+          if (!started) {
+            ctx.moveTo(x, y);
+            started = true;
+          } else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.fillStyle = c.series.rsi;
+        ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillText(`${ownName(settings, "rsi")} ${newest(rsi)?.toFixed(1) ?? "—"}`, rect.x + 6, paneTop + 12);
+      } else if (seenOsc === "macd" && macd) {
+        let maxAbs = 1e-6;
+        for (let i = from; i <= to; i++) {
+          const a = macd.line[i];
+          const b = macd.signal[i];
+          const h = macd.hist[i];
+          if (a !== null && a !== undefined) maxAbs = Math.max(maxAbs, Math.abs(a));
+          if (b !== null && b !== undefined) maxAbs = Math.max(maxAbs, Math.abs(b));
+          if (h !== null && h !== undefined) maxAbs = Math.max(maxAbs, Math.abs(h));
+        }
+        const midY = paneTop + rect.h / 2;
+        const scale = (rect.h * 0.38) / maxAbs;
+        const yM = (v: number) => midY - v * scale;
+        ctx.strokeStyle = withAlpha(c.series.neutral, 0.3);
+        ctx.beginPath();
+        ctx.moveTo(rect.x, midY);
+        ctx.lineTo(rect.x + rect.w, midY);
+        ctx.stroke();
+        const hw = Math.max(1.5, barW * 0.56);
+        for (let i = from; i <= to; i++) {
+          const h = macd.hist[i];
+          if (h === null || h === undefined) continue;
+          ctx.fillStyle = h >= 0 ? withAlpha(up, 0.55) : withAlpha(down, 0.55);
+          const y = yM(h);
+          ctx.fillRect(xOfIndex(i) - hw / 2, Math.min(y, midY), hw, Math.max(1, Math.abs(y - midY)));
+        }
+        const plotOsc = (arr: (number | null)[], col: string) => {
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          let s = false;
+          for (let i = from; i <= to; i++) {
+            const v = arr[i];
+            if (v === null || v === undefined) continue;
+            const x = xOfIndex(i);
+            const y = yM(v);
+            if (!s) {
+              ctx.moveTo(x, y);
+              s = true;
+            } else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        };
+        plotOsc(macd.line, c.series.macdLine);
+        plotOsc(macd.signal, c.series.macdSignal);
+        ctx.fillStyle = c.series.macdLine;
+        ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillText(ownName(settings, "macd"), rect.x + 6, paneTop + 12);
+      } else if (seenOsc === "atr" && atr) {
+        let hiA = 1e-6;
+        let loA = Infinity;
+        for (let i = from; i <= to; i++) {
+          const v = atr[i];
+          if (v === null || v === undefined) continue;
+          if (v > hiA) hiA = v;
+          if (v < loA) loA = v;
+        }
+        if (!Number.isFinite(loA)) loA = 0;
+        const spanA = Math.max(1e-6, hiA - loA);
+        const yA = (v: number) => paneTop + 14 + ((hiA - v) / spanA) * (rect.h - 22);
+        ctx.strokeStyle = c.series.atr;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        let s = false;
+        for (let i = from; i <= to; i++) {
+          const v = atr[i];
+          if (v === null || v === undefined) continue;
+          const x = xOfIndex(i);
+          const y = yA(v);
+          if (!s) {
+            ctx.moveTo(x, y);
+            s = true;
+          } else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.fillStyle = c.series.atr;
+        ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+        const atrNow = newest(atr);
+        ctx.fillText(`${ownName(settings, "atr")} ${atrNow !== null ? fmtPrice(atrNow) : "—"}`, rect.x + 6, paneTop + 12);
+      }
+      ctx.restore();
+      if (seenOsc === "rsi") {
+        ctx.fillStyle = text;
+        ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+        drawPaneFigure(ctx, rect, "70", paneTop + 12 + 0.3 * (rect.h - 20) + 3);
+        drawPaneFigure(ctx, rect, "30", paneTop + 12 + 0.7 * (rect.h - 20) + 3);
+      }
+      ctx.restore();
+    };
+
     const pineSubPanes: PineVisualOverlay[] = [];
     for (const ov of pineOverlays) {
       if (!ov.overlay) {
@@ -1427,17 +1852,28 @@ export function UnifiedChart({
 
     // Dedicated lower sub-pane for non-overlay custom Pine indicators (overlay=false, e.g. RSI/MACD/oscillators)
     if (pineSubPanes.length > 0 && plotH >= 140) {
-      const paneH = Math.max(64, Math.min(156, Math.round(plotH * 0.24)));
-      const paneTop = plotH - paneH;
+      const own = Math.max(64, Math.min(156, Math.round(plotH * 0.24)));
+      const rect: PaneRect = pinePaneBox
+        ? { ...boxRect(pinePaneBox), boxed: true }
+        : { x: 0, y: plotH - own, w: plotW, h: own, boxed: false };
+      const paneH = rect.h;
+      const paneTop = rect.y;
+      const [fromT, toT] = [activeBars[Math.max(0, Math.floor(indexOfX(rect.x)) - 1)]?.time ?? -Infinity, activeBars[Math.min(activeBars.length - 1, Math.ceil(indexOfX(rect.x + rect.w)))]?.time ?? Infinity];
       ctx.save();
-      ctx.fillStyle = withAlpha(c.background, 0.93);
-      ctx.fillRect(0, paneTop, plotW, paneH);
-      ctx.strokeStyle = c.grid;
-      ctx.lineWidth = 1;
+      if (rect.boxed) drawPaneBack(ctx, rect, axisW, c);
+      else {
+        ctx.fillStyle = withAlpha(c.background, 0.93);
+        ctx.fillRect(0, paneTop, plotW, paneH);
+        ctx.strokeStyle = c.grid;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, paneTop);
+        ctx.lineTo(plotW, paneTop);
+        ctx.stroke();
+      }
       ctx.beginPath();
-      ctx.moveTo(0, paneTop);
-      ctx.lineTo(plotW, paneTop);
-      ctx.stroke();
+      ctx.rect(rect.x, rect.y, rect.w, rect.h);
+      ctx.clip();
 
       let loV = Infinity;
       let hiV = -Infinity;
@@ -1449,8 +1885,9 @@ export function UnifiedChart({
           }
         }
         for (const pl of ov.plots ?? []) {
-          for (const [, v] of pl.points) {
-            if (Number.isFinite(v)) {
+          for (const [t, v] of pl.points) {
+            // In a box, the scale fits the candles inside it.
+            if (Number.isFinite(v) && (!rect.boxed || (t >= fromT && t <= toT))) {
               loV = Math.min(loV, v);
               hiV = Math.max(hiV, v);
             }
@@ -1477,8 +1914,8 @@ export function UnifiedChart({
           ctx.strokeStyle = hl.color ?? withAlpha(c.series.neutral, 0.45);
           ctx.setLineDash([4, 4]);
           ctx.beginPath();
-          ctx.moveTo(0, y);
-          ctx.lineTo(plotW, y);
+          ctx.moveTo(rect.x, y);
+          ctx.lineTo(rect.x + rect.w, y);
           ctx.stroke();
           ctx.setLineDash([]);
         }
@@ -1516,12 +1953,16 @@ export function UnifiedChart({
       }
       ctx.font = "bold 10px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillStyle = accent;
-      ctx.fillText(pineSubPanes.map((o) => o.title).join(" · "), 8, paneTop + 13);
+      ctx.fillText(pineSubPanes.map((o) => o.title).join(" · "), rect.x + 8, paneTop + 13);
       ctx.restore();
+    }
+    for (const p of lowerPanes) {
+      const box = studyBoxes[p.key];
+      if (box) drawLower(p, { ...boxRect(box), boxed: true });
     }
 
     // Drawings
-    for (const d of drawings) {
+    for (const d of shownDrawings) {
       const pts = d.points.map((p) => ({
         x: drawingGeometry.xOfTime(p.time),
         y: priceToY(p.price, minP, maxP, plotH, scaleMode),
@@ -1610,7 +2051,7 @@ export function UnifiedChart({
       gpu.render(width, height, dpr, bg, gpuBatch, gpuLineBatch, { plotW, plotH });
     }
 
-    const marked = drawings.find((d) => d.id === selectedId);
+    const marked = shownDrawings.find((d) => d.id === selectedId);
     if (marked) {
       ctx.lineWidth = 1.5;
       for (const p of drawingPixels(marked, drawingGeometry)) {
@@ -1644,7 +2085,7 @@ export function UnifiedChart({
     }
 
     // Live Bid / Ask spread lines when MT5 is streaming
-    if (liveQuote && liveQuote.bid > 0 && liveQuote.ask > 0) {
+    if (show.quotes && liveQuote && liveQuote.bid > 0 && liveQuote.ask > 0) {
       const bidY = priceToY(liveQuote.bid, minP, maxP, plotH, scaleMode);
       const askY = priceToY(liveQuote.ask, minP, maxP, plotH, scaleMode);
       ctx.save();
@@ -1667,15 +2108,41 @@ export function UnifiedChart({
       ctx.restore();
     }
 
+    // Price alerts: a dotted line with its name clear of the legend and the trade tags.
+    if (shownAlerts.length > 0) {
+      ctx.save();
+      ctx.font = "bold 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.lineWidth = 1;
+      for (const a of shownAlerts) {
+        const price = dragAlert?.id === a.id ? dragAlert.price : a.price;
+        const y = priceToY(price, minP, maxP, plotH, scaleMode);
+        if (y < 0 || y > plotH) continue;
+        ctx.globalAlpha = a.paused ? 0.6 : 1;
+        ctx.strokeStyle = text;
+        ctx.setLineDash([1, 4]);
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(plotW, y);
+        ctx.stroke();
+        const words = `${a.paused ? "Alert, paused" : "Alert"} ${fmtPrice(price)}${onMoveAlert ? " ↕" : ""}`;
+        const top = Math.max(0, Math.min(plotH - 16, y - 16));
+        ctx.fillStyle = axisBg;
+        ctx.fillRect(plotW * 0.4, top, ctx.measureText(words).width + 10, 15);
+        ctx.fillStyle = text;
+        ctx.fillText(words, plotW * 0.4 + 5, top + 11);
+      }
+      ctx.restore();
+    }
+
     // Live MT5 position and pending order lines (entry / SL / TP), drag preview and trade tags
     tagHitsRef.current = [];
-    if (liveTrades.length > 0) {
+    if (shownTrades.length > 0) {
       ctx.save();
       const tagFont = "bold 10px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.font = tagFont;
       const tagH = 16;
       const closeW = 16;
-      const tpNames = targetLabels(liveTrades);
+      const tpNames = targetLabels(shownTrades);
       type Tag = { y: number; text: string; fill: string; ticket: number; closable: boolean; flag: boolean; lineCol: string };
       const tags: Tag[] = [];
       const drawLevelLine = (y: number, col: string, dash: number[], width: number) => {
@@ -1687,7 +2154,7 @@ export function UnifiedChart({
         ctx.lineTo(plotW, y);
         ctx.stroke();
       };
-      for (const tr of liveTrades) {
+      for (const tr of shownTrades) {
         const entryY = priceToY(tr.entry, minP, maxP, plotH, scaleMode);
         const entryCol = tr.side === "buy" ? up : down;
         if (entryY >= 0 && entryY <= plotH) {
@@ -1769,18 +2236,18 @@ export function UnifiedChart({
       ctx.restore();
     }
 
-    if (crosshair && crosshair.x <= plotW && crosshair.y <= plotH) {
+    if (cross) {
       ctx.save();
       ctx.strokeStyle = c.crosshair;
       ctx.setLineDash([4, 4]);
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(crosshair.x, 0);
-      ctx.lineTo(crosshair.x, plotH);
+      ctx.moveTo(cross.x, 0);
+      ctx.lineTo(cross.x, plotH);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(0, crosshair.y);
-      ctx.lineTo(plotW, crosshair.y);
+      ctx.moveTo(0, cross.y);
+      ctx.lineTo(plotW, cross.y);
       ctx.stroke();
       if (magnetSnap) {
         ctx.setLineDash([]);
@@ -1824,163 +2291,19 @@ export function UnifiedChart({
     }
 
     // Crosshair price pill on right axis
-    if (crosshair && crosshair.x <= plotW && crosshair.y <= plotH) {
-      const cp = magnetSnap ? magnetSnap.price : yToPrice(crosshair.y, minP, maxP, plotH, scaleMode);
+    if (cross) {
+      const cp = magnetSnap ? magnetSnap.price : yToPrice(cross.y, minP, maxP, plotH, scaleMode);
       const tagH = AXIS_FONT_PX * 1.4;
       ctx.fillStyle = withAlpha(c.crosshair, 0.9);
-      ctx.fillRect(plotW, crosshair.y - tagH / 2, axisW, tagH);
+      ctx.fillRect(plotW, cross.y - tagH / 2, axisW, tagH);
       ctx.fillStyle = c.onCrosshair;
       ctx.font = "10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.fillText(formatScaleLabel(cp, basePrice, scaleMode, fmtPrice(cp)), plotW + 5, crosshair.y + 3.5);
+      ctx.fillText(formatScaleLabel(cp, basePrice, scaleMode, fmtPrice(cp)), plotW + 5, cross.y + 3.5);
     }
 
-    // Sub-chart Oscillator Pane
-    if (oscPane !== "none" && oscEach > 0) {
-      const paneTop = plotH;
-      const paneBot = plotH + oscEach;
-      ctx.save();
-      ctx.fillStyle = c.axisBackground;
-      ctx.fillRect(0, paneTop, plotW, oscEach);
-      ctx.strokeStyle = axisBorder;
-      ctx.beginPath();
-      ctx.moveTo(0, paneTop);
-      ctx.lineTo(width, paneTop);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(0, paneBot);
-      ctx.lineTo(width, paneBot);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.rect(0, paneTop, plotW, oscEach);
-      ctx.clip();
-
-      if (oscPane === "rsi" && rsi) {
-        const yRsi = (v: number) => paneTop + 12 + ((100 - v) / 100) * (oscEach - 20);
-        ctx.fillStyle = withAlpha(c.series.rsi, 0.08);
-        ctx.fillRect(0, yRsi(70), plotW, yRsi(30) - yRsi(70));
-        ctx.strokeStyle = withAlpha(c.series.neutral, 0.35);
-        ctx.setLineDash([3, 4]);
-        for (const lvl of [70, 30]) {
-          ctx.beginPath();
-          ctx.moveTo(0, yRsi(lvl));
-          ctx.lineTo(plotW, yRsi(lvl));
-          ctx.stroke();
-        }
-        ctx.setLineDash([]);
-        ctx.strokeStyle = c.series.rsi;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        let started = false;
-        let lastVal: number | null = null;
-        for (let i = visStart; i <= visEnd; i++) {
-          const v = rsi[i];
-          if (v === null || v === undefined) continue;
-          lastVal = v;
-          const x = xOfIndex(i);
-          const y = yRsi(v);
-          if (!started) {
-            ctx.moveTo(x, y);
-            started = true;
-          } else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-        ctx.fillStyle = c.series.rsi;
-        ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.fillText(`RSI(14) ${lastVal !== null ? lastVal.toFixed(1) : "—"}`, 6, paneTop + 12);
-      } else if (oscPane === "macd" && macd) {
-        let maxAbs = 1e-6;
-        for (let i = visStart; i <= visEnd; i++) {
-          const a = macd.line[i];
-          const b = macd.signal[i];
-          const h = macd.hist[i];
-          if (a !== null && a !== undefined) maxAbs = Math.max(maxAbs, Math.abs(a));
-          if (b !== null && b !== undefined) maxAbs = Math.max(maxAbs, Math.abs(b));
-          if (h !== null && h !== undefined) maxAbs = Math.max(maxAbs, Math.abs(h));
-        }
-        const midY = paneTop + oscEach / 2;
-        const scale = (oscEach * 0.38) / maxAbs;
-        const yM = (v: number) => midY - v * scale;
-        ctx.strokeStyle = withAlpha(c.series.neutral, 0.3);
-        ctx.beginPath();
-        ctx.moveTo(0, midY);
-        ctx.lineTo(plotW, midY);
-        ctx.stroke();
-        const hw = Math.max(1.5, barW * 0.56);
-        for (let i = visStart; i <= visEnd; i++) {
-          const h = macd.hist[i];
-          if (h === null || h === undefined) continue;
-          ctx.fillStyle = h >= 0 ? withAlpha(up, 0.55) : withAlpha(down, 0.55);
-          const y = yM(h);
-          ctx.fillRect(xOfIndex(i) - hw / 2, Math.min(y, midY), hw, Math.max(1, Math.abs(y - midY)));
-        }
-        const plotOsc = (arr: (number | null)[], col: string) => {
-          ctx.strokeStyle = col;
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          let s = false;
-          for (let i = visStart; i <= visEnd; i++) {
-            const v = arr[i];
-            if (v === null || v === undefined) continue;
-            const x = xOfIndex(i);
-            const y = yM(v);
-            if (!s) {
-              ctx.moveTo(x, y);
-              s = true;
-            } else ctx.lineTo(x, y);
-          }
-          ctx.stroke();
-        };
-        plotOsc(macd.line, c.series.macdLine);
-        plotOsc(macd.signal, c.series.macdSignal);
-        ctx.fillStyle = c.series.macdLine;
-        ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.fillText("MACD (12, 26, 9)", 6, paneTop + 12);
-      } else if (oscPane === "atr" && atr) {
-        let hiA = 1e-6;
-        let loA = Infinity;
-        for (let i = visStart; i <= visEnd; i++) {
-          const v = atr[i];
-          if (v === null || v === undefined) continue;
-          if (v > hiA) hiA = v;
-          if (v < loA) loA = v;
-        }
-        if (!Number.isFinite(loA)) loA = 0;
-        const spanA = Math.max(1e-6, hiA - loA);
-        const yA = (v: number) => paneTop + 14 + ((hiA - v) / spanA) * (oscEach - 22);
-        ctx.strokeStyle = c.series.atr;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        let s = false;
-        let lastVal: number | null = null;
-        for (let i = visStart; i <= visEnd; i++) {
-          const v = atr[i];
-          if (v === null || v === undefined) continue;
-          lastVal = v;
-          const x = xOfIndex(i);
-          const y = yA(v);
-          if (!s) {
-            ctx.moveTo(x, y);
-            s = true;
-          } else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-        ctx.fillStyle = c.series.atr;
-        ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.fillText(`ATR(14) ${lastVal !== null ? fmtPrice(lastVal) : "—"}`, 6, paneTop + 12);
-      }
-      ctx.restore();
-
-      if (oscPane === "rsi") {
-        ctx.fillStyle = text;
-        ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.fillText("70", plotW + 5, paneTop + 12 + 0.3 * (oscEach - 20) + 3);
-        ctx.fillText("30", plotW + 5, paneTop + 12 + 0.7 * (oscEach - 20) + 3);
-      }
-    }
-
-    subStudies.slice(0, shownPanes - (oscPane === "none" ? 0 : 1)).forEach((st, n) => {
-      drawPaneStudy(ctx, st, studyPlot, plotH + ((oscPane === "none" ? 0 : 1) + n) * oscEach, oscEach, axisW, c);
+    // Lower studies in panes of their own
+    ownPanes.slice(0, shownPanes).forEach((p, n) => {
+      drawLower(p, { x: 0, y: plotH + n * oscEach, w: plotW, h: oscEach, boxed: false });
     });
 
     // Time Axis (bottom strip)
@@ -1991,7 +2314,7 @@ export function UnifiedChart({
     ctx.lineTo(width, timeTop);
     ctx.stroke();
 
-    const crossTimeX = crosshair && crosshair.x <= plotW && crosshair.y <= plotH ? crosshair.x : -999;
+    const crossTimeX = cross ? cross.x : -999;
     ctx.fillStyle = text;
     ctx.font = "10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
     for (const t of timeTicks) {
@@ -2000,13 +2323,13 @@ export function UnifiedChart({
     }
 
     // Crosshair time pill on bottom axis
-    if (crosshair && crosshair.x <= plotW && crosshair.y <= plotH) {
-      const idx = Math.max(0, Math.min(activeBars.length - 1, Math.floor(indexOfX(crosshair.x))));
+    if (cross) {
+      const idx = Math.max(0, Math.min(activeBars.length - 1, Math.floor(indexOfX(cross.x))));
       const b = activeBars[idx];
       if (b) {
         const lbl = fmtTimeLabel(b.time, timeframe);
         const tw = ctx.measureText(lbl).width + 10;
-        const bx = Math.max(2, Math.min(plotW - tw - 2, crosshair.x - tw / 2));
+        const bx = Math.max(2, Math.min(plotW - tw - 2, cross.x - tw / 2));
         ctx.fillStyle = withAlpha(c.crosshair, 0.9);
         ctx.fillRect(bx, timeTop + 2, tw, timeH - 4);
         ctx.fillStyle = c.onCrosshair;
@@ -2021,10 +2344,9 @@ export function UnifiedChart({
     plotW,
     plotH,
     oscH,
-    oscPane,
+    seenOsc,
     oscEach,
     shownPanes,
-    subStudies,
     priceStudies,
     minP,
     maxP,
@@ -2032,14 +2354,18 @@ export function UnifiedChart({
     scaleMode,
     colours,
     pineOverlays,
-    drawings,
+    shownDrawings,
     pendingPts,
     crosshair,
     visStart,
     visEnd,
     barW,
     firstVisible,
-    volumeDock,
+    seenVolume,
+    volumeBox,
+    studyBoxes,
+    lowerPanes,
+    pinePaneBox,
     timeframe,
     ema20,
     ema50,
@@ -2056,7 +2382,7 @@ export function UnifiedChart({
     indexOfX,
     xOfTime,
     liveQuote,
-    liveTrades,
+    shownTrades,
     dragTradePreview,
     onCloseTrade,
     accountCurrency,
@@ -2071,6 +2397,10 @@ export function UnifiedChart({
     gpuActive,
     magnetSnap,
     syncedTimeSec,
+    show,
+    shownAlerts,
+    dragAlert,
+    onMoveAlert,
   ]);
 
   const latestBar = activeBars[activeBars.length - 1];
@@ -2132,6 +2462,7 @@ export function UnifiedChart({
     setPendingPts([]);
     setTool("move");
     setSelectedId(id);
+    setShow((v) => (v.drawings ? v : { ...v, drawings: true }));
   }
 
   function deleteDrawing(id: string) {
@@ -2203,7 +2534,10 @@ export function UnifiedChart({
     }
   }
 
-  const toggleOverlay = (k: keyof OverlayFlags) => setOverlays((o) => ({ ...o, [k]: !o[k] }));
+  const toggleOverlay = (k: keyof OverlayFlags) => {
+    unhide(k);
+    setOverlays((o) => ({ ...o, [k]: !o[k] }));
+  };
   const toggleDrawer = (k: DrawerKind) => setDrawer((d) => (d === k ? "none" : k));
 
   const activeToolSpec = TOOLS.find((t) => t.id === tool);
@@ -2215,8 +2549,104 @@ export function UnifiedChart({
     );
   }, [symbols, marketFilter]);
 
+  const flip = (kind: Shown) => setShow((v) => ({ ...v, [kind]: !v[kind] }));
+  const valueAt = (values: readonly (number | null)[] | null | undefined) => {
+    const v = values?.[hudIndex];
+    return v === null || v === undefined ? undefined : fmtPrice(v);
+  };
+  const overlayValue: Partial<Record<keyof OverlayFlags, string | undefined>> = {
+    ema20: valueAt(ema20), ema50: valueAt(ema50), ema200: valueAt(ema200), sma20: valueAt(sma20),
+    bollinger: bb && bb.upper[hudIndex] != null && bb.lower[hudIndex] != null ? `${fmtPrice(bb.upper[hudIndex]!)} / ${fmtPrice(bb.lower[hudIndex]!)}` : undefined,
+    vwap: valueAt(vwap),
+    supertrend: supertrend?.[hudIndex]?.value != null ? fmtPrice(supertrend[hudIndex]!.value!) : undefined,
+  };
+  const place = (key: string) => ({ boxed: Boolean(studyBoxes[key]), onPlace: () => (studyBoxes[key] ? placeStudy(key, null) : liftStudy(key, null)) });
+  const scriptRow = (id: string, name: string, off: boolean, hide: () => void): LegendRow => {
+    const run = scriptRuns[id];
+    return {
+      key: `script:${id}`, name, script: true, hidden: off, problem: run?.problem, onHide: hide,
+      ...(pinePanes.some((o) => o.id === id) ? place("pine") : {}),
+      onSettings: onScriptInputs && (() => {
+        setSettingsFor(id);
+        setDrawer("script");
+      }),
+      onRemove: onRemovePineScript && (() => {
+        unhide(`script:${id}`);
+        onRemovePineScript(id);
+      }),
+    };
+  };
+  const specOf = (key: string): Record<string, unknown> | undefined => OWN_SPECS[key] ?? studyEngine?.catalogue.find((c) => c.key === key)?.spec;
+  const nameOf = (key: string) => (OWN_SPECS[key] ? ownName(settings, key) : (studyEngine?.catalogue.find((c) => c.key === key)?.name ?? key));
+  /** The gear, on a study that has something to set. */
+  const studySettings = (key: string) => (fieldsOf(specOf(key) ?? {}, settings[key]).length > 0 ? { onSettings: () => { setSettingsFor(key); setSettingRefused(""); setDrawer("study"); } } : {});
+  const setOnStudy = (key: string, values: Record<string, unknown>) => {
+    const spec = specOf(key) ?? {};
+    const field = fieldsOf(spec, settings[key]).find((f) => values[f.name] !== undefined && values[f.name] !== f.value);
+    if (!field) return;
+    const next = withSetting(settings, key, spec, field.name, values[field.name]);
+    if (!next) return setSettingRefused(field.kind === "int" ? `${field.label}: use a whole number from 1 to 500.` : `${field.label}: use a number above 0, up to 100.`);
+    if (key === "macd" && ownSpec(next, key).fast! >= ownSpec(next, key).slow!) return setSettingRefused("The fast length has to be shorter than the slow one.");
+    const same = ["ema20", "ema50", "ema200"].find((k) => key.startsWith("ema") && k !== key && overlays[k as "ema20"] && ownSpec(next, k).period === ownSpec(next, key).period);
+    if (same) return setSettingRefused(`${ownName(next, key)} is on the chart already.`);
+    setSettingRefused("");
+    setSettings(next);
+  };
+  const legendRows: LegendRow[] = [
+    ...(Object.keys(OVERLAY_WORDS) as (keyof OverlayFlags)[]).filter((k) => overlays[k]).map((k): LegendRow => ({
+      key: k, name: OWN_SPECS[k] ? ownName(settings, k) : OVERLAY_WORDS[k][0], ...studySettings(k), tone: OVERLAY_WORDS[k][1], value: overlayValue[k], hidden: hidden.includes(k),
+      onHide: () => toggleHidden(k), onRemove: () => toggleOverlay(k),
+    })),
+    ...(compareSymbol && compareSymbol !== symbol ? [{
+      key: "compare", name: `Compare ${compareSymbol}`, tone: "ema50", hidden: hidden.includes("compare"),
+      value: typeof compare?.percents[hudIndex] === "number" ? `${compare.percents[hudIndex]! >= 0 ? "+" : "−"}${Math.abs(compare.percents[hudIndex]!).toFixed(2)}%` : undefined,
+      problem: compareFailed ? "no prices right now" : undefined,
+      onHide: () => toggleHidden("compare"),
+      onRemove: () => {
+        unhide("compare");
+        setCompareSymbol("");
+      },
+    }] : []),
+    ...(volumeDock === "off" ? [] : [{
+      key: "volume", name: VOLUME_WORDS[volumeDock], hidden: hidden.includes("volume"),
+      onHide: () => toggleHidden("volume"), onSettings: () => setDrawer("indicators"), onRemove: () => pickVolume("off"),
+    }]),
+    ...(oscPane === "none" ? [] : [{
+      key: oscPane as string, name: ownName(settings, oscPane), ...studySettings(oscPane), hidden: hidden.includes(oscPane), ...(hidden.includes(oscPane) ? {} : place(oscPane)),
+      onHide: () => toggleHidden(oscPane), onRemove: () => removeStudy(oscPane),
+    }]),
+    ...studies.filter((k) => k !== oscPane).map((k): LegendRow => ({
+      key: k,
+      name: studyEngine?.catalogue.find((c) => c.key === k)?.name ?? k,
+      hidden: hidden.includes(k),
+      problem: failedStudies.includes(k) ? "cannot be drawn on these candles" : undefined,
+      ...studySettings(k),
+      ...(subStudies.some((d) => d.key === k) ? place(k) : {}),
+      onHide: () => toggleHidden(k), onRemove: () => removeStudy(k),
+    })),
+    ...pineScripts.map((sc) => scriptRow(sc.id, sc.title, !sc.enabled, () => onTogglePineScript?.(sc.id))),
+    ...installedScripts.map((sc) => scriptRow(sc.id, sc.title, hidden.includes(`script:${sc.id}`), () => toggleHidden(`script:${sc.id}`))),
+  ];
+  const legendIsOpen = legendOpen ?? (width >= 700 && !secondary);
+  const allHidden = legendRows.length > 0 && legendRows.every((r) => r.hidden);
+  const hideAll = () => {
+    // Own scripts are switched together: one save, not one each.
+    onApplyPineScripts?.(pineScripts.map((sc) => ({ ...sc, enabled: allHidden })));
+    const own = new Set(pineScripts.map((sc) => `script:${sc.id}`));
+    setHidden(allHidden ? [] : legendRows.map((r) => r.key).filter((k) => !own.has(k)).sort());
+  };
+  const settingsScript = pineScripts.find((sc) => sc.id === settingsFor);
+  const settingsInstalled = installedScripts.find((sc) => sc.id === settingsFor);
+  const standard = () => {
+    setShow(SHOW_ALL);
+    setTradeBar(null);
+    setStudyBoxes({});
+    setVolumeBox(null);
+    setBoxSelected(null);
+  };
+
   const canvasCursorClass =
-    tool !== "move"
+    tool !== "move" || placing
       ? "is-draw"
       : hoverZone === "y-axis"
         ? "is-y-axis"
@@ -2245,6 +2675,7 @@ export function UnifiedChart({
           )}
           <span aria-hidden="true">▾</span>
         </button>
+        {show.switches && !secondary && orders && <Link to="/settings/accounts" className="uc-account" title="Change account">{orders.account}</Link>}
 
         {/* Compact Timeframe Picker on Mobile */}
         <select
@@ -2313,9 +2744,15 @@ export function UnifiedChart({
           </button>
         )}
 
+        {canOrder && !replayActive && (
+          <button type="button" className="uc-chip uc-spacer" aria-pressed={drawer === "order"} onClick={() => toggleDrawer("order")}>
+            Limit or stop order
+          </button>
+        )}
+
         <button
           type="button"
-          className="uc-chip uc-spacer"
+          className={`uc-chip${canOrder && !replayActive ? "" : " uc-spacer"}`}
           aria-pressed={fullscreen}
           onClick={() => setFullscreen((v) => !v)}
         >
@@ -2323,9 +2760,10 @@ export function UnifiedChart({
         </button>
       </div>
 
+      {barPlace === "top" && buySell}
       {/* Main Full-Height Chart Stage */}
       <div className="uc-stage">
-        {drawRailOpen && (
+        {railOpen && (
           <div className="uc-draw-rail" role="group" aria-label="Drawing tools">
             {TOOLS.map((t) => (
               <button
@@ -2350,7 +2788,7 @@ export function UnifiedChart({
               aria-pressed={magnetMode !== "off"}
               onClick={() => setMagnetMode((m) => nextMagnetMode(m))}
             >
-              {magnetMode === "off" ? "Mag: Off" : magnetMode === "weak" ? "Mag: Weak" : "Mag: Strong"}
+              {magnetMode === "off" ? "Magnet: off" : magnetMode === "weak" ? "Magnet: near" : "Magnet: strong"}
             </button>
             <button
               type="button"
@@ -2396,6 +2834,7 @@ export function UnifiedChart({
         )}
 
         <div ref={wrapRef} className="uc-canvas-wrap">
+          {empty && <div className="uc-empty" role="status"><p>{empty.words}</p><button type="button" className="uc-btn" onClick={empty.retry}>Try again</button></div>}
           {/* Compact Live OHLCV + Indicator Legend HUD */}
           <div className="uc-hud">
             <div className="uc-hud-ohlc">
@@ -2428,85 +2867,16 @@ export function UnifiedChart({
               {studies.length > 0 && studiesUnavailable && <span className="uc-hud-tag">Studies could not load. Refresh to try again.</span>}
               {failedStudies.length > 0 && <span className="uc-hud-tag">Cannot draw {failedStudies.join(", ")}</span>}
               {wantedPanes > shownPanes && <span className="uc-hud-tag">{wantedPanes - shownPanes} more below: make the chart taller</span>}
-              {compare && typeof compare.percents[hudIndex] === "number" && (
-                <span className="uc-hud-tag ema50">
-                  {compareSymbol} {compare.percents[hudIndex]! >= 0 ? "+" : "−"}
-                  {Math.abs(compare.percents[hudIndex]!).toFixed(2)}%
-                </span>
-              )}
-              {ema20 && ema20[hudIndex] != null && (
-                <span className="uc-hud-tag ema20">EMA20 {fmtPrice(ema20[hudIndex]!)}</span>
-              )}
-              {ema50 && ema50[hudIndex] != null && (
-                <span className="uc-hud-tag ema50">EMA50 {fmtPrice(ema50[hudIndex]!)}</span>
-              )}
-              {ema200 && ema200[hudIndex] != null && (
-                <span className="uc-hud-tag ema200">EMA200 {fmtPrice(ema200[hudIndex]!)}</span>
-              )}
-              {vwap && vwap[hudIndex] != null && (
-                <span className="uc-hud-tag vwap">VWAP {fmtPrice(vwap[hudIndex]!)}</span>
-              )}
-              {supertrend && supertrend[hudIndex]?.value != null && (
-                <span className="uc-hud-tag st">ST {fmtPrice(supertrend[hudIndex]!.value!)}</span>
-              )}
-              {bb && bb.upper[hudIndex] != null && (
-                <span className="uc-hud-tag bb">BB {fmtPrice(bb.upper[hudIndex]!)}</span>
-              )}
             </div>
-            {pineScripts.length > 0 && (
-              <div className="uc-pine-legend" aria-label="Attached Pine scripts">
-                {pineScripts.map((sc) => (
-                  <div
-                    key={sc.id}
-                    className={`uc-pine-row${sc.enabled ? "" : " is-hidden"}`}
-                  >
-                    <span className="uc-pine-dot" aria-hidden="true" />
-                    <span className="uc-pine-title" title={sc.title}>
-                      {sc.title}
-                    </span>
-                    {!sc.overlay && <span className="uc-pine-pane">(pane)</span>}
-                    {onTogglePineScript && (
-                      <button
-                        type="button"
-                        className="uc-pine-act"
-                        onClick={() => onTogglePineScript(sc.id)}
-                        title={sc.enabled ? "Hide script on chart" : "Show script on chart"}
-                        aria-label={`${sc.enabled ? "Hide" : "Show"} ${sc.title}`}
-                        aria-pressed={sc.enabled}
-                      >
-                        {sc.enabled ? "👁" : "⊘"}
-                      </button>
-                    )}
-                    {onEditPineScript && (
-                      <button
-                        type="button"
-                        className="uc-pine-act"
-                        onClick={() => {
-                          onEditPineScript(sc);
-                          if (pinePanel) setDrawer("pine");
-                        }}
-                        title="Modify script code & inputs"
-                        aria-label={`Modify ${sc.title}`}
-                      >
-                        {"{}"}
-                      </button>
-                    )}
-                    {onRemovePineScript && (
-                      <button
-                        type="button"
-                        className="uc-pine-act is-danger"
-                        onClick={() => onRemovePineScript(sc.id)}
-                        title="Remove script from chart"
-                        aria-label={`Remove ${sc.title}`}
-                      >
-                        ×
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+            <ChartLegend rows={legendRows} open={legendIsOpen} onOpen={setLegendOpen} onAdd={() => setDrawer("indicators")} />
           </div>
+
+          {placing && (
+            <div className="uc-draw-prompt" role="status">
+              <span>{placeHint || `Press the price for your ${placing.side} ${placing.kind}`}</span>
+              <button type="button" className="uc-chip" onClick={() => { setPlacing(null); setPlaceHint(""); }}>Cancel</button>
+            </div>
+          )}
 
           {/* Guided Drawing Placement Prompt */}
           {tool !== "move" && activeToolSpec && (
@@ -2721,29 +3091,23 @@ export function UnifiedChart({
                     Set Price Alert @ {fmtPrice(axisMenu.price)}
                   </button>
                 )}
-                {onQuickOrderAtPrice && (
+                {canOrder && orders && !orders.blocked && !orders.waiting && orders.quote && (
                   <>
                     <button
                       type="button"
                       role="menuitem"
                       className="uc-axis-menu-item is-buy"
-                      onClick={() => {
-                        onQuickOrderAtPrice("buy", buyKind, axisMenu.price);
-                        setAxisMenu(null);
-                      }}
+                      onClick={() => startOrder("buy", axisMenu.price)}
                     >
-                      Buy {buyKind === "limit" ? "Limit" : "Stop"} @ {fmtPrice(axisMenu.price)}
+                      ▲ Buy {buyKind} at {fmtPrice(axisMenu.price)}
                     </button>
                     <button
                       type="button"
                       role="menuitem"
                       className="uc-axis-menu-item is-sell"
-                      onClick={() => {
-                        onQuickOrderAtPrice("sell", sellKind, axisMenu.price);
-                        setAxisMenu(null);
-                      }}
+                      onClick={() => startOrder("sell", axisMenu.price)}
                     >
-                      Sell {sellKind === "limit" ? "Limit" : "Stop"} @ {fmtPrice(axisMenu.price)}
+                      ▼ Sell {sellKind} at {fmtPrice(axisMenu.price)}
                     </button>
                   </>
                 )}
@@ -2816,6 +3180,7 @@ export function UnifiedChart({
               }
             }}
             onPointerDown={(e) => {
+              setBoxSelected(null);
               const rect = e.currentTarget.getBoundingClientRect();
               const x = e.clientX - rect.left;
               const y = e.clientY - rect.top;
@@ -2872,6 +3237,11 @@ export function UnifiedChart({
                 return;
               }
 
+              if (placing) {
+                placeOrderAt(x, y);
+                return;
+              }
+
               // The × on a trade tag asks before closing or cancelling.
               if (onCloseTrade && !tradeBusy) {
                 const hit = tagHitsRef.current.find((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
@@ -2882,8 +3252,8 @@ export function UnifiedChart({
               }
 
               // Hit-test live MT5 SL / TP horizontal lines for direct drag-to-modify
-              if (onModifyTradeLine && liveTrades.length > 0 && x < plotW && y < plotH) {
-                for (const tr of liveTrades) {
+              if (onModifyTradeLine && shownTrades.length > 0 && x < plotW && y < plotH) {
+                for (const tr of shownTrades) {
                   if (tr.sl > 0) {
                     const slY = priceToY(tr.sl, minP, maxP, plotH, scaleMode);
                     if (Math.abs(y - slY) <= 10) {
@@ -2902,6 +3272,14 @@ export function UnifiedChart({
                       return;
                     }
                   }
+                }
+              }
+
+              if (onMoveAlert && x < plotW && y < plotH) {
+                const near = shownAlerts.find((a) => Math.abs(priceToY(a.price, minP, maxP, plotH, scaleMode) - y) <= 8);
+                if (near) {
+                  dragRef.current = { kind: "alert", id: near.id, startY: y };
+                  return;
                 }
               }
 
@@ -2956,6 +3334,11 @@ export function UnifiedChart({
                 const newPrice = yToPrice(Math.max(2, Math.min(plotH - 2, y)), minP, maxP, plotH, scaleMode);
                 setDragTradePreview({ ticket: drag.ticket, role: drag.role, price: newPrice });
                 setCrosshair({ x, y });
+                return;
+              }
+              if (drag?.kind === "alert") {
+                if (!dragAlert && Math.abs(y - drag.startY) < 4) return;
+                setDragAlert({ id: drag.id, price: yToPrice(Math.max(2, Math.min(plotH - 2, y)), minP, maxP, plotH, scaleMode) });
                 return;
               }
               if (drag?.kind === "drawing") {
@@ -3041,12 +3424,16 @@ export function UnifiedChart({
                 setPendingTradeEdit(dragTradePreview);
               }
               const pressed = dragRef.current;
+              if (pressed?.kind === "alert") {
+                if (dragAlert) onMoveAlert?.(dragAlert.id, dragAlert.price);
+                setDragAlert(null);
+              }
               if (pressed?.kind === "plot") {
                 const rect = e.currentTarget.getBoundingClientRect();
                 const x = e.clientX - rect.left;
                 const y = e.clientY - rect.top;
                 if (Math.hypot(x - pressed.startX, y - pressed.startY) < 5) {
-                  setSelectedId(drawingAt(drawings, drawingGeometry, x, y)?.id ?? null);
+                  setSelectedId(drawingAt(shownDrawings, drawingGeometry, x, y)?.id ?? null);
                 }
               }
               pointersRef.current.delete(e.pointerId);
@@ -3056,6 +3443,7 @@ export function UnifiedChart({
             onPointerCancel={(e) => {
               if (dragRef.current?.kind === "trade-line") setDragTradePreview(null);
               if (dragRef.current?.kind === "drawing") changeDrawing(dragRef.current.from);
+              setDragAlert(null);
               pointersRef.current.delete(e.pointerId);
               if (pointersRef.current.size < 2) pinchRef.current = null;
               if (pointersRef.current.size === 0) dragRef.current = null;
@@ -3063,6 +3451,7 @@ export function UnifiedChart({
             onPointerLeave={(e) => {
               if (e.pointerType === "mouse") {
                 dragRef.current = null;
+                setDragAlert(null);
                 setCrosshair(null);
                 setMagnetSnap(null);
               }
@@ -3071,8 +3460,109 @@ export function UnifiedChart({
           {typeof WebGL2RenderingContext !== "undefined" && (
             <canvas ref={gpuCanvasRef} className="uc-canvas uc-gpu-canvas" aria-hidden="true" />
           )}
+          <ScriptTables scripts={pineOverlays} width={plotW} height={plotH} />
+          {seenVolume === "bottom" && size.width > 0 && (
+            <ChartBoxFrame
+              name="Volume"
+              box={volumeBox ?? VOLUME_BOX}
+              plotW={plotW}
+              plotH={plotH}
+              selected={boxSelected === "volume"}
+              onSelect={(on) => setBoxSelected(on ? "volume" : null)}
+              onChange={setVolumeBox}
+              onReset={() => {
+                setVolumeBox(null);
+                setBoxSelected(null);
+              }}
+              onRemove={() => {
+                pickVolume("off");
+                setBoxSelected(null);
+              }}
+            />
+          )}
+          {barPlace === "chart" && buySell}
+          {canOrder && orders?.waiting && <WaitingCard orders={orders} />}
+          {canOrder && orders && askOneClick && !orders.waiting && (
+            <OneClickCard orders={orders} onYes={() => setOneClick(orders.account)} onNo={() => setAskOneClick(false)} />
+          )}
+          {canOrder && orders && !orders.waiting && !askOneClick && draft && orders.quote && size.width > 0 && (
+            <>
+              <DraftLines
+                draft={draft}
+                quote={orders.quote}
+                terms={orders.terms}
+                currency={orders.currency}
+                plotW={plotW}
+                plotH={plotH}
+                yOf={(p) => priceToY(p, minP, maxP, plotH, scaleMode)}
+                priceAt={(y) => yToPrice(y, minP, maxP, plotH, scaleMode)}
+                onChange={setDraft}
+              />
+              <OrderCard
+                draft={draft}
+                quote={orders.quote}
+                orders={orders}
+                range={maxP - minP}
+                high={priceToY(entryOf(draft, orders.quote), minP, maxP, plotH, scaleMode) > plotH * 0.55}
+                onChange={setDraft}
+                onCancel={() => setDraft(null)}
+                onSend={async () => {
+                  const o = await orders.send(orderCommand(draft));
+                  if (o.state !== "refused") setDraft(null);
+                  return o;
+                }}
+              />
+            </>
+          )}
+          {size.width > 0 && pinePanes.length > 0 && plotH >= 140 && (
+            <ChartBoxFrame
+              name="Scripts"
+              box={pinePaneBox ?? pineOwn}
+              plotW={plotW}
+              plotH={plotH}
+              selected={boxSelected === "pine"}
+              onSelect={(on) => setBoxSelected(on ? "pine" : null)}
+              onChange={(b) => placeStudy("pine", b)}
+              onReset={() => {
+                placeStudy("pine", null);
+                setBoxSelected(null);
+              }}
+            />
+          )}
+          {size.width > 0 && lowerPanes.map((p) => {
+            const box = studyBoxes[p.key];
+            return box ? (
+              <ChartBoxFrame
+                key={p.key}
+                name={p.name}
+                box={box}
+                plotW={plotW}
+                plotH={plotH}
+                selected={boxSelected === p.key}
+                onSelect={(on) => setBoxSelected(on ? p.key : null)}
+                onChange={(b) => placeStudy(p.key, b)}
+                resetLabel="Own pane"
+                onReset={() => {
+                  placeStudy(p.key, null);
+                  setBoxSelected(null);
+                }}
+                onRemove={() => removeStudy(p.key)}
+              />
+            ) : null;
+          })}
+          {size.width > 0 && ownPanes.slice(0, shownPanes).map((p, n) => (
+            <PaneHandle
+              key={p.key}
+              name={p.name}
+              top={plotH + n * oscEach}
+              right={axisW}
+              onLift={(at) => liftStudy(p.key, at)}
+            />
+          ))}
         </div>
       </div>
+
+      {barPlace === "bottom" && buySell}
 
       {/* Bar Replay Controls */}
       {replayActive && (
@@ -3143,17 +3633,17 @@ export function UnifiedChart({
 
       {/* Live MT5 ATM Preset & Quick-Protection Bar */}
       {(liveLabel || tradeNotice) && (
-        <div className="uc-trade-bar" role="region" aria-label="ATM strategy and quick protection">
+        <div className="uc-trade-bar" role="region" aria-label="Trade preset and quick protection">
           {onSelectAtm && atmTemplates.length > 0 && (
             <select
               className="uc-select"
-              aria-label="ATM strategy template"
+              aria-label="Trade preset"
               value={activeAtmId ?? atmTemplates[0]?.id ?? ""}
               onChange={(e) => onSelectAtm(e.target.value)}
             >
               {atmTemplates.map((t) => (
                 <option key={t.id} value={t.id}>
-                  ATM: {t.name}
+                  Preset: {t.name}
                 </option>
               ))}
             </select>
@@ -3169,7 +3659,7 @@ export function UnifiedChart({
                   void onBatchAction("be_winners").finally(() => setTradeBusy(false));
                 }}
               >
-                BE Winners
+                Winners to breakeven
               </button>
               {liveTrades.some((t) => !t.isPending && t.pnl > 0) && (
                 <button
@@ -3223,8 +3713,8 @@ export function UnifiedChart({
               return (
                 <div key={box.id} className="uc-sheet-row">
                   <strong>
-                    {isLong ? "LONG" : "SHORT"} · {fmtPrice(rr.entry)} · SL {fmtPrice(rr.stop)} · TP{" "}
-                    {fmtPrice(rr.target)} · {rr.rrRatio.toFixed(2)}R
+                    {isLong ? "▲ Buy" : "▼ Sell"} at {fmtPrice(rr.entry)}, stop {fmtPrice(rr.stop)}, target{" "}
+                    {fmtPrice(rr.target)}, {rr.rrRatio.toFixed(2)}R
                   </strong>
                   {onPlaceFromBox && (
                     <button
@@ -3256,7 +3746,7 @@ export function UnifiedChart({
             if (e.target === e.currentTarget) setDrawer("none");
           }}
         >
-          <div className="uc-drawer" role="dialog" aria-label={`${drawer} drawer`}>
+          <div className="uc-drawer" role="dialog" aria-label={DRAWER_WORDS[drawer]}>
             {drawer === "markets" && (
               <>
                 <div className="uc-sheet-head">
@@ -3349,7 +3839,11 @@ export function UnifiedChart({
                         overlays: { ...overlays },
                         oscPane,
                         volumeDock,
+                        volumeBox,
+                        studyBoxes: { ...studyBoxes },
                         studies: [...studies],
+                        studySettings: { ...settings },
+                        hidden: [...hidden],
                         pineScripts: pineScripts.map((p) => ({ ...p })),
                         drawings: [...drawings],
                         updatedMs: Date.now(),
@@ -3378,7 +3872,11 @@ export function UnifiedChart({
                             overlays: { ...overlays },
                             oscPane,
                             volumeDock,
+                            volumeBox,
+                            studyBoxes: { ...studyBoxes },
                             studies: [...studies],
+                        studySettings: { ...settings },
+                            hidden: [...hidden],
                             pineScripts: pineScripts.map((p) => ({ ...p })),
                             drawings: [...drawings],
                             updatedMs: Date.now(),
@@ -3435,7 +3933,12 @@ export function UnifiedChart({
                                 setOverlays({ ...v.overlays });
                                 setOscPane(v.oscPane);
                                 setVolumeDock(v.volumeDock);
+                                setVolumeBox(v.volumeBox ?? null);
+                                setStudyBoxes({ ...v.studyBoxes });
+                                setBoxSelected(null);
                                 setStudies([...new Set(v.studies ?? [])].sort());
+                                setSettings({ ...v.studySettings });
+                                setHidden(v.hidden ?? []);
                                 if (v.pineScripts) onApplyPineScripts?.(v.pineScripts);
                                 setDrawings([...v.drawings]);
                                 setUndoStack([]);
@@ -3473,24 +3976,48 @@ export function UnifiedChart({
             {drawer === "indicators" && (
               <>
                 <div className="uc-sheet-head">
-                  <span className="uc-sheet-title">Indicators &amp; Studies</span>
+                  <span className="uc-sheet-title">Scripts and studies</span>
                   <button type="button" className="uc-chip" onClick={() => setDrawer("none")}>
                     Done
                   </button>
                 </div>
                 <div className="uc-sheet-row">
-                  <span className="uc-sheet-label">Overlays</span>
+                  <input
+                    type="search"
+                    className="uc-market-search"
+                    aria-label="Search scripts and studies"
+                    placeholder={scripts ? "My scripts, the marketplace, studies" : "Search studies"}
+                    value={studyFilter}
+                    onChange={(e) => setStudyFilter(e.target.value)}
+                  />
+                  {onOpenScripts && (
+                    <>
+                      <button type="button" className="uc-chip uc-chip-primary" onClick={() => { onOpenScripts("editor"); setDrawer("pine"); }}>Write a Pine script</button>
+                      <button type="button" className="uc-chip" onClick={() => { onOpenScripts("marketplace"); setDrawer("pine"); }}>Full marketplace</button>
+                    </>
+                  )}
+                  <button type="button" className="uc-chip" disabled={legendRows.length === 0} onClick={hideAll}>{allHidden ? "Show all" : "Hide all"}</button>
+                </div>
+                {scripts && (
+                  <ScriptFinder
+                    {...scripts}
+                    query={studyFilter}
+                    onEdit={scripts.onEdit && ((id) => { scripts.onEdit?.(id); setDrawer("pine"); })}
+                  />
+                )}
+                <div className="uc-sheet-row">
+                  <span className="uc-sheet-label">On the candles</span>
                   <button type="button" className="uc-ind-pill" aria-pressed={overlays.ema20} onClick={() => toggleOverlay("ema20")}>
-                    <span className="uc-dot uc-dot-ema20" /> EMA 20
+                    <span className="uc-dot uc-dot-ema20" /> {ownName(settings, "ema20")}
                   </button>
                   <button type="button" className="uc-ind-pill" aria-pressed={overlays.ema50} onClick={() => toggleOverlay("ema50")}>
-                    <span className="uc-dot uc-dot-ema50" /> EMA 50
+                    <span className="uc-dot uc-dot-ema50" /> {ownName(settings, "ema50")}
                   </button>
                   <button type="button" className="uc-ind-pill" aria-pressed={overlays.ema200} onClick={() => toggleOverlay("ema200")}>
-                    <span className="uc-dot uc-dot-ema200" /> EMA 200
+                    <span className="uc-dot uc-dot-ema200" /> {ownName(settings, "ema200")}
                   </button>
                   <button type="button" className="uc-ind-pill" aria-pressed={overlays.sma20} onClick={() => toggleOverlay("sma20")}>
-                    <span className="uc-dot uc-dot-sma20" /> SMA 20
+                    <span className="uc-dot uc-dot-sma20" /> {ownName(settings, "sma20")}
                   </button>
                   <button type="button" className="uc-ind-pill" aria-pressed={overlays.bollinger} onClick={() => toggleOverlay("bollinger")}>
                     <span className="uc-dot uc-dot-bb" /> Bollinger
@@ -3527,13 +4054,13 @@ export function UnifiedChart({
                   </div>
                 )}
                 <div className="uc-sheet-row">
-                  <span className="uc-sheet-label">Oscillator</span>
+                  <span className="uc-sheet-label">Below them</span>
                   {(
                     [
                       ["none", "Off"],
-                      ["rsi", "RSI (14)"],
-                      ["macd", "MACD (12,26,9)"],
-                      ["atr", "ATR (14)"],
+                      ["rsi", ownName(settings, "rsi")],
+                      ["macd", ownName(settings, "macd")],
+                      ["atr", ownName(settings, "atr")],
                     ] as const
                   ).map(([id, label]) => (
                     <button
@@ -3541,20 +4068,12 @@ export function UnifiedChart({
                       type="button"
                       className="uc-ind-pill"
                       aria-pressed={oscPane === id}
-                      onClick={() => setOscPane(id)}
+                      onClick={() => pickOsc(id)}
                     >
                       {label}
                     </button>
                   ))}
                 </div>
-                <input
-                  type="search"
-                  className="uc-market-search"
-                  aria-label="Search studies"
-                  placeholder="Search studies"
-                  value={studyFilter}
-                  onChange={(e) => setStudyFilter(e.target.value)}
-                />
                 {!studyEngine && <p className="uc-hint-line" role="status">{studiesUnavailable ? "Studies could not load. Refresh to try again." : "Loading studies"}</p>}
                 {studyEngine && studyGroups.length === 0 && <p className="uc-hint-line">No study matches that.</p>}
                 {studyGroups.map(([group, list]) => (
@@ -3568,12 +4087,12 @@ export function UnifiedChart({
                   </div>
                 ))}
                 <div className="uc-sheet-row">
-                  <span className="uc-sheet-label">Volume profile</span>
+                  <span className="uc-sheet-label">Volume</span>
                   {(
                     [
-                      ["right", "Right VPVR"],
-                      ["left", "Left VPVR"],
-                      ["bottom", "Bottom Hist"],
+                      ["right", "Profile, right"],
+                      ["left", "Profile, left"],
+                      ["bottom", "Bars"],
                       ["off", "Off"],
                     ] as const
                   ).map(([id, label]) => (
@@ -3582,7 +4101,7 @@ export function UnifiedChart({
                       type="button"
                       className="uc-ind-pill"
                       aria-pressed={volumeDock === id}
-                      onClick={() => setVolumeDock(id)}
+                      onClick={() => pickVolume(id)}
                     >
                       {label}
                     </button>
@@ -3606,13 +4125,14 @@ export function UnifiedChart({
             {drawer === "style" && (
               <>
                 <div className="uc-sheet-head">
-                  <span className="uc-sheet-title">Chart Style &amp; Scales</span>
+                  <span className="uc-sheet-title">Chart layout</span>
                   <button type="button" className="uc-chip" onClick={() => setDrawer("none")}>
                     Done
                   </button>
                 </div>
+                {layoutPanel}
                 <div className="uc-sheet-row">
-                  <span className="uc-sheet-label">Series</span>
+                  <span className="uc-sheet-label">Candles</span>
                   {STYLES.map((s) => (
                     <button
                       key={s.id}
@@ -3625,8 +4145,33 @@ export function UnifiedChart({
                     </button>
                   ))}
                 </div>
+                {orders && (
+                  <div className="uc-sheet-row">
+                    <span className="uc-sheet-label">Buy and Sell</span>
+                    {([["top", "Top"], ["bottom", "Bottom"], ["chart", "On the chart"], ["hidden", "Hidden"]] as const).map(([id, label]) => (
+                      <button key={id} type="button" className="uc-ind-pill" aria-pressed={barPlace === id} onClick={() => setTradeBar(id)}>
+                        {label}
+                      </button>
+                    ))}
+                    {canOrder && (
+                      <button
+                        type="button"
+                        className="uc-ind-pill"
+                        aria-pressed={oneClick}
+                        disabled={!oneClick && Boolean(orders.blocked)}
+                        onClick={() => {
+                          if (oneClick) return setOneClick("");
+                          setAskOneClick(true);
+                          setDrawer("none");
+                        }}
+                      >
+                        Send without asking (1-click)
+                      </button>
+                    )}
+                  </div>
+                )}
                 <div className="uc-sheet-row">
-                  <span className="uc-sheet-label">Y-Axis</span>
+                  <span className="uc-sheet-label">Price scale</span>
                   {(["linear", "log", "percent", "indexed100", "inverted"] as ScaleMode[]).map((m) => (
                     <button
                       key={m}
@@ -3666,10 +4211,11 @@ export function UnifiedChart({
                     Reset Both Axes
                   </button>
                 </div>
+                <ShowList rail={wide} show={show} volume={seenVolume !== "off"} onShow={flip} onVolume={() => pickVolume(seenVolume === "off" ? lastVolume.current : "off")} onReset={standard} />
                 <div className="uc-sheet-row">
-                  <span className="uc-sheet-label">Renderer</span>
+                  <span className="uc-sheet-label">Drawn by</span>
                   <span className="uc-chip">
-                    {gpuActive ? "WebGL2 GPU (2-draw instanced)" : "Canvas 2D"}
+                    {gpuActive ? "Graphics card" : "Processor"}
                   </span>
                 </div>
                 <div className="uc-sheet-row" role="group" aria-label="Colours for profit and loss">
@@ -3695,10 +4241,94 @@ export function UnifiedChart({
               </>
             )}
 
+            {drawer === "order" && (
+              <>
+                <div className="uc-sheet-head">
+                  <span className="uc-sheet-title">Place an order on the chart</span>
+                  <button type="button" className="uc-chip" onClick={() => setDrawer("none")}>Close</button>
+                </div>
+                <OrderKinds
+                  why={!orders ? "Connect an account to place orders." : orders.blocked ?? (orders.waiting ? "An earlier order has had no answer." : orders.quote ? null : "Waiting for a live price.")}
+                  tradeHref={tradeHref}
+                  onPick={(o) => {
+                    setPlacing({ ...o, symbol });
+                    setPlaceHint("");
+                    setTool("move");
+                    setSelectedId(null);
+                    setDraft(null);
+                    // An order cannot be watched while orders are hidden.
+                    setShow((v) => ({ ...v, trades: true }));
+                    setDrawer("none");
+                  }}
+                />
+              </>
+            )}
+
+            {drawer === "study" && (
+              <>
+                <div className="uc-sheet-head">
+                  <span className="uc-sheet-title">{nameOf(settingsFor)}</span>
+                  <button type="button" className="uc-chip" onClick={() => setDrawer("none")}>Done</button>
+                </div>
+                {settingRefused && <p className="uc-hint-line" role="alert">▲ {settingRefused}</p>}
+                <ScriptSettings
+                  key={`${settingsFor} ${settingRefused}`}
+                  inputs={fieldsOf(specOf(settingsFor) ?? {}, settings[settingsFor])}
+                  values={{}}
+                  onChange={(values) => setOnStudy(settingsFor, values)}
+                />
+                <div className="uc-sheet-row">
+                  <button type="button" className="uc-chip" disabled={!settings[settingsFor]} onClick={() => { setSettingRefused(""); setSettings(({ [settingsFor]: _, ...rest }) => rest); }}>Back to usual</button>
+                  <button
+                    type="button"
+                    className="uc-chip"
+                    onClick={() => {
+                      if (Object.hasOwn(OVERLAY_WORDS, settingsFor)) toggleOverlay(settingsFor as keyof OverlayFlags);
+                      else removeStudy(settingsFor);
+                      setDrawer("none");
+                    }}
+                  >
+                    Take off the chart
+                  </button>
+                </div>
+              </>
+            )}
+
+            {drawer === "script" && (
+              <>
+                <div className="uc-sheet-head">
+                  <span className="uc-sheet-title">{(settingsScript ?? settingsInstalled)?.title ?? "Script settings"}</span>
+                  <button type="button" className="uc-chip" onClick={() => setDrawer("none")}>Done</button>
+                </div>
+                {scriptRuns[settingsFor]?.problem && <p className="uc-hint-line" role="status">▲ {scriptRuns[settingsFor]?.problem}</p>}
+                {(settingsScript ?? settingsInstalled) && onScriptInputs && (
+                  scriptRuns[settingsFor] ? (
+                    <ScriptSettings
+                      key={settingsFor}
+                      inputs={scriptRuns[settingsFor]!.inputs}
+                      values={settingsScript?.inputs ?? settingsInstalled?.values ?? {}}
+                      onChange={(values) => onScriptInputs(settingsFor, values)}
+                    />
+                  ) : (
+                    <p className="uc-hint-line">Show the script on the chart to see its settings.</p>
+                  )
+                )}
+                <div className="uc-sheet-row">
+                  {settingsScript && onEditPineScript && (
+                    <button type="button" className="uc-chip" onClick={() => { onEditPineScript(settingsScript); setDrawer("pine"); }}>Open the code</button>
+                  )}
+                  {settingsInstalled && <span className="uc-hint-line">Installed from the marketplace.</span>}
+                  {onRemovePineScript && (
+                    <button type="button" className="uc-chip" onClick={() => { unhide(`script:${settingsFor}`); onRemovePineScript(settingsFor); setDrawer("none"); }}>Take off the chart</button>
+                  )}
+                </div>
+              </>
+            )}
+
             {drawer === "pine" && (
               <>
                 <div className="uc-sheet-head">
-                  <span className="uc-sheet-title">Pine Script Studio &amp; Backtester</span>
+                  <span className="uc-sheet-title">Pine script</span>
                   <button type="button" className="uc-chip" onClick={() => setDrawer("none")}>
                     Close
                   </button>
@@ -3710,7 +4340,7 @@ export function UnifiedChart({
             {drawer === "orderflow" && (
               <>
                 <div className="uc-sheet-head">
-                  <span className="uc-sheet-title">Order Flow &amp; Tape</span>
+                  <span className="uc-sheet-title">Order flow</span>
                   <button type="button" className="uc-chip" onClick={() => setDrawer("none")}>
                     Close
                   </button>
@@ -3730,14 +4360,17 @@ export function UnifiedChart({
           aria-pressed={drawer === "indicators"}
           onClick={() => toggleDrawer("indicators")}
         >
-          <span>Fx</span>
-          {activeIndicatorCount > 0 && <span className="uc-badge">{activeIndicatorCount}</span>}
+          <span>Studies</span>
+          {legendRows.length > 0 && <span className="uc-badge">{legendRows.length}</span>}
         </button>
         <button
           type="button"
           className="uc-dock-btn"
-          aria-pressed={drawRailOpen || tool !== "move"}
-          onClick={() => setDrawRailOpen((v) => !v)}
+          aria-pressed={railOpen || tool !== "move"}
+          onClick={() => {
+            setDrawRailOpen(!railOpen);
+            if (railOpen && show.tools && wide) setShow((s) => ({ ...s, tools: false }));
+          }}
         >
           <span>Draw</span>
           {drawings.length > 0 && <span className="uc-badge">{drawings.length}</span>}
@@ -3748,7 +4381,7 @@ export function UnifiedChart({
           aria-pressed={drawer === "style"}
           onClick={() => toggleDrawer("style")}
         >
-          <span>Style</span>
+          <span>Layout</span>
         </button>
         <button
           type="button"
@@ -3768,16 +4401,8 @@ export function UnifiedChart({
         >
           <span>Replay</span>
         </button>
-        <button
-          type="button"
-          className="uc-dock-btn"
-          aria-pressed={drawer === "pine"}
-          onClick={() => toggleDrawer("pine")}
-        >
-          <span>Pine</span>
-        </button>
-        <Link to={tradeHref} className="uc-dock-btn is-accent">
-          <span>Trade ↗</span>
+        <Link to="/trade" className="uc-dock-btn is-accent">
+          <span>Trades ↗</span>
         </Link>
       </div>
     </div>

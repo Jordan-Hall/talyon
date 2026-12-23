@@ -134,12 +134,76 @@ public class ChartSceneTests
         return bars;
     }
 
-    private static ChartSceneInput Input(List<Bar> bars, DayLevels? levels = null, long? now = null)
+    [Fact]
+    public void A_past_trades_prices_are_kept_in_view_unless_one_is_far_away()
+    {
+        var plain = ChartScene.Build(Input(Gold()));
+        var (near, far) = (plain.PriceMax + (plain.PriceMax - plain.PriceMin) * 0.3, plain.PriceMax * 3);
+        var lines = new List<ChartLine> { new("t", "tp", far, "Target", LineLook.Target), new("e", "entry", near, "Entry", LineLook.Entry) };
+        var fitted = ChartScene.Build(Input(Gold(), lines: lines, fit: true));
+        Assert.InRange(near, fitted.PriceMin, fitted.PriceMax);
+        Assert.True(fitted.PriceMax < far);
+        Assert.True(fitted.PriceMin < plain.PriceMin && fitted.PriceMin > plain.PriceMin - (plain.PriceMax - plain.PriceMin));
+        Assert.Equal(plain.PriceMax, ChartScene.Build(Input(Gold(), lines: lines)).PriceMax);
+    }
+
+    [Fact]
+    public void Names_at_one_place_on_the_chart_do_not_cover_each_other()
+    {
+        var bars = Gold();
+        var at = bars.Count - 5;
+        var marks = new List<ScriptMark> { new(at, bars[at].Low, true, 1, "Entry 10", null), new(at, bars[at].Low, null, 1, "Support", null), new(at, bars[at].Low, null, 1, "Liquidity", null) };
+        var texts = ChartScene.Build(Input(bars, studies: new[] { new DrawnStudy { Key = "review", Name = "Trade", Marks = marks } })).Texts.Where(t => t.Text is "Entry 10" or "Support" or "Liquidity").Select(t => t.Y).Order().ToList();
+        Assert.Equal(3, texts.Count);
+        Assert.True(texts[1] - texts[0] >= 12 && texts[2] - texts[1] >= 12);
+    }
+
+    [Fact]
+    public void A_level_at_the_edge_of_the_chart_keeps_its_name_on_the_other_side()
+    {
+        var plain = ChartScene.Build(Input(Gold()));
+        var at = Gold().Count - 5;
+        var top = plain.PriceMax - (plain.PriceMax - plain.PriceMin) * 0.01;
+        var low = plain.PriceMin + (plain.PriceMax - plain.PriceMin) * 0.01;
+        var marks = new List<ScriptMark> { new(at, top, null, -1, "Resistance", null), new(at, low, null, 1, "Support", null) };
+        var scene = ChartScene.Build(Input(Gold(), studies: new[] { new DrawnStudy { Key = "review", Name = "Trade", Marks = marks } }));
+        Assert.True(Assert.Single(scene.Texts, t => t.Text == "Resistance").Y > scene.YOf(top));
+        Assert.True(Assert.Single(scene.Texts, t => t.Text == "Support").Y < scene.YOf(low));
+    }
+
+    [Fact]
+    public void A_level_that_runs_past_the_view_is_named_where_it_can_be_seen()
+    {
+        var bars = Gold();
+        var plain = ChartScene.Build(Input(bars));
+        var middle = (plain.PriceMax + plain.PriceMin) / 2;
+        List<ScriptMark> Marks((int, int)? along) => new() { new(bars.Count + 40, middle, null, -1, "Resistance", null, along) };
+        ChartScene With((int, int)? along) => ChartScene.Build(Input(bars, studies: new[] { new DrawnStudy { Key = "review", Name = "Trade", Marks = Marks(along) } }));
+        Assert.DoesNotContain(With(null).Texts, t => t.Text == "Resistance");
+        Assert.InRange(Assert.Single(With((0, bars.Count + 40)).Texts, t => t.Text == "Resistance").X, 0, plain.PlotWidth);
+        Assert.DoesNotContain(With((bars.Count + 30, bars.Count + 40)).Texts, t => t.Text == "Resistance");
+    }
+
+    [Fact]
+    public void The_replay_names_a_level_that_is_still_open_when_the_view_ends_before_the_last_candle()
+    {
+        var bars = Gold();
+        var known = bars.Count - 30;
+        var structure = new ReviewStructure(Array.Empty<StructureEvent>(), new[] { new FocusMark("resistance", true, known - 5, known, null, bars[known].Close, "Resistance", "") });
+        var trade = new TradeReview("XAUUSD", true, bars[known].Time, bars[known + 2].Time, bars[known].Close, bars[known + 2].Close, null, Array.Empty<double>(), Array.Empty<TradeMark>(), 0);
+        var input = Input(bars, studies: ReplayMarks.Draw(bars, bars.Count, trade, Array.Empty<PlacedMark>(), structure, 2, Colours));
+        input.Viewport.Show(known - 20, known + 10);
+        Assert.True(input.Viewport.VisibleRange(bars.Count).Item2 < bars.Count - 1);
+        Assert.InRange(Assert.Single(ChartScene.Build(input).Texts, t => t.Text == "Resistance").X, 0, 800 - 80);
+    }
+
+    private static ChartSceneInput Input(List<Bar> bars, DayLevels? levels = null, long? now = null, IReadOnlyList<ChartLine>? lines = null, bool fit = false, IReadOnlyList<DrawnStudy>? studies = null)
     {
         var view = new ChartViewport();
         view.Reset(bars.Count, 800 - 80);
         return new ChartSceneInput
         {
+            Lines = lines ?? Array.Empty<ChartLine>(), FitLines = fit, Studies = studies ?? Array.Empty<DrawnStudy>(),
             Bars = bars,
             Viewport = view,
             Width = 800,

@@ -67,7 +67,7 @@ public func inAppHostConfig(engineId: String, token: String, dataDir: String, li
     case let .native(address, login, server, password, clientBuild, profilePath):
         guard !address.trimmingCharacters(in: .whitespaces).isEmpty, !profilePath.isEmpty, login > 0,
               !server.trimmingCharacters(in: .whitespaces).isEmpty else {
-            throw ConnectionProblem("Native MT5 needs this account's connection profile. Use it on this phone from your hub account first.")
+            throw ConnectionProblem("Native MT5 needs this account's connection profile. Use it on \(DeviceWords.this) from your hub account first.")
         }
         guard !password.isEmpty else { throw ConnectionProblem("Enter this account's MT5 password") }
         transport = ["kind": "mt5_native", "address": address.trimmingCharacters(in: .whitespaces), "login": login,

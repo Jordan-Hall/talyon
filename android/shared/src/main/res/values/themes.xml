@@ -1,5 +1,7 @@
 <resources>
     <style name="Theme.GoldDesk" parent="android:Theme.Material.NoActionBar">
+        <!-- The brand's own ground while the app opens, not the system's grey. -->
+        <item name="android:windowBackground">@color/ic_launcher_background</item>
         <item name="android:statusBarColor">#0E1116</item>
         <item name="android:navigationBarColor">#0E1116</item>
     </style>
