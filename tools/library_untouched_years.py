@@ -59,13 +59,17 @@ CONFIRM = [dict(strategy="lib_turtle55_intraday", symbol="ETHUSD", tf="H1", seen
            # Gold's one pass, on silver: fixed 23 Dec 2026 before the run.
            dict(strategy="lib_breakout_confirmed_runner", symbol="XAGUSD", tf="H4", seen_trades=0, seen_pf=0.0,
                 until=dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc).timestamp())]
-LEAD = {"M5": 40, "M15": 60, "M30": 90, "H1": 150, "H4": 450}
+LEAD = {"M5": 40, "M15": 60, "M30": 90, "H1": 150, "H4": 450, "D1": 900}
 # The two strategies trading by themselves on the live account that the cells
 # above leave out. Same rules, same pass; fixed on 23 Dec 2026 before the run.
 LIVE = [dict(strategy="lib_turtle_runner", symbol="USDJPY", tf="H4", seen_trades=0, seen_pf=0.0,
              until=dt.datetime(2018, 1, 1, tzinfo=dt.timezone.utc).timestamp()),
         dict(strategy="lib_weekly_failed_break", symbol="XAUUSD", tf="H4", seen_trades=0, seen_pf=0.0,
              until=dt.datetime(2024, 1, 1, tzinfo=dt.timezone.utc).timestamp())]
+# What a pass among `--offered` is tried on next, fixed on 23 Dec 2026 before that run.
+SECOND = {"XAUUSD": "XAGUSD", "GER40": "NAS100", "BTCUSD": "ETHUSD"}
+FX = {"EURUSD", "GBPUSD", "USDJPY", "USDCHF", "USDCAD", "AUDUSD", "NZDUSD"}
+START = dt.datetime(2024, 1, 1, tzinfo=dt.timezone.utc).timestamp() - 7 * 86_400
 OLD = dt.datetime(2018, 1, 1, tzinfo=dt.timezone.utc).timestamp()
 
 
@@ -74,13 +78,41 @@ def cells() -> list[dict]:
         return CONFIRM
     if "--live" in sys.argv:
         return LIVE
+    if "--offered" in sys.argv:
+        return offered()
+    return held()
+
+
+def offered() -> list[dict]:
+    """The rows the app offers (`MarketResult::is_offered`) that no other list here runs and that have earlier years.
+
+    Mostly rows with too few trades for `held`. Same rules, same pass; fixed on 23 Dec 2026 before the run.
+    """
+    done = {(c["strategy"], c["symbol"], c["tf"]) for c in held() + LIVE}
     res = json.loads((RULES / "strategy_library_results.json").read_text(encoding="utf-8"))["results"]
-    start = dt.datetime(2024, 1, 1, tzinfo=dt.timezone.utc).timestamp() - 7 * 86_400
+    lib = json.loads((RULES / "strategy_library.json").read_text(encoding="utf-8"))
+    out = []
+    for s in lib if isinstance(lib, list) else lib["strategies"]:
+        for m in res.get(s["id"], []):
+            fx, w = m["symbol"] in FX, m.get("walk_forward") or {}
+            listed = m["symbol"] in s["markets"] if s.get("markets") else not fx
+            if ((listed or (fx and s.get("fx_majors"))) and m["timeframe"] in (s.get("timeframes") or [s["timeframe"]])
+                    and m["verdict"] == "holds" and m["trades"] >= 20 and m["profit_factor"] >= 1.15
+                    and w.get("training_r", 0) > 0 and w.get("holdout_r", 0) > 0 and w.get("holdout_trades", 0) >= 5
+                    and m["symbol"] in SECOND and m["from"] >= START
+                    and (s["id"], m["symbol"], m["timeframe"]) not in done):
+                out.append(dict(strategy=s["id"], symbol=m["symbol"], tf=m["timeframe"], until=m["from"],
+                                seen_trades=m["trades"], seen_pf=m["profit_factor"]))
+    return out
+
+
+def held() -> list[dict]:
+    res = json.loads((RULES / "strategy_library_results.json").read_text(encoding="utf-8"))["results"]
     return [dict(strategy=k, symbol=m["symbol"], tf=m["timeframe"], until=m["from"], seen_trades=m["trades"],
                  seen_pf=m["profit_factor"])
             for k, v in res.items() for m in v
             if m["verdict"] == "holds" and m["trades"] >= 50 and m["profit_factor"] > 1.15
-            and m["symbol"] in MARKETS and m["symbol"] != "ETHUSD" and m["from"] >= start]
+            and m["symbol"] in MARKETS and m["symbol"] != "ETHUSD" and m["from"] >= START]
 
 
 def day(t: float) -> str:
@@ -193,7 +225,9 @@ def report(store: Path) -> tuple[list[dict], int]:
     import train_per_market_mtf as tm
 
     todo = cells()
-    z = NormalDist().inv_cdf(1 - 0.05 / len(todo))
+    # The offered rows come after all the others, so they answer for every try.
+    tries = len(todo) + (len(held() + LIVE + CONFIRM) if "--offered" in sys.argv else 0)
+    z = NormalDist().inv_cdf(1 - 0.05 / tries)
     price = {m: hourly(store, m) for m in {c["symbol"] for c in todo} if (OUT / f"{m}.f64").exists()}
     rows = []
     for c in todo:
@@ -225,19 +259,21 @@ def report(store: Path) -> tuple[list[dict], int]:
         print(f"{x['cell']:<48} {x['trades']:>5} trades {x['net']:+8.1f}R  each {x['mean']:+.3f} (drift {x['control']:+.3f})  "
               f"PF {x['pf']:.2f} (was {x['seen_pf']:.2f})  t {x['t']:+.1f}  years {x['years']:>5}  "
               f"{'PROVEN' if x['proven'] else 'PASS' if x['passed'] else 'fail: ' + x['why']}")
-    (OUT / ("confirm.json" if "--confirm" in sys.argv else "live.json" if "--live" in sys.argv else "report.json")).write_text(json.dumps(rows, indent=1))
+    (OUT / ("confirm.json" if "--confirm" in sys.argv else "live.json" if "--live" in sys.argv else
+            "offered.json" if "--offered" in sys.argv else "report.json")).write_text(json.dumps(rows, indent=1))
     return rows, len(todo)
 
 
 def emit(store: Path) -> None:
-    """Write what the app reads, with the live strategies' rows; only when every cell and those have run."""
+    """Write what the app reads, with the live and offered rows; only when every cell and those have run."""
     rows, want = report(store)
     if len(rows) != want:
         sys.exit("not every cell has run: nothing written")
-    live = OUT / "live.json"
-    if not live.exists() or len(extra := json.loads(live.read_text(encoding="utf-8"))) != len(LIVE):
-        sys.exit("run `report --live` first: nothing written")
-    rows = rows + extra
+    for name, todo in (("live", LIVE), ("offered", offered())):
+        f = OUT / f"{name}.json"
+        if not f.exists() or len(extra := json.loads(f.read_text(encoding="utf-8"))) != len(todo):
+            sys.exit(f"run `report --{name}` first: nothing written")
+        rows = rows + extra
     out = [dict(strategy=x["strategy"], symbol=x["symbol"], timeframe=x["timeframe"], to=x["until"], trades=x["trades"],
                 total_r=round(x["net"], 2), profit_factor=round(x["pf"], 2), passed=x["passed"],
                 **{"from": MARKETS[x["symbol"]]}, **({"reason": x["why"]} if x["why"] else {}))
@@ -254,6 +290,7 @@ if __name__ == "__main__":
     ap.add_argument("--tf")
     ap.add_argument("--confirm", action="store_true")
     ap.add_argument("--live", action="store_true", help="the live account's strategies the cells leave out")
+    ap.add_argument("--offered", action="store_true", help="the rows the app offers that no other list runs")
     ap.add_argument("--split", nargs="+", metavar="STORE", help="run in two-year stretches, one process per store")
     ap.add_argument("--markup-bars", type=int, help="with --split: read structure from this many recent candles")
     ap.add_argument("--out", type=Path, default=OUT, help="where --split writes")
