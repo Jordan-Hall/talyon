@@ -1,4 +1,5 @@
 import { displayPrice, displayVolume, formatMoney } from "../trading/format";
+import { siteOf } from "../api/types";
 import {
   useCallback,
   useEffect,
@@ -307,7 +308,7 @@ function TradingWorkspace({
               {tab === "Signals" && (
                 <TradingSignals api={api} ready={ready} report={report} />
               )}
-              {tab === "Alerts" && <PriceAlerts key={identityKey} api={api} state={state} report={report} brandName={brand.name} />}
+              {tab === "Alerts" && <PriceAlerts key={identityKey} api={api} state={state} report={report} brandName={siteOf(brand).name} />}
               {(tab === "Trade management" || tab === "Strategies") && !automates(link) && (
                 <p className="notice">
                   {account.paper

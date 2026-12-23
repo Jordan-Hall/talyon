@@ -1,5 +1,6 @@
 // The member's data (download, delete, statistics) and signing out everywhere.
 
+import { siteOf } from "../api/types";
 import { useState } from "react";
 
 import { dataFileName, DELETE_WORD, Privacy } from "../api/privacy";
@@ -76,7 +77,7 @@ export function YourData() {
       </div>
 
       <p className="muted">
-        Download a copy of everything {brand.name} holds about you: your
+        Download a copy of everything {siteOf(brand).name} holds about you: your
         account, linked MT5 account numbers, journal, event bookings, alerts and
         more. Passwords are never included. How long we
         keep each kind of data is in our data retention policy.
@@ -91,7 +92,7 @@ export function YourData() {
       <p className="muted">
         Erases your sign-in, name, email and contacts, linked MT5 account
         numbers, journal, charts, scripts, event bookings, alerts and trader
-        profile, and removes you from {brand.name}'s Telegram groups. This
+        profile, and removes you from {siteOf(brand).name}'s Telegram groups. This
         cannot be undone. Kept without your name, because the law requires
         it: a record that the account was erased (2 years), exchange
         data-usage records (24 months) and broker commission records
@@ -152,7 +153,7 @@ export function SignOut() {
   return (
     <section className="card" aria-labelledby="sign-out-title">
       <h2 id="sign-out-title">Sign out</h2>
-      <p className="muted">Sign out of {brand.name} in this browser, or on every phone and computer at once.</p>
+      <p className="muted">Sign out of {siteOf(brand).name} in this browser, or on every phone and computer at once.</p>
       <div className="row-actions">
         <button type="button" onClick={() => here.submit()} disabled={busy}>{here.busy ? "Signing out…" : "Sign out here"}</button>
         <button type="button" className="danger" onClick={() => everywhere.submit()} disabled={busy}>{everywhere.busy ? "Signing out…" : "Sign out everywhere"}</button>

@@ -691,7 +691,7 @@ export function MonitorPage() {
               onClick={() => {
                 const winLabel = perfDays === 0 ? "All-time" : `Last ${perfDays} days`;
                 const text =
-                  `${brand.name} Anonymised Community Stats (${winLabel}): ` +
+                  `${siteOf(brand).name} Anonymised Community Stats (${winLabel}): ` +
                   `${perf.summary.trades.toLocaleString()} closed trades across ${perf.summary.total_lots.toFixed(2)} lots | ` +
                   `Win rate ${perf.summary.win_rate_pct.toFixed(1)}% | Profit Factor ${perf.summary.profit_factor.toFixed(2)} | ` +
                   `Gross Won ${fmtUsd(perf.summary.total_won_usd, true)} | Gross Lost ${fmtUsd(-perf.summary.total_lost_usd)} | ` +

@@ -2,6 +2,7 @@
 // with its notes, tags and how it went) and the connected account's own
 // closed trades with their replay.
 
+import { siteOf } from "../api/types";
 import type { ReactNode } from "react";
 
 import { useApp } from "../app/context";
@@ -18,7 +19,7 @@ export function HistoryPage({ view, account }: { view: HistoryView; account: Rea
     return (
       <Page title="History">
         {account}
-        <p className="muted small">The journal is not open at {brand.name} yet. Your notes and tags appear here as soon as it is.</p>
+        <p className="muted small">The journal is not open at {siteOf(brand).name} yet. Your notes and tags appear here as soon as it is.</p>
       </Page>
     );
   }

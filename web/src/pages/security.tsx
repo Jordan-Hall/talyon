@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { siteOf } from "../api/types";
 import { Problem } from "../api/http";
 import { Security } from "../api/security";
 import { useApp } from "../app/context";
@@ -52,7 +53,7 @@ function ChooseOwnPassword() {
       <form className="form card" onSubmit={action.submit}>
         <p>
           {user?.email} was set up with a one-time password. Choose your own to
-          finish signing in to {brand.name}; the one-time password stops working.
+          finish signing in to {siteOf(brand).name}; the one-time password stops working.
         </p>
         <Field label="One-time password" type="password" autoComplete="current-password" required value={password} onValue={setPassword} />
         <Field label="New password" type="password" autoComplete="new-password" required minLength={10} value={next} onValue={setNext} />

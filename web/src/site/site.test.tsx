@@ -9,6 +9,7 @@ import { resolveRouteSeo } from "../app/seo";
 import { parseRoute } from "../app/router";
 import { LimitDemo } from "./LimitDemo";
 import { OrderDemo } from "./OrderDemo";
+import { earlierName } from "../pages/getApp";
 import { ReplayDemo } from "./ReplayDemo";
 import { streak } from "./TrainingLanding";
 
@@ -162,4 +163,9 @@ it("shows Talyon's own pages its pictures, and says it is new", async () => {
   expect(screen.getByAltText(/open practice trade/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "I take too many trades" }));
   expect(screen.getByText("At most 2 trades a day")).toBeTruthy();
+});
+
+it("says what the downloads are called only while it differs from the site's name", () => {
+  expect(earlierName("trading-field-guide", "Talyon")).toBe("Trading Field Guide");
+  expect(earlierName("own-app", "Own App")).toBeNull();
 });

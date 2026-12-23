@@ -44,6 +44,12 @@ const LINUX_TABS: [LinuxTab, string][] = [
   ["arch", "Arch"],
 ];
 
+/** The name the packages were built under, when it is not the site's name now. */
+export function earlierName(pkg: string, name: string): string | null {
+  const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return plain(pkg) === plain(name) ? null : pkg.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+}
+
 /** The commands for this brand's own packages, from the domain the page came from. */
 export function linuxCommands(origin: string, pkg: string): Record<LinuxTab, string> {
   return {
@@ -134,8 +140,6 @@ interface DesktopManifest {
 }
 
 function WindowsPanel({ files }: { files: string }) {
-  const { brand } = useApp();
-  const { name } = siteOf(brand);
   const [release] = useLoad(async (): Promise<DesktopManifest | null> => {
     try {
       const r = await fetch("/pkg/windows/latest.json", { cache: "no-store" });
@@ -148,13 +152,13 @@ function WindowsPanel({ files }: { files: string }) {
   const found = release.state === "ready" ? release.value : null;
   return (
     <Panel
-      title={`${name} in its own window.`}
-      lead="This is the website with a Start Menu shortcut, not a separate Windows program. That one is being built."
+      title="A real Windows app."
+      lead="Search for your MT5 broker, pick its server and log in, straight from your PC. Your broker accounts are view only in it for now, so place real trades in the browser or on Android."
       steps={
         <ol className="st-steps">
-          <li>Open the file. It isn’t code signed yet, so Windows may warn you.</li>
+          <li>Open the file. Windows may warn you, because it doesn’t know the publisher yet.</li>
           <li>Follow the setup to add your shortcuts.</li>
-          <li>Start {name} from the Start Menu. It asks before it installs an update.</li>
+          <li>Start it from the Start Menu. It asks before it installs an update.</li>
         </ol>
       }
     >
@@ -162,7 +166,7 @@ function WindowsPanel({ files }: { files: string }) {
         Download for Windows
       </a>
       <p className="st-s">
-        {found?.version && `${version(found.version, found.size)}. `}Windows 10 or 11 with Edge, Chrome or Brave.
+        {found?.version && `${version(found.version, found.size)}. `}Windows 10 or 11, 64-bit.
       </p>
       <p className="st-p">
         Prefer winget?{" "}
@@ -260,6 +264,7 @@ export function GetAppPage() {
     },
     [hub, site.app, brand.id],
   );
+  const earlier = pkg && earlierName(pkg.pkg, name);
   const android = release.state === "ready" && release.value.app ? release.value : null;
   const start = user ? "/trade" : "/chart";
   const browser = (
@@ -270,7 +275,7 @@ export function GetAppPage() {
   const rows: [string, string, string][] = [
     ["Any browser", `Charts, trading${site.training ? " and training" : ""}, nothing to install`, "Encrypted, through our server, which can’t read it"],
     ...(android ? ([["Android", "Its own app", "Straight from your phone"]] as [string, string, string][]) : []),
-    ...(pkg ? ([["Windows, Mac, Linux", "The website in its own window", "The same way as the browser"]] as [string, string, string][]) : []),
+    ...(pkg ? ([["Windows", "Its own app. Broker accounts are view only", "Straight from your PC"], ["Mac and Linux", "The website in its own window", "The same way as the browser"]] as [string, string, string][]) : []),
     ["iPhone and iPad", "The website", "The same way as the browser"],
   ];
 
@@ -354,6 +359,11 @@ export function GetAppPage() {
           {device === "macos" && pkg && <MacPanel {...pkg} />}
           {device === "linux" && pkg && <LinuxPanel pkg={pkg.pkg} />}
         </div>
+        {earlier && device !== "ios" && (
+          <p className="st-p">
+            The downloads still have our earlier name on them, so look for <strong>{earlier}</strong> once it’s installed.
+          </p>
+        )}
       </section>
 
       <section className="st-wrap st-gap st-end st-stack-wide">
