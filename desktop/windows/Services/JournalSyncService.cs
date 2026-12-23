@@ -57,31 +57,28 @@ internal sealed class JournalSyncService : IDisposable
         if (_account.Now is not { Account.Paper: false } on || on.State.Login <= 0) return;
         var now = DateTime.UtcNow;
         if (_memory.See(on.State.Login, on.State.Positions)) Save();
-        _closes.See(on.State.Login, on.State.Positions.Select(p => p.Ticket), now);
         if (_account.Auth.State is not HubAuthState.SignedIn member) return;
         var key = $"{member.UserId}@{_account.Hub.Base}:{on.State.Login}";
-        var first = !_begun.Contains(key);
-        if ((!first && !_closes.Due(now)) || !await OpenAsync(member.UserId, now).ConfigureAwait(false)) return;
-        _closes.Ran(now);
+        _closes.See(key, on.State.Positions.Select(p => p.Ticket), now);
+        if (!_closes.Due(now) || !await OpenAsync(member.UserId, now).ConfigureAwait(false)) return;
+        // Counted as failed until it is through, so an error anywhere below waits before the next try.
+        _closes.Failed(now);
 
-        // Read with 30 more days, for a trade that was open that long. The account's clock can be ahead of this PC's.
+        // 30 more days are read, for a trade that was open that long. The account's clock can be ahead of this PC's.
         var at = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        var answer = await _account.AskAsync(on, HttpMethod.Get, $"/deals?from={at - (first ? 120 : 33) * 86_400L}&to={at + 86_400}").ConfigureAwait(false);
-        if (answer.Status != 200) throw new InvalidOperationException("The account's trades could not be read.");
+        var answer = await _account.AskAsync(on, HttpMethod.Get, $"/deals?from={at - (_begun.Contains(key) ? 33 : 120) * 86_400L}&to={at + 86_400}").ConfigureAwait(false);
+        if (answer.Status != 200) return;
         var channels = await ChannelsAsync(on).ConfigureAwait(false);
-        var seen = _memory.Levels.GetValueOrDefault(on.State.Login);
-        var sent = _memory.SentFor(key);
-        var trades = ClosedTrade.From(Deal.Read(answer.Body)).Select(t => JournalSync.Trade(t, channels, seen?.GetValueOrDefault(t.Position))).OfType<System.Text.Json.Nodes.JsonObject>();
-        foreach (var batch in JournalSync.Batches(trades, sent))
+        try
         {
-            // Somebody else may have signed in since: these are not their trades.
-            if (_account.Auth.State is not HubAuthState.SignedIn still || still.UserId != member.UserId) return;
-            try { await _account.Hub.AskAsync(HttpMethod.Post, "/v1/me/journal/sync", JournalSync.Request(on.State.Login, on.State.Currency, batch)).ConfigureAwait(false); }
-            catch (HubError e) when (e.Code == 404) { _on = false; return; }
-            foreach (var t in batch) sent[J.L(t, "ticket")] = JournalSync.Fingerprint(t);
-            Save();
+            var through = await new JournalRun(_memory, Save).SendAsync(key, on.State.Login, on.State.Currency, ClosedTrade.From(Deal.Read(answer.Body)), channels,
+                body => _account.Hub.AskAsync(HttpMethod.Post, "/v1/me/journal/sync", body),
+                () => _account.Auth.State is HubAuthState.SignedIn still && still.UserId == member.UserId).ConfigureAwait(false);
+            if (!through) return;
         }
+        catch (HubError e) when (e.Code == 404) { _on = false; return; }
         _begun.Add(key);
+        _closes.Ran(now);
     }
 
     /// <summary>Whether the brand has the journal on, asked at most every ten minutes.</summary>

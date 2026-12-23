@@ -91,17 +91,93 @@ public class JournalSyncTests
     public void Closes_are_gathered_before_a_look()
     {
         var (w, t) = (new CloseWatch(), new DateTime(2026, 12, 23, 9, 0, 0, DateTimeKind.Utc));
-        w.See(9, new long[] { 1, 2 }, t);
+        w.See("9", new long[] { 1, 2 }, t);
         Assert.True(w.Due(t));
         w.Ran(t);
         Assert.False(w.Due(t.AddMinutes(29)));
-        w.See(9, new long[] { 2 }, t.AddSeconds(5));
+        Assert.True(w.Due(t.AddMinutes(30)));
+        w.See("9", new long[] { 2 }, t.AddSeconds(5));
         Assert.False(w.Due(t.AddSeconds(15)));
         Assert.True(w.Due(t.AddSeconds(20)));
         w.Ran(t.AddSeconds(20));
         Assert.False(w.Due(t.AddSeconds(40)));
         // Another account's positions are not closes of this one.
-        w.See(8, new long[] { 5 }, t.AddSeconds(41));
+        w.See("8", new long[] { 5 }, t.AddSeconds(41));
         Assert.True(w.Due(t.AddSeconds(41)));
+    }
+
+    [Fact]
+    public void A_failed_look_waits_even_when_more_closes()
+    {
+        var (w, t) = (new CloseWatch(), new DateTime(2026, 12, 23, 9, 0, 0, DateTimeKind.Utc));
+        w.See("9", new long[] { 1 }, t);
+        w.Failed(t);
+        w.See("9", Array.Empty<long>(), t.AddSeconds(5));
+        Assert.False(w.Due(t.AddMinutes(9)));
+        Assert.True(w.Due(t.AddMinutes(10)));
+    }
+
+    private static ClosedTrade[] Three() => new[] { 1L, 2, 3 }.Select(id => Trade(D(T + id, "in", 1, 4000), D(T + 60 + id, "out", 1, 4010, 10)) with { Position = id }).ToArray();
+
+    [Fact]
+    public async Task A_second_look_sends_nothing_and_a_restart_remembers()
+    {
+        var (m, posts, saves) = (new JournalMemory(), new List<JsonObject>(), 0);
+        Task<bool> Look(JournalMemory memory) => new JournalRun(memory, () => saves++).SendAsync("k", 9, "GBP", Three(), Channels, b => { posts.Add(b); return Task.CompletedTask; }, () => true);
+        Assert.True(await Look(m));
+        Assert.True(await Look(m));
+        Assert.True(await Look(JournalMemory.FromJson(m.ToJson())));
+        Assert.Equal((1, 1), (posts.Count, saves));
+        Assert.Equal((9, "GBP", 3), (J.L(posts[0], "account"), J.S(posts[0], "currency"), J.List(posts[0], "trades").Count));
+    }
+
+    [Fact]
+    public async Task One_refused_trade_does_not_hold_back_the_rest()
+    {
+        var (m, took) = (new JournalMemory(), new List<long>());
+        Task Send(JsonObject b)
+        {
+            var ids = J.List(b, "trades").Select(t => J.L(t, "ticket")).ToList();
+            if (ids.Contains(2)) throw new HubError(400, "ticket 2: lots must be between 0 and 10000");
+            took.AddRange(ids);
+            return Task.CompletedTask;
+        }
+        Assert.True(await new JournalRun(m, () => { }).SendAsync("k", 9, "GBP", Three(), Channels, Send, () => true));
+        Assert.Equal(new long[] { 1, 3 }, took);
+        await new JournalRun(m, () => { }).SendAsync("k", 9, "GBP", Three(), Channels, Send, () => true);
+        Assert.Equal(2, took.Count);
+    }
+
+    [Fact]
+    public async Task Nothing_counts_as_sent_until_the_hub_has_it_or_once_somebody_else_signs_in()
+    {
+        var m = new JournalMemory();
+        await Assert.ThrowsAsync<HubError>(() => new JournalRun(m, () => { }).SendAsync("k", 9, "GBP", Three(), Channels, _ => throw new HubError(503, "busy"), () => true));
+        Assert.False(await new JournalRun(m, () => { }).SendAsync("k", 9, "GBP", Three(), Channels, _ => throw new InvalidOperationException("sent"), () => false));
+        Assert.Empty(m.SentFor("k"));
+    }
+
+    /// <summary>Against a hub of its own, never a live one: set JOURNAL_TEST_HUB, _TENANT, _EMAIL and _PASSWORD.</summary>
+    [Fact]
+    public async Task A_real_hub_takes_it_once()
+    {
+        if (Environment.GetEnvironmentVariable("JOURNAL_TEST_HUB") is not { Length: > 0 } url) return;
+        string Env(string k) => Environment.GetEnvironmentVariable("JOURNAL_TEST_" + k)!;
+        var client = new HubClient(url);
+        var tokens = (await client.LoginAsync(Env("TENANT"), Env("EMAIL"), Env("PASSWORD"), "test")).Tokens!;
+        using var http = new HttpClient();
+        http.DefaultRequestHeaders.Authorization = new("Bearer", tokens.AccessToken);
+        async Task Send(JsonObject b)
+        {
+            var r = await http.PostAsync(url + "/v1/me/journal/sync", new StringContent(b.ToJsonString(), System.Text.Encoding.UTF8, "application/json"));
+            var text = await r.Content.ReadAsStringAsync();
+            if (!r.IsSuccessStatusCode) throw new HubError((int)r.StatusCode, HubClient.ErrorText(text, (int)r.StatusCode));
+        }
+        var bad = Three()[0] with { Position = 7, Symbol = new string('X', 80) };
+        for (var i = 0; i < 2; i++) // a second device with no memory of the first
+            Assert.True(await new JournalRun(new JournalMemory(), () => { }).SendAsync("k", 9, "GBP", Three().Append(bad), Channels, Send, () => true));
+        var list = J.List(JsonNode.Parse(await http.GetStringAsync(url + "/v1/me/journal")), "entries");
+        Assert.Equal(new long[] { 1, 2, 3 }, list.Select(e => J.L(e, "ticket")).Order());
+        Assert.All(list, e => Assert.Equal((9.0, "manual"), (J.D(e, "profit"), J.S(e, "origin"))));
     }
 }
