@@ -82,6 +82,9 @@ DAILY = [dict(strategy=s, symbol=m, tf="D1", seen_trades=0, seen_pf=pf, until=NO
                           ("lib_three_red_days_d1", "SPX500", 1.43), ("lib_three_red_days_d1", "NAS100", 1.17),
                           ("lib_ibs_reversion_d1", "SPX500", 1.71), ("lib_ibs_reversion_d1", "NAS100", 1.59),
                           ("lib_btc_donchian_20_10_d1", "BTCUSD", 4.35))]
+# The daily rules that passed, on the market named above for them.
+CONFIRM += [dict(strategy=x, symbol="GER40", tf="D1", seen_trades=0, seen_pf=0.0, until=NOV)
+            for x in ("lib_connors_rsi2_long_d1", "lib_connors_rsi2", "lib_three_red_days_d1", "lib_ibs_reversion_d1")]
 # What a pass among `--offered` is tried on next, fixed on 23 Dec 2026 before that run.
 SECOND = {"XAUUSD": "XAGUSD", "GER40": "NAS100", "BTCUSD": "ETHUSD"}
 FX = {"EURUSD", "GBPUSD", "USDJPY", "USDCHF", "USDCAD", "AUDUSD", "NZDUSD"}
@@ -188,12 +191,19 @@ def run_split(ticks: str, stores: list[str], market: str, tf: str | None, out: P
             part = out / "parts" / f"{market}_{t}_{a:%Y%m%d}"
             part.mkdir(parents=True, exist_ok=True)
             f = part / "legs.json"
-            f.write_text(json.dumps({"from": day(a.timestamp() - (LEAD[t] * 86_400 if k else 0)), "to": day(min(until, b.timestamp() + 90 * 86_400)),
+            legs = json.dumps({"from": day(a.timestamp() - (LEAD[t] * 86_400 if k else 0)), "to": day(min(until, b.timestamp() + 90 * 86_400)),
                                      "costs": True, "start_balance": 100000, "risk_pct": 0.5,
                                      "account_currency": "USD" if market != "GER40" else "EUR", "cache": str(part),
                                      **({"markup_bars": markup_bars} if markup_bars else {}),
                                      "legs": [dict(strategy=c["strategy"], symbol=market, tf=t,
-                                                   **({"spread": SPREAD[market]} if market in SPREAD else {})) for c in cs]}))
+                                                   **({"spread": SPREAD[market]} if market in SPREAD else {})) for c in cs]})
+            # The replay reuses a leg by its name alone: not one from other settings or an older build.
+            same, built = f.exists() and f.read_text() == legs, Path(ticks).stat().st_mtime
+            for c in cs:
+                old = part / f"{market}_{t}_{c['strategy']}.json"
+                if old.exists() and not (same and old.stat().st_mtime > built):
+                    old.unlink()
+            f.write_text(legs)
             s = free.get()
             try:
                 p = subprocess.run([ticks, "portfolio", "--store", s, "--legs", str(f)], capture_output=True, text=True)
