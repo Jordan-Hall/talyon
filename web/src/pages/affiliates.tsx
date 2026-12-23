@@ -49,45 +49,48 @@ export function AffiliatesPage() {
   const example = o.plans[Math.floor(o.plans.length / 2)];
   return (
     <SitePage>
-      <section className="st-wall">
-        <div className="st-wrap st-top st-end st-split st-middle">
-          <div className="st-stack">
-            <h1 className="st-h1 st-h1-side">You know someone who should run this.</h1>
-            <p className="st-lead st-w50">
-              Introduce a trader or community that wants {site.name} under its own name. When they pay us for hosting, you get
-              a share.
-              {example &&
-                ` On the ${money(example.monthly)} plan that’s ${money((example.monthly * o.referral_percent) / 100)} a month.`}
-            </p>
-          </div>
-          <p className="st-note st-hand st-promise">
-            <strong>{o.referral_percent}% of every payment</strong>
-            <span>for {o.referral_months} months from their first one</span>
+      <section className="st-wrap st-top st-split st-middle">
+        <div className="st-stack">
+          <h1 className="st-h1">You know someone who should run this.</h1>
+          <p className="st-lead">
+            Introduce a trader or community that wants {site.name} under its own name. When they pay us for hosting, you get a
+            share.
+            {example &&
+              ` On the ${money(example.monthly)} plan that’s ${money((example.monthly * o.referral_percent) / 100)} a month.`}
           </p>
         </div>
+        <p className="st-panel st-share">
+          <strong>{o.referral_percent}%</strong>
+          <span>
+            of every payment, for {o.referral_months} months from their first one
+          </span>
+        </p>
       </section>
 
-      <section className="st-wrap st-pad st-stack-wide">
-        <ol className="st-thirds st-plainlist st-ruled">
+      <section className="st-wrap st-gap st-stack-wide">
+        <ol className="st-thirds">
           <li>
-            <span className="st-num">1</span>
-            <h2 className="st-h3">Join for free</h2>
+            <h2 className="st-h3">
+              <span className="st-num">1</span>Join for free
+            </h2>
             <p className="st-p">We review every partner, then email you a code.</p>
           </li>
           <li>
-            <span className="st-num">2</span>
-            <h2 className="st-h3">They use your code</h2>
+            <h2 className="st-h3">
+              <span className="st-num">2</span>They use your code
+            </h2>
             <p className="st-p">Send your link, or have them type the code when they contact us.</p>
           </li>
           <li>
-            <span className="st-num">3</span>
-            <h2 className="st-h3">They pay, you earn</h2>
+            <h2 className="st-h3">
+              <span className="st-num">3</span>They pay, you earn
+            </h2>
             <p className="st-p">
               Your share is worked out before tax. If we refund a payment, the commission on it goes back too.
             </p>
           </li>
         </ol>
-        <p className="st-lead st-w64">
+        <p className="st-lead">
           <strong>Commission only comes from white-label sales.</strong> Nobody is paid for joining, or for signing up other
           partners.
           {o.referral_override_percent > 0 &&
@@ -95,11 +98,10 @@ export function AffiliatesPage() {
         </p>
       </section>
 
-      <section className="st-raised">
-        <div className="st-wrap st-pad st-split">
+      <section className="st-wrap st-gap st-end st-split is-even">
           <div className="st-stack">
             <h2 className="st-h2">{joining ? "Join" : "See your sales"}</h2>
-            <p className="st-p st-w44">
+            <p className="st-p">
               {joining
                 ? "It takes a minute. Your code starts working once we have approved you."
                 : "Your code, your link, each sale, and what you are owed."}
@@ -112,7 +114,6 @@ export function AffiliatesPage() {
             </p>
           </div>
           <SignIn key={tab} joining={joining} override={o.referral_override_percent > 0} done={setStatement} />
-        </div>
       </section>
     </SitePage>
   );
@@ -170,7 +171,7 @@ function SignIn({ joining, override, done }: { joining: boolean; override: boole
       )}
       <ErrorNote message={send.error} />
       <button className="st-btn" disabled={send.busy}>Email me a code</button>
-      <p className="st-s st-soft">The code has 8 digits and lasts an hour. There’s no password to remember.</p>
+      <p className="st-s">The code has 8 digits and lasts an hour. There’s no password to remember.</p>
     </form>
   );
 }
@@ -186,11 +187,11 @@ function StatementView({ s }: { s: Statement }) {
           <p>
             Your code is <strong>{s.code}</strong>. Or send this link: <a href={link}>{link}</a>
           </p>
-          <p className="st-sum">{money(s.owed)} to be paid to you</p>
+          <p className="st-quote">{money(s.owed)} to be paid to you</p>
           {s.entries.length === 0 ? (
             <p>No sales yet. A sale shows here when a brand you introduced pays.</p>
           ) : (
-            <div className="st-table">
+            <div className="st-table" tabIndex={0} role="region" aria-label="Your sales">
               <table>
                 <thead>
                   <tr>

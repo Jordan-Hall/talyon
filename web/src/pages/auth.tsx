@@ -4,7 +4,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 
 import "./auth.css";
+import { isHouse } from "../brand/house";
 import { SitePage } from "../site/SitePage";
+import mark from "../site/img/mark-dark.webp";
 import { siteOf, type Challenge, type MfaMethod } from "../api/types";
 import { useApp } from "../app/context";
 import { takeReturn } from "../app/return-to";
@@ -31,7 +33,12 @@ function AuthPage({ title, intro, aside, children }: { title: string; intro?: Re
           {intro && <p className="st-p">{intro}</p>}
           {children}
         </div>
-        {aside && <aside className="st-aside">{aside}</aside>}
+        {aside && (
+          <aside className="st-aside st-dark">
+            {isHouse(brand) && <img src={mark} alt="" width={1000} height={981} decoding="async" />}
+            {aside}
+          </aside>
+        )}
       </section>
     </SitePage>
   );
@@ -99,29 +106,30 @@ const passwordProblem = (v: string) => {
 };
 const newPasswordHint = (v: string) => (v ? (passwordProblem(v) ?? "Long enough.") : `At least ${MIN_PASSWORD} characters. Three unrelated words work well.`);
 
-/** The four steps on sticky notes. `now` is the one in hand; a visitor signing in has none. */
+/** The four steps. `now` is the one in hand; a visitor signing in has none. */
 function Steps({ now }: { now?: number }) {
   const { brand } = useApp();
   const steps = [
     brand.registration === "open"
-      ? ["make an account", "Your name, email and a password."]
-      : ["get your login", `${siteOf(brand).name} gives these out.`],
-    ["connect MT5 (or don’t yet)", "Use the broker you have, or stay on pretend money."],
-    ["write your rules", "Two or three is plenty. You can skip this too."],
-    ["switch trading on", "Nothing trades until you do."],
+      ? ["Make an account", "Your name, email and a password."]
+      : ["Get your login", `${siteOf(brand).name} gives these out.`],
+    ["Connect MT5, or don’t yet", "Use the broker you have, or stay on pretend money."],
+    ["Write your rules", "Two or three is plenty. You can skip this too."],
+    ["Switch trading on", "Nothing trades until you do."],
   ];
   return (
-    <ol className="st-stickies" aria-label="Getting set up">
+    <ol className="st-setup" aria-label="Getting set up">
       {steps.map(([name, text], i) => (
         <li
           key={name}
-          className={`st-note${i === (now ?? 0) ? " is-now" : now !== undefined && i < now ? " is-done" : ""}`}
+          className={i === (now ?? 0) ? "is-now" : now !== undefined && i < now ? "is-done" : undefined}
           aria-current={i === now ? "step" : undefined}
         >
-          <strong className="st-hand">
-            {i + 1}. {name}
-          </strong>
-          <span>{text}</span>
+          <span className="st-num">{i + 1}</span>
+          <div>
+            <strong>{name}</strong>
+            {text}
+          </div>
         </li>
       ))}
     </ol>
@@ -360,7 +368,7 @@ export function CreateAccountPage() {
       </p>
       <details className="auth-keep">
         <summary>What we keep about your broker account</summary>
-        <p>Its number and server, so {name} can match it to its broker records. We never ask for or keep your MT5 password.</p>
+        <p>Its number and server, so {name} can match it to its broker records. Your MT5 password is never sent to us in a form we can read, and we don’t keep it.</p>
       </details>
     </AuthPage>
   );

@@ -41,46 +41,40 @@ export function TrainingLanding() {
   const { left, need } = streak(risk, losses);
   return (
     <SitePage>
-      <section className="st-wrap st-top st-stack-wide st-end">
+      <section className="st-wrap st-top st-stack-wide">
         <div className="st-intro">
           <h1 className="st-h1">Make your mistakes in here.</h1>
           <p className="st-lead">
             Free training that starts with risk and ends with your own habits. Read it or have it read to you. Then practise
-            on real charts with the ending covered up.
+            on charts with the ending covered up.
           </p>
         </div>
         <ReplayDemo />
       </section>
 
-      <section className="st-yellow">
-        <div className="st-wrap st-pad st-split">
-          <h2 className="st-h2">First, should you be trading at all?</h2>
-          <div className="st-stack">
-            <p className="st-lead">
-              Before your progress starts to count, we ask seven honest questions. Can you afford to lose it? Is it borrowed?
-              Are you hoping it fixes a debt?
-            </p>
-            <p className="st-lead">
-              If your answers worry us, we pause your progress and give you the names and numbers of free UK services who can
-              help. Everything stays free to read.
-            </p>
-          </div>
+      <section className="st-wrap st-gap st-split">
+        <h2 className="st-h2">First, should you be trading at all?</h2>
+        <div className="st-stack">
+          <p className="st-lead">
+            Before your progress starts to count, we ask seven honest questions. Can you afford to lose it? Is it borrowed?
+            Are you hoping it fixes a debt?
+          </p>
+          <p className="st-lead">
+            If your answers worry us, we pause your progress and give you the names and numbers of free UK services who can
+            help. Everything stays free to read.
+          </p>
         </div>
       </section>
 
-      <section className="st-wrap st-pad st-split">
-        <div className="st-stack">
-          <h2 className="st-h2">Nine tracks, in the order you need them.</h2>
-          <p className="st-p st-w44">
-            Short lessons, then a quiz to see what stuck. Some finish on a chart, because reading about a stop isn’t the same
-            as placing one.
-          </p>
-          <p className="st-p st-w44">
-            Sign in and it remembers where you got to. Once you have closed trades, it looks at your journal and suggests what
-            to work on next.
+      <section className="st-wrap st-gap st-stack-wide">
+        <div className="st-intro">
+          <h2 className="st-h2">Nine tracks, in the order you need them</h2>
+          <p className="st-p">
+            Short lessons, then a quiz to see what stuck. Sign in and it remembers where you got to. Once you have closed
+            trades, it reads your journal and suggests what to work on next.
           </p>
         </div>
-        <ol className="st-list">
+        <ol className="st-list st-tracks">
           {TRACKS.map(([slug, track, text], i) => (
             <li key={slug}>
               <span className="st-num">{i + 1}</span>
@@ -88,41 +82,53 @@ export function TrainingLanding() {
                 <h3 className="st-h3">
                   <Link to={`/training/course/${slug}`}>{track}</Link>
                 </h3>
-                <p className="st-p st-soft">{text}</p>
+                <p className="st-p">{text}</p>
               </div>
             </li>
           ))}
         </ol>
       </section>
 
-      <section className="st-wall">
-        <div className="st-wrap st-pad st-split st-middle">
-          <div className="st-stack">
-            <h2 className="st-h2">The sum every trader should see once.</h2>
+      <section className="st-wrap st-gap st-split">
+        <div className="st-stack">
+          <h2 className="st-h2">The sum every trader should see once</h2>
+          <p className="st-p">
+            Losing streaks happen to everyone. What they cost you depends on how much you risk each time, and the way back is
+            always longer than the way down.
+          </p>
+        </div>
+        <div className="st-panel st-try">
+          <div className="st-sliders">
             <label className="st-slide">
-              <span>You risk {risk}% of the account on each trade</span>
+              <span>
+                You risk on each trade <b>{risk}%</b>
+              </span>
               <input type="range" min={0.5} max={10} step={0.5} value={risk} onChange={(e) => setRisk(+e.target.value)} />
             </label>
             <label className="st-slide">
               <span>
-                You lose {losses} {losses === 1 ? "time" : "in a row"}
+                Losses in a row <b>{losses}</b>
               </span>
               <input type="range" min={1} max={20} value={losses} onChange={(e) => setLosses(+e.target.value)} />
             </label>
           </div>
-          <div className="st-stack-wide" aria-live="polite">
-            <div className="st-tank" aria-hidden="true">
+          <div>
+            <p className="st-figure">
+              <strong>{left}%</strong>
+              <span>of your account left</span>
+            </p>
+            <div className="st-gauge" aria-hidden="true">
               <div style={{ width: `${left}%` }} />
             </div>
-            <p className="st-sum">
-              You have {left}% of your account left. You’d need to make {need}% just to get back to where you started.
-            </p>
           </div>
+          <p className="st-verdict" aria-live="polite">
+            You’d need to make {need}% just to get back to where you started.
+          </p>
         </div>
       </section>
 
-      <section className="st-wrap st-pad st-stack-wide">
-        <h2 className="st-h2 st-narrow">Tools you can use without signing in.</h2>
+      <section className="st-wrap st-gap st-end st-stack-wide">
+        <h2 className="st-h2">Tools you can use without signing in</h2>
         <div className="st-thirds">
           {TOOLS.map(([to, tool, text]) => (
             <div key={tool}>

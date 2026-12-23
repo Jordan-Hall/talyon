@@ -7,33 +7,16 @@ import type { ReactNode } from "react";
 export type Candle = [open: number, high: number, low: number, close: number];
 /** 1 bought, -1 sold. */
 export type Side = 1 | -1;
-export interface Mark {
-  entry: number;
-  exit: number;
-  from: number;
-  to: number;
-}
 
-/** A quiet market, then seven candles against each trade: the demo always loses, by `move`. */
-export function losingSeries(trades: readonly Side[], move: number, quiet: number): { bars: Candle[]; marks: Mark[] } {
-  const bars: Candle[] = [];
+/** A made-up quiet market, starting at 0. */
+export function quietBars(count: number): Candle[] {
   let price = 0;
-  const add = (change: number, i: number) => {
+  return Array.from({ length: count }, (_, i) => {
     const open = price;
-    price += change;
+    price += Math.sin(i * 1.7) * 1.7 + Math.cos(i * 0.41) * 1.1;
     const wick = 0.4 + Math.abs(Math.sin(i * 7.3)) * 0.9;
-    bars.push([open, Math.max(open, price) + wick, Math.min(open, price) - wick * 0.8, price]);
-  };
-  for (let i = 0; i < quiet; i++) add(Math.sin(i * 1.7) * 1.7 + Math.cos(i * 0.41) * 1.1, i);
-  const marks = trades.map((side, k) => {
-    const raw = Array.from({ length: 7 }, (_, j) => Math.sin(j * 2.3 + k + 1) * 1.8);
-    const fix = (-side * move - raw.reduce((a, b) => a + b, 0)) / 7;
-    const entry = price;
-    const from = bars.length;
-    raw.forEach((r, j) => add(r + fix, 60 + k * 9 + j));
-    return { entry, exit: price, from, to: bars.length };
+    return [open, Math.max(open, price) + wick, Math.min(open, price) - wick * 0.8, price];
   });
-  return { bars, marks };
 }
 
 const r = (v: number) => v.toFixed(2);
@@ -75,11 +58,11 @@ export function Candles({ bars, slots, lo, hi, label, children }: {
 export function MiniCandles() {
   return (
     <svg className="st-mini" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" fill="none" strokeWidth="2">
-      <path d="M0 25H100M0 50H100M0 75H100" stroke="#17202A" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-      <path d="M6 60V82M18 48V68M30 34V58M54 30V52M66 18V40M90 14V34" stroke="#4C92F2" vectorEffect="non-scaling-stroke" />
-      <path d="M12 54V74M24 44V64M42 34V60M48 40V62M78 18V42M84 24V44" stroke="#F0902F" vectorEffect="non-scaling-stroke" />
-      <path d="M4 65h4v12h-4zM16 52h4v11h-4zM28 38h4v15h-4zM52 34h4v14h-4zM64 23h4v12h-4zM88 18h4v12h-4z" fill="#4C92F2" />
-      <path d="M10 58h4v9h-4zM22 48h4v10h-4zM40 38h4v13h-4zM46 45h4v9h-4zM76 23h4v13h-4zM82 28h4v9h-4z" fill="#F0902F" />
+      <path d="M0 25H100M0 50H100M0 75H100" stroke="#1B2228" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+      <path d="M6 60V82M18 48V68M30 34V58M54 30V52M66 18V40M90 14V34" stroke="#3FB27F" vectorEffect="non-scaling-stroke" />
+      <path d="M12 54V74M24 44V64M42 34V60M48 40V62M78 18V42M84 24V44" stroke="#EF6B63" vectorEffect="non-scaling-stroke" />
+      <path d="M4 65h4v12h-4zM16 52h4v11h-4zM28 38h4v15h-4zM52 34h4v14h-4zM64 23h4v12h-4zM88 18h4v12h-4z" fill="#3FB27F" />
+      <path d="M10 58h4v9h-4zM22 48h4v10h-4zM40 38h4v13h-4zM46 45h4v9h-4zM76 23h4v13h-4zM82 28h4v9h-4z" fill="#EF6B63" />
     </svg>
   );
 }

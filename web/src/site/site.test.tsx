@@ -7,9 +7,9 @@ import { App } from "../app/App";
 import { AppProvider } from "../app/context";
 import { resolveRouteSeo } from "../app/seo";
 import { parseRoute } from "../app/router";
+import { LimitDemo } from "./LimitDemo";
 import { OrderDemo } from "./OrderDemo";
 import { ReplayDemo } from "./ReplayDemo";
-import { RuleDemo } from "./RuleDemo";
 import { streak } from "./TrainingLanding";
 
 const site = { name: "Own Name", app: "own", signal_free: true, training: true, partners: true, package: "own-app", package_files: "OwnApp" };
@@ -37,34 +37,28 @@ const wrap = (page: ReactNode, brand = plain) =>
   );
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 
-describe("the rule demo", () => {
-  it.each([
-    [/2 losses in a row/, 2, "$9,832.00"],
-    [/NOT near the news/, 1, "$9,938.00"],
-    [/1% a trade/, 1, "$9,900.00"],
-  ])("lets through what %s allows, then refuses and charges nothing for it", (rule, allowed, left) => {
-    render(<RuleDemo />);
-    press(rule);
-    for (let i = 0; i < allowed; i++) press(/Buy/);
-    expect(screen.queryByRole("alert")).toBeNull();
-    press(/Sell/);
-    expect(within(screen.getByRole("alert")).getByText("Not placed.")).toBeTruthy();
-    expect(screen.getByText(left)).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Start again" }));
-    press("Start again");
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByText("$10,000.00")).toBeTruthy();
+describe("the limit demo", () => {
+  const size = (lots: number, stop: number) => {
+    fireEvent.change(screen.getByLabelText(/Trade size/), { target: { value: String(lots) } });
+    fireEvent.change(screen.getByLabelText(/Distance to your stop/), { target: { value: String(stop) } });
+  };
+
+  it("refuses an order over the limit, and lets it through once it fits", () => {
+    render(<LimitDemo />);
+    expect(screen.getByText("Not placed.")).toBeTruthy();
+    expect(screen.getByText("1.23%")).toBeTruthy();
+    size(0.1, 410);
+    expect(screen.getByText("Within your limit.")).toBeTruthy();
+    expect(screen.getByText(/lose \$41.00/)).toBeTruthy();
   });
 
-  it("makes taking a rule off wait a day, with a way to change your mind", () => {
-    render(<RuleDemo />);
-    press(/NOT near/);
-    press(/Buy/);
-    press(/Buy/);
-    press("Take this note off");
-    expect(screen.getByText(/Comes off in 24 hours/)).toBeTruthy();
-    press("Keep it as it is");
-    expect(screen.queryByText(/Comes off in 24 hours/)).toBeNull();
+  it("allows a trade that risks exactly the limit, and follows a new one", () => {
+    render(<LimitDemo />);
+    press("2%");
+    size(0.2, 1000);
+    expect(screen.getByText("Within your limit.")).toBeTruthy();
+    press("0.5%");
+    expect(screen.getByText("Not placed.")).toBeTruthy();
   });
 });
 
@@ -101,17 +95,17 @@ describe("each brand's pages", () => {
   it("offer training, white label and the code only where the brand has them", async () => {
     at("/", { ...plain, registration: "open", site });
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Training", "Apps", "White label", "Sign in"]);
+    expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Training", "Download", "For communities", "Sign in"]);
     expect(screen.getByText("Do you sell signals?")).toBeTruthy();
   });
 
-  it("say nothing of them where it does not, and number the steps that are left", async () => {
+  it("say nothing of them, or of Talyon, where it does not", async () => {
     at("/", plain);
     await screen.findByRole("heading", { level: 1 });
     const html = document.body.innerHTML;
-    for (const gone of ["github.com", "/partners", "/training", "Do you sell signals?", "What does it cost?", "Sign up"]) expect(html).not.toContain(gone);
+    for (const gone of ["github.com", "/partners", "/training", "Do you sell signals?", "Who else is using it?", "Traders pay nothing", "Talyon", "Sign up"]) expect(html).not.toContain(gone);
     expect(document.title).toBe("Acme Gold: trading rules that say no");
-    expect([...document.querySelectorAll(".st-list .st-num")].map((n) => n.textContent)).toEqual(["1", "2", "3"]);
+    expect([...document.querySelectorAll(".st-thirds .st-num")].map((n) => n.textContent)).toEqual(["1", "2", "3"]);
   });
 
   it("show a visitor the training page, with all nine tracks", async () => {
@@ -150,4 +144,22 @@ it("follows the device's light or dark setting until the visitor picks one", () 
   first.unmount();
   at("/", plain);
   expect(isDark()).toBe(false);
+});
+
+it("opens the phone menu, and Escape closes it and gives the keyboard back", () => {
+  at("/", plain);
+  const menu = screen.getByRole("button", { name: "Menu" });
+  fireEvent.click(menu);
+  expect(menu.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(menu.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(menu);
+});
+
+it("shows Talyon's own pages its pictures, and says it is new", async () => {
+  at("/", { ...plain, name: "Talyon", site: { ...site, name: "Talyon" } });
+  expect(await screen.findByText("Who else is using it?")).toBeTruthy();
+  expect(screen.getByAltText(/open practice trade/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "I take too many trades" }));
+  expect(screen.getByText("At most 2 trades a day")).toBeTruthy();
 });

@@ -57,10 +57,10 @@ function page(partners: boolean) {
 it("shows the hub's plans and sends a message once the code is entered", async () => {
   const sent = stub();
   page(true);
-  expect(await screen.findByText("£399 a month")).toBeTruthy();
-  expect(screen.getByText(/£499 once to set up/)).toBeTruthy();
+  expect((await screen.findByRole("row", { name: /Pro/ })).textContent).toContain("£399 a month");
+  expect(screen.getByText("£499 once")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Yearly" }));
-  expect(screen.getByText("£3,990 a year")).toBeTruthy();
+  expect(screen.getByRole("row", { name: /Pro/ }).textContent).toContain("£3,990 a year");
   fireEvent.click(screen.getByRole("button", { name: "Contact us about Pro" }));
   const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
   // The example name in the preview is never what is sent.

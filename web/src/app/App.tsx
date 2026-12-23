@@ -672,7 +672,7 @@ export function App() {
           </>
         )}
 
-        {page !== "terms" && <DisclaimerGate brand={brand.name} />}
+        {page !== "terms" && <DisclaimerGate brand={siteOf(brand).name} />}
         <main
           id="main"
           tabIndex={-1}

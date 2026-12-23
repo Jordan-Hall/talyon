@@ -1,4 +1,4 @@
-// "Make your mistakes in here": an example gold chart with the ending covered.
+// An example gold chart with the ending covered.
 // Show one candle at a time and trade it with pretend money.
 
 import { useState } from "react";
@@ -43,7 +43,7 @@ export function ReplayDemo() {
         : "What happens next? Buy, sell, or wait for another candle.";
 
   return (
-    <div className="st-night st-replay">
+    <div className="st-dark st-replay">
       <div className="st-bar">
         <span>Gold, 15 minute candles, example prices</span>
         <span>
@@ -55,15 +55,15 @@ export function ReplayDemo() {
           {trade && <path className="entry" d={`M${(trade.from / SLOTS) * 100} ${yOf(trade.entry, LO, HI)}H${(shown / SLOTS) * 100}`} />}
         </Candles>
         <div className="st-cover" style={{ left: `${(shown / SLOTS) * 100 + 0.6}%` }}>
-          <span className="st-hand">{bars.length - shown > 9 && "no peeking"}</span>
+          <span>{bars.length - shown > 9 && "No peeking"}</span>
         </div>
       </div>
       <div className="st-deck">
-        <div>
+        <div className="st-row">
           {trade ? (
             <button
               type="button"
-              className="st-dbtn is-light"
+              className="st-btn"
               onClick={() => {
                 setDone([...done, profit]);
                 setTrade(null);
@@ -74,16 +74,16 @@ export function ReplayDemo() {
           ) : (
             !ended && (
               <>
-                <button type="button" className="st-side-trade" data-side="sell" onClick={() => open(-1)}>
+                <button type="button" className="st-deal" data-side="sell" onClick={() => open(-1)}>
                   ▼ Sell
                 </button>
-                <button type="button" className="st-side-trade" onClick={() => open(1)}>
+                <button type="button" className="st-deal" onClick={() => open(1)}>
                   ▲ Buy
                 </button>
               </>
             )
           )}
-          <button type="button" className="st-dbtn" onClick={next}>
+          <button type="button" className="st-btn2" onClick={next}>
             {ended ? "Cover it up again" : "Show the next candle"}
           </button>
         </div>

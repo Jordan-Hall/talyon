@@ -17,3 +17,22 @@ export function SitePage({ children }: { children: ReactNode }) {
     </div>
   );
 }
+
+/** A picture of the app. `eager` is for the one a visitor sees first. */
+export function Shot({ src, alt, size, eager, className = "st-shot" }: {
+  src: string;
+  alt: string;
+  size: readonly [width: number, height: number];
+  eager?: boolean;
+  className?: string;
+}) {
+  return <img className={className} src={src} alt={alt} width={size[0]} height={size[1]} loading={eager ? "eager" : "lazy"} decoding="async" />;
+}
+
+export function Handset({ src, alt, eager }: { src: string; alt: string; eager?: boolean }) {
+  return (
+    <div className="st-handset">
+      <img src={src} alt={alt} width={600} height={1298} loading={eager ? "eager" : "lazy"} decoding="async" />
+    </div>
+  );
+}

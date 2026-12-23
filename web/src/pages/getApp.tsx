@@ -6,8 +6,11 @@ import { useState, type ReactNode } from "react";
 import { siteOf, type AppRelease } from "../api/types";
 import { useApp } from "../app/context";
 import { Link } from "../app/router";
+import { isHouse } from "../brand/house";
 import { MiniCandles } from "../site/candles";
-import { SitePage } from "../site/SitePage";
+import { Handset, SitePage } from "../site/SitePage";
+import phoneChart from "../site/img/phone-chart.webp";
+import phoneTrades from "../site/img/phone-trades.webp";
 import { ErrorNote, Loading, useLoad } from "../ui/ui";
 
 export type PlatformId = "android" | "windows" | "macos" | "linux" | "ios" | "other";
@@ -84,7 +87,7 @@ function Command({ text }: { text: string }) {
 
 function Panel({ title, lead, children, steps }: { title: string; lead: string; children?: ReactNode; steps?: ReactNode }) {
   return (
-    <div className={steps ? "st-split" : undefined}>
+    <div className={steps ? "st-split is-even" : undefined}>
       <div className="st-stack">
         <h3 className="st-h2 st-h2-small">{title}</h3>
         <p className="st-lead">{lead}</p>
@@ -119,7 +122,7 @@ function AndroidPanel({ app, href, browser }: { app: AppRelease | null; href: st
       <a className="st-btn" href={href} download>
         Download for Android
       </a>
-      <p className="st-s st-soft">{version(app.version_name, app.size)}</p>
+      <p className="st-s">{version(app.version_name, app.size)}</p>
     </Panel>
   );
 }
@@ -158,7 +161,7 @@ function WindowsPanel({ files }: { files: string }) {
       <a className="st-btn" href={found?.url || `/pkg/windows/${files}-Setup-x64.exe`} download>
         Download for Windows
       </a>
-      <p className="st-s st-soft">
+      <p className="st-s">
         {found?.version && `${version(found.version, found.size)}. `}Windows 10 or 11 with Edge, Chrome or Brave.
       </p>
       <p className="st-p">
@@ -208,7 +211,7 @@ function LinuxPanel({ pkg }: { pkg: string }) {
       title="One line, then it’s in your menu."
       lead="It opens the website in its own window and updates with the rest of your system. The full Linux app is being built."
     >
-      <div className="st-tabs" role="group" aria-label="Your Linux">
+      <div className="st-chips" role="group" aria-label="Your Linux">
         {LINUX_TABS.map(([id, label]) => (
           <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>
             {label}
@@ -216,7 +219,7 @@ function LinuxPanel({ pkg }: { pkg: string }) {
         ))}
       </div>
       <Command key={tab} text={linuxCommands(window.location.origin, pkg)[tab]} />
-      {tab === "arch" && <p className="st-s st-soft">The Arch package isn’t signed. The Ubuntu and Debian one is.</p>}
+      {tab === "arch" && <p className="st-s">The Arch package isn’t signed. The Ubuntu and Debian one is.</p>}
     </Panel>
   );
 }
@@ -273,12 +276,12 @@ export function GetAppPage() {
 
   return (
     <SitePage>
-      <section className="st-yellow">
-        <div className="st-wrap st-top st-split st-phone-hero">
+      <section className="st-band">
+        <div className="st-wrap">
           <div className="st-stack">
-            <h1 className="st-h1 st-h1-side">Same rules, whichever screen you’re on.</h1>
-            <p className="st-lead st-w50">
-              Sign in and your charts, notes and accounts come with you. The browser needs no install.
+            <h1 className="st-h1">Same rules, whichever screen you’re on.</h1>
+            <p className="st-lead">
+              Sign in and your charts, rules and accounts come with you. The browser needs no install.
               {android && " Android has its own app, ready now."}
             </p>
             <div className="st-row">
@@ -292,38 +295,38 @@ export function GetAppPage() {
               </Link>
             </div>
           </div>
-          <div className="st-phone" aria-hidden="true">
-            <div className="st-phone-cut">
-              <div className="st-phone-body">
-                <div>
-                  <div className="st-phone-top">
+          <div className="st-hands">
+            {isHouse(brand) ? (
+              <>
+                <Handset eager src={phoneChart} alt="A Bitcoin chart on a phone with sell and buy buttons" />
+                <div className="st-wide">
+                  <Handset eager src={phoneTrades} alt="Three open trades on a phone, with buttons to move the stop or close" />
+                </div>
+              </>
+            ) : (
+              <div className="st-handset" aria-hidden="true">
+                <div className="st-drawn st-dark">
+                  <div>
                     <strong>XAUUSD</strong>
                     <span>M15</span>
-                    <span>Paper</span>
                   </div>
                   <MiniCandles />
-                  <div className="st-phone-trade">
-                    <span>▼ Sell</span>
-                    <span>▲ Buy</span>
-                  </div>
-                  <div className="st-phone-tabs">
-                    <span>Home</span>
-                    <span>Signals</span>
-                    <strong>Chart</strong>
-                    <span>Trades</span>
-                    <span>History</span>
+                  <div>
+                    <span className="st-deal" data-side="sell">
+                      ▼ Sell
+                    </span>
+                    <span className="st-deal">▲ Buy</span>
                   </div>
                 </div>
               </div>
-            </div>
-            <div className="st-note st-hand st-phone-note">not from bed, not at 2am</div>
+            )}
           </div>
         </div>
       </section>
 
-      <section className="st-wrap st-pad st-stack-wide">
+      <section className="st-wrap st-gap st-stack-wide">
         <h2 className="st-h2">What are you holding?</h2>
-        <div className="st-tabs" role="group" aria-label="Your device">
+        <div className="st-chips" role="group" aria-label="Your device">
           {devices.map((d) => (
             <button key={d} type="button" aria-pressed={d === device} onClick={() => setDevice(d)}>
               {DEVICE_NAMES[d]}
@@ -353,10 +356,9 @@ export function GetAppPage() {
         </div>
       </section>
 
-      <section className="st-wall">
-        <div className="st-wrap st-pad st-stack-wide">
-          <h2 className="st-h2">Where each one is up to.</h2>
-          <div className="st-table">
+      <section className="st-wrap st-gap st-end st-stack-wide">
+          <h2 className="st-h2">What’s ready on each device</h2>
+          <div className="st-table is-rows" tabIndex={0} role="region" aria-label="What’s ready on each device">
             <table>
               <thead>
                 <tr>
@@ -368,15 +370,16 @@ export function GetAppPage() {
               <tbody>
                 {rows.map(([what, gets, how]) => (
                   <tr key={what}>
-                    <th scope="row">{what}</th>
-                    <td>{gets}</td>
-                    <td>{how}</td>
+                    <th scope="row">
+                      <strong>{what}</strong>
+                    </th>
+                    <td data-label="Today">{gets}</td>
+                    <td data-label="To your broker">{how}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </div>
       </section>
     </SitePage>
   );

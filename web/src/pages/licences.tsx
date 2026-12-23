@@ -11,7 +11,7 @@ export function LicencesPage() {
         with zero third-party charting dependencies.
       </p>
       <h2>Fonts</h2>
-      <p>Fraunces, Schibsted Grotesk and Shantell Sans are released under the SIL Open Font License 1.1.</p>
+      <p>Fraunces and Archivo are released under the SIL Open Font License 1.1.</p>
     </Page>
   );
 }

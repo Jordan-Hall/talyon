@@ -108,7 +108,7 @@ it("gives a brand no downloads, training or name but its own", async () => {
   renderAt("/app", closed);
   expect(await screen.findByRole("heading", { name: "No Android app to download yet." })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Windows" })).toBeNull();
-  for (const link of ["Training", "White label", "Earn commission"]) expect(screen.queryByRole("link", { name: link })).toBeNull();
+  for (const link of ["Training", "For communities", "Plans for communities", "Earn commission"]) expect(screen.queryByRole("link", { name: link })).toBeNull();
   expect(document.body.innerHTML).not.toMatch(/Talyon|talyon|talyon/i);
 });
 
@@ -125,7 +125,7 @@ it("offers a brand's own desktop packages from the domain it was opened on", asy
 it("shows the public home page at / for signed-out visitors", async () => {
   renderAt("/", closed);
   expect(
-    await screen.findByRole("heading", { name: "The note on your monitor, except it works." }),
+    await screen.findByRole("heading", { name: /^You set the limit\. .* holds you to it\.$/ }),
   ).toBeTruthy();
   expect(window.location.pathname).toBe("/");
   expect(document.body.innerHTML).not.toMatch(/talyon/i);
@@ -191,7 +191,7 @@ it("offers sign-up when the brand has it open, with no MT5 password anywhere", a
   ).toBeTruthy();
   expect(screen.getAllByLabelText(/password/i, { selector: "input" })).toHaveLength(1);
   // Signed out, the app page is one tap away.
-  fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Apps" }));
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Download" }));
   expect(
     await screen.findByRole("button", { name: "Windows" }),
   ).toBeTruthy();

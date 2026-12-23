@@ -10,6 +10,7 @@ import { useApp } from "../app/context";
 import { Link } from "../app/router";
 import { brandId, money, partnerTermsDecoder, price, type PartnerPlan } from "../partners/plans";
 import { MiniCandles } from "../site/candles";
+import { PlanTable } from "../site/PlanTable";
 import { CODE_URL, SitePage } from "../site/SitePage";
 import { ErrorNote, Field, Loading, Notice, Page, useLoad, useSubmit } from "../ui/ui";
 
@@ -76,22 +77,20 @@ function Offered({ offer }: { offer: Offer }) {
   const yearly = offer.annual_months > 0;
   return (
     <SitePage>
-      <section className="st-raised">
-        <div className="st-wrap st-top st-stack-wide st-end">
-          <div className="st-intro">
-            <h1 className="st-h1">Put your name over ours.</h1>
-            <p className="st-lead">
-              Give your trading community its own platform: your name, your logo and your colour. We host it and keep it up to
-              date.
-            </p>
-          </div>
-          <Preview typed={theirs} onType={setTheirs} />
+      <section className="st-wrap st-top st-stack-wide">
+        <div className="st-intro">
+          <h1 className="st-h1">Put your name over ours.</h1>
+          <p className="st-lead">
+            Give your trading community its own platform: your name, your logo and your colour. We host it and keep it up to
+            date.
+          </p>
         </div>
+        <Preview typed={theirs} onType={setTheirs} />
       </section>
 
-      <section className="st-wrap st-pad st-split">
+      <section className="st-wrap st-gap st-stack-wide">
         <h2 className="st-h2">You run the community. We run the software.</h2>
-        <div className="st-pair">
+        <div className="st-thirds">
           <div>
             <h3 className="st-h3">You</h3>
             <ul className="st-dots">
@@ -105,81 +104,73 @@ function Offered({ offer }: { offer: Offer }) {
             <h3 className="st-h3">Us</h3>
             <ul className="st-dots">
               <li>Host it and watch it</li>
-              <li>Ship updates to every brand</li>
+              <li>Send updates to every brand</li>
               <li>Keep each brand’s data apart</li>
-              <li>Build your branded app</li>
+              <li>Build your branded app, on the plans that include one</li>
             </ul>
           </div>
         </div>
       </section>
 
-      <section className="st-night">
-        <div className="st-wrap st-pad st-stack-wide">
-          <div className="st-intro">
-            <div className="st-stack">
-              <h2 className="st-h2">The software is free. Hosting isn’t.</h2>
-              <p className="st-lead st-soft st-w50">
-                Run it on your own server and pay us nothing. Or we run it for you, and you pay for that.
-              </p>
-            </div>
-            {yearly && (
-              <div className="st-tabs st-cta" role="group" aria-label="How you pay">
-                {(["monthly", "annual"] as const).map((b) => (
-                  <button key={b} type="button" aria-pressed={billing === b} onClick={() => setBilling(b)}>
-                    {b === "monthly" ? "Monthly" : "Yearly"}
-                  </button>
-                ))}
-              </div>
-            )}
+      <section className="st-wrap st-gap st-stack-wide">
+        <div className="st-intro">
+          <div className="st-stack">
+            <h2 className="st-h2">The software is free. Hosting isn’t.</h2>
+            <p className="st-lead">
+              Run it on your own server and pay us nothing. Or we run it for you, and you pay for that.
+            </p>
           </div>
-          <div className="st-plans">
-            <div className="st-plan">
-              <div>
-                <h3 className="st-h3">Run it yourself</h3>
-                <p className="st-s st-soft">You have a server and like looking after it.</p>
-              </div>
-              <div>
-                <p className="st-price">£0</p>
-                <p className="st-s st-soft">No set-up fee</p>
-              </div>
-              <p className="st-s st-soft">As many members as your server can take. Updates and backups are your job.</p>
-              <a className="st-btn is-line" href={CODE_URL}>
-                Get the code
-              </a>
-            </div>
-            {offer.plans.map((p) => (
-              <div className="st-plan" key={p.id}>
-                <div>
-                  <h3 className="st-h3">{p.name}</h3>
-                  <p className="st-s st-soft">{p.summary}</p>
-                </div>
-                <div>
-                  <p className="st-price">{price(p, billing, offer.annual_months)}</p>
-                  <p className="st-s st-soft">
-                    {p.setup > 0 ? `${money(p.setup)} once to set up. ` : ""}
-                    {p.members.toLocaleString("en-GB")} members, then {money(p.extra_member)} each a month
-                  </p>
-                </div>
-                <p className="st-s st-soft">{p.includes.join(". ")}.</p>
-                <button type="button" className="st-btn is-light" aria-label={`Contact us about ${p.name}`} onClick={() => contact(p.id)}>
-                  Contact us
+          {yearly && (
+            <div className="st-seg" role="group" aria-label="How you pay">
+              {(["monthly", "annual"] as const).map((b) => (
+                <button key={b} type="button" aria-pressed={billing === b} onClick={() => setBilling(b)}>
+                  {b === "monthly" ? "Monthly" : "Yearly"}
                 </button>
-              </div>
-            ))}
-          </div>
-          <p className="st-s st-soft">
-            {offer.tax_note}
-            {yearly && offer.annual_months < 12 && ` Paying yearly costs the same as ${offer.annual_months} months.`}
-          </p>
+              ))}
+            </div>
+          )}
         </div>
+        <PlanTable
+          plans={offer.plans}
+          billing={billing}
+          annualMonths={offer.annual_months}
+          first={
+            <tr>
+              <th scope="row">
+                <strong>Run it yourself</strong>
+                <small>You have a server and like looking after it.</small>
+              </th>
+              <td className="st-price">
+                <strong>£0</strong>
+              </td>
+              <td data-label="Members">As many as your server can take</td>
+              <td data-label="You get">All the code. Updates and backups are your job.</td>
+              <td data-label="Set-up">Free</td>
+              <td>
+                <a className="st-btn2" href={CODE_URL}>
+                  Get the code
+                </a>
+              </td>
+            </tr>
+          }
+          action={(p) => (
+            <button type="button" className="st-btn2" aria-label={`Contact us about ${p.name}`} onClick={() => contact(p.id)}>
+              Contact us
+            </button>
+          )}
+        />
+        <p className="st-p">
+          {offer.tax_note}
+          {yearly && offer.annual_months < 12 && ` Pay yearly and get 12 months for the price of ${offer.annual_months}.`}
+        </p>
       </section>
 
-      <section className="st-wrap st-pad st-split" aria-labelledby="contact-title" ref={form}>
+      <section className="st-wrap st-gap st-end st-split is-even" aria-labelledby="contact-title" ref={form}>
         <div className="st-stack">
           <h2 className="st-h2" id="contact-title">
-            Tell us what you need.
+            Tell us what you need
           </h2>
-          <p className="st-lead st-w44">
+          <p className="st-lead">
             There’s no checkout yet. Send us a message and a person will reply by email. You don’t pay anything, and nothing
             goes live, until we’ve agreed it with you.
           </p>
@@ -201,7 +192,7 @@ function Preview({ typed, onType }: { typed: string; onType: (v: string) => void
   const [colour, background, color] = COLOURS[at]!;
   const name = typed.trim() || "Northgate Traders";
   return (
-    <div className="st-try">
+    <div className="st-namer">
       <div className="st-stack">
         <label className="st-big-label">
           Try your name on it
@@ -226,10 +217,10 @@ function Preview({ typed, onType }: { typed: string; onType: (v: string) => void
           <span style={{ background: color, color: background }}>{name.charAt(0).toUpperCase()}</span>
           <strong>{name}</strong>
         </div>
-        <div className="st-night st-preview-body">
+        <div className="st-dark st-preview-body">
           <div className="st-row">
             <strong>XAUUSD</strong>
-            <span className="st-soft">M15</span>
+            <span>M15</span>
           </div>
           <MiniCandles />
           <span className="cta" style={{ background, color }}>
@@ -324,7 +315,7 @@ function Contact({ offer, chosen, onChoose, billing, name, onName }: {
       <input className="st-trap" name="company_fax" aria-hidden="true" tabIndex={-1} autoComplete="off" value={fax} onChange={(e) => setFax(e.target.value)} />
       <ErrorNote message={send.error} />
       <button className="st-btn" disabled={send.busy}>Email me a code</button>
-      <p className="st-s st-soft">We email you a code first, to check the address is yours. Then your message is sent.</p>
+      <p className="st-s">We email you a code first, to check the address is yours. Then your message is sent.</p>
     </form>
   );
 }

@@ -2,13 +2,13 @@
 // be added, dragged or moved with the arrow keys. Neither is there until asked for.
 
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { Candles, dollars, losingSeries, yOf } from "./candles";
+import { Candles, dollars, quietBars, yOf } from "./candles";
 
 type Kind = "stop" | "target";
 /** Price units shown above and below the order. */
 const REACH = 9;
 const LIMITS: Record<Kind, [min: number, max: number]> = { stop: [-8, -0.5], target: [0.5, 8] };
-const { bars } = losingSeries([], 0, 34);
+const bars = quietBars(34);
 const ORDER = bars.at(-1)![3] - 1;
 
 export function OrderDemo() {
@@ -39,30 +39,29 @@ export function OrderDemo() {
       : "Nothing has been sent yet. Press Apply when you’re happy.";
 
   return (
-    <div className="st-wrap st-pad st-split st-middle">
+    <div className="st-wrap st-split is-even st-middle">
       <div className="st-stack">
-        <h2 className="st-h2">Put the order where you mean it.</h2>
-        <p className="st-p st-soft">
-          Trade on the chart itself. Press a price to set an order there, add a stop or a target if you want one, then drag
-          them until the money looks right.
+        <h2 className="st-h2">Charts built for placing trades</h2>
+        <p className="st-p">
+          Press a price to set an order there. Add a stop or a target if you want one, then drag them until the money looks
+          right. Try it: add a stop, then drag its handle, or use the up and down keys.
         </p>
-        <p className="st-p st-soft">Try it: add a stop, then drag its handle, or use the up and down keys.</p>
         <div className="st-row">
-          <button type="button" className="st-dbtn" onClick={() => put("stop", stop === null ? -4.5 : null)}>
+          <button type="button" className="st-btn2" onClick={() => put("stop", stop === null ? -4.5 : null)}>
             {stop === null ? "Add a stop" : "Remove the stop"}
           </button>
-          <button type="button" className="st-dbtn" onClick={() => put("target", target === null ? 6 : null)}>
+          <button type="button" className="st-btn2" onClick={() => put("target", target === null ? 6 : null)}>
             {target === null ? "Add a target" : "Remove the target"}
           </button>
-          <button type="button" className="st-dbtn is-light" onClick={() => setSent(true)}>
+          <button type="button" className="st-btn" onClick={() => setSent(true)}>
             Apply
           </button>
         </div>
-        <p className="st-p st-say" aria-live="polite">
-          {say}
+        <p className="st-p" aria-live="polite">
+          <strong>{say}</strong>
         </p>
       </div>
-      <div className="st-order" ref={panel}>
+      <div className="st-order st-dark" ref={panel}>
         <Candles bars={bars} slots={48} lo={ORDER - REACH} hi={ORDER + REACH} />
         <div className="st-level" data-kind="entry" style={{ top: top(0) }}>
           <span>▲ Buy at 4,493.60</span>
