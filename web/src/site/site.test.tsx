@@ -166,6 +166,7 @@ it("shows Talyon's own pages its pictures, and says it is new", async () => {
 });
 
 it("says what the downloads are called only while it differs from the site's name", () => {
-  expect(earlierName("trading-field-guide", "Talyon")).toBe("Trading Field Guide");
-  expect(earlierName("own-app", "Own App")).toBeNull();
+  expect(earlierName("TradingFieldGuide", "Talyon")).toBe("Trading Field Guide");
+  expect(earlierName("OwnApp", "Own App")).toBeNull();
+  expect(earlierName("Talyon", "Talyon")).toBeNull();
 });

@@ -45,9 +45,9 @@ const LINUX_TABS: [LinuxTab, string][] = [
 ];
 
 /** The name the packages were built under, when it is not the site's name now. */
-export function earlierName(pkg: string, name: string): string | null {
+export function earlierName(files: string, name: string): string | null {
   const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-  return plain(pkg) === plain(name) ? null : pkg.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  return plain(files) === plain(name) ? null : files.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
 }
 
 /** The commands for this brand's own packages, from the domain the page came from. */
@@ -264,7 +264,7 @@ export function GetAppPage() {
     },
     [hub, site.app, brand.id],
   );
-  const earlier = pkg && earlierName(pkg.pkg, name);
+  const earlier = pkg && earlierName(pkg.files, name);
   const android = release.state === "ready" && release.value.app ? release.value : null;
   const start = user ? "/trade" : "/chart";
   const browser = (
