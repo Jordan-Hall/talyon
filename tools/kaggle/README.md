@@ -48,6 +48,26 @@ There is next to nothing to find at 15 minutes and the spread is several times l
 
 That pass was then tried on GER40's earlier years, which the recipe had never touched (`tools/index_4h_test.py`, pass rule fixed first, overnight financing and gaps through the stop charged). It failed: 460 trades over 2014 to 2020 averaged -0.048 (give or take 0.120). Trained on the longer history it lost in 2025 and 2026 too, so the first pass was luck. NAS100 (+0.041, too thin for the gate) and SPX500 (-0.054) also failed, and nearly every trade was a buy: mostly the index's own drift, not a forecast. No paper test was started.
 
+## The strategy library on years it was never picked on
+
+`tools/library_untouched_years.py` runs the library's good results on the years before their own test began, back to 2009 where the archive goes that far. Cells, costs and pass rule were fixed before the first run. Done on 23 Dec 2026, 37 strategy, market and timeframe combinations:
+
+| Result | Combinations |
+|---|---|
+| Lost money | 29 |
+| Too thin, or no better than the market's drift | 6 |
+| Passed | 2 |
+| Proven (counting every combination tried) | 0 |
+
+- All 9 gold setups on M5 and M15 lost.
+- The passes: gold H4 confirmed channel breakout (281 trades, +52.3R, profit factor 1.33) and bitcoin H1 55-candle breakout (+90.6R).
+- Each pass was then tried once on a market the library never had, same rules. Both failed: silver -7.3R over 353 trades, ether -326.3R.
+- Two more that were trading live also failed: USDJPY H4 channel breakout (+8.3R, profit factor 1.04, too thin) and gold H4 weekly failed break (-23.9R).
+- GER40's archive is empty from mid 2020 to late 2023, so its rows leave those years out.
+- The longest gold runs read structure from the most recent 2,000 candles to finish in time. Compared with full history on H1, 6 of 9 came out identical, 3 differed slightly and no verdict changed.
+
+`emit` writes the rows to `strategy_library_older_years.json`. The app stops offering a row that lost over at least 20 older trades.
+
 ## Local Dataset Verification (No GPU)
 
 ```bash

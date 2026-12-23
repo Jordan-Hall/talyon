@@ -51,17 +51,29 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 RULES = ROOT / "crates/talyon-core/src/rules"
 OUT = ROOT / "build/untouched"
-MARKETS = {"XAUUSD": "2009-01-01", "GER40": "2010-11-01", "NAS100": "2010-11-01", "BTCUSD": "2017-08-01", "ETHUSD": "2017-08-01"}
+MARKETS = {"XAUUSD": "2009-01-01", "GER40": "2010-11-01", "NAS100": "2010-11-01", "BTCUSD": "2017-08-01", "ETHUSD": "2017-08-01",
+           "USDJPY": "2009-01-01", "XAGUSD": "2009-01-01"}
 SPREAD = {"BTCUSD": 17.0, "ETHUSD": 1.0}
 CONFIRM = [dict(strategy="lib_turtle55_intraday", symbol="ETHUSD", tf="H1", seen_trades=0, seen_pf=0.0,
+                until=dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc).timestamp()),
+           # Gold's one pass, on silver: fixed 23 Dec 2026 before the run.
+           dict(strategy="lib_breakout_confirmed_runner", symbol="XAGUSD", tf="H4", seen_trades=0, seen_pf=0.0,
                 until=dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc).timestamp())]
 LEAD = {"M5": 40, "M15": 60, "M30": 90, "H1": 150, "H4": 450}
+# The two strategies trading by themselves on the live account that the cells
+# above leave out. Same rules, same pass; fixed on 23 Dec 2026 before the run.
+LIVE = [dict(strategy="lib_turtle_runner", symbol="USDJPY", tf="H4", seen_trades=0, seen_pf=0.0,
+             until=dt.datetime(2018, 1, 1, tzinfo=dt.timezone.utc).timestamp()),
+        dict(strategy="lib_weekly_failed_break", symbol="XAUUSD", tf="H4", seen_trades=0, seen_pf=0.0,
+             until=dt.datetime(2024, 1, 1, tzinfo=dt.timezone.utc).timestamp())]
 OLD = dt.datetime(2018, 1, 1, tzinfo=dt.timezone.utc).timestamp()
 
 
 def cells() -> list[dict]:
     if "--confirm" in sys.argv:
         return CONFIRM
+    if "--live" in sys.argv:
+        return LIVE
     res = json.loads((RULES / "strategy_library_results.json").read_text(encoding="utf-8"))["results"]
     start = dt.datetime(2024, 1, 1, tzinfo=dt.timezone.utc).timestamp() - 7 * 86_400
     return [dict(strategy=k, symbol=m["symbol"], tf=m["timeframe"], until=m["from"], seen_trades=m["trades"],
@@ -213,15 +225,19 @@ def report(store: Path) -> tuple[list[dict], int]:
         print(f"{x['cell']:<48} {x['trades']:>5} trades {x['net']:+8.1f}R  each {x['mean']:+.3f} (drift {x['control']:+.3f})  "
               f"PF {x['pf']:.2f} (was {x['seen_pf']:.2f})  t {x['t']:+.1f}  years {x['years']:>5}  "
               f"{'PROVEN' if x['proven'] else 'PASS' if x['passed'] else 'fail: ' + x['why']}")
-    (OUT / ("confirm.json" if "--confirm" in sys.argv else "report.json")).write_text(json.dumps(rows, indent=1))
+    (OUT / ("confirm.json" if "--confirm" in sys.argv else "live.json" if "--live" in sys.argv else "report.json")).write_text(json.dumps(rows, indent=1))
     return rows, len(todo)
 
 
 def emit(store: Path) -> None:
-    """Write what the app reads; only when every cell has run."""
+    """Write what the app reads, with the live strategies' rows; only when every cell and those have run."""
     rows, want = report(store)
     if len(rows) != want:
         sys.exit("not every cell has run: nothing written")
+    live = OUT / "live.json"
+    if not live.exists() or len(extra := json.loads(live.read_text(encoding="utf-8"))) != len(LIVE):
+        sys.exit("run `report --live` first: nothing written")
+    rows = rows + extra
     out = [dict(strategy=x["strategy"], symbol=x["symbol"], timeframe=x["timeframe"], to=x["until"], trades=x["trades"],
                 total_r=round(x["net"], 2), profit_factor=round(x["pf"], 2), passed=x["passed"],
                 **{"from": MARKETS[x["symbol"]]}, **({"reason": x["why"]} if x["why"] else {}))
@@ -237,6 +253,7 @@ if __name__ == "__main__":
     ap.add_argument("--market")
     ap.add_argument("--tf")
     ap.add_argument("--confirm", action="store_true")
+    ap.add_argument("--live", action="store_true", help="the live account's strategies the cells leave out")
     ap.add_argument("--split", nargs="+", metavar="STORE", help="run in two-year stretches, one process per store")
     ap.add_argument("--markup-bars", type=int, help="with --split: read structure from this many recent candles")
     ap.add_argument("--out", type=Path, default=OUT, help="where --split writes")
