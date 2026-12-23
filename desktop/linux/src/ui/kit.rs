@@ -14,7 +14,10 @@ use crate::core::money;
 use crate::service::desk::{Event, Trading};
 
 /// Does something that waits, away from the thread that draws, then shows it.
-pub fn work<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static, then: impl FnOnce(T) + 'static) {
+pub fn work<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+    then: impl FnOnce(T) + 'static,
+) {
     let (tx, rx) = async_channel::bounded(1);
     std::thread::spawn(move || {
         let _ = tx.send_blocking(f());
@@ -73,7 +76,12 @@ pub fn page(items: &[&dyn AsRef<gtk::Widget>]) -> gtk::Widget {
     b.set_margin_start(18);
     b.set_margin_end(18);
     let clamp = adw::Clamp::builder().maximum_size(980).child(&b).build();
-    gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&clamp).build().upcast()
+    gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vexpand(true)
+        .child(&clamp)
+        .build()
+        .upcast()
 }
 
 pub fn card(items: &[&dyn AsRef<gtk::Widget>]) -> gtk::Box {
@@ -99,7 +107,11 @@ pub fn row(left: &impl IsA<gtk::Widget>, right: &[&dyn AsRef<gtk::Widget>]) -> g
     for w in right {
         w.as_ref().set_valign(gtk::Align::Center);
         // "Not working" at the end of a row stays on one line.
-        if let Some(l) = w.as_ref().downcast_ref::<gtk::Label>().filter(|l| l.text().chars().count() < 28) {
+        if let Some(l) = w
+            .as_ref()
+            .downcast_ref::<gtk::Label>()
+            .filter(|l| l.text().chars().count() < 28)
+        {
             l.set_wrap(false);
         }
         b.append(w.as_ref());
@@ -110,7 +122,12 @@ pub fn row(left: &impl IsA<gtk::Widget>, right: &[&dyn AsRef<gtk::Widget>]) -> g
 // ---- words ----------------------------------------------------------------------
 
 pub fn text(s: &str) -> gtk::Label {
-    gtk::Label::builder().label(s).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).xalign(0.0).build()
+    gtk::Label::builder()
+        .label(s)
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .xalign(0.0)
+        .build()
 }
 
 pub fn quiet(s: &str) -> gtk::Label {
@@ -150,14 +167,27 @@ pub fn figure(name: &str, value: &str) -> gtk::Box {
 }
 
 pub fn figures(items: &[(&str, String)]) -> gtk::Box {
-    let all: Vec<gtk::Box> = items.iter().filter(|i| !i.0.is_empty()).map(|(n, v)| figure(n, v)).collect();
-    super::columns::wrapped(28, &all.iter().map(|b| b as &dyn AsRef<gtk::Widget>).collect::<Vec<_>>())
+    let all: Vec<gtk::Box> = items
+        .iter()
+        .filter(|i| !i.0.is_empty())
+        .map(|(n, v)| figure(n, v))
+        .collect();
+    super::columns::wrapped(
+        28,
+        &all.iter()
+            .map(|b| b as &dyn AsRef<gtk::Widget>)
+            .collect::<Vec<_>>(),
+    )
 }
 
 /// Colours a result. Its arrow and sign say the same without the colour.
 pub fn paint(l: &gtk::Label, value: f64) {
     for (class, on) in [("gain", value > 0.004), ("loss", value < -0.004)] {
-        if on { l.add_css_class(class) } else { l.remove_css_class(class) }
+        if on {
+            l.add_css_class(class)
+        } else {
+            l.remove_css_class(class)
+        }
     }
 }
 
@@ -222,7 +252,14 @@ pub fn chips(all: &[(&str, &str)], chosen: &str, f: impl Fn(&str) + 'static) -> 
         .map(|(key, label)| {
             let on = *key == chosen;
             let (f, key) = (f.clone(), key.to_string());
-            let b = button(&if on { format!("✓ {label}") } else { label.to_string() }, move || f(&key));
+            let b = button(
+                &if on {
+                    format!("✓ {label}")
+                } else {
+                    label.to_string()
+                },
+                move || f(&key),
+            );
             b.add_css_class("chip");
             if on {
                 b.add_css_class("chosen");
@@ -230,16 +267,29 @@ pub fn chips(all: &[(&str, &str)], chosen: &str, f: impl Fn(&str) + 'static) -> 
             b
         })
         .collect();
-    wrapped(&made.iter().map(|b| b as &dyn AsRef<gtk::Widget>).collect::<Vec<_>>())
+    wrapped(
+        &made
+            .iter()
+            .map(|b| b as &dyn AsRef<gtk::Widget>)
+            .collect::<Vec<_>>(),
+    )
 }
 
 /// Runs a job when pressed, and says what came of it. It cannot be pressed twice.
-pub fn work_button(label: &str, make: impl Fn() -> Option<Job> + 'static, done: impl Fn() + 'static) -> gtk::Button {
+pub fn work_button(
+    label: &str,
+    make: impl Fn() -> Option<Job> + 'static,
+    done: impl Fn() + 'static,
+) -> gtk::Button {
     work_then(label, make, move |_| done())
 }
 
 /// The same, told whether it worked.
-pub fn work_then(label: &str, make: impl Fn() -> Option<Job> + 'static, done: impl Fn(bool) + 'static) -> gtk::Button {
+pub fn work_then(
+    label: &str,
+    make: impl Fn() -> Option<Job> + 'static,
+    done: impl Fn(bool) + 'static,
+) -> gtk::Button {
     let b = gtk::Button::with_label(label);
     let (label, done) = (label.to_string(), Rc::new(done));
     b.connect_clicked(move |b| {
@@ -298,7 +348,14 @@ pub fn ask(title: &str, body: &str, yes: &str, danger: bool, f: impl Fn() + 'sta
     let d = adw::AlertDialog::new(Some(title), Some(body));
     d.add_response("no", if danger { "Leave it" } else { "Not now" });
     d.add_response("yes", yes);
-    d.set_response_appearance("yes", if danger { adw::ResponseAppearance::Destructive } else { adw::ResponseAppearance::Suggested });
+    d.set_response_appearance(
+        "yes",
+        if danger {
+            adw::ResponseAppearance::Destructive
+        } else {
+            adw::ResponseAppearance::Suggested
+        },
+    );
     // Enter never answers a question about money by itself.
     d.set_close_response("no");
     if !danger {
@@ -310,12 +367,24 @@ pub fn ask(title: &str, body: &str, yes: &str, danger: bool, f: impl Fn() + 'sta
 
 /// A small form over the window. `make` says what is wrong, or what to do;
 /// the form stays, with the reason in it, until that has worked.
-pub fn form(title: &str, body: &impl IsA<gtk::Widget>, yes: &str, make: impl Fn() -> Result<Job, String> + 'static, done: impl Fn() + 'static) -> adw::Dialog {
-    let d = adw::Dialog::builder().title(title).content_width(480).build();
+pub fn form(
+    title: &str,
+    body: &impl IsA<gtk::Widget>,
+    yes: &str,
+    make: impl Fn() -> Result<Job, String> + 'static,
+    done: impl Fn() + 'static,
+) -> adw::Dialog {
+    let d = adw::Dialog::builder()
+        .title(title)
+        .content_width(480)
+        .build();
     let says = text("");
     says.add_css_class("problem");
     says.set_visible(false);
-    let (no, go) = (gtk::Button::with_label("Cancel"), gtk::Button::with_label(yes));
+    let (no, go) = (
+        gtk::Button::with_label("Cancel"),
+        gtk::Button::with_label(yes),
+    );
     go.add_css_class("suggested-action");
     let feet = line(&[&no, &go]);
     feet.set_halign(gtk::Align::End);
@@ -324,7 +393,11 @@ pub fn form(title: &str, body: &impl IsA<gtk::Widget>, yes: &str, make: impl Fn(
     // What went wrong and the buttons stay in sight however long the form is.
     let foot = stack(10, &[&says, &feet]);
     foot.set_margin_top(8);
-    for m in [gtk::Box::set_margin_start, gtk::Box::set_margin_end, gtk::Box::set_margin_bottom] {
+    for m in [
+        gtk::Box::set_margin_start,
+        gtk::Box::set_margin_end,
+        gtk::Box::set_margin_bottom,
+    ] {
         m(&all, 18);
         m(&foot, 18);
     }
@@ -332,7 +405,13 @@ pub fn form(title: &str, body: &impl IsA<gtk::Widget>, yes: &str, make: impl Fn(
     let view = adw::ToolbarView::new();
     view.add_top_bar(&adw::HeaderBar::new());
     view.add_bottom_bar(&foot);
-    view.set_content(Some(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).child(&all).build()));
+    view.set_content(Some(
+        &gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .child(&all)
+            .build(),
+    ));
     d.set_child(Some(&view));
     let shut = d.downgrade();
     no.connect_clicked(move |_| {
@@ -353,7 +432,13 @@ pub fn form(title: &str, body: &impl IsA<gtk::Widget>, yes: &str, make: impl Fn(
         show("");
         go.set_sensitive(false);
         go.set_label("Working…");
-        let (go, says, me, yes, done) = (go.clone(), says.clone(), me.clone(), yes.clone(), done.clone());
+        let (go, says, me, yes, done) = (
+            go.clone(),
+            says.clone(),
+            me.clone(),
+            yes.clone(),
+            done.clone(),
+        );
         work(job, move |r| {
             go.set_sensitive(true);
             go.set_label(&yes);
@@ -380,11 +465,17 @@ pub fn form(title: &str, body: &impl IsA<gtk::Widget>, yes: &str, make: impl Fn(
 
 pub fn group(title: &str, about: &str) -> adw::PreferencesGroup {
     // Titles are read as markup.
-    adw::PreferencesGroup::builder().title(glib::markup_escape_text(title)).description(glib::markup_escape_text(about)).build()
+    adw::PreferencesGroup::builder()
+        .title(glib::markup_escape_text(title))
+        .description(glib::markup_escape_text(about))
+        .build()
 }
 
 pub fn entry(label: &str, value: &str) -> adw::EntryRow {
-    adw::EntryRow::builder().title(glib::markup_escape_text(label)).text(value).build()
+    adw::EntryRow::builder()
+        .title(glib::markup_escape_text(label))
+        .text(value)
+        .build()
 }
 
 pub fn secret(label: &str) -> adw::PasswordEntryRow {
@@ -401,14 +492,23 @@ pub struct Choice {
 impl Choice {
     pub fn new<A: AsRef<str>, B: AsRef<str>>(label: &str, all: &[(A, B)], chosen: &str) -> Self {
         let names: Vec<&str> = all.iter().map(|a| a.1.as_ref()).collect();
-        let row = adw::ComboRow::builder().title(glib::markup_escape_text(label)).model(&gtk::StringList::new(&names)).build();
+        let row = adw::ComboRow::builder()
+            .title(glib::markup_escape_text(label))
+            .model(&gtk::StringList::new(&names))
+            .build();
         let keys: Vec<String> = all.iter().map(|a| a.0.as_ref().to_string()).collect();
         row.set_selected(keys.iter().position(|k| k == chosen).unwrap_or(0) as u32);
-        Self { row, keys: Rc::new(keys) }
+        Self {
+            row,
+            keys: Rc::new(keys),
+        }
     }
 
     pub fn get(&self) -> String {
-        self.keys.get(self.row.selected() as usize).cloned().unwrap_or_default()
+        self.keys
+            .get(self.row.selected() as usize)
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub fn changed(&self, f: impl Fn(&str) + 'static) {
@@ -431,7 +531,10 @@ pub struct Toggle {
 
 impl Toggle {
     pub fn new(label: &str, about: &str, on: bool) -> Self {
-        let switch = gtk::Switch::builder().active(on).valign(gtk::Align::Center).build();
+        let switch = gtk::Switch::builder()
+            .active(on)
+            .valign(gtk::Align::Center)
+            .build();
         let said = gtk::Label::new(None);
         said.add_css_class("dim-label");
         let show = move |s: &gtk::Switch, l: &gtk::Label| {
@@ -440,10 +543,18 @@ impl Toggle {
         show(&switch, &said);
         let l = said.clone();
         switch.connect_active_notify(move |s| show(s, &l));
-        let row = adw::ActionRow::builder().title(glib::markup_escape_text(label)).subtitle(glib::markup_escape_text(about)).activatable_widget(&switch).build();
+        let row = adw::ActionRow::builder()
+            .title(glib::markup_escape_text(label))
+            .subtitle(glib::markup_escape_text(about))
+            .activatable_widget(&switch)
+            .build();
         row.add_suffix(&said);
         row.add_suffix(&switch);
-        Self { row, switch, quiet: Rc::default() }
+        Self {
+            row,
+            switch,
+            quiet: Rc::default(),
+        }
     }
 
     pub fn on(&self) -> bool {
@@ -478,11 +589,21 @@ pub struct Figure {
 
 impl Figure {
     pub fn new(label: &str, value: f64, step: f64, hint: &str) -> Self {
-        let entry = gtk::Entry::builder().width_chars(10).max_width_chars(12).input_purpose(gtk::InputPurpose::Number).placeholder_text(hint).build();
+        let entry = gtk::Entry::builder()
+            .width_chars(10)
+            .max_width_chars(12)
+            .input_purpose(gtk::InputPurpose::Number)
+            .placeholder_text(hint)
+            .build();
         let name = quiet(label);
         entry.update_property(&[gtk::accessible::Property::Label(label)]);
         let row = stack(3, &[&name, &entry]);
-        let me = Self { row, entry, step: Rc::new(Cell::new(step)), quiet: Rc::default() };
+        let me = Self {
+            row,
+            entry,
+            step: Rc::new(Cell::new(step)),
+            quiet: Rc::default(),
+        };
         me.set(value);
         let keys = gtk::EventControllerKey::new();
         let it = me.clone();
@@ -492,8 +613,14 @@ impl Figure {
                 gtk::gdk::Key::Down => -1.0,
                 _ => return glib::Propagation::Proceed,
             };
-            let Some(v) = it.get() else { return glib::Propagation::Proceed };
-            let ten = if mods.contains(gtk::gdk::ModifierType::SHIFT_MASK) { 10.0 } else { 1.0 };
+            let Some(v) = it.get() else {
+                return glib::Propagation::Proceed;
+            };
+            let ten = if mods.contains(gtk::gdk::ModifierType::SHIFT_MASK) {
+                10.0
+            } else {
+                1.0
+            };
             let next = ((v + by * it.step.get() * ten) * 1e8).round() / 1e8;
             if next > 0.0 {
                 it.entry.set_text(&money::plain(next));
@@ -514,7 +641,11 @@ impl Figure {
 
     /// NaN for something that is not a price; 0 for none.
     pub fn or_none(&self) -> f64 {
-        if self.empty() { 0.0 } else { self.get().unwrap_or(f64::NAN) }
+        if self.empty() {
+            0.0
+        } else {
+            self.get().unwrap_or(f64::NAN)
+        }
     }
 
     pub fn step(&self, step: f64) {
@@ -524,11 +655,14 @@ impl Figure {
     /// What was typed stays as typed while it means the same number.
     pub fn set(&self, v: f64) {
         let good = v.is_finite() && v > 0.0;
-        if good && self.get() == Some(v) || !good && (self.get().is_none() && (self.entry.has_focus() || self.empty())) {
+        if good && self.get() == Some(v)
+            || !good && (self.get().is_none() && (self.entry.has_focus() || self.empty()))
+        {
             return;
         }
         self.quiet.set(true);
-        self.entry.set_text(&if good { money::plain(v) } else { String::new() });
+        self.entry
+            .set_text(&if good { money::plain(v) } else { String::new() });
         self.entry.set_position(-1);
         self.quiet.set(false);
     }
@@ -544,7 +678,12 @@ impl Figure {
 }
 
 /// A short list to choose from, with its name over it.
-pub fn pick<A: AsRef<str>, B: AsRef<str>>(label: &str, all: &[(A, B)], chosen: &str, f: impl Fn(&str) + 'static) -> gtk::Box {
+pub fn pick<A: AsRef<str>, B: AsRef<str>>(
+    label: &str,
+    all: &[(A, B)],
+    chosen: &str,
+    f: impl Fn(&str) + 'static,
+) -> gtk::Box {
     let names: Vec<&str> = all.iter().map(|a| a.1.as_ref()).collect();
     let keys: Vec<String> = all.iter().map(|a| a.0.as_ref().to_string()).collect();
     let d = gtk::DropDown::from_strings(&names);
@@ -560,17 +699,32 @@ pub fn pick<A: AsRef<str>, B: AsRef<str>>(label: &str, all: &[(A, B)], chosen: &
 
 /// A box to type in, with its name over it.
 pub fn field(label: &str, value: &str, hint: &str, wide: i32) -> (gtk::Box, gtk::Entry) {
-    let e = gtk::Entry::builder().text(value).placeholder_text(hint).width_chars(wide).build();
+    let e = gtk::Entry::builder()
+        .text(value)
+        .placeholder_text(hint)
+        .width_chars(wide)
+        .build();
     e.update_property(&[gtk::accessible::Property::Label(label)]);
     (stack(4, &[&quiet(label), &e]), e)
 }
 
 /// Room to write more than a line, with its name over it.
 pub fn writing(label: &str, value: &str, high: i32) -> (gtk::Box, gtk::TextView) {
-    let v = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).accepts_tab(false).top_margin(8).bottom_margin(8).left_margin(8).right_margin(8).build();
+    let v = gtk::TextView::builder()
+        .wrap_mode(gtk::WrapMode::WordChar)
+        .accepts_tab(false)
+        .top_margin(8)
+        .bottom_margin(8)
+        .left_margin(8)
+        .right_margin(8)
+        .build();
     v.buffer().set_text(value);
     v.update_property(&[gtk::accessible::Property::Label(label)]);
-    let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).min_content_height(high).child(&v).build();
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .min_content_height(high)
+        .child(&v)
+        .build();
     let frame = gtk::Frame::builder().child(&scroll).build();
     (stack(4, &[&quiet(label), &frame]), v)
 }
@@ -617,13 +771,21 @@ impl Again {
 
 pub fn redrawn(build: impl Fn(&Again) -> gtk::Widget + 'static) -> gtk::Box {
     let host = column(0);
-    let a = Again { host: host.downgrade(), build: Rc::new(build) };
+    let a = Again {
+        host: host.downgrade(),
+        build: Rc::new(build),
+    };
     host.append(&(a.build)(&a));
     host
 }
 
 /// Rows a page at a time: each press adds the next lot under the last.
-pub fn by_page<T: 'static>(all: Vec<T>, each: usize, more: &str, show: impl Fn(&T, &gtk::Box) + 'static) -> gtk::Box {
+pub fn by_page<T: 'static>(
+    all: Vec<T>,
+    each: usize,
+    more: &str,
+    show: impl Fn(&T, &gtk::Box) + 'static,
+) -> gtk::Box {
     let (list, foot) = (column(10), column(0));
     let host = stack(10, &[&list, &foot]);
     let at = Rc::new(Cell::new(0));
@@ -632,9 +794,14 @@ pub fn by_page<T: 'static>(all: Vec<T>, each: usize, more: &str, show: impl Fn(&
         let button = gtk::Button::with_label(&more);
         button.set_halign(gtk::Align::Start);
         let fill = Rc::new(move || {
-            let (Some(list), Some(foot)) = (list.upgrade(), foot.upgrade()) else { return };
+            let (Some(list), Some(foot)) = (list.upgrade(), foot.upgrade()) else {
+                return;
+            };
             let from = at.get();
-            all.iter().skip(from).take(each).for_each(|t| show(t, &list));
+            all.iter()
+                .skip(from)
+                .take(each)
+                .for_each(|t| show(t, &list));
             at.set(from + each);
             foot.set_visible(from + each < all.len());
         });
@@ -665,13 +832,20 @@ pub fn every(seconds: u32, w: &impl IsA<gtk::Widget>, f: impl Fn() + 'static) {
 
 /// Something slow, shown in `place` once it has come. What was there before
 /// goes, and so does an older answer that comes in late.
-pub fn into_place<T: Send + 'static>(place: &gtk::Box, waiting: &str, get: impl FnOnce() -> Result<T, String> + Send + 'static, show: impl FnOnce(T) -> gtk::Widget + 'static) {
+pub fn into_place<T: Send + 'static>(
+    place: &gtk::Box,
+    waiting: &str,
+    get: impl FnOnce() -> Result<T, String> + Send + 'static,
+    show: impl FnOnce(T) -> gtk::Widget + 'static,
+) {
     clear(place);
     let wait = quiet(waiting);
     place.append(&wait);
     let (place, wait) = (place.downgrade(), wait.downgrade());
     work(get, move |r| {
-        let (Some(place), Some(wait)) = (place.upgrade(), wait.upgrade()) else { return };
+        let (Some(place), Some(wait)) = (place.upgrade(), wait.upgrade()) else {
+            return;
+        };
         if wait.parent().as_ref() != Some(place.upcast_ref()) {
             return;
         }
@@ -684,12 +858,20 @@ pub fn into_place<T: Send + 'static>(place: &gtk::Box, waiting: &str, get: impl 
 }
 
 /// Boxes to tick, each on its own.
-pub fn ticks<A: AsRef<str>, B: AsRef<str>>(title: &str, all: &[(A, B)], on: &[String], f: impl Fn(Vec<String>) + 'static) -> gtk::Box {
+pub fn ticks<A: AsRef<str>, B: AsRef<str>>(
+    title: &str,
+    all: &[(A, B)],
+    on: &[String],
+    f: impl Fn(Vec<String>) + 'static,
+) -> gtk::Box {
     let (chosen, f) = (Rc::new(RefCell::new(on.to_vec())), Rc::new(f));
     let boxes = wrapped(&[]);
     for (key, words) in all {
         let key = key.as_ref().to_string();
-        let c = gtk::CheckButton::builder().label(words.as_ref()).active(on.contains(&key)).build();
+        let c = gtk::CheckButton::builder()
+            .label(words.as_ref())
+            .active(on.contains(&key))
+            .build();
         let (chosen, f) = (chosen.clone(), f.clone());
         c.connect_toggled(move |c| {
             let now = {
@@ -704,7 +886,11 @@ pub fn ticks<A: AsRef<str>, B: AsRef<str>>(title: &str, all: &[(A, B)], on: &[St
         });
         boxes.append(&c);
     }
-    if title.is_empty() { stack(4, &[&boxes]) } else { stack(4, &[&text(title), &boxes]) }
+    if title.is_empty() {
+        stack(4, &[&boxes])
+    } else {
+        stack(4, &[&text(title), &boxes])
+    }
 }
 
 /// The rest of what can be done with one thing, behind "More".
@@ -725,27 +911,46 @@ pub fn more(name: &str, items: Vec<(&str, Box<dyn Fn()>)>) -> gtk::MenuButton {
         }
         menu.append(&b);
     }
-    gtk::MenuButton::builder().label("More").popover(&pop).tooltip_text(format!("More for {name}")).build()
+    gtk::MenuButton::builder()
+        .label("More")
+        .popover(&pop)
+        .tooltip_text(format!("More for {name}"))
+        .build()
 }
 
 /// Asks for a file to read. `kinds` are its endings, such as "json".
-pub fn open_file(title: &str, what: &str, kinds: &[&str], f: impl FnOnce(std::path::PathBuf) + 'static) {
+pub fn open_file(
+    title: &str,
+    what: &str,
+    kinds: &[&str],
+    f: impl FnOnce(std::path::PathBuf) + 'static,
+) {
     let filter = gtk::FileFilter::new();
     filter.set_name(Some(what));
     kinds.iter().for_each(|k| filter.add_suffix(k));
-    let d = gtk::FileDialog::builder().title(title).default_filter(&filter).build();
-    d.open(Some(&app().front()), gtk::gio::Cancellable::NONE, move |r| {
-        if let Some(p) = r.ok().and_then(|f| f.path()) {
-            f(p);
-        }
-    });
+    let d = gtk::FileDialog::builder()
+        .title(title)
+        .default_filter(&filter)
+        .build();
+    d.open(
+        Some(&app().front()),
+        gtk::gio::Cancellable::NONE,
+        move |r| {
+            if let Some(p) = r.ok().and_then(|f| f.path()) {
+                f(p);
+            }
+        },
+    );
 }
 
 // ---- things that keep up --------------------------------------------------------
 
 /// Built again only when `key` says something it shows has changed, so a
 /// price that moves never takes a button away from under the pointer.
-pub fn live(key: impl Fn() -> String + 'static, build: impl Fn() -> gtk::Widget + 'static) -> gtk::Box {
+pub fn live(
+    key: impl Fn() -> String + 'static,
+    build: impl Fn() -> gtk::Widget + 'static,
+) -> gtk::Box {
     let host = column(0);
     let last: RefCell<Option<String>> = RefCell::new(None);
     watch(&host, move |host, e| {
@@ -771,7 +976,11 @@ thread_local! {
 
 /// Something read from the hub or the engine, with a word while it is on its
 /// way, and a way to try again when it did not come.
-pub fn loaded<T: Send + 'static>(what: &str, load: impl Fn() -> Result<T, String> + Send + Sync + 'static, show: impl Fn(T, &Reload) -> gtk::Widget + 'static) -> gtk::Widget {
+pub fn loaded<T: Send + 'static>(
+    what: &str,
+    load: impl Fn() -> Result<T, String> + Send + Sync + 'static,
+    show: impl Fn(T, &Reload) -> gtk::Widget + 'static,
+) -> gtk::Widget {
     let host = column(0);
     let (load, what, named) = (Arc::new(load), what.to_string(), what.to_string());
     let again: Rc<RefCell<Option<Reload>>> = Rc::default();
@@ -781,7 +990,12 @@ pub fn loaded<T: Send + 'static>(what: &str, load: impl Fn() -> Result<T, String
     let read: Reload = Rc::new(move || {
         // A window can outlast the page it was opened from: the page that took
         // its place is the one to read again.
-        let newest = NEWEST.with(|n| n.borrow().get(&what).filter(|(h, _)| h.upgrade() != weak.upgrade()).and_then(|(_, r)| r.upgrade()));
+        let newest = NEWEST.with(|n| {
+            n.borrow()
+                .get(&what)
+                .filter(|(h, _)| h.upgrade() != weak.upgrade())
+                .and_then(|(_, r)| r.upgrade())
+        });
         if let Some(newest) = newest {
             newest();
         }
@@ -791,11 +1005,24 @@ pub fn loaded<T: Send + 'static>(what: &str, load: impl Fn() -> Result<T, String
             host.append(&quiet(&format!("Reading {what}…")));
         }
         turn.set(turn.get() + 1);
-        let (mine, turn, load, show, what, weak, me) = (turn.get(), turn.clone(), load.clone(), show.clone(), what.clone(), weak.clone(), me.clone());
+        let (mine, turn, load, show, what, weak, me) = (
+            turn.get(),
+            turn.clone(),
+            load.clone(),
+            show.clone(),
+            what.clone(),
+            weak.clone(),
+            me.clone(),
+        );
         work(
             move || load(),
             move |r| {
-                let (Some(host), Some(again)) = (weak.upgrade(), me.upgrade().and_then(|a| a.borrow().clone())) else { return };
+                let (Some(host), Some(again)) = (
+                    weak.upgrade(),
+                    me.upgrade().and_then(|a| a.borrow().clone()),
+                ) else {
+                    return;
+                };
                 if turn.get() != mine {
                     return;
                 }
@@ -804,14 +1031,22 @@ pub fn loaded<T: Send + 'static>(what: &str, load: impl Fn() -> Result<T, String
                     Ok(v) => show(v, &again),
                     Err(e) => {
                         let again = again.clone();
-                        card(&[&strong(&format!("Could not read {what}")), &text(&e), &wrapped(&[&button("Try again", move || again())])]).upcast()
+                        card(&[
+                            &strong(&format!("Could not read {what}")),
+                            &text(&e),
+                            &wrapped(&[&button("Try again", move || again())]),
+                        ])
+                        .upcast()
                     }
                 });
             },
         );
     });
     again.replace(Some(read.clone()));
-    NEWEST.with(|n| n.borrow_mut().insert(named, (host.downgrade(), Rc::downgrade(&read))));
+    NEWEST.with(|n| {
+        n.borrow_mut()
+            .insert(named, (host.downgrade(), Rc::downgrade(&read)))
+    });
     // Kept for as long as what it fills is there.
     host.connect_destroy(move |_| {
         again.replace(None);
@@ -827,7 +1062,16 @@ pub fn with_account(why: &str, build: impl Fn(&Trading) -> gtk::Widget + 'static
     live(
         || {
             let d = &app().desk;
-            d.now().map_or_else(|| format!("none {:?} {:?}", d.active().map(|a| a.id), d.status().map(|s| (s.title, s.detail))), |t| format!("on {}", t.account.id))
+            d.now().map_or_else(
+                || {
+                    format!(
+                        "none {:?} {:?}",
+                        d.active().map(|a| a.id),
+                        d.status().map(|s| (s.title, s.detail))
+                    )
+                },
+                |t| format!("on {}", t.account.id),
+            )
         },
         move || match app().desk.now() {
             Some(t) => build(&t),
@@ -848,7 +1092,9 @@ pub fn no_account(why: &str) -> gtk::Box {
         _ => card(&[
             &heading("No account in use yet"),
             &text(why),
-            &wrapped(&[&primary("Add an account", || app().go("/settings/accounts?add"))]),
+            &wrapped(&[&primary("Add an account", || {
+                app().go("/settings/accounts?add")
+            })]),
         ]),
     }
 }
@@ -862,7 +1108,12 @@ pub fn signed_in(why: &str, build: impl Fn() -> gtk::Widget + 'static) -> gtk::W
             if app().desk.signed_in() {
                 return build();
             }
-            card(&[&heading("Sign in first"), &text(&why), &wrapped(&[&primary("Sign in", || super::accounts::sign_in())])]).upcast()
+            card(&[
+                &heading("Sign in first"),
+                &text(&why),
+                &wrapped(&[&primary("Sign in", || super::accounts::sign_in())]),
+            ])
+            .upcast()
         },
     )
     .upcast()
@@ -875,5 +1126,9 @@ pub fn local(seconds: i64) -> i64 {
 }
 
 pub fn when(seconds: i64) -> String {
-    if seconds <= 0 { "—".into() } else { crate::core::clock::stamp(local(seconds)) }
+    if seconds <= 0 {
+        "—".into()
+    } else {
+        crate::core::clock::stamp(local(seconds))
+    }
 }

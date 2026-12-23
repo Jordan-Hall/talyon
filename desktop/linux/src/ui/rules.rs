@@ -5,7 +5,7 @@ use adw::prelude::*;
 use gtk::glib;
 use gtk4 as gtk;
 use libadwaita as adw;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -19,8 +19,12 @@ use super::settings::search;
 use crate::core::json::{capital, flag, int, list, num, num_opt, seg, text as json_text, words};
 use crate::core::markets::now_ms;
 use crate::core::money::{self, plain};
-use crate::core::rule_draft::{DAYS, Draft, KINDS, WHO, ZONES, does_words, packs, same, trigger_words};
-use crate::core::saved_settings::{Edits, Kind, Section, choice_value, chosen, number, on as is_on, reshapes, sections};
+use crate::core::rule_draft::{
+    does_words, packs, same, trigger_words, Draft, DAYS, KINDS, WHO, ZONES,
+};
+use crate::core::saved_settings::{
+    choice_value, chosen, number, on as is_on, reshapes, sections, Edits, Kind, Section,
+};
 use crate::service::desk::{Desk, Trading};
 
 // ---- non-negotiables -------------------------------------------------------------
@@ -33,7 +37,11 @@ thread_local! {
 pub fn page() -> gtk::Widget {
     let body = with_account("Your non-negotiables are kept with each account.", |on| {
         let (d, o) = (app_desk(), on.clone());
-        loaded("your rules", move || d.0.core(&o, "GET", "/rulebook", None), book)
+        loaded(
+            "your rules",
+            move || d.0.core(&o, "GET", "/rulebook", None),
+            book,
+        )
     });
     super::kit::page(&[&quiet("Promises you make to yourself. Every order is checked against them, by hand or automatic. None are set for you."), &body])
 }
@@ -44,13 +52,22 @@ fn id_of(line: &Value) -> String {
 
 fn left(ms: i64) -> String {
     let m = ((ms + 59_999) / 60_000).max(1);
-    if m >= 60 { format!("{} h {} min", m / 60, m % 60) } else { format!("{m} min") }
+    if m >= 60 {
+        format!("{} h {} min", m / 60, m % 60)
+    } else {
+        format!("{m} min")
+    }
 }
 
 fn book(v: Value, again: &Reload) -> gtk::Widget {
     let v = Rc::new(v);
     let (b, a) = (v.clone(), again.clone());
-    let all = stack(14, &[&wrapped(&[&primary("Add rules", move || add(b.clone(), a.clone()))])]);
+    let all = stack(
+        14,
+        &[&wrapped(&[&primary("Add rules", move || {
+            add(b.clone(), a.clone())
+        })])],
+    );
     let lines = list(&v, "rules");
     let most = lines
         .iter()
@@ -62,17 +79,29 @@ fn book(v: Value, again: &Reload) -> gtk::Widget {
         all.append(&lost_today(most));
     }
     if lines.is_empty() {
-        all.append(&card(&[&heading("None set yet"), &text("Start with a pack, or say your rules in your own words.")]));
+        all.append(&card(&[
+            &heading("None set yet"),
+            &text("Start with a pack, or say your rules in your own words."),
+        ]));
     }
     let cards = columns(&[]);
     let (waiting, now) = (list(&v, "pending"), int(&v, "now_ms"));
     for l in &lines {
         let id = id_of(l);
-        cards.append(&rule_card(l, waiting.iter().find(|p| json_text(p, "id") == id).copied(), now, &v, again));
+        cards.append(&rule_card(
+            l,
+            waiting.iter().find(|p| json_text(p, "id") == id).copied(),
+            now,
+            &v,
+            again,
+        ));
     }
     all.append(&cards);
     let (b, a) = (v.clone(), again.clone());
-    all.append(&card(&[&heading("Quick packs"), &pack_list(move |n| pack(n, b.clone(), a.clone()))]));
+    all.append(&card(&[
+        &heading("Quick packs"),
+        &pack_list(move |n| pack(n, b.clone(), a.clone())),
+    ]));
     // The time left to change a rule moves on.
     let (a, w) = (again.clone(), all.downgrade());
     glib::timeout_add_seconds_local(60, move || match w.upgrade() {
@@ -97,19 +126,35 @@ fn lost_today(most: f64) -> gtk::Box {
     let b = bar.clone();
     live_words(&l, move |l| {
         let on = app().desk.now();
-        let Some((start, equity)) = on.and_then(|on| on.state.today.as_ref().map(|t| (t.start_equity, on.state.equity))).filter(|t| t.0 > 0.0) else {
+        let Some((start, equity)) = on
+            .and_then(|on| {
+                on.state
+                    .today
+                    .as_ref()
+                    .map(|t| (t.start_equity, on.state.equity))
+            })
+            .filter(|t| t.0 > 0.0)
+        else {
             return l.set_text("Not known yet");
         };
         let lost = ((start - equity) / start * 100.0).max(0.0);
         let words = format!("{lost:.1}% of {}%", plain(most));
         l.set_text(&words);
         b.set_value(lost.min(most));
-        b.update_property(&[gtk::accessible::Property::Label(&format!("Lost today against your limit: {words}"))]);
+        b.update_property(&[gtk::accessible::Property::Label(&format!(
+            "Lost today against your limit: {words}"
+        ))]);
     });
     card(&[&row(&text("Lost today"), &[&l]), &bar])
 }
 
-fn rule_card(line: &Value, waiting: Option<&Value>, now: i64, book: &Rc<Value>, again: &Reload) -> gtk::Box {
+fn rule_card(
+    line: &Value,
+    waiting: Option<&Value>,
+    now: i64,
+    book: &Rc<Value>,
+    again: &Reload,
+) -> gtk::Box {
     let (id, said, links) = (id_of(line), json_text(line, "text"), words(line, "links"));
     let c = card(&[]);
     if links.len() > 1 {
@@ -119,7 +164,15 @@ fn rule_card(line: &Value, waiting: Option<&Value>, now: i64, book: &Rc<Value>, 
             c.append(&if i == 0 { strong(&w) } else { text(&w) });
         }
         if line["progress"].is_object() {
-            let reached = if fired == 0 { "No step reached today.".into() } else { format!("Step {} of {} reached today.", fired.min(links.len()), links.len()) };
+            let reached = if fired == 0 {
+                "No step reached today.".into()
+            } else {
+                format!(
+                    "Step {} of {} reached today.",
+                    fired.min(links.len()),
+                    links.len()
+                )
+            };
             c.append(&quiet(&format!("{reached} Starts over at midnight UTC.")));
         }
     } else {
@@ -129,16 +182,32 @@ fn rule_card(line: &Value, waiting: Option<&Value>, now: i64, book: &Rc<Value>, 
         let to = json_text(p, "text");
         c.append(&text(&format!(
             "◷ {} in {}{}",
-            if p["to"].is_null() { "Comes off" } else { "Changes" },
+            if p["to"].is_null() {
+                "Comes off"
+            } else {
+                "Changes"
+            },
             left(int(p, "effective_ms") - now),
-            if to.is_empty() { String::new() } else { format!(" to: {to}") }
+            if to.is_empty() {
+                String::new()
+            } else {
+                format!(" to: {to}")
+            }
         )));
         let a = again.clone();
         let keep = work_button(
             "Keep it as it is",
             move || {
                 let id = id.clone();
-                Some(engine_job(move |d, on| d.core(on, "DELETE", &format!("/rulebook/pending/{}", seg(&id)), None).map(|_| "The rule stays as it is.".into())))
+                Some(engine_job(move |d, on| {
+                    d.core(
+                        on,
+                        "DELETE",
+                        &format!("/rulebook/pending/{}", seg(&id)),
+                        None,
+                    )
+                    .map(|_| "The rule stays as it is.".into())
+                }))
             },
             move || a(),
         );
@@ -146,35 +215,70 @@ fn rule_card(line: &Value, waiting: Option<&Value>, now: i64, book: &Rc<Value>, 
         return c;
     }
     let free = int(line, "free_until_ms");
-    c.append(&quiet(&if now < free { format!("Free to change for {} more", left(free - now)) } else { "Changes take 24 hours".into() }));
+    c.append(&quiet(&if now < free {
+        format!("Free to change for {} more", left(free - now))
+    } else {
+        "Changes take 24 hours".into()
+    }));
     let acts = wrapped(&[]);
-    let draft = Some(&line["rule"]).filter(|r| r.is_object()).and_then(Draft::from_rule);
+    let draft = Some(&line["rule"])
+        .filter(|r| r.is_object())
+        .and_then(Draft::from_rule);
     let odd = draft.is_none();
     if let Some(d) = draft {
         let (b, a) = (book.clone(), again.clone());
-        acts.append(&named(button("Edit", move || rule_form(d.clone(), None, b.clone(), a.clone())), &format!("Edit: {said}")));
+        acts.append(&named(
+            button("Edit", move || {
+                rule_form(d.clone(), None, b.clone(), a.clone())
+            }),
+            &format!("Edit: {said}"),
+        ));
     }
     let (s, a) = (said.clone(), again.clone());
     acts.append(&named(
-            button("Remove", move || {
-                let when = if now_ms() < free { "It is less than a day old, so it comes off now." } else { "It comes off in 24 hours. You can change your mind until then." };
-                let (id, a) = (id.clone(), a.clone());
-                ask("Remove this rule?", &format!("{s}\n\n{when}"), "Remove", true, move || {
+        button("Remove", move || {
+            let when = if now_ms() < free {
+                "It is less than a day old, so it comes off now."
+            } else {
+                "It comes off in 24 hours. You can change your mind until then."
+            };
+            let (id, a) = (id.clone(), a.clone());
+            ask(
+                "Remove this rule?",
+                &format!("{s}\n\n{when}"),
+                "Remove",
+                true,
+                move || {
                     let (id, a) = (id.clone(), a.clone());
                     run(
                         engine_job(move |d, on| {
-                            let v = d.core(on, "DELETE", &format!("/rulebook/rules/{}", seg(&id)), None)?;
-                            Ok(if list(&v, "pending").iter().any(|p| json_text(p, "id") == id) { "The rule comes off in 24 hours." } else { "Rule removed." }.into())
+                            let v = d.core(
+                                on,
+                                "DELETE",
+                                &format!("/rulebook/rules/{}", seg(&id)),
+                                None,
+                            )?;
+                            Ok(
+                                if list(&v, "pending").iter().any(|p| json_text(p, "id") == id) {
+                                    "The rule comes off in 24 hours."
+                                } else {
+                                    "Rule removed."
+                                }
+                                .into(),
+                            )
                         }),
                         move |_| a(),
                     );
-                });
-            }),
-            &format!("Remove: {said}"),
-        ));
+                },
+            );
+        }),
+        &format!("Remove: {said}"),
+    ));
     c.append(&acts);
     if odd {
-        c.append(&quiet("This one was written on another device and can only be removed here."));
+        c.append(&quiet(
+            "This one was written on another device and can only be removed here.",
+        ));
     }
     c
 }
@@ -190,7 +294,13 @@ fn pack_list(look: impl Fn(usize) + 'static) -> gtk::Box {
     let all = column(8);
     for (n, p) in packs().iter().enumerate() {
         let look = look.clone();
-        all.append(&row(&two(p.name, p.about), &[&named(button("Look", move || look(n)), &format!("Look at {}", p.name))]));
+        all.append(&row(
+            &two(p.name, p.about),
+            &[&named(
+                button("Look", move || look(n)),
+                &format!("Look at {}", p.name),
+            )],
+        ));
     }
     all
 }
@@ -199,7 +309,11 @@ fn preview(d: &Draft) -> gtk::Box {
     let said = d.words();
     let b = notice(&[]);
     for (i, w) in said.iter().enumerate() {
-        b.append(&text(&if said.len() > 1 { format!("{}. {w}", i + 1) } else { w.clone() }));
+        b.append(&text(&if said.len() > 1 {
+            format!("{}. {w}", i + 1)
+        } else {
+            w.clone()
+        }));
     }
     b
 }
@@ -207,36 +321,74 @@ fn preview(d: &Draft) -> gtk::Box {
 /// Adds each that is not there yet, one after another. How many went in is
 /// said, also when one did not.
 fn put(book: &Value, wanted: Vec<Value>) -> Job {
-    let have: Vec<Value> = list(book, "rules").into_iter().map(|l| l["rule"].clone()).filter(Value::is_object).collect();
+    let have: Vec<Value> = list(book, "rules")
+        .into_iter()
+        .map(|l| l["rule"].clone())
+        .filter(Value::is_object)
+        .collect();
     let n = wanted.len();
-    let rules: Vec<Value> = wanted.into_iter().filter(|r| !have.iter().any(|h| same(h, r))).collect();
+    let rules: Vec<Value> = wanted
+        .into_iter()
+        .filter(|r| !have.iter().any(|h| same(h, r)))
+        .collect();
     engine_job(move |d, on| {
         if rules.is_empty() {
-            return Ok(if n == 1 { "You already have that rule." } else { "You already have those rules." }.into());
+            return Ok(if n == 1 {
+                "You already have that rule."
+            } else {
+                "You already have those rules."
+            }
+            .into());
         }
         for (done, r) in rules.iter().enumerate() {
             if let Err(e) = d.core(on, "POST", "/rulebook/rules", Some(r)) {
-                return if done == 0 { Err(e) } else { Ok(format!("{done} of {} were added. The next one was not: {e}", rules.len())) };
+                return if done == 0 {
+                    Err(e)
+                } else {
+                    Ok(format!(
+                        "{done} of {} were added. The next one was not: {e}",
+                        rules.len()
+                    ))
+                };
             }
         }
         let one = rules.len() == 1;
-        Ok(format!("{} rule{} added. Every order is checked against {} from now on.", rules.len(), if one { "" } else { "s" }, if one { "it" } else { "them" }))
+        Ok(format!(
+            "{} rule{} added. Every order is checked against {} from now on.",
+            rules.len(),
+            if one { "" } else { "s" },
+            if one { "it" } else { "them" }
+        ))
     })
 }
 
 fn pack(n: usize, book: Rc<Value>, again: Reload) {
-    let Some(p) = packs().into_iter().nth(n) else { return };
+    let Some(p) = packs().into_iter().nth(n) else {
+        return;
+    };
     let body = stack(10, &[&text(p.about)]);
     p.rules.iter().for_each(|r| body.append(&preview(r)));
     let rules: Vec<Value> = p.rules.iter().map(Draft::to_rule).collect();
-    let yes = if rules.len() == 1 { "Add the rule".into() } else { format!("Add {} rules", rules.len()) };
-    form(p.name, &body, &yes, move || Ok(put(&book, rules.clone())), move || again());
+    let yes = if rules.len() == 1 {
+        "Add the rule".into()
+    } else {
+        format!("Add {} rules", rules.len())
+    };
+    form(
+        p.name,
+        &body,
+        &yes,
+        move || Ok(put(&book, rules.clone())),
+        move || again(),
+    );
 }
 
 /// In the trader's own words, step by step, or from a pack.
 fn add(book: Rc<Value>, again: Reload) {
     let (b, v) = writing("In your own words", &SAID.with(|s| s.borrow().clone()), 110);
-    let hint = quiet("Such as: Never risk more than 1%. Stop after 3 losses in a row. No trades near big news.");
+    let hint = quiet(
+        "Such as: Never risk more than 1%. Stop after 3 losses in a row. No trades near big news.",
+    );
     let got: Arc<Mutex<Value>> = Arc::default();
     let shut: Rc<RefCell<Option<adw::Dialog>>> = Rc::default();
     let close = {
@@ -250,14 +402,31 @@ fn add(book: Rc<Value>, again: Reload) {
     let (bk, a, c) = (book.clone(), again.clone(), close.clone());
     let step = button("Build one step by step", move || {
         c();
-        rule_form(Draft { value: "1".into(), ..Draft::new("risk_pct") }, None, bk.clone(), a.clone());
+        rule_form(
+            Draft {
+                value: "1".into(),
+                ..Draft::new("risk_pct")
+            },
+            None,
+            bk.clone(),
+            a.clone(),
+        );
     });
     let (bk, a) = (book.clone(), again.clone());
     let packs = pack_list(move |n| {
         close();
         pack(n, bk.clone(), a.clone());
     });
-    let body = stack(12, &[&b, &hint, &wrapped(&[&step]), &heading("Or add a pack"), &packs]);
+    let body = stack(
+        12,
+        &[
+            &b,
+            &hint,
+            &wrapped(&[&step]),
+            &heading("Or add a pack"),
+            &packs,
+        ],
+    );
     let g = got.clone();
     let d = form(
         "Add non-negotiables",
@@ -292,13 +461,19 @@ fn meant(v: Value, book: Rc<Value>, again: Reload) {
     let on: Vec<(Toggle, Value)> = rules
         .iter()
         .map(|r| {
-            let t = Toggle::new(&json_text(r, "text"), &format!("You said: “{}”", json_text(r, "sentence")), true);
+            let t = Toggle::new(
+                &json_text(r, "text"),
+                &format!("You said: “{}”", json_text(r, "sentence")),
+                true,
+            );
             g.add(&t.row);
             (t, r["rule"].clone())
         })
         .collect();
     if rules.is_empty() {
-        body.append(&text("None of that could be read as a rule. Set one up step by step instead."));
+        body.append(&text(
+            "None of that could be read as a rule. Set one up step by step instead.",
+        ));
     } else {
         body.append(&g);
     }
@@ -318,18 +493,32 @@ fn meant(v: Value, book: Rc<Value>, again: Reload) {
     }
     for s in unread {
         let (b, w) = (build.clone(), s.clone());
-        body.append(&row(&text(&format!("“{s}”")), &[&named(button("Set it up", move || b(Some(w.clone()))), &format!("Set up: {s}"))]));
+        body.append(&row(
+            &text(&format!("“{s}”")),
+            &[&named(
+                button("Set it up", move || b(Some(w.clone()))),
+                &format!("Set up: {s}"),
+            )],
+        ));
     }
     let none = on.is_empty();
     let d = form(
         "Is this what you meant?",
         &body,
-        if none { "Set one up" } else { "Add the ones that are on" },
+        if none {
+            "Set one up"
+        } else {
+            "Add the ones that are on"
+        },
         move || {
             if none {
                 return Ok(job(|| Ok(String::new())));
             }
-            let wanted: Vec<Value> = on.iter().filter(|r| r.0.on()).map(|r| r.1.clone()).collect();
+            let wanted: Vec<Value> = on
+                .iter()
+                .filter(|r| r.0.on())
+                .map(|r| r.1.clone())
+                .collect();
             if wanted.is_empty() {
                 return Err("Turn on the ones to add, or cancel.".into());
             }
@@ -356,7 +545,12 @@ fn rule_form(start: Draft, said: Option<String>, book: Rc<Value>, again: Reload)
         Rc::new(move || {
             clear(&shown);
             shown.append(&preview(&d.borrow()));
-            wrong.set_text(&d.borrow().problem().map(|p| format!("▲ {p}")).unwrap_or_default());
+            wrong.set_text(
+                &d.borrow()
+                    .problem()
+                    .map(|p| format!("▲ {p}"))
+                    .unwrap_or_default(),
+            );
         })
     };
     look();
@@ -366,32 +560,58 @@ fn rule_form(start: Draft, said: Option<String>, book: Rc<Value>, again: Reload)
     if let Some(s) = said {
         body.append(&quiet(&format!("You said: “{s}”")));
     }
-    for w in [shown.upcast_ref::<gtk::Widget>(), fields.upcast_ref(), wrong.upcast_ref()] {
+    for w in [
+        shown.upcast_ref::<gtk::Widget>(),
+        fields.upcast_ref(),
+        wrong.upcast_ref(),
+    ] {
         body.append(w);
     }
     let new = base.is_none();
     form(
         if new { "Add a rule" } else { "Edit rule" },
         &body,
-        if new { "Add the rule" } else { "Save the change" },
+        if new {
+            "Add the rule"
+        } else {
+            "Save the change"
+        },
         move || {
             let d = d.borrow();
             if let Some(p) = d.problem() {
                 return Err(p);
             }
             let rule = d.to_rule();
-            let Some(was) = &base else { return Ok(put(&book, vec![rule])) };
+            let Some(was) = &base else {
+                return Ok(put(&book, vec![rule]));
+            };
             let id = json_text(was, "id");
             Ok(engine_job(move |d, on| {
-                let v = d.core(on, "PUT", &format!("/rulebook/rules/{}", seg(&id)), Some(&rule))?;
-                Ok(if list(&v, "pending").iter().any(|p| json_text(p, "id") == id) { "The change comes in after 24 hours. The old rule stands until then." } else { "Rule changed." }.into())
+                let v = d.core(
+                    on,
+                    "PUT",
+                    &format!("/rulebook/rules/{}", seg(&id)),
+                    Some(&rule),
+                )?;
+                Ok(
+                    if list(&v, "pending").iter().any(|p| json_text(p, "id") == id) {
+                        "The change comes in after 24 hours. The old rule stands until then."
+                    } else {
+                        "Rule changed."
+                    }
+                    .into(),
+                )
             }))
         },
         move || again(),
     );
 }
 
-fn rule_fields(d: &Rc<RefCell<Draft>>, look: &Rc<impl Fn() + 'static>, again: &Again) -> gtk::Widget {
+fn rule_fields(
+    d: &Rc<RefCell<Draft>>,
+    look: &Rc<impl Fn() + 'static>,
+    again: &Again,
+) -> gtk::Widget {
     let now = d.borrow().clone();
     let info = now.info();
     let all = column(12);
@@ -417,7 +637,10 @@ fn rule_fields(d: &Rc<RefCell<Draft>>, look: &Rc<impl Fn() + 'static>, again: &A
         e.connect_changed(move |e| set(e.text().to_string()));
         (b, e)
     };
-    let kinds: Vec<(&str, String)> = KINDS.iter().map(|k| (k.key, format!("{}: {}", k.group, k.label))).collect();
+    let kinds: Vec<(&str, String)> = KINDS
+        .iter()
+        .map(|k| (k.key, format!("{}: {}", k.group, k.label)))
+        .collect();
     let (d2, l, a) = (d.clone(), look.clone(), again.clone());
     all.append(&pick("What to watch", &kinds, now.kind, move |k| {
         let next = d2.borrow().with_kind(k);
@@ -450,7 +673,12 @@ fn rule_fields(d: &Rc<RefCell<Draft>>, look: &Rc<impl Fn() + 'static>, again: &A
         }));
     }
     if now.does == "pause_minutes" {
-        all.append(&typed("Pause for how many minutes", &now.minutes, "", 8, |d, v| d.minutes = v).0);
+        all.append(
+            &typed("Pause for how many minutes", &now.minutes, "", 8, |d, v| {
+                d.minutes = v
+            })
+            .0,
+        );
     }
     if info.chain {
         all.append(&heading("And if it keeps going"));
@@ -458,15 +686,32 @@ fn rule_fields(d: &Rc<RefCell<Draft>>, look: &Rc<impl Fn() + 'static>, again: &A
             all.append(&step_card(d, &now, i, look, again));
         }
         if now.can_add_step() {
-            all.append(&wrapped(&[&button("Add a step", afresh(Box::new(Draft::add_step)))]));
+            all.append(&wrapped(&[&button(
+                "Add a step",
+                afresh(Box::new(Draft::add_step)),
+            )]));
         } else if now.steps.is_empty() {
             all.append(&quiet("Nothing can follow this."));
         }
     }
     let who = quietly(|d, v| d.who = v);
-    all.append(&pick("Whose trades", &WHO, &now.who, move |v| who(v.into())));
+    all.append(&pick(
+        "Whose trades",
+        &WHO,
+        &now.who,
+        move |v| who(v.into()),
+    ));
     all.append(&heading("Markets, days and hours"));
-    all.append(&typed("Markets, separated by commas. Blank is all of them", &now.markets, "XAUUSD, BTCUSD", 30, |d, v| d.markets = v).0);
+    all.append(
+        &typed(
+            "Markets, separated by commas. Blank is all of them",
+            &now.markets,
+            "XAUUSD, BTCUSD",
+            30,
+            |d, v| d.markets = v,
+        )
+        .0,
+    );
     let hours = |label: &str, from: &'static str, to: &'static str| {
         button(
             label,
@@ -494,7 +739,11 @@ fn rule_fields(d: &Rc<RefCell<Draft>>, look: &Rc<impl Fn() + 'static>, again: &A
         let n = i as i64 + 1;
         let on = now.days.contains(&n);
         let b = button(
-            &if on { format!("✓ {name}") } else { (*name).into() },
+            &if on {
+                format!("✓ {name}")
+            } else {
+                (*name).into()
+            },
             afresh(Box::new(move |d| {
                 if d.days.contains(&n) {
                     d.days.retain(|x| *x != n);
@@ -513,17 +762,29 @@ fn rule_fields(d: &Rc<RefCell<Draft>>, look: &Rc<impl Fn() + 'static>, again: &A
     all.append(&days);
     let zone = quietly(|d, v| d.zone = v);
     all.append(&wrapped(&[
-        &typed("From", &now.from, "08:00", 7, |d, v| d.from = v.trim().into()).0,
+        &typed("From", &now.from, "08:00", 7, |d, v| {
+            d.from = v.trim().into()
+        })
+        .0,
         &typed("To", &now.to, "17:00", 7, |d, v| d.to = v.trim().into()).0,
         &pick("Time zone", &ZONES, &now.zone, move |v| zone(v.into())),
     ]));
     all.upcast()
 }
 
-fn step_card(d: &Rc<RefCell<Draft>>, now: &Draft, i: usize, look: &Rc<impl Fn() + 'static>, again: &Again) -> gtk::Box {
+fn step_card(
+    d: &Rc<RefCell<Draft>>,
+    now: &Draft,
+    i: usize,
+    look: &Rc<impl Fn() + 'static>,
+    again: &Again,
+) -> gtk::Box {
     let (s, above) = (now.steps[i].clone(), now.above(i).to_string());
     let c = card(&[&strong(&format!("Step {}", i + 2))]);
-    let after: Vec<(&str, &str)> = Draft::triggers_after(&above).iter().map(|t| (*t, trigger_words(t))).collect();
+    let after: Vec<(&str, &str)> = Draft::triggers_after(&above)
+        .iter()
+        .map(|t| (*t, trigger_words(t)))
+        .collect();
     let (d2, l, a, up) = (d.clone(), look.clone(), again.clone(), above.clone());
     c.append(&pick("If this happens next", &after, &s.on, move |v| {
         {
@@ -531,7 +792,13 @@ fn step_card(d: &Rc<RefCell<Draft>>, now: &Draft, i: usize, look: &Rc<impl Fn() 
             let s = &mut d.steps[i];
             let does = Draft::does_after(&up, v);
             s.on = v.into();
-            s.value = if v == "at_once" { String::new() } else if s.value.is_empty() { "1".into() } else { s.value.clone() };
+            s.value = if v == "at_once" {
+                String::new()
+            } else if s.value.is_empty() {
+                "1".into()
+            } else {
+                s.value.clone()
+            };
             if !does.contains(&s.does.as_str()) {
                 s.does = does[0].into();
             }
@@ -546,16 +813,31 @@ fn step_card(d: &Rc<RefCell<Draft>>, now: &Draft, i: usize, look: &Rc<impl Fn() 
             {
                 let mut d = d.borrow_mut();
                 let Some(s) = d.steps.get_mut(i) else { return };
-                *if minutes { &mut s.minutes } else { &mut s.value } = e.text().to_string();
+                *if minutes {
+                    &mut s.minutes
+                } else {
+                    &mut s.value
+                } = e.text().to_string();
             }
             l();
         });
         b
     };
     if s.on != "at_once" {
-        c.append(&typed(if s.on == "losses" { "How many more" } else { "Percent" }, &s.value, false));
+        c.append(&typed(
+            if s.on == "losses" {
+                "How many more"
+            } else {
+                "Percent"
+            },
+            &s.value,
+            false,
+        ));
     }
-    let does: Vec<(&str, &str)> = Draft::does_after(&above, &s.on).iter().map(|k| (*k, does_words(k))).collect();
+    let does: Vec<(&str, &str)> = Draft::does_after(&above, &s.on)
+        .iter()
+        .map(|k| (*k, does_words(k)))
+        .collect();
     let (d2, l, a) = (d.clone(), look.clone(), again.clone());
     c.append(&pick("Do this", &does, &s.does, move |v| {
         {
@@ -588,18 +870,44 @@ pub fn management() -> gtk::Widget {
         move || {
             let d = &app().desk;
             let others: Vec<i64> = d.brand_accounts().iter().map(|a| a.id).collect();
-            format!("{} {} {others:?} {}", c.borrow(), d.now().map_or_else(|| format!("none {:?}", d.status().map(|s| s.title)), |t| t.account.id), d.signed_in())
+            format!(
+                "{} {} {others:?} {}",
+                c.borrow(),
+                d.now().map_or_else(
+                    || format!("none {:?}", d.status().map(|s| s.title)),
+                    |t| t.account.id
+                ),
+                d.signed_in()
+            )
         },
         move || {
             let d = &app().desk;
-            let others = if d.signed_in() { d.brand_accounts() } else { vec![] };
+            let others = if d.signed_in() {
+                d.brand_accounts()
+            } else {
+                vec![]
+            };
             let all = column(14);
             if !others.iter().any(|a| a.id.to_string() == *chosen.borrow()) {
                 chosen.replace("here".into());
             }
             if !others.is_empty() {
-                let mut from = vec![("here".to_string(), d.active().map_or("The account in use on this computer".into(), |a| format!("{}, on this computer", a.name)))];
-                from.extend(others.iter().map(|o| (o.id.to_string(), format!("{}, {}: its saved copy for your other devices", o.login, o.server))));
+                let mut from = vec![(
+                    "here".to_string(),
+                    d.active()
+                        .map_or("The account in use on this computer".into(), |a| {
+                            format!("{}, on this computer", a.name)
+                        }),
+                )];
+                from.extend(others.iter().map(|o| {
+                    (
+                        o.id.to_string(),
+                        format!(
+                            "{}, {}: its saved copy for your other devices",
+                            o.login, o.server
+                        ),
+                    )
+                }));
                 let c = chosen.clone();
                 all.append(&pick("Account", &from, &chosen.borrow(), move |v| {
                     c.replace(v.into());
@@ -611,7 +919,9 @@ pub fn management() -> gtk::Widget {
                 return all.upcast();
             }
             let Some(on) = d.now() else {
-                all.append(&no_account("Breakeven, trailing and layering are set for each account."));
+                all.append(&no_account(
+                    "Breakeven, trailing and layering are set for each account.",
+                ));
                 return all.upcast();
             };
             all.append(&here(&on));
@@ -622,72 +932,102 @@ pub fn management() -> gtk::Widget {
             all.upcast()
         },
     );
-    super::kit::page(&[&search(), &quiet("How open trades are looked after. Nothing here is on until you turn it on."), &body])
+    super::kit::page(&[
+        &search(),
+        &quiet("How open trades are looked after. Nothing here is on until you turn it on."),
+        &body,
+    ])
 }
 
 fn here(on: &Trading) -> gtk::Widget {
     let (d, o) = (app_desk(), on.clone());
     let on = on.clone();
-    loaded("your settings", move || d.0.core(&o, "GET", "/settings", None), move |v, again| {
-        let on = on.clone();
-        settings_form(v, again, move |edits| {
-            let (d, on) = (app_desk(), on.clone());
-            job(move || {
-                // Over the newest copy: what changed meanwhile is not put back.
-                let newest = d.0.core(&on, "GET", "/settings", None)?;
-                if !newest.is_object() {
-                    return Err("The settings could not be read, so nothing was changed.".into());
-                }
-                let next = edits.over(&newest);
-                if let Some(p) = edits.problem(&next) {
-                    return Err(p);
-                }
-                d.0.core(&on, "PUT", "/settings", Some(&next))?;
-                let armed = d.0.now().is_some_and(|t| t.state.armed);
-                let from = if armed { "They apply from now on." } else if on.account.paper() { "They apply once trading is on again." } else { "They apply once the account is armed." };
-                Ok(format!("Saved for {}. {from}", on.account.name))
+    loaded(
+        "your settings",
+        move || d.0.core(&o, "GET", "/settings", None),
+        move |v, again| {
+            let on = on.clone();
+            settings_form(v, again, move |edits| {
+                let (d, on) = (app_desk(), on.clone());
+                job(move || {
+                    // Over the newest copy: what changed meanwhile is not put back.
+                    let newest = d.0.core(&on, "GET", "/settings", None)?;
+                    if !newest.is_object() {
+                        return Err(
+                            "The settings could not be read, so nothing was changed.".into()
+                        );
+                    }
+                    let next = edits.over(&newest);
+                    if let Some(p) = edits.problem(&next) {
+                        return Err(p);
+                    }
+                    d.0.core(&on, "PUT", "/settings", Some(&next))?;
+                    let armed = d.0.now().is_some_and(|t| t.state.armed);
+                    let from = if armed {
+                        "They apply from now on."
+                    } else if on.account.paper() {
+                        "They apply once trading is on again."
+                    } else {
+                        "They apply once the account is armed."
+                    };
+                    Ok(format!("Saved for {}. {from}", on.account.name))
+                })
             })
-        })
-    })
+        },
+    )
 }
 
 fn elsewhere(id: i64, login: &str) -> gtk::Widget {
     let (d, login) = (app_desk(), login.to_string());
     let path = format!("/v1/accounts/{id}/config");
     let p = path.clone();
-    loaded("its settings", move || d.0.ask_hub("GET", &p, None).map(|v| v["config"].clone()), move |v, again| {
-        let settings = v["settings"].clone();
-        if int(&v, "version") == 0 || settings.as_object().is_none_or(serde_json::Map::is_empty) {
-            return card(&[&text(&format!("{login} has no saved settings yet. Connect it once in the app that trades it; its settings then appear here."))]).upcast();
-        }
-        let (login, path) = (login.clone(), path.clone());
-        settings_form(settings, again, move |edits| {
-            let (d, login, path) = (app_desk(), login.clone(), path.clone());
-            job(move || {
-                // A copy saved meanwhile by another device is read again.
-                for turn in 0..3 {
-                    let v = d.0.ask_hub("GET", &path, None)?["config"].clone();
-                    if !v["settings"].is_object() {
-                        return Err("The settings could not be read, so nothing was changed.".into());
-                    }
-                    let next = edits.over(&v["settings"]);
-                    if let Some(p) = edits.problem(&next) {
-                        return Err(p);
-                    }
-                    match d.0.hub("PUT", &path, Some(&json!({ "base_version": v["version"], "settings": next, "source": "client" }))) {
+    loaded(
+        "its settings",
+        move || d.0.ask_hub("GET", &p, None).map(|v| v["config"].clone()),
+        move |v, again| {
+            let settings = v["settings"].clone();
+            if int(&v, "version") == 0 || settings.as_object().is_none_or(serde_json::Map::is_empty)
+            {
+                return card(&[&text(&format!("{login} has no saved settings yet. Connect it once in the app that trades it; its settings then appear here."))]).upcast();
+            }
+            let (login, path) = (login.clone(), path.clone());
+            settings_form(settings, again, move |edits| {
+                let (d, login, path) = (app_desk(), login.clone(), path.clone());
+                job(move || {
+                    // A copy saved meanwhile by another device is read again.
+                    for turn in 0..3 {
+                        let v = d.0.ask_hub("GET", &path, None)?["config"].clone();
+                        if !v["settings"].is_object() {
+                            return Err(
+                                "The settings could not be read, so nothing was changed.".into()
+                            );
+                        }
+                        let next = edits.over(&v["settings"]);
+                        if let Some(p) = edits.problem(&next) {
+                            return Err(p);
+                        }
+                        match d.0.hub("PUT", &path, Some(&json!({ "base_version": v["version"], "settings": next, "source": "client" }))) {
                         Ok(_) => return Ok(format!("Saved for {login}. Your devices pick it up when they are next online.")),
                         Err(e) if e.code == 409 && turn < 2 => {}
                         Err(e) => return Err(d.0.words(&e)),
                     }
-                }
-                Err("Another device keeps changing these settings. Try again in a moment.".into())
+                    }
+                    Err(
+                        "Another device keeps changing these settings. Try again in a moment."
+                            .into(),
+                    )
+                })
             })
-        })
-    })
+        },
+    )
 }
 
 /// The settings, with a Save that stays off until something was changed.
-fn settings_form(stored: Value, again: &Reload, save: impl Fn(Edits) -> Job + 'static) -> gtk::Widget {
+fn settings_form(
+    stored: Value,
+    again: &Reload,
+    save: impl Fn(Edits) -> Job + 'static,
+) -> gtk::Widget {
     let edits: Rc<RefCell<Edits>> = Rc::default();
     let stored = Rc::new(stored);
     let says = quiet("");
@@ -729,16 +1069,31 @@ fn settings_form(stored: Value, again: &Reload, save: impl Fn(Edits) -> Job + 's
     stack(14, &[&fields, &says, &wrapped(&[&go])]).upcast()
 }
 
-fn section(s: &Section, now: &Value, changed: &Rc<impl Fn(&str, Value) + 'static>, again: &Again) -> gtk::Box {
+fn section(
+    s: &Section,
+    now: &Value,
+    changed: &Rc<impl Fn(&str, Value) + 'static>,
+    again: &Again,
+) -> gtk::Box {
     // Its title is how the search finds it.
     let g = group(s.title, s.words);
     for set in &s.settings {
-        let (path, c, a, redo) = (set.path.clone(), changed.clone(), again.clone(), reshapes(set));
+        let (path, c, a, redo) = (
+            set.path.clone(),
+            changed.clone(),
+            again.clone(),
+            reshapes(set),
+        );
         match &set.kind {
             Kind::Amount { .. } => {
                 let e = entry(set.label, &number(now, set).map(plain).unwrap_or_default());
                 e.set_input_purpose(gtk::InputPurpose::Number);
-                e.connect_changed(move |e| c(&path, money::typed(&e.text()).map_or(Value::Null, |v| json!(v))));
+                e.connect_changed(move |e| {
+                    c(
+                        &path,
+                        money::typed(&e.text()).map_or(Value::Null, |v| json!(v)),
+                    )
+                });
                 g.add(&e);
             }
             Kind::Choice(all) => {
@@ -756,7 +1111,16 @@ fn section(s: &Section, now: &Value, changed: &Rc<impl Fn(&str, Value) + 'static
                 let t = Toggle::new(set.label, "", is_on(now, set));
                 let optional = *kind == Kind::Optional;
                 t.changed(move |on| {
-                    c(&path, if !optional { json!(on) } else if on { json!(0) } else { Value::Null });
+                    c(
+                        &path,
+                        if !optional {
+                            json!(on)
+                        } else if on {
+                            json!(0)
+                        } else {
+                            Value::Null
+                        },
+                    );
                     if redo {
                         a.draw();
                     }
@@ -791,7 +1155,10 @@ fn show_small(host: &gtk::Box, v: &Value, on: &Trading, accepted: bool) {
     if all.is_empty() {
         return;
     }
-    let accept = gtk::CheckButton::builder().label("I accept the larger share of a small account each trade risks").active(accepted).build();
+    let accept = gtk::CheckButton::builder()
+        .label("I accept the larger share of a small account each trade risks")
+        .active(accepted)
+        .build();
     let c = card(&[
         &heading("Small account strategies"),
         &quiet(&format!("Equity {} {}. These strategies are held back on an account this small unless you allow them.", json_text(v, "equity"), json_text(&v["account"], "currency"))),
@@ -801,12 +1168,21 @@ fn show_small(host: &gtk::Box, v: &Value, on: &Trading, accepted: bool) {
         let (is, name, id) = (flag(s, "enabled"), json_text(s, "name"), json_text(s, "id"));
         let about = format!(
             "{}. Held back below {} {}. {}.",
-            if flag(s, "eligible") { "Can be allowed" } else { "Not one that can be allowed" },
+            if flag(s, "eligible") {
+                "Can be allowed"
+            } else {
+                "Not one that can be allowed"
+            },
             json_text(s, "threshold_cash"),
             json_text(s, "currency"),
             if is { "✓ Allowed" } else { "Not allowed" }
         );
-        let (o, a, account, h) = (on.clone(), accept.clone(), v["account"].clone(), host.downgrade());
+        let (o, a, account, h) = (
+            on.clone(),
+            accept.clone(),
+            v["account"].clone(),
+            host.downgrade(),
+        );
         let press = button(if is { "Stop allowing" } else { "Allow" }, move || {
             let yes = a.is_active();
             if !is && !yes {
@@ -815,7 +1191,9 @@ fn show_small(host: &gtk::Box, v: &Value, on: &Trading, accepted: bool) {
             let body = json!({ "account": account, "strategy_id": id, "enabled": !is, "expected_enabled": is, "acknowledge": yes });
             let (d, on, o, h) = (app_desk(), o.clone(), o.clone(), h.clone());
             work(
-                move || d.0.core(&on, "PUT", "/execution/low-account-override", Some(&body)),
+                move || {
+                    d.0.core(&on, "PUT", "/execution/low-account-override", Some(&body))
+                },
                 move |r| match r {
                     Ok(v) => {
                         if let Some(h) = h.upgrade() {
@@ -826,7 +1204,13 @@ fn show_small(host: &gtk::Box, v: &Value, on: &Trading, accepted: bool) {
                 },
             );
         });
-        let press = usable(named(press, &format!("{} {name}", if is { "Stop allowing" } else { "Allow" })), is || flag(s, "eligible"));
+        let press = usable(
+            named(
+                press,
+                &format!("{} {name}", if is { "Stop allowing" } else { "Allow" }),
+            ),
+            is || flag(s, "eligible"),
+        );
         c.append(&row(&two(&name, &about), &[&press]));
     }
     host.append(&c);
@@ -835,32 +1219,46 @@ fn show_small(host: &gtk::Box, v: &Value, on: &Trading, accepted: bool) {
 // ---- a prop firm's limits --------------------------------------------------------
 
 pub fn guardian() -> gtk::Widget {
-    let body = with_account("The Guardian keeps an account inside a prop firm’s limits.", |on| {
-        let (d, o, on) = (app_desk(), on.clone(), on.clone());
-        let limits = loaded(
-            "the Guardian",
-            move || {
-                let guard = d.0.core(&o, "GET", "/propguard", None)?;
-                let presets = d.0.core(&o, "GET", "/propguard/presets", None)?;
-                Ok((guard, presets))
-            },
-            {
-                let on = on.clone();
-                move |(g, p), again| limits_of(&on, &g, &p, again)
-            },
-        );
-        let after = if on.account.paper() { "pauses new trades" } else { "disarms" };
-        let close = button("Close everything…", orders::close_everything);
-        let why = quiet("");
-        let (c, w) = (close.clone(), why.clone());
-        watch(&close, move |_, _| {
-            let on = app().desk.now();
-            let can = on.as_ref().is_some_and(|on| on.state.transport_up && !on.account.view_only());
-            c.set_sensitive(can);
-            w.set_text(if can { "" } else if on.is_some_and(|on| on.account.view_only()) { "This account is view only." } else { "The account is not connected right now." });
-            w.set_visible(!can);
-        });
-        stack(
+    let body = with_account(
+        "The Guardian keeps an account inside a prop firm’s limits.",
+        |on| {
+            let (d, o, on) = (app_desk(), on.clone(), on.clone());
+            let limits = loaded(
+                "the Guardian",
+                move || {
+                    let guard = d.0.core(&o, "GET", "/propguard", None)?;
+                    let presets = d.0.core(&o, "GET", "/propguard/presets", None)?;
+                    Ok((guard, presets))
+                },
+                {
+                    let on = on.clone();
+                    move |(g, p), again| limits_of(&on, &g, &p, again)
+                },
+            );
+            let after = if on.account.paper() {
+                "pauses new trades"
+            } else {
+                "disarms"
+            };
+            let close = button("Close everything…", orders::close_everything);
+            let why = quiet("");
+            let (c, w) = (close.clone(), why.clone());
+            watch(&close, move |_, _| {
+                let on = app().desk.now();
+                let can = on
+                    .as_ref()
+                    .is_some_and(|on| on.state.transport_up && !on.account.view_only());
+                c.set_sensitive(can);
+                w.set_text(if can {
+                    ""
+                } else if on.is_some_and(|on| on.account.view_only()) {
+                    "This account is view only."
+                } else {
+                    "The account is not connected right now."
+                });
+                w.set_visible(!can);
+            });
+            stack(
             14,
             &[
                 &card(&[&heading("Prop firm limits"), &limits]),
@@ -868,8 +1266,13 @@ pub fn guardian() -> gtk::Widget {
             ],
         )
         .upcast()
-    });
-    super::kit::page(&[&search(), &quiet("Keeps an account inside a prop firm’s limits. Off until you pick your firm."), &body])
+        },
+    );
+    super::kit::page(&[
+        &search(),
+        &quiet("Keeps an account inside a prop firm’s limits. Off until you pick your firm."),
+        &body,
+    ])
 }
 
 fn gauge(label: &str, used: f64, said: &str) -> gtk::Box {
@@ -878,7 +1281,9 @@ fn gauge(label: &str, used: f64, said: &str) -> gtk::Box {
         bar.remove_offset_value(Some(name));
     }
     bar.set_value(used.clamp(0.0, 100.0));
-    bar.update_property(&[gtk::accessible::Property::Label(&format!("{label}: {said}"))]);
+    bar.update_property(&[gtk::accessible::Property::Label(&format!(
+        "{label}: {said}"
+    ))]);
     stack(4, &[&row(&text(label), &[&strong(said)]), &bar])
 }
 
@@ -891,40 +1296,84 @@ fn limits_of(on: &Trading, g: &Value, presets: &Value, again: &Reload) -> gtk::W
         "blocked" => "■ New trades are blocked",
         _ => "Not checked yet",
     };
-    let all = stack(10, &[&strong(&if active { format!("{level}, using {name} limits.") } else { "Off. Pick your firm to turn it on.".into() })]);
+    let all = stack(
+        10,
+        &[&strong(&if active {
+            format!("{level}, using {name} limits.")
+        } else {
+            "Off. Pick your firm to turn it on.".into()
+        })],
+    );
     if active {
         let part = |label: &str, used: &str, left: &str| {
             let u = num(status, used);
-            gauge(label, u, &format!("{u:.1}%, {} left", money::format(num(status, left), &on.state.currency, false)))
+            gauge(
+                label,
+                u,
+                &format!(
+                    "{u:.1}%, {} left",
+                    money::format(num(status, left), &on.state.currency, false)
+                ),
+            )
         };
-        all.append(&part("Daily loss used", "daily_loss_used_pct", "daily_buffer_cash"));
-        all.append(&part("Total drawdown used", "total_dd_used_pct", "total_buffer_cash"));
+        all.append(&part(
+            "Daily loss used",
+            "daily_loss_used_pct",
+            "daily_buffer_cash",
+        ));
+        all.append(&part(
+            "Total drawdown used",
+            "total_dd_used_pct",
+            "total_buffer_cash",
+        ));
         for why in words(status, "blocked_reasons") {
             all.append(&notice(&[&text(&format!("▲ {why}"))]));
         }
     }
     if presets.is_empty() {
-        all.append(&quiet("The firm limits are worked out from your balance, which is not known yet."));
+        all.append(&quiet(
+            "The firm limits are worked out from your balance, which is not known yet.",
+        ));
     } else {
         let mut seen = BTreeSet::new();
         let keyed: Vec<(String, String, Value)> = presets
             .iter()
             .enumerate()
             .filter_map(|(i, p)| {
-                let label = if flag(p, "enabled") { json_text(p, "preset_name") } else { "Off".into() };
-                seen.insert(label.clone()).then(|| (i.to_string(), label, (*p).clone()))
+                let label = if flag(p, "enabled") {
+                    json_text(p, "preset_name")
+                } else {
+                    "Off".into()
+                };
+                seen.insert(label.clone())
+                    .then(|| (i.to_string(), label, (*p).clone()))
             })
             .collect();
-        let chosen = keyed.iter().find(|k| if active { k.1 == name } else { !flag(&k.2, "enabled") }).map_or(String::new(), |k| k.0.clone());
+        let chosen = keyed
+            .iter()
+            .find(|k| {
+                if active {
+                    k.1 == name
+                } else {
+                    !flag(&k.2, "enabled")
+                }
+            })
+            .map_or(String::new(), |k| k.0.clone());
         let names: Vec<(&str, &str)> = keyed.iter().map(|k| (k.0.as_str(), k.1.as_str())).collect();
         let (c, a, k, on) = (chosen.clone(), again.clone(), keyed.clone(), on.clone());
         all.append(&chips(&names, &chosen, move |v| {
-            let Some((_, label, p)) = k.iter().find(|k| k.0 == v && v != c).cloned() else { return };
+            let Some((_, label, p)) = k.iter().find(|k| k.0 == v && v != c).cloned() else {
+                return;
+            };
             let (d, on, a) = (app_desk(), on.clone(), a.clone());
             run(
                 job(move || {
                     d.0.core(&on, "PUT", "/propguard", Some(&p))?;
-                    Ok(if flag(&p, "enabled") { format!("{label} limits are on. Orders that would break them are refused.") } else { "The Guardian is off.".into() })
+                    Ok(if flag(&p, "enabled") {
+                        format!("{label} limits are on. Orders that would break them are refused.")
+                    } else {
+                        "The Guardian is off.".into()
+                    })
                 }),
                 move |_| a(),
             );

@@ -13,15 +13,18 @@ use std::time::{Duration, Instant};
 
 use super::accounts::app_desk;
 use super::app::{app, watch};
-use super::chart::{Chart, FULL, Heard};
+use super::chart::{Chart, Heard, FULL};
 use super::chart_menu;
-use super::chart_orders::{Orders, pop};
+use super::chart_orders::{pop, Orders};
 use super::kit::*;
-use crate::core::chart_view::{MOST_PANES, Pane as Saved, View};
+use crate::core::chart_view::{Pane as Saved, View, MOST_PANES};
 use crate::core::clock;
-use crate::core::drawings::{Kind as Tool, one_line};
-use crate::core::markets::{Bar, TIMEFRAMES, day_levels, friendly, market_key, now_ms, plain as plain_symbol, same_market, seconds, spoken, with_symbol};
-use crate::core::order_draft::{Kind, kind_at};
+use crate::core::drawings::{one_line, Kind as Tool};
+use crate::core::markets::{
+    day_levels, friendly, market_key, now_ms, plain as plain_symbol, same_market, seconds, spoken,
+    with_symbol, Bar, TIMEFRAMES,
+};
+use crate::core::order_draft::{kind_at, Kind};
 use crate::core::price_axis::{feed_digits, format_price};
 use crate::core::scripts::KEY;
 use crate::service::desk::{Event, Trading};
@@ -115,14 +118,23 @@ pub fn watch_all() {
     let a = app();
     let all: Vec<String> = {
         let s = a.state.borrow();
-        s.panes.iter().chain(s.windows.iter().map(|w| &w.pane)).map(|p| p.symbol.clone()).collect()
+        s.panes
+            .iter()
+            .chain(s.windows.iter().map(|w| &w.pane))
+            .map(|p| p.symbol.clone())
+            .collect()
     };
     a.desk.watch(all);
 }
 
 pub fn page() -> gtk::Widget {
     let n = app().state.borrow().panes.len();
-    let side_by_side = gtk::Box::builder().homogeneous(true).spacing(2).vexpand(true).hexpand(true).build();
+    let side_by_side = gtk::Box::builder()
+        .homogeneous(true)
+        .spacing(2)
+        .vexpand(true)
+        .hexpand(true)
+        .build();
     let panes: Vec<Rc<Pane>> = (0..n).map(|i| Pane::new(Slot::Page(i))).collect();
     // Three: the first is twice as tall. Four: the third goes under the first.
     let columns: &[&[usize]] = match n {
@@ -132,8 +144,15 @@ pub fn page() -> gtk::Widget {
         _ => &[&[0, 2], &[1, 3]],
     };
     for column in columns {
-        let c = gtk::Box::builder().orientation(gtk::Orientation::Vertical).homogeneous(true).spacing(2).build();
-        column.iter().filter_map(|i| panes.get(*i)).for_each(|p| c.append(&p.root));
+        let c = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .homogeneous(true)
+            .spacing(2)
+            .build();
+        column
+            .iter()
+            .filter_map(|i| panes.get(*i))
+            .for_each(|p| c.append(&p.root));
         side_by_side.append(&c);
     }
     watch_all();
@@ -151,7 +170,10 @@ impl Pane {
         let chart = Chart::new();
         let orders = Orders::new(&chart);
         let small = || {
-            let l = gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
+            let l = gtk::Label::builder()
+                .xalign(0.0)
+                .ellipsize(gtk::pango::EllipsizeMode::End)
+                .build();
             l.add_css_class("caption");
             l
         };
@@ -159,17 +181,32 @@ impl Pane {
         market.set_wrap(false);
         market.set_ellipsize(gtk::pango::EllipsizeMode::End);
         let account = small();
-        let market_button = gtk::Button::builder().child(&stack(0, &[&market, &account])).build();
+        let market_button = gtk::Button::builder()
+            .child(&stack(0, &[&market, &account]))
+            .build();
         market_button.add_css_class("flat");
         let frame = strong("");
         let left = small();
-        let frame_button = gtk::Button::builder().child(&stack(0, &[&frame, &left])).build();
+        let frame_button = gtk::Button::builder()
+            .child(&stack(0, &[&frame, &left]))
+            .build();
         frame_button.add_css_class("flat");
         let price = strong("");
         price.set_wrap(false);
         let change = small();
-        let (studies, draw, order, more) = (gtk::Button::with_label("Studies"), gtk::Button::with_label("Draw"), gtk::Button::with_label("+ Order"), named(gtk::Button::from_icon_name("view-more-symbolic"), "More for this chart"));
-        let tools = super::columns::one_or_two_lines(&line(&[&market_button, &frame_button, &stack(0, &[&price, &change])]), &line(&[&studies, &draw, &order, &more]));
+        let (studies, draw, order, more) = (
+            gtk::Button::with_label("Studies"),
+            gtk::Button::with_label("Draw"),
+            gtk::Button::with_label("+ Order"),
+            named(
+                gtk::Button::from_icon_name("view-more-symbolic"),
+                "More for this chart",
+            ),
+        );
+        let tools = super::columns::one_or_two_lines(
+            &line(&[&market_button, &frame_button, &stack(0, &[&price, &change])]),
+            &line(&[&studies, &draw, &order, &more]),
+        );
         tools.add_css_class("bar");
         for b in [&studies, &draw, &order, &more] {
             b.set_valign(gtk::Align::Center);
@@ -178,7 +215,12 @@ impl Pane {
         let says = text("");
         says.set_wrap(false);
         let stop = gtk::Button::with_label("Stop");
-        let (back, next, play, end) = (named(gtk::Button::with_label("‹"), "Back one candle"), named(gtk::Button::with_label("›"), "On one candle"), gtk::Button::with_label("Play"), gtk::Button::with_label("Stop the replay"));
+        let (back, next, play, end) = (
+            named(gtk::Button::with_label("‹"), "Back one candle"),
+            named(gtk::Button::with_label("›"), "On one candle"),
+            gtk::Button::with_label("Play"),
+            gtk::Button::with_label("Stop the replay"),
+        );
         let paces = gtk::DropDown::from_strings(&["1 a second", "3 a second", "10 a second"]);
         paces.update_property(&[gtk::accessible::Property::Label("How fast it plays")]);
         let replay = line(&[&back, &play, &next, &paces, &end]);
@@ -199,16 +241,30 @@ impl Pane {
         message.set_halign(gtk::Align::Center);
         message.set_valign(gtk::Align::Center);
         message.add_css_class("chart-card");
-        let latest = named(gtk::Button::from_icon_name("go-last-symbolic"), "Jump to the latest candle");
-        let fit = named(gtk::Button::with_label("Fit"), "Fit the price scale to the candles");
+        let latest = named(
+            gtk::Button::from_icon_name("go-last-symbolic"),
+            "Jump to the latest candle",
+        );
+        let fit = named(
+            gtk::Button::with_label("Fit"),
+            "Fit the price scale to the candles",
+        );
         let jumps = line(&[&fit, &latest]);
         jumps.set_halign(gtk::Align::End);
         jumps.set_valign(gtk::Align::End);
         jumps.set_margin_end(86);
         jumps.set_margin_bottom(34);
 
-        let over = gtk::Overlay::builder().child(&chart.area).vexpand(true).build();
-        for w in [message.upcast_ref::<gtk::Widget>(), jumps.upcast_ref(), orders.host.upcast_ref(), note.upcast_ref()] {
+        let over = gtk::Overlay::builder()
+            .child(&chart.area)
+            .vexpand(true)
+            .build();
+        for w in [
+            message.upcast_ref::<gtk::Widget>(),
+            jumps.upcast_ref(),
+            orders.host.upcast_ref(),
+            note.upcast_ref(),
+        ] {
             over.add_overlay(w);
         }
         let (top, bottom) = (column(0), column(0));
@@ -297,7 +353,9 @@ impl Pane {
         keys.set_propagation_phase(gtk::PropagationPhase::Bubble);
         let w = Rc::downgrade(&me);
         keys.connect_key_pressed(move |_, key, _, _| {
-            let Some(m) = w.upgrade().filter(|_| key == gtk::gdk::Key::Escape) else { return glib::Propagation::Proceed };
+            let Some(m) = w.upgrade().filter(|_| key == gtk::gdk::Key::Escape) else {
+                return glib::Propagation::Proceed;
+            };
             if !m.s.borrow().picking.is_empty() {
                 m.stop_picking();
             } else if !m.orders.clear() {
@@ -323,7 +381,11 @@ impl Pane {
         let s = a.state.borrow();
         let mine = match self.at {
             Slot::Page(i) => s.panes.get(i).cloned(),
-            Slot::Window(id) => s.windows.iter().find(|w| w.id == id).map(|w| w.pane.clone()),
+            Slot::Window(id) => s
+                .windows
+                .iter()
+                .find(|w| w.id == id)
+                .map(|w| w.pane.clone()),
         };
         mine.unwrap_or_default()
     }
@@ -333,7 +395,11 @@ impl Pane {
         app().change(|s| {
             let p = match self.at {
                 Slot::Page(i) => s.panes.get_mut(i),
-                Slot::Window(id) => s.windows.iter_mut().find(|w| w.id == id).map(|w| &mut w.pane),
+                Slot::Window(id) => s
+                    .windows
+                    .iter_mut()
+                    .find(|w| w.id == id)
+                    .map(|w| &mut w.pane),
             };
             if let Some(p) = p {
                 f(p);
@@ -436,23 +502,39 @@ impl Pane {
             self.chart.set_day(None);
             self.chart.set_quote(None, false);
             self.chart.set_compare(None);
-            self.chart.set_drawings(app().drawings_for(&market_key(&p.symbol)));
+            self.chart
+                .set_drawings(app().drawings_for(&market_key(&p.symbol)));
             self.show_copied();
-            self.message(&format!("Loading {} candles{}…", friendly(&p.symbol), if broker { " for this account" } else { "" }), false);
+            self.message(
+                &format!(
+                    "Loading {} candles{}…",
+                    friendly(&p.symbol),
+                    if broker { " for this account" } else { "" }
+                ),
+                false,
+            );
             self.load_compare();
         }
         let (me, q) = (self.me.clone(), p.clone());
         work(
             move || {
                 let day = std::thread::scope(|t| {
-                    let days = t.spawn(|| if q.timeframe == "D1" { Ok(vec![]) } else { d.0.bars(&q.symbol, "D1", 10, None) });
+                    let days = t.spawn(|| {
+                        if q.timeframe == "D1" {
+                            Ok(vec![])
+                        } else {
+                            d.0.bars(&q.symbol, "D1", 10, None)
+                        }
+                    });
                     let bars = d.0.bars(&q.symbol, &q.timeframe, BARS, None);
                     (bars, days.join().unwrap_or_else(|_| Ok(vec![])))
                 });
                 day
             },
             move |(bars, days)| {
-                let Some(m) = me.upgrade().filter(|m| m.s.borrow().load == mine) else { return };
+                let Some(m) = me.upgrade().filter(|m| m.s.borrow().load == mine) else {
+                    return;
+                };
                 m.arrived(&p, bars, days.unwrap_or_default(), fresh);
             },
         );
@@ -460,7 +542,11 @@ impl Pane {
 
     fn arrived(&self, p: &Saved, bars: Result<Vec<Bar>, String>, days: Vec<Bar>, fresh: bool) {
         let name = friendly(&p.symbol);
-        let whose = if self.s.borrow().broker { "This account" } else { "The price feed" };
+        let whose = if self.s.borrow().broker {
+            "This account"
+        } else {
+            "The price feed"
+        };
         let again = |s: u64| Some(Instant::now() + Duration::from_secs(s));
         let mut bars = match bars {
             Ok(b) if !b.is_empty() => b,
@@ -472,8 +558,13 @@ impl Pane {
                 if !shown {
                     self.message(
                         &match other {
-                            Ok(_) => format!("{whose} has no {} candles for {name} right now.", p.timeframe),
-                            Err(e) => format!("Could not load {name} candles. {e} Trying again shortly."),
+                            Ok(_) => format!(
+                                "{whose} has no {} candles for {name} right now.",
+                                p.timeframe
+                            ),
+                            Err(e) => {
+                                format!("Could not load {name} candles. {e} Trying again shortly.")
+                            }
                         },
                         true,
                     );
@@ -484,22 +575,44 @@ impl Pane {
         let tf = seconds(&p.timeframe);
         // Candles already here that are older than what came are kept.
         if !fresh {
-            let have = if self.s.borrow().replay.is_some() { self.s.borrow().all.clone() } else { self.chart.bars() };
+            let have = if self.s.borrow().replay.is_some() {
+                self.s.borrow().all.clone()
+            } else {
+                self.chart.bars()
+            };
             let first = bars[0].time;
             let mut all: Vec<Bar> = have.into_iter().filter(|b| b.time < first).collect();
             all.append(&mut bars);
             bars = all;
         }
         let d = &app().desk;
-        let broker_digits = d.now().filter(|_| self.s.borrow().broker).and_then(|on| Some(on.state.digits(&on.state.broker_symbol(&p.symbol)?)));
-        let digits = broker_digits.unwrap_or_else(|| feed_digits(&bars[bars.len().saturating_sub(200)..].iter().flat_map(|b| [b.open, b.high, b.low, b.close]).collect::<Vec<_>>()));
-        let days = if p.timeframe == "D1" { bars.clone() } else { days };
+        let broker_digits = d
+            .now()
+            .filter(|_| self.s.borrow().broker)
+            .and_then(|on| Some(on.state.digits(&on.state.broker_symbol(&p.symbol)?)));
+        let digits = broker_digits.unwrap_or_else(|| {
+            feed_digits(
+                &bars[bars.len().saturating_sub(200)..]
+                    .iter()
+                    .flat_map(|b| [b.open, b.high, b.low, b.close])
+                    .collect::<Vec<_>>(),
+            )
+        });
+        let days = if p.timeframe == "D1" {
+            bars.clone()
+        } else {
+            days
+        };
         {
             let mut s = self.s.borrow_mut();
             s.ok = true;
             // A quiet look again puts right anything the prices missed.
             s.refresh_at = again(60);
-            s.prev_close = if days.len() > 1 { days[days.len() - 2].close } else { 0.0 };
+            s.prev_close = if days.len() > 1 {
+                days[days.len() - 2].close
+            } else {
+                0.0
+            };
         }
         self.chart.set_day(day_levels(&days));
         self.message.set_visible(false);
@@ -550,7 +663,9 @@ impl Pane {
     /// The oldest candle is on screen: the ones before it are fetched.
     fn older(&self) {
         let p = self.saved();
-        let Some(first) = self.chart.first_time() else { return };
+        let Some(first) = self.chart.first_time() else {
+            return;
+        };
         {
             let mut s = self.s.borrow_mut();
             if s.older || s.first_known || s.replay.is_some() || !s.ok {
@@ -590,7 +705,8 @@ impl Pane {
 
     fn show_copied(&self) {
         let p = self.saved();
-        self.chart.set_copied(app().desk.copied(&market_key(&p.symbol), &p.timeframe));
+        self.chart
+            .set_copied(app().desk.copied(&market_key(&p.symbol), &p.timeframe));
     }
 
     pub fn heard(&self, e: &Event) {
@@ -603,7 +719,10 @@ impl Pane {
             }
             Event::Changed => {
                 let d = &app().desk;
-                let (broker, account) = (d.shows_broker(), d.active().map(|a| a.id).unwrap_or_default());
+                let (broker, account) = (
+                    d.shows_broker(),
+                    d.active().map(|a| a.id).unwrap_or_default(),
+                );
                 let other = {
                     let s = self.s.borrow();
                     s.broker != broker || broker && s.account != account
@@ -633,13 +752,30 @@ impl Pane {
         let p = self.saved();
         let digits = self.chart.digits();
         let q = app().desk.quote(&p.symbol);
-        let last = q.as_ref().map(|q| q.bid).or_else(|| self.chart.bars().last().map(|b| b.close)).unwrap_or(0.0);
+        let last = q
+            .as_ref()
+            .map(|q| q.bid)
+            .or_else(|| self.chart.bars().last().map(|b| b.close))
+            .unwrap_or(0.0);
         if last <= 0.0 || self.s.borrow().replay.is_some() {
-            self.price.set_text(if self.s.borrow().replay.is_some() { "Replay" } else { "—" });
+            self.price.set_text(if self.s.borrow().replay.is_some() {
+                "Replay"
+            } else {
+                "—"
+            });
             return self.change.set_text("");
         }
         self.price.set_text(&format_price(last, digits));
-        self.price.set_tooltip_text(Some(&q.map_or("The last candle’s close. There is no live price now.".to_string(), |q| format!("Bid {} · Ask {}", format_price(q.bid, digits), format_price(q.ask, digits)))));
+        self.price.set_tooltip_text(Some(&q.map_or(
+            "The last candle’s close. There is no live price now.".to_string(),
+            |q| {
+                format!(
+                    "Bid {} · Ask {}",
+                    format_price(q.bid, digits),
+                    format_price(q.ask, digits)
+                )
+            },
+        )));
         let close = self.s.borrow().prev_close;
         if close <= 0.0 {
             return self.change.set_text("");
@@ -648,8 +784,17 @@ impl Pane {
         let amount = format_price(by.abs(), digits);
         // Too small to show at this market's digits is no move: no arrow, no sign.
         let flat = amount.chars().all(|c| "0.".contains(c));
-        let (mark, sign) = if flat { ("", "") } else if by > 0.0 { ("▲ ", "+") } else { ("▼ ", "−") };
-        self.change.set_text(&format!("{mark}{sign}{amount} ({sign}{:.2}%)", (by / close * 100.0).abs()));
+        let (mark, sign) = if flat {
+            ("", "")
+        } else if by > 0.0 {
+            ("▲ ", "+")
+        } else {
+            ("▼ ", "−")
+        };
+        self.change.set_text(&format!(
+            "{mark}{sign}{amount} ({sign}{:.2}%)",
+            (by / close * 100.0).abs()
+        ));
         paint(&self.change, if flat { 0.0 } else { by.signum() });
     }
 
@@ -661,7 +806,8 @@ impl Pane {
         let left = last + tf - now;
         let on = (1..=tf).contains(&left) && self.s.borrow().replay.is_none();
         // A closed market has no candle counting down.
-        self.left.set_text(&if on { clock::left(left) } else { "–".into() });
+        self.left
+            .set_text(&if on { clock::left(left) } else { "–".into() });
         let due = |t: Option<Instant>| t.is_some_and(|t| t <= Instant::now());
         let (refresh, compare) = {
             let s = self.s.borrow();
@@ -685,7 +831,10 @@ impl Pane {
     /// Another market's answers never stay on this one's candles.
     fn forget_scripts(&self) {
         let turn = self.scripts.borrow().turn + 1;
-        self.scripts.replace(Scripts { turn, ..Scripts::default() });
+        self.scripts.replace(Scripts {
+            turn,
+            ..Scripts::default()
+        });
         self.chart.set_scripts(vec![]);
     }
 
@@ -696,8 +845,17 @@ impl Pane {
         let p = self.saved();
         let all = super::scripts::to_draw();
         let bars = self.chart.bars();
-        let Some(last) = bars.last().copied().filter(|_| bars.len() > 20) else { return };
-        let candle = format!("{} {} {} {} {}", super::scripts::version(), p.symbol, p.timeframe, bars.len(), last.time);
+        let Some(last) = bars.last().copied().filter(|_| bars.len() > 20) else {
+            return;
+        };
+        let candle = format!(
+            "{} {} {} {} {}",
+            super::scripts::version(),
+            p.symbol,
+            p.timeframe,
+            bars.len(),
+            last.time
+        );
         let price = format!("{candle} {}", last.close);
         let (turn, new) = {
             let mut s = self.scripts.borrow_mut();
@@ -710,7 +868,10 @@ impl Pane {
                 return;
             }
             let new = s.candle != candle;
-            if s.busy || s.price == price || !new && s.at.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
+            if s.busy
+                || s.price == price
+                || !new && s.at.is_some_and(|t| t.elapsed() < Duration::from_secs(5))
+            {
                 return;
             }
             s.busy = true;
@@ -718,12 +879,20 @@ impl Pane {
             (s.turn, new)
         };
         let (d, me) = (app_desk(), self.me.clone());
-        let ask: Vec<super::scripts::Drawn> = all.iter().filter(|s| new || s.source.is_some()).cloned().collect();
+        let ask: Vec<super::scripts::Drawn> = all
+            .iter()
+            .filter(|s| new || s.source.is_some())
+            .cloned()
+            .collect();
         work(
-            move || ask.into_iter().map(|s| {
-                let v = super::scripts::answer(&d.0, &s, &p.symbol, &p.timeframe, &bars);
-                (s, v)
-            }).collect::<Vec<_>>(),
+            move || {
+                ask.into_iter()
+                    .map(|s| {
+                        let v = super::scripts::answer(&d.0, &s, &p.symbol, &p.timeframe, &bars);
+                        (s, v)
+                    })
+                    .collect::<Vec<_>>()
+            },
             move |fresh| {
                 let Some(m) = me.upgrade() else { return };
                 {
@@ -737,7 +906,10 @@ impl Pane {
                         had.retain(|h| h.0.id != k.id);
                         had.push((k, Rc::new(v)));
                     }
-                    s.answers = all.iter().filter_map(|a| had.iter().find(|h| h.0.id == a.id).cloned()).collect();
+                    s.answers = all
+                        .iter()
+                        .filter_map(|a| had.iter().find(|h| h.0.id == a.id).cloned())
+                        .collect();
                 }
                 m.show_scripts();
             },
@@ -746,17 +918,31 @@ impl Pane {
 
     fn show_scripts(&self) {
         let v = self.view();
-        let all = self.scripts.borrow().answers.iter().filter(|a| !v.is_hidden(&format!("{KEY}{}", a.0.id))).map(|a| (a.0.id.clone(), a.0.title.clone(), a.1.clone())).collect();
+        let all = self
+            .scripts
+            .borrow()
+            .answers
+            .iter()
+            .filter(|a| !v.is_hidden(&format!("{KEY}{}", a.0.id)))
+            .map(|a| (a.0.id.clone(), a.0.title.clone(), a.1.clone()))
+            .collect();
         self.chart.set_scripts(all);
     }
 
     /// The scripts here, each with what it last answered.
     pub fn script_answers(&self) -> Vec<(super::scripts::Drawn, Option<Rc<Value>>)> {
         let s = self.scripts.borrow();
-        super::scripts::to_draw().into_iter().map(|d| {
-            let a = s.answers.iter().find(|a| a.0.id == d.id).map(|a| a.1.clone());
-            (d, a)
-        }).collect()
+        super::scripts::to_draw()
+            .into_iter()
+            .map(|d| {
+                let a = s
+                    .answers
+                    .iter()
+                    .find(|a| a.0.id == d.id)
+                    .map(|a| a.1.clone());
+                (d, a)
+            })
+            .collect()
     }
 
     // ---- what is done on it -------------------------------------------------
@@ -815,34 +1001,61 @@ impl Pane {
 
     /// Changes what a drawing says. Emptied, a line only loses its label.
     pub fn change_words(&self, id: &str) {
-        let Some(d) = self.chart.drawings(|s| s.items.iter().find(|d| d.id == id).cloned()) else { return };
+        let Some(d) = self
+            .chart
+            .drawings(|s| s.items.iter().find(|d| d.id == id).cloned())
+        else {
+            return;
+        };
         let (me, id, needs) = (self.me.clone(), id.to_string(), d.kind == Tool::Text);
-        words_form(if needs { "Words on the chart" } else { "Label on this drawing" }, &d.words, move |s| {
-            if let Some(m) = me.upgrade() {
-                m.chart.drawings(|set| {
-                    if let Some(d) = set.items.iter().find(|d| d.id == id).cloned() {
-                        set.replace(crate::core::drawings::Drawing { words: s, ..d });
-                    }
-                });
-                m.keep_drawings();
-                m.show_note();
-            }
-            Ok(())
-        });
+        words_form(
+            if needs {
+                "Words on the chart"
+            } else {
+                "Label on this drawing"
+            },
+            &d.words,
+            move |s| {
+                if let Some(m) = me.upgrade() {
+                    m.chart.drawings(|set| {
+                        if let Some(d) = set.items.iter().find(|d| d.id == id).cloned() {
+                            set.replace(crate::core::drawings::Drawing { words: s, ..d });
+                        }
+                    });
+                    m.keep_drawings();
+                    m.show_note();
+                }
+                Ok(())
+            },
+        );
     }
 
     fn markets(&self, at: &gtk::Button) {
-        let search = gtk::SearchEntry::builder().placeholder_text("Find a market").build();
+        let search = gtk::SearchEntry::builder()
+            .placeholder_text("Find a market")
+            .build();
         let list = gtk::ListBox::new();
         list.set_selection_mode(gtk::SelectionMode::None);
         list.add_css_class("navigation-sidebar");
         let account = {
             let a = app().desk.active();
-            let words = a.as_ref().map_or("No account in use".to_string(), |a| format!("{}, {}", a.name, a.kind()));
-            row(&two("Account", &words), &[&go_button(if a.is_some() { "Switch" } else { "Add one" }, "/settings/accounts")])
+            let words = a.as_ref().map_or("No account in use".to_string(), |a| {
+                format!("{}, {}", a.name, a.kind())
+            });
+            row(
+                &two("Account", &words),
+                &[&go_button(
+                    if a.is_some() { "Switch" } else { "Add one" },
+                    "/settings/accounts",
+                )],
+            )
         };
         let foot = wrapped(&[&go_button("Edit your markets…", "/markets")]);
-        let scroll = gtk::ScrolledWindow::builder().child(&list).hscrollbar_policy(gtk::PolicyType::Never).min_content_height(320).build();
+        let scroll = gtk::ScrolledWindow::builder()
+            .child(&list)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .min_content_height(320)
+            .build();
         let body = stack(8, &[&account, &search, &scroll, &foot]);
         body.set_width_request(320);
         let p = pop(at, &body);
@@ -852,11 +1065,18 @@ impl Pane {
             let (list, shown, search) = (list.clone(), shown.clone(), search.clone());
             move || {
                 let typed = search.text().trim().to_lowercase();
-                let all: Vec<String> = known_markets().into_iter().filter(|s| typed.is_empty() || with_symbol(s).to_lowercase().contains(&typed)).collect();
+                let all: Vec<String> = known_markets()
+                    .into_iter()
+                    .filter(|s| typed.is_empty() || with_symbol(s).to_lowercase().contains(&typed))
+                    .collect();
                 list.remove_all();
                 for s in &all {
                     let on = *s == now;
-                    list.append(&text(&format!("{}{}", if on { "✓ " } else { "" }, with_symbol(s))));
+                    list.append(&text(&format!(
+                        "{}{}",
+                        if on { "✓ " } else { "" },
+                        with_symbol(s)
+                    )));
                 }
                 if all.is_empty() {
                     list.append(&quiet("No market here has that name."));
@@ -886,18 +1106,27 @@ impl Pane {
         let p = pop(at, &body);
         for tf in TIMEFRAMES {
             let (me, shut) = (self.me.clone(), p.clone());
-            let b = link(&format!("{}{tf}, {}", if tf == now { "✓ " } else { "" }, spoken(tf)), move || {
-                shut.popdown();
-                if let Some(m) = me.upgrade().filter(|m| m.saved().timeframe != tf) {
-                    m.show_frame(tf);
-                }
-            });
+            let b = link(
+                &format!("{}{tf}, {}", if tf == now { "✓ " } else { "" }, spoken(tf)),
+                move || {
+                    shut.popdown();
+                    if let Some(m) = me.upgrade().filter(|m| m.saved().timeframe != tf) {
+                        m.show_frame(tf);
+                    }
+                },
+            );
             body.append(&b);
         }
     }
 
     fn order_kinds(&self, at: &gtk::Button) {
-        let body = stack(8, &[&heading("Order at a price"), &quiet("Choose one, then press the chart at your price.")]);
+        let body = stack(
+            8,
+            &[
+                &heading("Order at a price"),
+                &quiet("Choose one, then press the chart at your price."),
+            ],
+        );
         body.set_width_request(320);
         let p = pop(at, &body);
         let blocked = self.orders.blocked();
@@ -909,7 +1138,10 @@ impl Pane {
         ] {
             let (me, shut) = (self.me.clone(), p.clone());
             let words = format!("{} {}", if buy { "▲ Buy" } else { "▼ Sell" }, kind.words());
-            let b = gtk::Button::builder().child(&two(&words, when)).sensitive(blocked.is_none()).build();
+            let b = gtk::Button::builder()
+                .child(&two(&words, when))
+                .sensitive(blocked.is_none())
+                .build();
             b.connect_clicked(move |_| {
                 shut.popdown();
                 if let Some(m) = me.upgrade() {
@@ -921,9 +1153,14 @@ impl Pane {
         if let Some((why, _)) = blocked {
             body.append(&text(&why));
         }
-        body.append(&quiet("Quicker still: drag Buy or Sell onto the chart and let go at your price."));
+        body.append(&quiet(
+            "Quicker still: drag Buy or Sell onto the chart and let go at your price.",
+        ));
         let market = self.saved().symbol;
-        body.append(&link("Full ticket, with stop limit and expiry", move || app().go(&format!("/trade/new?{market}"))));
+        body.append(&link(
+            "Full ticket, with stop limit and expiry",
+            move || app().go(&format!("/trade/new?{market}")),
+        ));
     }
 
     fn pick_price(&self, buy: bool, kind: Kind) {
@@ -943,9 +1180,19 @@ impl Pane {
         let me = self.me.clone();
         self.chart.pick(move |_, price| {
             let Some(m) = me.upgrade() else { return };
-            if m.orders.quote().is_some_and(|q| kind_at(buy, price, &q) != kind) {
+            if m.orders
+                .quote()
+                .is_some_and(|q| kind_at(buy, price, &q) != kind)
+            {
                 // Still picking: the next press is another try.
-                m.s.borrow_mut().picking = format!("A {words} goes {} the price now. Press again.", if (kind == Kind::Limit) == buy { "below" } else { "above" });
+                m.s.borrow_mut().picking = format!(
+                    "A {words} goes {} the price now. Press again.",
+                    if (kind == Kind::Limit) == buy {
+                        "below"
+                    } else {
+                        "above"
+                    }
+                );
                 return m.wait_for_price(buy, kind, words);
             }
             m.stop_picking();
@@ -980,26 +1227,59 @@ impl Pane {
         if let Some(q) = self.orders.quote() {
             let can = self.orders.blocked().is_none();
             for buy in [true, false] {
-                let words = format!("{} {} at {at}", if buy { "▲ Buy" } else { "▼ Sell" }, kind_at(buy, price, &q).words());
-                add(&words, can, Box::new(move |m| m.orders.start(buy, Some(price), true)));
+                let words = format!(
+                    "{} {} at {at}",
+                    if buy { "▲ Buy" } else { "▼ Sell" },
+                    kind_at(buy, price, &q).words()
+                );
+                add(
+                    &words,
+                    can,
+                    Box::new(move |m| m.orders.start(buy, Some(price), true)),
+                );
             }
         }
         let signed = app().desk.signed_in();
-        add(&format!("Price alert at {at}{}", if signed { "" } else { " (sign in first)" }), signed, Box::new(move |m| m.add_alert(price)));
+        add(
+            &format!(
+                "Price alert at {at}{}",
+                if signed { "" } else { " (sign in first)" }
+            ),
+            signed,
+            Box::new(move |m| m.add_alert(price)),
+        );
         add("Fit the price scale", true, Box::new(|m| m.chart.fit()));
-        add("Jump to the latest candle", true, Box::new(|m| m.chart.latest()));
+        add(
+            "Jump to the latest candle",
+            true,
+            Box::new(|m| m.chart.latest()),
+        );
     }
 
     fn add_alert(&self, price: f64) {
         let symbol = self.saved().symbol;
-        let (draft, d) = (crate::core::alerts::Form::new(&symbol, Some(price)).to_draft(), app_desk());
-        let words = format!("Alert set for {} at {}.", friendly(&symbol), format_price(price, self.chart.digits()));
+        let (draft, d) = (
+            crate::core::alerts::Form::new(&symbol, Some(price)).to_draft(),
+            app_desk(),
+        );
+        let words = format!(
+            "Alert set for {} at {}.",
+            friendly(&symbol),
+            format_price(price, self.chart.digits())
+        );
         let me = self.me.clone();
-        run(job(move || d.0.save_alert(None, &draft).map(|()| words).map_err(|e| format!("The alert was not set. {e}"))), move |_| {
-            if let Some(m) = me.upgrade() {
-                m.orders.refresh();
-            }
-        });
+        run(
+            job(move || {
+                d.0.save_alert(None, &draft)
+                    .map(|()| words)
+                    .map_err(|e| format!("The alert was not set. {e}"))
+            }),
+            move |_| {
+                if let Some(m) = me.upgrade() {
+                    m.orders.refresh();
+                }
+            },
+        );
     }
 
     // ---- the note at the top ------------------------------------------------
@@ -1017,17 +1297,24 @@ impl Pane {
         let s = self.s.borrow();
         let chosen = self.chart.chosen();
         let words = match self.chart.tool() {
-            Some(Tool::Trend) => "Drag from one end of the line to the other. Esc to cancel.".to_string(),
+            Some(Tool::Trend) => {
+                "Drag from one end of the line to the other. Esc to cancel.".to_string()
+            }
             Some(Tool::Horizontal) => "Press the price for the level. Esc to cancel.".into(),
             Some(Tool::Rectangle) => "Drag from one corner to the other. Esc to cancel.".into(),
-            Some(Tool::Fibonacci) => "Drag from the start of the move to its end. Esc to cancel.".into(),
+            Some(Tool::Fibonacci) => {
+                "Drag from the start of the move to its end. Esc to cancel.".into()
+            }
             Some(Tool::Text) => "Press where the words should go. Esc to cancel.".into(),
             None if !s.picking.is_empty() => s.picking.clone(),
             None if chosen.is_some() => "Drawing picked. Drag it, or press Delete.".into(),
-            None => s.replay.map_or(String::new(), |t| format!("Replay: {}", when(t))),
+            None => s
+                .replay
+                .map_or(String::new(), |t| format!("Replay: {}", when(t))),
         };
         self.says.set_text(&words);
-        self.stop.set_visible(!s.picking.is_empty() || self.chart.tool().is_some());
+        self.stop
+            .set_visible(!s.picking.is_empty() || self.chart.tool().is_some());
         self.stop.set_label("Cancel");
         self.replay.set_visible(s.replay.is_some());
         self.note.set_visible(!words.is_empty());
@@ -1096,13 +1383,19 @@ impl Pane {
             return;
         }
         let (me, mine) = (self.me.clone(), self.run.get());
-        glib::timeout_add_local(Duration::from_millis(u64::from(self.pace.get())), move || match me.upgrade().filter(|m| m.run.get() == mine && m.playing.get()) {
-            Some(m) => {
-                m.step(1);
-                glib::ControlFlow::Continue
-            }
-            None => glib::ControlFlow::Break,
-        });
+        glib::timeout_add_local(
+            Duration::from_millis(u64::from(self.pace.get())),
+            move || match me
+                .upgrade()
+                .filter(|m| m.run.get() == mine && m.playing.get())
+            {
+                Some(m) => {
+                    m.step(1);
+                    glib::ControlFlow::Continue
+                }
+                None => glib::ControlFlow::Break,
+            },
+        );
     }
 
     fn leave_replay(&self) -> bool {
@@ -1122,7 +1415,12 @@ impl Pane {
     pub fn end_replay(&self) {
         let all = self.s.borrow().all.clone();
         if self.leave_replay() {
-            self.chart.set_bars(all, seconds(&self.saved().timeframe), self.chart.digits(), false);
+            self.chart.set_bars(
+                all,
+                seconds(&self.saved().timeframe),
+                self.chart.digits(),
+                false,
+            );
             self.chart.latest();
             self.price_now(&self.saved().symbol);
             self.load(false);
@@ -1187,7 +1485,17 @@ fn words_form(title: &str, now: &str, set: impl Fn(String) -> Result<(), String>
         set(s)?;
         Ok(job(|| Ok(String::new())))
     };
-    form(title, &all, if new && !label { "Put them on the chart" } else { "Save" }, make, || ());
+    form(
+        title,
+        &all,
+        if new && !label {
+            "Put them on the chart"
+        } else {
+            "Save"
+        },
+        make,
+        || (),
+    );
     e.grab_focus();
 }
 

@@ -3,8 +3,11 @@
 use gtk::prelude::*;
 use gtk4 as gtk;
 
-use super::{accounts, admin, ai, chart_page, history, home, journal, learn, markets, monitor, replay, rules, scripts, settings, shared, signals, strategies, ticket, trades};
 use super::kit::*;
+use super::{
+    accounts, admin, ai, chart_page, history, home, journal, learn, markets, monitor, replay,
+    rules, scripts, settings, shared, signals, strategies, ticket, trades,
+};
 
 pub fn build(path: &str, what: &str) -> gtk::Widget {
     match path {
@@ -50,6 +53,10 @@ pub fn build(path: &str, what: &str) -> gtk::Widget {
         _ if path.starts_with("/scripts/studio/") => scripts::studio(&path[16..]),
         _ if path.starts_with("/training/") => learn::track(&path[10..]),
         _ if path.starts_with("/journal/") => journal::entry_page(&path[9..]),
-        _ => page(&[&card(&[&heading("There is no page here"), &wrapped(&[&go_button("Go to Home", "/")])])]).upcast(),
+        _ => page(&[&card(&[
+            &heading("There is no page here"),
+            &wrapped(&[&go_button("Go to Home", "/")]),
+        ])])
+        .upcast(),
     }
 }

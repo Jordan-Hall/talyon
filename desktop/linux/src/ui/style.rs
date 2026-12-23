@@ -1,11 +1,15 @@
 //! The app's colours over libadwaita's own, from the same values as every app.
 
-use crate::core::colours::{Palette, colours};
+use crate::core::colours::{colours, Palette};
 
 pub fn css(dark: bool, palette: Palette) -> String {
     let c = colours(dark, palette);
     let h = |v: u32| format!("#{v:06x}");
-    let (accent, on_accent) = if dark { ("#D9A441", "#0B0F14") } else { ("#8A6212", "#FFFFFF") };
+    let (accent, on_accent) = if dark {
+        ("#D9A441", "#0B0F14")
+    } else {
+        ("#8A6212", "#FFFFFF")
+    };
     let high = if dark { "#212B37" } else { "#E9EDF2" };
     format!(
         "@define-color window_bg_color {bg};@define-color window_fg_color {fg};@define-color view_bg_color {surface};@define-color view_fg_color {fg};

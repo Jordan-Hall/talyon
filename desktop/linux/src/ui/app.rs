@@ -93,7 +93,11 @@ pub fn run_with(args: &[impl AsRef<str>]) -> glib::ExitCode {
         eprintln!("Could not find your home folder, so there is nowhere to keep your accounts.");
         return glib::ExitCode::FAILURE;
     };
-    let id = if gio::Application::id_is_valid(&brand.app_id) { brand.app_id.clone() } else { "com.talyon.desktop".into() };
+    let id = if gio::Application::id_is_valid(&brand.app_id) {
+        brand.app_id.clone()
+    } else {
+        "com.talyon.desktop".into()
+    };
     let gtk_app = adw::Application::builder().application_id(id).build();
     gtk_app.connect_activate(move |a| {
         // Started again while it is open: the one window comes forward.
@@ -116,9 +120,17 @@ pub fn run_with(args: &[impl AsRef<str>]) -> glib::ExitCode {
 
 fn open(gtk_app: &adw::Application, root: PathBuf) {
     let brand = brand::load();
-    let usual = AppState { palette: if brand.colour_blind_default { Palette::ColourBlind } else { Palette::Standard }, ..AppState::default() };
+    let usual = AppState {
+        palette: if brand.colour_blind_default {
+            Palette::ColourBlind
+        } else {
+            Palette::Standard
+        },
+        ..AppState::default()
+    };
     let file = root.join("state.json");
-    let state = std::fs::read_to_string(&file).map_or_else(|_| usual.clone(), |s| AppState::read(&s, &usual));
+    let state = std::fs::read_to_string(&file)
+        .map_or_else(|_| usual.clone(), |s| AppState::read(&s, &usual));
     let (tx, rx) = async_channel::unbounded::<Event>();
     let secrets = Arc::new(Keyring::new(&brand.app_id));
     let desk = Desk::new(
@@ -132,10 +144,20 @@ fn open(gtk_app: &adw::Application, root: PathBuf) {
     );
 
     super::accounts::keep_desk(desk.clone());
-    let window = adw::ApplicationWindow::builder().application(gtk_app).title(&desk.brand.name).default_width(state.window.0).default_height(state.window.1).width_request(380).height_request(460).build();
+    let window = adw::ApplicationWindow::builder()
+        .application(gtk_app)
+        .title(&desk.brand.name)
+        .default_width(state.window.0)
+        .default_height(state.window.1)
+        .width_request(380)
+        .height_request(460)
+        .build();
     let side = gtk::ListBox::new();
     side.add_css_class("navigation-sidebar");
-    let title = gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
+    let title = gtk::Label::builder()
+        .xalign(0.0)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .build();
     title.add_css_class("place-title");
     let back = named(gtk::Button::from_icon_name("go-previous-symbolic"), "Back");
     let tabs = gtk::Box::new(gtk::Orientation::Horizontal, 2);
@@ -143,7 +165,11 @@ fn open(gtk_app: &adw::Application, root: PathBuf) {
     let toasts = adw::ToastOverlay::new();
     let css = gtk::CssProvider::new();
     if let Some(d) = gdk::Display::default() {
-        gtk::style_context_add_provider_for_display(&d, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        gtk::style_context_add_provider_for_display(
+            &d,
+            &css,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
     }
     let me = Rc::new(App {
         desk,
@@ -169,7 +195,8 @@ fn open(gtk_app: &adw::Application, root: PathBuf) {
         synced: RefCell::new(None),
         leaving: Cell::new(false),
     });
-    APP.with(|a| a.set(me.clone())).unwrap_or_else(|_| unreachable!("one window"));
+    APP.with(|a| a.set(me.clone()))
+        .unwrap_or_else(|_| unreachable!("one window"));
     me.look();
     adw::StyleManager::default().connect_dark_notify(|_| app().look());
 
@@ -181,24 +208,46 @@ fn open(gtk_app: &adw::Application, root: PathBuf) {
     head.set_title_widget(Some(&name));
     let left = adw::ToolbarView::new();
     left.add_top_bar(&head);
-    left.set_content(Some(&stack(4, &[&super::accounts::switcher(), &gtk::ScrolledWindow::builder().vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).child(&side).build()])));
+    left.set_content(Some(&stack(
+        4,
+        &[
+            &super::accounts::switcher(),
+            &gtk::ScrolledWindow::builder()
+                .vexpand(true)
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .child(&side)
+                .build(),
+        ],
+    )));
     // The page.
     let top = adw::HeaderBar::new();
     top.set_show_title(false);
     // In a narrow window the places are a page of their own. GTK's arrow to
     // them looks the same as the one for the page before.
     top.set_show_back_button(false);
-    let places = named(gtk::Button::from_icon_name("open-menu-symbolic"), "All the places");
+    let places = named(
+        gtk::Button::from_icon_name("open-menu-symbolic"),
+        "All the places",
+    );
     top.pack_start(&places);
     top.pack_start(&back);
     top.pack_start(&title);
-    let find = named(gtk::Button::from_icon_name("system-search-symbolic"), "Find a page or a setting (Ctrl+K)");
+    let find = named(
+        gtk::Button::from_icon_name("system-search-symbolic"),
+        "Find a page or a setting (Ctrl+K)",
+    );
     find.connect_clicked(|_| super::settings::finder());
     top.pack_end(&find);
     let right = adw::ToolbarView::new();
     right.add_top_bar(&top);
-    let strip = gtk::ScrolledWindow::builder().vscrollbar_policy(gtk::PolicyType::Never).hscrollbar_policy(gtk::PolicyType::External).child(&tabs).build();
-    tabs.bind_property("visible", &strip, "visible").sync_create().build();
+    let strip = gtk::ScrolledWindow::builder()
+        .vscrollbar_policy(gtk::PolicyType::Never)
+        .hscrollbar_policy(gtk::PolicyType::External)
+        .child(&tabs)
+        .build();
+    tabs.bind_property("visible", &strip, "visible")
+        .sync_create()
+        .build();
     right.add_top_bar(&strip);
     right.set_content(Some(&host));
 
@@ -211,17 +260,29 @@ fn open(gtk_app: &adw::Application, root: PathBuf) {
         .build();
     toasts.set_child(Some(&split));
     window.set_content(Some(&toasts));
-    let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(adw::BreakpointConditionLengthType::MaxWidth, 820.0, adw::LengthUnit::Sp));
+    let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+        adw::BreakpointConditionLengthType::MaxWidth,
+        820.0,
+        adw::LengthUnit::Sp,
+    ));
     narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
     window.add_breakpoint(narrow);
 
-    split.bind_property("collapsed", &places, "visible").sync_create().build();
+    split
+        .bind_property("collapsed", &places, "visible")
+        .sync_create()
+        .build();
     let s = split.clone();
     places.connect_clicked(move |_| s.set_show_content(false));
     let s = split.clone();
     side.connect_row_activated(move |_, row| {
         let a = app();
-        let to = a.keys.borrow().get(row.index() as usize).and_then(|k| a.places().into_iter().find(|p| p.0.key == *k)).map(|p| p.1[0].to);
+        let to = a
+            .keys
+            .borrow()
+            .get(row.index() as usize)
+            .and_then(|k| a.places().into_iter().find(|p| p.0.key == *k))
+            .map(|p| p.1[0].to);
         if let Some(to) = to.filter(|_| !a.moving.get()) {
             a.go(to);
         }
@@ -230,7 +291,10 @@ fn open(gtk_app: &adw::Application, root: PathBuf) {
     back.connect_clicked(|_| app().back());
     let keys = gtk::ShortcutController::new();
     keys.set_scope(gtk::ShortcutScope::Global);
-    for (key, f) in [("<Control>k", super::settings::finder as fn()), ("<Alt>Left", || app().back())] {
+    for (key, f) in [
+        ("<Control>k", super::settings::finder as fn()),
+        ("<Alt>Left", || app().back()),
+    ] {
         keys.add_shortcut(gtk::Shortcut::new(
             gtk::ShortcutTrigger::parse_string(key),
             Some(gtk::CallbackAction::new(move |_, _| {
@@ -305,14 +369,23 @@ impl App {
 
     /// Said in the window that is in front.
     pub fn toast(&self, s: &str) {
-        let t = adw::Toast::builder().title(glib::markup_escape_text(s)).timeout(5).build();
-        chart_window::toasts(&self.front()).unwrap_or_else(|| self.toasts.clone()).add_toast(t);
+        let t = adw::Toast::builder()
+            .title(glib::markup_escape_text(s))
+            .timeout(5)
+            .build();
+        chart_window::toasts(&self.front())
+            .unwrap_or_else(|| self.toasts.clone())
+            .add_toast(t);
     }
 
     /// The window the user is in: a question about an order is asked there.
     pub fn front(&self) -> gtk::Window {
         let main: gtk::Window = self.window.clone().upcast();
-        self.window.application().and_then(|a| a.active_window()).filter(|w| w.is_visible() && (*w == main || chart_window::toasts(w).is_some())).unwrap_or(main)
+        self.window
+            .application()
+            .and_then(|a| a.active_window())
+            .filter(|w| w.is_visible() && (*w == main || chart_window::toasts(w).is_some()))
+            .unwrap_or(main)
     }
 
     fn keep_size(&self) {
@@ -337,21 +410,37 @@ impl App {
 
     /// A market's drawings, the same ones for every chart of it.
     pub fn drawings_for(&self, market: &str) -> Shared {
-        self.sets.borrow_mut().entry(market.to_string()).or_insert_with(|| Rc::new(RefCell::new(self.saved_set(market)))).clone()
+        self.sets
+            .borrow_mut()
+            .entry(market.to_string())
+            .or_insert_with(|| Rc::new(RefCell::new(self.saved_set(market))))
+            .clone()
     }
 
     fn saved_set(&self, market: &str) -> Set {
-        self.state.borrow().drawings.get(market).map(Set::read).unwrap_or_default()
+        self.state
+            .borrow()
+            .drawings
+            .get(market)
+            .map(Set::read)
+            .unwrap_or_default()
     }
 
     /// A chart changed them: the others of that market draw them again.
     pub fn drawings_moved(&self, market: &str) {
-        chart_page::all_open().iter().for_each(|p| p.drawn_elsewhere(market));
+        chart_page::all_open()
+            .iter()
+            .for_each(|p| p.drawn_elsewhere(market));
     }
 
     /// What is saved took the place of what was drawn.
     pub fn drawings_replaced(&self) {
-        let all: Vec<(String, Shared)> = self.sets.borrow().iter().map(|(k, s)| (k.clone(), s.clone())).collect();
+        let all: Vec<(String, Shared)> = self
+            .sets
+            .borrow()
+            .iter()
+            .map(|(k, s)| (k.clone(), s.clone()))
+            .collect();
         for (market, set) in all {
             let new = self.saved_set(&market);
             if set.borrow().items != new.items {
@@ -365,14 +454,17 @@ impl App {
     /// member's other apps up to date with each other.
     /// ponytail: looks every 15 s; follow the hub's live stream if that feels slow.
     pub fn sync(&self) {
-        let Some(user) = self.desk.auth.user().map(|u| u.id) else { return };
+        let Some(user) = self.desk.auth.user().map(|u| u.id) else {
+            return;
+        };
         if self.syncing.replace(true) {
             return;
         }
         let (d, was) = (super::accounts::app_desk(), self.state.borrow().clone());
         work(
             move || {
-                let news = d.0.edit_workspace(|saved| Ok(chart_sync::merge(saved, &was, user)));
+                let news =
+                    d.0.edit_workspace(|saved| Ok(chart_sync::merge(saved, &was, user)));
                 (was, news)
             },
             move |(was, news)| {
@@ -386,7 +478,8 @@ impl App {
                     // Offline or busy: the next look does it.
                     Err(e) => return drop(a.synced.replace(Some(Err(e)))),
                 };
-                a.synced.replace(Some(Ok(crate::core::markets::now_ms() / 1000)));
+                a.synced
+                    .replace(Some(Ok(crate::core::markets::now_ms() / 1000)));
                 // A drawing in hand is not taken out of it: the next look does it.
                 if chart_page::all_open().iter().any(|p| p.chart.drawing()) {
                     return;
@@ -404,7 +497,10 @@ impl App {
                     super::scripts::replaced();
                 }
                 if changed.view {
-                    if let Some(p) = chart_page::all_open().into_iter().find(|p| p.at == chart_page::Slot::Page(0)) {
+                    if let Some(p) = chart_page::all_open()
+                        .into_iter()
+                        .find(|p| p.at == chart_page::Slot::Page(0))
+                    {
                         p.looks_new(&look);
                     }
                 }
@@ -424,7 +520,11 @@ impl App {
         if *self.keys.borrow() != keys {
             self.side.remove_all();
             for (p, _) in &open {
-                let label = gtk::Label::builder().label(p.label).xalign(0.0).wrap(true).build();
+                let label = gtk::Label::builder()
+                    .label(p.label)
+                    .xalign(0.0)
+                    .wrap(true)
+                    .build();
                 let b = line(&[&icon(p.icon), &label]);
                 b.set_margin_top(4);
                 b.set_margin_bottom(4);
@@ -441,17 +541,27 @@ impl App {
         let at = places::of(&here).map(|p| p.0.key);
         let i = self.keys.borrow().iter().position(|k| Some(*k) == at);
         self.moving.set(true);
-        self.side.select_row(i.and_then(|i| self.side.row_at_index(i as i32)).as_ref());
+        self.side
+            .select_row(i.and_then(|i| self.side.row_at_index(i as i32)).as_ref());
         self.moving.set(false);
     }
 
     fn show_tabs(&self) {
         let here = self.here();
         let of = places::of(&here);
-        let pages = of.map(|(p, _)| self.places().into_iter().find(|x| x.0.key == p.key).map(|x| x.1).unwrap_or_default()).unwrap_or_default();
+        let pages = of
+            .map(|(p, _)| {
+                self.places()
+                    .into_iter()
+                    .find(|x| x.0.key == p.key)
+                    .map(|x| x.1)
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default();
         clear(&self.tabs);
         // Settings has its own front page, and one page needs no tabs.
-        self.tabs.set_visible(pages.len() > 1 && of.is_some_and(|p| p.0.key != "settings"));
+        self.tabs
+            .set_visible(pages.len() > 1 && of.is_some_and(|p| p.0.key != "settings"));
         for p in pages {
             let on = of.is_some_and(|x| x.1.to == p.to);
             let b = go_button(p.label, p.to);
@@ -467,7 +577,12 @@ impl App {
     }
 
     pub fn here(&self) -> String {
-        self.here.borrow().split('?').next().unwrap_or_default().to_string()
+        self.here
+            .borrow()
+            .split('?')
+            .next()
+            .unwrap_or_default()
+            .to_string()
     }
 
     /// Opens an address: "/trade", or "/settings/accounts?add" to do something there.
@@ -498,10 +613,19 @@ impl App {
     fn show(&self, to: &str) {
         let (path, what) = to.split_once('?').unwrap_or((to, ""));
         // An address from an older version, or for someone who may not open it, is the first page.
-        let path = if places::of(path).is_some() || path == "/settings/chart" { path } else { "/" };
-        self.here.replace(if what.is_empty() { path.to_string() } else { format!("{path}?{what}") });
+        let path = if places::of(path).is_some() || path == "/settings/chart" {
+            path
+        } else {
+            "/"
+        };
+        self.here.replace(if what.is_empty() {
+            path.to_string()
+        } else {
+            format!("{path}?{what}")
+        });
         self.back.set_visible(!self.trail.borrow().is_empty());
-        self.title.set_text(places::of(path).map_or("Settings", |p| p.0.label));
+        self.title
+            .set_text(places::of(path).map_or("Settings", |p| p.0.label));
         self.host.set_child(Some(&pages::build(path, what)));
         self.mark();
         self.show_tabs();
@@ -564,17 +688,37 @@ impl App {
     /// "● Armed", "○ Disarmed", or how it is connected.
     pub fn account_line(&self) -> String {
         let d = &self.desk;
-        let Some(a) = d.active() else { return "No account in use".into() };
+        let Some(a) = d.active() else {
+            return "No account in use".into();
+        };
         match (d.now(), d.status()) {
-            (Some(t), _) if a.view_only() => format!("{}, view only{}", a.kind(), if t.state.transport_up { "" } else { ", reconnecting" }),
-            (Some(t), _) => format!("{} · {}", a.kind(), if t.state.armed { "● Armed" } else { "○ Disarmed" }),
+            (Some(t), _) if a.view_only() => format!(
+                "{}, view only{}",
+                a.kind(),
+                if t.state.transport_up {
+                    ""
+                } else {
+                    ", reconnecting"
+                }
+            ),
+            (Some(t), _) => format!(
+                "{} · {}",
+                a.kind(),
+                if t.state.armed {
+                    "● Armed"
+                } else {
+                    "○ Disarmed"
+                }
+            ),
             (None, Some(s)) => format!("{} · {} {}", a.kind(), s.mark(), s.title),
             _ => a.kind().into(),
         }
     }
 
     pub fn linked(&self) -> bool {
-        self.desk.status().is_some_and(|s| s.link == Link::Connected)
+        self.desk
+            .status()
+            .is_some_and(|s| s.link == Link::Connected)
     }
 }
 
@@ -583,12 +727,22 @@ fn icon(name: &str) -> gtk::Widget {
     if name != "chart" {
         return gtk::Image::from_icon_name(name).upcast();
     }
-    let a = gtk::DrawingArea::builder().content_width(16).content_height(16).valign(gtk::Align::Center).build();
+    let a = gtk::DrawingArea::builder()
+        .content_width(16)
+        .content_height(16)
+        .valign(gtk::Align::Center)
+        .build();
     a.set_draw_func(|a, cr, _, _| {
         let c = a.color();
-        cr.set_source_rgba(c.red().into(), c.green().into(), c.blue().into(), c.alpha().into());
+        cr.set_source_rgba(
+            c.red().into(),
+            c.green().into(),
+            c.blue().into(),
+            c.alpha().into(),
+        );
         cr.set_line_width(1.5);
-        for (x, top, bottom, from, to) in [(4.5, 4.0, 15.0, 6.5, 12.5), (11.5, 1.0, 12.0, 3.5, 9.5)] {
+        for (x, top, bottom, from, to) in [(4.5, 4.0, 15.0, 6.5, 12.5), (11.5, 1.0, 12.0, 3.5, 9.5)]
+        {
             cr.move_to(x, top);
             cr.line_to(x, bottom);
             let _ = cr.stroke();

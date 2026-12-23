@@ -4,15 +4,15 @@
 
 use gtk::prelude::*;
 use gtk4 as gtk;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::accounts::app_desk;
 use super::app::app;
 use super::kit::*;
-use super::ticket::{Idea, start_from};
-use crate::core::ai::{LIMITS, Limits, MODES, QUICK, View, price, step, unseen, way};
+use super::ticket::{start_from, Idea};
+use crate::core::ai::{price, step, unseen, way, Limits, View, LIMITS, MODES, QUICK};
 use crate::core::json::{list, num, text as json_text, words};
 use crate::core::markets::with_symbol;
 use crate::core::money::plain;
@@ -31,29 +31,46 @@ struct Ai {
 
 pub fn page() -> gtk::Widget {
     let intro = quiet("What the AI makes of a market, how it did on data it had not seen, and answers to your questions. It can be wrong, and it never places a trade.");
-    super::kit::page(&[&intro, &signed_in("Ask AI opens once you are signed in.", || {
-        let d = app_desk();
-        loaded("the AI’s markets", move || d.0.ask_hub("GET", "/v1/ai/models", None), |v: Value, _| desk(&v))
-    })])
+    super::kit::page(&[
+        &intro,
+        &signed_in("Ask AI opens once you are signed in.", || {
+            let d = app_desk();
+            loaded(
+                "the AI’s markets",
+                move || d.0.ask_hub("GET", "/v1/ai/models", None),
+                |v: Value, _| desk(&v),
+            )
+        }),
+    ])
 }
 
 /// A button that asks the hub something and shows what came back.
-fn asks(label: &str, busy: &'static str, ask: impl Fn() -> Option<(&'static str, &'static str, Option<Value>)> + 'static, show: impl Fn(Value) + 'static) -> gtk::Button {
+fn asks(
+    label: &str,
+    busy: &'static str,
+    ask: impl Fn() -> Option<(&'static str, &'static str, Option<Value>)> + 'static,
+    show: impl Fn(Value) + 'static,
+) -> gtk::Button {
     let b = gtk::Button::with_label(label);
     let (label, show) = (label.to_string(), Rc::new(show));
     b.connect_clicked(move |b| {
-        let Some((method, path, body)) = ask() else { return };
+        let Some((method, path, body)) = ask() else {
+            return;
+        };
         b.set_sensitive(false);
         b.set_label(busy);
         let (b, label, show, d) = (b.clone(), label.clone(), show.clone(), app_desk());
-        work(move || d.0.ask_hub(method, path, body.as_ref()), move |r| {
-            b.set_sensitive(true);
-            b.set_label(&label);
-            match r {
-                Ok(v) => show(v),
-                Err(e) => problem(&e),
-            }
-        });
+        work(
+            move || d.0.ask_hub(method, path, body.as_ref()),
+            move |r| {
+                b.set_sensitive(true);
+                b.set_label(&label);
+                match r {
+                    Ok(v) => show(v),
+                    Err(e) => problem(&e),
+                }
+            },
+        );
     });
     b
 }
@@ -67,11 +84,26 @@ fn bullets(all: &[String]) -> gtk::Box {
 fn desk(v: &Value) -> gtk::Widget {
     let symbols = words(v, "supported_symbols");
     let Some(first) = symbols.iter().find(|s| *s == "GER40").or(symbols.first()) else {
-        return card(&[&text("The AI covers no markets at the moment. Look again later.")]).upcast();
+        return card(&[&text(
+            "The AI covers no markets at the moment. Look again later.",
+        )])
+        .upcast();
     };
-    let ai = Rc::new(Ai { symbol: RefCell::new(first.clone()), mode: RefCell::new("auto".into()), limits: RefCell::default(), view: column(10), scan: column(0), answers: column(10), turn: Cell::new(0) });
-    ai.view.append(&quiet("Choose a market, then ask for its view."));
-    let names: Vec<(String, String)> = symbols.iter().map(|s| (s.clone(), with_symbol(s))).collect();
+    let ai = Rc::new(Ai {
+        symbol: RefCell::new(first.clone()),
+        mode: RefCell::new("auto".into()),
+        limits: RefCell::default(),
+        view: column(10),
+        scan: column(0),
+        answers: column(10),
+        turn: Cell::new(0),
+    });
+    ai.view
+        .append(&quiet("Choose a market, then ask for its view."));
+    let names: Vec<(String, String)> = symbols
+        .iter()
+        .map(|s| (s.clone(), with_symbol(s)))
+        .collect();
     let (x, y) = (ai.clone(), ai.clone());
     let market = pick("Market", &names, first, move |s| {
         x.symbol.replace(s.into());
@@ -85,7 +117,13 @@ fn desk(v: &Value) -> gtk::Widget {
     let ask_view = move || {
         x.turn.set(x.turn.get() + 1);
         turn.set(x.turn.get());
-        Some(("POST", "/v1/ai/decide", Some(json!({ "symbol": x.symbol.borrow().clone(), "mode": x.mode.borrow().clone(), "discipline": x.limits.borrow().body() }))))
+        Some((
+            "POST",
+            "/v1/ai/decide",
+            Some(
+                json!({ "symbol": x.symbol.borrow().clone(), "mode": x.mode.borrow().clone(), "discipline": x.limits.borrow().body() }),
+            ),
+        ))
     };
     let x = ai.clone();
     let get = asks("Get its view", "Looking…", ask_view, move |v| {
@@ -94,14 +132,21 @@ fn desk(v: &Value) -> gtk::Widget {
                 Some(d) => x.show(&d),
                 None => {
                     clear(&x.view);
-                    x.view.append(&text("The AI gave no view. Try again in a moment, or ask about another market."));
+                    x.view.append(&text(
+                        "The AI gave no view. Try again in a moment, or ask about another market.",
+                    ));
                 }
             }
         }
     });
     get.add_css_class("suggested-action");
     let x = ai.clone();
-    let every_market = asks("Look at every market", "Looking at each…", || Some(("GET", "/v1/ai/scan", None)), move |v| x.show_scan(&v));
+    let every_market = asks(
+        "Look at every market",
+        "Looking at each…",
+        || Some(("GET", "/v1/ai/scan", None)),
+        move |v| x.show_scan(&v),
+    );
     let x = ai.clone();
     let chart = button("Open its chart", move || {
         let s = x.symbol.borrow().clone();
@@ -112,17 +157,28 @@ fn desk(v: &Value) -> gtk::Widget {
     question.set_max_length(2000);
     let ask_this = |label: &str, said: Rc<dyn Fn() -> String>, after: Rc<dyn Fn()>| {
         let (x, y) = (ai.clone(), ai.clone());
-        asks(label, "Thinking…", move || {
-            let words = said().trim().to_string();
-            if words.is_empty() {
-                problem("Type a question first.");
-                return None;
-            }
-            Some(("POST", "/v1/ai/ask", Some(json!({ "question": words, "symbol": x.symbol.borrow().clone(), "mode": x.mode.borrow().clone(), "discipline": x.limits.borrow().body() }))))
-        }, move |v| {
-            after();
-            y.answered(&v["answer"]);
-        })
+        asks(
+            label,
+            "Thinking…",
+            move || {
+                let words = said().trim().to_string();
+                if words.is_empty() {
+                    problem("Type a question first.");
+                    return None;
+                }
+                Some((
+                    "POST",
+                    "/v1/ai/ask",
+                    Some(
+                        json!({ "question": words, "symbol": x.symbol.borrow().clone(), "mode": x.mode.borrow().clone(), "discipline": x.limits.borrow().body() }),
+                    ),
+                ))
+            },
+            move |v| {
+                after();
+                y.answered(&v["answer"]);
+            },
+        )
     };
     let quick = column(4);
     for q in QUICK {
@@ -134,7 +190,14 @@ fn desk(v: &Value) -> gtk::Widget {
         quick.append(&b);
     }
     let (q, e) = (question.clone(), question.clone());
-    let ask = named(ask_this("Ask", Rc::new(move || q.text().to_string()), Rc::new(move || e.set_text(""))), "Ask the AI");
+    let ask = named(
+        ask_this(
+            "Ask",
+            Rc::new(move || q.text().to_string()),
+            Rc::new(move || e.set_text("")),
+        ),
+        "Ask the AI",
+    );
     ask.add_css_class("suggested-action");
     let press = ask.clone();
     question.connect_activate(move |_| {
@@ -142,13 +205,28 @@ fn desk(v: &Value) -> gtk::Widget {
             press.emit_clicked();
         }
     });
-    stack(16, &[
-        &card(&[&heading("The AI’s view"), &wrapped(&[&market, &hold]), &wrapped(&[&get, &every_market, &chart]), &ai.view]),
-        &ai.scan,
-        &card(&[&heading("Ask a question"), &question_box, &wrapped(&[&ask]), &quiet("Or ask one of these"), &quick, &ai.answers]),
-        &limits(&ai),
-        &record(v),
-    ])
+    stack(
+        16,
+        &[
+            &card(&[
+                &heading("The AI’s view"),
+                &wrapped(&[&market, &hold]),
+                &wrapped(&[&get, &every_market, &chart]),
+                &ai.view,
+            ]),
+            &ai.scan,
+            &card(&[
+                &heading("Ask a question"),
+                &question_box,
+                &wrapped(&[&ask]),
+                &quiet("Or ask one of these"),
+                &quick,
+                &ai.answers,
+            ]),
+            &limits(&ai),
+            &record(v),
+        ],
+    )
     .upcast()
 }
 
@@ -161,27 +239,43 @@ impl Ai {
     fn built(&self, d: &View) -> gtk::Box {
         let (plan, limits) = (&d.raw["exit_plan"], &d.raw["discipline"]);
         let pf = num(&d.raw, "model_unseen_pf");
-        let b = stack(10, &[
-            &strong(&format!("{}: {}", with_symbol(&d.symbol), d.call())),
-            &text(&json_text(&d.raw, "explanation")),
-            &figures(&[
-                ("Chance: buy / sell / flat", d.chances()),
-                ("Entry", price(d.entry)),
-                ("Stop", price(d.stop)),
-                (&format!("Target ({:.2} R)", d.rr), price(d.target)),
-                ("Discipline", format!("{:.0} of 100", num(limits, "score"))),
-                ("Profit factor on unseen data", if pf > 0.0 { format!("{pf:.2}") } else { "—".into() }),
-            ]),
-        ]);
+        let b = stack(
+            10,
+            &[
+                &strong(&format!("{}: {}", with_symbol(&d.symbol), d.call())),
+                &text(&json_text(&d.raw, "explanation")),
+                &figures(&[
+                    ("Chance: buy / sell / flat", d.chances()),
+                    ("Entry", price(d.entry)),
+                    ("Stop", price(d.stop)),
+                    (&format!("Target ({:.2} R)", d.rr), price(d.target)),
+                    ("Discipline", format!("{:.0} of 100", num(limits, "score"))),
+                    (
+                        "Profit factor on unseen data",
+                        if pf > 0.0 {
+                            format!("{pf:.2}")
+                        } else {
+                            "—".into()
+                        },
+                    ),
+                ]),
+            ],
+        );
         if plan.is_object() {
-            b.append(&stack(4, &[
-                &strong("Where it would get out"),
-                &text(&step(plan, "Stop", "sl", "", "sl_reason")),
-                &text(&step(plan, "First target", "tp1", "tp1_rr", "tp1_reason")),
-                &text(&step(plan, "Second target", "tp2", "tp2_rr", "tp2_reason")),
-                &text(&format!("Breakeven: {}", json_text(plan, "breakeven_trigger"))),
-                &text(&format!("Trailing: {}", json_text(plan, "trailing_rule"))),
-            ]));
+            b.append(&stack(
+                4,
+                &[
+                    &strong("Where it would get out"),
+                    &text(&step(plan, "Stop", "sl", "", "sl_reason")),
+                    &text(&step(plan, "First target", "tp1", "tp1_rr", "tp1_reason")),
+                    &text(&step(plan, "Second target", "tp2", "tp2_rr", "tp2_reason")),
+                    &text(&format!(
+                        "Breakeven: {}",
+                        json_text(plan, "breakeven_trigger")
+                    )),
+                    &text(&format!("Trailing: {}", json_text(plan, "trailing_rule"))),
+                ],
+            ));
         }
         let rule = json_text(&d.raw, "matched_rule");
         if !rule.is_empty() {
@@ -189,14 +283,30 @@ impl Ai {
         }
         let blocks = words(limits, "blocks");
         if !blocks.is_empty() {
-            b.append(&notice(&[&strong("▲ Why it holds back"), &bullets(&blocks)]));
+            b.append(&notice(&[
+                &strong("▲ Why it holds back"),
+                &bullets(&blocks),
+            ]));
         }
-        let why: Vec<String> = list(&d.raw, "top_drivers").into_iter().map(|w| {
-            let n = num(w, "value");
-            let by = plain((n.abs() * 1000.0).round() / 1000.0);
-            let sign = if by == "0" { "" } else if n > 0.0 { "+" } else { "−" };
-            format!("{} ({sign}{by}): {}", json_text(w, "feature"), json_text(w, "note"))
-        }).collect();
+        let why: Vec<String> = list(&d.raw, "top_drivers")
+            .into_iter()
+            .map(|w| {
+                let n = num(w, "value");
+                let by = plain((n.abs() * 1000.0).round() / 1000.0);
+                let sign = if by == "0" {
+                    ""
+                } else if n > 0.0 {
+                    "+"
+                } else {
+                    "−"
+                };
+                format!(
+                    "{} ({sign}{by}): {}",
+                    json_text(w, "feature"),
+                    json_text(w, "note")
+                )
+            })
+            .collect();
         if !why.is_empty() {
             b.append(&fold("What moved it most", move || bullets(&why).upcast()));
         }
@@ -213,12 +323,27 @@ impl Ai {
             return quiet("To try this without real money, switch to a paper account.").upcast();
         };
         if !d.allowed() {
-            return quiet("It is held back by the limits below, so it is not offered as a trade.").upcast();
+            return quiet("It is held back by the limits below, so it is not offered as a trade.")
+                .upcast();
         }
-        if desk.now().and_then(|t| t.state.broker_symbol(&d.symbol)).is_none() {
-            return quiet(&format!("{} does not offer {} at the moment.", a.name, d.symbol)).upcast();
+        if desk
+            .now()
+            .and_then(|t| t.state.broker_symbol(&d.symbol))
+            .is_none()
+        {
+            return quiet(&format!(
+                "{} does not offer {} at the moment.",
+                a.name, d.symbol
+            ))
+            .upcast();
         }
-        let idea = Idea { market: d.symbol.clone(), buy, stop: d.stop, target: d.target, risk_percent: self.limits.borrow().get("risk_per_trade_pct") };
+        let idea = Idea {
+            market: d.symbol.clone(),
+            buy,
+            stop: d.stop,
+            target: d.target,
+            risk_percent: self.limits.borrow().get("risk_per_trade_pct"),
+        };
         stack(4, &[
             &wrapped(&[&button("Open a ticket with these levels", move || start_from(idea.clone()))]),
             &quiet(&format!("For {}. You can change every part of it, and nothing is sent until you send it.", a.name)),
@@ -229,27 +354,52 @@ impl Ai {
     fn show_scan(self: &Rc<Self>, v: &Value) {
         clear(&self.scan);
         let c = card(&[&heading("Every market")]);
-        let mut all: Vec<View> = list(v, "decisions").into_iter().filter_map(View::read).collect();
+        let mut all: Vec<View> = list(v, "decisions")
+            .into_iter()
+            .filter_map(View::read)
+            .collect();
         // What it would do something about comes first.
         all.sort_by_key(|d| d.buy.is_none());
         if all.is_empty() {
             c.append(&text("Nothing came back. Try again in a moment."));
         }
         for d in all {
-            let about = if d.buy.is_none() { json_text(&d.raw, "explanation") } else { format!("Entry {}, stop {}, target {} ({:.2} R)", price(d.entry), price(d.stop), price(d.target), d.rr) };
-            let (title, name) = (format!("{}: {}", with_symbol(&d.symbol), d.call()), format!("Show the view on {}", d.symbol));
+            let about = if d.buy.is_none() {
+                json_text(&d.raw, "explanation")
+            } else {
+                format!(
+                    "Entry {}, stop {}, target {} ({:.2} R)",
+                    price(d.entry),
+                    price(d.stop),
+                    price(d.target),
+                    d.rr
+                )
+            };
+            let (title, name) = (
+                format!("{}: {}", with_symbol(&d.symbol), d.call()),
+                format!("Show the view on {}", d.symbol),
+            );
             let x = self.clone();
-            c.append(&row(&two(&title, &about), &[&named(button("Show", move || {
-                x.turn.set(x.turn.get() + 1);
-                x.show(&d);
-                super::settings::show_widget(x.view.upcast_ref());
-            }), &name)]));
+            c.append(&row(
+                &two(&title, &about),
+                &[&named(
+                    button("Show", move || {
+                        x.turn.set(x.turn.get() + 1);
+                        x.show(&d);
+                        super::settings::show_widget(x.view.upcast_ref());
+                    }),
+                    &name,
+                )],
+            ));
         }
         self.scan.append(&c);
     }
 
     fn answered(self: &Rc<Self>, a: &Value) {
-        let c = card(&[&quiet(&format!("You: {}", json_text(a, "question"))), &text(&json_text(a, "answer"))]);
+        let c = card(&[
+            &quiet(&format!("You: {}", json_text(a, "question"))),
+            &text(&json_text(a, "answer")),
+        ]);
         let more = words(a, "bullets");
         if !more.is_empty() {
             c.append(&bullets(&more));
@@ -259,7 +409,12 @@ impl Ai {
             c.append(&quiet(&tip));
         }
         self.answers.prepend(&c);
-        while let Some(old) = self.answers.observe_children().item(12).and_downcast::<gtk::Widget>() {
+        while let Some(old) = self
+            .answers
+            .observe_children()
+            .item(12)
+            .and_downcast::<gtk::Widget>()
+        {
             self.answers.remove(&old);
         }
         if let Some(d) = View::read(&a["decision"]) {
@@ -278,7 +433,15 @@ fn limits(ai: &Rc<Ai>) -> gtk::Expander {
         for (key, label, ..) in LIMITS {
             let (b, e) = field(label, &plain(ai.limits.borrow().get(key)), "", 10);
             let (x, s) = (ai.clone(), says.clone());
-            e.connect_changed(move |e| s.set_text(&x.limits.borrow_mut().set(key, &e.text()).err().map_or(String::new(), |w| format!("▲ {w}"))));
+            e.connect_changed(move |e| {
+                s.set_text(
+                    &x.limits
+                        .borrow_mut()
+                        .set(key, &e.text())
+                        .err()
+                        .map_or(String::new(), |w| format!("▲ {w}")),
+                )
+            });
             all.append(&b);
         }
         stack(10, &[&quiet("They decide when the AI says wait. They are not your trading rules: those are on the Rules page."), &all, &says]).upcast()
@@ -286,27 +449,68 @@ fn limits(ai: &Rc<Ai>) -> gtk::Expander {
 }
 
 fn record(v: &Value) -> gtk::Box {
-    let c = card(&[&heading("How it was tested"), &quiet("Past results do not promise future ones.")]);
+    let c = card(&[
+        &heading("How it was tested"),
+        &quiet("Past results do not promise future ones."),
+    ]);
     let part = |title: &str, key: &str, show: fn(&Value) -> gtk::Box| {
         let all: Vec<Value> = list(v, key).into_iter().cloned().collect();
         if !all.is_empty() {
             let (title, all) = (format!("{title} ({})", all.len()), Rc::new(all));
             c.append(&fold(&title, move || {
                 let all = all.clone();
-                by_page((0..all.len()).collect(), 20, "Show more", move |i: &usize, b| b.append(&show(&all[*i]))).upcast()
+                by_page(
+                    (0..all.len()).collect(),
+                    20,
+                    "Show more",
+                    move |i: &usize, b| b.append(&show(&all[*i])),
+                )
+                .upcast()
             }));
         }
     };
-    part("Models", "models", |m| two(&format!("{}, {}", json_text(m, "symbol"), json_text(m, "horizon")), &format!("{} {} settings.", unseen(m), crate::core::money::grouped(num(m, "params"), 0))));
-    part("Rules it found", "rules", |r| two(&format!("{} {}, {}", json_text(r, "symbol"), way(r), json_text(r, "horizon_tag")), &format!("{} {}", json_text(r, "rule_text"), unseen(r))));
+    part("Models", "models", |m| {
+        two(
+            &format!("{}, {}", json_text(m, "symbol"), json_text(m, "horizon")),
+            &format!(
+                "{} {} settings.",
+                unseen(m),
+                crate::core::money::grouped(num(m, "params"), 0)
+            ),
+        )
+    });
+    part("Rules it found", "rules", |r| {
+        two(
+            &format!(
+                "{} {}, {}",
+                json_text(r, "symbol"),
+                way(r),
+                json_text(r, "horizon_tag")
+            ),
+            &format!("{} {}", json_text(r, "rule_text"), unseen(r)),
+        )
+    });
     part("Strategies to learn from", "teachings", |t| {
         let symbol = json_text(t, "symbol");
-        let b = stack(4, &[&strong(&format!("{symbol} {}, {}", way(t), json_text(t, "horizon"))), &text(&json_text(t, "plain_english")), &quiet(&unseen(t))]);
+        let b = stack(
+            4,
+            &[
+                &strong(&format!("{symbol} {}, {}", way(t), json_text(t, "horizon"))),
+                &text(&json_text(t, "plain_english")),
+                &quiet(&unseen(t)),
+            ],
+        );
         let acts = wrapped(&[]);
-        for (key, label, name) in [("pine_script", "Copy its Pine script", "Pine script"), ("rust_code", "Copy its Rust code", "Rust code")] {
+        for (key, label, name) in [
+            ("pine_script", "Copy its Pine script", "Pine script"),
+            ("rust_code", "Copy its Rust code", "Rust code"),
+        ] {
             let code = json_text(t, key);
             if !code.is_empty() {
-                acts.append(&named(button(label, move || super::settings::copy(&code)), &format!("Copy the {name} for {symbol}")));
+                acts.append(&named(
+                    button(label, move || super::settings::copy(&code)),
+                    &format!("Copy the {name} for {symbol}"),
+                ));
             }
         }
         b.append(&acts);

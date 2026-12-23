@@ -10,9 +10,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::app::{app, watch};
-use super::chart_page::{Pane, Slot, watch_all};
+use super::chart_page::{watch_all, Pane, Slot};
 use super::kit::*;
-use crate::core::chart_view::{ChartWindow, MOST_WINDOWS, Pane as Saved};
+use crate::core::chart_view::{ChartWindow, Pane as Saved, MOST_WINDOWS};
 
 struct Open {
     id: u32,
@@ -39,14 +39,18 @@ pub fn any() -> bool {
 
 /// Where a chart window says things; none for any other window.
 pub fn toasts(w: &gtk::Window) -> Option<adw::ToastOverlay> {
-    all().into_iter().find(|o| o.window.upcast_ref::<gtk::Window>() == w).map(|o| o.toasts.clone())
+    all()
+        .into_iter()
+        .find(|o| o.window.upcast_ref::<gtk::Window>() == w)
+        .map(|o| o.toasts.clone())
 }
 
 /// What it is called, here and in the desktop's list of windows.
 pub fn name(id: u32, words: &str) {
     if let Some(o) = find(id) {
         o.title.set_title(words);
-        o.window.set_title(Some(&format!("{words} · {}", app().desk.brand.name)));
+        o.window
+            .set_title(Some(&format!("{words} · {}", app().desk.brand.name)));
     }
 }
 
@@ -80,7 +84,12 @@ pub fn another(like: Saved) {
             None
         } else {
             let id = s.windows.iter().map(|w| w.id).max().unwrap_or(0) + 1;
-            let w = ChartWindow { id, pane: like, size: (900, 640), large: false };
+            let w = ChartWindow {
+                id,
+                pane: like,
+                size: (900, 640),
+                large: false,
+            };
             s.windows.push(w.clone());
             Some(w)
         }
@@ -96,20 +105,36 @@ pub fn another(like: Saved) {
 fn open(w: &ChartWindow) {
     let a = app();
     let id = w.id;
-    let window = adw::ApplicationWindow::builder().default_width(w.size.0).default_height(w.size.1).maximized(w.large).width_request(340).height_request(320).build();
+    let window = adw::ApplicationWindow::builder()
+        .default_width(w.size.0)
+        .default_height(w.size.1)
+        .maximized(w.large)
+        .width_request(340)
+        .height_request(320)
+        .build();
     window.set_application(a.window.application().as_ref());
     let title = adw::WindowTitle::new("", "");
     let head = adw::HeaderBar::new();
     head.set_title_widget(Some(&title));
     let main = a.desk.brand.name.clone();
-    head.pack_start(&named(button("Main window", || app().window.present()), &format!("Show the main {main} window")));
+    head.pack_start(&named(
+        button("Main window", || app().window.present()),
+        &format!("Show the main {main} window"),
+    ));
     let view = adw::ToolbarView::new();
     view.add_top_bar(&head);
     let toasts = adw::ToastOverlay::new();
     toasts.set_child(Some(&view));
     window.set_content(Some(&toasts));
     keys(&window);
-    OPEN.with(|o| o.borrow_mut().push(Rc::new(Open { id, window: window.clone(), toasts, title })));
+    OPEN.with(|o| {
+        o.borrow_mut().push(Rc::new(Open {
+            id,
+            window: window.clone(),
+            toasts,
+            title,
+        }))
+    });
 
     let pane = Pane::new(Slot::Window(id));
     // The chart lives for as long as its place in the window does.
@@ -142,7 +167,16 @@ pub fn close(id: u32) {
 
 /// Writes down how large each is, as the app closes.
 pub fn keep_sizes() {
-    let sizes: Vec<(u32, (i32, i32), bool)> = all().iter().map(|o| (o.id, (o.window.width(), o.window.height()), o.window.is_maximized())).collect();
+    let sizes: Vec<(u32, (i32, i32), bool)> = all()
+        .iter()
+        .map(|o| {
+            (
+                o.id,
+                (o.window.width(), o.window.height()),
+                o.window.is_maximized(),
+            )
+        })
+        .collect();
     let a = app();
     let mut s = a.state.borrow_mut();
     for (id, size, large) in sizes {

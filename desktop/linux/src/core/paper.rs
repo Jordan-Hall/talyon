@@ -2,7 +2,7 @@
 //! trades and the trader's own rules treat both alike. The engine asks for the
 //! account, its history, candles and orders; this answers from the hub.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
@@ -11,7 +11,7 @@ use std::time::Duration;
 use super::accounts::Paper;
 use super::hub::HubError;
 use super::json::{capital, int, list, num, text};
-use super::markets::{Bar, Quote, bar_json, now_ms};
+use super::markets::{bar_json, now_ms, Bar, Quote};
 
 pub const ROOT: &str = "/v1/paper/accounts";
 /// The hub numbers positions and waiting orders apart; the engine has one list.
@@ -27,7 +27,10 @@ pub type Call = Box<dyn Fn(&str, &str, Option<&Value>) -> Result<Value, HubError
 pub type Bars = Box<dyn Fn(&str, &str, i64, Option<i64>) -> Result<Vec<Bar>, String> + Send + Sync>;
 
 pub fn accounts(answer: &Value) -> Vec<Paper> {
-    list(answer, "accounts").into_iter().filter_map(Paper::read).collect()
+    list(answer, "accounts")
+        .into_iter()
+        .filter_map(Paper::read)
+        .collect()
 }
 
 /// The rules and waiting changes to keep on the hub, out of what the engine
@@ -35,7 +38,10 @@ pub fn accounts(answer: &Value) -> Vec<Paper> {
 /// with the wrapping could not be opened again.
 pub fn plain_book(shown: &Value) -> Option<(Value, Value)> {
     let lines = shown.get("rules")?.as_array()?;
-    let rules: Option<Vec<Value>> = lines.iter().map(|l| l.get("rule").filter(|r| r.is_object()).cloned()).collect();
+    let rules: Option<Vec<Value>> = lines
+        .iter()
+        .map(|l| l.get("rule").filter(|r| r.is_object()).cloned())
+        .collect();
     let pending: Vec<Value> = list(shown, "pending")
         .into_iter()
         .map(|c| json!({ "id": c["id"], "to": c["to"], "requested_ms": c["requested_ms"], "effective_ms": c["effective_ms"] }))
@@ -75,7 +81,17 @@ fn cents(v: f64) -> f64 {
 
 impl PaperDesk {
     pub fn new(id: i64, call: Call, bars: Bars) -> Self {
-        Self { id, call, bars, now: now_ms, kept: Mutex::new(Kept { stale: true, ..Kept::default() }), reading: Mutex::new(()) }
+        Self {
+            id,
+            call,
+            bars,
+            now: now_ms,
+            kept: Mutex::new(Kept {
+                stale: true,
+                ..Kept::default()
+            }),
+            reading: Mutex::new(()),
+        }
     }
 
     fn kept(&self) -> std::sync::MutexGuard<'_, Kept> {
@@ -91,7 +107,16 @@ impl PaperDesk {
     }
 
     pub fn markets(&self) -> Vec<String> {
-        self.kept().account.as_ref().map(|a| list(a, "markets").iter().map(|m| text(m, "symbol")).collect()).unwrap_or_default()
+        self.kept()
+            .account
+            .as_ref()
+            .map(|a| {
+                list(a, "markets")
+                    .iter()
+                    .map(|m| text(m, "symbol"))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// Answers one request of the engine's: {"ok"}, {"rejected"}, {"unavailable"} or {"unknown"}.
@@ -100,11 +125,20 @@ impl PaperDesk {
         let done = match text(&r, "ask").as_str() {
             "snapshot" => self.snapshot(),
             "deals" => self.deals(int(&r, "from"), int(&r, "to")),
-            "bars" => (self.bars)(&text(&r, "symbol"), &text(&r, "tf"), int(&r, "count"), r.get("before").and_then(Value::as_i64))
-                .map(|b| b.iter().map(bar_json).collect())
-                .map_err(Fail::Unavailable),
-            "send" if r["command"].is_object() => self.send(&r["command"], &text(&r, "mutation_id")),
-            _ => Err(Fail::Unavailable("a paper account does not have that".into())),
+            "bars" => (self.bars)(
+                &text(&r, "symbol"),
+                &text(&r, "tf"),
+                int(&r, "count"),
+                r.get("before").and_then(Value::as_i64),
+            )
+            .map(|b| b.iter().map(bar_json).collect())
+            .map_err(Fail::Unavailable),
+            "send" if r["command"].is_object() => {
+                self.send(&r["command"], &text(&r, "mutation_id"))
+            }
+            _ => Err(Fail::Unavailable(
+                "a paper account does not have that".into(),
+            )),
         };
         match done {
             Ok(v) => json!({ "ok": v }),
@@ -128,7 +162,11 @@ impl PaperDesk {
         let _one = self.reading.lock().unwrap_or_else(|e| e.into_inner());
         {
             let k = self.kept();
-            if let Some(a) = k.account.as_ref().filter(|_| !k.stale && (self.now)() - k.read_ms < FRESH_MS) {
+            if let Some(a) = k
+                .account
+                .as_ref()
+                .filter(|_| !k.stale && (self.now)() - k.read_ms < FRESH_MS)
+            {
                 return Ok(a.clone());
             }
         }
@@ -136,13 +174,23 @@ impl PaperDesk {
         match (self.call)("GET", ROOT, None) {
             Ok(answer) => self.take(&answer, turn, began, true),
             // One missed look is not a lost account, unless an order is in doubt.
-            Err(e) if (e.code == 0 || e.code >= 500) && {
-                let k = self.kept();
-                k.account.is_some() && !k.stale && (self.now)() - k.read_ms <= OLDEST_MS
-            } => {}
-            Err(e) => return Err(Fail::Unavailable(if e.code == 401 { "Sign in to use this paper account".into() } else { e.error })),
+            Err(e)
+                if (e.code == 0 || e.code >= 500) && {
+                    let k = self.kept();
+                    k.account.is_some() && !k.stale && (self.now)() - k.read_ms <= OLDEST_MS
+                } => {}
+            Err(e) => {
+                return Err(Fail::Unavailable(if e.code == 401 {
+                    "Sign in to use this paper account".into()
+                } else {
+                    e.error
+                }))
+            }
         }
-        self.kept().account.clone().ok_or_else(|| Fail::Unavailable("This paper account no longer exists".into()))
+        self.kept()
+            .account
+            .clone()
+            .ok_or_else(|| Fail::Unavailable("This paper account no longer exists".into()))
     }
 
     /// Answers can cross; one older than what is shown is dropped.
@@ -151,7 +199,9 @@ impl PaperDesk {
         if turn < k.shown {
             return;
         }
-        let mine = list(answer, "accounts").into_iter().find(|a| int(a, "id") == self.id);
+        let mine = list(answer, "accounts")
+            .into_iter()
+            .find(|a| int(a, "id") == self.id);
         if mine.is_none() && !prices {
             return;
         }
@@ -162,7 +212,12 @@ impl PaperDesk {
         if prices {
             k.quotes = list(answer, "symbols")
                 .into_iter()
-                .map(|q| Quote { symbol: text(q, "symbol"), bid: num(q, "bid"), ask: num(q, "ask"), updated_ms: began })
+                .map(|q| Quote {
+                    symbol: text(q, "symbol"),
+                    bid: num(q, "bid"),
+                    ask: num(q, "ask"),
+                    updated_ms: began,
+                })
                 .filter(|q| q.bid > 0.0 && q.ask >= q.bid)
                 .map(|q| (q.symbol.clone(), q))
                 .collect();
@@ -173,7 +228,10 @@ impl PaperDesk {
         let a = self.read()?;
         let now = (self.now)();
         let quotes = self.kept().quotes.clone();
-        let per_unit: BTreeMap<String, f64> = list(&a, "markets").iter().map(|m| (text(m, "symbol"), num(m, "per_unit"))).collect();
+        let per_unit: BTreeMap<String, f64> = list(&a, "markets")
+            .iter()
+            .map(|m| (text(m, "symbol"), num(m, "per_unit")))
+            .collect();
         let leverage = num(&a, "leverage").clamp(1.0, 2000.0);
         let (mut floating, mut margin) = (0.0, 0.0);
         let positions: Vec<Value> = list(&a, "positions")
@@ -222,8 +280,15 @@ impl PaperDesk {
             })
             .collect();
         // The hub lists only prices it will fill at now, so each is as fresh as this answer.
-        let quotes: serde_json::Map<String, Value> =
-            quotes.values().map(|q| (q.symbol.clone(), json!({ "symbol": q.symbol, "bid": q.bid, "ask": q.ask, "time_ms": now }))).collect();
+        let quotes: serde_json::Map<String, Value> = quotes
+            .values()
+            .map(|q| {
+                (
+                    q.symbol.clone(),
+                    json!({ "symbol": q.symbol, "bid": q.bid, "ask": q.ask, "time_ms": now }),
+                )
+            })
+            .collect();
         let balance = num(&a, "balance");
         let equity = cents(balance + floating);
         Ok(json!({
@@ -266,36 +331,84 @@ impl PaperDesk {
             // asked about. The engine asks from an hour before the send; a minute is left for clocks.
             unnamed |= opened / 1000 >= from + 3_600 - 60;
             let position = part(t, opened);
-            let side = if text(t, "side") == "buy" { "sell" } else { "buy" };
-            rows.push(deal(int(t, "id") * 2 + 1, position, t, side, "out", num(t, "volume"), "exit_price", num(t, "pnl"), "closed_ms", "reason"));
+            let side = if text(t, "side") == "buy" {
+                "sell"
+            } else {
+                "buy"
+            };
+            rows.push(deal(
+                int(t, "id") * 2 + 1,
+                position,
+                t,
+                side,
+                "out",
+                num(t, "volume"),
+                "exit_price",
+                num(t, "pnl"),
+                "closed_ms",
+                "reason",
+            ));
         }
         for (_, id, volume, at) in &parts {
-            rows.push(deal(id * 2, *id, at, &text(at, "side"), "in", *volume, "entry_price", 0.0, "opened_ms", "comment"));
+            rows.push(deal(
+                id * 2,
+                *id,
+                at,
+                &text(at, "side"),
+                "in",
+                *volume,
+                "entry_price",
+                0.0,
+                "opened_ms",
+                "comment",
+            ));
         }
         rows.retain(|d| (from..=to).contains(&int(d, "time")));
         rows.sort_by_key(|d| int(d, "time"));
         let complete = !unnamed && num(&a, "trades_since_ms") <= from as f64 * 1000.0;
-        Ok(json!([rows, if complete { json!(read) } else { Value::Null }]))
+        Ok(json!([
+            rows,
+            if complete { json!(read) } else { Value::Null }
+        ]))
     }
 
     fn send(&self, c: &Value, mutation: &str) -> Result<Value, Fail> {
         let (turn, began) = (self.turn(), (self.now)());
         let kind = text(c, "type");
         let held = self.kept().account.clone().unwrap_or(Value::Null);
-        let before: HashSet<i64> = list(&held, "positions").into_iter().chain(list(&held, "orders")).map(|p| int(p, "id")).collect();
+        let before: HashSet<i64> = list(&held, "positions")
+            .into_iter()
+            .chain(list(&held, "orders"))
+            .map(|p| int(p, "id"))
+            .collect();
         let new = matches!(kind.as_str(), "market" | "pending");
-        let answer = if new { self.place(c, &kind, &order_id(mutation), began)? } else { self.change(c, &kind, &held)? };
+        let answer = if new {
+            self.place(c, &kind, &order_id(mutation), began)?
+        } else {
+            self.change(c, &kind, &held)?
+        };
         self.take(&answer, turn, began, false);
         let mut result = json!({ "ok": true, "retcode": 10009, "order": null, "deal": null, "position": null, "price": null });
-        let Some(mine) = list(&answer, "accounts").into_iter().find(|a| int(a, "id") == self.id).filter(|_| new) else {
+        let Some(mine) = list(&answer, "accounts")
+            .into_iter()
+            .find(|a| int(a, "id") == self.id)
+            .filter(|_| new)
+        else {
             return Ok(result);
         };
         let comment = text(c, "comment").trim().to_string();
         let named = |p: &Value| !comment.is_empty() && text(p, "comment") == comment;
-        let made = list(mine, if kind == "market" { "positions" } else { "orders" })
-            .into_iter()
-            .filter(|p| named(p) || !before.contains(&int(p, "id")))
-            .max_by_key(|p| (named(p), int(p, "id")));
+        let made = list(
+            mine,
+            if kind == "market" {
+                "positions"
+            } else {
+                "orders"
+            },
+        )
+        .into_iter()
+        .filter(|p| named(p) || !before.contains(&int(p, "id")))
+        .max_by_key(|p| (named(p), int(p, "id")));
         if let Some(made) = made {
             let id = int(made, "id");
             if kind == "pending" {
@@ -311,15 +424,26 @@ impl PaperDesk {
 
     fn place(&self, c: &Value, kind: &str, id: &str, began: i64) -> Result<Value, Fail> {
         let order = text(c, "kind");
-        if kind == "pending" && !["buy_limit", "sell_limit", "buy_stop", "sell_stop"].contains(&order.as_str()) {
-            return Err(Fail::Rejected("A paper account does not take stop-limit orders.".into()));
+        if kind == "pending"
+            && !["buy_limit", "sell_limit", "buy_stop", "sell_stop"].contains(&order.as_str())
+        {
+            return Err(Fail::Rejected(
+                "A paper account does not take stop-limit orders.".into(),
+            ));
         }
         if num(c, "expiry") > 0.0 {
-            return Err(Fail::Rejected("A paper account does not take orders with an end date.".into()));
+            return Err(Fail::Rejected(
+                "A paper account does not take orders with an end date.".into(),
+            ));
         }
         let side = match kind {
             "market" => text(c, "side"),
-            _ => if order.starts_with("buy") { "buy" } else { "sell" }.into(),
+            _ => if order.starts_with("buy") {
+                "buy"
+            } else {
+                "sell"
+            }
+            .into(),
         };
         let mut body = json!({ "symbol": text(c, "symbol"), "side": side, "volume": num(c, "volume"), "comment": text(c, "comment"), "client_mutation_id": id });
         if kind == "pending" {
@@ -334,7 +458,9 @@ impl PaperDesk {
         for again in 0.. {
             match self.order("POST", &format!("/{}/orders", self.id), Some(&body)) {
                 // The same number again: the hub places it once.
-                Err(Fail::Unknown) if again < 2 && (self.now)() - began < RETRY_MS => std::thread::sleep(Duration::from_millis(600 * (again + 1))),
+                Err(Fail::Unknown) if again < 2 && (self.now)() - began < RETRY_MS => {
+                    std::thread::sleep(Duration::from_millis(600 * (again + 1)))
+                }
                 done => return done,
             }
         }
@@ -344,7 +470,10 @@ impl PaperDesk {
     fn change(&self, c: &Value, kind: &str, held: &Value) -> Result<Value, Fail> {
         let ticket = int(c, "ticket");
         let mut levels = json!({ "sl": num(c, "sl"), "tp": num(c, "tp") });
-        let (position, order) = (format!("/{}/positions/{ticket}", self.id), format!("/{}/orders/{}", self.id, ticket - ORDER_BASE));
+        let (position, order) = (
+            format!("/{}/positions/{ticket}", self.id),
+            format!("/{}/orders/{}", self.id, ticket - ORDER_BASE),
+        );
         match kind {
             "modify_position" => self.order("PATCH", &position, Some(&levels)),
             "modify_order" => {
@@ -355,11 +484,20 @@ impl PaperDesk {
             "close_position" => {
                 let mut pct = 100.0;
                 if num(c, "volume") > 0.0 {
-                    let open = list(held, "positions").into_iter().find(|p| int(p, "id") == ticket).map(|p| num(p, "volume")).filter(|v| *v > 0.0);
-                    let open = open.ok_or_else(|| Fail::Rejected("That trade is no longer open.".into()))?;
+                    let open = list(held, "positions")
+                        .into_iter()
+                        .find(|p| int(p, "id") == ticket)
+                        .map(|p| num(p, "volume"))
+                        .filter(|v| *v > 0.0);
+                    let open =
+                        open.ok_or_else(|| Fail::Rejected("That trade is no longer open.".into()))?;
                     pct = (num(c, "volume") / open * 100.0).min(100.0);
                 }
-                self.order("POST", &format!("{position}/close"), Some(&json!({ "close_pct": pct, "reason": "Closed by you" })))
+                self.order(
+                    "POST",
+                    &format!("{position}/close"),
+                    Some(&json!({ "close_pct": pct, "reason": "Closed by you" })),
+                )
             }
             _ => Err(Fail::Rejected("A paper account does not have that.".into())),
         }
@@ -378,11 +516,26 @@ impl PaperDesk {
 
 /// The same row, borrowed from the account that is kept.
 fn find<'a>(account: &'a Value, row: &Value) -> &'a Value {
-    ["positions", "recent_trades"].iter().flat_map(|k| list(account, k)).find(|r| *r == row).unwrap_or(&Value::Null)
+    ["positions", "recent_trades"]
+        .iter()
+        .flat_map(|k| list(account, k))
+        .find(|r| *r == row)
+        .unwrap_or(&Value::Null)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn deal(ticket: i64, position: i64, at: &Value, side: &str, entry: &str, volume: f64, price: &str, profit: f64, time: &str, comment: &str) -> Value {
+fn deal(
+    ticket: i64,
+    position: i64,
+    at: &Value,
+    side: &str,
+    entry: &str,
+    volume: f64,
+    price: &str,
+    profit: f64,
+    time: &str,
+    comment: &str,
+) -> Value {
     json!({
         "ticket": ticket, "order": 0, "position_id": position, "symbol": text(at, "symbol"), "side": side, "entry": entry,
         "volume": (volume * 1e8).round() / 1e8, "price": num(at, price), "profit": profit, "swap": 0, "commission": 0,
@@ -392,8 +545,15 @@ fn deal(ticket: i64, position: i64, at: &Value, side: &str, entry: &str, volume:
 
 /// The engine's own id when the hub accepts it, so a second send never places it twice.
 fn order_id(mutation: &str) -> String {
-    let ok = (8..=80).contains(&mutation.len()) && mutation.chars().all(|c| c.is_ascii_alphanumeric() || "_.:-".contains(c));
-    if ok { mutation.into() } else { hex::encode(Sha256::digest(mutation.as_bytes())) }
+    let ok = (8..=80).contains(&mutation.len())
+        && mutation
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_.:-".contains(c));
+    if ok {
+        mutation.into()
+    } else {
+        hex::encode(Sha256::digest(mutation.as_bytes()))
+    }
 }
 
 #[cfg(test)]
@@ -423,14 +583,21 @@ mod tests {
         json!([{"id": 9, "symbol": "XAUUSD", "side": "buy", "volume": 0.2, "entry_price": 4000, "opened_ms": 5_000_000, "comment": "chart abc"}])
     }
 
-    fn desk(answer: impl Fn(&str, &str) -> Result<Value, HubError> + Send + Sync + 'static) -> (PaperDesk, Log) {
+    fn desk(
+        answer: impl Fn(&str, &str) -> Result<Value, HubError> + Send + Sync + 'static,
+    ) -> (PaperDesk, Log) {
         let log: Log = Arc::default();
         let l = log.clone();
         let call: Call = Box::new(move |m, p, b| {
-            l.lock().unwrap().push((m.into(), p.into(), b.cloned().unwrap_or(Value::Null)));
+            l.lock()
+                .unwrap()
+                .push((m.into(), p.into(), b.cloned().unwrap_or(Value::Null)));
             answer(m, p)
         });
-        (PaperDesk::new(5, call, Box::new(|_, _, _, _| Ok(vec![Bar::default()]))), log)
+        (
+            PaperDesk::new(5, call, Box::new(|_, _, _, _| Ok(vec![Bar::default()]))),
+            log,
+        )
     }
 
     #[test]
@@ -457,7 +624,11 @@ mod tests {
                 return Ok(world(json!([])));
             }
             *t.lock().unwrap() += 1;
-            if *t.lock().unwrap() == 1 { Err(HubError::new(0, "lost")) } else { Ok(world(open())) }
+            if *t.lock().unwrap() == 1 {
+                Err(HubError::new(0, "lost"))
+            } else {
+                Ok(world(open()))
+            }
         });
         d.answer(r#"{"ask":"snapshot"}"#);
         let r = d.answer(&json!({"ask": "send", "mutation_id": "desktop:12345678", "command": {"type": "market", "side": "buy", "symbol": "XAUUSD", "volume": 0.2, "sl": 0, "tp": 0, "comment": "chart abc"}}).to_string());
@@ -472,12 +643,24 @@ mod tests {
 
     #[test]
     fn a_no_is_a_no_and_a_lost_answer_is_unknown() {
-        let (d, _) = desk(|m, _| if m == "GET" { Ok(world(open())) } else { Err(HubError::new(409, "market is closed")) });
+        let (d, _) = desk(|m, _| {
+            if m == "GET" {
+                Ok(world(open()))
+            } else {
+                Err(HubError::new(409, "market is closed"))
+            }
+        });
         d.answer(r#"{"ask":"snapshot"}"#);
         let close = r#"{"ask":"send","command":{"type":"close_position","ticket":9,"volume":0.1}}"#;
         assert_eq!(d.answer(close), json!({"rejected": "Market is closed"}));
         for code in [0, 401, 408, 500] {
-            let (d, _) = desk(move |m, _| if m == "GET" { Ok(world(open())) } else { Err(HubError::new(code, "x")) });
+            let (d, _) = desk(move |m, _| {
+                if m == "GET" {
+                    Ok(world(open()))
+                } else {
+                    Err(HubError::new(code, "x"))
+                }
+            });
             d.answer(r#"{"ask":"snapshot"}"#);
             assert_eq!(d.answer(close), json!({"unknown": true}), "{code}");
         }
@@ -489,12 +672,19 @@ mod tests {
         d.answer(r#"{"ask":"snapshot"}"#);
         d.answer(r#"{"ask":"send","command":{"type":"close_position","ticket":9,"volume":0.05}}"#);
         assert_eq!(log.lock().unwrap().last().unwrap().2["close_pct"], 25.0);
-        let r = d.answer(r#"{"ask":"send","command":{"type":"pending","kind":"buy_limit","expiry":5}}"#);
+        let r = d
+            .answer(r#"{"ask":"send","command":{"type":"pending","kind":"buy_limit","expiry":5}}"#);
         assert!(r["rejected"].as_str().unwrap().contains("end date"));
-        d.answer(&format!(r#"{{"ask":"send","command":{{"type":"cancel_order","ticket":{}}}}}"#, ORDER_BASE + 3));
+        d.answer(&format!(
+            r#"{{"ask":"send","command":{{"type":"cancel_order","ticket":{}}}}}"#,
+            ORDER_BASE + 3
+        ));
         let log = log.lock().unwrap();
         let last = log.last().unwrap();
-        assert_eq!((last.0.as_str(), last.1.as_str()), ("DELETE", "/v1/paper/accounts/5/orders/3"));
+        assert_eq!(
+            (last.0.as_str(), last.1.as_str()),
+            ("DELETE", "/v1/paper/accounts/5/orders/3")
+        );
     }
 
     #[test]
@@ -503,7 +693,10 @@ mod tests {
         let r = d.answer(r#"{"ask":"deals","from":0,"to":9999}"#);
         let closed = super::super::trade_book::closed(&r["ok"][0]);
         assert_eq!(closed.len(), 1);
-        assert_eq!((closed[0].volume, closed[0].net, closed[0].close), (0.2, 240.0, 4015.0));
+        assert_eq!(
+            (closed[0].volume, closed[0].net, closed[0].close),
+            (0.2, 240.0, 4015.0)
+        );
         assert!(r["ok"][1].is_i64());
         // A trade opened since the send could be the one asked about: the list is not called complete.
         assert!(d.answer(r#"{"ask":"deals","from":-3000,"to":9999}"#)["ok"][1].is_null());
@@ -512,16 +705,28 @@ mod tests {
     #[test]
     fn signed_out_and_gone_are_said_plainly() {
         let (d, _) = desk(|_, _| Err(HubError::new(401, "x")));
-        assert_eq!(d.answer(r#"{"ask":"snapshot"}"#), json!({"unavailable": "Sign in to use this paper account"}));
+        assert_eq!(
+            d.answer(r#"{"ask":"snapshot"}"#),
+            json!({"unavailable": "Sign in to use this paper account"})
+        );
         let (d, _) = desk(|_, _| Ok(json!({"accounts": []})));
-        assert_eq!(d.answer(r#"{"ask":"snapshot"}"#), json!({"unavailable": "This paper account no longer exists"}));
+        assert_eq!(
+            d.answer(r#"{"ask":"snapshot"}"#),
+            json!({"unavailable": "This paper account no longer exists"})
+        );
         assert!(d.answer("rubbish").get("unavailable").is_some());
     }
 
     #[test]
     fn rules_are_kept_without_their_wrapping() {
         let shown = json!({"rules": [{"rule": {"id": 1}, "text": "x"}], "pending": [{"id": 1, "to": 2, "requested_ms": 3, "effective_ms": 4, "text": "y"}]});
-        assert_eq!(plain_book(&shown), Some((json!([{"id": 1}]), json!([{"id": 1, "to": 2, "requested_ms": 3, "effective_ms": 4}]))));
+        assert_eq!(
+            plain_book(&shown),
+            Some((
+                json!([{"id": 1}]),
+                json!([{"id": 1, "to": 2, "requested_ms": 3, "effective_ms": 4}])
+            ))
+        );
         assert_eq!(plain_book(&json!({"rules": [{"text": "x"}]})), None);
     }
 }

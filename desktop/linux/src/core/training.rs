@@ -5,7 +5,14 @@ use super::markets::Bar;
 use super::money::plain;
 
 const fn b(time: i64, open: f64, high: f64, low: f64, close: f64, volume: f64) -> Bar {
-    Bar { time, open, high, low, close, volume }
+    Bar {
+        time,
+        open,
+        high,
+        low,
+        close,
+        volume,
+    }
 }
 
 /// Real gold candles from recorded bid prices, 24 to 28 July 2026: an uptrend,
@@ -118,8 +125,20 @@ pub struct Market {
     pub stop: f64,
 }
 
-const fn market(symbol: &'static str, name: &'static str, contract: f64, entry: f64, stop: f64) -> Market {
-    Market { symbol, name, contract, entry, stop }
+const fn market(
+    symbol: &'static str,
+    name: &'static str,
+    contract: f64,
+    entry: f64,
+    stop: f64,
+) -> Market {
+    Market {
+        symbol,
+        name,
+        contract,
+        entry,
+        stop,
+    }
 }
 
 pub const MARKETS: [Market; 7] = [
@@ -143,16 +162,35 @@ pub struct Size {
 
 /// The lots that lose no more than `risk` percent if the stop is reached, rounded down.
 pub fn position_size(balance: f64, risk: f64, entry: f64, stop: f64, contract: f64) -> Size {
-    let balance = if balance.is_finite() { balance.max(0.0) } else { 0.0 };
-    let risk = if risk.is_finite() { risk.clamp(0.0, 100.0) } else { 0.0 };
+    let balance = if balance.is_finite() {
+        balance.max(0.0)
+    } else {
+        0.0
+    };
+    let risk = if risk.is_finite() {
+        risk.clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
     let (distance, money) = ((entry - stop).abs(), balance * risk / 100.0);
     if !(distance > 0.0) || money <= 0.0 {
         let distance = if distance.is_finite() { distance } else { 0.0 };
-        return Size { lots: 0.0, money: 0.0, percent: 0.0, distance, warning: Some("Enter a balance, a risk, and an entry and stop that differ.".into()) };
+        return Size {
+            lots: 0.0,
+            money: 0.0,
+            percent: 0.0,
+            distance,
+            warning: Some("Enter a balance, a risk, and an entry and stop that differ.".into()),
+        };
     }
     let contract = contract.max(0.0001);
     // A yen pair's loss is in yen.
-    let per_lot = distance * if contract == 100_000.0 && entry > 20.0 { contract / entry.max(1.0) } else { contract };
+    let per_lot = distance
+        * if contract == 100_000.0 && entry > 20.0 {
+            contract / entry.max(1.0)
+        } else {
+            contract
+        };
     let mut lots = ((money / per_lot / 0.01 + 1e-9).floor() * 0.01 * 1e4).round() / 1e4;
     if lots < 0.01 {
         lots = 0.0;
@@ -167,7 +205,13 @@ pub fn position_size(balance: f64, risk: f64, entry: f64, stop: f64, contract: f
     } else {
         None
     };
-    Size { lots, money: lost, percent: lost / balance * 100.0, distance, warning }
+    Size {
+        lots,
+        money: lost,
+        percent: lost / balance * 100.0,
+        distance,
+        warning,
+    }
 }
 
 /// What a trade makes on average, counted in what it risks: (that, the win rate
@@ -199,7 +243,11 @@ pub struct Ruin {
 pub fn risk_of_ruin(win_rate: f64, reward: f64, risk: f64, trades: f64, limit: f64) -> Ruin {
     const RUNS: usize = 1000;
     let (p, reward) = ((win_rate / 100.0).clamp(0.01, 0.99), reward.max(0.1));
-    let (part, count, limit) = ((risk / 100.0).clamp(0.0005, 0.25), trades.round().clamp(10.0, 500.0) as usize, limit.clamp(1.0, 95.0));
+    let (part, count, limit) = (
+        (risk / 100.0).clamp(0.0005, 0.25),
+        trades.round().clamp(10.0, 500.0) as usize,
+        limit.clamp(1.0, 95.0),
+    );
     // The same made-up run in every app.
     let mut a: u32 = 20_261_128;
     let mut next = || {
@@ -210,7 +258,8 @@ pub fn risk_of_ruin(win_rate: f64, reward: f64, risk: f64, trades: f64, limit: f
     };
     let (mut falls, mut streaks, mut ruined, mut sample) = (vec![], vec![], 0, vec![100.0]);
     for run in 0..RUNS {
-        let (mut equity, mut peak, mut worst, mut losing, mut longest) = (100.0_f64, 100.0_f64, 0.0_f64, 0_u32, 0_u32);
+        let (mut equity, mut peak, mut worst, mut losing, mut longest) =
+            (100.0_f64, 100.0_f64, 0.0_f64, 0_u32, 0_u32);
         for _ in 0..count {
             if next() < p {
                 equity += equity * part * reward;
@@ -234,7 +283,12 @@ pub fn risk_of_ruin(win_rate: f64, reward: f64, risk: f64, trades: f64, limit: f
     streaks.sort_unstable();
     let at = RUNS * 95 / 100;
     let one = |v: f64| (v * 10.0).round() / 10.0;
-    Ruin { percent: one(ruined as f64 * 100.0 / RUNS as f64), deepest: one(falls[at]), streak: streaks[at], sample }
+    Ruin {
+        percent: one(ruined as f64 * 100.0 / RUNS as f64),
+        deepest: one(falls[at]),
+        streak: streaks[at],
+        sample,
+    }
 }
 
 /// (name, hours, open now, what to know)
@@ -266,7 +320,11 @@ pub struct Graded {
 pub fn grade_mark(price: f64) -> Graded {
     const NEAR: f64 = 3.5;
     if !price.is_finite() || price <= 0.0 {
-        return Graded { passed: false, score: 0, words: "Mark a price on the chart first.".into() };
+        return Graded {
+            passed: false,
+            score: 0,
+            words: "Mark a price on the chart first.".into(),
+        };
     }
     let off = (price - HIGHER_LOW).abs();
     if off <= NEAR {
@@ -302,12 +360,24 @@ impl Drill {
         let two = |v: f64| (v * 100.0).round() / 100.0;
         let way = if buy { 1.0 } else { -1.0 };
         let stop = two(entry - way * stop_away);
-        Self { buy, entry, stop, first_stop: stop, target: two(entry + way * target_away), risk, closed: None }
+        Self {
+            buy,
+            entry,
+            stop,
+            first_stop: stop,
+            target: two(entry + way * target_away),
+            risk,
+            closed: None,
+        }
     }
 
     pub fn close(&mut self, price: f64, how: &'static str) {
         if self.closed.is_none() {
-            let made = if self.buy { price - self.entry } else { self.entry - price } / (self.entry - self.first_stop).abs().max(0.01);
+            let made = if self.buy {
+                price - self.entry
+            } else {
+                self.entry - price
+            } / (self.entry - self.first_stop).abs().max(0.01);
             self.closed = Some((how, (made * 100.0).round() / 100.0));
         }
     }
@@ -318,9 +388,24 @@ impl Drill {
         if self.closed.is_some() {
             return;
         }
-        if if self.buy { bar.low <= self.stop } else { bar.high >= self.stop } {
-            self.close(self.stop, if self.stop == self.entry { "closed level" } else { "stopped" });
-        } else if if self.buy { bar.high >= self.target } else { bar.low <= self.target } {
+        if if self.buy {
+            bar.low <= self.stop
+        } else {
+            bar.high >= self.stop
+        } {
+            self.close(
+                self.stop,
+                if self.stop == self.entry {
+                    "closed level"
+                } else {
+                    "stopped"
+                },
+            );
+        } else if if self.buy {
+            bar.high >= self.target
+        } else {
+            bar.low <= self.target
+        } {
             self.close(self.target, "reached its target");
         }
     }
@@ -333,18 +418,47 @@ fn r(v: f64) -> String {
 /// How the replay drill went, and the most that was risked on one trade.
 pub fn grade_replay(all: &[Drill]) -> (Graded, f64) {
     if all.is_empty() {
-        return (Graded { passed: false, score: 0, words: "Make at least one trade with a stop and a target first.".into() }, 0.0);
+        return (
+            Graded {
+                passed: false,
+                score: 0,
+                words: "Make at least one trade with a stop and a target first.".into(),
+            },
+            0.0,
+        );
     }
     let most = all.iter().map(|t| t.risk).fold(0.0, f64::max);
-    let total = (all.iter().filter_map(|t| t.closed).map(|c| c.1).sum::<f64>() * 100.0).round() / 100.0;
+    let total = (all
+        .iter()
+        .filter_map(|t| t.closed)
+        .map(|c| c.1)
+        .sum::<f64>()
+        * 100.0)
+        .round()
+        / 100.0;
     let planned = all.iter().all(|t| {
         let risk = (t.entry - t.first_stop).abs();
         risk > 0.0 && (t.target - t.entry).abs() / risk >= 1.45
     });
-    let score = 40 + if most <= 1.0 { 30 } else { 0 } + if planned { 20 } else { 0 } + if total > 0.0 { 10 } else if total >= -1.0 { 5 } else { 0 };
+    let score = 40
+        + if most <= 1.0 { 30 } else { 0 }
+        + if planned { 20 } else { 0 }
+        + if total > 0.0 {
+            10
+        } else if total >= -1.0 {
+            5
+        } else {
+            0
+        };
     let passed = most <= 1.0 && planned && total >= -1.0;
     let words = if passed {
-        format!("Passed, {score} of 100: {} {}, {} in all, at most {}% risked.", all.len(), if all.len() == 1 { "trade" } else { "trades" }, r(total), plain(most))
+        format!(
+            "Passed, {score} of 100: {} {}, {} in all, at most {}% risked.",
+            all.len(),
+            if all.len() == 1 { "trade" } else { "trades" },
+            r(total),
+            plain(most)
+        )
     } else {
         format!(
             "Not yet, {score} of 100. For this drill risk at most 1% (you used {}%), aim for at least 1.5 times what you risk, and lose no more than 1R in all (you made {}).",
@@ -352,12 +466,26 @@ pub fn grade_replay(all: &[Drill]) -> (Graded, f64) {
             r(total)
         )
     };
-    (Graded { passed, score, words }, most)
+    (
+        Graded {
+            passed,
+            score,
+            words,
+        },
+        most,
+    )
 }
 
 pub fn drill_words(t: &Drill) -> String {
-    let how = t.closed.map_or("open".into(), |(how, made)| format!("{how}, {}", r(made)));
-    format!("{} at {:.2}, {}% risked: {how}", if t.buy { "▲ Buy" } else { "▼ Sell" }, t.entry, plain(t.risk))
+    let how = t
+        .closed
+        .map_or("open".into(), |(how, made)| format!("{how}, {}", r(made)));
+    format!(
+        "{} at {:.2}, {}% risked: {how}",
+        if t.buy { "▲ Buy" } else { "▼ Sell" },
+        t.entry,
+        plain(t.risk)
+    )
 }
 
 /// "2 h 5 min", "1 day 3 h": how long until something, from milliseconds.
@@ -366,7 +494,12 @@ pub fn until(ms: i64) -> String {
     match m {
         ..60 => format!("{m} min"),
         60..1440 => format!("{} h {} min", m / 60, m % 60),
-        _ => format!("{} {} {} h", m / 1440, if m / 1440 == 1 { "day" } else { "days" }, m % 1440 / 60),
+        _ => format!(
+            "{} {} {} h",
+            m / 1440,
+            if m / 1440 == 1 { "day" } else { "days" },
+            m % 1440 / 60
+        ),
     }
 }
 
@@ -386,12 +519,17 @@ mod tests {
         for bad in [f64::NAN, 0.0, -5.0] {
             assert!(position_size(bad, 1.0, 1.0, 2.0, 1.0).warning.is_some());
         }
-        assert!(position_size(1000.0, 1.0, f64::NAN, 2.0, 1.0).warning.is_some());
+        assert!(position_size(1000.0, 1.0, f64::NAN, 2.0, 1.0)
+            .warning
+            .is_some());
     }
 
     #[test]
     fn a_losing_way_is_ruined_more_often() {
-        let (good, bad) = (risk_of_ruin(55.0, 2.0, 0.5, 100.0, 10.0), risk_of_ruin(35.0, 1.0, 2.0, 100.0, 10.0));
+        let (good, bad) = (
+            risk_of_ruin(55.0, 2.0, 0.5, 100.0, 10.0),
+            risk_of_ruin(35.0, 1.0, 2.0, 100.0, 10.0),
+        );
         assert!(good.percent < bad.percent && bad.percent > 90.0);
         assert_eq!(good.sample.len(), 101);
         assert!(expectancy(45.0, 2.0).0 > 0.3 && (expectancy(50.0, 1.0).1 - 50.0).abs() < 1e-9);
@@ -404,7 +542,11 @@ mod tests {
         assert_eq!(grade_mark(0.0).score, 0);
         let mut t = Drill::new(true, 100.0, 5.0, 10.0, 0.5);
         t.step(&b(0, 100.0, 120.0, 90.0, 110.0, 1.0));
-        assert_eq!(t.closed, Some(("stopped", -1.0)), "a candle that reached both");
+        assert_eq!(
+            t.closed,
+            Some(("stopped", -1.0)),
+            "a candle that reached both"
+        );
         let mut w = Drill::new(false, 100.0, 5.0, 10.0, 0.5);
         w.stop = w.entry;
         w.step(&b(0, 99.0, 99.5, 89.0, 90.0, 1.0));
@@ -412,12 +554,18 @@ mod tests {
         assert!(grade_replay(&[t.clone(), w.clone()]).0.passed);
         assert!(!grade_replay(&[Drill { risk: 2.5, ..w }]).0.passed);
         assert!(!grade_replay(&[]).0.passed);
-        assert_eq!(drill_words(&t), "▲ Buy at 100.00, 0.5% risked: stopped, −1.00R");
+        assert_eq!(
+            drill_words(&t),
+            "▲ Buy at 100.00, 0.5% risked: stopped, −1.00R"
+        );
     }
 
     #[test]
     fn times_and_sessions() {
-        assert_eq!((until(90 * 60_000), until(0), until(27 * 3_600_000)), ("1 h 30 min".into(), "1 min".into(), "1 day 3 h".into()));
+        assert_eq!(
+            (until(90 * 60_000), until(0), until(27 * 3_600_000)),
+            ("1 h 30 min".into(), "1 min".into(), "1 day 3 h".into())
+        );
         assert_eq!(sessions(23).map(|s| s.2), [true, false, false, false]);
         assert_eq!(sessions(13).map(|s| s.2), [false, false, true, true]);
     }
@@ -426,7 +574,9 @@ mod tests {
     fn the_recorded_candles_are_whole() {
         for all in [&GOLD_H1[..], &GOLD_M15[..]] {
             assert!(all.windows(2).all(|w| w[0].time < w[1].time));
-            assert!(all.iter().all(|x| x.high >= x.open.max(x.close) && x.low <= x.open.min(x.close)));
+            assert!(all
+                .iter()
+                .all(|x| x.high >= x.open.max(x.close) && x.low <= x.open.min(x.close)));
         }
         assert!(GOLD_H1.len() >= MARK_SHOWN && GOLD_M15.len() > REPLAY_SHOWN);
     }

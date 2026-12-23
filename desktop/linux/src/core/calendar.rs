@@ -29,7 +29,12 @@ impl Release {
 /// The releases in order, or why there are none to trust.
 pub fn read(v: &Value) -> Result<Vec<Release>, String> {
     if !flag_or(v, "ok", true) {
-        return Err(format!("The calendar did not load, so check for news before you trade. {}", text(v, "note")).trim_end().into());
+        return Err(format!(
+            "The calendar did not load, so check for news before you trade. {}",
+            text(v, "note")
+        )
+        .trim_end()
+        .into());
     }
     let mut all: Vec<Release> = list(v, "events")
         .into_iter()
@@ -38,7 +43,13 @@ pub fn read(v: &Value) -> Result<Vec<Release>, String> {
             currency: text(e, "currency"),
             importance: text(e, "importance"),
             time: int(e, "timestamp"),
-            figures: ["actual", "forecast", "previous"].iter().map(|k| (k, text(e, k))).filter(|(_, v)| !v.is_empty()).map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", "),
+            figures: ["actual", "forecast", "previous"]
+                .iter()
+                .map(|k| (k, text(e, k)))
+                .filter(|(_, v)| !v.is_empty())
+                .map(|(k, v)| format!("{k} {v}"))
+                .collect::<Vec<_>>()
+                .join(", "),
         })
         .filter(|r| r.time > 0)
         .collect();
@@ -74,7 +85,11 @@ fn month(t: i64, by: i64) -> i64 {
     let mut first = day_of(t) - (super::clock::date(t).2 - 1) * DAY;
     for _ in 0..by.abs() {
         // Any day of the month before or after, then back to its first.
-        let inside = if by > 0 { first + 31 * DAY } else { first - DAY };
+        let inside = if by > 0 {
+            first + 31 * DAY
+        } else {
+            first - DAY
+        };
         first = inside - (super::clock::date(inside).2 - 1) * DAY;
     }
     first
@@ -100,26 +115,53 @@ mod tests {
 
     #[test]
     fn a_calendar_that_failed_never_reads_as_no_news() {
-        assert!(read(&json!({"ok": false, "note": "Feed down."})).unwrap_err().ends_with("Feed down."));
+        assert!(read(&json!({"ok": false, "note": "Feed down."}))
+            .unwrap_err()
+            .ends_with("Feed down."));
         let r = read(&json!({"events": [{"name": "CPI", "currency": "USD", "importance": "high", "timestamp": 200, "forecast": "2%"}, {"name": "PMI", "timestamp": 100}, {"name": "x"}]})).unwrap();
-        assert_eq!((r.len(), r[0].name.as_str(), r[1].mark(), r[1].figures.as_str()), (2, "PMI", "◆ High", "forecast 2%"));
+        assert_eq!(
+            (
+                r.len(),
+                r[0].name.as_str(),
+                r[1].mark(),
+                r[1].figures.as_str()
+            ),
+            (2, "PMI", "◆ High", "forecast 2%")
+        );
     }
 
     #[test]
     fn months_have_their_own_length() {
         let feb = 1_772_323_200 - 5 * DAY; // 24 February 2026
         let d = days("month", feb);
-        assert_eq!((d.len(), super::super::clock::day(d[0]), super::super::clock::day(d[27])), (28, "1 Feb".into(), "28 Feb".into()));
+        assert_eq!(
+            (
+                d.len(),
+                super::super::clock::day(d[0]),
+                super::super::clock::day(d[27])
+            ),
+            (28, "1 Feb".into(), "28 Feb".into())
+        );
         assert_eq!(super::super::clock::day(step("month", feb, 1)), "1 Mar");
         assert_eq!(super::super::clock::day(step("month", feb, -2)), "1 Dec");
-        assert_eq!((weekday(d[0]), days("day", feb).len(), days("week", feb).len()), (6, 1, 7));
+        assert_eq!(
+            (
+                weekday(d[0]),
+                days("day", feb).len(),
+                days("week", feb).len()
+            ),
+            (6, 1, 7)
+        );
     }
 
     #[test]
     fn a_week_starts_on_monday() {
         // Wednesday 23 December 2026.
         let w = week(1_798_000_000);
-        assert_eq!(super::super::clock::day(w[0]), super::super::clock::day(1_797_811_200));
+        assert_eq!(
+            super::super::clock::day(w[0]),
+            super::super::clock::day(1_797_811_200)
+        );
         assert!(w[0] <= 1_798_000_000 && 1_798_000_000 < w[6] + DAY && (w[0] / DAY + 3) % 7 == 0);
     }
 }

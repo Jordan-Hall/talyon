@@ -117,28 +117,42 @@ impl LayoutManagerImpl for InnerLine {
 
     fn measure(&self, w: &gtk::Widget, way: gtk::Orientation, other: i32) -> (i32, i32, i32, i32) {
         let across = way == gtk::Orientation::Horizontal;
-        let Some((a, b, right, one)) = halves(w, if across || other < 0 { i32::MAX } else { other }) else { return (0, 0, -1, -1) };
+        let Some((a, b, right, one)) =
+            halves(w, if across || other < 0 { i32::MAX } else { other })
+        else {
+            return (0, 0, -1, -1);
+        };
         if across {
-            let ((least_a, a_likes, ..), (least_b, b_likes, ..)) = (a.measure(way, -1), b.measure(way, -1));
+            let ((least_a, a_likes, ..), (least_b, b_likes, ..)) =
+                (a.measure(way, -1), b.measure(way, -1));
             let (least, both) = (least_a.max(least_b), a_likes + b_likes + 8);
             // Too low for two lines: it has to be wide enough for one.
             let down = gtk::Orientation::Vertical;
             let low = other >= 0 && other < a.measure(down, least).1 + b.measure(down, least).1 + 4;
             return (if low { both } else { least }, both, -1, -1);
         }
-        let high = if one { a.measure(way, -1).1.max(b.measure(way, right).1) } else { a.measure(way, other).1 + b.measure(way, other).1 + 4 };
+        let high = if one {
+            a.measure(way, -1).1.max(b.measure(way, right).1)
+        } else {
+            a.measure(way, other).1 + b.measure(way, other).1 + 4
+        };
         (high, high, -1, -1)
     }
 
     fn allocate(&self, w: &gtk::Widget, wide: i32, high: i32, _: i32) {
-        let Some((a, b, right, one)) = halves(w, wide) else { return };
+        let Some((a, b, right, one)) = halves(w, wide) else {
+            return;
+        };
         if one {
             a.size_allocate(&gtk::Allocation::new(0, 0, wide - right - 8, high), -1);
             return b.size_allocate(&gtk::Allocation::new(wide - right, 0, right, high), -1);
         }
         let first = a.measure(gtk::Orientation::Vertical, wide).1;
         a.size_allocate(&gtk::Allocation::new(0, 0, wide, first), -1);
-        b.size_allocate(&gtk::Allocation::new(0, first + 4, wide, high - first - 4), -1);
+        b.size_allocate(
+            &gtk::Allocation::new(0, first + 4, wide, high - first - 4),
+            -1,
+        );
     }
 }
 
@@ -165,12 +179,22 @@ impl InnerWrap {
     /// Where each child goes at this width, line by line, and how high it all is.
     /// Buttons sit at the foot of their line, level with a box that has its name over it.
     fn places(&self, w: &gtk::Widget, wide: i32) -> (Vec<(gtk::Widget, gtk::Allocation)>, i32) {
-        let (mut all, mut line): (Vec<(gtk::Widget, gtk::Allocation)>, Vec<(gtk::Widget, gtk::Allocation)>) = (vec![], vec![]);
+        let (mut all, mut line): (
+            Vec<(gtk::Widget, gtk::Allocation)>,
+            Vec<(gtk::Widget, gtk::Allocation)>,
+        ) = (vec![], vec![]);
         let (mut x, mut y, mut high, mut c) = (0, 0, 0, w.first_child());
         let mut end = |line: &mut Vec<(gtk::Widget, gtk::Allocation)>, high: i32| {
             for (k, a) in line.drain(..) {
-                let down = if k.is::<gtk::Button>() || k.is::<gtk::CheckButton>() { high - a.height() } else { 0 };
-                all.push((k, gtk::Allocation::new(a.x(), a.y() + down, a.width(), a.height())));
+                let down = if k.is::<gtk::Button>() || k.is::<gtk::CheckButton>() {
+                    high - a.height()
+                } else {
+                    0
+                };
+                all.push((
+                    k,
+                    gtk::Allocation::new(a.x(), a.y() + down, a.width(), a.height()),
+                ));
             }
         };
         while let Some(k) = c {

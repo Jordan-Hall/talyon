@@ -1,19 +1,27 @@
 //! Drawings members share through the hub (/v1/charts), and how this app's
 //! own drawings become one.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::clock;
 use super::colours::is_colour;
-use super::drawings::{Drawing, Kind, one_line};
+use super::drawings::{one_line, Drawing, Kind};
 use super::json::{flag, int, num_opt, text};
 use super::money::plain;
 
 pub const USUAL: &str = "#d9a441";
-pub const AUDIENCES: [(&str, &str); 3] = [("private", "Only me"), ("brand", "Brand members"), ("followers", "My followers")];
+pub const AUDIENCES: [(&str, &str); 3] = [
+    ("private", "Only me"),
+    ("brand", "Brand members"),
+    ("followers", "My followers"),
+];
 
 pub fn audience(key: &str) -> String {
-    AUDIENCES.iter().find(|a| a.0 == key).map_or(key, |a| a.1).into()
+    AUDIENCES
+        .iter()
+        .find(|a| a.0 == key)
+        .map_or(key, |a| a.1)
+        .into()
 }
 
 fn shape(key: &str) -> String {
@@ -30,7 +38,12 @@ fn shape(key: &str) -> String {
 }
 
 fn points(shared: &Value) -> Vec<(i64, f64)> {
-    shared["points"].as_array().into_iter().flatten().filter_map(|p| Some((p.get(0)?.as_f64()? as i64, p.get(1)?.as_f64()?))).collect()
+    shared["points"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((p.get(0)?.as_f64()? as i64, p.get(1)?.as_f64()?)))
+        .collect()
 }
 
 /// A shared drawing as this chart draws it, with what its owner wrote on it.
@@ -49,7 +62,10 @@ pub fn read(shared: &Value) -> Option<Drawing> {
         // It has no end: carried on in the direction it was drawn, as far as
         // its price stays above zero.
         const FAR: i64 = 20;
-        let end = (a.0.saturating_add((b.0 - a.0).saturating_mul(FAR)), a.1 + (b.1 - a.1) * FAR as f64);
+        let end = (
+            a.0.saturating_add((b.0 - a.0).saturating_mul(FAR)),
+            a.1 + (b.1 - a.1) * FAR as f64,
+        );
         if end.1 > 0.0 {
             b = end;
         }
@@ -62,8 +78,15 @@ pub fn read(shared: &Value) -> Option<Drawing> {
         p1: a.1,
         t2: b.0,
         p2: b.1,
-        colour: if is_colour(&colour) { colour } else { String::new() },
-        width: num_opt(shared, "width").unwrap_or(1.0).round().clamp(1.0, 6.0) as i64,
+        colour: if is_colour(&colour) {
+            colour
+        } else {
+            String::new()
+        },
+        width: num_opt(shared, "width")
+            .unwrap_or(1.0)
+            .round()
+            .clamp(1.0, 6.0) as i64,
         words: one_line(&text(shared, "text")),
     };
     (d.sound() && at.iter().all(|p| p.1 > 0.0)).then_some(d)
@@ -96,7 +119,14 @@ pub fn can_alert(shared: &Value) -> bool {
 }
 
 /// The same shared drawing with other words, colour, width, timeframe or alert.
-pub fn edited(shared: &Value, label: &str, colour: &str, width: f64, timeframe: &str, alert: bool) -> Value {
+pub fn edited(
+    shared: &Value,
+    label: &str,
+    colour: &str,
+    width: f64,
+    timeframe: &str,
+    alert: bool,
+) -> Value {
     json!({
         "shape": shared["shape"], "points": shared["points"], "text": label.trim(), "colour": colour.trim().to_lowercase(), "width": width,
         "alert": alert && can_alert(shared), "timeframe": timeframe,
@@ -116,21 +146,38 @@ pub fn problem(body: &Value) -> Option<String> {
         return Some("Line width must be between 0.5 and 10.".into());
     }
     let at = points(body);
-    let good = !at.is_empty() && at.iter().all(|p| (946_684_800..=4_102_444_800).contains(&p.0) && p.1 > 0.0 && p.1 < 1e9);
+    let good = !at.is_empty()
+        && at
+            .iter()
+            .all(|p| (946_684_800..=4_102_444_800).contains(&p.0) && p.1 > 0.0 && p.1 < 1e9);
     (!good).then(|| "Use a price above zero and a time after the year 2000.".into())
 }
 
 /// What a drawing says, and what it is.
 pub fn name(shared: &Value) -> String {
     let (words, shape) = (text(shared, "text"), shape(&text(shared, "shape")));
-    if words.is_empty() { shape } else { format!("{words} ({})", shape.to_lowercase()) }
+    if words.is_empty() {
+        shape
+    } else {
+        format!("{words} ({})", shape.to_lowercase())
+    }
 }
 
 /// Where a shared drawing is, in a line of words. `local` is this computer's clock.
 pub fn words(shared: &Value, local: impl Fn(i64) -> i64) -> String {
     let level = text(shared, "shape") == "hline";
     let price = |p: f64| plain((p * 1e5).round() / 1e5);
-    points(shared).into_iter().map(|(t, p)| if level { format!("at {}", price(p)) } else { format!("{} at {}", clock::full(local(t)), price(p)) }).collect::<Vec<_>>().join(" to ")
+    points(shared)
+        .into_iter()
+        .map(|(t, p)| {
+            if level {
+                format!("at {}", price(p))
+            } else {
+                format!("{} at {}", clock::full(local(t)), price(p))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" to ")
 }
 
 pub fn owner(chart: &Value) -> i64 {
@@ -146,7 +193,16 @@ pub fn found<'a>(all: &'a [Value], me: i64, scope: &str, typed: &str) -> Vec<&'a
             "copied" => flag(c, "copying") && owner(c) != me,
             _ => true,
         })
-        .filter(|c| format!("{} {} {}", text(c, "symbol"), text(c, "timeframe"), text(&c["owner"], "name")).to_lowercase().contains(&typed))
+        .filter(|c| {
+            format!(
+                "{} {} {}",
+                text(c, "symbol"),
+                text(c, "timeframe"),
+                text(&c["owner"], "name")
+            )
+            .to_lowercase()
+            .contains(&typed)
+        })
         .collect()
 }
 
@@ -160,8 +216,18 @@ mod tests {
 
     #[test]
     fn a_ray_carries_on_but_never_below_zero() {
-        let end = |p: f64| read(&shared("ray", json!([[1_700_000_000, 10], [1_700_000_060, p]]))).unwrap().t2;
-        assert_eq!((end(10.1), end(9.0)), (1_700_000_000 + 20 * 60, 1_700_000_060));
+        let end = |p: f64| {
+            read(&shared(
+                "ray",
+                json!([[1_700_000_000, 10], [1_700_000_060, p]]),
+            ))
+            .unwrap()
+            .t2
+        };
+        assert_eq!(
+            (end(10.1), end(9.0)),
+            (1_700_000_000 + 20 * 60, 1_700_000_060)
+        );
     }
 
     #[test]
@@ -170,36 +236,87 @@ mod tests {
         assert!(read(&words).is_none());
         words["text"] = json!("Weekly\nhigh");
         let d = read(&words).unwrap();
-        assert_eq!((d.kind, d.words.as_str(), d.t1, d.p1), (Kind::Text, "Weekly high", 1_700_000_000, 10.0));
+        assert_eq!(
+            (d.kind, d.words.as_str(), d.t1, d.p1),
+            (Kind::Text, "Weekly high", 1_700_000_000, 10.0)
+        );
         let sent = body(&d, "", "").unwrap();
-        assert_eq!((text(&sent, "shape"), sent["points"].as_array().unwrap().len(), problem(&sent)), ("text".into(), 1, None));
+        assert_eq!(
+            (
+                text(&sent, "shape"),
+                sent["points"].as_array().unwrap().len(),
+                problem(&sent)
+            ),
+            ("text".into(), 1, None)
+        );
         let mut line = shared("hline", json!([[1_700_000_000, 10]]));
         line["text"] = json!("Day low");
-        assert_eq!((name(&line), name(&sent)), ("Day low (line at a price)".into(), "Weekly high (words)".into()));
+        assert_eq!(
+            (name(&line), name(&sent)),
+            (
+                "Day low (line at a price)".into(),
+                "Weekly high (words)".into()
+            )
+        );
         assert_eq!(super::words(&line, |t| t), "at 10");
-        for bad in [shared("trend_line", json!([[1_700_000_000, 10]])), shared("hline", json!([[1, -1]])), shared("cloud", json!([[1, 1]])), Value::Null] {
+        for bad in [
+            shared("trend_line", json!([[1_700_000_000, 10]])),
+            shared("hline", json!([[1, -1]])),
+            shared("cloud", json!([[1, 1]])),
+            Value::Null,
+        ] {
             assert!(read(&bad).is_none());
         }
     }
 
     #[test]
     fn what_is_shared_reads_back_the_same() {
-        let mine = Drawing { colour: "#38bdf8".into(), width: 2, t2: 1_700_003_600, p2: 1.2, ..Drawing::new(Kind::Trend, 1_700_000_000, 1.1) };
+        let mine = Drawing {
+            colour: "#38bdf8".into(),
+            width: 2,
+            t2: 1_700_003_600,
+            p2: 1.2,
+            ..Drawing::new(Kind::Trend, 1_700_000_000, 1.1)
+        };
         let sent = body(&mine, "Trend", "M15").unwrap();
         assert_eq!(problem(&sent), None);
         // The label given when it is shared is what the line then says.
-        assert_eq!(Drawing { id: mine.id.clone(), ..read(&sent).unwrap() }, Drawing { words: "Trend".into(), ..mine.clone() });
-        assert!(body(&Drawing { kind: Kind::Fibonacci, ..mine }, "", "").is_none());
+        assert_eq!(
+            Drawing {
+                id: mine.id.clone(),
+                ..read(&sent).unwrap()
+            },
+            Drawing {
+                words: "Trend".into(),
+                ..mine.clone()
+            }
+        );
+        assert!(body(
+            &Drawing {
+                kind: Kind::Fibonacci,
+                ..mine
+            },
+            "",
+            ""
+        )
+        .is_none());
     }
 
     #[test]
     fn a_zone_never_alerts_and_a_wrong_edit_is_said() {
         let at = json!([[1_700_000_000, 10], [1_700_003_600, 12]]);
-        assert!(!flag(&edited(&shared("rect", at.clone()), "", "#112233", 1.0, "", true), "alert"));
+        assert!(!flag(
+            &edited(&shared("rect", at.clone()), "", "#112233", 1.0, "", true),
+            "alert"
+        ));
         let line = shared("hline", json!([[1_700_000_000, 10]]));
         assert!(flag(&edited(&line, "", "#112233", 1.0, "", true), "alert"));
-        assert!(problem(&edited(&line, "", "red", 1.0, "", true)).unwrap().contains("colour"));
-        assert!(problem(&edited(&line, "", "#112233", 0.0, "", true)).unwrap().contains("width"));
+        assert!(problem(&edited(&line, "", "red", 1.0, "", true))
+            .unwrap()
+            .contains("colour"));
+        assert!(problem(&edited(&line, "", "#112233", 0.0, "", true))
+            .unwrap()
+            .contains("width"));
     }
 
     #[test]
@@ -208,7 +325,18 @@ mod tests {
         assert!(on(&d, "H1"));
         d["timeframe"] = json!("M15");
         assert!(!on(&d, "H1") && on(&d, "m15"));
-        let all = [json!({"symbol": "XAUUSD", "timeframe": "H1", "owner": {"id": 1, "name": "Me"}, "copying": true}), json!({"symbol": "US30", "timeframe": "M5", "owner": {"id": 2, "name": "Ada"}, "copying": true})];
-        assert_eq!((found(&all, 1, "all", " ada ").len(), found(&all, 1, "mine", "").len(), found(&all, 1, "copied", "").len(), found(&all, 1, "mine", "us30").len()), (1, 1, 1, 0));
+        let all = [
+            json!({"symbol": "XAUUSD", "timeframe": "H1", "owner": {"id": 1, "name": "Me"}, "copying": true}),
+            json!({"symbol": "US30", "timeframe": "M5", "owner": {"id": 2, "name": "Ada"}, "copying": true}),
+        ];
+        assert_eq!(
+            (
+                found(&all, 1, "all", " ada ").len(),
+                found(&all, 1, "mine", "").len(),
+                found(&all, 1, "copied", "").len(),
+                found(&all, 1, "mine", "us30").len()
+            ),
+            (1, 1, 1, 0)
+        );
     }
 }

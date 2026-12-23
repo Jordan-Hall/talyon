@@ -1,7 +1,7 @@
 //! An order being drawn on the chart or typed in the ticket. Nothing here
 //! sends anything: it works out what an order would be and whether it makes sense.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::markets::Quote;
 use super::money::plain;
@@ -84,17 +84,32 @@ fn round8(v: f64) -> f64 {
 /// Below the price to buy is a limit, above it is a stop. Selling is the reverse.
 pub fn kind_at(buy: bool, price: f64, q: &Quote) -> Kind {
     let limit = if buy { price < q.ask } else { price > q.bid };
-    if limit { Kind::Limit } else { Kind::Stop }
+    if limit {
+        Kind::Limit
+    } else {
+        Kind::Stop
+    }
 }
 
 impl Draft {
     /// At a price, or at the market when there is none, with no stop or target.
-    pub fn new(symbol: &str, buy: bool, price: Option<f64>, q: &Quote, lots: f64, digits: usize) -> Self {
+    pub fn new(
+        symbol: &str,
+        buy: bool,
+        price: Option<f64>,
+        q: &Quote,
+        lots: f64,
+        digits: usize,
+    ) -> Self {
         let entry = at_digits(price.unwrap_or(if buy { q.ask } else { q.bid }), digits);
         Self {
             symbol: symbol.into(),
             buy,
-            kind: if price.is_some() { kind_at(buy, entry, q) } else { Kind::Market },
+            kind: if price.is_some() {
+                kind_at(buy, entry, q)
+            } else {
+                Kind::Market
+            },
             entry,
             sl: 0.0,
             tp: 0.0,
@@ -123,7 +138,11 @@ impl Draft {
             false => range * 0.2,
         };
         let at = at_digits(entry + dir * gap, digits);
-        if stop { self.sl = at } else { self.tp = at }
+        if stop {
+            self.sl = at
+        } else {
+            self.tp = at
+        }
     }
 
     /// Moving the entry takes any stop and target with it.
@@ -133,7 +152,11 @@ impl Draft {
             Line::Stop => self.sl = p,
             Line::Target => self.tp = p,
             Line::Entry => {
-                let by = if self.entry.is_finite() { p - self.entry } else { 0.0 };
+                let by = if self.entry.is_finite() {
+                    p - self.entry
+                } else {
+                    0.0
+                };
                 if self.kind != Kind::StopLimit {
                     self.kind = kind_at(self.buy, p, q);
                 }
@@ -154,9 +177,20 @@ impl Draft {
         let entry = self.entry_at(q);
         let side = |yes: bool| if yes { "below" } else { "above" };
         if !(entry > 0.0) {
-            return Some(if self.kind == Kind::Market { "Waiting for a live price." } else { "Enter the price." }.into());
+            return Some(
+                if self.kind == Kind::Market {
+                    "Waiting for a live price."
+                } else {
+                    "Enter the price."
+                }
+                .into(),
+            );
         }
-        let asked = if self.kind == Kind::StopLimit { Kind::Stop } else { self.kind };
+        let asked = if self.kind == Kind::StopLimit {
+            Kind::Stop
+        } else {
+            self.kind
+        };
         if self.kind != Kind::Market && kind_at(self.buy, self.entry, q) != asked {
             return Some(format!("The price has passed your entry, so this can’t be a {} there now. Move the entry, or cancel.", self.kind.words()));
         }
@@ -176,10 +210,22 @@ impl Draft {
         if !(self.tp >= 0.0) {
             return Some("Enter the target, or remove it.".into());
         }
-        if self.sl > 0.0 && (if self.buy { self.sl >= entry } else { self.sl <= entry }) {
+        if self.sl > 0.0
+            && (if self.buy {
+                self.sl >= entry
+            } else {
+                self.sl <= entry
+            })
+        {
             return Some(format!("The stop must be {} the entry.", side(self.buy)));
         }
-        if self.tp > 0.0 && (if self.buy { self.tp <= entry } else { self.tp >= entry }) {
+        if self.tp > 0.0
+            && (if self.buy {
+                self.tp <= entry
+            } else {
+                self.tp >= entry
+            })
+        {
             return Some(format!("The target must be {} the entry.", side(!self.buy)));
         }
         if !(self.lots > 0.0) || (broker_lots(self.lots, t) - self.lots).abs() > 1e-8 {
@@ -207,7 +253,9 @@ impl Draft {
         let side = if self.buy { "buy" } else { "sell" };
         let mut o = match self.kind {
             Kind::Market => json!({ "type": "market", "side": side }),
-            k => json!({ "type": "pending", "kind": format!("{side}_{}", k.code()), "price": self.entry }),
+            k => {
+                json!({ "type": "pending", "kind": format!("{side}_{}", k.code()), "price": self.entry })
+            }
         };
         o["symbol"] = json!(self.symbol);
         o["volume"] = json!(self.lots);
@@ -226,24 +274,39 @@ impl Draft {
     /// The engine has one door for an order without a stop and one that
     /// expects it. This is not the 1-click setting.
     pub fn endpoint(&self) -> &'static str {
-        if self.sl == 0.0 { "/one-click" } else { "/mutate" }
+        if self.sl == 0.0 {
+            "/one-click"
+        } else {
+            "/mutate"
+        }
     }
 }
 
 pub fn side_words(buy: bool) -> &'static str {
-    if buy { "▲ Buy" } else { "▼ Sell" }
+    if buy {
+        "▲ Buy"
+    } else {
+        "▼ Sell"
+    }
 }
 
 /// Money at a level, without swap and commission. None when the broker has not
 /// said what a tick is worth.
 pub fn money_at_level(buy: bool, entry: f64, level: f64, lots: f64, t: &Spec) -> Option<f64> {
-    let known = [t.tick_size, t.tick_value, entry, level, lots].iter().all(|v| *v > 0.0);
-    known.then(|| (level - entry) * if buy { 1.0 } else { -1.0 } * lots * t.tick_value / t.tick_size)
+    let known = [t.tick_size, t.tick_value, entry, level, lots]
+        .iter()
+        .all(|v| *v > 0.0);
+    known
+        .then(|| (level - entry) * if buy { 1.0 } else { -1.0 } * lots * t.tick_value / t.tick_size)
 }
 
 /// A size the broker takes, nearest to this one.
 pub fn broker_lots(lots: f64, t: &Spec) -> f64 {
-    let step = if t.volume_step > 0.0 { t.volume_step } else { 0.01 };
+    let step = if t.volume_step > 0.0 {
+        t.volume_step
+    } else {
+        0.01
+    };
     let steps = (if lots.is_finite() { lots } else { 0.0 } / step).round();
     round8(t.volume_max.min(steps * step).max(t.volume_min))
 }
@@ -256,10 +319,27 @@ pub enum SizeBy {
 }
 
 /// Lots and the money at risk, never rounded up past the risk asked for.
-pub fn sized(by: SizeBy, value: f64, equity: f64, entry: f64, stop: f64, t: Option<&Spec>) -> Result<(f64, f64), String> {
+pub fn sized(
+    by: SizeBy,
+    value: f64,
+    equity: f64,
+    entry: f64,
+    stop: f64,
+    t: Option<&Spec>,
+) -> Result<(f64, f64), String> {
     let good = |v: f64| v.is_finite() && v > 0.0;
     let t = t
-        .filter(|t| [t.tick_size, t.tick_value, t.volume_step, t.volume_min, t.volume_max].into_iter().all(good))
+        .filter(|t| {
+            [
+                t.tick_size,
+                t.tick_value,
+                t.volume_step,
+                t.volume_min,
+                t.volume_max,
+            ]
+            .into_iter()
+            .all(good)
+        })
         .ok_or("Waiting for the account’s terms for this market.")?;
     if !good(value) {
         return Err("Type a number above 0.".into());
@@ -281,7 +361,10 @@ pub fn sized(by: SizeBy, value: f64, equity: f64, entry: f64, stop: f64, t: Opti
     };
     let lots = down_to_step(raw.min(t.volume_max), t.volume_step);
     if lots + 1e-9 < t.volume_min {
-        return Err(format!("That is less than the smallest size this account takes, {} lots.", plain(t.volume_min)));
+        return Err(format!(
+            "That is less than the smallest size this account takes, {} lots.",
+            plain(t.volume_min)
+        ));
     }
     Ok((lots, per_lot * lots))
 }
@@ -322,7 +405,10 @@ pub mod tests {
     #[test]
     fn a_new_order_has_no_stop_and_no_target() {
         let d = Draft::new("XAUUSD", true, None, &q(), 0.1, 2);
-        assert_eq!((d.kind, d.sl, d.tp, d.entry), (Kind::Market, 0.0, 0.0, 4000.2));
+        assert_eq!(
+            (d.kind, d.sl, d.tp, d.entry),
+            (Kind::Market, 0.0, 0.0, 4000.2)
+        );
         assert_eq!(d.problem(&q(), &gold(), None), None);
         assert_eq!(d.endpoint(), "/one-click");
         assert_eq!(d.words(), "▲ Buy now");
@@ -332,15 +418,27 @@ pub mod tests {
     #[test]
     fn only_the_traders_own_rule_asks_for_a_stop() {
         let mut d = Draft::new("XAUUSD", true, None, &q(), 0.1, 2);
-        assert_eq!(d.problem(&q(), &gold(), Some("Every trade carries a stop")).unwrap(), "Your rule: Every trade carries a stop. Add a stop.");
+        assert_eq!(
+            d.problem(&q(), &gold(), Some("Every trade carries a stop"))
+                .unwrap(),
+            "Your rule: Every trade carries a stop. Add a stop."
+        );
         d.sl = 3990.0;
-        assert_eq!(d.problem(&q(), &gold(), Some("Every trade carries a stop")), None);
+        assert_eq!(
+            d.problem(&q(), &gold(), Some("Every trade carries a stop")),
+            None
+        );
         assert_eq!(d.endpoint(), "/mutate");
     }
 
     #[test]
     fn where_it_is_placed_makes_it_a_limit_or_a_stop() {
-        for (buy, price, kind) in [(true, 3990.0, Kind::Limit), (true, 4010.0, Kind::Stop), (false, 4010.0, Kind::Limit), (false, 3990.0, Kind::Stop)] {
+        for (buy, price, kind) in [
+            (true, 3990.0, Kind::Limit),
+            (true, 4010.0, Kind::Stop),
+            (false, 4010.0, Kind::Limit),
+            (false, 3990.0, Kind::Stop),
+        ] {
             let d = Draft::new("XAUUSD", buy, Some(price), &q(), 0.1, 2);
             assert_eq!(d.kind, kind);
             assert_eq!(d.problem(&q(), &gold(), None), None);
@@ -348,7 +446,10 @@ pub mod tests {
         let d = Draft::new("XAUUSD", true, Some(3990.0), &q(), 0.1, 2);
         assert_eq!(d.command()["kind"], "buy_limit");
         let passed = Quote::new("XAUUSD", 3980.0, 3980.2);
-        assert!(d.problem(&passed, &gold(), None).unwrap().starts_with("The price has passed your entry"));
+        assert!(d
+            .problem(&passed, &gold(), None)
+            .unwrap()
+            .starts_with("The price has passed your entry"));
     }
 
     #[test]
@@ -367,13 +468,22 @@ pub mod tests {
     fn levels_on_the_wrong_side_and_odd_sizes_are_named() {
         let mut d = Draft::new("XAUUSD", false, None, &q(), 0.1, 2);
         d.sl = 3990.0;
-        assert_eq!(d.problem(&q(), &gold(), None).unwrap(), "The stop must be above the entry.");
+        assert_eq!(
+            d.problem(&q(), &gold(), None).unwrap(),
+            "The stop must be above the entry."
+        );
         d.sl = 0.0;
         d.tp = 4010.0;
-        assert_eq!(d.problem(&q(), &gold(), None).unwrap(), "The target must be below the entry.");
+        assert_eq!(
+            d.problem(&q(), &gold(), None).unwrap(),
+            "The target must be below the entry."
+        );
         d.tp = 0.0;
         d.lots = 0.015;
-        assert_eq!(d.problem(&q(), &gold(), None).unwrap(), "Size must be 0.01 to 50 lots, in steps of 0.01.");
+        assert_eq!(
+            d.problem(&q(), &gold(), None).unwrap(),
+            "Size must be 0.01 to 50 lots, in steps of 0.01."
+        );
         d.lots = f64::NAN;
         assert!(d.problem(&q(), &gold(), None).is_some());
     }
@@ -385,9 +495,18 @@ pub mod tests {
         let (lots, risk) = sized(SizeBy::Cash, 159.0, 0.0, 4000.0, 3990.0, Some(&t)).unwrap();
         assert_eq!(lots, 0.15);
         assert!((risk - 150.0).abs() < 1e-6);
-        assert_eq!(sized(SizeBy::Percent, 1.0, 10_000.0, 4000.0, 3990.0, Some(&t)).unwrap().0, 0.1);
-        assert!(sized(SizeBy::Cash, 5.0, 0.0, 4000.0, 3990.0, Some(&t)).unwrap_err().contains("smallest size"));
-        assert!(sized(SizeBy::Cash, 5.0, 0.0, 4000.0, 0.0, Some(&t)).unwrap_err().contains("needs a stop"));
+        assert_eq!(
+            sized(SizeBy::Percent, 1.0, 10_000.0, 4000.0, 3990.0, Some(&t))
+                .unwrap()
+                .0,
+            0.1
+        );
+        assert!(sized(SizeBy::Cash, 5.0, 0.0, 4000.0, 3990.0, Some(&t))
+            .unwrap_err()
+            .contains("smallest size"));
+        assert!(sized(SizeBy::Cash, 5.0, 0.0, 4000.0, 0.0, Some(&t))
+            .unwrap_err()
+            .contains("needs a stop"));
         assert!(sized(SizeBy::Cash, 5.0, 0.0, 4000.0, 3990.0, None).is_err());
     }
 

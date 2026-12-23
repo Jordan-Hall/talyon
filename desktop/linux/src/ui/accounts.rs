@@ -11,8 +11,10 @@ use std::time::Duration;
 
 use super::app::{app, watch};
 use super::kit::*;
-use crate::core::accounts::{Account, CURRENCIES, NICKNAME_MAX, NewPaper, Paper, looks_real, remove_words, switch_words};
-use crate::core::hub::{AuthState, Challenge, HubAccount, Server, email_problem, password_problem};
+use crate::core::accounts::{
+    looks_real, remove_words, switch_words, Account, NewPaper, Paper, CURRENCIES, NICKNAME_MAX,
+};
+use crate::core::hub::{email_problem, password_problem, AuthState, Challenge, HubAccount, Server};
 use crate::core::money;
 
 fn brand() -> String {
@@ -28,7 +30,12 @@ pub fn switcher() -> gtk::MenuButton {
     name.set_wrap(false);
     state.set_ellipsize(gtk::pango::EllipsizeMode::End);
     state.set_wrap(false);
-    let b = gtk::MenuButton::builder().child(&row(&stack(1, &[&name, &state]), &[&gtk::Image::from_icon_name("pan-down-symbolic")])).build();
+    let b = gtk::MenuButton::builder()
+        .child(&row(
+            &stack(1, &[&name, &state]),
+            &[&gtk::Image::from_icon_name("pan-down-symbolic")],
+        ))
+        .build();
     b.add_css_class("account-button");
     b.set_margin_start(8);
     b.set_margin_end(8);
@@ -48,10 +55,20 @@ pub fn switcher() -> gtk::MenuButton {
     });
     watch(&b, move |b, _| {
         let a = app();
-        let n = a.desk.active().map_or("No account in use".to_string(), |x| x.name);
+        let n = a
+            .desk
+            .active()
+            .map_or("No account in use".to_string(), |x| x.name);
         name.set_text(&n);
-        state.set_text(&if a.desk.active().is_some() { a.account_line() } else { "Add one to start".into() });
-        b.update_property(&[gtk::accessible::Property::Label(&format!("{n}, {}. Opens your accounts", a.account_line()))]);
+        state.set_text(&if a.desk.active().is_some() {
+            a.account_line()
+        } else {
+            "Add one to start".into()
+        });
+        b.update_property(&[gtk::accessible::Property::Label(&format!(
+            "{n}, {}. Opens your accounts",
+            a.account_line()
+        ))]);
     });
     b
 }
@@ -61,10 +78,13 @@ pub struct Sent(pub std::sync::Arc<crate::service::desk::Desk>);
 
 /// Only for the thread that draws, which then hands it on.
 pub fn app_desk() -> Sent {
-    DESK.get().map(|d| Sent(d.clone())).expect("set as the window is made")
+    DESK.get()
+        .map(|d| Sent(d.clone()))
+        .expect("set as the window is made")
 }
 
-static DESK: std::sync::OnceLock<std::sync::Arc<crate::service::desk::Desk>> = std::sync::OnceLock::new();
+static DESK: std::sync::OnceLock<std::sync::Arc<crate::service::desk::Desk>> =
+    std::sync::OnceLock::new();
 
 pub fn keep_desk(d: std::sync::Arc<crate::service::desk::Desk>) {
     let _ = DESK.set(d);
@@ -73,14 +93,38 @@ pub fn keep_desk(d: std::sync::Arc<crate::service::desk::Desk>) {
 /// Every account, MT5 and paper, in the order they are listed everywhere.
 fn everyone() -> Vec<(Account, String, Option<Paper>)> {
     let d = &app().desk;
-    let mut all: Vec<_> = d.book().accounts.into_iter().filter(|a| !a.paper()).map(|a| (a.clone(), a.by_line(), None)).collect();
-    all.extend(d.papers().into_iter().map(|p| (Account::for_paper(&p), format!("Paper, pretend money. {}", money::format(p.equity, &p.currency, false)), Some(p))));
+    let mut all: Vec<_> = d
+        .book()
+        .accounts
+        .into_iter()
+        .filter(|a| !a.paper())
+        .map(|a| (a.clone(), a.by_line(), None))
+        .collect();
+    all.extend(d.papers().into_iter().map(|p| {
+        (
+            Account::for_paper(&p),
+            format!(
+                "Paper, pretend money. {}",
+                money::format(p.equity, &p.currency, false)
+            ),
+            Some(p),
+        )
+    }));
     all
 }
 
 fn key() -> String {
     let d = &app().desk;
-    format!("{:?} {:?} {:?} {:?} {} {:?} {:?}", everyone(), d.active().map(|a| a.id), d.armed(), d.status(), app().account_line(), d.auth.state(), d.brand_accounts())
+    format!(
+        "{:?} {:?} {:?} {:?} {} {:?} {:?}",
+        everyone(),
+        d.active().map(|a| a.id),
+        d.armed(),
+        d.status(),
+        app().account_line(),
+        d.auth.state(),
+        d.brand_accounts()
+    )
 }
 
 fn sheet(pop: glib::WeakRef<gtk::Popover>) -> gtk::Box {
@@ -95,9 +139,18 @@ fn sheet(pop: glib::WeakRef<gtk::Popover>) -> gtk::Box {
         let list = column(2);
         for (a, detail, paper) in everyone() {
             let on = here.as_ref() == Some(&a.id);
-            let b = gtk::Button::builder().child(&two(&format!("{}{}", if on { "✓ " } else { "" }, a.name), &if on { app().account_line() } else { detail })).build();
+            let b = gtk::Button::builder()
+                .child(&two(
+                    &format!("{}{}", if on { "✓ " } else { "" }, a.name),
+                    &if on { app().account_line() } else { detail },
+                ))
+                .build();
             b.add_css_class("flat");
-            b.update_property(&[gtk::accessible::Property::Label(&if on { format!("{}, in use", a.name) } else { format!("Switch to {}, {}", a.name, a.kind()) })]);
+            b.update_property(&[gtk::accessible::Property::Label(&if on {
+                format!("{}, in use", a.name)
+            } else {
+                format!("Switch to {}, {}", a.name, a.kind())
+            })]);
             let shut = shut.clone();
             b.connect_clicked(move |_| {
                 shut();
@@ -123,9 +176,18 @@ fn sheet(pop: glib::WeakRef<gtk::Popover>) -> gtk::Box {
         if let Some(a) = d.active() {
             all.append(&arm_row(&a));
         }
-        all.append(&wrapped(&[&button("Add an account", then(add)), &link("Accounts and arming", then(|| app().go("/settings/accounts")))]));
+        all.append(&wrapped(&[
+            &button("Add an account", then(add)),
+            &link(
+                "Accounts and arming",
+                then(|| app().go("/settings/accounts")),
+            ),
+        ]));
         if !d.signed_in() {
-            all.append(&row(&quiet("You are signed out."), &[&button("Sign in", then(sign_in))]));
+            all.append(&row(
+                &quiet("You are signed out."),
+                &[&button("Sign in", then(sign_in))],
+            ));
         }
         all.upcast()
     })
@@ -223,17 +285,27 @@ fn member() -> gtk::Box {
 
 pub fn sign_out() {
     let paper = app().desk.active().is_some_and(|a| a.paper());
-    let more = if paper { "Your paper account closes until you sign in again." } else { "An MT5 account that is connected stays connected." };
-    ask(&format!("Sign out of {}?", brand()), more, "Sign out", false, || {
-        let d = app_desk();
-        run(
-            job(move || {
-                d.0.sign_out();
-                Ok("Signed out.".into())
-            }),
-            |_| {},
-        );
-    });
+    let more = if paper {
+        "Your paper account closes until you sign in again."
+    } else {
+        "An MT5 account that is connected stays connected."
+    };
+    ask(
+        &format!("Sign out of {}?", brand()),
+        more,
+        "Sign out",
+        false,
+        || {
+            let d = app_desk();
+            run(
+                job(move || {
+                    d.0.sign_out();
+                    Ok("Signed out.".into())
+                }),
+                |_| {},
+            );
+        },
+    );
 }
 
 fn in_use(a: &Account) -> gtk::Box {
@@ -249,11 +321,23 @@ fn in_use(a: &Account) -> gtk::Box {
         detail.set_visible(!s.detail.is_empty());
     });
     c.append(&live(
-        || app().desk.now().map_or(String::new(), |t| format!("{:.2}{:.2}{:.2}", t.state.balance, t.state.equity, t.state.margin_free)),
+        || {
+            app().desk.now().map_or(String::new(), |t| {
+                format!(
+                    "{:.2}{:.2}{:.2}",
+                    t.state.balance, t.state.equity, t.state.margin_free
+                )
+            })
+        },
         || match app().desk.now() {
             Some(t) => {
                 let m = |v| money::format(v, &t.state.currency, false);
-                figures(&[("Balance", m(t.state.balance)), ("Equity", m(t.state.equity)), ("Free margin", m(t.state.margin_free))]).upcast()
+                figures(&[
+                    ("Balance", m(t.state.balance)),
+                    ("Equity", m(t.state.equity)),
+                    ("Free margin", m(t.state.margin_free)),
+                ])
+                .upcast()
             }
             None => column(0).upcast(),
         },
@@ -266,7 +350,13 @@ fn in_use(a: &Account) -> gtk::Box {
 pub fn arm_row(a: &Account) -> gtk::Box {
     let (a, name) = (a.clone(), a.name.clone());
     live(
-        || format!("{} {:?}", app().account_line(), app().desk.now().map(|t| t.state.armed)),
+        || {
+            format!(
+                "{} {:?}",
+                app().account_line(),
+                app().desk.now().map(|t| t.state.armed)
+            )
+        },
         move || {
             let on = app().desk.now();
             let armed = on.as_ref().is_some_and(|t| t.state.armed);
@@ -291,8 +381,24 @@ fn account_row(a: Account, detail: &str, paper: Option<Paper>) -> gtk::Box {
     let here = d.active().is_some_and(|x| x.id == a.id);
     let mut words = detail.to_string();
     if let Some(p) = &paper {
-        let limits: Vec<String> = [("daily loss", p.daily_limit), ("total loss", p.max_limit), ("target", p.target)].iter().filter(|l| l.1 > 0.0).map(|(n, v)| format!("{n} {}%", money::plain(*v))).collect();
-        words += &format!(", 1 to {} leverage. {}", p.leverage, if limits.is_empty() { "No limits.".into() } else { format!("Limits: {}.", limits.join(", ")) });
+        let limits: Vec<String> = [
+            ("daily loss", p.daily_limit),
+            ("total loss", p.max_limit),
+            ("target", p.target),
+        ]
+        .iter()
+        .filter(|l| l.1 > 0.0)
+        .map(|(n, v)| format!("{n} {}%", money::plain(*v)))
+        .collect();
+        words += &format!(
+            ", 1 to {} leverage. {}",
+            p.leverage,
+            if limits.is_empty() {
+                "No limits.".into()
+            } else {
+                format!("Limits: {}.", limits.join(", "))
+            }
+        );
         if p.stopped {
             words += " ✕ Limit broken. Reset it to trade again.";
         }
@@ -329,11 +435,31 @@ fn account_row(a: Account, detail: &str, paper: Option<Paper>) -> gtk::Box {
     }
     let it = a.clone();
     add("Remove…", Box::new(move || remove(&it)));
-    let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").popover(&pop).tooltip_text(format!("More for {}", a.name)).build();
+    let more = gtk::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .popover(&pop)
+        .tooltip_text(format!("More for {}", a.name))
+        .build();
     let title = format!("{}{}", if here { "✓ " } else { "" }, a.name);
     let (it, name) = (a.clone(), a.name.clone());
     let linked = here && app().linked();
-    let go = named(button(if linked { "In use" } else if here { "Log in again" } else { "Use it" }, move || open_account(&it, paper.as_ref())), &if here { format!("{name}, in use") } else { format!("Switch to {name}") });
+    let go = named(
+        button(
+            if linked {
+                "In use"
+            } else if here {
+                "Log in again"
+            } else {
+                "Use it"
+            },
+            move || open_account(&it, paper.as_ref()),
+        ),
+        &if here {
+            format!("{name}, in use")
+        } else {
+            format!("Switch to {name}")
+        },
+    );
     let r = row(&two(&title, &words), &[&usable(go, !linked), &more]);
     r.set_margin_top(6);
     r
@@ -351,7 +477,13 @@ pub fn open_account(a: &Account, paper: Option<&Paper>) {
         let go = move || {
             let (d, p) = (app_desk(), p.clone());
             app().toast(&format!("Opening {}…", p.name));
-            run(job(move || d.0.open_paper(&p).map(|a| format!("{} is in use. Pretend money at live prices.", a.name))), |_| {});
+            run(
+                job(move || {
+                    d.0.open_paper(&p)
+                        .map(|a| format!("{} is in use. Pretend money at live prices.", a.name))
+                }),
+                |_| {},
+            );
         };
         return match now.filter(|_| armed) {
             Some(n) => ask(&format!("Switch to {name}?"), &format!("{} is armed and trading on its own. Switching disarms it. {name} is pretend money at live prices.", n.name), &format!("Disarm {} and switch", n.name), false, go),
@@ -364,20 +496,45 @@ pub fn open_account(a: &Account, paper: Option<&Paper>) {
     let mut yes = "Log in".to_string();
     if let Some(n) = &now {
         let (words, action) = switch_words(Some(&n.name), &a.name, armed);
-        body.append(&if armed { notice(&[&text(&format!("▲ {words}"))]) } else { stack(0, &[&text(&words)]) });
+        body.append(&if armed {
+            notice(&[&text(&format!("▲ {words}"))])
+        } else {
+            stack(0, &[&text(&words)])
+        });
         yes = action;
     }
     if !a.refused.is_empty() {
         body.append(&notice(&[&text(&format!("✕ Your broker refused the last login: {}. Check the password first: several refusals can lock the account.", a.refused.trim_end_matches('.')))]));
     }
     let password = secret("MT5 password");
-    let g = group("", &format!("{}It stays on this computer. {} never sees it.", if saved { "Leave it empty to use the saved one. " } else { "" }, brand()));
+    let g = group(
+        "",
+        &format!(
+            "{}It stays on this computer. {} never sees it.",
+            if saved {
+                "Leave it empty to use the saved one. "
+            } else {
+                ""
+            },
+            brand()
+        ),
+    );
     g.add(&password);
     body.append(&g);
-    body.append(&quiet("Logging in never places a trade. The account starts disarmed."));
+    body.append(&quiet(
+        "Logging in never places a trade. The account starts disarmed.",
+    ));
     let id = a.id.clone();
     form(
-        &format!("{} {}", if now.is_some() { "Switch to" } else { "Log in to" }, a.name),
+        &format!(
+            "{} {}",
+            if now.is_some() {
+                "Switch to"
+            } else {
+                "Log in to"
+            },
+            a.name
+        ),
         &body,
         &yes,
         move || {
@@ -385,14 +542,28 @@ pub fn open_account(a: &Account, paper: Option<&Paper>) {
             if typed.is_empty() && !saved {
                 return Err("Enter your MT5 password.".into());
             }
-            Ok(job(move || d.0.log_in(&id, &typed).map(|a| format!("{} is in use and disarmed. Logging in to the broker…", a.name))))
+            Ok(job(move || {
+                d.0.log_in(&id, &typed).map(|a| {
+                    format!(
+                        "{} is in use and disarmed. Logging in to the broker…",
+                        a.name
+                    )
+                })
+            }))
         },
         || {},
     );
 }
 
 fn nickname(a: &Account) {
-    let g = group("", if a.paper() { "The same on all your devices." } else { "Left blank, it shows the account number and server." });
+    let g = group(
+        "",
+        if a.paper() {
+            "The same on all your devices."
+        } else {
+            "Left blank, it shows the account number and server."
+        },
+    );
     let e = entry("What you call it", &a.name);
     g.add(&e);
     let id = a.id.clone();
@@ -405,7 +576,9 @@ fn nickname(a: &Account) {
             if name.trim().chars().count() > NICKNAME_MAX {
                 return Err(format!("Use {NICKNAME_MAX} letters at most."));
             }
-            Ok(job(move || d.0.rename(&id, &name).map(|()| "Saved.".into())))
+            Ok(job(move || {
+                d.0.rename(&id, &name).map(|()| "Saved.".into())
+            }))
         },
         || {},
     );
@@ -413,54 +586,91 @@ fn nickname(a: &Account) {
 
 fn remove(a: &Account) {
     let here = app().desk.active().is_some_and(|x| x.id == a.id);
-    let more = if here && !a.paper() { " This is the account in use: this computer disconnects from it first." } else { "" };
+    let more = if here && !a.paper() {
+        " This is the account in use: this computer disconnects from it first."
+    } else {
+        ""
+    };
     let (id, paper, name) = (a.id.clone(), a.paper_id, a.name.clone());
-    ask(&format!("Remove {}?", a.name), &format!("{}{more}", remove_words(a)), "Remove it", true, move || {
-        let (d, id, name) = (app_desk(), id.clone(), name.clone());
-        run(
-            job(move || {
-                if paper > 0 {
-                    d.0.delete_paper(paper)?;
-                    return Ok(format!("Removed {name} from all your devices."));
-                }
-                d.0.remove(&id);
-                Ok(format!("Removed {name} from this computer. The broker account was not touched."))
-            }),
-            |_| {},
-        );
-    });
+    ask(
+        &format!("Remove {}?", a.name),
+        &format!("{}{more}", remove_words(a)),
+        "Remove it",
+        true,
+        move || {
+            let (d, id, name) = (app_desk(), id.clone(), name.clone());
+            run(
+                job(move || {
+                    if paper > 0 {
+                        d.0.delete_paper(paper)?;
+                        return Ok(format!("Removed {name} from all your devices."));
+                    }
+                    d.0.remove(&id);
+                    Ok(format!(
+                        "Removed {name} from this computer. The broker account was not touched."
+                    ))
+                }),
+                |_| {},
+            );
+        },
+    );
 }
 
 // ---- adding one -----------------------------------------------------------------
 
 /// Paper or MT5: the one place either is added.
 pub fn add() {
-    let d = adw::Dialog::builder().title("Add an account").content_width(460).build();
+    let d = adw::Dialog::builder()
+        .title("Add an account")
+        .content_width(460)
+        .build();
     let shut = d.downgrade();
     let pick = |title: &str, about: &str, f: fn()| {
         let shut = shut.clone();
-        let b = gtk::Button::builder().child(&row(&two(title, about), &[&gtk::Image::from_icon_name("go-next-symbolic")])).build();
+        let b = gtk::Button::builder()
+            .child(&row(
+                &two(title, about),
+                &[&gtk::Image::from_icon_name("go-next-symbolic")],
+            ))
+            .build();
         b.add_css_class("card");
         b.add_css_class("pad");
         b.connect_clicked(move |_| {
             if let Some(d) = shut.upgrade() {
                 d.close();
             }
-            if app().desk.signed_in() { f() } else { sign_in_then(f) }
+            if app().desk.signed_in() {
+                f()
+            } else {
+                sign_in_then(f)
+            }
         });
         b
     };
     let all = stack(
         12,
         &[
-            &pick("Paper account", "Pretend money at live prices. Nothing reaches a broker.", || paper_form(None)),
-            &pick("MT5 account", "Demo or real money, straight from this computer to your broker.", || add_mt5(None)),
+            &pick(
+                "Paper account",
+                "Pretend money at live prices. Nothing reaches a broker.",
+                || paper_form(None),
+            ),
+            &pick(
+                "MT5 account",
+                "Demo or real money, straight from this computer to your broker.",
+                || add_mt5(None),
+            ),
         ],
     );
     if !app().desk.signed_in() {
         all.append(&quiet(&format!("You sign in to {} first.", brand())));
     }
-    for m in [gtk::Box::set_margin_start, gtk::Box::set_margin_end, gtk::Box::set_margin_bottom, gtk::Box::set_margin_top] {
+    for m in [
+        gtk::Box::set_margin_start,
+        gtk::Box::set_margin_end,
+        gtk::Box::set_margin_bottom,
+        gtk::Box::set_margin_top,
+    ] {
         m(&all, 18);
     }
     let v = adw::ToolbarView::new();
@@ -480,31 +690,60 @@ fn add_mt5(known: Option<(i64, String)>) {
     server.set_sensitive(!fixed);
     let password = secret("MT5 password");
     let nick = entry("Nickname (optional)", "");
-    let view = Toggle::new("View only", "Watch this account without the app ever placing, changing or closing a trade on it.", false);
+    let view = Toggle::new(
+        "View only",
+        "Watch this account without the app ever placing, changing or closing a trade on it.",
+        false,
+    );
     view.row.set_visible(looks_real(&name) && !name.is_empty());
     let g = group("", "Connects this computer straight to your MT5 broker.");
     g.add(&login);
     g.add(&server);
     let why = quiet("Type your broker’s name and pick the server. It is in the email from your broker, and in MT5 under your account name.");
     why.set_visible(!fixed);
-    let found = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
+    let found = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .build();
     found.add_css_class("boxed-list");
     found.set_visible(false);
-    let h = group("", &format!("The password stays on this computer{}. {} never sees it.", if app().desk.keeps_secrets() { ", in your desktop’s keyring" } else { "" }, brand()));
+    let h = group(
+        "",
+        &format!(
+            "The password stays on this computer{}. {} never sees it.",
+            if app().desk.keeps_secrets() {
+                ", in your desktop’s keyring"
+            } else {
+                ""
+            },
+            brand()
+        ),
+    );
     h.add(&password);
     h.add(&nick);
     h.add(&view.row);
     let body = stack(12, &[&g, &why, &found, &h]);
     if let Some(a) = app().desk.active() {
-        body.append(&quiet(&format!("This leaves {}: connecting a new account disconnects it first.", a.name)));
+        body.append(&quiet(&format!(
+            "This leaves {}: connecting a new account disconnects it first.",
+            a.name
+        )));
     }
-    body.append(&quiet("Connecting never places a trade. The account starts disarmed."));
+    body.append(&quiet(
+        "Connecting never places a trade. The account starts disarmed.",
+    ));
 
     // Looks for the broker a moment after the typing stops.
     let turn = Rc::new(Cell::new(0));
     let picked: Rc<RefCell<String>> = Rc::new(RefCell::new(name));
     let look = {
-        let (server, why, found, view, picked, turn) = (server.clone(), why.clone(), found.clone(), view.clone(), picked.clone(), turn.clone());
+        let (server, why, found, view, picked, turn) = (
+            server.clone(),
+            why.clone(),
+            found.clone(),
+            view.clone(),
+            picked.clone(),
+            turn.clone(),
+        );
         Rc::new(move || {
             let q = server.text().trim().to_string();
             view.row.set_visible(!q.is_empty() && looks_real(&q));
@@ -513,7 +752,13 @@ fn add_mt5(known: Option<(i64, String)>) {
             }
             turn.set(turn.get() + 1);
             let mine = turn.get();
-            let (server, why, found, turn, picked) = (server.clone(), why.clone(), found.clone(), turn.clone(), picked.clone());
+            let (server, why, found, turn, picked) = (
+                server.clone(),
+                why.clone(),
+                found.clone(),
+                turn.clone(),
+                picked.clone(),
+            );
             glib::timeout_add_local_once(Duration::from_millis(350), move || {
                 if turn.get() != mine {
                     return;
@@ -527,10 +772,19 @@ fn add_mt5(known: Option<(i64, String)>) {
                             return;
                         }
                         found.remove_all();
-                        let offer = |title: &str, detail: &str, then: String, server_now: Option<Server>| {
-                            let r = adw::ActionRow::builder().title(glib::markup_escape_text(title)).subtitle(glib::markup_escape_text(detail)).activatable(true).build();
-                            let (server, picked, why, all) = (server.clone(), picked.clone(), why.clone(), found.clone());
-                            r.connect_activated(move |_| {
+                        let offer =
+                            |title: &str,
+                             detail: &str,
+                             then: String,
+                             server_now: Option<Server>| {
+                                let r = adw::ActionRow::builder()
+                                    .title(glib::markup_escape_text(title))
+                                    .subtitle(glib::markup_escape_text(detail))
+                                    .activatable(true)
+                                    .build();
+                                let (server, picked, why, all) =
+                                    (server.clone(), picked.clone(), why.clone(), found.clone());
+                                r.connect_activated(move |_| {
                                 if let Some(s) = &server_now {
                                     picked.replace(s.name.clone());
                                     why.set_text(&if s.reachable { s.detail() } else { format!("{} lists no address for this server, so it may not connect.", s.company) });
@@ -539,10 +793,12 @@ fn add_mt5(known: Option<(i64, String)>) {
                                 server.set_text(&then);
                                 server.set_position(-1);
                             });
-                            found.append(&r);
-                        };
+                                found.append(&r);
+                            };
                         match r {
-                            Err(e) => why.set_text(&format!("Could not search brokers. {e} You can type the exact server name.")),
+                            Err(e) => why.set_text(&format!(
+                                "Could not search brokers. {e} You can type the exact server name."
+                            )),
                             Ok((servers, start)) => {
                                 why.set_text(&match (servers.is_empty(), q.chars().count()) {
                                     (true, 0) => "Pick a broker, or type its name.".to_string(),
@@ -551,9 +807,13 @@ fn add_mt5(known: Option<(i64, String)>) {
                                     _ => "Pick your server.".into(),
                                 });
                                 if servers.is_empty() && q.chars().count() < 3 {
-                                    start.iter().take(8).for_each(|(name, query)| offer(name, "", query.clone(), None));
+                                    start.iter().take(8).for_each(|(name, query)| {
+                                        offer(name, "", query.clone(), None)
+                                    });
                                 }
-                                servers.into_iter().take(12).for_each(|s| offer(&s.name.clone(), &s.detail(), s.name.clone(), Some(s)));
+                                servers.into_iter().take(12).for_each(|s| {
+                                    offer(&s.name.clone(), &s.detail(), s.name.clone(), Some(s))
+                                });
                             }
                         }
                         found.set_visible(found.first_child().is_some());
@@ -573,8 +833,15 @@ fn add_mt5(known: Option<(i64, String)>) {
         &body,
         "Connect account",
         move || {
-            let Ok(number) = login.text().trim().parse::<i64>() else { return Err("Enter your MT5 account number.".into()) };
-            let (server, password, name, only) = (server.text().trim().to_string(), password.text().to_string(), nick.text().to_string(), view.on() && view.row.is_visible());
+            let Ok(number) = login.text().trim().parse::<i64>() else {
+                return Err("Enter your MT5 account number.".into());
+            };
+            let (server, password, name, only) = (
+                server.text().trim().to_string(),
+                password.text().to_string(),
+                nick.text().to_string(),
+                view.on() && view.row.is_visible(),
+            );
             if server.is_empty() {
                 return Err("Choose your server.".into());
             }
@@ -582,46 +849,93 @@ fn add_mt5(known: Option<(i64, String)>) {
                 return Err("Enter your MT5 password.".into());
             }
             if name.trim().chars().count() > NICKNAME_MAX {
-                return Err(format!("Use {NICKNAME_MAX} letters at most for the nickname."));
+                return Err(format!(
+                    "Use {NICKNAME_MAX} letters at most for the nickname."
+                ));
             }
             let d = app_desk();
-            Ok(job(move || d.0.connect(number, &server, &password, &name, only).map(|a| format!("{} is saved on this computer. Logging in to the broker…", a.name))))
+            Ok(job(move || {
+                d.0.connect(number, &server, &password, &name, only)
+                    .map(|a| {
+                        format!(
+                            "{} is saved on this computer. Logging in to the broker…",
+                            a.name
+                        )
+                    })
+            }))
         },
         || {},
     );
 }
 
 pub fn paper_form(edit: Option<&Paper>) {
-    let n = |v: f64| if v > 0.0 { money::plain(v) } else { String::new() };
+    let n = |v: f64| {
+        if v > 0.0 {
+            money::plain(v)
+        } else {
+            String::new()
+        }
+    };
     let name = entry("Name", edit.map_or("My paper account", |p| &p.name));
     let start = edit.map_or(10_000.0, |p| p.balance);
-    let balance = entry(if edit.is_some() { "Balance" } else { "Starting balance" }, &money::plain(start));
+    let balance = entry(
+        if edit.is_some() {
+            "Balance"
+        } else {
+            "Starting balance"
+        },
+        &money::plain(start),
+    );
     let all: Vec<(&str, &str)> = CURRENCIES.iter().map(|c| (*c, *c)).collect();
     let currency = Choice::new("Currency", &all, edit.map_or("GBP", |p| &p.currency));
     currency.row.set_sensitive(edit.is_none());
-    let leverage = entry("Leverage, 1 to", &edit.map_or(100, |p| p.leverage).to_string());
-    let g = group("", "Pretend money at live prices. Nothing reaches a broker.");
+    let leverage = entry(
+        "Leverage, 1 to",
+        &edit.map_or(100, |p| p.leverage).to_string(),
+    );
+    let g = group(
+        "",
+        "Pretend money at live prices. Nothing reaches a broker.",
+    );
     g.add(&name);
     g.add(&balance);
     g.add(&currency.row);
     g.add(&leverage);
-    let (day, total, target) = (entry("Daily loss, %", &n(edit.map_or(0.0, |p| p.daily_limit))), entry("Total loss, %", &n(edit.map_or(0.0, |p| p.max_limit))), entry("Target, %", &n(edit.map_or(0.0, |p| p.target))));
+    let (day, total, target) = (
+        entry("Daily loss, %", &n(edit.map_or(0.0, |p| p.daily_limit))),
+        entry("Total loss, %", &n(edit.map_or(0.0, |p| p.max_limit))),
+        entry("Target, %", &n(edit.map_or(0.0, |p| p.target))),
+    );
     let h = group("Limits like a prop firm’s", "Leave them empty for none.");
     h.add(&day);
     h.add(&total);
     h.add(&target);
     let id = edit.map(|p| p.id);
     form(
-        &edit.map_or("New paper account".to_string(), |p| format!("Edit {}", p.name)),
+        &edit.map_or("New paper account".to_string(), |p| {
+            format!("Edit {}", p.name)
+        }),
         &stack(16, &[&g, &h]),
         if edit.is_some() { "Save" } else { "Create it" },
         move || {
-            let limit = |e: &adw::EntryRow| if e.text().trim().is_empty() { Ok(0.0) } else { money::typed(&e.text()).filter(|v| *v >= 0.0).ok_or("A limit is a number above 0, or empty for none.") };
+            let limit = |e: &adw::EntryRow| {
+                if e.text().trim().is_empty() {
+                    Ok(0.0)
+                } else {
+                    money::typed(&e.text())
+                        .filter(|v| *v >= 0.0)
+                        .ok_or("A limit is a number above 0, or empty for none.")
+                }
+            };
             let p = NewPaper {
                 name: name.text().trim().into(),
                 currency: currency.get(),
                 balance: money::typed(&balance.text()).ok_or("Enter the balance as a number.")?,
-                leverage: leverage.text().trim().parse().map_err(|_| "Enter the leverage as a whole number.")?,
+                leverage: leverage
+                    .text()
+                    .trim()
+                    .parse()
+                    .map_err(|_| "Enter the leverage as a whole number.")?,
                 daily_limit: limit(&day)?,
                 max_limit: limit(&total)?,
                 target: limit(&target)?,
@@ -631,14 +945,24 @@ pub fn paper_form(edit: Option<&Paper>) {
             }
             let d = app_desk();
             Ok(job(move || match id {
-                Some(id) => d.0.edit_paper(id, &p, (p.balance - start).abs() > 1e-9).map(|()| "Saved.".into()),
+                Some(id) => {
+                    d.0.edit_paper(id, &p, (p.balance - start).abs() > 1e-9)
+                        .map(|()| "Saved.".into())
+                }
                 None => {
                     let made = d.0.add_paper(&p)?;
                     // Not opened over an account that is armed: that is the member's to say.
-                    if d.0.now().is_some_and(|t| t.state.armed && !t.account.paper()) {
-                        return Ok(format!("{} is ready. Switch to it when you want to use it.", made.name));
+                    if d.0
+                        .now()
+                        .is_some_and(|t| t.state.armed && !t.account.paper())
+                    {
+                        return Ok(format!(
+                            "{} is ready. Switch to it when you want to use it.",
+                            made.name
+                        ));
                     }
-                    d.0.open_paper(&made).map(|a| format!("{} is in use. Pretend money at live prices.", a.name))
+                    d.0.open_paper(&made)
+                        .map(|a| format!("{} is in use. Pretend money at live prices.", a.name))
                 }
             }))
         },
@@ -670,9 +994,17 @@ fn sign_in_then(f: fn()) {
 
 fn show_sign_in(step: Step, known: &str, then: fn()) {
     let b = brand();
-    let (name, email, code) = (entry("Your name", ""), entry("Email", known), entry("Code from the email", ""));
+    let (name, email, code) = (
+        entry("Your name", ""),
+        entry("Email", known),
+        entry("Code from the email", ""),
+    );
     email.set_input_purpose(gtk::InputPurpose::Email);
-    let password = secret(&if step == Step::Reset { "New password".to_string() } else { format!("{b} password") });
+    let password = secret(&if step == Step::Reset {
+        "New password".to_string()
+    } else {
+        format!("{b} password")
+    });
     let g = group(
         "",
         &match step {
@@ -704,8 +1036,14 @@ fn show_sign_in(step: Step, known: &str, then: fn()) {
         })
     };
     body.append(&match step {
-        Step::In => wrapped(&[&to("Create an account", Step::Create), &to("Forgot your password?", Step::Forgot)]),
-        Step::Forgot => wrapped(&[&to("I have a code", Step::Reset), &to("Back to sign in", Step::In)]),
+        Step::In => wrapped(&[
+            &to("Create an account", Step::Create),
+            &to("Forgot your password?", Step::Forgot),
+        ]),
+        Step::Forgot => wrapped(&[
+            &to("I have a code", Step::Reset),
+            &to("Back to sign in", Step::In),
+        ]),
         _ => wrapped(&[&to("Back to sign in", Step::In)]),
     });
     let (title, yes) = match step {
@@ -722,7 +1060,12 @@ fn show_sign_in(step: Step, known: &str, then: fn()) {
         yes,
         move || {
             let (d, w) = (app_desk(), w.clone());
-            let (name, email, code, password) = (name.text().to_string(), email.text().trim().to_string(), code.text().to_string(), password.text().to_string());
+            let (name, email, code, password) = (
+                name.text().to_string(),
+                email.text().trim().to_string(),
+                code.text().to_string(),
+                password.text().to_string(),
+            );
             if let Some(e) = email_problem(&email) {
                 return Err(e.into());
             }
@@ -734,8 +1077,11 @@ fn show_sign_in(step: Step, known: &str, then: fn()) {
             match step {
                 Step::In if password.is_empty() => Err("Enter your password.".into()),
                 Step::Create if name.trim().is_empty() => Err("Enter your name.".into()),
-                Step::Reset if code.trim().is_empty() => Err("Enter the code from the email.".into()),
-                _ => Ok(job(move || match step {
+                Step::Reset if code.trim().is_empty() => {
+                    Err("Enter the code from the email.".into())
+                }
+                _ => Ok(job(move || {
+                    match step {
                     Step::In => match d.0.sign_in(&email, &password)? {
                         None => Ok("Signed in.".into()),
                         Some(c) => {
@@ -746,6 +1092,7 @@ fn show_sign_in(step: Step, known: &str, then: fn()) {
                     Step::Create => d.0.register(&name, &email, &password).map(|()| "Your account is ready. Next, add a trading account.".into()),
                     Step::Forgot => d.0.forgot(&email).map(|()| format!("If {email} has an account, we have emailed it a code.")),
                     Step::Reset => d.0.reset_password(&email, &code, &password).map(|()| "Password changed, and every device signed out. Sign in with the new one.".into()),
+                }
                 })),
             }
         },
@@ -782,7 +1129,10 @@ fn second_step(c: Challenge, then: fn()) {
         "Email me a code",
         move || {
             let (d, c) = (app_desk(), it.clone());
-            Some(job(move || d.0.email_code(&c).map(|()| "A code is on its way to your email.".into())))
+            Some(job(move || {
+                d.0.email_code(&c)
+                    .map(|()| "A code is on its way to your email.".into())
+            }))
         },
         || {},
     );
@@ -798,7 +1148,10 @@ fn second_step(c: Challenge, then: fn()) {
             if code.trim().is_empty() {
                 return Err("Type the code.".into());
             }
-            Ok(job(move || d.0.sign_in_code(&c, if m.is_empty() { "totp" } else { &m }, &code).map(|()| "Signed in.".into())))
+            Ok(job(move || {
+                d.0.sign_in_code(&c, if m.is_empty() { "totp" } else { &m }, &code)
+                    .map(|()| "Signed in.".into())
+            }))
         },
         then,
     );
