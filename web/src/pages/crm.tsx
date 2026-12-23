@@ -7,6 +7,8 @@ import { TrainingCmsSection } from "./training-cms";
 import {
   Admin,
   SWITCH_NAMES,
+  permissionList,
+  permissionWords,
   visibleCrmSections,
   type AdminUser,
   type Member,
@@ -696,7 +698,7 @@ export function EditRole({
       {grantableRoleCapabilities(powers).map((c) => (
         <div key={c}>
           <Check
-            label={c}
+            label={permissionWords(c)}
             checked={caps.includes(c)}
             disabled={role.key === "customer" && role.builtin}
             onChange={(on) =>
@@ -709,7 +711,7 @@ export function EditRole({
       ))}
       <Action
         label="Save role permissions"
-        confirm={`Change ${name || role.name} for every user with this role? Reviewed permissions: ${role.key === 'customer' && role.builtin ? 'none' : caps.join(', ') || 'none'}.`}
+        confirm={`Change ${name || role.name} for every user with this role? Reviewed permissions: ${role.key === 'customer' && role.builtin ? 'none' : caps.map(permissionWords).join(', ') || 'none'}.`}
         run={async () => {
           await admin.change(
             `/v1/admin/roles/${seg(role.key)}`,
@@ -741,7 +743,7 @@ function Roles({ admin, powers }: { admin: Admin; powers: Capabilities }) {
               <article key={r.key}>
                 <h3>{r.name}</h3>
                 <p>
-                  {r.users} users · {r.capabilities.join(", ")}
+                  {r.users} users · {permissionList(r.capabilities)}
                 </p>
                 {r.editable_by_you && (
                   <EditRole
@@ -772,12 +774,12 @@ function Roles({ admin, powers }: { admin: Admin; powers: Capabilities }) {
         )}
       </Result>
       <h3>Add role</h3>
-      <Field label="Role key" value={key} onValue={setKey} />
+      <Field label="Short name, for the records" value={key} onValue={setKey} />
       <Field label="Role name" value={name} onValue={setName} />
       {grantableRoleCapabilities(powers).map((c) => (
         <div key={c}>
           <Check
-            label={c}
+            label={permissionWords(c)}
             checked={caps.includes(c)}
             onChange={(on) =>
               setCaps((current) =>

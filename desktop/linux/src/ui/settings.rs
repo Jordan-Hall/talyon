@@ -17,6 +17,7 @@ use crate::core::colours::Palette;
 use crate::core::hub::password_problem;
 use crate::core::json::{flag, int, list, text as json_text, words};
 use crate::core::places::{self, Found};
+use crate::service::brand;
 
 // ---- searching ------------------------------------------------------------------
 
@@ -272,7 +273,7 @@ fn now(to: &str) -> String {
                 }
             )
         }
-        "/settings/about" => format!("Version {}", env!("CARGO_PKG_VERSION")),
+        "/settings/about" => format!("Version {}", brand::version()),
         _ => places::front(to).1.into(),
     }
 }
@@ -448,7 +449,7 @@ pub fn about() -> gtk::Widget {
         &search(),
         &card(&[
             &heading(&format!("{} for Linux", b.name)),
-            &text(&format!("Version {}", env!("CARGO_PKG_VERSION"))),
+            &text(&format!("Version {}", brand::version())),
             &quiet("It is updated by the place you installed it from."),
         ]),
         &terms,

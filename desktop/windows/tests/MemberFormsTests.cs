@@ -88,6 +88,8 @@ public class StaffTests
         Assert.Equal(new[] { "members", "users" }, Staff.For(new[] { "users.view" }).Select(s => s.Key));
         Assert.Equal(new[] { "users.view" }, Staff.Grantable(new[] { "users.view", "tenants.manage" }, false));
         Assert.Equal(2, Staff.Grantable(new[] { "users.view", "tenants.manage" }, true).Count);
+        // Shown in plain words; one from a newer hub still reads as words.
+        Assert.Equal("See members and users, Desk open late", Staff.PowerList(new[] { "users.view", "desk.open_late" }));
     }
 
     [Fact]

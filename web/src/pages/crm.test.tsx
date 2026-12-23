@@ -172,7 +172,7 @@ it("does not offer platform permissions while editing a foreign brand role", () 
       reload={() => undefined}
     />,
   );
-  expect(screen.getByRole("checkbox", { name: "users.view" })).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: "See members and users" })).toBeTruthy();
   expect(screen.queryByRole("checkbox", { name: "tenants.manage" })).toBeNull();
   expect(
     screen.queryByRole("checkbox", { name: "channels.manage" }),

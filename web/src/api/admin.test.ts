@@ -4,6 +4,7 @@ import {
   listedChannels,
   topicOf,
   capabilitiesDecoder,
+  permissionList,
   allSwitchesDecoder,
   visibleCrmSections,
 } from "./admin";
@@ -279,4 +280,9 @@ describe("platform channels", () => {
     expect(String(url)).toContain("/v1/platform/channels/-77");
     expect(init?.method).toBe("DELETE");
   });
+});
+
+it("shows permissions in plain words, including one from a newer hub", () => {
+  expect(permissionList(["users.view", "desk.open_late"])).toBe("See members and users, Desk open late");
+  expect(permissionList([])).toBe("No staff permissions");
 });

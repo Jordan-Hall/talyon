@@ -25,7 +25,10 @@ if command -v apt-get >/dev/null 2>&1; then
   echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/trading-field-guide.asc] $REPO_BASE/apt stable main" \
     | $SUDO tee /etc/apt/sources.list.d/trading-field-guide.list >/dev/null
   $SUDO apt-get update -qq
-  $SUDO apt-get install -y "$PKG_NAME"
+  if ! $SUDO apt-get install -y "$PKG_NAME"; then
+    echo "==> The app needs Ubuntu 24.04, Debian 13 or newer. On this system use the website: https://talyon.example"
+    exit 1
+  fi
   echo "==> Installed! Updates now arrive automatically via 'sudo apt upgrade'."
   exit 0
 fi

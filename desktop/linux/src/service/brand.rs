@@ -25,6 +25,16 @@ pub fn load() -> DesktopBrandProfile {
     set_active_brand_json(&own.to_string()).unwrap_or(found)
 }
 
+/// The version people installed: a branded package has its own number.
+pub fn version() -> String {
+    let set = load().app_version;
+    if set.trim().is_empty() {
+        env!("CARGO_PKG_VERSION").into()
+    } else {
+        set
+    }
+}
+
 pub fn hub_url(b: &DesktopBrandProfile) -> String {
     let set = b.hub_url.trim().trim_end_matches('/');
     if set.is_empty() {

@@ -6,32 +6,46 @@
 # to our self-hosted hub at https://api.talyon.example/pkg/ (/opt/gd-hub/data/pkg).
 #
 # Usage:
-#   bash deploy/linux/publish_repos.sh <version> [binary_path]
-# Example:
-#   bash deploy/linux/publish_repos.sh 1.0.1
+#   REPO_URL=https://<hub>/pkg WEB_URL=https://<website> OVH_SERVER=<user@host> \
+#     bash deploy/linux/publish_repos.sh <version> <app folder>
+# The app folder holds talyon-desktop (build-linux.sh, on Ubuntu 24.04), brand.json,
+# brand-logo.png and app-icon.png. DRY_RUN=1 builds everything into
+# /tmp/tfg-pkg-build on the server and publishes nothing.
 set -euo pipefail
 
-VERSION="${1:?usage: publish_repos.sh <version> [binary_path]}"
-BIN_SRC="${2:-}"
+VERSION="${1:?usage: publish_repos.sh <version> <app folder>}"
+APP_DIR="${2:?usage: publish_repos.sh <version> <app folder>}"
+for f in talyon-desktop brand.json brand-logo.png app-icon.png; do
+  [[ -f "$APP_DIR/$f" ]] || { echo "There is no $f in $APP_DIR" >&2; exit 2; }
+done
 SERVER="${OVH_SERVER:-ubuntu@203.0.113.10}"
-REPO_URL="https://api.talyon.example/pkg"
+REPO_URL="${REPO_URL:-https://api.talyon.example/pkg}"
+WEB_URL="${WEB_URL:-https://talyon.example}"
+DRY_RUN="${DRY_RUN:-}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 echo "==> Publishing self-hosted Linux repositories (APT, RPM/DNF, Pacman, Universal) v${VERSION} -> ${SERVER}"
 
-scp -q "$ROOT/deploy/linux/install.sh" "$SERVER:/tmp/tfg-install.sh"
+sed "s|https://api.talyon.example/pkg|$REPO_URL|g; s|https://talyon.example|$WEB_URL|g; s/\r\$//" "$ROOT/deploy/linux/install.sh" | ssh "$SERVER" "cat > /tmp/tfg-install.sh"
+tar -C "$APP_DIR" -czf - talyon-desktop brand.json brand-logo.png app-icon.png \
+  | ssh "$SERVER" "rm -rf /tmp/tfg-app && mkdir -p /tmp/tfg-app && tar -C /tmp/tfg-app -xzf -"
 
-ssh -o ConnectTimeout=30 "$SERVER" "bash -s -- '$VERSION' '$REPO_URL'" <<'REMOTE'
+ssh -o ConnectTimeout=30 "$SERVER" "bash -s -- '$VERSION' '$REPO_URL' '$WEB_URL' '$DRY_RUN'" <<'REMOTE'
 set -euo pipefail
 VERSION="$1"
 REPO_URL="$2"
+WEB_URL="$3"
+DRY_RUN="${4:-}"
 PKG_ROOT="/opt/gd-hub/data/pkg"
 KEY_DIR="/opt/gold-desk/secrets/linux-gpg"
 WORK="/tmp/tfg-pkg-build"
 
 sudo mkdir -p "$PKG_ROOT" "$KEY_DIR"
 sudo rm -rf "$WORK"
-mkdir -p "$WORK"
+mkdir -p "$WORK/apt/pool/main" "$WORK/rpm"
+# Earlier versions stay: a system too old for this one keeps what it has.
+sudo cp -a "$PKG_ROOT"/apt/pool/main/*.deb "$WORK/apt/pool/main/" 2>/dev/null || true
+sudo cp -a "$PKG_ROOT"/rpm/*.rpm "$WORK/rpm/" 2>/dev/null || true
 
 # 1. Ensure persistent self-hosted GPG signing key exists on OVH
 if ! sudo test -f "$KEY_DIR/private.asc"; then
@@ -60,20 +74,28 @@ fi
 sudo docker run --rm \
   -v "$KEY_DIR:/keys:ro" \
   -v "$WORK:/out" \
+  -v /tmp/tfg-app:/app:ro \
   -e VERSION="$VERSION" \
   -e REPO_URL="$REPO_URL" \
+  -e WEB_URL="$WEB_URL" \
   debian:bookworm-slim bash -c '
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq && apt-get install -y -qq dpkg-dev apt-utils gnupg gzip zstd tar rpm createrepo-c python3 >/dev/null
+apt-get update -qq && apt-get install -y -qq dpkg-dev apt-utils gnupg gzip zstd tar rpm createrepo-c python3 binutils >/dev/null
 
 export GNUPGHOME=/tmp/gnupg
 mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
 gpg --batch --import /keys/private.asc >/dev/null 2>&1
 
-# Stage clean Talyon desktop launcher (links native binary if present, or launches live web app in app mode)
+# The app itself, and a small launcher that starts it. Without the app beside it the launcher opens the website.
 STAGE=/tmp/stage
-mkdir -p "$STAGE/usr/bin" "$STAGE/usr/share/applications" "$STAGE/usr/share/icons/hicolor/scalable/apps"
+APP_ID=$(python3 -c "import json; print(json.load(open(\"/app/brand.json\"))[\"app_id\"])")
+LIB="$STAGE/usr/lib/trading-field-guide"
+mkdir -p "$STAGE/usr/bin" "$STAGE/usr/share/applications" "$STAGE/usr/share/icons/hicolor/1024x1024/apps" "$LIB"
+install -m 755 /app/talyon-desktop "$LIB/tfg-desktop"
+strip "$LIB/tfg-desktop"
+install -m 644 /app/brand.json /app/brand-logo.png "$LIB/"
+install -m 644 /app/app-icon.png "$STAGE/usr/share/icons/hicolor/1024x1024/apps/$APP_ID.png"
 
 cat > "$STAGE/usr/bin/trading-field-guide" <<EOF
 #!/usr/bin/env sh
@@ -81,7 +103,7 @@ cat > "$STAGE/usr/bin/trading-field-guide" <<EOF
 if [ -x /usr/lib/trading-field-guide/tfg-desktop ]; then
   exec /usr/lib/trading-field-guide/tfg-desktop "\$@"
 fi
-URL="https://talyon.example/chart"
+URL="$WEB_URL/chart"
 for browser in google-chrome chromium chromium-browser brave-browser microsoft-edge; do
   if command -v "\$browser" >/dev/null 2>&1; then
     exec "\$browser" --app="\$URL" --class=Talyon "\$@"
@@ -91,27 +113,17 @@ exec xdg-open "\$URL"
 EOF
 chmod 755 "$STAGE/usr/bin/trading-field-guide"
 
-cat > "$STAGE/usr/share/applications/trading-field-guide.desktop" <<EOF
+# Named after the app id: that is how the desktop puts the icon on its window.
+cat > "$STAGE/usr/share/applications/$APP_ID.desktop" <<EOF
 [Desktop Entry]
 Name=Talyon
-Comment=Multi-Asset Trading Terminal, Free Demo & Structured Academy
-Exec=/usr/bin/trading-field-guide %U
-Icon=trading-field-guide
+Comment=Charts, orders and trading rules for your MT5 and paper accounts
+Exec=/usr/bin/trading-field-guide
+Icon=$APP_ID
 Terminal=false
 Type=Application
-Categories=Finance;Office;Education;
-StartupWMClass=Talyon
-EOF
-
-cat > "$STAGE/usr/share/icons/hicolor/scalable/apps/trading-field-guide.svg" <<EOF
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
-  <rect width="108" height="108" rx="24" fill="#0B0F14"/>
-  <circle cx="54" cy="54" r="30" fill="none" stroke="#D9A441" stroke-width="3.5"/>
-  <path d="M54 18 L59 28 L49 28 Z" fill="#D9A441"/>
-  <rect x="35.5" y="56" width="7" height="12" fill="#94A3B8"/>
-  <rect x="50.5" y="48" width="7" height="15" fill="#3FBF7F"/>
-  <rect x="65.5" y="41" width="7" height="15" fill="#D9A441"/>
-</svg>
+Categories=Finance;Office;
+StartupWMClass=$APP_ID
 EOF
 
 # --- A. Build APT repository (Debian / Ubuntu / Mint / Pop!_OS) ---
@@ -125,10 +137,9 @@ Section: finance
 Priority: optional
 Architecture: amd64
 Maintainer: Talyon <packages@talyon.example>
-Depends: xdg-utils
-Description: Talyon — Multi-Asset Trading & Training Desktop App
- Real-time tick-by-tick charts, anonymous practice desk, and structured
- risk-first trading academy.
+Depends: xdg-utils, libc6 (>= 2.39), libgtk-4-1 (>= 4.12), libadwaita-1-0 (>= 1.5)
+Description: Talyon, a trading and charting app
+ Charts, orders and trading rules for your MT5 and paper accounts.
 EOF
 mkdir -p /out/apt/pool/main /out/apt/dists/stable/main/binary-amd64
 DEB_FILE="trading-field-guide_${VERSION}_amd64.deb"
@@ -161,7 +172,7 @@ Summary:        Talyon — Multi-Asset Trading & Training Desktop App
 License:        Proprietary
 URL:            https://talyon.example
 BuildArch:      x86_64
-Requires:       xdg-utils
+Requires:       xdg-utils, gtk4 >= 4.12, libadwaita >= 1.5
 
 %description
 Real-time tick-by-tick charts, anonymous practice desk, and structured risk-first trading academy.
@@ -172,8 +183,9 @@ cp -a /tmp/stage/usr/* %{buildroot}/usr/
 
 %files
 /usr/bin/trading-field-guide
-/usr/share/applications/trading-field-guide.desktop
-/usr/share/icons/hicolor/scalable/apps/trading-field-guide.svg
+/usr/lib/trading-field-guide
+/usr/share/applications/$APP_ID.desktop
+/usr/share/icons/hicolor/1024x1024/apps/$APP_ID.png
 EOF
 rpmbuild --define "_topdir /tmp/rpmbuild" -bb /tmp/rpmbuild/SPECS/trading-field-guide.spec >/dev/null
 cp /tmp/rpmbuild/RPMS/x86_64/*.rpm /out/rpm/
@@ -204,6 +216,8 @@ packager = Talyon <packages@talyon.example>
 size = ${INST_SIZE}
 arch = x86_64
 depend = xdg-utils
+depend = gtk4
+depend = libadwaita
 EOF
 PKG_FILE="trading-field-guide-${VERSION}-1-x86_64.pkg.tar.zst"
 (cd /tmp/archpkg && tar --zstd -cf "/out/arch/x86_64/${PKG_FILE}" .PKGINFO usr)
@@ -255,6 +269,8 @@ Talyon <packages@talyon.example>
 
 %DEPENDS%
 xdg-utils
+gtk4
+libadwaita
 """
 db_path = "/out/arch/x86_64/trading-field-guide.db.tar.gz"
 with tarfile.open(db_path, "w:gz") as tf:
@@ -284,7 +300,7 @@ cat > /out/linux/latest.json <<EOF
   "published_at": "${NOW_UTC}",
   "mandatory": false,
   "min_supported_version_code": 10000,
-  "release_notes": "Talyon for Linux (APT, RPM/DNF, Pacman & AppImage) with automatic updates.",
+  "release_notes": "The Talyon app for Linux, by APT, DNF, Zypper or Pacman. This file only opens the website, for systems without one of those.",
   "installer_type": "appimage",
   "url": "${REPO_URL}/appimage/Talyon-x86_64.AppImage",
   "sha256": "${APPIMG_SHA}",
@@ -296,7 +312,12 @@ echo "Built APT, RPM/DNF, Pacman, Universal packages & Linux latest.json cleanly
 
 cp /tmp/tfg-install.sh "$WORK/install.sh"
 chmod 755 "$WORK/install.sh"
-sudo rm -rf "$PKG_ROOT/apt" "$PKG_ROOT/rpm" "$PKG_ROOT/arch" "$PKG_ROOT/appimage" "$PKG_ROOT/linux"
+if [[ -n "$DRY_RUN" ]]; then
+  echo "==> Dry run: built in $WORK, nothing published:"
+  find "$WORK" -type f | sort
+  exit 0
+fi
+sudo rm -rf "$PKG_ROOT/rpm/repodata"
 sudo cp -a "$WORK"/* "$PKG_ROOT"/
 sudo chown -R 10001:10001 "$PKG_ROOT"
 sudo rm -rf "$WORK" /tmp/tfg-install.sh
