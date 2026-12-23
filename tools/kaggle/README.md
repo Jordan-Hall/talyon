@@ -63,6 +63,7 @@ That pass was then tried on GER40's earlier years, which the recipe had never to
 - The passes: gold H4 confirmed channel breakout (281 trades, +52.3R, profit factor 1.33) and bitcoin H1 55-candle breakout (+90.6R).
 - Each pass was then tried once on a market the library never had, same rules. Both failed: silver -7.3R over 353 trades, ether -326.3R.
 - Two more that were trading live also failed: USDJPY H4 channel breakout (+8.3R, profit factor 1.04, too thin) and gold H4 weekly failed break (-23.9R).
+- The 20 setups the app still offered that had never been run on older years, mostly because they had too few trades for the first list, came next (`--offered`, list and rules fixed first): 12 lost, 6 were too thin or up in too few years, 2 passed and none is proven. The passes were gold H4 "BOS with the trend" with a runner (119 trades, +25.6R, profit factor 1.41) and bitcoin H1 BOS or CHoCH runner (188 trades, +33.4R). Both then failed on their second market: silver +9.3R but up in only 9 of 18 years and behind the market's drift, ether -54.4R.
 - GER40's archive is empty from mid 2020 to late 2023, so its rows leave those years out.
 - The longest gold runs read structure from the most recent 2,000 candles to finish in time. Compared with full history on H1, 6 of 9 came out identical, 3 differed slightly and no verdict changed.
 

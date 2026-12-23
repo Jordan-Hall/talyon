@@ -38,6 +38,18 @@
  {
   "strategy": "lib_asian_range_london",
   "symbol": "XAUUSD",
+  "timeframe": "M30",
+  "to": "2025-04-08",
+  "trades": 2686,
+  "total_r": -153.29,
+  "profit_factor": 0.89,
+  "passed": false,
+  "from": "2009-01-01",
+  "reason": "lost money on unseen data (-153.3R, PF 0.89)"
+ },
+ {
+  "strategy": "lib_asian_range_london",
+  "symbol": "XAUUSD",
   "timeframe": "M5",
   "to": "2025-04-08",
   "trades": 2870,
@@ -46,6 +58,18 @@
   "passed": false,
   "from": "2009-01-01",
   "reason": "lost money on unseen data (-164.1R, PF 0.89)"
+ },
+ {
+  "strategy": "lib_bollinger_squeeze",
+  "symbol": "GER40",
+  "timeframe": "H4",
+  "to": "2024-01-01",
+  "trades": 67,
+  "total_r": 17.76,
+  "profit_factor": 1.44,
+  "passed": false,
+  "from": "2010-11-01",
+  "reason": "profitable in only 6 of 10 unseen years"
  },
  {
   "strategy": "lib_bollinger_squeeze",
@@ -73,6 +97,17 @@
  },
  {
   "strategy": "lib_bos_choch_runner",
+  "symbol": "BTCUSD",
+  "timeframe": "H1",
+  "to": "2025-09-21",
+  "trades": 188,
+  "total_r": 33.38,
+  "profit_factor": 1.37,
+  "passed": true,
+  "from": "2017-08-01"
+ },
+ {
+  "strategy": "lib_bos_choch_runner",
   "symbol": "XAUUSD",
   "timeframe": "H1",
   "to": "2024-01-01",
@@ -82,6 +117,18 @@
   "passed": false,
   "from": "2009-01-01",
   "reason": "lost money on unseen data (-35.7R, PF 0.75)"
+ },
+ {
+  "strategy": "lib_bos_choch_runner",
+  "symbol": "XAUUSD",
+  "timeframe": "M30",
+  "to": "2025-04-08",
+  "trades": 509,
+  "total_r": 12.37,
+  "profit_factor": 1.05,
+  "passed": false,
+  "from": "2009-01-01",
+  "reason": "edge too thin (PF 1.05, needs 1.10)"
  },
  {
   "strategy": "lib_bos_confirmed_room",
@@ -106,6 +153,30 @@
   "passed": false,
   "from": "2009-01-01",
   "reason": "lost money on unseen data (-115.3R, PF 0.83)"
+ },
+ {
+  "strategy": "lib_bos_confirmed_room",
+  "symbol": "XAUUSD",
+  "timeframe": "M30",
+  "to": "2025-04-08",
+  "trades": 523,
+  "total_r": 14.34,
+  "profit_factor": 1.05,
+  "passed": false,
+  "from": "2009-01-01",
+  "reason": "edge too thin (PF 1.05, needs 1.10)"
+ },
+ {
+  "strategy": "lib_bos_fvg_retest",
+  "symbol": "XAUUSD",
+  "timeframe": "H4",
+  "to": "2024-01-01",
+  "trades": 103,
+  "total_r": -3.98,
+  "profit_factor": 0.94,
+  "passed": false,
+  "from": "2009-01-01",
+  "reason": "lost money on unseen data (-4.0R, PF 0.94)"
  },
  {
   "strategy": "lib_bos_fvg_retest",
@@ -146,6 +217,17 @@
  {
   "strategy": "lib_bos_trend_runner",
   "symbol": "XAUUSD",
+  "timeframe": "H4",
+  "to": "2024-01-01",
+  "trades": 119,
+  "total_r": 25.58,
+  "profit_factor": 1.41,
+  "passed": true,
+  "from": "2009-01-01"
+ },
+ {
+  "strategy": "lib_bos_trend_runner",
+  "symbol": "XAUUSD",
   "timeframe": "M30",
   "to": "2025-04-08",
   "trades": 835,
@@ -166,6 +248,18 @@
   "passed": false,
   "from": "2009-01-01",
   "reason": "lost money on unseen data (-32.5R, PF 0.90)"
+ },
+ {
+  "strategy": "lib_bos_with_trend",
+  "symbol": "XAUUSD",
+  "timeframe": "H4",
+  "to": "2024-01-01",
+  "trades": 126,
+  "total_r": -2.07,
+  "profit_factor": 0.98,
+  "passed": false,
+  "from": "2009-01-01",
+  "reason": "lost money on unseen data (-2.1R, PF 0.98)"
  },
  {
   "strategy": "lib_bos_with_trend",
@@ -227,6 +321,18 @@
   "from": "2009-01-01"
  },
  {
+  "strategy": "lib_channel_atr_trail",
+  "symbol": "XAUUSD",
+  "timeframe": "M30",
+  "to": "2025-04-08",
+  "trades": 5045,
+  "total_r": -469.19,
+  "profit_factor": 0.86,
+  "passed": false,
+  "from": "2009-01-01",
+  "reason": "lost money on unseen data (-469.2R, PF 0.86)"
+ },
+ {
   "strategy": "lib_ema_cross_trend",
   "symbol": "NAS100",
   "timeframe": "H1",
@@ -241,6 +347,18 @@
  {
   "strategy": "lib_ema_cross_trend",
   "symbol": "XAUUSD",
+  "timeframe": "H4",
+  "to": "2024-01-01",
+  "trades": 131,
+  "total_r": 1.31,
+  "profit_factor": 1.02,
+  "passed": false,
+  "from": "2009-01-01",
+  "reason": "edge too thin (PF 1.02, needs 1.10)"
+ },
+ {
+  "strategy": "lib_ema_cross_trend",
+  "symbol": "XAUUSD",
   "timeframe": "M30",
   "to": "2025-04-08",
   "trades": 1162,
@@ -249,6 +367,18 @@
   "passed": false,
   "from": "2009-01-01",
   "reason": "lost money on unseen data (-35.5R, PF 0.95)"
+ },
+ {
+  "strategy": "lib_fvg_retest",
+  "symbol": "BTCUSD",
+  "timeframe": "H4",
+  "to": "2025-09-21",
+  "trades": 206,
+  "total_r": -21.21,
+  "profit_factor": 0.86,
+  "passed": false,
+  "from": "2017-08-01",
+  "reason": "lost money on unseen data (-21.2R, PF 0.86)"
  },
  {
   "strategy": "lib_fvg_retest",
@@ -275,6 +405,18 @@
   "reason": "lost money on unseen data (-4.8R, PF 0.98)"
  },
  {
+  "strategy": "lib_golden_cross",
+  "symbol": "GER40",
+  "timeframe": "H4",
+  "to": "2024-01-01",
+  "trades": 69,
+  "total_r": 0.03,
+  "profit_factor": 1.0,
+  "passed": false,
+  "from": "2010-11-01",
+  "reason": "edge too thin (PF 1.00, needs 1.10)"
+ },
+ {
   "strategy": "lib_inside_bar",
   "symbol": "XAUUSD",
   "timeframe": "H4",
@@ -285,6 +427,42 @@
   "passed": false,
   "from": "2009-01-01",
   "reason": "lost money on unseen data (-38.0R, PF 0.88)"
+ },
+ {
+  "strategy": "lib_level_bounce_confirmed",
+  "symbol": "XAUUSD",
+  "timeframe": "H1",
+  "to": "2024-01-01",
+  "trades": 2467,
+  "total_r": -305.99,
+  "profit_factor": 0.82,
+  "passed": false,
+  "from": "2009-01-01",
+  "reason": "lost money on unseen data (-306.0R, PF 0.82)"
+ },
+ {
+  "strategy": "lib_level_cluster_reversal",
+  "symbol": "BTCUSD",
+  "timeframe": "H4",
+  "to": "2025-09-21",
+  "trades": 170,
+  "total_r": -43.84,
+  "profit_factor": 0.67,
+  "passed": false,
+  "from": "2017-08-01",
+  "reason": "lost money on unseen data (-43.8R, PF 0.67)"
+ },
+ {
+  "strategy": "lib_london_breakout",
+  "symbol": "XAUUSD",
+  "timeframe": "M30",
+  "to": "2025-04-08",
+  "trades": 283,
+  "total_r": -81.52,
+  "profit_factor": 0.67,
+  "passed": false,
+  "from": "2009-01-01",
+  "reason": "lost money on unseen data (-81.5R, PF 0.67)"
  },
  {
   "strategy": "lib_london_breakout",
@@ -323,6 +501,18 @@
   "reason": "lost money on unseen data (-185.2R, PF 0.81)"
  },
  {
+  "strategy": "lib_mw_break_rsi",
+  "symbol": "XAUUSD",
+  "timeframe": "H1",
+  "to": "2024-01-01",
+  "trades": 161,
+  "total_r": -7.94,
+  "profit_factor": 0.88,
+  "passed": false,
+  "from": "2009-01-01",
+  "reason": "lost money on unseen data (-7.9R, PF 0.88)"
+ },
+ {
   "strategy": "lib_orb_ny_metals",
   "symbol": "XAUUSD",
   "timeframe": "M15",
@@ -345,6 +535,18 @@
   "passed": false,
   "from": "2009-01-01",
   "reason": "lost money on unseen data (-197.3R, PF 0.81)"
+ },
+ {
+  "strategy": "lib_order_block_retest",
+  "symbol": "XAUUSD",
+  "timeframe": "H4",
+  "to": "2024-01-01",
+  "trades": 212,
+  "total_r": -46.86,
+  "profit_factor": 0.71,
+  "passed": false,
+  "from": "2009-01-01",
+  "reason": "lost money on unseen data (-46.9R, PF 0.71)"
  },
  {
   "strategy": "lib_pullback_confirmed",
@@ -392,6 +594,18 @@
   "passed": false,
   "from": "2009-01-01",
   "reason": "lost money on unseen data (-42.0R, PF 0.95)"
+ },
+ {
+  "strategy": "lib_turtle_breakout",
+  "symbol": "XAUUSD",
+  "timeframe": "D1",
+  "to": "2024-01-01",
+  "trades": 115,
+  "total_r": -33.92,
+  "profit_factor": 0.67,
+  "passed": false,
+  "from": "2009-01-01",
+  "reason": "lost money on unseen data (-33.9R, PF 0.67)"
  },
  {
   "strategy": "lib_turtle_breakout",
@@ -456,6 +670,18 @@
  {
   "strategy": "lib_weekly_failed_break",
   "symbol": "XAUUSD",
+  "timeframe": "H1",
+  "to": "2024-01-01",
+  "trades": 240,
+  "total_r": 31.09,
+  "profit_factor": 1.13,
+  "passed": false,
+  "from": "2009-01-01",
+  "reason": "profitable in only 8 of 15 unseen years"
+ },
+ {
+  "strategy": "lib_weekly_failed_break",
+  "symbol": "XAUUSD",
   "timeframe": "H4",
   "to": "2024-01-01",
   "trades": 229,
@@ -464,5 +690,17 @@
   "passed": false,
   "from": "2009-01-01",
   "reason": "lost money on unseen data (-23.9R, PF 0.88)"
+ },
+ {
+  "strategy": "lib_weekly_failed_break",
+  "symbol": "XAUUSD",
+  "timeframe": "M30",
+  "to": "2025-04-08",
+  "trades": 243,
+  "total_r": -0.52,
+  "profit_factor": 1.0,
+  "passed": false,
+  "from": "2009-01-01",
+  "reason": "lost money on unseen data (-0.5R, PF 1.00)"
  }
 ]
