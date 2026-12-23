@@ -34,6 +34,7 @@ export function ModularGuardianPanel({
   const [busy, setBusy] = useState(false);
   const [closing, setClosing] = useState(false);
   const [note, setNote] = useState("");
+  const [start, setStart] = useState("");
 
   async function refresh() {
     try {
@@ -83,6 +84,7 @@ export function ModularGuardianPanel({
   }
 
   const on = rules?.enabled === true;
+  const startBalance = Number(start.replace(/,/g, ""));
   const current = on ? rules.preset_name : presets.find((p) => !p.enabled)?.preset_name;
   return (
     <>
@@ -105,6 +107,18 @@ export function ModularGuardianPanel({
             </button>
           ))}
         </div>
+        {on && (
+          <form onSubmit={(e) => {
+            e.preventDefault();
+            if (startBalance > 0) void applyPreset({ ...rules, initial_balance: startBalance }).then(() => setStart(""));
+          }}>
+            <label>Starting balance of the account
+              <input inputMode="decimal" placeholder={rules.initial_balance > 0 ? rules.initial_balance.toFixed(2) : "Not set"} value={start} onChange={(e) => setStart(e.target.value)} />
+            </label>
+            <button type="submit" disabled={!ready || busy || !(startBalance > 0)}>Save starting balance</button>
+            <p className="trading-muted">The balance the firm gave you, not today's. The limits are worked out from it.</p>
+          </form>
+        )}
         {on && <p className="trading-muted">Loses at most {rules.max_daily_loss_pct}% in a day and {rules.max_total_drawdown_pct}% in total, and risks at most {rules.max_trade_risk_pct}% on a trade. Check these against your firm's current rules.</p>}
         {note && <p role="status">{note}</p>}
       </section>
@@ -127,7 +141,8 @@ export function ModularGuardianPanel({
 }
 
 const GUARD_WORDS: Record<PropGuardStatus["level"], string> = { off: "Off", clear: "✓ Within limits", caution: "▲ Close to a limit", blocked: "■ New trades are blocked" };
-function Gauge({ label, used, left }: { label: string; used: number; left: number }) {
+function Gauge({ label, used, left }: { label: string; used: number; left: number | null }) {
+  if (left === null) return <p className="trading-muted">{label}: no limit set</p>;
   return (
     <div className="loss-meter">
       <div className="sheet-split"><span>{label}</span><strong>{used.toFixed(1)}%, {left.toFixed(2)} left</strong></div>

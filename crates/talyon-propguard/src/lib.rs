@@ -210,8 +210,21 @@ pub fn evaluate_status(rules: &PropRuleSet, health: &AccountHealth) -> GuardStat
         };
     }
     let day_base = health.day_start_equity.max(1.0);
+    // A fixed drawdown is worked out from the starting balance, so it does not grow with
+    // profit. Without one, today's start stands in for it.
+    let fixed_base = if rules.initial_balance > 0.0 {
+        rules.initial_balance
+    } else {
+        day_base
+    };
+    let daily_base = match rules.drawdown_kind {
+        // Some firms take the daily limit from the starting balance (FTMO, FundedNext),
+        // others from the day's start (The5ers). The smaller never allows more than either.
+        DrawdownKind::StaticInitial => fixed_base.min(day_base),
+        DrawdownKind::TrailingBalance | DrawdownKind::TrailingEquity => day_base,
+    };
     let daily_limit_cash = if rules.max_daily_loss_pct > 0.0 {
-        day_base * (rules.max_daily_loss_pct / 100.0)
+        daily_base * (rules.max_daily_loss_pct / 100.0)
     } else {
         f64::INFINITY
     };
@@ -224,7 +237,7 @@ pub fn evaluate_status(rules: &PropRuleSet, health: &AccountHealth) -> GuardStat
     let daily_buffer_cash = (daily_limit_cash - daily_loss).max(0.0);
 
     let dd_base = match rules.drawdown_kind {
-        DrawdownKind::StaticInitial => rules.initial_balance.max(day_base),
+        DrawdownKind::StaticInitial => fixed_base,
         DrawdownKind::TrailingBalance => health.high_water_mark.max(health.balance).max(1.0),
         DrawdownKind::TrailingEquity => health.high_water_mark.max(health.equity).max(1.0),
     };
@@ -239,7 +252,8 @@ pub fn evaluate_status(rules: &PropRuleSet, health: &AccountHealth) -> GuardStat
     } else {
         0.0
     };
-    let total_buffer_cash = (total_limit_cash - total_loss).max(0.0);
+    // Down to the floor itself: profit above a fixed start is room too.
+    let total_buffer_cash = (total_limit_cash - (dd_base - health.equity)).max(0.0);
 
     let mut reasons = Vec::new();
     if daily_buffer_cash <= 0.0 {
@@ -307,7 +321,13 @@ pub fn evaluate_pre_trade(
     }
     let mut reasons = status.blocked_reasons;
     let eq = health.equity.max(1.0);
-    let mut cap = status.daily_buffer_cash.min(status.total_buffer_cash);
+    // What the open trades can still lose. Equity already carries their floating loss,
+    // so that part of their risk is spent and is not taken off a second time.
+    let floating_loss = (health.balance - health.equity).max(0.0);
+    let still_at_risk = (health.open_risk_cash - floating_loss).max(0.0);
+    let daily_room = (status.daily_buffer_cash - still_at_risk).max(0.0);
+    let total_room = (status.total_buffer_cash - still_at_risk).max(0.0);
+    let mut cap = daily_room.min(total_room);
 
     if rules.max_trade_risk_pct > 0.0 {
         let single_cap = eq * (rules.max_trade_risk_pct / 100.0);
@@ -329,16 +349,16 @@ pub fn evaluate_pre_trade(
             ));
         }
     }
-    if new_risk_cash > status.daily_buffer_cash + 1e-6 {
+    if new_risk_cash > daily_room + 1e-6 {
         reasons.push(format!(
-            "Trade risk ({:.2}) could breach daily loss buffer ({:.2}).",
-            new_risk_cash, status.daily_buffer_cash
+            "Trade risk ({:.2}) could breach daily loss buffer ({:.2} left after open trades).",
+            new_risk_cash, daily_room
         ));
     }
-    if new_risk_cash > status.total_buffer_cash + 1e-6 {
+    if new_risk_cash > total_room + 1e-6 {
         reasons.push(format!(
-            "Trade risk ({:.2}) could breach total drawdown buffer ({:.2}).",
-            new_risk_cash, status.total_buffer_cash
+            "Trade risk ({:.2}) could breach total drawdown buffer ({:.2} left after open trades).",
+            new_risk_cash, total_room
         ));
     }
 
@@ -399,5 +419,86 @@ mod tests {
         let v = evaluate_pre_trade(&rules, &health, 200.0);
         assert!(!v.allowed);
         assert_eq!(v.reasons.len(), 2);
+    }
+
+    fn at(balance: f64, equity: f64, day_start: f64) -> AccountHealth {
+        AccountHealth {
+            balance,
+            equity,
+            day_start_equity: day_start,
+            high_water_mark: balance.max(equity).max(day_start),
+            open_risk_cash: 0.0,
+            utc_hour: 10,
+            nearest_news_abs_secs: None,
+        }
+    }
+
+    #[test]
+    fn a_fixed_drawdown_floor_does_not_rise_with_profit() {
+        // 10% of a 100,000 start: the floor stays at 90,000 after the account grows to 112,000.
+        let rules = preset("ftmo", 100_000.0);
+        let s = evaluate_status(&rules, &at(112_000.0, 112_000.0, 112_000.0));
+        assert!((s.total_buffer_cash - 22_000.0).abs() < 1e-6, "{s:?}");
+        assert_eq!(s.total_dd_used_pct, 0.0);
+        let s = evaluate_status(&rules, &at(96_000.0, 96_000.0, 96_000.0));
+        assert!((s.total_buffer_cash - 6_000.0).abs() < 1e-6, "{s:?}");
+        assert!((s.total_dd_used_pct - 40.0).abs() < 1e-6, "{s:?}");
+    }
+
+    #[test]
+    fn the_daily_limit_is_a_share_of_the_starting_balance() {
+        // 5% of 100,000 is 5,000 a day, however much the account has grown.
+        let rules = preset("ftmo", 100_000.0);
+        let s = evaluate_status(&rules, &at(112_000.0, 107_500.0, 112_000.0));
+        assert!((s.daily_buffer_cash - 500.0).abs() < 1e-6, "{s:?}");
+        assert!((s.daily_loss_used_pct - 90.0).abs() < 1e-6, "{s:?}");
+    }
+
+    #[test]
+    fn below_the_starting_balance_the_daily_limit_uses_the_day_start() {
+        let rules = preset("the5ers", 100_000.0);
+        let s = evaluate_status(&rules, &at(92_000.0, 92_000.0, 92_000.0));
+        assert!((s.daily_buffer_cash - 4_600.0).abs() < 1e-6, "{s:?}");
+    }
+
+    #[test]
+    fn a_trailing_drawdown_still_follows_the_peak() {
+        let rules = preset("trailing_eval", 100_000.0);
+        let mut health = at(105_000.0, 105_000.0, 105_000.0);
+        health.high_water_mark = 110_000.0;
+        let s = evaluate_status(&rules, &health);
+        assert!((s.total_buffer_cash - 1_600.0).abs() < 1e-6, "{s:?}");
+    }
+
+    #[test]
+    fn a_fixed_drawdown_with_no_starting_balance_uses_the_day_start() {
+        let rules = preset("ftmo", 0.0);
+        let s = evaluate_status(&rules, &at(50_000.0, 50_000.0, 50_000.0));
+        assert!((s.total_buffer_cash - 5_000.0).abs() < 1e-6, "{s:?}");
+    }
+
+    #[test]
+    fn risk_already_open_uses_up_the_room_left() {
+        let mut rules = preset("ftmo", 100_000.0);
+        rules.max_open_risk_pct = 0.0;
+        // 1,000 of daily room is left and an open trade can still lose 900 of it.
+        let mut health = at(96_000.0, 96_000.0, 100_000.0);
+        health.open_risk_cash = 900.0;
+        let v = evaluate_pre_trade(&rules, &health, 500.0);
+        assert!(!v.allowed);
+        assert!((v.max_safe_risk_cash - 100.0).abs() < 1e-6, "{v:?}");
+        assert!(evaluate_pre_trade(&rules, &health, 100.0).allowed);
+    }
+
+    #[test]
+    fn a_floating_loss_is_not_counted_twice() {
+        let mut rules = preset("ftmo", 100_000.0);
+        rules.max_open_risk_pct = 0.0;
+        // The open trade risked 900 and is already 600 down, so it can lose 300 more.
+        let mut health = at(96_600.0, 96_000.0, 100_000.0);
+        health.open_risk_cash = 900.0;
+        let v = evaluate_pre_trade(&rules, &health, 650.0);
+        assert!(v.allowed, "{v:?}");
+        assert!((v.max_safe_risk_cash - 700.0).abs() < 1e-6, "{v:?}");
     }
 }

@@ -132,9 +132,10 @@ data class PropRuleSetDto(
 data class PropGuardStatusDto(
     val level: String = "off",
     @SerialName("daily_loss_used_pct") val dailyLossUsedPct: Double = 0.0,
-    @SerialName("daily_buffer_cash") val dailyBufferCash: Double = 0.0,
+    /** Null when that limit is off. */
+    @SerialName("daily_buffer_cash") val dailyBufferCash: Double? = null,
     @SerialName("total_dd_used_pct") val totalDdUsedPct: Double = 0.0,
-    @SerialName("total_buffer_cash") val totalBufferCash: Double = 0.0,
+    @SerialName("total_buffer_cash") val totalBufferCash: Double? = null,
     @SerialName("blocked_reasons") val blockedReasons: List<String> = emptyList(),
 )
 
@@ -143,7 +144,8 @@ data class PropPreTradeVerdictDto(
     val allowed: Boolean = true,
     val level: String = "off",
     val reasons: List<String> = emptyList(),
-    @SerialName("max_safe_risk_cash") val maxSafeRiskCash: Double = 0.0,
+    /** Null when the Guardian is off, so nothing caps it. */
+    @SerialName("max_safe_risk_cash") val maxSafeRiskCash: Double? = null,
 )
 
 @Serializable

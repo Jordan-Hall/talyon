@@ -394,7 +394,15 @@ async fn get_propguard_presets(State(st): State<AppState>) -> Json<serde_json::V
     else {
         return Json(json!({ "presets": [] }));
     };
-    Json(json!({ "presets": talyon_propguard::presets(bal) }))
+    // While the Guardian is on, its starting balance is the one that counts: today's
+    // balance after a loss would move the firm's floor down.
+    let saved = st.engine.settings().prop_guard;
+    let start = if saved.enabled && saved.initial_balance > 0.0 {
+        saved.initial_balance
+    } else {
+        bal
+    };
+    Json(json!({ "presets": talyon_propguard::presets(start) }))
 }
 
 async fn list_oco(State(st): State<AppState>) -> Json<serde_json::Value> {

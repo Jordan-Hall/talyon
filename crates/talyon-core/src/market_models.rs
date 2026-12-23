@@ -2053,6 +2053,37 @@ pub fn decide_trade(
     }
 }
 
+/// How close to a high-impact release the AI gives no call, the same as the engine's own review.
+pub const NEWS_HOLD_SECS: f64 = 300.0;
+
+/// Turn a call into WAIT within five minutes of a high-impact release that moves its market.
+/// With no calendar the call stands and says the news could not be checked.
+pub fn hold_for_news(
+    mut d: AiTradeDecision,
+    calendar: Option<&crate::calendar::Calendar>,
+    now_secs: f64,
+) -> AiTradeDecision {
+    if d.action != "BUY" && d.action != "SELL" {
+        return d;
+    }
+    let Some(cal) = calendar else {
+        d.explanation
+            .push_str(" The news calendar could not be read, so check for big releases yourself.");
+        return d;
+    };
+    let near = cal
+        .minutes_to(&d.symbol, true, now_secs)
+        .is_some_and(|minutes| minutes * 60.0 <= NEWS_HOLD_SECS);
+    if near {
+        let why = "High-impact news for this market is within 5 minutes.".to_string();
+        d.explanation = format!("WAIT on {}: {why} The model leaned {}.", d.symbol, d.action);
+        d.action = "WAIT".into();
+        d.discipline.allow_execution = false;
+        d.discipline.blocks.push(why);
+    }
+    d
+}
+
 /// Detect a known trading symbol mentioned in a plain-English user question.
 pub fn detect_symbol_in_question(q: &str) -> Option<String> {
     let u = q.to_ascii_uppercase();
@@ -2433,6 +2464,37 @@ mod tests {
             r#"{"schema":"t","verified_rules":[{"symbol":"NONE","side":"LONG","rule_text":"x","conditions":[]}]}"#,
         )
         .unwrap();
+    }
+
+    #[test]
+    fn a_call_is_held_back_around_big_news_for_its_market() {
+        let call = |symbol: &str| {
+            let cfg = DisciplineConfig::default();
+            let mut d = decide_trade(Path::new("none"), symbol, "auto", &[], None, &cfg);
+            d.action = "BUY".into();
+            d.discipline.allow_execution = true;
+            d
+        };
+        let cal = crate::calendar::Calendar {
+            events: vec![crate::calendar::Event {
+                name: "CPI".into(),
+                currency: "USD".into(),
+                importance: "high".into(),
+                timestamp: 1_000.0,
+                ..Default::default()
+            }],
+            updated_ts: 0.0,
+        };
+        for now in [701.0, 1_000.0, 1_299.0] {
+            let d = hold_for_news(call("XAUUSD"), Some(&cal), now);
+            assert_eq!(d.action, "WAIT", "{now}");
+            assert!(!d.discipline.allow_execution);
+        }
+        assert_eq!(hold_for_news(call("XAUUSD"), Some(&cal), 600.0).action, "BUY");
+        assert_eq!(hold_for_news(call("EURGBP"), Some(&cal), 1_000.0).action, "BUY");
+        let blind = hold_for_news(call("XAUUSD"), None, 1_000.0);
+        assert_eq!(blind.action, "BUY");
+        assert!(blind.explanation.contains("could not be read"));
     }
 
     #[test]

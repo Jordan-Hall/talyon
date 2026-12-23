@@ -583,8 +583,8 @@ fun OrderTicketScreen(
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("Account Guardian blocked", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = LossRed)
                             Text(sp.propGuard.reasons.joinToString(" "), style = MaterialTheme.typography.bodySmall, color = LossRed)
-                            if (sp.propGuard.maxSafeRiskCash > 0.0) {
-                                Text("Max safe risk: ${formatTicketMoney(sp.propGuard.maxSafeRiskCash, sp.currency)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            sp.propGuard.maxSafeRiskCash?.takeIf { it > 0.0 }?.let { safe ->
+                                Text("Max safe risk: ${formatTicketMoney(safe, sp.currency)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
