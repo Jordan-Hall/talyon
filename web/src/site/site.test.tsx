@@ -114,6 +114,16 @@ describe("each brand's pages", () => {
     expect(document.querySelectorAll('a[href^="/training/course/"]')).toHaveLength(10);
   });
 
+  it("keep the title each page is listed under once the page has loaded", async () => {
+    for (const [path, title] of [["/training/tools", /calculators/], ["/training/course/gold-fundamentals", /How to trade gold/], ["/licences", /font licences/]] as const) {
+      at(path, { ...plain, site });
+      await screen.findByRole("heading", { level: 1 });
+      await vi.waitFor(() => expect(document.querySelector(".page")).toBeTruthy());
+      expect(document.title).toMatch(title);
+      cleanup();
+    }
+  });
+
   it("offer no Android download when there is none", async () => {
     at("/app", { ...plain, site });
     fireEvent.click(await screen.findByRole("button", { name: "Android phone" }));
