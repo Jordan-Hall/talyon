@@ -2652,8 +2652,8 @@ impl<'r> Replay<'r> {
                 t.excursion_over(seg);
             }
         }
-        // "Close past the average": at this candle's close, as live closes
-        // when the candle has closed.
+        // "Close past the average": as live closes, once the candle has
+        // closed: at the first real tick after it, else at its close.
         // "Close after a number of candles" likewise, at the Nth close since the fill.
         if exit.is_none()
             && self.plan_close.as_ref().is_some_and(|p| {
@@ -2661,11 +2661,17 @@ impl<'r> Replay<'r> {
                     || super::exits::time_exit_due(p, t.entered, self.tf_seconds, &bars[..=i])
             })
         {
-            exit = Some((
-                at_close.unwrap_or(bar.close - t.side.sign() * slip),
-                "closed_by_rule",
-            ));
-            exit_time = bar.time;
+            let after = self.fill_tick(i).map(|k| tick_seg(t.side, &k));
+            let price = after
+                .map(|k| k.close)
+                .or(at_close)
+                .unwrap_or(bar.close - t.side.sign() * slip);
+            exit = Some((price, "closed_by_rule"));
+            exit_time = after.map_or(end, |k| k.time);
+            if exit_time == i64::MAX {
+                exit_time = bar.time;
+            }
+            self.charge_swap(&mut t, exit_time);
         }
         if let Some((exit, outcome)) = exit {
             t.excursion(exit, exit);
