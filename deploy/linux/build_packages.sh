@@ -69,7 +69,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: $PACKAGER
 Installed-Size: $(du -sk "$STAGE/usr" | cut -f1)
-Depends: libc6 (>= $GLIBC), libgcc-s1, libgtk-4-1 (>= 4.8), libadwaita-1-0 (>= 1.2)
+Depends: libc6 (>= $GLIBC), libgcc-s1, libgtk-4-1 (>= 4.8), libadwaita-1-0 (>= 1.2), libegl1, libgles2
 Recommends: gnome-keyring | kwalletmanager
 Homepage: $SITE
 Description: $SUMMARY
@@ -105,7 +105,7 @@ Release: 1
 Summary: $SUMMARY
 License: LicenseRef-MITNC-1.0
 URL: $SITE
-Requires: libc.so.6(GLIBC_$GLIBC)(64bit), libgtk-4.so.1()(64bit), libadwaita-1.so.0()(64bit), libgcc_s.so.1()(64bit)
+Requires: libc.so.6(GLIBC_$GLIBC)(64bit), libgtk-4.so.1()(64bit), libadwaita-1.so.0()(64bit), libEGL.so.1()(64bit), libGLESv2.so.2()(64bit), libgcc_s.so.1()(64bit)
 
 %description
 $SUMMARY
@@ -146,7 +146,7 @@ repo = pathlib.Path("/out/arch/x86_64")
 package = repo / f"{name}-{version}-x86_64.pkg.tar.zst"
 size = sum(p.lstat().st_size for p in stage.rglob("*") if not p.is_dir())
 built = str(int(time.time()))
-depends = ["glibc", "gcc-libs", "gtk4", "libadwaita"]
+depends = ["glibc", "gcc-libs", "gtk4", "libadwaita", "libglvnd"]
 info = [("pkgname", name), ("pkgbase", name), ("pkgver", version), ("pkgdesc", env["SUMMARY"]), ("url", env["SITE"]),
         ("builddate", built), ("packager", env["PACKAGER"]), ("size", size), ("arch", "x86_64"),
         *(("depend", d) for d in depends), ("optdepend", "gnome-keyring: saves your sign-in")]

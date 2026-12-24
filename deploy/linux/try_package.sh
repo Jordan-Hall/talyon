@@ -19,9 +19,9 @@ else
   printf '\n[acme-desk]\nSigLevel = Optional TrustAll\nServer = %s/arch/$arch\n' "$repo" >> /etc/pacman.conf
   pacman -Sy --noconfirm acme-desk
 fi
-Xvfb :9 > /dev/null 2>&1 &
+export DISPLAY="${DISPLAY:-:9}"
+Xvfb "$DISPLAY" > /dev/null 2>&1 &
 sleep 2
-export DISPLAY=:9
 dbus-run-session -- acme-desk > start.log 2>&1 &
 app=$!
 sleep 10

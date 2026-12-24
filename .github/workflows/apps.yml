@@ -228,10 +228,11 @@ jobs:
       - name: Install and start them on Ubuntu, Fedora and Arch
         run: |
           python3 -m http.server 8000 --directory site > /dev/null 2>&1 &
-          try() { docker run --rm --network host -v "$PWD/deploy/linux:/deploy:ro" -w /tmp "$1" sh /deploy/try_package.sh http://localhost:8000/pkg > "$2.log" 2>&1; }
-          try ubuntu:24.04 ubuntu & a=$!
-          try fedora:latest fedora & b=$!
-          try archlinux:latest arch & c=$!
+          # The containers share the host network, so each needs its own display.
+          try() { docker run --rm --network host -e DISPLAY=":$3" -v "$PWD/deploy/linux:/deploy:ro" -w /tmp "$1" sh /deploy/try_package.sh http://localhost:8000/pkg > "$2.log" 2>&1; }
+          try ubuntu:24.04 ubuntu 11 & a=$!
+          try fedora:latest fedora 12 & b=$!
+          try archlinux:latest arch 13 & c=$!
           failed=0
           wait $a || failed=1; wait $b || failed=1; wait $c || failed=1
           for f in ubuntu fedora arch; do echo "=== $f"; tail -60 "$f.log"; done
