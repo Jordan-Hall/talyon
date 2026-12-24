@@ -124,7 +124,7 @@ class CoreClient(
     }
 
     private suspend fun send(request: Request): String = suspendCancellableCoroutine { continuation ->
-        val http = if (request.method != "GET") writeClient else if (request.url.encodedPath.endsWith("/deals")) historyClient else client
+        val http = if (request.method != "GET") writeClient else if (request.url.encodedPath.let { it.endsWith("/deals") || it.endsWith("/propguard/best-day") }) historyClient else client
         val call = http.newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
@@ -409,6 +409,11 @@ class CoreClient(
         val root = json.parseToJsonElement(raw).jsonObject
         return json.decodeFromJsonElement(PropGuardStatusDto.serializer(), root["status"] ?: root)
     }
+
+    /** Null when no best-day share is set. Reads a year of history, so it can take a while. */
+    suspend fun propGuardBestDay(): BestDayDto? =
+        json.parseToJsonElement(get("/propguard/best-day")).jsonObject["best_day"]?.takeIf { it is JsonObject }
+            ?.let { json.decodeFromJsonElement(BestDayDto.serializer(), it) }
 
     suspend fun propGuardPresets(): List<PropRuleSetDto> {
         val arr = json.parseToJsonElement(get("/propguard/presets")).jsonObject["presets"] ?: return emptyList()

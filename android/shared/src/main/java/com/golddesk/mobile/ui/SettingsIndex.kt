@@ -142,6 +142,7 @@ internal object SettingsIndex {
         }
         on("Account Guardian") {
             has("Hard-block violating orders", "prop firm ftmo fundednext the5ers block refuse")
+            has("My own limits", "custom money cash daily loss drawdown trailing lock best day consistency topstep futures reset")
         }
         on("Chart settings") {
             has("Candles shown", "zoom count number bars")

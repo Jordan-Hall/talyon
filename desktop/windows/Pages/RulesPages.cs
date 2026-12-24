@@ -500,6 +500,8 @@ internal sealed partial class GuardianPage : Page
     /// <summary>Something typed is not saved yet, so the figures wait rather than wipe it.</summary>
     private bool _typing, _ownOpen;
     private string? _bestDay, _bestFor;
+    private TextBox? _start;
+    private string _saved = "";
 
     public GuardianPage() : base("Keeps an account inside a prop firm’s limits. Off until you pick your firm.", every: 15) => Body.Children.Add(_place);
 
@@ -512,6 +514,7 @@ internal sealed partial class GuardianPage : Page
         _asked = false;
         _typing = _ownOpen = false;
         _bestDay = _bestFor = null;
+        _start = null;
         Ui.Free(_limits);
         _place.Children.Clear();
         _limits.Children.Clear();
@@ -526,12 +529,12 @@ internal sealed partial class GuardianPage : Page
 
     protected override async void Again()
     {
-        if (Account.Now is not { } on) return;
+        if (Account.Now is not { } on || Typing) return;
         try
         {
             var guard = await CoreAsync(HttpMethod.Get, "/propguard", on: on);
             var presets = J.List(await CoreAsync(HttpMethod.Get, "/propguard/presets", on: on), "presets");
-            if (!Account.Still(on) || _typing) return;
+            if (!Account.Still(on) || Typing) return;
             var rules = J.O(guard, "rules");
             var status = J.O(guard, "status");
             Show(on, rules, status, presets);
@@ -547,7 +550,7 @@ internal sealed partial class GuardianPage : Page
             catch (Exception) { said = "Best day: not known, because the trade history could not be read."; }
             if (!Account.Still(on) || _bestFor != asks) return;
             _bestDay = said;
-            if (!_typing) Show(on, rules, status, presets);
+            if (!Typing) Show(on, rules, status, presets);
         }
         catch (Exception e)
         {
@@ -557,8 +560,12 @@ internal sealed partial class GuardianPage : Page
         }
     }
 
+    /// <summary>A starting balance is being typed: redrawing the page would throw it away.</summary>
+    private bool Typing => _typing || _start is { } box && (box.FocusState != FocusState.Unfocused || box.Text != _saved);
+
     private void Show(Trading on, JsonObject? rules, JsonObject? status, List<JsonObject> presets)
     {
+        _start = null;
         _limits.Children.Clear();
         var active = J.B(rules, "enabled");
         var name = J.S(rules, "preset_name");
@@ -566,12 +573,10 @@ internal sealed partial class GuardianPage : Page
         _limits.Children.Add(Make.Text(active ? $"{level}, using {name} limits." : "Off. Pick your firm to turn it on.", "KRowTitle"));
         if (active)
         {
-            string Left(string key) => Money.Format(J.D(status, key), on.State.Currency);
-            // No figure for what is left: that limit is not set.
-            UIElement Part(string label, string used, string left) => J.N(status, left) is null ? Make.Text($"{label}: no limit set", "KReason") : Gauge(label, J.D(status, used), $"{J.D(status, used):0.0}%, {Left(left)} left");
-            _limits.Children.Add(Part("Daily loss used", "daily_loss_used_pct", "daily_buffer_cash"));
-            _limits.Children.Add(Part("Total drawdown used", "total_dd_used_pct", "total_buffer_cash"));
-            if (J.N(status, "floor") is not null) _limits.Children.Add(Make.Text($"The lowest this account may go today: {Left("floor")}.{(J.B(J.O(rules, "custom"), "trail_day_end") ? " Check it against the figure your firm shows." : "")}"));
+            string Used(string used, string left) => GuardianWords.Used(status, used, left, v => Money.Format(v, on.State.Currency));
+            _limits.Children.Add(Gauge("Daily loss used", J.D(status, "daily_loss_used_pct"), Used("daily_loss_used_pct", "daily_buffer_cash")));
+            _limits.Children.Add(Gauge("Total drawdown used", J.D(status, "total_dd_used_pct"), Used("total_dd_used_pct", "total_buffer_cash")));
+            if (J.N(status, "floor") is not null) _limits.Children.Add(Make.Text($"The lowest this account may go today: {Money.Format(J.D(status, "floor"), on.State.Currency)}.{(J.B(J.O(rules, "custom"), "trail_day_end") ? " Check it against the figure your firm shows." : "")}"));
             if (_bestDay is { } best) _limits.Children.Add(Make.Text(best));
             foreach (var why in J.Words(status, "blocked_reasons")) _limits.Children.Add(Make.Notice($"▲ {why}"));
         }
@@ -586,6 +591,8 @@ internal sealed partial class GuardianPage : Page
                     try
                     {
                         await CoreAsync(HttpMethod.Put, "/propguard", p.DeepClone(), on);
+                        _start = null;
+                        _typing = false;
                         Say(isOn ? $"{J.S(p, "preset_name")} limits are on. Orders that would break them are refused." : "The Guardian is off.");
                         Again();
                     }
@@ -594,18 +601,12 @@ internal sealed partial class GuardianPage : Page
             }).ToArray()));
         // An engine from before limits in money would ignore them, so they are not offered on one.
         if (J.B(status, "custom_limits")) _limits.Children.Add(Own(on, rules));
-        if (active && J.O(rules, "custom") is null)
+        if (active && rules is not null && J.O(rules, "custom") is null)
         {
-            var start = Make.Field("Starting balance of the account", J.D(rules, "initial_balance") > 0 ? OrderDraft.Plain(J.D(rules, "initial_balance")) : "", hint: "The balance the firm gave you, not today's", width: 260);
-            var before = start.Text;
-            start.TextChanged += (_, _) => _typing = start.Text != before;
-            _limits.Children.Add(Make.Wrapped(start, Make.Work("Save starting balance", async () =>
-            {
-                if (!double.TryParse(start.Text.Replace(",", "").Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v) || v <= 0) throw new InvalidOperationException("Enter the balance the firm gave you.");
-                var next = (JsonObject)rules!.DeepClone();
-                next["initial_balance"] = v;
-                await SaveAsync(on, next, "Saved. The limits are worked out from it.");
-            }, w => Say("▲ " + w))));
+            _saved = GuardianWords.Saved(rules);
+            _start = Make.Field("Starting balance of the account", _saved, hint: "Not set", width: 230);
+            _limits.Children.Add(Make.Wrapped(_start, Make.Button("Save starting balance", () => _ = SaveStartAsync(on, rules))));
+            _limits.Children.Add(Make.Text(GuardianWords.StartHelp, "KReason"));
             _limits.Children.Add(Make.Text($"Loses at most {J.S(rules, "max_daily_loss_pct")}% in a day and {J.S(rules, "max_total_drawdown_pct")}% in total, and risks at most {J.S(rules, "max_trade_risk_pct")}% on a trade. Check these against your firm’s current rules.", "KReason"));
         }
     }
@@ -645,6 +646,21 @@ internal sealed partial class GuardianPage : Page
         fold.Expanding += (_, _) => _ownOpen = true;
         fold.Collapsed += (_, _) => _ownOpen = false;
         return fold;
+    }
+
+    private async Task SaveStartAsync(Trading on, JsonObject rules)
+    {
+        if (GuardianWords.Balance(_start?.Text ?? "") is not { } balance) { Say("Not saved. Enter the starting balance as a number above zero."); return; }
+        try
+        {
+            var next = (JsonObject)rules.DeepClone();
+            next["initial_balance"] = balance;
+            await CoreAsync(HttpMethod.Put, "/propguard", next, on);
+            _start = null;
+            Say("Starting balance saved. The limits now use it.");
+            Again();
+        }
+        catch (Exception e) { Say("Not saved. " + Make.Problem(e)); }
     }
 
     private async Task CloseAsync()

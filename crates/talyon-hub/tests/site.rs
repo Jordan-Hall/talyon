@@ -52,6 +52,7 @@ async fn start_with_origins(origins: &[&str]) -> T {
         .map(|origin| (*origin).to_string().try_into().unwrap())
         .collect();
     cfg.web.dir = Some(site.path().to_path_buf());
+    cfg.data_dir = site.path().join("data");
     for (host, brand) in [
         ("talyon.example", "talyon"),
         ("tmt.example", "tmt"),
@@ -512,6 +513,70 @@ async fn large_replies_are_compressed_and_small_ones_are_not() {
     assert_eq!(r.text().await.unwrap(), big);
     let r = ask("/health", true).await.unwrap();
     assert!(r.headers().get("content-encoding").is_none());
+}
+
+/// The Linux package lists, the signing key and the install script arrive
+/// whole when compressed, as every download through the public address is.
+#[tokio::test]
+async fn package_text_files_arrive_whole_when_compressed() {
+    let t = start().await;
+    let pkg = t.hub.cfg.data_dir.join("pkg");
+    for (file, kind) in [
+        ("gpg.asc", "application/pgp-keys"),
+        ("rpm/repodata/repomd.xml", "application/xml"),
+        ("apt/dists/stable/InRelease", "text/plain"),
+        ("install.sh", "text/x-shellscript"),
+    ] {
+        let path = pkg.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let text = format!("{file} line\n").repeat(9_000);
+        std::fs::write(&path, &text).unwrap();
+        for gzip in [true, false] {
+            let mut r = t.http.get(format!("{}/pkg/{file}", t.base));
+            if gzip {
+                r = r.header("accept-encoding", "gzip");
+            }
+            let r = r.send().await.unwrap();
+            assert_eq!(r.status(), 200, "{file}");
+            assert!(
+                r.headers()["content-type"]
+                    .to_str()
+                    .unwrap()
+                    .starts_with(kind)
+            );
+            assert_eq!(r.headers().contains_key("content-encoding"), gzip, "{file}");
+            let sent = r.bytes().await.expect(file);
+            let mut back = String::new();
+            if gzip {
+                std::io::Read::read_to_string(
+                    &mut flate2::read::GzDecoder::new(&sent[..]),
+                    &mut back,
+                )
+                .unwrap();
+            } else {
+                back = String::from_utf8(sent.to_vec()).unwrap();
+            }
+            assert!(back == text, "{file} came back different");
+        }
+    }
+    let ask = |file: &'static str, range: Option<&'static str>| {
+        let mut r = t
+            .http
+            .get(format!("{}/pkg/{file}", t.base))
+            .header("accept-encoding", "gzip");
+        if let Some(range) = range {
+            r = r.header("range", range);
+        }
+        r.send()
+    };
+    let r = ask("gpg.asc", Some("bytes=8-4007")).await.unwrap();
+    assert_eq!(r.status(), 206);
+    let whole = std::fs::read(pkg.join("gpg.asc")).unwrap();
+    assert_eq!(&r.bytes().await.unwrap()[..], &whole[8..4008]);
+    std::fs::write(pkg.join("empty.asc"), "").unwrap();
+    let r = ask("empty.asc", None).await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert!(r.bytes().await.unwrap().is_empty());
 }
 
 /// The page carries what `/v1/site` would answer, so the app need not ask.

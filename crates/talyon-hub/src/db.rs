@@ -1652,7 +1652,7 @@ mod tests {
         let v: i64 = c
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(v, 51);
+        assert_eq!(v, 52);
         assert_eq!(super::MIGRATIONS.len(), 52);
         // 32: the existing meetup is in person and its RSVP holds a place.
         let kind: String = c

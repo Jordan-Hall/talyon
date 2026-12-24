@@ -126,6 +126,30 @@ data class PropRuleSetDto(
     @SerialName("blocked_utc_hours") val blockedUtcHours: List<Int> = emptyList(),
     @SerialName("news_blackout_minutes") val newsBlackoutMinutes: Int = 0,
     @SerialName("hard_block") val hardBlock: Boolean = true,
+    /** When the firm's day starts. Null from an engine older than limits in money. */
+    @SerialName("day_reset") val dayReset: String? = null,
+    /** Limits in money. The percentages above are then worked out from them by the engine. */
+    val custom: CustomLimitsDto? = null,
+)
+
+@Serializable
+data class CustomLimitsDto(
+    @SerialName("daily_loss") val dailyLoss: Double = 0.0,
+    @SerialName("total_loss") val totalLoss: Double = 0.0,
+    @SerialName("trail_day_end") val trailDayEnd: Boolean = false,
+    @SerialName("lock_at") val lockAt: Double? = null,
+    @SerialName("highest_day_end") val highestDayEnd: Double = 0.0,
+)
+
+/** How much of the profit came from the best day. A warning only: it never stops a trade. */
+@Serializable
+data class BestDayDto(
+    val best: Double = 0.0,
+    val total: Double = 0.0,
+    @SerialName("share_pct") val sharePct: Double? = null,
+    @SerialName("cap_pct") val capPct: Double = 0.0,
+    val within: Boolean = true,
+    val needed: Double = 0.0,
 )
 
 @Serializable
@@ -137,6 +161,10 @@ data class PropGuardStatusDto(
     @SerialName("total_dd_used_pct") val totalDdUsedPct: Double = 0.0,
     @SerialName("total_buffer_cash") val totalBufferCash: Double? = null,
     @SerialName("blocked_reasons") val blockedReasons: List<String> = emptyList(),
+    /** The lowest the account may go, null without a limit on the total. */
+    val floor: Double? = null,
+    /** The engine keeps limits in money. An older one would ignore them. */
+    @SerialName("custom_limits") val customLimits: Boolean = false,
 )
 
 @Serializable

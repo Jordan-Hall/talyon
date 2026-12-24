@@ -7,7 +7,11 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,7 +20,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +51,19 @@ fun PropGuardHudCard(
     val rules = g?.rules
     val status = g?.status
     val currency = session.state?.currency.orEmpty()
+    // A year of history is slow to read, so once for each limit.
+    val asks = if (status?.customLimits == true && rules?.enabled == true && rules.consistencyCapPct > 0.0) rules.consistencyCapPct to rules.dayReset else null
+    var bestDay by remember(session, asks) { mutableStateOf<String?>(null) }
+    LaunchedEffect(session, asks) {
+        if (asks == null) return@LaunchedEffect
+        bestDay = try {
+            session.client.propGuardBestDay()?.let { b -> OwnLimits.bestDay(b) { Money.format(it, currency) } }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            "Best day: not known, because your trade history could not be read."
+        }
+    }
     val accent = when (status?.level) {
         "blocked" -> LossRed
         "caution" -> WarnAmber
@@ -82,15 +101,20 @@ fun PropGuardHudCard(
             }
             if (rules?.enabled == true && status != null) {
                 GuardGaugeRow(
-                    label = "Daily limit (${String.format(Locale.UK, "%.1f%%", rules.maxDailyLossPct)})",
+                    label = if (rules.custom != null) "Daily limit" else "Daily limit (${String.format(Locale.UK, "%.1f%%", rules.maxDailyLossPct)})",
                     usedPct = status.dailyLossUsedPct,
                     bufferText = status.dailyBufferCash?.let { "${Money.format(it, currency)} left" } ?: "No limit set",
                 )
                 GuardGaugeRow(
-                    label = "Max drawdown (${String.format(Locale.UK, "%.1f%%", rules.maxTotalDrawdownPct)})",
+                    label = if (rules.custom != null) "Total drawdown" else "Max drawdown (${String.format(Locale.UK, "%.1f%%", rules.maxTotalDrawdownPct)})",
                     usedPct = status.totalDdUsedPct,
                     bufferText = status.totalBufferCash?.let { "${Money.format(it, currency)} left" } ?: "No limit set",
                 )
+                status.floor?.let {
+                    val check = if (rules.custom?.trailDayEnd == true) " Check it against the figure your firm shows." else ""
+                    Text("The lowest this account may go today: ${Money.format(it, currency)}.$check", style = MaterialTheme.typography.bodySmall)
+                }
+                bestDay?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (status.blockedReasons.isNotEmpty()) {
                     Text(status.blockedReasons.joinToString(" "), style = MaterialTheme.typography.bodySmall, color = LossRed)
                 }
@@ -132,11 +156,20 @@ fun PropGuardSettingsSheet(
     val scope = rememberCoroutineScope()
     var presets by remember { mutableStateOf<List<PropRuleSetDto>>(emptyList()) }
     var draft by remember { mutableStateOf(PropRuleSetDto()) }
+    // An engine from before limits in money would ignore them, so they are not offered on one.
+    var takesOwn by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(PropRuleSetDto()) }
+    var own by remember { mutableStateOf<OwnLimits?>(null) }
     var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(session) {
         runCatching { session.client.propGuardPresets() }.onSuccess { presets = it }
-        runCatching { session.client.propGuard() }.onSuccess { draft = it.rules }
+        runCatching { session.client.propGuard() }.onSuccess {
+            draft = it.rules
+            saved = it.rules
+            takesOwn = it.status.customLimits
+            own = if (takesOwn && it.rules.enabled && it.rules.custom != null) OwnLimits.of(it.rules) else null
+        }
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -154,17 +187,24 @@ fun PropGuardSettingsSheet(
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (p in presets) {
                     FilterChip(
-                        selected = draft.presetName == p.presetName && draft.enabled == p.enabled,
-                        onClick = { draft = p.copy(blockedUtcHours = draft.blockedUtcHours) },
+                        selected = own == null && draft.presetName == p.presetName && draft.enabled == p.enabled,
+                        onClick = { own = null; draft = p.copy(blockedUtcHours = draft.blockedUtcHours) },
                         label = { Text(p.presetName) },
                     )
                 }
+                if (takesOwn) FilterChip(
+                    selected = own != null,
+                    onClick = { if (own == null) own = OwnLimits.of(saved) },
+                    label = { Text("My own limits") },
+                    modifier = Modifier.settingSpot("My own limits"),
+                )
             }
             Row(Modifier.fillMaxWidth().settingSpot("Hard-block violating orders"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Hard-block violating orders", style = MaterialTheme.typography.bodyMedium)
                 Switch(checked = draft.hardBlock, onCheckedChange = { draft = draft.copy(hardBlock = it) })
             }
-            if (draft.enabled) {
+            own?.let { o -> OwnLimitsFields(o) { own = it } }
+            if (draft.enabled && own == null) {
                 var start by remember(draft.presetName, draft.enabled) {
                     mutableStateOf(if (draft.initialBalance > 0.0) String.format(Locale.UK, "%.2f", draft.initialBalance) else "")
                 }
@@ -224,8 +264,8 @@ fun PropGuardSettingsSheet(
                 onClick = {
                     busy = true
                     scope.launch {
-                        runCatching { session.client.savePropGuard(draft) }
-                            .onSuccess { onInfo(if (draft.enabled) "${draft.presetName} guardian active" else "Account guardian turned off"); onDismiss() }
+                        runCatching { (own?.build(draft) ?: draft).also { session.client.savePropGuard(it) } }
+                            .onSuccess { onInfo(if (it.enabled) "${it.presetName} guardian active" else "Account guardian turned off"); onDismiss() }
                             .onFailure { onError(it) }
                         busy = false
                     }
@@ -233,6 +273,51 @@ fun PropGuardSettingsSheet(
             ) { Text(if (busy) "Saving…" else "Save guardian rules") }
             }
             Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+/** Limits in money for a firm with no preset. */
+@Composable
+private fun OwnLimitsFields(o: OwnLimits, change: (OwnLimits) -> Unit) {
+    @Composable
+    fun box(label: String, value: String, help: String? = null, type: (String) -> OwnLimits) = OutlinedTextField(
+        value = value,
+        onValueChange = { change(type(it)) },
+        label = { Text(label) },
+        supportingText = help?.let { { Text(it) } },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Text(
+        "Copy these from your firm's rules. Leave empty what it does not have.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    box(OwnLimits.START, o.start, "The balance the firm gave you, not today's.") { o.copy(start = it) }
+    box(OwnLimits.DAILY, o.daily) { o.copy(daily = it) }
+    box(OwnLimits.TOTAL, o.total) { o.copy(total = it) }
+    Row(
+        Modifier.fillMaxWidth().toggleable(value = o.trail, role = Role.Switch) { change(o.copy(trail = it)) },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("The lowest it may go moves up when a day ends on a new high", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Switch(checked = o.trail, onCheckedChange = null)
+    }
+    if (o.trail) {
+        box(OwnLimits.LOCK, o.lock, "Often the starting balance.") { o.copy(lock = it) }
+        box(OwnLimits.HIGH, o.high, "Empty if none has ended above the starting balance.") { o.copy(high = it) }
+    }
+    box(OwnLimits.BEST, o.best, "This one only warns you. It never stops a trade.") { o.copy(best = it) }
+    Text("The firm's day starts at", style = MaterialTheme.typography.bodyMedium)
+    Column(Modifier.selectableGroup()) {
+        for ((key, words) in OwnLimits.RESETS) Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = o.reset == key, role = Role.RadioButton) { change(o.copy(reset = key)) },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RadioButton(selected = o.reset == key, onClick = null)
+            Text(words, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

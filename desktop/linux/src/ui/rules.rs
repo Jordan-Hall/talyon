@@ -6,7 +6,7 @@ use gtk::glib;
 use gtk4 as gtk;
 use libadwaita as adw;
 use serde_json::{json, Value};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -16,6 +16,7 @@ use super::app::{app, watch};
 use super::kit::*;
 use super::orders;
 use super::settings::search;
+use crate::core::guardian;
 use crate::core::json::{capital, flag, int, list, num, num_opt, seg, text as json_text, words};
 use crate::core::markets::now_ms;
 use crate::core::money::{self, plain};
@@ -1287,6 +1288,133 @@ fn gauge(label: &str, used: f64, said: &str) -> gtk::Box {
     stack(4, &[&row(&text(label), &[&strong(said)]), &bar])
 }
 
+thread_local! {
+    /// The best day already read, by account and limit, and when: a year of history is slow to read.
+    static BEST_DAY: RefCell<Option<(String, String, i64)>> = const { RefCell::new(None) };
+}
+
+fn best_day(on: &Trading, rules: &Value) -> gtk::Label {
+    let key = format!(
+        "{}|{}|{}",
+        on.account.id,
+        num(rules, "consistency_cap_pct"),
+        json_text(rules, "day_reset")
+    );
+    let line = text("");
+    let known = BEST_DAY.with_borrow(|b| b.as_ref().filter(|b| b.0 == key && now_ms() - b.2 < 600_000).map(|b| b.1.clone()));
+    line.set_visible(known.as_ref().is_some_and(|k| !k.is_empty()));
+    if let Some(known) = known {
+        line.set_text(&known);
+        return line;
+    }
+    // Marked as asked for, so the next redraw does not ask again.
+    BEST_DAY.set(Some((key.clone(), String::new(), now_ms())));
+    let (d, o, currency) = (app_desk(), on.clone(), on.state.currency.clone());
+    let shown = line.downgrade();
+    work(
+        move || d.0.core(&o, "GET", "/propguard/best-day", None),
+        move |read| {
+            let said = match read {
+                Ok(v) => guardian::best_day_words(&v["best_day"], |v| money::format(v, &currency, false))
+                    .unwrap_or_default(),
+                Err(_) => "Best day: not known, because the trade history could not be read.".into(),
+            };
+            BEST_DAY.with_borrow_mut(|b| {
+                if let Some(b) = b.as_mut().filter(|b| b.0 == key) {
+                    b.1 = said.clone();
+                }
+            });
+            if let Some(line) = shown.upgrade() {
+                line.set_visible(!said.is_empty());
+                line.set_text(&said);
+            }
+        },
+    );
+    line
+}
+
+/// Limits in money for a firm with no preset.
+fn own_limits(on: &Trading, rules: &Value, again: &Reload, editing: &Rc<Cell<bool>>) -> gtk::Widget {
+    let own = flag(rules, "enabled") && rules["custom"].is_object();
+    let (on, rules, again, touched) = (on.clone(), rules.clone(), again.clone(), editing.clone());
+    let form = fold(
+        if own { "✓ My own limits" } else { "My own limits" },
+        move || {
+            let all = column(10);
+            all.append(&quiet("Copy these from your firm’s rules. Leave empty what it does not have. The best day only warns you: it never stops a trade."));
+            let had = guardian::OwnLimits::of(&rules);
+            let made = Rc::new(RefCell::new(had.clone()));
+            let mark = touched.clone();
+            let entry = {
+                let (made, mark) = (made.clone(), mark.clone());
+                move |label: &str, value: &str, hint: &str, set: fn(&mut guardian::OwnLimits, String)| {
+                    let (b, e) = field(label, value, hint, 16);
+                    let (made, mark) = (made.clone(), mark.clone());
+                    e.connect_changed(move |e| {
+                        mark.set(true);
+                        set(&mut made.borrow_mut(), e.text().to_string());
+                    });
+                    b
+                }
+            };
+            all.append(&wrapped(&[
+                &entry(guardian::START, &had.start, "", |o, v| o.start = v),
+                &entry(guardian::DAILY, &had.daily, "No limit", |o, v| o.daily = v),
+                &entry(guardian::TOTAL, &had.total, "No limit", |o, v| o.total = v),
+            ]));
+            let trail = gtk::CheckButton::with_label(
+                "The lowest it may go moves up when a day ends on a new high",
+            );
+            trail.set_active(had.trail);
+            let more = wrapped(&[
+                &entry(guardian::LOCK, &had.lock, "", |o, v| o.lock = v),
+                &entry(guardian::HIGH, &had.high, "", |o, v| o.high = v),
+            ]);
+            more.set_visible(had.trail);
+            let (m, k, w) = (made.clone(), mark.clone(), more.clone());
+            trail.connect_toggled(move |t| {
+                k.set(true);
+                m.borrow_mut().trail = t.is_active();
+                w.set_visible(t.is_active());
+            });
+            all.append(&trail);
+            all.append(&more);
+            let (m, k) = (made.clone(), mark.clone());
+            all.append(&wrapped(&[
+                &entry(guardian::BEST, &had.best, "No limit", |o, v| o.best = v),
+                &pick("The firm’s day starts at", &guardian::RESETS, &had.reset, move |r| {
+                    k.set(true);
+                    m.borrow_mut().reset = r.into();
+                }),
+            ]));
+            let (on, rules, again) = (on.clone(), rules.clone(), again.clone());
+            all.append(&wrapped(&[&primary("Turn on my limits", move || {
+                let sent = match made.borrow().build(&rules) {
+                    Ok(sent) => sent,
+                    Err(why) => return problem(&why),
+                };
+                let (d, on, a) = (app_desk(), on.clone(), again.clone());
+                run(
+                    job(move || {
+                        d.0.core(&on, "PUT", "/propguard", Some(&sent))?;
+                        Ok("Your limits are on. Orders that would break them are refused.".into())
+                    }),
+                    move |ok| {
+                        if ok {
+                            a();
+                        }
+                    },
+                );
+            })]));
+            all.upcast()
+        },
+    );
+    // Open, it waits for the trader rather than closing under them.
+    let editing = editing.clone();
+    form.connect_expanded_notify(move |e| editing.set(e.is_expanded()));
+    form.upcast()
+}
+
 fn limits_of(on: &Trading, g: &Value, presets: &Value, again: &Reload) -> gtk::Widget {
     let (rules, status, presets) = (&g["rules"], &g["status"], list(presets, "presets"));
     let (active, name) = (flag(rules, "enabled"), json_text(rules, "preset_name"));
@@ -1306,15 +1434,10 @@ fn limits_of(on: &Trading, g: &Value, presets: &Value, again: &Reload) -> gtk::W
     );
     if active {
         let part = |label: &str, used: &str, left: &str| {
-            let u = num(status, used);
-            gauge(
-                label,
-                u,
-                &format!(
-                    "{u:.1}%, {} left",
-                    money::format(num(status, left), &on.state.currency, false)
-                ),
-            )
+            let said = guardian::used_words(status, used, left, |v| {
+                money::format(v, &on.state.currency, false)
+            });
+            gauge(label, num(status, used), &said)
         };
         all.append(&part(
             "Daily loss used",
@@ -1326,6 +1449,20 @@ fn limits_of(on: &Trading, g: &Value, presets: &Value, again: &Reload) -> gtk::W
             "total_dd_used_pct",
             "total_buffer_cash",
         ));
+        if let Some(floor) = num_opt(status, "floor") {
+            let check = if flag(&rules["custom"], "trail_day_end") {
+                " Check it against the figure your firm shows."
+            } else {
+                ""
+            };
+            all.append(&text(&format!(
+                "The lowest this account may go today: {}.{check}",
+                money::format(floor, &on.state.currency, false)
+            )));
+        }
+        if flag(status, "custom_limits") && num(rules, "consistency_cap_pct") > 0.0 {
+            all.append(&best_day(on, rules));
+        }
         for why in words(status, "blocked_reasons") {
             all.append(&notice(&[&text(&format!("▲ {why}"))]));
         }
@@ -1379,7 +1516,40 @@ fn limits_of(on: &Trading, g: &Value, presets: &Value, again: &Reload) -> gtk::W
             );
         }));
     }
-    if active {
+    let editing = Rc::new(Cell::new(false));
+    // An engine from before limits in money would ignore them, so they are not offered on one.
+    if flag(status, "custom_limits") {
+        all.append(&own_limits(on, rules, again, &editing));
+    }
+    let own = rules["custom"].is_object();
+    let mut typed: Option<(gtk::Entry, String)> = None;
+    if active && !own {
+        let saved = guardian::saved(rules);
+        let (start, entry) = field("Starting balance of the account", &saved, "Not set", 16);
+        let (e, a, on, rules) = (entry.clone(), again.clone(), on.clone(), rules.clone());
+        let save = button("Save starting balance", move || {
+            let Some(balance) = guardian::balance(&e.text()) else {
+                problem("Not saved. Enter the starting balance as a number above zero.");
+                return;
+            };
+            let (d, on, a, mut next) = (app_desk(), on.clone(), a.clone(), rules.clone());
+            next["initial_balance"] = json!(balance);
+            run(
+                job(move || {
+                    d.0.core(&on, "PUT", "/propguard", Some(&next))?;
+                    Ok("Starting balance saved. The limits now use it.".into())
+                }),
+                move |ok| {
+                    if ok {
+                        a();
+                    }
+                },
+            );
+        });
+        save.set_valign(gtk::Align::End);
+        all.append(&wrapped(&[&start, &save]));
+        all.append(&quiet(guardian::START_HELP));
+        typed = Some((entry, saved));
         let n = |k: &str| num_opt(rules, k).map_or("—".into(), plain);
         all.append(&quiet(&format!(
             "Loses at most {}% in a day and {}% in total, and risks at most {}% on a trade. Check these against your firm’s current rules.",
@@ -1391,7 +1561,15 @@ fn limits_of(on: &Trading, g: &Value, presets: &Value, again: &Reload) -> gtk::W
     // The figures move with the account.
     let (a, w) = (again.clone(), all.downgrade());
     glib::timeout_add_seconds_local(15, move || match w.upgrade() {
-        Some(w) if w.is_mapped() => {
+        // Redrawing would throw away a starting balance that is being typed.
+        Some(w)
+            if w.is_mapped()
+                && !editing.get()
+                && !typed.as_ref().is_some_and(|(e, saved)| {
+                    e.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN)
+                        || e.text() != saved.as_str()
+                }) =>
+        {
             a();
             glib::ControlFlow::Break
         }
