@@ -32,3 +32,9 @@ export function useDesktop(system: Desktop | null, app: string | null): DesktopM
 
 /** "TradingFieldGuide" from ".../TradingFieldGuide-macOS.zip". */
 export const fileStem = (url: string) => url.slice(url.lastIndexOf("/") + 1).split("-")[0] ?? "";
+
+/** Linux packages before 1.3 only open the website. From 1.3 they are the app itself. */
+export function isLinuxApp(found: DesktopManifest | null): found is DesktopManifest {
+  const [major = 0, minor = 0] = (found?.version ?? "").split(".").map(Number);
+  return major > 1 || (major === 1 && minor >= 3);
+}

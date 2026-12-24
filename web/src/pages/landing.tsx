@@ -302,7 +302,7 @@ export function LandingPage() {
                 <h2 className="st-h2 st-h2-big">Your desk goes where you go</h2>
                 <p className="st-lead">
                   Move your stop to breakeven, take part of the profit or close the trade, from wherever you are. Use your
-                  {windows?.trading ? "browser, or the app for Android or Windows." : "browser or the Android app, or watch your account from the Windows app."}
+                  {windows?.trading ? "browser, or the app for Android or Windows." : "browser or the Android app, or watch your account from the desktop app."}
                 </p>
                 <Link to="/app" className="st-btn">
                   Download the app
