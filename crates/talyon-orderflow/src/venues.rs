@@ -14,9 +14,18 @@
 //! at the bid.
 //!
 //! All three are pure: the host owns the sockets and feeds text in.
+//!
+//! The readers pick out the fields they use and borrow the text, rather than
+//! building a tree of every message. A field of an unexpected type reads as
+//! absent, so an addition on the venue's side does not cost the message.
+use alloc::borrow::Cow;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use serde_json::Value;
+use core::fmt;
+use core::marker::PhantomData;
+
+use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde_json::value::RawValue;
 
 use crate::fixed::parse_units;
 use crate::types::{Aggressor, BookMsg, Level, Normalized, Trade, VenueId};
@@ -29,8 +38,176 @@ pub enum ReadError {
 
 pub type ReadResult = Result<(), ReadError>;
 
-fn json(text: &str) -> Result<Value, ReadError> {
+fn json<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, ReadError> {
     serde_json::from_str(text).map_err(|e| ReadError::Json(e.to_string()))
+}
+
+/// A field that reads as `Default` when its JSON is of another type.
+trait Lax<'de>: Default {
+    fn text(_: Cow<'de, str>) -> Self {
+        Self::default()
+    }
+    fn int(_: i128) -> Self {
+        Self::default()
+    }
+    fn flag(_: bool) -> Self {
+        Self::default()
+    }
+    fn list<A: SeqAccess<'de>>(mut a: A) -> Result<Self, A::Error> {
+        while a.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(Self::default())
+    }
+}
+
+struct LaxVisitor<T>(PhantomData<T>);
+
+impl<'de, T: Lax<'de>> Visitor<'de> for LaxVisitor<T> {
+    type Value = T;
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("any value")
+    }
+    fn visit_borrowed_str<E>(self, v: &'de str) -> Result<T, E> {
+        Ok(T::text(Cow::Borrowed(v)))
+    }
+    fn visit_str<E>(self, v: &str) -> Result<T, E> {
+        Ok(T::text(Cow::Owned(v.into())))
+    }
+    fn visit_u64<E>(self, v: u64) -> Result<T, E> {
+        Ok(T::int(v.into()))
+    }
+    fn visit_i64<E>(self, v: i64) -> Result<T, E> {
+        Ok(T::int(v.into()))
+    }
+    fn visit_f64<E>(self, _: f64) -> Result<T, E> {
+        Ok(T::default())
+    }
+    fn visit_bool<E>(self, v: bool) -> Result<T, E> {
+        Ok(T::flag(v))
+    }
+    fn visit_unit<E>(self) -> Result<T, E> {
+        Ok(T::default())
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, a: A) -> Result<T, A::Error> {
+        T::list(a)
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<T, A::Error> {
+        while a.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+        Ok(T::default())
+    }
+}
+
+/// A string.
+#[derive(Default)]
+struct Text<'a>(Option<Cow<'a, str>>);
+impl<'de: 'a, 'a> Lax<'de> for Text<'a> {
+    fn text(v: Cow<'de, str>) -> Self {
+        Text(Some(v))
+    }
+}
+impl<'de: 'a, 'a> Deserialize<'de> for Text<'a> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(LaxVisitor(PhantomData))
+    }
+}
+impl Text<'_> {
+    fn get(&self) -> Option<&str> {
+        self.0.as_deref()
+    }
+    /// Present and something other than `want`.
+    fn is_other_than(&self, want: &str) -> bool {
+        self.get().is_some_and(|s| s != want)
+    }
+}
+
+/// A whole number.
+#[derive(Default)]
+struct Int(Option<i128>);
+impl<'de> Lax<'de> for Int {
+    fn int(v: i128) -> Self {
+        Int(Some(v))
+    }
+}
+impl<'de> Deserialize<'de> for Int {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(LaxVisitor(PhantomData))
+    }
+}
+impl Int {
+    fn u64(&self) -> Option<u64> {
+        self.0.and_then(|v| v.try_into().ok())
+    }
+    fn i64(&self) -> Option<i64> {
+        self.0.and_then(|v| v.try_into().ok())
+    }
+}
+
+/// `true` or `false`.
+#[derive(Default)]
+struct Flag(Option<bool>);
+impl<'de> Lax<'de> for Flag {
+    fn flag(v: bool) -> Self {
+        Flag(Some(v))
+    }
+}
+impl<'de> Deserialize<'de> for Flag {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(LaxVisitor(PhantomData))
+    }
+}
+
+/// An array of `T`.
+struct List<T>(Option<Vec<T>>);
+impl<T> Default for List<T> {
+    fn default() -> Self {
+        List(None)
+    }
+}
+impl<'de, T: Deserialize<'de>> Lax<'de> for List<T> {
+    fn list<A: SeqAccess<'de>>(mut a: A) -> Result<Self, A::Error> {
+        let mut v = Vec::new();
+        while let Some(x) = a.next_element()? {
+            v.push(x);
+        }
+        Ok(List(Some(v)))
+    }
+}
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for List<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(LaxVisitor(PhantomData))
+    }
+}
+
+/// A price or size as the venue printed it, quoted or not, turned into units
+/// only once we know the message is for us.
+#[derive(Default, serde::Deserialize)]
+#[serde(transparent)]
+struct Num<'a>(#[serde(borrow)] Option<&'a RawValue>);
+impl Num<'_> {
+    fn units(&self, decimals: u32) -> Option<i64> {
+        let raw = self.0?.get();
+        match raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+            None => parse_units(raw, decimals),
+            Some(s) if !s.contains('\\') => parse_units(s, decimals),
+            Some(_) => parse_units(&serde_json::from_str::<String>(raw).ok()?, decimals),
+        }
+    }
+}
+
+/// A level written as an array: price, size, and anything after them.
+#[derive(Default)]
+struct Pair<'a>(Num<'a>, Num<'a>);
+impl<'de: 'a, 'a> Lax<'de> for Pair<'a> {
+    fn list<A: SeqAccess<'de>>(mut a: A) -> Result<Self, A::Error> {
+        let p = a.next_element()?.unwrap_or_default();
+        let q = a.next_element()?.unwrap_or_default();
+        while a.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(Pair(p, q))
+    }
+}
+impl<'de: 'a, 'a> Deserialize<'de> for Pair<'a> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(LaxVisitor(PhantomData))
+    }
 }
 
 /// Units the instrument keeps (BTC: 2 and 8).
@@ -41,48 +218,21 @@ pub struct Units {
 }
 
 impl Units {
-    fn price(&self, v: &Value) -> Option<i64> {
-        num(v, self.price_decimals)
+    fn price(&self, n: &Num) -> Option<i64> {
+        n.units(self.price_decimals)
     }
-    fn qty(&self, v: &Value) -> Option<i64> {
-        num(v, self.qty_decimals)
-    }
-}
-
-/// A JSON string or number as exact units. A number goes through its
-/// shortest round-trip text, which for venue prices is the printed decimal.
-fn num(v: &Value, decimals: u32) -> Option<i64> {
-    match v {
-        Value::String(s) => parse_units(s, decimals),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                return i.checked_mul(crate::fixed::pow10(decimals));
-            }
-            let f = n.as_f64()?;
-            if !f.is_finite() {
-                return None;
-            }
-            parse_units(&alloc::format!("{f}"), decimals)
-        }
-        _ => None,
+    fn qty(&self, n: &Num) -> Option<i64> {
+        n.units(self.qty_decimals)
     }
 }
 
-fn pairs(v: Option<&Value>, u: &Units) -> Result<Vec<Level>, ReadError> {
-    let Some(Value::Array(a)) = v else {
-        return Err(ReadError::Shape("levels"));
-    };
+fn pairs(v: &List<Pair>, u: &Units) -> Result<Vec<Level>, ReadError> {
+    let a = v.0.as_ref().ok_or(ReadError::Shape("levels"))?;
     a.iter()
-        .map(|l| {
-            let p = l
-                .get(0)
-                .and_then(|x| u.price(x))
-                .ok_or(ReadError::Shape("level price"))?;
-            let q = l
-                .get(1)
-                .and_then(|x| u.qty(x))
-                .ok_or(ReadError::Shape("level size"))?;
-            Ok(Level { price: p, qty: q })
+        .map(|Pair(p, q)| {
+            let price = u.price(p).ok_or(ReadError::Shape("level price"))?;
+            let qty = u.qty(q).ok_or(ReadError::Shape("level size"))?;
+            Ok(Level { price, qty })
         })
         .collect()
 }
@@ -129,6 +279,47 @@ pub fn rfc3339_ms(s: &str) -> Option<i64> {
     Some(((days * 24 + h) * 60 + mi) * 60_000 + se * 1000 + ms)
 }
 
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct UpdateIdMsg<'a> {
+    #[serde(borrow)]
+    data: Option<UpdateIdEvent<'a>>,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct UpdateIdEvent<'a> {
+    #[serde(borrow, rename = "e")]
+    kind: Text<'a>,
+    #[serde(rename = "U")]
+    first: Int,
+    #[serde(rename = "u")]
+    last: Int,
+    /// Levels in a book update; some trade messages use `b` and `a` for order ids.
+    #[serde(borrow, rename = "b")]
+    bids: List<Pair<'a>>,
+    #[serde(borrow, rename = "a")]
+    asks: List<Pair<'a>>,
+    #[serde(borrow, rename = "p")]
+    price: Num<'a>,
+    #[serde(borrow, rename = "q")]
+    qty: Num<'a>,
+    #[serde(rename = "m")]
+    buyer_is_maker: Flag,
+    #[serde(rename = "T")]
+    time: Int,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct UpdateIdSnapshot<'a> {
+    last_update_id: Int,
+    #[serde(borrow)]
+    bids: List<Pair<'a>>,
+    #[serde(borrow)]
+    asks: List<Pair<'a>>,
+}
+
 /// Diffs with update ids, a REST snapshot, and a `m` (buyer is maker) flag.
 #[derive(Debug, Clone)]
 pub struct UpdateIdFeed {
@@ -139,40 +330,25 @@ pub struct UpdateIdFeed {
 impl UpdateIdFeed {
     /// A message from the combined stream (`{"stream":..,"data":..}`) or a bare event.
     pub fn read(&mut self, text: &str, recv_ms: i64, out: &mut Vec<Normalized>) -> ReadResult {
-        let v = json(text)?;
-        let d = v.get("data").unwrap_or(&v);
-        match d.get("e").and_then(Value::as_str) {
+        let d = match json::<UpdateIdMsg>(text)?.data {
+            Some(d) => d,
+            None => json(text)?,
+        };
+        match d.kind.get() {
             Some("depthUpdate") => {
-                let first = d
-                    .get("U")
-                    .and_then(Value::as_u64)
-                    .ok_or(ReadError::Shape("U"))?;
-                let last = d
-                    .get("u")
-                    .and_then(Value::as_u64)
-                    .ok_or(ReadError::Shape("u"))?;
                 out.push(Normalized::Book(BookMsg::Diff {
-                    first,
-                    last,
+                    first: d.first.u64().ok_or(ReadError::Shape("U"))?,
+                    last: d.last.u64().ok_or(ReadError::Shape("u"))?,
                     checksum: None,
-                    bids: pairs(d.get("b"), &self.units)?,
-                    asks: pairs(d.get("a"), &self.units)?,
+                    bids: pairs(&d.bids, &self.units)?,
+                    asks: pairs(&d.asks, &self.units)?,
                 }));
             }
             Some("trade") => {
-                let price = d
-                    .get("p")
-                    .and_then(|x| self.units.price(x))
-                    .ok_or(ReadError::Shape("p"))?;
-                let qty = d
-                    .get("q")
-                    .and_then(|x| self.units.qty(x))
-                    .ok_or(ReadError::Shape("q"))?;
-                let maker_buys = d
-                    .get("m")
-                    .and_then(Value::as_bool)
-                    .ok_or(ReadError::Shape("m"))?;
-                let venue_ms = d.get("T").and_then(Value::as_i64).unwrap_or(recv_ms);
+                let price = self.units.price(&d.price).ok_or(ReadError::Shape("p"))?;
+                let qty = self.units.qty(&d.qty).ok_or(ReadError::Shape("q"))?;
+                let maker_buys = d.buyer_is_maker.0.ok_or(ReadError::Shape("m"))?;
+                let venue_ms = d.time.i64().unwrap_or(recv_ms);
                 let aggressor = if maker_buys {
                     Aggressor::Sell
                 } else {
@@ -194,17 +370,65 @@ impl UpdateIdFeed {
 
     /// The REST depth snapshot (`{"lastUpdateId":..,"bids":..,"asks":..}`).
     pub fn snapshot(&self, text: &str) -> Result<Normalized, ReadError> {
-        let v = json(text)?;
-        let seq = v
-            .get("lastUpdateId")
-            .and_then(Value::as_u64)
-            .ok_or(ReadError::Shape("lastUpdateId"))?;
+        let v: UpdateIdSnapshot = json(text)?;
         Ok(Normalized::Book(BookMsg::Snapshot {
-            seq,
-            bids: pairs(v.get("bids"), &self.units)?,
-            asks: pairs(v.get("asks"), &self.units)?,
+            seq: v
+                .last_update_id
+                .u64()
+                .ok_or(ReadError::Shape("lastUpdateId"))?,
+            bids: pairs(&v.bids, &self.units)?,
+            asks: pairs(&v.asks, &self.units)?,
         }))
     }
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct SequencedMsg<'a> {
+    #[serde(borrow)]
+    channel: Text<'a>,
+    sequence_num: Int,
+    #[serde(borrow)]
+    events: List<SequencedEvent<'a>>,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct SequencedEvent<'a> {
+    #[serde(borrow, rename = "type")]
+    kind: Text<'a>,
+    #[serde(borrow)]
+    product_id: Text<'a>,
+    #[serde(borrow)]
+    updates: List<SequencedLevel<'a>>,
+    #[serde(borrow)]
+    trades: List<SequencedTrade<'a>>,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct SequencedLevel<'a> {
+    #[serde(borrow)]
+    side: Text<'a>,
+    #[serde(borrow)]
+    price_level: Num<'a>,
+    #[serde(borrow)]
+    new_quantity: Num<'a>,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct SequencedTrade<'a> {
+    #[serde(borrow)]
+    product_id: Text<'a>,
+    #[serde(borrow)]
+    price: Num<'a>,
+    #[serde(borrow)]
+    size: Num<'a>,
+    #[serde(borrow)]
+    side: Text<'a>,
+    #[serde(borrow)]
+    time: Text<'a>,
 }
 
 /// Channels on one connection sharing one sequence; trade `side` is the maker's.
@@ -232,8 +456,8 @@ impl SequencedFeed {
     }
 
     pub fn read(&mut self, text: &str, recv_ms: i64, out: &mut Vec<Normalized>) -> ReadResult {
-        let v = json(text)?;
-        if let Some(seq) = v.get("sequence_num").and_then(Value::as_u64) {
+        let v: SequencedMsg = json(text)?;
+        if let Some(seq) = v.sequence_num.u64() {
             if let Some(prev) = self.last_seq
                 && seq != prev + 1
                 && seq > prev
@@ -246,35 +470,31 @@ impl SequencedFeed {
                 return Ok(());
             }
         }
-        let channel = v.get("channel").and_then(Value::as_str).unwrap_or("");
-        let Some(Value::Array(events)) = v.get("events") else {
+        let channel = v.channel.get().unwrap_or("");
+        let Some(events) = &v.events.0 else {
             return Ok(());
         };
         for ev in events {
-            let kind = ev.get("type").and_then(Value::as_str).unwrap_or("");
+            let kind = ev.kind.get().unwrap_or("");
             match channel {
                 "l2_data" => {
-                    if ev
-                        .get("product_id")
-                        .and_then(Value::as_str)
-                        .is_some_and(|p| p != self.product)
-                    {
+                    if ev.product_id.is_other_than(&self.product) {
                         continue;
                     }
-                    let Some(Value::Array(ups)) = ev.get("updates") else {
+                    let Some(ups) = &ev.updates.0 else {
                         return Err(ReadError::Shape("updates"));
                     };
                     let (mut bids, mut asks) = (Vec::new(), Vec::new());
                     for u in ups {
-                        let price = u
-                            .get("price_level")
-                            .and_then(|x| self.units.price(x))
+                        let price = self
+                            .units
+                            .price(&u.price_level)
                             .ok_or(ReadError::Shape("price_level"))?;
-                        let qty = u
-                            .get("new_quantity")
-                            .and_then(|x| self.units.qty(x))
+                        let qty = self
+                            .units
+                            .qty(&u.new_quantity)
                             .ok_or(ReadError::Shape("new_quantity"))?;
-                        match u.get("side").and_then(Value::as_str) {
+                        match u.side.get() {
                             Some("bid") => bids.push(Level { price, qty }),
                             Some("offer") | Some("ask") => asks.push(Level { price, qty }),
                             _ => return Err(ReadError::Shape("side")),
@@ -294,35 +514,25 @@ impl SequencedFeed {
                 // The snapshot is history from before we connected: skip it, or a
                 // reconnect would count those trades twice.
                 "market_trades" if kind == "update" => {
-                    let Some(Value::Array(trades)) = ev.get("trades") else {
+                    let Some(trades) = &ev.trades.0 else {
                         return Err(ReadError::Shape("trades"));
                     };
                     // Newest first in each message; the engine wants arrival order.
                     for t in trades.iter().rev() {
-                        if t.get("product_id")
-                            .and_then(Value::as_str)
-                            .is_some_and(|p| p != self.product)
-                        {
+                        if t.product_id.is_other_than(&self.product) {
                             continue;
                         }
-                        let price = t
-                            .get("price")
-                            .and_then(|x| self.units.price(x))
+                        let price = self
+                            .units
+                            .price(&t.price)
                             .ok_or(ReadError::Shape("price"))?;
-                        let qty = t
-                            .get("size")
-                            .and_then(|x| self.units.qty(x))
-                            .ok_or(ReadError::Shape("size"))?;
-                        let aggressor = match t.get("side").and_then(Value::as_str) {
+                        let qty = self.units.qty(&t.size).ok_or(ReadError::Shape("size"))?;
+                        let aggressor = match t.side.get() {
                             Some("BUY") => Aggressor::Sell,
                             Some("SELL") => Aggressor::Buy,
                             _ => return Err(ReadError::Shape("side")),
                         };
-                        let venue_ms = t
-                            .get("time")
-                            .and_then(Value::as_str)
-                            .and_then(rfc3339_ms)
-                            .unwrap_or(recv_ms);
+                        let venue_ms = t.time.get().and_then(rfc3339_ms).unwrap_or(recv_ms);
                         out.push(Normalized::Trade(Trade {
                             venue: self.venue,
                             recv_ms,
@@ -338,6 +548,46 @@ impl SequencedFeed {
         }
         Ok(())
     }
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct ChecksumMsg<'a> {
+    #[serde(borrow)]
+    channel: Text<'a>,
+    #[serde(borrow, rename = "type")]
+    kind: Text<'a>,
+    #[serde(borrow)]
+    data: List<ChecksumData<'a>>,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct ChecksumData<'a> {
+    #[serde(borrow)]
+    symbol: Text<'a>,
+    #[serde(borrow)]
+    bids: List<ChecksumLevel<'a>>,
+    #[serde(borrow)]
+    asks: List<ChecksumLevel<'a>>,
+    checksum: Int,
+    #[serde(borrow)]
+    price: Num<'a>,
+    #[serde(borrow)]
+    qty: Num<'a>,
+    #[serde(borrow)]
+    side: Text<'a>,
+    #[serde(borrow)]
+    timestamp: Text<'a>,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct ChecksumLevel<'a> {
+    #[serde(borrow)]
+    price: Num<'a>,
+    #[serde(borrow)]
+    qty: Num<'a>,
 }
 
 /// Book with a CRC-32 checksum per update; trade `side` is the taker's.
@@ -357,48 +607,41 @@ impl ChecksumFeed {
         }
     }
 
-    fn levels(&self, v: Option<&Value>) -> Result<Vec<Level>, ReadError> {
-        let Some(Value::Array(a)) = v else {
+    fn levels(&self, v: &List<ChecksumLevel>) -> Result<Vec<Level>, ReadError> {
+        let Some(a) = &v.0 else {
             return Ok(Vec::new());
         };
         a.iter()
             .map(|l| {
-                let price = l
-                    .get("price")
-                    .and_then(|x| self.units.price(x))
+                let price = self
+                    .units
+                    .price(&l.price)
                     .ok_or(ReadError::Shape("price"))?;
-                let qty = l
-                    .get("qty")
-                    .and_then(|x| self.units.qty(x))
-                    .ok_or(ReadError::Shape("qty"))?;
+                let qty = self.units.qty(&l.qty).ok_or(ReadError::Shape("qty"))?;
                 Ok(Level { price, qty })
             })
             .collect()
     }
 
     pub fn read(&mut self, text: &str, recv_ms: i64, out: &mut Vec<Normalized>) -> ReadResult {
-        let v = json(text)?;
-        let channel = v.get("channel").and_then(Value::as_str).unwrap_or("");
-        let kind = v.get("type").and_then(Value::as_str).unwrap_or("");
-        let Some(Value::Array(data)) = v.get("data") else {
+        let v: ChecksumMsg = json(text)?;
+        let channel = v.channel.get().unwrap_or("");
+        let kind = v.kind.get().unwrap_or("");
+        let Some(data) = &v.data.0 else {
             return Ok(());
         };
         for d in data {
-            if d.get("symbol")
-                .and_then(Value::as_str)
-                .is_some_and(|s| s != self.symbol)
-            {
+            if d.symbol.is_other_than(&self.symbol) {
                 continue;
             }
             match channel {
                 "book" => {
-                    let bids = self.levels(d.get("bids"))?;
-                    let asks = self.levels(d.get("asks"))?;
+                    let bids = self.levels(&d.bids)?;
+                    let asks = self.levels(&d.asks)?;
                     out.push(Normalized::Book(match kind {
                         "snapshot" => BookMsg::Snapshot { seq: 0, bids, asks },
                         "update" => {
-                            let checksum =
-                                d.get("checksum").and_then(Value::as_u64).map(|c| c as u32);
+                            let checksum = d.checksum.u64().map(|c| c as u32);
                             BookMsg::Diff {
                                 first: 0,
                                 last: 0,
@@ -411,24 +654,17 @@ impl ChecksumFeed {
                     }));
                 }
                 "trade" if kind == "update" => {
-                    let price = d
-                        .get("price")
-                        .and_then(|x| self.units.price(x))
+                    let price = self
+                        .units
+                        .price(&d.price)
                         .ok_or(ReadError::Shape("price"))?;
-                    let qty = d
-                        .get("qty")
-                        .and_then(|x| self.units.qty(x))
-                        .ok_or(ReadError::Shape("qty"))?;
-                    let aggressor = match d.get("side").and_then(Value::as_str) {
+                    let qty = self.units.qty(&d.qty).ok_or(ReadError::Shape("qty"))?;
+                    let aggressor = match d.side.get() {
                         Some("buy") => Aggressor::Buy,
                         Some("sell") => Aggressor::Sell,
                         _ => return Err(ReadError::Shape("side")),
                     };
-                    let venue_ms = d
-                        .get("timestamp")
-                        .and_then(Value::as_str)
-                        .and_then(rfc3339_ms)
-                        .unwrap_or(recv_ms);
+                    let venue_ms = d.timestamp.get().and_then(rfc3339_ms).unwrap_or(recv_ms);
                     out.push(Normalized::Trade(Trade {
                         venue: self.venue,
                         recv_ms,
@@ -680,6 +916,87 @@ mod tests {
                 qty: 294_743,
                 aggressor: Aggressor::Buy
             })
+        );
+    }
+
+    #[test]
+    fn a_field_of_another_type_reads_as_absent() {
+        let mut out = vec![];
+        let mut f = UpdateIdFeed {
+            venue: VenueId(2),
+            units: U,
+        };
+        // `b` and `a` are order ids in some trade messages; levels may carry a third item.
+        f.read(
+            r#"{"e":"trade","b":88,"a":50,"p":"1.5","q":"2","T":null,"m":false}"#,
+            6,
+            &mut out,
+        )
+        .unwrap();
+        f.read(
+            r#"{"data":{"e":"depthUpdate","U":1,"u":2,"b":[["1.00","2",[]]],"a":[]}}"#,
+            6,
+            &mut out,
+        )
+        .unwrap();
+        f.read(r#"{"result":null,"id":1}"#, 6, &mut out).unwrap();
+        assert!(matches!(&out[0], Normalized::Trade(t) if (t.price, t.venue_ms) == (150, 6)));
+        assert!(matches!(&out[1], Normalized::Book(BookMsg::Diff { bids, .. }) if bids.len() == 1));
+        assert_eq!(out.len(), 2);
+        assert_eq!(
+            f.read(
+                r#"{"e":"depthUpdate","U":1,"u":2,"b":7,"a":[]}"#,
+                6,
+                &mut out
+            ),
+            Err(ReadError::Shape("levels"))
+        );
+
+        out.clear();
+        let mut f = ChecksumFeed::new(VenueId(1), U, "BTC/USD");
+        f.read(
+            r#"{"channel":7,"type":{},"data":[{"symbol":1}]}"#,
+            1,
+            &mut out,
+        )
+        .unwrap();
+        f.read(
+            r#"{"method":"subscribe","result":{"channel":"book"},"success":true}"#,
+            1,
+            &mut out,
+        )
+        .unwrap();
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn escaped_text_and_quoted_numbers_read_the_same() {
+        let mut out = vec![];
+        let mut f = ChecksumFeed::new(VenueId(1), U, "BTC/USD");
+        f.read(r#"{"channel":"bo\u006fk","type":"update","data":[{"symbol":"BTC\/USD","bids":[{"price":"8482\u0032.4","qty":" 1e-3 "}],"asks":[{"price":7,"qty":0}]}]}"#, 1, &mut out).unwrap();
+        assert_eq!(
+            out,
+            vec![Normalized::Book(BookMsg::Diff {
+                first: 0,
+                last: 0,
+                checksum: None,
+                bids: vec![Level {
+                    price: 8_482_240,
+                    qty: 100_000
+                }],
+                asks: vec![Level { price: 700, qty: 0 }]
+            })]
+        );
+        // A bad price is an error only in a message we use.
+        let level = |sym: &str| {
+            alloc::format!(
+                r#"{{"channel":"book","type":"update","data":[{{"symbol":"{sym}","bids":[{{"price":true,"qty":1}}]}}]}}"#
+            )
+        };
+        assert_eq!(f.read(&level("ETH/USD"), 1, &mut out), Ok(()));
+        assert_eq!(
+            f.read(&level("BTC/USD"), 1, &mut out),
+            Err(ReadError::Shape("price"))
         );
     }
 }

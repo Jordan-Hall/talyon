@@ -17,7 +17,7 @@ name = "talyon_orderflow"
 [dependencies]
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
 # Only the venue message readers and the JSON entry points need it.
-serde_json = { version = "1", optional = true }
+serde_json = { version = "1", optional = true, features = ["raw_value"] }
 
 [dev-dependencies]
 # examples/wire_bench.rs: what compression does to the frames.
