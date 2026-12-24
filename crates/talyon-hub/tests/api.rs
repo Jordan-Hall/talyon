@@ -11366,3 +11366,89 @@ async fn stateless_pine_endpoints_run_without_trading_core() {
         "{generated}"
     );
 }
+
+/// The apps read a missing figure as nought, so a renamed one would show "0 of 0"
+/// instead of failing: every name they read is checked here.
+#[tokio::test]
+async fn the_ais_record_is_for_members_and_names_every_figure_the_apps_read() {
+    let t = start().await;
+    let now = t.hub.now_ms();
+    let call = talyon_hub::ai_record::Call {
+        symbol: "XAUUSD".into(),
+        mode: "auto".into(),
+        side: "buy".into(),
+        made_by: "rule".into(),
+        rule: "r".into(),
+        confidence: 0.6,
+        entry: 4200.0,
+        stop: 4190.0,
+        target: 4220.0,
+        feed: "test".into(),
+        scheduled: false,
+        state: "open".into(),
+        opened_ms: now - 60_000,
+        expires_ms: now + 3_600_000,
+        closed_ms: None,
+        exit_price: None,
+        r: None,
+    };
+    {
+        let c = t.hub.db.lock().unwrap();
+        assert!(talyon_hub::ai_record::note(&c, &call).unwrap());
+        c.execute(
+            "UPDATE ai_calls SET state = 'target', closed_ms = opened_ms + 1, exit_price = 4220.0, r = 2.0",
+            [],
+        )
+        .unwrap();
+        let next = talyon_hub::ai_record::Call {
+            opened_ms: now,
+            ..call
+        };
+        assert!(talyon_hub::ai_record::note(&c, &next).unwrap());
+    }
+    assert_eq!(t.call("GET", "/v1/ai/record", None, None).await.0, 401);
+    let (_, member) = t.user(JT, "member@talyon.io", "customer").await;
+    let (s, r) = t.call("GET", "/v1/ai/record", Some(&member), None).await;
+    assert_eq!(s, 200, "{r}");
+    let has = |v: &Value, keys: &[&str]| {
+        for k in keys {
+            assert!(v.get(k).is_some(), "{k} is missing from {v}");
+        }
+    };
+    let figures = [
+        "calls",
+        "finished",
+        "won",
+        "lost",
+        "win_rate",
+        "net_r",
+        "average_r",
+        "profit_factor",
+        "max_drawdown_r",
+        "worst_losing_run",
+        "verdict",
+    ];
+    has(&r["total"], &figures);
+    assert_eq!(
+        (
+            &r["total"]["calls"],
+            &r["total"]["finished"],
+            &r["total"]["won"]
+        ),
+        (&json!(2), &json!(1), &json!(1))
+    );
+    assert_eq!(r["total"]["net_r"], 2.0);
+    has(&r["groups"][0], &["symbol", "made_by"]);
+    has(&r["groups"][0], &figures);
+    for (list, state) in [("open", "open"), ("finished", "target")] {
+        assert_eq!(r[list].as_array().map(Vec::len), Some(1), "{r}");
+        has(
+            &r[list][0],
+            &["symbol", "side", "entry", "stop", "target", "r"],
+        );
+        assert_eq!(r[list][0]["state"], state);
+    }
+    assert!(!r["swept_markets"].as_array().unwrap().is_empty());
+    assert_eq!(r["sweep_minutes"], 15);
+    assert!(r["since_ms"].is_i64() && r["server_ms"].is_i64() && r["enough_calls"].is_u64());
+}

@@ -161,7 +161,7 @@ data class PropGuardStatusDto(
     @SerialName("total_dd_used_pct") val totalDdUsedPct: Double = 0.0,
     @SerialName("total_buffer_cash") val totalBufferCash: Double? = null,
     @SerialName("blocked_reasons") val blockedReasons: List<String> = emptyList(),
-    /** The lowest the account may go, null without a limit on the total. */
+    /** The lowest the account may go today, null with no limit set. */
     val floor: Double? = null,
     /** The engine keeps limits in money. An older one would ignore them. */
     @SerialName("custom_limits") val customLimits: Boolean = false,

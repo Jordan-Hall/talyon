@@ -52,7 +52,7 @@ export function AiRecordCard({ api }: { api: Pick<AiDeskApi, "record"> }) {
       </p>
       <p className="ai-muted">
         The AI is asked about {record.swept_markets.length} markets every {record.sweep_minutes} minutes, and whenever
-        somebody asks it. Every buy or sell it gives is followed on live prices to its target, its stop or its time limit.
+        somebody asks it. Every buy or sell it gives is followed on live prices to its target, its stop or its time limit; the same call again while it is open counts once.
         The spread is counted; commission and overnight fees are not. 1R is what the call risked.
       </p>
       {t.calls > 0 && (

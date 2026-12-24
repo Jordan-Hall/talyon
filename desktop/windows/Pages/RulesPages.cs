@@ -500,6 +500,7 @@ internal sealed partial class GuardianPage : Page
     /// <summary>Something typed is not saved yet, so the figures wait rather than wipe it.</summary>
     private bool _typing, _ownOpen;
     private string? _bestDay, _bestFor;
+    private DateTime _bestAt;
     private TextBox? _start;
     private string _saved = "";
 
@@ -539,11 +540,12 @@ internal sealed partial class GuardianPage : Page
             var status = J.O(guard, "status");
             Show(on, rules, status, presets);
             _asked = true;
-            // A year of history is slow to read, so once for each limit.
+            // A year of history is slow to read, so once for each limit, and again every ten minutes.
             var asks = J.B(status, "custom_limits") && J.B(rules, "enabled") && J.D(rules, "consistency_cap_pct") > 0 ? $"{J.D(rules, "consistency_cap_pct")} {J.S(rules, "day_reset")}" : null;
-            if (asks == _bestFor) return;
+            if (asks == _bestFor && DateTime.UtcNow - _bestAt < TimeSpan.FromMinutes(10)) return;
+            if (asks != _bestFor) _bestDay = null;
             _bestFor = asks;
-            _bestDay = null;
+            _bestAt = DateTime.UtcNow;
             if (asks is null) return;
             string? said;
             try { said = OwnLimits.BestDay(J.O(await CoreAsync(HttpMethod.Get, "/propguard/best-day", on: on), "best_day"), v => Money.Format(v, on.State.Currency)); }

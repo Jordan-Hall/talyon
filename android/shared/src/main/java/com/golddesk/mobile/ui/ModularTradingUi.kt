@@ -251,11 +251,11 @@ fun PropGuardSettingsSheet(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                if (draft.blockedUtcHours.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Locked UTC hours: ${draft.blockedUtcHours.sorted().joinToString { "%02d:00".format(it) }}", style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = { draft = draft.copy(blockedUtcHours = emptyList()) }) { Text("Clear") }
-                    }
+            }
+            if ((draft.enabled || own != null) && draft.blockedUtcHours.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Locked UTC hours: ${draft.blockedUtcHours.sorted().joinToString { "%02d:00".format(it) }}", style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { draft = draft.copy(blockedUtcHours = emptyList()) }) { Text("Clear") }
                 }
             }
             Button(
@@ -264,7 +264,7 @@ fun PropGuardSettingsSheet(
                 onClick = {
                     busy = true
                     scope.launch {
-                        runCatching { (own?.build(draft) ?: draft).also { session.client.savePropGuard(it) } }
+                        runCatching { (own?.build(saved.copy(hardBlock = draft.hardBlock, blockedUtcHours = draft.blockedUtcHours)) ?: draft).also { session.client.savePropGuard(it) } }
                             .onSuccess { onInfo(if (it.enabled) "${it.presetName} guardian active" else "Account guardian turned off"); onDismiss() }
                             .onFailure { onError(it) }
                         busy = false

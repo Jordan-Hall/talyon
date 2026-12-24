@@ -138,7 +138,7 @@ internal sealed partial class AiPage : Page
             return all.Length == 0 ? null : new Expander { Header = $"{title} ({all.Length})", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = Make.Stack(0, all) };
         }
         return Make.Card(Make.Heading("How its calls turned out"), Make.Text(J.S(total, "verdict"), "KRowTitle"),
-            Make.Text($"The AI is asked about {J.Words(n, "swept_markets").Count} markets every {J.L(n, "sweep_minutes")} minutes, and whenever somebody asks it. Every buy or sell it gives is followed on live prices to its target, its stop or its time limit. The spread is counted; commission and overnight fees are not. 1 R is what the call risked.", "KReason"),
+            Make.Text($"The AI is asked about {J.Words(n, "swept_markets").Count} markets every {J.L(n, "sweep_minutes")} minutes, and whenever somebody asks it. Every buy or sell it gives is followed on live prices to its target, its stop or its time limit; the same call again while it is open counts once. The spread is counted; commission and overnight fees are not. 1 R is what the call risked.", "KReason"),
             J.L(total, "calls") > 0 ? Make.Figures(AiRecord.Figures(total)) : null,
             Part("By market", J.List(n, "groups").Select(AiRecord.Group)), Part("Open now", J.List(n, "open").Select(AiRecord.Call)), Part("Latest to finish", J.List(n, "finished").Select(AiRecord.Call)));
     });

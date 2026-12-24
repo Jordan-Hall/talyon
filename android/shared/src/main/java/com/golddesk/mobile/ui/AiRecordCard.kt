@@ -56,7 +56,7 @@ internal fun AiRecordCard(client: HubClient?) {
             Text(shown.total.verdict, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             Text(
                 "The AI is asked about ${shown.sweptMarkets.size} markets every ${shown.sweepMinutes} minutes, and whenever somebody asks it. " +
-                    "Every buy or sell it gives is followed on live prices to its target, its stop or its time limit. " +
+                    "Every buy or sell it gives is followed on live prices to its target, its stop or its time limit; the same call again while it is open counts once. " +
                     "The spread is counted; commission and overnight fees are not. 1R is what the call risked.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
