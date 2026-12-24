@@ -48,6 +48,41 @@ There is next to nothing to find at 15 minutes and the spread is several times l
 
 That pass was then tried on GER40's earlier years, which the recipe had never touched (`tools/index_4h_test.py`, pass rule fixed first, overnight financing and gaps through the stop charged). It failed: 460 trades over 2014 to 2020 averaged -0.048 (give or take 0.120). Trained on the longer history it lost in 2025 and 2026 too, so the first pass was luck. NAS100 (+0.041, too thin for the gate) and SPX500 (-0.054) also failed, and nearly every trade was a buy: mostly the index's own drift, not a forecast. No paper test was started.
 
+## The strategy library on years it was never picked on
+
+`tools/library_untouched_years.py` runs the library's good results on the years before their own test began, back to 2009 where the archive goes that far. Cells, costs and pass rule were fixed before the first run. Done on 23 Dec 2026, 37 strategy, market and timeframe combinations:
+
+| Result | Combinations |
+|---|---|
+| Lost money | 29 |
+| Too thin, or no better than the market's drift | 6 |
+| Passed | 2 |
+| Proven (counting every combination tried) | 0 |
+
+- All 9 gold setups on M5 and M15 lost.
+- The passes: gold H4 confirmed channel breakout (281 trades, +52.3R, profit factor 1.33) and bitcoin H1 55-candle breakout (+90.6R).
+- Each pass was then tried once on a market the library never had, same rules. Both failed: silver -7.3R over 353 trades, ether -326.3R.
+- Two more that were trading live also failed: USDJPY H4 channel breakout (+8.3R, profit factor 1.04, too thin) and gold H4 weekly failed break (-23.9R).
+- The 20 setups the app still offered that had never been run on older years, mostly because they had too few trades for the first list, came next (`--offered`, list and rules fixed first): 12 lost, 6 were too thin or up in too few years, 2 passed and none is proven. The passes were gold H4 "BOS with the trend" with a runner (119 trades, +25.6R, profit factor 1.41) and bitcoin H1 BOS or CHoCH runner (188 trades, +33.4R). Both then failed on their second market: silver +9.3R but up in only 9 of 18 years and behind the market's drift, ether -54.4R.
+- The nine daily setups (`--daily`) had 9 to 21 years of their own test, so no year here is unseen; what was new is the real bid and ask, the pass test and the drift check, over 2010 to 2026. Four passed, all index dip buys, and none passed again on GER40. The strongest is the S&P 500 Connors RSI(2) dip, long only: 133 trades, +21.0R, profit factor 2.19, up in 11 of 15 years, worst run down 3.2R. It clears the bar against zero (t 3.7) but only t 2.1 against the market's own drift, and GER40 made +6.5R, no better than drift. A candidate for a practice account, not proof.
+- That run found a replay fault, now fixed: a trade closed by a rule was stamped with its candle's open time, which left out the last night's swap. Only the dip setups and the RSI(2) and VWAP intraday ones close that way; none of the rows above does. Their figures in `strategy_library_results.json` predate the fix.
+- GER40's archive is empty from mid 2020 to late 2023, so its rows leave those years out.
+- The longest gold runs read structure from the most recent 2,000 candles to finish in time. Compared with full history on H1, 6 of 9 came out identical, 3 differed slightly and no verdict changed.
+
+`emit` writes the rows to `strategy_library_older_years.json`. The app stops offering a row that lost over at least 20 older trades.
+
+## Real yields, the dollar and COT on gold
+
+`tools/macro_test.py`, rules saved before the data was downloaded, run once on 23 Dec 2026 over gold's 2009 to 2026 prices. Each value is used only from when it was published.
+
+| Signal | Trades | Net, % of price | Profit factor | Years up |
+|---|---|---|---|---|
+| 10-year real yield, 20-day direction | 446 | -32.2 | 0.93 | 8 of 18 |
+| Broad dollar, 20-day direction | 344 | -20.4 | 0.95 | 5 of 18 |
+| COT, against crowded speculators | 45 | -21.0 | 0.78 | 7 of 18 |
+
+All three failed. As a filter, taking only trades on the real yield's side did not help either gold H4 candidate: kept trades did slightly worse than dropped ones. So `macro_bias` in the AI decision should stay empty. Not tested: news surprises, which need the forecasts as they stood before each release, and other horizons, which would be further tries.
+
 ## Local Dataset Verification (No GPU)
 
 ```bash

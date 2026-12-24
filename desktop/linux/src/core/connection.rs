@@ -234,7 +234,7 @@ mod tests {
     fn a_bundle_becomes_an_account_that_starts_disarmed() {
         let a = import(&bundle().to_string(), false).unwrap();
         assert_eq!(
-            (a.login, a.name.as_str(), a.view_only()),
+            (a.login, a.name.as_str(), a.marked_view_only()),
             (7, "7 on Example-Demo", false)
         );
         let dir = temp("connection");

@@ -1,9 +1,27 @@
-// Dynamic per-route & per-brand SEO metadata manager.
-// Keeps <title>, meta description, robots, canonical URL, Open Graph, and
-// Twitter/X Card tags accurate across the apex landing page, live.*, and white-label brands.
+// What each page calls itself: <title>, description, robots, canonical address
+// and link-preview tags. The hub writes the same ones into the page it serves,
+// from its own copy of pages.json (crates/talyon-hub/src/api/pages.json),
+// because link previews run no scripts. A test keeps the copies equal. This
+// side keeps them right as a visitor moves between pages.
 
-import type { Route } from "./router";
+import type { siteOf } from "../api/types";
 import { brandUrls } from "../brand/urls";
+import table from "./pages.json";
+
+export interface SitePage {
+  path: string;
+  title: string;
+  description: string;
+  index: boolean;
+  needs?: string;
+}
+export const PAGES: readonly SitePage[] = table.pages;
+export const SECTIONS: readonly string[] = table.sections;
+
+const clean = (pathname: string) => pathname.replace(/[?#].*$/, "").replace(/\/+$/, "") || "/";
+
+/** Whether search engines list this address, under its own title. */
+export const isListed = (pathname: string) => PAGES.some((p) => p.index && p.path === clean(pathname));
 
 export interface RouteSeo {
   title: string;
@@ -12,133 +30,20 @@ export interface RouteSeo {
   indexable: boolean;
 }
 
-export function resolveRouteSeo(route: Route, brandName: string, hostname: string): RouteSeo {
+export function resolveRouteSeo(pathname: string, site: Pick<ReturnType<typeof siteOf>, "name" | "training" | "partners">, hostname: string): RouteSeo {
   const host = hostname.trim().toLowerCase();
-  const isMonitoringHost = host.startsWith("monitoring.");
-  const isLiveHost = host.startsWith("live.");
-  const isTrainingHost = host.startsWith("training.");
-
-  if (isMonitoringHost) {
-    return {
-      title: `Platform Monitoring · ${brandName}`,
-      description: `Real-time platform monitoring, broker diagnostics, and anonymised performance telemetry for ${brandName}.`,
-      canonicalPath: "/monitor",
-      indexable: false,
-    };
-  }
-
-  switch (route.page) {
-    case "home":
-      if (isTrainingHost) {
-        return {
-          title: `Free Trading Training That Starts With Risk · ${brandName}`,
-          description:
-            `Nine free tracks from position size to psychology, with quizzes, chart drills, candle-by-candle replay and risk calculators. No sign-up needed to read.`,
-          canonicalPath: "/",
-          indexable: true,
-        };
-      }
-      return {
-        title: isLiveHost
-          ? `Live Trading Terminal · ${brandName}`
-          : `${brandName}: trading rules that say no`,
-        description:
-          `Write your trading rules in plain words and ${brandName} checks every order you place through it against them. Live charts and your own MT5 account, on the web and Android.`,
-        canonicalPath: "/",
-        indexable: !isLiveHost,
-      };
-    case "training":
-      if (route.tab === "tools") {
-        return {
-          title: `Free Gold & Forex Position Size Calculator & Risk-of-Ruin Simulator · ${brandName}`,
-          description:
-            `Free interactive XAU/USD & Forex position size calculator, seeded Monte Carlo Risk-of-Ruin drawdown simulator, R-Multiple expectancy calculator, and live London/NY Gold session clock.`,
-          canonicalPath: "/training/tools",
-          indexable: true,
-        };
-      }
-      return {
-        title: route.slug
-          ? `${route.slug.replaceAll("-", " ")} Training Track · ${brandName}`
-          : `Free Trading Training That Starts With Risk · ${brandName}`,
-        description:
-          `Nine free tracks from position size to psychology, with quizzes, chart drills, candle-by-candle replay and risk calculators. No sign-up needed to read.`,
-        canonicalPath: route.slug ? `/training/course/${route.slug}` : "/training",
-        indexable: true,
-      };
-    case "app":
-      return {
-        title: `Get the app · ${brandName}`,
-        description:
-          `Open ${brandName} in any browser, or see which apps are ready for your phone and computer.`,
-        canonicalPath: "/app",
-        indexable: true,
-      };
-    case "partners":
-      return {
-        title: `White-label trading platform · ${brandName}`,
-        description: `Run ${brandName} under your own name, logo and colour. The software is free; see what hosting costs and contact us.`,
-        canonicalPath: "/partners",
-        indexable: true,
-      };
-    case "affiliates":
-      return {
-        title: `Earn commission · ${brandName}`,
-        description: `Introduce white-label brands to ${brandName} and earn commission on what they pay.`,
-        canonicalPath: "/affiliates",
-        indexable: true,
-      };
-    case "terms":
-      return {
-        title: `Terms, Risk Disclosure & Anonymised Statistics · ${brandName}`,
-        description:
-          `Risk disclosure, UK GDPR privacy controls, and how ${brandName} aggregates strictly anonymised, currency- and lot-normalised platform statistics with 1-click opt-out.`,
-        canonicalPath: "/terms",
-        indexable: true,
-      };
-    case "licences":
-      return {
-        title: `Licences & Open Attribution · ${brandName}`,
-        description: `Software and font licences used by ${brandName}.`,
-        canonicalPath: "/licences",
-        indexable: true,
-      };
-    case "sign-in":
-      return {
-        title: `Sign In · ${brandName}`,
-        description: `Sign in to your ${brandName} charts, rules, accounts and trade journal.`,
-        canonicalPath: "/sign-in",
-        indexable: false,
-      };
-    case "create-account":
-      return {
-        title: `Create Account · ${brandName}`,
-        description: `Create your ${brandName} account. The same login works on the website and in the apps.`,
-        canonicalPath: "/create-account",
-        indexable: false,
-      };
-    case "chart":
-      return {
-        title: `Chart Terminal · ${brandName}`,
-        description: `Full-screen charts with drawing tools, indicators, custom scripts and your broker's own trades.`,
-        canonicalPath: "/chart",
-        indexable: false,
-      };
-    case "monitor":
-      return {
-        title: `Platform Monitoring · ${brandName}`,
-        description: `Super-admin platform health, broker diagnostics, and anonymised performance monitoring.`,
-        canonicalPath: "/monitor",
-        indexable: false,
-      };
-    default:
-      return {
-        title: `${brandName} · Trading Platform`,
-        description: `${brandName} multi-platform trading desk, native charts, and structured trader training.`,
-        canonicalPath: "/",
-        indexable: false,
-      };
-  }
+  let path = clean(pathname);
+  if (path === "/" && host.startsWith("training.")) path = "/training";
+  const has: Record<string, boolean> = { training: site.training, partners: site.partners };
+  const page = PAGES.find((p) => p.path === path && (!p.needs || has[p.needs]));
+  const shown = page ?? PAGES[0]!;
+  const text = (s: string) => s.replaceAll("{name}", site.name);
+  return {
+    title: page ? text(page.title) : site.name,
+    description: text(shown.description),
+    canonicalPath: shown.path,
+    indexable: (page?.index ?? false) && !/^(live|monitoring|api)\./.test(host),
+  };
 }
 
 function upsertMeta(attr: "name" | "property", key: string, content: string) {
@@ -163,13 +68,13 @@ function upsertLink(rel: string, href: string) {
   el.setAttribute("href", href);
 }
 
-export function applyRouteSeo(route: Route, brandName: string) {
+export function applyRouteSeo(pathname: string, site: Pick<ReturnType<typeof siteOf>, "name" | "training" | "partners">) {
   if (typeof window === "undefined" || typeof document === "undefined") return;
   const host = window.location.hostname;
-  const seo = resolveRouteSeo(route, brandName, host);
-  const urls = brandUrls(host);
-  const canonicalBase = urls.root.replace(/\/$/, "");
-  const canonicalUrl = `${canonicalBase}${seo.canonicalPath === "/" ? "/" : seo.canonicalPath}`;
+  const seo = resolveRouteSeo(pathname, site, host);
+  // The hub knows which address is the brand's main one; without it, guess.
+  const served = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href;
+  const url = new URL(seo.canonicalPath, served ?? brandUrls(host).root).href;
 
   document.title = seo.title;
   upsertMeta("name", "description", seo.description);
@@ -180,15 +85,13 @@ export function applyRouteSeo(route: Route, brandName: string) {
       ? "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
       : "noindex, nofollow",
   );
-  upsertLink("canonical", canonicalUrl);
+  upsertLink("canonical", url);
 
-  upsertMeta("property", "og:site_name", brandName);
-  upsertMeta("property", "og:type", "website");
+  // The preview picture is the hub's: nothing that reads it runs this.
+  upsertMeta("property", "og:site_name", site.name);
   upsertMeta("property", "og:title", seo.title);
   upsertMeta("property", "og:description", seo.description);
-  upsertMeta("property", "og:url", canonicalUrl);
-
-  // The preview picture and card are the brand's own, written by the hub.
+  upsertMeta("property", "og:url", url);
   upsertMeta("name", "twitter:title", seo.title);
   upsertMeta("name", "twitter:description", seo.description);
 }

@@ -81,14 +81,16 @@ sudo docker run --rm \
   debian:bookworm-slim bash -c '
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq && apt-get install -y -qq dpkg-dev apt-utils gnupg gzip zstd tar rpm createrepo-c python3 binutils >/dev/null
+apt-get update -qq && apt-get install -y -qq dpkg-dev apt-utils gnupg gzip zstd tar rpm createrepo-c python3 binutils file >/dev/null
 
 export GNUPGHOME=/tmp/gnupg
 mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
 gpg --batch --import /keys/private.asc >/dev/null 2>&1
 
-# The app itself, and a small launcher that starts it. Without the app beside it the launcher opens the website.
+# The app itself, and a small launcher that starts it. Without the app beside it, or where the app cannot run, the launcher opens the website.
 STAGE=/tmp/stage
+# The address a package manager shows as its maintainer: packages@ the website.
+MAIL="packages@${WEB_URL#https://}"
 APP_ID=$(python3 -c "import json; print(json.load(open(\"/app/brand.json\"))[\"app_id\"])")
 LIB="$STAGE/usr/lib/trading-field-guide"
 mkdir -p "$STAGE/usr/bin" "$STAGE/usr/share/applications" "$STAGE/usr/share/icons/hicolor/1024x1024/apps" "$LIB"
@@ -100,8 +102,12 @@ install -m 644 /app/app-icon.png "$STAGE/usr/share/icons/hicolor/1024x1024/apps/
 cat > "$STAGE/usr/bin/trading-field-guide" <<EOF
 #!/usr/bin/env sh
 # Talyon Desktop Launcher (v${VERSION})
-if [ -x /usr/lib/trading-field-guide/tfg-desktop ]; then
-  exec /usr/lib/trading-field-guide/tfg-desktop "\$@"
+APP=/usr/lib/trading-field-guide/tfg-desktop
+if [ -x "\$APP" ]; then
+  if ! LC_ALL=C ldd "\$APP" 2>&1 | grep -q "not found"; then
+    exec "\$APP" "\$@"
+  fi
+  echo "This system is too old for the app, or GTK 4 and libadwaita 1.5 are missing. Opening the website instead." >&2
 fi
 URL="$WEB_URL/chart"
 for browser in google-chrome chromium chromium-browser brave-browser microsoft-edge; do
@@ -136,7 +142,7 @@ Version: ${VERSION}
 Section: finance
 Priority: optional
 Architecture: amd64
-Maintainer: Talyon <packages@talyon.example>
+Maintainer: Talyon <$MAIL>
 Depends: xdg-utils, libc6 (>= 2.39), libgtk-4-1 (>= 4.12), libadwaita-1-0 (>= 1.5)
 Description: Talyon, a trading and charting app
  Charts, orders and trading rules for your MT5 and paper accounts.
@@ -170,9 +176,14 @@ Version:        ${VERSION}
 Release:        1
 Summary:        Talyon — Multi-Asset Trading & Training Desktop App
 License:        Proprietary
-URL:            https://talyon.example
+URL:            ${WEB_URL}
 BuildArch:      x86_64
-Requires:       xdg-utils, gtk4 >= 4.12, libadwaita >= 1.5
+# Only recommended, by library name (openSUSE names the packages differently): a hard need that an old
+# system cannot meet makes dnf refuse every other update too. The launcher opens the website there.
+AutoReq:        no
+Requires:       xdg-utils
+Recommends:     libgtk-4.so.1()(64bit)
+Recommends:     libadwaita-1.so.0()(64bit)
 
 %description
 Real-time tick-by-tick charts, anonymous practice desk, and structured risk-first trading academy.
@@ -210,9 +221,9 @@ cat > /tmp/archpkg/.PKGINFO <<EOF
 pkgname = trading-field-guide
 pkgver = ${VERSION}-1
 pkgdesc = Talyon — Multi-Asset Trading & Training Desktop App
-url = https://talyon.example
+url = ${WEB_URL}
 builddate = ${BUILD_DATE}
-packager = Talyon <packages@talyon.example>
+packager = Talyon <$MAIL>
 size = ${INST_SIZE}
 arch = x86_64
 depend = xdg-utils
@@ -256,7 +267,7 @@ ${INST_SIZE}
 {sha256}
 
 %URL%
-https://talyon.example
+${WEB_URL}
 
 %ARCH%
 x86_64
@@ -265,7 +276,7 @@ x86_64
 ${BUILD_DATE}
 
 %PACKAGER%
-Talyon <packages@talyon.example>
+Talyon <$MAIL>
 
 %DEPENDS%
 xdg-utils

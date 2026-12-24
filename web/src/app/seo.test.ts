@@ -1,42 +1,46 @@
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { resolveRouteSeo } from "./seo";
+import { TRACKS } from "../site/TrainingLanding";
+import { FIXED, NUMBERED, parseRoute } from "./router";
+import { PAGES, resolveRouteSeo, SECTIONS } from "./seo";
+import table from "./pages.json";
 
-describe("resolveRouteSeo", () => {
-  it("marks apex public pages indexable with rich descriptions and canonical paths", () => {
-    const home = resolveRouteSeo({ page: "home" }, "Talyon", "talyon.example");
-    expect(home.indexable).toBe(true);
-    expect(home.canonicalPath).toBe("/");
-    expect(home.title).toContain("Talyon");
-    expect(home.description).toContain("Talyon");
-    expect(home.description).not.toContain("Pine Script");
+const site = { name: "Talyon", training: true, partners: true };
+const at = (path: string, host = "talyon.example") => resolveRouteSeo(path, site, host);
 
-    const app = resolveRouteSeo({ page: "app" }, "Talyon", "talyon.example");
-    expect(app.indexable).toBe(true);
-    expect(app.canonicalPath).toBe("/app");
-
-    const terms = resolveRouteSeo({ page: "terms" }, "Talyon", "talyon.example");
-    expect(terms.indexable).toBe(true);
-    expect(terms.canonicalPath).toBe("/terms");
+describe("what each page calls itself", () => {
+  it("is the same list the hub writes into the page", () => {
+    const hub = readFileSync("../crates/talyon-hub/src/api/pages.json", "utf8");
+    expect(JSON.parse(hub)).toEqual(table);
   });
 
-  it("sets noindex on live trading app subdomain, monitoring subdomain, and private routes", () => {
-    const liveHome = resolveRouteSeo({ page: "home" }, "Talyon", "live.talyon.example");
-    expect(liveHome.indexable).toBe(false);
-
-    const monitor = resolveRouteSeo({ page: "monitor" }, "Talyon", "monitoring.talyon.example");
-    expect(monitor.indexable).toBe(false);
-
-    const chart = resolveRouteSeo({ page: "chart" }, "Talyon", "talyon.example");
-    expect(chart.indexable).toBe(false);
+  it("covers real pages only, and every address the app answers", () => {
+    for (const p of PAGES) expect(parseRoute(p.path).page, p.path).not.toBe("not-found");
+    const first = (path: string) => path.split("/")[1]!;
+    const answered = [...Object.keys(FIXED), ...NUMBERED.map(([pattern]) => pattern.source.replace(/^\^|\\/g, ""))].map(first);
+    expect([...new Set(answered.filter(Boolean))].sort()).toEqual([...SECTIONS].sort());
+    for (const [slug] of TRACKS) expect(PAGES.some((p) => p.path === `/training/course/${slug}`), slug).toBe(true);
   });
 
-  it("marks training subdomain and public /training/tools pages indexable", () => {
-    const trainHome = resolveRouteSeo({ page: "home" }, "Talyon", "training.talyon.example");
-    expect(trainHome.indexable).toBe(true);
-    expect(trainHome.title).toContain("Training");
+  it("fits a search result, and has a picture for each link preview", () => {
+    for (const p of table.pages) {
+      if (p.index) expect(at(p.path).title.length, p.path).toBeLessThanOrEqual(62);
+      expect(at(p.path).description.length, p.path).toBeLessThanOrEqual(160);
+      expect(existsSync(`public/social/${p.image}-1.jpg`), p.image).toBe(true);
+    }
+  });
 
-    const tools = resolveRouteSeo({ page: "training", tab: "tools" }, "Talyon", "talyon.example");
-    expect(tools.indexable).toBe(true);
-    expect(tools.canonicalPath).toBe("/training/tools");
+  it("keeps private pages and the app's own addresses out of search", () => {
+    for (const path of ["/trade", "/sign-in", "/settings/accounts", "/nope"]) expect(at(path).indexable, path).toBe(false);
+    expect(at("/", "live.talyon.example").indexable).toBe(false);
+    expect(at("/chart?symbol=XAUUSD")).toMatchObject({ indexable: true, canonicalPath: "/chart" });
+  });
+
+  it("names the training page once, whichever address opened it", () => {
+    expect(at("/", "training.talyon.example")).toEqual(at("/training"));
+  });
+
+  it("offers nothing the brand does not have", () => {
+    expect(resolveRouteSeo("/partners", { name: "Acme", training: false, partners: false }, "acme.example").indexable).toBe(false);
   });
 });

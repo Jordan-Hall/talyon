@@ -1740,6 +1740,8 @@ pub extern "C" fn gd_chart_clear_pine(chart_id: i64) -> c_int {
     }
 }
 
+#[cfg(all(test, feature = "view-only-brokers"))]
+mod view_only_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

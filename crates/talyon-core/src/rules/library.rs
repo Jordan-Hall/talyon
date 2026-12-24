@@ -21,6 +21,10 @@ use std::collections::BTreeMap;
 
 const LIBRARY: &str = include_str!("strategy_library.json");
 const RESULTS: &str = include_str!("strategy_library_results.json");
+/// What rows did on the years before their own test began: written by
+/// `tools/library_untouched_years.py emit`, apart from the results so that
+/// testing the library again does not lose it.
+const OLDER: &str = include_str!("strategy_library_older_years.json");
 
 /// The markets every library strategy is tested on: what we trade.
 pub const MARKETS: &[(&str, &str)] = &[
@@ -164,6 +168,36 @@ pub struct MarketResult {
     /// intraday timeframes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sessions: Vec<SessionR>,
+    /// The same rules on the years before `from`, which nobody picked them
+    /// on; `None` where that was not run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub older_years: Option<OlderYears>,
+}
+
+/// A row's trades on the years before its own test began, at the real bid and
+/// ask of the time and the market's default swap.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct OlderYears {
+    pub strategy: String,
+    pub symbol: String,
+    pub timeframe: String,
+    /// The first and last day of it, `YYYY-MM-DD`.
+    pub from: String,
+    pub to: String,
+    pub trades: usize,
+    pub total_r: f64,
+    pub profit_factor: f64,
+    /// True when it passed the whole test, drift included.
+    pub passed: bool,
+    /// Why it did not; empty when it passed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+}
+
+/// Every row that was run on older years.
+pub fn older_years() -> Vec<OlderYears> {
+    serde_json::from_str(OLDER)
+        .expect("strategy_library_older_years.json parses (checked by a test)")
 }
 
 /// One session's closed trades in a result (see `backtest_sessions`:
@@ -249,6 +283,7 @@ impl MarketResult {
             swap_r: round(b.swap_r),
             walk_forward: None,
             proven: false,
+            older_years: None,
             sessions: if b.timeframe == "D1" {
                 Vec::new()
             } else {
@@ -276,8 +311,9 @@ impl MarketResult {
     /// A market and timeframe with no candles to test on: nothing to say.
     /// Worth offering: profit in both halves over [MIN_TRADES]+ trades, a
     /// profit factor of [OFFER_PROFIT_FACTOR] after costs, and profit in both
-    /// the training span and the last 30% held out. It is a floor, not proof:
-    /// only [MarketResult::is_proven] counts every row tried.
+    /// the training span and the last 30% held out, and no loss over the
+    /// older years where those were run on [MIN_TRADES]+ trades. It is a
+    /// floor, not proof: only [MarketResult::is_proven] counts every row tried.
     pub fn is_offered(&self) -> bool {
         self.verdict == "holds"
             && self.trades >= MIN_TRADES
@@ -285,6 +321,10 @@ impl MarketResult {
             && self.walk_forward.as_ref().is_some_and(|w| {
                 w.training_r > 0.0 && w.holdout_r > 0.0 && w.holdout_trades >= OFFER_HOLDOUT_TRADES
             })
+            && !self
+                .older_years
+                .as_ref()
+                .is_some_and(|o| o.trades >= MIN_TRADES && o.total_r <= 0.0)
     }
 
     pub fn no_history(symbol: &str, label: &str, timeframe: &str) -> Self {
@@ -420,6 +460,7 @@ pub fn results() -> Results {
 /// on each timeframe.
 pub fn tested() -> Vec<LibraryStrategy> {
     let r = results();
+    let older = older_years();
     strategies()
         .into_iter()
         .map(|mut s| {
@@ -432,6 +473,14 @@ pub fn tested() -> Vec<LibraryStrategy> {
                 .into_iter()
                 .filter(|m| offered.contains(&m.timeframe) && s.for_market(&m.symbol))
                 .collect();
+            for m in &mut rows {
+                m.older_years = older
+                    .iter()
+                    .find(|o| {
+                        o.strategy == s.id && o.symbol == m.symbol && o.timeframe == m.timeframe
+                    })
+                    .cloned();
+            }
             // A market and timeframe the results never reached reads as no history.
             for (sym, label) in all_markets().filter(|(m, _)| s.for_market(m)) {
                 for tf in &offered {
@@ -1178,6 +1227,81 @@ mod tests {
             ),
             (Some(15), Some("new_york"))
         );
+    }
+
+    #[test]
+    fn a_row_that_lost_on_older_years_is_not_offered() {
+        let mut r = MarketResult {
+            verdict: "holds".into(),
+            trades: 100,
+            profit_factor: 1.5,
+            walk_forward: Some(super::super::library_walkforward::WalkForward {
+                training_r: 5.0,
+                holdout_r: 5.0,
+                holdout_trades: 30,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert!(r.is_offered(), "not run on older years: as before");
+        let older = |trades, total_r| {
+            Some(OlderYears {
+                trades,
+                total_r,
+                ..Default::default()
+            })
+        };
+        r.older_years = older(300, -4.8);
+        assert!(!r.is_offered());
+        r.older_years = older(300, 30.9);
+        assert!(r.is_offered(), "thin is not a loss");
+        r.older_years = older(MIN_TRADES - 1, -4.8);
+        assert!(r.is_offered(), "too few to say");
+        // Every row names one in the results file. Some are on markets the
+        // strategy no longer lists, so they need not be in `tested`.
+        let r = results();
+        for o in older_years() {
+            assert!(
+                r.results.get(&o.strategy).is_some_and(|rows| rows
+                    .iter()
+                    .any(|m| m.symbol == o.symbol && m.timeframe == o.timeframe)),
+                "{} {} {} matches no row",
+                o.strategy,
+                o.symbol,
+                o.timeframe
+            );
+        }
+        // And they reach the rows people see.
+        let joined: Vec<MarketResult> = tested()
+            .into_iter()
+            .flat_map(|s| s.by_timeframe)
+            .filter(|m| m.older_years.is_some())
+            .collect();
+        assert!(!joined.is_empty());
+        let dropped: Vec<&MarketResult> = joined
+            .iter()
+            .filter(|m| {
+                let mut before = (*m).clone();
+                before.older_years = None;
+                before.is_offered() && !m.is_offered()
+            })
+            .collect();
+        assert!(
+            !dropped.is_empty(),
+            "the check drops rows that were offered"
+        );
+        println!(
+            "{} of {} rows run on older years are no longer offered",
+            dropped.len(),
+            joined.len()
+        );
+        for s in library() {
+            assert!(s.by_timeframe.iter().all(|m| {
+                m.older_years
+                    .as_ref()
+                    .is_none_or(|o| o.trades < MIN_TRADES || o.total_r > 0.0)
+            }));
+        }
     }
 
     #[test]

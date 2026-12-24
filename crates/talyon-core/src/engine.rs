@@ -342,6 +342,7 @@ impl ReplayInputs {
             .clone()
             .map(|store| rules::ticks::StoredTicks::new(store, &self.symbol, self.offset));
         let opts = rules::strategy::BacktestOptions {
+            decide_on: 0,
             costs: Some(costs.unwrap_or_else(|| rules::backtest_costs::default_costs(&self.spec))),
             m1: self.minutes.as_deref().ok(),
             account: money.start_balance,

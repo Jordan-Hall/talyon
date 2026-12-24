@@ -405,7 +405,7 @@ export function App() {
   const [logoBroken, setLogoBroken] = useState(false);
   useEffect(() => {
     // A popped-out chart names its own window after what it shows.
-    if (!popout.popout) applyRouteSeo(route, siteOf(brand).name);
+    if (!popout.popout) applyRouteSeo(path, siteOf(brand));
   }, [path, route, brand, popout.popout]);
   const page = route.page;
   const is = (...pages: Route["page"][]) => pages.includes(page);

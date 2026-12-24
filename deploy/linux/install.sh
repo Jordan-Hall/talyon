@@ -49,7 +49,7 @@ if command -v zypper >/dev/null 2>&1; then
   $SUDO rpm --import "$REPO_BASE/gpg.asc" || true
   $SUDO zypper --non-interactive ar -f "$REPO_BASE/rpm/" trading-field-guide || true
   $SUDO zypper --non-interactive refresh trading-field-guide
-  $SUDO zypper --non-interactive install -y "$PKG_NAME"
+  $SUDO zypper --non-interactive install -y --recommends "$PKG_NAME"
   echo "==> Installed! Updates now arrive automatically via 'sudo zypper up'."
   exit 0
 fi
