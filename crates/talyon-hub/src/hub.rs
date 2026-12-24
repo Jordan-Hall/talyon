@@ -23,6 +23,8 @@ pub struct Limits {
     pub login_email: RateLimiter,
     pub register_ip: RateLimiter,
     pub refresh_ip: RateLimiter,
+    /// Sign in with Google, Facebook or X: each trip counts three times.
+    pub social_ip: RateLimiter,
     /// Second-factor answers, per client address.
     pub mfa_ip: RateLimiter,
     /// Reset-code requests, per address and per brand+email.
@@ -79,6 +81,7 @@ impl Default for Limits {
             forgot_ip: RateLimiter::new(10, Duration::from_secs(3600)),
             forgot_email: RateLimiter::new(3, Duration::from_secs(3600)),
             reset_ip: RateLimiter::new(20, Duration::from_secs(900)),
+            social_ip: RateLimiter::new(60, Duration::from_secs(900)),
             charts_user: RateLimiter::new(
                 crate::charts::WRITES_PER_MINUTE,
                 Duration::from_secs(60),
@@ -187,6 +190,8 @@ pub struct Hub {
     /// Prevents a dropped 4G/Wi-Fi response or app kill mid-refresh from
     /// revoking the session while keeping reuse detection intact.
     pub refresh_retries: Mutex<HashMap<Vec<u8>, (String, String, i64, crate::api::auth::Tokens)>>,
+    /// Sign in with Google, Facebook or X; see `social`.
+    pub social: crate::social::Social,
     /// Zero-knowledge blind WebSocket-to-TCP relay manager for browser WASM mt5-native clients.
     /// Members' own computers that are connected; see `computers`.
     pub computers: crate::computers::Computers,

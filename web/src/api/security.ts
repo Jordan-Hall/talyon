@@ -33,8 +33,27 @@ const accessTokens = object({
 });
 export type AccessToken = Infer<typeof accessTokens>["tokens"][number];
 
+export const socialDecoder = object({
+  offered: array(str),
+  connected: array(object({ provider: str, label: str, created_ms: num, last_used_ms: nullable(num) })),
+});
+export type SocialStatus = Infer<typeof socialDecoder>;
+
 export class Security {
   constructor(private readonly hub: Hub) {}
+  social() {
+    return this.hub.call("/v1/me/social", socialDecoder);
+  }
+  /** The provider's own page to go to. */
+  async socialStart(provider: string, password: string) {
+    return (await this.hub.call(`/v1/me/social/${encodeURIComponent(provider)}/start`, object({ url: str }), { method: "POST", body: { password } })).url;
+  }
+  socialFinish() {
+    return this.hub.call("/v1/me/social/finish", object({ provider: str, label: str }), { method: "POST" });
+  }
+  socialDisconnect(provider: string, password: string) {
+    return this.hub.call(`/v1/me/social/${encodeURIComponent(provider)}/disconnect`, unknownValue, { method: "POST", body: { password } });
+  }
   status() {
     return this.hub.call("/v1/me/security", securityDecoder);
   }

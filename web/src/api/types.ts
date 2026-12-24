@@ -30,8 +30,10 @@ export const brandSiteDecoder = object({
   /** Desktop packages; null when the brand has none. */
   package: nullable(str),
   package_files: nullable(str),
+  /** Who else can vouch for a member at sign-in, on this address. */
+  social: withDefault(array(str), []),
 });
-export type BrandSite = Omit<Infer<typeof brandSiteDecoder>, "shared_login"> & { shared_login?: boolean };
+export type BrandSite = Omit<Infer<typeof brandSiteDecoder>, "shared_login" | "social"> & { shared_login?: boolean; social?: string[] };
 
 export const brandDecoder = object({
   id: str,

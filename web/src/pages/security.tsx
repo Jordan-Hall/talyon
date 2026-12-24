@@ -4,6 +4,7 @@ import { Problem } from "../api/http";
 import { Security } from "../api/security";
 import { useApp } from "../app/context";
 import { SignOut } from "./account";
+import { ConnectedAccounts } from "./social";
 import {
   ErrorNote,
   Field,
@@ -213,6 +214,7 @@ function SecuritySettings() {
           )}
         </div>
       )}
+      {editing.kind === "none" && <ConnectedAccounts />}
       {editing.kind === "none" && <SignOut />}
       {editing.kind === "codes" && (
         <section className="card">

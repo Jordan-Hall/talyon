@@ -276,6 +276,7 @@ pub async fn reset(
     {
         let c = hub.db.lock().unwrap();
         store::set_password(&c, user.id, &hash)?;
+        crate::social::disconnect_all(&c, user.id)?;
         store::revoke_sessions_except(&c, user.id, None)?;
         hub.fanout.disconnect(user.id);
         store::audit(
@@ -298,7 +299,7 @@ pub async fn reset(
 
 /// A short email saying a sign-in setting changed, so a change someone else
 /// made does not go unnoticed.
-fn notice(hub: &State, user: &User, subject: &str, what: &str) {
+pub(super) fn notice(hub: &State, user: &User, subject: &str, what: &str) {
     if !hub.mailer.ready() {
         return;
     }
@@ -491,7 +492,7 @@ pub async fn status(AxState(hub): AxState<State>, caller: Caller) -> ApiResult<J
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WithPassword {
-    password: String,
+    pub(super) password: String,
 }
 
 /// A new authenticator secret to add to an app; in force once a code from it is confirmed.

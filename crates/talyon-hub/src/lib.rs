@@ -63,6 +63,7 @@ pub mod quiet;
 pub mod scripts;
 pub mod signal;
 pub mod snapshot;
+pub mod social;
 pub mod speed;
 pub mod storage;
 pub mod store;
@@ -242,6 +243,7 @@ pub fn build(
         tracing::warn!("status channel: {e}");
     }
     let btc_users = std::sync::RwLock::new(cfg.orderflow.btc_users.clone());
+    let social = social::Social::from_config(&cfg);
     Arc::new(Hub {
         cfg,
         db: Mutex::new(conn),
@@ -276,6 +278,7 @@ pub fn build(
         flow_pause: Default::default(),
         btc_users,
         refresh_retries: Mutex::new(Default::default()),
+        social,
         computers: Default::default(),
         mt5_directory: Default::default(),
         native_tunnels: Default::default(),
@@ -310,6 +313,22 @@ pub fn for_tests_with_fetcher(
 /// is the default everywhere else: trading runs on the client.
 pub fn for_tests_server_trading(pusher: Arc<dyn Pusher>, ingest_token: &str) -> Arc<Hub> {
     for_tests_cfg(pusher, ingest_token, Arc::new(snapshot::NoFetch), true).0
+}
+
+/// A hub in memory for brand `tenant` on `host`, whose social sign-in talks to
+/// the test's own providers.
+pub fn for_tests_with_social(
+    pusher: Arc<dyn Pusher>,
+    ingest_token: &str,
+    host: &str,
+    tenant: &str,
+    social: social::Social,
+) -> (Arc<Hub>, Arc<mail::MemoryMail>) {
+    let (mut hub, outbox) = for_tests_cfg(pusher, ingest_token, Arc::new(snapshot::NoFetch), false);
+    let h = Arc::get_mut(&mut hub).expect("a hub nobody else holds yet");
+    h.cfg.web.domains.insert(host.into(), tenant.into());
+    h.social = social;
+    (hub, outbox)
 }
 
 fn for_tests_with(
