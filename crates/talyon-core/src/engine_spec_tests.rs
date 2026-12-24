@@ -1802,6 +1802,33 @@ async fn bars_backfill_and_include_forming_bar() {
     );
 }
 #[tokio::test]
+async fn a_strategy_test_runs_on_the_candles_held_when_there_are_no_older_ones() {
+    let sim = SimTransport::new(10_000.0);
+    let e = engine(&sim);
+    let st = crate::rules::strategy::Strategy {
+        id: "s".into(),
+        timeframe: "M15".into(),
+        ..Default::default()
+    };
+    sim.history_time_out(true);
+    // Nothing is held, so there is nothing to test on.
+    assert!(e.backtest_strategy(&st, "XAUUSD", 1_500).await.is_err());
+    sim.history_time_out(false);
+    // Candles that stop a week ago are too old to pass for the last ones.
+    let now = now_ms() / 1000;
+    for (end, runs) in [(now - 7 * 86_400, false), (now, true)] {
+        let bars = sim
+            .history_latest("XAUUSD", Timeframe::M15, 500, Some(end))
+            .await
+            .unwrap();
+        e.bars.upsert("XAUUSD", Timeframe::M15, &bars).unwrap();
+        sim.history_time_out(true);
+        let tested = e.backtest_strategy(&st, "XAUUSD", 1_500).await;
+        assert_eq!(tested.is_ok(), runs, "{:?}", tested.err());
+        sim.history_time_out(false);
+    }
+}
+#[tokio::test]
 async fn omitted_or_understated_risk_cannot_bypass_the_public_cap() {
     let (sim, e) = ready(100.0).await;
     protect(&e);

@@ -18,7 +18,7 @@ use super::kit::*;
 use super::settings::save_file;
 use crate::core::clock;
 use crate::core::json::{
-    capital, flag, int, list, num, num_opt, rows, seg, text as json_text, words,
+    capital, flag, int, list, num, num_opt, numbers, rows, seg, text as json_text, words,
 };
 use crate::core::markets::{now_ms, TIMEFRAMES};
 use crate::core::money::{self, plain, typed};
@@ -896,10 +896,6 @@ fn pack(on: &Trading, market: &str, tab: &Again) -> gtk::Widget {
             c.upcast()
         },
     )
-}
-
-fn numbers(v: &Value, key: &str) -> Vec<f64> {
-    list(v, key).into_iter().filter_map(Value::as_f64).collect()
 }
 
 fn ready_card(on: &Trading, s: &Value, tested: &[&Value], market: &str) -> gtk::Box {
@@ -2383,11 +2379,7 @@ impl Builder {
                             "/strategies/sweep/choices",
                             Some(&json!({ "strategy": x, "symbol": first_market(&x) })),
                         )?;
-                        let all: Vec<Value> = rows(&v)
-                            .into_iter()
-                            .filter(|c| !list(c, "values").is_empty())
-                            .cloned()
-                            .collect();
+                        let all = st::to_vary(&v);
                         if all.len() < 2 {
                             Err("This strategy has nothing to vary.".to_string())
                         } else {
@@ -2517,15 +2509,7 @@ fn sweep(on: &Trading, s: &Value, all: Vec<Value>, money_of: Money) -> gtk::Box 
             Ok(m) => m,
             Err(e) => return problem(&e),
         };
-        let axis = |key: &str| {
-            let v: Vec<Value> = all
-                .iter()
-                .find(|c| json_text(c, "key") == key)
-                .map(|c| list(c, "values").into_iter().take(6).cloned().collect())
-                .unwrap_or_default();
-            json!({ "key": key, "values": v })
-        };
-        let body = json!({ "strategy": s, "symbol": first_market(&s), "bars": 1500, "start_balance": start, "compounding": grow, "x": axis(&x.borrow()), "y": axis(&y.borrow()) });
+        let body = json!({ "strategy": s, "symbol": first_market(&s), "bars": 1500, "start_balance": start, "compounding": grow, "x": st::side(&all, &x.borrow()), "y": st::side(&all, &y.borrow()) });
         let (d, o) = (app_desk(), on.clone());
         into_place(
             &p,

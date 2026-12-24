@@ -293,8 +293,7 @@ internal sealed class AccountService : IDisposable
             _nextRules = DateTime.MinValue;
             Wake();
         }
-        if (on.Account.Paper && method != HttpMethod.Get && answer.Status is >= 200 and < 300
-            && (path == "/settings" || path.StartsWith("/rulebook/rules", StringComparison.Ordinal) || path.StartsWith("/rulebook/pending", StringComparison.Ordinal)))
+        if (on.Account.Paper && method != HttpMethod.Get && answer.Status is >= 200 and < 300 && PaperApi.SharedBy(path))
         {
             try { await SharePaperConfigAsync(on).ConfigureAwait(false); }
             catch (Exception e) when (e is HubError or InvalidOperationException or System.Text.Json.JsonException or HttpRequestException)

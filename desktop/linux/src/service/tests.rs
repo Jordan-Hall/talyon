@@ -338,6 +338,50 @@ fn a_paper_account_comes_back_after_a_restart_with_its_rules() {
 }
 
 #[test]
+fn a_paper_accounts_own_limits_reach_the_hub_and_come_back() {
+    let r = rig();
+    let t = paper(&r);
+    let mut rules = r.desk.core(&t, "GET", "/propguard", None).unwrap()["rules"].clone();
+    rules["enabled"] = json!(true);
+    rules["initial_balance"] = json!(10_000.0);
+    r.desk.core(&t, "PUT", "/propguard", Some(&rules)).unwrap();
+    until("the hub's copy", || {
+        let w = r.hub.world.lock().unwrap();
+        let c = w.configs.values().next()?;
+        (c.1["prop_guard"]["enabled"] == true).then_some(())
+    });
+    r.desk.close();
+    let again = desk(&r.hub, &r.root, r.secrets.clone(), r.told.clone());
+    let t = until("the account", || again.now());
+    let kept = again.core(&t, "GET", "/propguard", None).unwrap();
+    assert_eq!(kept["rules"]["enabled"], true);
+    assert_eq!(kept["rules"]["initial_balance"], 10_000.0);
+    again.close();
+}
+
+#[test]
+fn a_strategys_settings_can_be_varied() {
+    use crate::core::strategies as st;
+    let r = rig();
+    let t = paper(&r);
+    let s = st::new("s1", &["XAUUSD".into()]);
+    let v = r
+        .desk
+        .core(
+            &t,
+            "POST",
+            "/strategies/sweep/choices",
+            Some(&json!({ "strategy": s, "symbol": "XAUUSD" })),
+        )
+        .unwrap();
+    let all = st::to_vary(&v);
+    assert!(all.len() >= 2, "{v}");
+    let side = st::side(&all, all[0]["key"].as_str().unwrap());
+    assert!(side["values"][0].is_number(), "{side}");
+    r.desk.close();
+}
+
+#[test]
 fn switching_accounts_never_carries_an_order_across() {
     let r = rig();
     let old = paper(&r);

@@ -56,6 +56,16 @@ pub fn rows(v: &Value) -> Vec<&Value> {
         .unwrap_or_default()
 }
 
+/// A list of plain numbers. `list` reads objects only.
+pub fn numbers(v: &Value, key: &str) -> Vec<f64> {
+    v.get(key)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_f64)
+        .collect()
+}
+
 pub fn words(v: &Value, key: &str) -> Vec<String> {
     v.get(key)
         .and_then(Value::as_array)
@@ -127,6 +137,8 @@ mod tests {
         assert_eq!(num(&v, "a"), 0.0);
         assert_eq!(int(&v, "n"), 5);
         assert_eq!(list(&v, "l").len(), 1);
+        assert_eq!(numbers(&v, "l"), [1.0]);
+        assert!(numbers(&v, "a").is_empty() && numbers(&v, "zz").is_empty());
         assert!(flag(&v, "b") && !flag(&v, "a"));
         assert_eq!(text(&Value::Null, "a"), "");
     }

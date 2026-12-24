@@ -2,18 +2,9 @@
 
 use serde_json::{json, Value};
 
-use super::json::{flag, flag_or, int, list, num, num_opt, text};
+use super::json::{flag, flag_or, int, list, num, num_opt, numbers, text};
 use super::markets::friendly;
 use super::money::plain;
-
-fn numbers(v: &Value, key: &str) -> Vec<f64> {
-    v.get(key)
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_f64)
-        .collect()
-}
 
 fn all(items: &[String]) -> String {
     match items {

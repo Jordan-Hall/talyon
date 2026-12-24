@@ -468,7 +468,7 @@ fn track_record() -> gtk::Widget {
             let c = card(&[
                 &heading("How its calls turned out"),
                 &strong(&json_text(total, "verdict")),
-                &quiet(&format!("The AI is asked about {} markets every {:.0} minutes, and whenever somebody asks it. Every buy or sell it gives is followed on live prices to its target, its stop or its time limit; the same call again while it is open counts once. The spread is counted; commission and overnight fees are not. 1 R is what the call risked.", list(&v, "swept_markets").len(), num(&v, "sweep_minutes"))),
+                &quiet(&format!("The AI is asked about {} markets every {:.0} minutes, and whenever somebody asks it. Every buy or sell it gives is followed on live prices to its target, its stop or its time limit; the same call again while it is open counts once. The spread is counted; commission and overnight fees are not. 1 R is what the call risked.", words(&v, "swept_markets").len(), num(&v, "sweep_minutes"))),
             ]);
             if num(total, "calls") > 0.0 {
                 c.append(&figures(&tally(total)));

@@ -521,8 +521,8 @@ internal sealed partial class GuardianPage : Page
         _limits.Children.Clear();
         if (NeedsAccount("The Guardian keeps an account inside a prop firm’s limits.") is { } none) { _place.Children.Add(none); return; }
         _limits.Children.Add(Make.Text("Reading the Guardian…", "KReason"));
-        _place.Children.Add(Make.Card(Make.Heading("Prop firm limits"), _limits));
-        var close = Make.Button("Close everything", () => _ = CloseAsync(), enabled: on!.State.Armed && !on.Account.ViewOnly);
+        _place.Children.Add(Make.Card(Make.Heading("Prop firm limits"), _limits, on!.Account.Paper ? null : Make.Text("These limits are kept on this PC. Set them on every device you trade this account from.", "KReason")));
+        var close = Make.Button("Close everything", () => _ = CloseAsync(), enabled: on.State.Armed && !on.Account.ViewOnly);
         _place.Children.Add(Make.Card(Make.Heading("Close everything"), Make.Text(on.Account.Paper ? "Closes every trade at the market, cancels every waiting order and pauses new trades. For when you need out now." : "Closes every trade at the market, cancels every waiting order and disarms. For when you need out now."),
             Make.Wrapped(close), on.State.Armed ? null : Make.Text(Arming.Off(on.Account.Paper).Why, "KReason")));
         Again();
@@ -617,6 +617,8 @@ internal sealed partial class GuardianPage : Page
     {
         await CoreAsync(HttpMethod.Put, "/propguard", rules, on);
         _typing = _ownOpen = false;
+        // What was saved is what must show, whatever is left typed in the other box.
+        _start = null;
         Say(said);
         Again();
     }

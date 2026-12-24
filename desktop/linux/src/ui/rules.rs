@@ -1236,6 +1236,9 @@ pub fn guardian() -> gtk::Widget {
                     move |(g, p), again| limits_of(&on, &g, &p, again)
                 },
             );
+            // The hub gives a paper account's limits to every device; an MT5 account's stay here.
+            let here = quiet("These limits are kept on this computer. Set them on every device you trade this account from.");
+            here.set_visible(!on.account.paper());
             let after = if on.account.paper() {
                 "pauses new trades"
             } else {
@@ -1262,7 +1265,7 @@ pub fn guardian() -> gtk::Widget {
             stack(
             14,
             &[
-                &card(&[&heading("Prop firm limits"), &limits]),
+                &card(&[&heading("Prop firm limits"), &limits, &here]),
                 &card(&[&heading("Close everything"), &text(&format!("Closes every trade at the market, cancels every waiting order and {after}. For when you need out now.")), &wrapped(&[&close]), &why]),
             ],
         )
@@ -1551,13 +1554,13 @@ fn limits_of(on: &Trading, g: &Value, presets: &Value, again: &Reload) -> gtk::W
     if active && !own {
         let saved = guardian::saved(rules);
         let (start, entry) = field("Starting balance of the account", &saved, "Not set", 16);
-        let (e, a, on, rules) = (entry.clone(), again.clone(), on.clone(), rules.clone());
+        let (e, a, on, kept) = (entry.clone(), again.clone(), on.clone(), rules.clone());
         let save = button("Save starting balance", move || {
             let Some(balance) = guardian::balance(&e.text()) else {
                 problem("Not saved. Enter the starting balance as a number above zero.");
                 return;
             };
-            let (d, on, a, mut next) = (app_desk(), on.clone(), a.clone(), rules.clone());
+            let (d, on, a, mut next) = (app_desk(), on.clone(), a.clone(), kept.clone());
             next["initial_balance"] = json!(balance);
             run(
                 job(move || {

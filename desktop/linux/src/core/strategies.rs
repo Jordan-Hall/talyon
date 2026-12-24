@@ -5,7 +5,7 @@
 
 use serde_json::{json, Map, Value};
 
-use super::json::{capital, flag, flag_or, int, list, num, num_opt, text, words};
+use super::json::{capital, flag, flag_or, int, list, num, num_opt, rows, text, words};
 use super::markets::{kind as market_kind, seconds, TIMEFRAMES};
 use super::money::{self, plain, typed};
 
@@ -1622,6 +1622,27 @@ pub fn remove(settings: &mut Value, id: &str) {
     if let Some(all) = settings.get_mut("strategies").and_then(Value::as_array_mut) {
         all.retain(|s| text(s, "id") != id);
     }
+}
+
+/// The settings the engine offers to vary, those with something to try. Their
+/// values are plain numbers.
+pub fn to_vary(answer: &Value) -> Vec<Value> {
+    rows(answer)
+        .into_iter()
+        .filter(|c| c["values"].as_array().is_some_and(|v| !v.is_empty()))
+        .cloned()
+        .collect()
+}
+
+/// One side of the grid, at most six values of the setting `key`.
+pub fn side(choices: &[Value], key: &str) -> Value {
+    let values: Vec<Value> = choices
+        .iter()
+        .find(|c| text(c, "key") == key)
+        .and_then(|c| c["values"].as_array())
+        .map(|v| v.iter().take(6).cloned().collect())
+        .unwrap_or_default();
+    json!({ "key": key, "values": values })
 }
 
 /// A strategy found or read somewhere, ready to be added: its own id, and off.

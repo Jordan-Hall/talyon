@@ -137,6 +137,19 @@ public class PaperDeskTests
         Assert.Equal("Sign in to use this paper account", (string)(await Ask(desk, """{"ask":"snapshot"}"""))["unavailable"]!);
     }
 
+    [Theory]
+    [InlineData("/settings", true)]
+    [InlineData("/propguard", true)]
+    [InlineData("/standings/hold", true)]
+    [InlineData("/rulebook/rules/r1", true)]
+    [InlineData("/rulebook/pending/r1", true)]
+    [InlineData("/strategies/s1/split", true)]
+    [InlineData("/trade-groups/split", false)]
+    [InlineData("/rulebook/read", false)]
+    [InlineData("/strategies/test", false)]
+    [InlineData("/arm", false)]
+    public void The_Guardians_limits_reach_the_other_devices(string path, bool shared) => Assert.Equal(shared, PaperApi.SharedBy(path));
+
     [Fact]
     public void A_new_paper_account_has_no_limits_unless_they_are_set()
     {

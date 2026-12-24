@@ -32,7 +32,7 @@ use crate::core::markets::{market_key, now_ms, parse_bars, Bar, Quote};
 use crate::core::orders::{
     close_all_words, refusal, uuid, Answer, Held, Lookup, OrderDesk, Outcome, State,
 };
-use crate::core::paper::{accounts as read_papers, plain_book, PaperDesk, ROOT};
+use crate::core::paper::{accounts as read_papers, plain_book, shared_by, PaperDesk, ROOT};
 use crate::core::secrets::{log_line, Scrubber};
 use crate::core::trade_book::{stop_rule_for, stop_rules, StopRule};
 use crate::core::{clock, markets, shared_charts};
@@ -1476,10 +1476,7 @@ impl Desk {
             self.rules_now.store(true, Ordering::Relaxed);
             self.wake();
         }
-        let kept = path == "/settings"
-            || path.starts_with("/rulebook/rules")
-            || path.starts_with("/rulebook/pending");
-        if on.account.paper() && changes && a.ok() && kept {
+        if on.account.paper() && changes && a.ok() && shared_by(path) {
             if let Err(e) = self.share_paper(on) {
                 self.tell(e);
             }

@@ -33,6 +33,16 @@ pub fn accounts(answer: &Value) -> Vec<Paper> {
         .collect()
 }
 
+/// Whether a change to `path` on the engine changes what a paper account's other
+/// devices share: its settings (the Guardian's limits and its strategies are in
+/// them) and its rules.
+pub fn shared_by(path: &str) -> bool {
+    matches!(path, "/settings" | "/propguard" | "/standings/hold")
+        || path.starts_with("/rulebook/rules")
+        || path.starts_with("/rulebook/pending")
+        || (path.starts_with("/strategies/") && path.ends_with("/split"))
+}
+
 /// The rules and waiting changes to keep on the hub, out of what the engine
 /// shows: it wraps each rule with its words and dates, and an account saved
 /// with the wrapping could not be opened again.
@@ -728,5 +738,28 @@ mod tests {
             ))
         );
         assert_eq!(plain_book(&json!({"rules": [{"text": "x"}]})), None);
+    }
+
+    #[test]
+    fn the_guardians_limits_reach_the_other_devices() {
+        for path in [
+            "/settings",
+            "/propguard",
+            "/standings/hold",
+            "/rulebook/rules",
+            "/rulebook/rules/r1",
+            "/rulebook/pending/r1",
+            "/strategies/s1/split",
+        ] {
+            assert!(shared_by(path), "{path}");
+        }
+        for path in [
+            "/arm",
+            "/rulebook/read",
+            "/trade-groups/split",
+            "/strategies/test",
+        ] {
+            assert!(!shared_by(path), "{path}");
+        }
     }
 }

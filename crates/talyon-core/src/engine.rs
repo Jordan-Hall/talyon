@@ -5760,9 +5760,23 @@ impl Engine {
             symbol.to_string()
         };
         let before = now_ms() / 1000 / tf.seconds() * tf.seconds();
-        let bars = self
-            .get_bars(&symbol, tf, bars_wanted.clamp(100, 5_000), Some(before))
-            .await?;
+        let wanted = bars_wanted.clamp(100, 5_000);
+        let bars = match self.get_bars(&symbol, tf, wanted, Some(before)).await {
+            Ok(bars) => bars,
+            // The feed has no older candles right now. The ones already held are what
+            // the first test on this market ran on, and its result says from when to
+            // when. Not if they stop days ago, longer than a holiday weekend.
+            Err(e) => {
+                let held = self.bars.latest(&symbol, tf, wanted, Some(before))?;
+                let recent = held
+                    .last()
+                    .is_some_and(|b| before - b.time <= 4 * 86_400 + tf.seconds());
+                if held.len() < 200 || !recent {
+                    return Err(e);
+                }
+                held
+            }
+        };
         let spec = self.spec_for(&symbol);
         let money_currency = {
             let snap = self.snapshot.read().unwrap();

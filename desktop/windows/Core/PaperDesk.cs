@@ -99,6 +99,16 @@ public sealed class PaperApi(Func<HttpMethod, string, string?, Task<string>> cal
         return (rules, pending);
     }
 
+    /// <summary>
+    /// Whether a change to <paramref name="path"/> on the engine changes what this
+    /// account's other devices share: its settings (the Guardian's limits and its
+    /// strategies are in them) and its rules.
+    /// </summary>
+    public static bool SharedBy(string path) =>
+        path is "/settings" or "/propguard" or "/standings/hold"
+        || path.StartsWith("/rulebook/rules", StringComparison.Ordinal) || path.StartsWith("/rulebook/pending", StringComparison.Ordinal)
+        || path.StartsWith("/strategies/", StringComparison.Ordinal) && path.EndsWith("/split", StringComparison.Ordinal);
+
     /// <summary>Fails with 409 when another device saved since <paramref name="version"/>.</summary>
     public Task SaveConfigAsync(long id, long version, JsonObject settings, JsonArray rules) =>
         Ask(HttpMethod.Put, $"/{id}/config", new JsonObject { ["base_version"] = version, ["settings"] = settings.DeepClone(), ["rulebook"] = rules.DeepClone(), ["source"] = "client" });
