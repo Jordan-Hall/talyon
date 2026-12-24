@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AccountConfigSyncTest {
@@ -113,5 +114,21 @@ class AccountConfigSyncTest {
         assertEquals(2L, AccountConfigSync.matchAccount(accounts, 10000003, "vantagemarkets-live 6")?.id)
         assertNull(AccountConfigSync.matchAccount(accounts, 10000003, "VantageMarkets-Demo"))
         assertNull(AccountConfigSync.matchAccount(accounts, 99999999, "VantageMarkets-Live 6"))
+    }
+
+    @Test
+    fun everyRunningAccountSyncsInItsOwnTime() {
+        val pace = SyncPace(55_000)
+        assertTrue(pace.due(1, background = false, nowMs = 100_000))
+        // The one on screen does not use up the background account's turn.
+        assertTrue(pace.due(2, background = true, nowMs = 100_001))
+        assertFalse(pace.due(1, background = false, nowMs = 110_000))
+        assertFalse(pace.due(2, background = true, nowMs = 110_000))
+        // Put on screen: synced at once, so the card shows this account.
+        assertTrue(pace.due(2, background = false, nowMs = 111_000))
+        assertTrue(pace.due(1, background = true, nowMs = 111_000))
+        // And back again.
+        assertTrue(pace.due(1, background = false, nowMs = 112_000))
+        assertTrue(pace.due(1, background = false, nowMs = 167_000))
     }
 }
