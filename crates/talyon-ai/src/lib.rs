@@ -66,3 +66,34 @@ pub mod nexus_kernel;
 pub mod non_decision_ai;
 pub mod portfolio_risk;
 pub mod trade_lm;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn candidate_models_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(env_dir) = std::env::var("TALYON_MODELS_DIR") {
+        if !env_dir.trim().is_empty() {
+            dirs.push(std::path::PathBuf::from(env_dir));
+        }
+    }
+    let manifest_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|p| p.parent())
+        .map(std::path::Path::to_path_buf);
+    if let Some(root) = manifest_root {
+        dirs.push(root.join("data").join("models"));
+        dirs.push(root.join("web").join("public").join("models"));
+    }
+    dirs.push(std::path::PathBuf::from("data/models"));
+    dirs.push(std::path::PathBuf::from("web/public/models"));
+    dirs
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn resolve_models_dir() -> std::path::PathBuf {
+    for d in candidate_models_dirs() {
+        if d.exists() {
+            return d;
+        }
+    }
+    std::path::PathBuf::from("data/models")
+}

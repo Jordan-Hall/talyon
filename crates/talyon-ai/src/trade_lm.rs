@@ -541,7 +541,7 @@ impl TradeLm {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub fn load_installed() -> Option<Self> {
-        for dir in crate::market_models::candidate_models_dirs() {
+        for dir in crate::candidate_models_dirs() {
             let path = dir.join("trade_lm.json");
             let Ok(raw) = std::fs::read_to_string(&path) else {
                 continue;
@@ -1732,7 +1732,7 @@ mod tests {
         assert!(p.is_finite() && p > 0.0 && p <= 1.0);
 
         // Also verify trained v3/v4/v5 artifact when present on disk
-        let base = crate::market_models::resolve_models_dir();
+        let base = crate::resolve_models_dir();
         let path = base.join("trade_lm.json");
         if let Ok(raw) = std::fs::read_to_string(&path) {
             let loaded: TradeLm = serde_json::from_str(&raw).expect("valid trade_lm json");
