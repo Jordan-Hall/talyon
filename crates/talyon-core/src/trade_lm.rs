@@ -541,17 +541,8 @@ impl TradeLm {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub fn load_installed() -> Option<Self> {
-        let mut paths = Vec::with_capacity(2);
-        if let Ok(dir) =
-            std::env::var("TALYON_MODELS_DIR").or_else(|_| std::env::var("GD_MODELS_DIR"))
-        {
-            let trimmed = dir.trim();
-            if !trimmed.is_empty() {
-                paths.push(std::path::PathBuf::from(trimmed).join("trade_lm.json"));
-            }
-        }
-        paths.push(std::path::PathBuf::from("data/models/trade_lm.json"));
-        for path in paths {
+        for dir in crate::market_models::candidate_models_dirs() {
+            let path = dir.join("trade_lm.json");
             let Ok(raw) = std::fs::read_to_string(&path) else {
                 continue;
             };
@@ -1740,8 +1731,8 @@ mod tests {
         assert!(lm.vocab.iter().any(|w| w == &word));
         assert!(p.is_finite() && p > 0.0 && p <= 1.0);
 
-        // Also verify trained v3/v4 artifact when present on disk
-        let base = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/models");
+        // Also verify trained v3/v4/v5 artifact when present on disk
+        let base = crate::market_models::resolve_models_dir();
         let path = base.join("trade_lm.json");
         if let Ok(raw) = std::fs::read_to_string(&path) {
             let loaded: TradeLm = serde_json::from_str(&raw).expect("valid trade_lm json");

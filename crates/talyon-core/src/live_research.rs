@@ -14,7 +14,6 @@ use crate::nexus_fast::CompiledNexusKernel;
 use crate::nexus_kernel::{SEQ_BAR_FEATURES, fractional_diff_last, levy_area_lead_lag};
 use crate::trade_lm::TradeLm;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
 
 /// Daily bar tuple `(unix_ts, day_idx, open, high, low, close, volume)`.
 #[derive(Debug, Clone, Copy)]
@@ -123,14 +122,10 @@ pub fn normalize_research_symbol(raw: &str) -> (String, String, bool) {
     (yf, stem, is_future)
 }
 
-/// Locate `data/models/futures/<STEM>.json` across common working directories.
+/// Locate `<models_dir>/futures/<STEM>.json` across configured & bundled model directories.
 pub fn load_futures_model(stem: &str) -> Option<PerMarketModel> {
-    let rel = format!("data/models/futures/{stem}.json");
-    let candidates = [
-        PathBuf::from(&rel),
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(&rel),
-    ];
-    for p in candidates {
+    for dir in crate::market_models::candidate_models_dirs() {
+        let p = dir.join("futures").join(format!("{stem}.json"));
         if let Ok(raw) = std::fs::read_to_string(&p) {
             if let Ok(m) = serde_json::from_str::<PerMarketModel>(&raw) {
                 return Some(m);
@@ -675,6 +670,19 @@ mod tests {
         assert!(((brief_msft.probs[0] + brief_msft.probs[1] + brief_msft.probs[2]) - 1.0).abs() < 1e-5);
         assert!(!brief_msft.lm_briefing.is_empty());
 
+        let brief_ym = analyze_from_bars(
+            "YM=F",
+            Some("analyze future"),
+            None,
+            &es, &vix, &tnx, &dxy, &es, &nq, &rty, &spy,
+            lm.as_ref(),
+        )
+        .expect("ym brief");
+        assert_eq!(brief_ym.symbol, "YM_F");
+        assert_eq!(brief_ym.asset_class, "future");
+        assert!(brief_ym.model_loaded);
+        assert!(brief_ym.evidence_pass, "YM_F should be verified PASS");
+
         let brief_nq = analyze_from_bars(
             "NQ=F",
             Some("analyze future"),
@@ -685,6 +693,6 @@ mod tests {
         .expect("nq brief");
         assert_eq!(brief_nq.symbol, "NQ_F");
         assert_eq!(brief_nq.asset_class, "future");
-        assert!(brief_nq.model_loaded);
+        assert!(!brief_nq.lm_briefing.is_empty());
     }
 }

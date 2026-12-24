@@ -211,7 +211,7 @@ class EngineService : Service() {
         nativeExecutor.execute {
             if (generation.get() != currentGeneration || lifecycle(this).getBoolean(PAUSED, false)) return@execute
             val result = runCatching {
-                check(EngineNative.available()) { "libgd_core.so is not bundled for this device" }
+                check(EngineNative.available()) { "libtalyon_core.so is not bundled for this device" }
                 EngineNative.start(config).also { check(it in 1..65535) { "Native host returned an invalid port" } }
             }
             val nativeEndMs = System.currentTimeMillis()
@@ -569,7 +569,7 @@ class EngineService : Service() {
         nativeExecutor.execute {
             if (launching[key] !== launch || generation.get() != started || store.getBoolean(PAUSED, false)) return@execute
             val result = runCatching {
-                check(EngineNative.available()) { "libgd_core.so is not bundled for this device" }
+                check(EngineNative.available()) { "libtalyon_core.so is not bundled for this device" }
                 EngineNative.startAccount(key, config).also { check(it in 1..65535) { "Native host returned an invalid port" } }
             }
             com.golddesk.mobile.hub.OtelReporter.emit(

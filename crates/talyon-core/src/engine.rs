@@ -2651,14 +2651,9 @@ impl Engine {
             prints: extras.prints.clone(),
             announcements_checked: extras.announcements_checked,
         };
-        // Prefer verified per-market Nexus v5 model (`data/models/markets/<SYM>.json`),
+        // Prefer verified per-market Nexus v6/v5 model (`<models_dir>/markets/<SYM>.json`),
         // falling back to global swing/scalp TradeModel with honest evidence-gate enforcement.
-        let models_dir = std::env::var("TALYON_MODELS_DIR")
-            .or_else(|_| std::env::var("GD_MODELS_DIR"))
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::PathBuf::from("data/models"));
+        let models_dir = crate::market_models::resolve_models_dir();
         let norm_sym = crate::market_models::normalize_symbol(symbol);
         let mut nexus_pick: Option<(crate::decision::ModelView, crate::decision::ModelGateMeta)> =
             None;
@@ -3033,12 +3028,7 @@ impl Engine {
         let boundary = crate::candles::bucket(now_ms() / 1000, tf);
         let bars = self.get_bars(symbol, tf, 300, Some(boundary)).await?;
         let norm_sym = crate::market_models::normalize_symbol(symbol);
-        let models_dir = std::env::var("TALYON_MODELS_DIR")
-            .or_else(|_| std::env::var("GD_MODELS_DIR"))
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::PathBuf::from("data/models"));
+        let models_dir = crate::market_models::resolve_models_dir();
 
         let router = std::fs::read_to_string(models_dir.join("nexus_router.json"))
             .ok()
@@ -3163,12 +3153,7 @@ impl Engine {
     ) -> Result<crate::nexus_exit::ExitDecision, EngineError> {
         let boundary = crate::candles::bucket(now_ms() / 1000, tf);
         let bars = self.get_bars(symbol, tf, 300, Some(boundary)).await?;
-        let models_dir = std::env::var("TALYON_MODELS_DIR")
-            .or_else(|_| std::env::var("GD_MODELS_DIR"))
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::PathBuf::from("data/models"));
+        let models_dir = crate::market_models::resolve_models_dir();
         let norm_sym = crate::market_models::normalize_symbol(symbol);
         if let Some(mm) = crate::market_models::load_per_market_model(&models_dir, &norm_sym) {
             if let Some(dec) = mm.evaluate_open_trade(&bars, None, pos) {
@@ -3490,6 +3475,53 @@ impl Engine {
                         settings.correlated_exposure_cap_pct,
                     )
                     .map_err(EngineError::Invalid)?;
+                }
+            }
+            // Opt-in quadratic correlated portfolio heat check (`PortfolioRiskAllocator`, off by default).
+            if !ignore_cap
+                && !unprotected
+                && settings.ai_management.enforce_portfolio_heat_cap
+                && snap.equity > 0.0
+            {
+                if let Some((symbol, side, _)) = entry_side(&cmd) {
+                    let open_legs: Vec<crate::portfolio_risk::OpenRiskLeg> = snap
+                        .positions
+                        .iter()
+                        .filter_map(|p| {
+                            let cash = crate::rules::correlated_risk::position_open_risk_cash(p, &snap);
+                            let pct = (cash / snap.equity) * 100.0;
+                            (pct > 1e-6).then(|| crate::portfolio_risk::OpenRiskLeg {
+                                symbol: p.symbol.clone(),
+                                is_long: p.side == Side::Buy,
+                                risk_pct: pct,
+                            })
+                        })
+                        .collect();
+                    let mut alloc =
+                        crate::portfolio_risk::PortfolioRiskAllocator::for_account_equity(
+                            snap.equity,
+                        );
+                    if settings.ai_management.max_portfolio_heat_pct > 0.0 {
+                        alloc.max_portfolio_heat_pct =
+                            settings.ai_management.max_portfolio_heat_pct;
+                    }
+                    let proposed_pct = (risk / snap.equity) * 100.0;
+                    // Check whether the full proposed risk fits inside the correlated heat ceiling.
+                    alloc.max_single_trade_risk_pct =
+                        alloc.max_single_trade_risk_pct.max(proposed_pct);
+                    let verdict = alloc.allocate_risk_pct(
+                        &open_legs,
+                        symbol,
+                        side == Side::Buy,
+                        proposed_pct,
+                        1.0,
+                    );
+                    if !verdict.allowed || verdict.approved_risk_pct + 1e-3 < proposed_pct {
+                        return Err(EngineError::Invalid(format!(
+                            "portfolio heat guard: {}",
+                            verdict.reason
+                        )));
+                    }
                 }
             }
             // Net currency exposure cap (long EURUSD + long GBPUSD = double short USD).
@@ -6472,7 +6504,10 @@ impl Engine {
                                     tick_engine.run_rules(&tick).await;
                                     for (tf, bar, was_closed) in closed {
                                         // A bar seen only in part is no basis for a decision.
-                                        if was_closed && !tick_engine.closed_was_partial(&tick.symbol, tf) { tick_engine.run_strategies(&tick.symbol, tf, &bar).await; }
+                                        if was_closed && !tick_engine.closed_was_partial(&tick.symbol, tf) {
+                                            tick_engine.run_strategies(&tick.symbol, tf, &bar).await;
+                                            tick_engine.run_ai_dynamic_exit(&tick.symbol, tf, &bar).await;
+                                        }
                                     }
                                 }
                                 Ok(()) = symbols_rx.changed() => break true,

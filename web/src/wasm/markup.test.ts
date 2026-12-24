@@ -5,7 +5,7 @@ import {beforeAll,expect,it,vi} from 'vitest';
 import {loadExecutionPolicy} from './policy';
 import {computeChartMarkup} from './markup';
 
-beforeAll(async () => {await loadExecutionPolicy(Uint8Array.from(await readFile(new URL('./generated/gd_core/gd_core_bg.wasm',import.meta.url))));});
+beforeAll(async () => {await loadExecutionPolicy(Uint8Array.from(await readFile(new URL('./generated/talyon_core/talyon_core_bg.wasm',import.meta.url))));});
 const bars = Array.from({length:120},(_,index) => {
   const price=100+Math.sin(index*Math.PI/10)*5+index*0.02;
   return {time:1700000000+index*300,open:price,high:price+0.2,low:price-0.2,close:price,volume:100};

@@ -75,7 +75,7 @@ mt5-native-transport = ["dep:broker-wire-session", "broker-wire-session/live"]
 # The FIX seam. A published protocol and a broker-issued credential, so no
 # gate beyond compiling it in; the order path is still refused in every build.
 fix-transport = ["dep:broker-wire-fix"]
-# The C ABI the iOS app links (src/ios.rs, include/gd_core.h). Built as a
+# The C ABI the iOS app links (src/ios.rs, include/talyon_core.h). Built as a
 # static library for the XCFramework: see .github/workflows/ios.yml.
 ios-ffi = []
 

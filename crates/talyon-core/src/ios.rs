@@ -578,4 +578,18 @@ mod tests {
         assert!(pine_out["error"].is_null());
         assert_eq!(pine_out["plots"].as_array().unwrap().len(), 1);
     }
+
+    #[test]
+    fn edge_ai_ffi_status_and_null_guard_work() {
+        assert!(gd_edge_ai(std::ptr::null()).is_null());
+        assert!(take(gd_last_error()).unwrap().contains("null"));
+
+        let req = CString::new(r#"{"op":"status"}"#).unwrap();
+        let out: serde_json::Value =
+            serde_json::from_str(&take(gd_edge_ai(req.as_ptr())).unwrap()).unwrap();
+        assert_eq!(out["ok"], true);
+        assert!(out["result"]["loaded_markets"].is_array());
+        assert!(out["result"]["trade_lm"].is_object());
+        assert!(out["result"]["router"].is_object());
+    }
 }

@@ -19,7 +19,7 @@ function raw(value:unknown):string {
   return JSON.stringify(value).replace('"login":0','"login":9223372036854775807');
 }
 beforeAll(async()=>{
-  const bytes=await readFile(new URL('./generated/gd_core/gd_core_bg.wasm',import.meta.url));
+  const bytes=await readFile(new URL('./generated/talyon_core/talyon_core_bg.wasm',import.meta.url));
   await loadExecutionPolicy(Uint8Array.from(bytes));
 });
 it('shares native protected risk and declared-risk floor without network authority',async()=>{

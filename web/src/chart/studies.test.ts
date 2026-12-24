@@ -9,7 +9,7 @@ import { decodeWorkspacePayload, encodeWorkspacePayload } from "./workspace";
 
 const bar = (i: number) => ({ time: i * 60, open: 100 + Math.sin(i), high: 102 + Math.sin(i), low: 98, close: 100 + Math.cos(i), volume: 10 + (i % 7) });
 const bars = Array.from({ length: 300 }, (_, i) => bar(i));
-const engine = () => loadStudies(readFileSync("src/wasm/generated/gd_core/gd_core_bg.wasm"));
+const engine = () => loadStudies(readFileSync("src/wasm/generated/talyon_core/talyon_core_bg.wasm"));
 
 describe("the engine's studies", () => {
   it("draws every listed study, one value for each candle", async () => {

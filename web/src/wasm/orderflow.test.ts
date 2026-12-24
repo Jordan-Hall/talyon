@@ -10,7 +10,7 @@ import { footprint, mergeBars, OrderflowDeviceSession, volumeProfile } from "./o
 import { loadExecutionPolicy } from "./policy";
 
 beforeAll(async () => {
-  await loadExecutionPolicy(Uint8Array.from(await readFile(new URL("./generated/gd_core/gd_core_bg.wasm", import.meta.url))));
+  await loadExecutionPolicy(Uint8Array.from(await readFile(new URL("./generated/talyon_core/talyon_core_bg.wasm", import.meta.url))));
 });
 
 const bars = (): BarFrame[] => {

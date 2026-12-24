@@ -106,16 +106,8 @@ impl NexusVolHead {
 pub fn forecast_vol_v2(symbol: &str, tf_seconds: i64, bars: &[Bar]) -> Option<f64> {
     static V2: OnceLock<Option<HashMap<String, NexusVolEntry>>> = OnceLock::new();
     let map = V2.get_or_init(|| {
-        let mut paths = Vec::with_capacity(2);
-        if let Ok(dir) =
-            std::env::var("TALYON_MODELS_DIR").or_else(|_| std::env::var("GD_MODELS_DIR"))
-        {
-            if !dir.trim().is_empty() {
-                paths.push(std::path::PathBuf::from(dir.trim()).join("nexus_vol_v2.json"));
-            }
-        }
-        paths.push(std::path::PathBuf::from("data/models/nexus_vol_v2.json"));
-        for p in paths {
+        for dir in crate::market_models::candidate_models_dirs() {
+            let p = dir.join("nexus_vol_v2.json");
             if let Ok(raw) = std::fs::read_to_string(&p) {
                 if let Ok(parsed) = serde_json::from_str::<HashMap<String, NexusVolEntry>>(&raw) {
                     return Some(parsed);

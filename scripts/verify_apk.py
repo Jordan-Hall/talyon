@@ -57,7 +57,7 @@ def verify_apk(path: Path, page_size: int = 16384) -> dict[str, Any]:
         if len(names) != len(set(names)):
             raise ValueError("APK contains duplicate ZIP entries")
         for abi in MACHINES:
-            expected = f"lib/{abi}/libgd_core.so"
+            expected = f"lib/{abi}/libtalyon_core.so"
             if expected not in names:
                 raise ValueError(f"Missing native engine: {expected}")
         for item in apk.infolist():

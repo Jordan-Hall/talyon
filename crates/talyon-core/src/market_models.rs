@@ -1587,10 +1587,79 @@ pub fn builtin_verified_rules() -> Vec<DiscoveredRule> {
     ]
 }
 
+/// Ordered candidate directories containing Talyon's verified AI model assets
+/// (`manifest.json`, `nexus_router.json`, `trade_lm.json`, `markets/*.json`, `futures/*.json`).
+///
+/// Priority:
+/// 1. Explicit `TALYON_MODELS_DIR` or `GD_MODELS_DIR` environment variable
+/// 2. `data/models` (working directory)
+/// 3. `web/public/models` (bundled verified models in the repository/workspace)
+/// 4. Workspace-relative `../../data/models` and `../../web/public/models` (for tests/binaries run from crate subdirs)
+#[cfg(not(target_arch = "wasm32"))]
+pub fn candidate_models_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::with_capacity(6);
+    if let Ok(dir) = std::env::var("TALYON_MODELS_DIR").or_else(|_| std::env::var("GD_MODELS_DIR")) {
+        let trimmed = dir.trim();
+        if !trimmed.is_empty() {
+            dirs.push(std::path::PathBuf::from(trimmed));
+        }
+    }
+    for rel in ["data/models", "web/public/models"] {
+        let p = std::path::PathBuf::from(rel);
+        if !dirs.contains(&p) {
+            dirs.push(p);
+        }
+    }
+    let manifest_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for rel in ["data/models", "web/public/models"] {
+        let p = manifest_root.join(rel);
+        if !dirs.contains(&p) {
+            dirs.push(p);
+        }
+    }
+    dirs
+}
+
+/// Resolve the active models directory: honors explicit `TALYON_MODELS_DIR`/`GD_MODELS_DIR`
+/// first, then falls back cleanly to whichever of `data/models` or bundled `web/public/models`
+/// exists on disk.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn resolve_models_dir() -> std::path::PathBuf {
+    if let Ok(dir) = std::env::var("TALYON_MODELS_DIR").or_else(|_| std::env::var("GD_MODELS_DIR")) {
+        let trimmed = dir.trim();
+        if !trimmed.is_empty() {
+            return std::path::PathBuf::from(trimmed);
+        }
+    }
+    let candidates = candidate_models_dirs();
+    for dir in &candidates {
+        if dir.is_dir() {
+            return dir.clone();
+        }
+    }
+    std::path::PathBuf::from("web/public/models")
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_per_market_model(models_dir: &Path, symbol: &str) -> Option<Arc<PerMarketModel>> {
     let sym = normalize_symbol(symbol);
-    MARKET_MODELS.get(&models_dir.join("markets").join(format!("{sym}.json")))
+    let primary = models_dir.join("markets").join(format!("{sym}.json"));
+    if let Some(m) = MARKET_MODELS.get(&primary) {
+        return Some(m);
+    }
+    // If the caller passed a default/non-existent dir, fall back cleanly to bundled candidates
+    // only when no explicit env override was provided.
+    if std::env::var("TALYON_MODELS_DIR").is_err() && std::env::var("GD_MODELS_DIR").is_err() {
+        for dir in candidate_models_dirs() {
+            if dir == models_dir {
+                continue;
+            }
+            if let Some(m) = MARKET_MODELS.get(&dir.join("markets").join(format!("{sym}.json"))) {
+                return Some(m);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(not(target_arch = "wasm32"))]

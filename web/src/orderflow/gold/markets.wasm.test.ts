@@ -9,7 +9,7 @@ import { unitName } from "../words";
 import { contractWords, goldEngine, type GoldEngineModule } from "./engine";
 import { CME_MARKETS, GOLD, marketFor, rootFor } from "./markets";
 
-const wasm = async () => loadExecutionPolicy(Uint8Array.from(await readFile(new URL("../../wasm/generated/gd_core/gd_core_bg.wasm", import.meta.url))));
+const wasm = async () => loadExecutionPolicy(Uint8Array.from(await readFile(new URL("../../wasm/generated/talyon_core/talyon_core_bg.wasm", import.meta.url))));
 
 describe("the markets a member's own data covers", () => {
   it("are the engine's", async () => {

@@ -82,6 +82,11 @@ export function evaluate_chart_script(input_json: string): string;
 export function evaluate_chart_study(input_json: string): string;
 
 /**
+ * Unified pure-Rust on-device AI entrypoint for Browser WASM, Android JNI, iOS C-FFI & Desktop.
+ */
+export function evaluate_edge_ai(input_json: string): string;
+
+/**
  * Pre-reservation checks only. Hosts must establish authority and book
  * completeness and enforce the shared cap before atomic reservation/dispatch.
  */
@@ -168,6 +173,7 @@ export interface InitOutput {
     readonly evaluate_chart_markup: (a: number, b: number, c: number) => void;
     readonly evaluate_chart_script: (a: number, b: number, c: number) => void;
     readonly evaluate_chart_study: (a: number, b: number, c: number) => void;
+    readonly evaluate_edge_ai: (a: number, b: number, c: number) => void;
     readonly evaluate_entry_preflight: (a: number, b: number, c: number) => void;
     readonly evaluate_execution_policy: (a: number, b: number, c: number) => void;
     readonly evaluate_market_structure: (a: number, b: number, c: number) => void;

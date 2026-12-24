@@ -13,7 +13,7 @@ export type ExecutionPolicyResult =
 /** Shared Rust arithmetic only; it does not verify accounts or authorize orders. */
 export const loadExecutionPolicy = moduleOnce(async (input?: WasmInput) => {
   try {
-    const module = await import('./generated/gd_core/gd_core.js');
+    const module = await import('./generated/talyon_core/talyon_core.js');
     await module.default(input === undefined ? undefined : { module_or_path: input });
     return module;
   } catch {

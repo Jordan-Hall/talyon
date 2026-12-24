@@ -17,7 +17,7 @@ import { GoldRunner } from "./runner";
 
 let engine: GoldEngine;
 beforeAll(async () => {
-  const m = await loadExecutionPolicy(Uint8Array.from(await readFile(new URL("../../wasm/generated/gd_core/gd_core_bg.wasm", import.meta.url))));
+  const m = await loadExecutionPolicy(Uint8Array.from(await readFile(new URL("../../wasm/generated/talyon_core/talyon_core_bg.wasm", import.meta.url))));
   engine = goldEngine(m as unknown as GoldEngineModule);
 });
 

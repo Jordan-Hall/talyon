@@ -1,4 +1,4 @@
-module GDCore {
-    header "gd_core.h"
+module TalyonCore {
+    header "talyon_core.h"
     export *
 }

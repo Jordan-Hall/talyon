@@ -1774,14 +1774,9 @@ async fn analyze_live_research(
     }
 }
 
-/// Serve the latest 50-stock ChebyKAN cross-sectional alpha ranker report (`data/models/futures/cross_sectional_ranker.json`).
+/// Serve the latest 50-stock ChebyKAN cross-sectional alpha ranker report (`futures/cross_sectional_ranker.json`).
 async fn get_cross_sectional_ranker() -> Response {
-    let models_dir = std::env::var("TALYON_MODELS_DIR")
-        .or_else(|_| std::env::var("GD_MODELS_DIR"))
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("data/models"));
+    let models_dir = crate::market_models::resolve_models_dir();
     let path = models_dir.join("futures").join("cross_sectional_ranker.json");
     match std::fs::read_to_string(&path)
         .ok()

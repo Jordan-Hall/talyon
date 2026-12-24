@@ -68,7 +68,7 @@ def verify_apk(path: Path, abis: tuple[str, ...] = tuple(MACHINES)) -> dict[str,
         if len(names) != len(set(names)):
             raise ValueError("duplicate APK ZIP entries")
         for abi in abis:
-            member = f"lib/{abi}/libgd_core.so"
+            member = f"lib/{abi}/libtalyon_core.so"
             try:
                 info = archive.getinfo(member)
             except KeyError as error:

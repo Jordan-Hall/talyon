@@ -1,5 +1,5 @@
 import Foundation
-import GDCore
+import TalyonCore
 
 /// Uses the same pure Rust studies as the Android chart, without a running engine.
 enum LocalChartStudies {

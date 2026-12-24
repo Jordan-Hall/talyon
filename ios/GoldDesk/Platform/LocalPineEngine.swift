@@ -1,6 +1,6 @@
 import DeskKit
 import Foundation
-import GDCore
+import TalyonCore
 
 /// Swift wrapper over gd-core's C FFI (`gd_pine_run`, `gd_pine_backtest`, `gd_study_catalog`, `gd_study_compute`).
 /// Runs the exact same Rust Pine v4/v5/v6 VM, dual-mode backtester, and 34+ TA studies as Android & Web.

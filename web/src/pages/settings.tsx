@@ -30,6 +30,12 @@ export function SettingsPage({ appearance }: { appearance: ReactNode }) {
             <Link to="/trade/local">MT5 accounts</Link>
             <span className="muted small">Log in to an MT5 account in this browser, or switch account.</span>
           </li>
+          <li>
+            <Link to="/ai">AI Desk &amp; Data Provider Keys</Link>
+            <span className="muted small">
+              Nexus-MoE Router, offline TradeLM v5 WASM chat, Live Drift Guard, and Brand / BYOK API keys (Finnhub, FRED, AlphaVantage).
+            </span>
+          </li>
         </ul>
       </section>
       <section className="panel settings-section" aria-labelledby="settings-account">
