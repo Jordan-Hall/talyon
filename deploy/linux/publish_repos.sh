@@ -87,7 +87,7 @@ export GNUPGHOME=/tmp/gnupg
 mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
 gpg --batch --import /keys/private.asc >/dev/null 2>&1
 
-# The app itself, and a small launcher that starts it. Without the app beside it the launcher opens the website.
+# The app itself, and a small launcher that starts it. Without the app beside it, or where the app cannot run, the launcher opens the website.
 STAGE=/tmp/stage
 # The address a package manager shows as its maintainer: packages@ the website.
 MAIL="packages@${WEB_URL#https://}"
@@ -102,8 +102,12 @@ install -m 644 /app/app-icon.png "$STAGE/usr/share/icons/hicolor/1024x1024/apps/
 cat > "$STAGE/usr/bin/trading-field-guide" <<EOF
 #!/usr/bin/env sh
 # Talyon Desktop Launcher (v${VERSION})
-if [ -x /usr/lib/trading-field-guide/tfg-desktop ]; then
-  exec /usr/lib/trading-field-guide/tfg-desktop "\$@"
+APP=/usr/lib/trading-field-guide/tfg-desktop
+if [ -x "\$APP" ]; then
+  if ! LC_ALL=C ldd "\$APP" 2>&1 | grep -q "not found"; then
+    exec "\$APP" "\$@"
+  fi
+  echo "This system is too old for the app, or GTK 4 and libadwaita 1.5 are missing. Opening the website instead." >&2
 fi
 URL="$WEB_URL/chart"
 for browser in google-chrome chromium chromium-browser brave-browser microsoft-edge; do
@@ -174,7 +178,12 @@ Summary:        Talyon — Multi-Asset Trading & Training Desktop App
 License:        Proprietary
 URL:            ${WEB_URL}
 BuildArch:      x86_64
-Requires:       xdg-utils, gtk4 >= 4.12, libadwaita >= 1.5
+# Only recommended, by library name (openSUSE names the packages differently): a hard need that an old
+# system cannot meet makes dnf refuse every other update too. The launcher opens the website there.
+AutoReq:        no
+Requires:       xdg-utils
+Recommends:     libgtk-4.so.1()(64bit)
+Recommends:     libadwaita-1.so.0()(64bit)
 
 %description
 Real-time tick-by-tick charts, anonymous practice desk, and structured risk-first trading academy.
