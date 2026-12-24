@@ -4,15 +4,17 @@ import { useCallback, useEffect, useState } from "react";
 
 import { nullable, object, str, withDefault } from "../api/decode";
 import { friendlyError, Problem } from "../api/http";
+import { nativeSocketCapability } from "../api/native-socket";
 import { PaperApi, type PaperAccount } from "../api/paper";
 import { accountKind, accountLabel, type DeskAccount } from "../api/paper-desk";
 import { useApp } from "../app/context";
-import { navigate } from "../app/router";
+import { Link, navigate } from "../app/router";
 import { siteOf } from "../api/types";
 import { ArmedAccounts } from "../trading/ArmedAccounts";
 import { useDesk, useDeskLive, type AccountsView } from "../trading/desk";
 import { automates, loginProblem } from "../trading/desk-store";
 import { formatMoney } from "../trading/format";
+import { DEFAULT_LOCAL_RELAY_URL, readLocalRelayUrl, writeLocalRelayUrl } from "../trading/local-relay";
 import { ErrorNote, Field, useSubmit } from "../ui/ui";
 import { Sheet } from "../ui/Sheet";
 import { Mt5ServerPicker, type PickedServer } from "./Mt5ServerPicker";
@@ -202,13 +204,87 @@ const Mode = ({ mode, onMode, words }: { mode: "demo" | "real"; onMode: (m: "dem
 
 /** The password box, and a one-time code for the brokers that ask for one. */
 function Secrets({ password, otp, onPassword, onOtp }: { password: string; otp: string; onPassword: (v: string) => void; onOtp: (v: string) => void }) {
+  const { desk } = useDesk();
+  const direct = nativeSocketCapability().available;
+  const [savedRelay, setSavedRelay] = useState<string | null>(() => readLocalRelayUrl());
+  const [relayDraft, setRelayDraft] = useState(() => readLocalRelayUrl() ?? "");
+  const [relayError, setRelayError] = useState<string | null>(null);
+
+  const saveRelay = () => {
+    setRelayError(null);
+    try {
+      const next = writeLocalRelayUrl(relayDraft);
+      setSavedRelay(next);
+      setRelayDraft(next ?? "");
+    } catch (e) {
+      setRelayError(friendlyError(e));
+    }
+  };
+  const clearRelay = () => {
+    setRelayError(null);
+    writeLocalRelayUrl("");
+    setSavedRelay(null);
+    setRelayDraft("");
+  };
+
   return (
     <>
       <Field label="MT5 password" type="password" autoComplete="off" required value={password} onValue={onPassword} />
       <details><summary>My broker asks for a one-time code</summary><Field label="One-time code" inputMode="numeric" autoComplete="off" value={otp} onValue={onOtp} /></details>
-      <p className="muted small">
-        A browser cannot reach a broker by itself, so the encrypted connection passes through our server. It cannot read your password or orders.
-      </p>
+      {direct ? (
+        <p className="muted small">
+          This installed app connects straight to your broker with no relay in between. Read-only investor passwords also work if you want to check your account first.
+        </p>
+      ) : (
+        <>
+          <p className="muted small">
+            {savedRelay ? (
+              <>Using your local relay (<code>{savedRelay}</code>). Zero broker traffic passes through our server. </>
+            ) : (
+              <>Your password stays inside browser WebAssembly and is never sent in an HTTP request. Because browsers cannot open raw TCP sockets, encrypted bytes pass through a blind relay that cannot read your password or orders. </>
+            )}
+            Read-only investor passwords work too, or{" "}
+            <Link to="/app" onClick={() => desk.shut()}>
+              use the desktop, phone, or Chrome installed app
+            </Link>{" "}
+            for a direct connection with no relay at all.
+          </p>
+          <details open={Boolean(savedRelay)}>
+            <summary>Use my own local relay</summary>
+            <div className="stack">
+              <p className="muted small">
+                Run{" "}
+                <a href="/local-relay.mjs" download="local-relay.mjs">
+                  local-relay.mjs
+                </a>{" "}
+                with <code>node local-relay.mjs</code> on this device, then enter its loopback URL below so not even encrypted bytes cross our server.
+              </p>
+              <Field
+                label="Local relay URL"
+                type="url"
+                autoComplete="off"
+                placeholder={DEFAULT_LOCAL_RELAY_URL}
+                value={relayDraft}
+                onValue={(v) => {
+                  setRelayDraft(v);
+                  setRelayError(null);
+                }}
+              />
+              {relayError && <ErrorNote message={relayError} />}
+              <div className="row">
+                <button type="button" className="btn-secondary" onClick={saveRelay}>
+                  Save relay
+                </button>
+                {savedRelay && (
+                  <button type="button" className="btn-ghost" onClick={clearRelay}>
+                    Use default blind relay
+                  </button>
+                )}
+              </div>
+            </div>
+          </details>
+        </>
+      )}
     </>
   );
 }

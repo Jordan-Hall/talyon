@@ -544,6 +544,10 @@ pub async fn pkg_file(
         "application/x-apple-diskimage"
     } else if last_seg.ends_with(".exe") || last_seg.ends_with(".msi") {
         "application/vnd.microsoft.portable-executable"
+    } else if last_seg.ends_with(".swbn") {
+        "application/webbundle"
+    } else if last_seg.ends_with(".mjs") {
+        "text/javascript; charset=utf-8"
     } else if last_seg.ends_with(".repo")
         || matches!(last_seg, "Release" | "InRelease" | "Packages")
     {

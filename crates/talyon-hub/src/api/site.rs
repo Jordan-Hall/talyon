@@ -19,10 +19,11 @@ use super::{ApiError, ApiResult, State};
 use crate::hub::Hub;
 use crate::store;
 
-/// What the site may load: only its own files and the hub on the same
-/// origin. No frames, no inline script or style, and no plug-ins.
+/// What the site may load: only its own files, the hub on the same origin,
+/// and an optional user-run loopback relay on localhost/127.0.0.1. No frames,
+/// no inline script or style, and no plug-ins.
 pub const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; \
-font-src 'self'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+font-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:* ws://[::1]:* wss://127.0.0.1:* wss://localhost:* wss://[::1]:*; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 /// Paths that belong to the API or the staff page, never to the site: these
 /// and everything under them. (The watcher's `/signals/inbound` is the one

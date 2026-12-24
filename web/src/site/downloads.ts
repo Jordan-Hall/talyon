@@ -14,6 +14,15 @@ export interface DesktopManifest {
   trading?: boolean;
 }
 
+export interface IwaManifest {
+  brand?: string;
+  version: string;
+  size?: number;
+  url: string;
+  origin?: string;
+  sha256?: string;
+}
+
 export function useDesktop(system: Desktop | null, app: string | null): DesktopManifest | null {
   const [release] = useLoad(async () => {
     if (!system) return null;
@@ -28,6 +37,21 @@ export function useDesktop(system: Desktop | null, app: string | null): DesktopM
     return null;
   }, [system, app]);
   return release.state === "ready" && release.value?.system === system ? release.value.found : null;
+}
+
+export function useIwa(enabled: boolean, app: string | null): IwaManifest | null {
+  const [release] = useLoad(async () => {
+    if (!enabled) return null;
+    try {
+      const r = await fetch("/pkg/iwa/latest.json", { cache: "no-store" });
+      const found = r.ok ? ((await r.json()) as IwaManifest) : null;
+      if (found?.url && (!found.brand || found.brand === app)) return found;
+    } catch {
+      // Optional release feed.
+    }
+    return null;
+  }, [enabled, app]);
+  return release.state === "ready" ? release.value : null;
 }
 
 /** "TradingFieldGuide" from ".../TradingFieldGuide-macOS.zip". */

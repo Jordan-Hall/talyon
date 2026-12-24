@@ -144,7 +144,19 @@ export function LandingPage() {
     ],
     [
       "Can you see my broker password?",
-      "No. The Android app connects straight to your broker. A web browser can’t, so on the web your encrypted connection passes through our server, which can’t read your password or your orders.",
+      <>
+        No, and you can verify it yourself. Server-side broker login is disabled. In a normal browser tab, your password stays
+        inside browser WebAssembly, is cleared immediately after login, and is never sent in an HTTP request — open your browser’s
+        Network tab and you’ll only see the broker host/port and encrypted binary frames. Want zero relay at all? Use the{" "}
+        <Link to="/app">desktop, Android, or Chrome installed app</Link> (direct TCP straight to your broker), run the local relay
+        script on your own PC, or test first with a read-only investor password.
+        {site.partners && (
+          <>
+            {" "}
+            <a href={CODE_URL}>The wire protocol code is public</a>.
+          </>
+        )}
+      </>,
     ],
     ["Will it place trades by itself?", "Only if you tell it to. For each signal channel you pick one: just show me, ask me first, or trade it for me. A strategy only trades once you switch it on."],
     [

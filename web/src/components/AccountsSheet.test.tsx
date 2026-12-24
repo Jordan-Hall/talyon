@@ -138,3 +138,18 @@ it("makes a paper account where every account is made", async () => {
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create and use it" })); });
   expect(screen.getByRole("alert").textContent).toMatch(/The balance must be between/);
 });
+
+it("lets power users save a local loopback relay and rejects remote relay URLs", async () => {
+  await open({ at: "login", id: 12 });
+  expect(screen.getByRole("link", { name: /desktop, phone, or Chrome installed app/i })).toBeTruthy();
+  expect(screen.getByText(/Read-only investor passwords work too/i)).toBeTruthy();
+  type("Local relay URL", "wss://remote.example:443");
+  fireEvent.click(screen.getByRole("button", { name: "Save relay" }));
+  expect(screen.getByRole("alert").textContent).toMatch(/127\.0\.0\.1, localhost/);
+  type("Local relay URL", "ws://127.0.0.1:9443/");
+  fireEvent.click(screen.getByRole("button", { name: "Save relay" }));
+  expect(window.localStorage.getItem("talyon.localRelayUrl")).toBe("ws://127.0.0.1:9443");
+  expect(screen.getByText(/Using your local relay/i)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Use default blind relay" }));
+  expect(window.localStorage.getItem("talyon.localRelayUrl")).toBeNull();
+});

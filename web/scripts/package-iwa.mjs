@@ -25,9 +25,10 @@ function insideRoot(path) {
   return local === '' || (local !== '..' && !local.startsWith('..' + sep) && !isAbsolute(local));
 }
 const mime = new Map([
-  ['.html','text/html'], ['.js','text/javascript'], ['.css','text/css'], ['.wasm','application/wasm'],
+  ['.html','text/html'], ['.js','text/javascript'], ['.mjs','text/javascript'], ['.css','text/css'], ['.wasm','application/wasm'],
   ['.svg','image/svg+xml'], ['.png','image/png'], ['.jpg','image/jpeg'], ['.jpeg','image/jpeg'],
-  ['.webp','image/webp'], ['.woff2','font/woff2'], ['.woff','font/woff'], ['.json','application/json'],
+  ['.webp','image/webp'], ['.ico','image/x-icon'], ['.woff2','font/woff2'], ['.woff','font/woff'],
+  ['.json','application/json'], ['.webmanifest','application/manifest+json'], ['.txt','text/plain'],
 ]);
 const resources = [];
 async function collect(directory) {

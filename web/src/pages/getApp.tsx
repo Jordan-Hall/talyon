@@ -9,13 +9,13 @@ import { useApp } from "../app/context";
 import { Link } from "../app/router";
 import { isHouse } from "../brand/house";
 import { MiniCandles } from "../site/candles";
-import { fileStem, isLinuxApp, useDesktop, type DesktopManifest } from "../site/downloads";
-import { Handset, SitePage } from "../site/SitePage";
+import { fileStem, isLinuxApp, useDesktop, useIwa, type DesktopManifest, type IwaManifest } from "../site/downloads";
+import { CODE_URL, Handset, SitePage } from "../site/SitePage";
 import phoneChart from "../site/img/phone-chart.webp";
 import phoneTrades from "../site/img/phone-trades.webp";
 import { ErrorNote, Loading, useLoad } from "../ui/ui";
 
-export type PlatformId = "android" | "windows" | "macos" | "linux" | "ios" | "other";
+export type PlatformId = "android" | "windows" | "macos" | "linux" | "ios" | "iwa" | "other";
 type Device = Exclude<PlatformId, "other">;
 
 export function detectPlatform(userAgent: string): PlatformId {
@@ -236,12 +236,48 @@ function LinuxPanel({ pkg, found }: { pkg: string; found: DesktopManifest | null
 
 const ownApp = (found: DesktopManifest | null) => (found?.trading ? "Its own app" : "Its own app. Broker accounts are view only");
 
+function IwaPanel({ files, found }: { files: string; found: IwaManifest | null }) {
+  const { brand } = useApp();
+  const { name } = siteOf(brand);
+  return (
+    <Panel
+      title="Chrome installed app (direct TCP, no relay)."
+      lead={`A signed Web Bundle (.swbn) for Chrome or Edge on desktop. It opens a raw TCP socket straight from Chrome to your MT5 broker via Direct Sockets — zero broker traffic touches ${name}’s servers, and the bundle is cryptographically signed.`}
+      steps={
+        <ol className="st-steps">
+          <li>Download the signed <code>.swbn</code> file below.</li>
+          <li>In Chrome, enable <code>chrome://flags/#enable-isolated-web-apps</code> and relaunch.</li>
+          <li>Open <code>chrome://web-app-internals</code> and install the downloaded <code>.swbn</code> file under “Install IWA from Signed Web Bundle”.</li>
+        </ol>
+      }
+    >
+      <a className="st-btn" href={found?.url || `/pkg/iwa/${files}.swbn`} download>
+        Download Chrome IWA (.swbn)
+      </a>
+      <p className="st-s">
+        {found?.version && `${version(found.version, found.size)}. `}Desktop Chrome, Edge, or Brave (Chromium).
+      </p>
+      {found?.origin && (
+        <p className="st-s">
+          Signed bundle origin: <code>{found.origin}</code>
+        </p>
+      )}
+      {found?.sha256 && (
+        <p className="st-s">
+          SHA-256: <code>{found.sha256}</code>
+        </p>
+      )}
+    </Panel>
+  );
+}
+
 const DEVICE_NAMES: Record<Device, string> = {
   android: "Android phone",
   ios: "iPhone or iPad",
   windows: "Windows",
   macos: "Mac",
   linux: "Linux",
+  iwa: "Chrome (no relay)",
 };
 
 export function GetAppPage() {
@@ -249,7 +285,7 @@ export function GetAppPage() {
   const site = siteOf(brand);
   const { name } = site;
   const pkg = site.package && site.package_files ? { pkg: site.package, files: site.package_files } : null;
-  const devices: Device[] = pkg ? ["android", "ios", "windows", "macos", "linux"] : ["android", "ios"];
+  const devices: Device[] = pkg ? ["android", "ios", "windows", "macos", "linux", "iwa"] : ["android", "ios"];
   const [device, setDevice] = useState<Device>(() => {
     const asked = new URLSearchParams(window.location.search).get("os") ?? detectPlatform(navigator.userAgent);
     return devices.find((d) => d === asked) ?? "android";
@@ -275,13 +311,16 @@ export function GetAppPage() {
   const windows = useDesktop("windows", site.app);
   const linux = useDesktop("linux", site.app);
   const mac = useDesktop(device === "macos" ? device : null, site.app);
+  const iwa = useIwa(Boolean(pkg), site.app);
   const desktop = device === "windows" ? windows : device === "linux" ? linux : mac;
   const android = release.state === "ready" && release.value.app ? release.value : null;
   // The Android feed says what its app is called; one from before it did was built under the package's name.
   const built =
     device === "android"
       ? android && pkg && (android.app?.app_name || words(pkg.pkg))
-      : pkg && (desktop ? fileStem(desktop.url) : pkg.files);
+      : device === "iwa"
+        ? null
+        : pkg && (desktop ? fileStem(desktop.url) : pkg.files);
   const earlier = built ? earlierName(built, name) : null;
   const start = user ? "/trade" : "/chart";
   const browser = (
@@ -290,7 +329,8 @@ export function GetAppPage() {
     </Link>
   );
   const rows: [string, string, string][] = [
-    ["Any browser", `Charts, trading${site.training ? " and training" : ""}, nothing to install`, "Encrypted, through our server, which can’t read it"],
+    ["Any browser", `Charts, trading${site.training ? " and training" : ""}, nothing to install`, "Encrypted in browser WASM (blind relay or your own local relay)"],
+    ...(pkg ? ([["Chrome installed app (IWA)", "Signed web bundle with Direct Sockets", "Straight from Chrome (no relay)"]] as [string, string, string][]) : []),
     ...(android ? ([["Android", "Its own app", "Straight from your phone"]] as [string, string, string][]) : []),
     ...(pkg
       ? ([
@@ -385,12 +425,55 @@ export function GetAppPage() {
           {device === "windows" && pkg && <WindowsPanel files={pkg.files} found={desktop} />}
           {device === "macos" && pkg && <MacPanel {...pkg} found={desktop} />}
           {device === "linux" && pkg && <LinuxPanel pkg={pkg.pkg} found={linux} />}
+          {device === "iwa" && pkg && <IwaPanel files={pkg.files} found={iwa} />}
         </div>
         {earlier && device !== "ios" && (
           <p className="st-p">
             The downloads still have our earlier name on them, so look for <strong>{earlier}</strong> once it’s installed.
           </p>
         )}
+      </section>
+
+      <section className="st-wrap st-gap st-stack-wide" id="broker-privacy">
+        <div className="st-split is-even">
+          <div className="st-stack">
+            <h2 className="st-h2">How your broker login stays private</h2>
+            <p className="st-p">
+              Server-side broker login is disabled. Every MT5 handshake, encryption key, and order signature runs on your own
+              device — inside the native app or inside browser WebAssembly — and your password is cleared from memory the moment
+              it is used.
+            </p>
+            <p className="st-p">
+              You can check this yourself in your browser’s DevTools Network tab: no HTTP request ever contains your MT5 password,
+              and only the broker host/port plus encrypted binary frames leave the tab. You can also test first with a read-only
+              investor password or the built-in practice account.
+              {site.partners && (
+                <>
+                  {" "}
+                  <a href={CODE_URL}>Inspect the public source code</a>.
+                </>
+              )}
+            </p>
+          </div>
+          <div className="st-stack">
+            <h3 className="st-h3">Want zero bytes crossing our server from any browser?</h3>
+            <p className="st-p">
+              Download our tiny, zero-dependency local loopback relay (
+              <a href="/local-relay.mjs" download="local-relay.mjs">
+                local-relay.mjs
+              </a>
+              ), run it on your own machine, and enter <code>ws://127.0.0.1:9443</code> under “Use my own local relay” in the MT5
+              login dialog.
+            </p>
+            <Command
+              text={
+                /^https:\/\/([^/]+\.)?talyontrading\.com$/i.test(window.location.origin)
+                  ? "node local-relay.mjs"
+                  : `node local-relay.mjs --allow-origin ${window.location.origin}`
+              }
+            />
+          </div>
+        </div>
       </section>
 
       <section className="st-wrap st-gap st-end st-stack-wide">

@@ -11,6 +11,7 @@ import { paperParts, PaperSession, type DeskAccount } from "../api/paper-desk";
 import { jsonObjectDecoder, statusDecoder, Trading } from "../api/trading";
 import type { TradingMethod, TradingRuntime } from "../api/trading-worker";
 import type { Decoder } from "../api/decode";
+import { buildLocalRelayWsUrl, readLocalRelayUrl } from "./local-relay";
 import { nativeConnections, type NativeEndpoint } from "./mt5-accounts";
 
 export type DeskLink =
@@ -64,6 +65,8 @@ export function openNativeDesk(hub: Hub): OpenDesk {
       createCodec: (l, p, profile) => nativeReadCodec(module, l, p, profile),
       createDecoder: () => new module.NativeFrameDecoder(),
       tunnelConnect: async (host, port) => {
+        const localRelay = readLocalRelayUrl();
+        if (localRelay) return buildLocalRelayWsUrl(localRelay, host, port);
         const { path } = await hub.call("/v1/trading/tunnel-ticket", ticketAnswer, { method: "POST", body: { host, port } });
         return `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}${path}`;
       },
