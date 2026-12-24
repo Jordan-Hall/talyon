@@ -1,5 +1,6 @@
-// Get the app: Android from the hub's own release feed, the desktop launchers
-// (the website in its own window), and what an iPhone can do today.
+// Get the app: Android from the hub's own release feed, the Windows and Linux
+// apps, the Mac launcher (the website in its own window), and what an iPhone
+// can do today.
 
 import { useState, type ReactNode } from "react";
 
@@ -8,7 +9,7 @@ import { useApp } from "../app/context";
 import { Link } from "../app/router";
 import { isHouse } from "../brand/house";
 import { MiniCandles } from "../site/candles";
-import { fileStem, useDesktop, type DesktopManifest } from "../site/downloads";
+import { fileStem, isLinuxApp, useDesktop, type DesktopManifest } from "../site/downloads";
 import { Handset, SitePage } from "../site/SitePage";
 import phoneChart from "../site/img/phone-chart.webp";
 import phoneTrades from "../site/img/phone-trades.webp";
@@ -41,7 +42,7 @@ type LinuxTab = "quick" | "apt" | "dnf" | "arch";
 const LINUX_TABS: [LinuxTab, string][] = [
   ["quick", "One line"],
   ["apt", "Ubuntu and Debian"],
-  ["dnf", "Fedora and RHEL"],
+  ["dnf", "Fedora"],
   ["arch", "Arch"],
 ];
 
@@ -200,12 +201,19 @@ function MacPanel({ files, pkg, found }: { files: string; pkg: string; found: De
   );
 }
 
-function LinuxPanel({ pkg }: { pkg: string }) {
+function LinuxPanel({ pkg, found }: { pkg: string; found: DesktopManifest | null }) {
+  const real = isLinuxApp(found);
   const [tab, setTab] = useState<LinuxTab>("quick");
   return (
     <Panel
-      title="One line, then it’s in your menu."
-      lead="It opens the website in its own window and updates with the rest of your system. The full Linux app is being built."
+      title={real ? "A real Linux app." : "One line, then it’s in your menu."}
+      lead={
+        !real
+          ? "It opens the website in its own window and updates with the rest of your system. The full Linux app is being built."
+          : found?.trading
+            ? "It connects to your MT5 broker straight from your PC, can place real trades, and updates with the rest of your system."
+            : "It connects to your MT5 broker straight from your PC and updates with the rest of your system. Your broker accounts are view only in it for now, so place real trades in the browser or on Android."
+      }
     >
       <div className="st-chips" role="group" aria-label="Your Linux">
         {LINUX_TABS.map(([id, label]) => (
@@ -215,10 +223,18 @@ function LinuxPanel({ pkg }: { pkg: string }) {
         ))}
       </div>
       <Command key={tab} text={linuxCommands(window.location.origin, pkg)[tab]} />
+      {real && (
+        <p className="st-s">
+          Version {found.version}. Needs a 64-bit Intel or AMD PC with Ubuntu 24.04, Debian 13, Fedora 42 or newer, or an up-to-date Arch or openSUSE. On
+          anything older, use the website.
+        </p>
+      )}
       {tab === "arch" && <p className="st-s">The Arch package isn’t signed. The Ubuntu and Debian one is.</p>}
     </Panel>
   );
 }
+
+const ownApp = (found: DesktopManifest | null) => (found?.trading ? "Its own app" : "Its own app. Broker accounts are view only");
 
 const DEVICE_NAMES: Record<Device, string> = {
   android: "Android phone",
@@ -257,8 +273,9 @@ export function GetAppPage() {
     [hub, site.app, brand.id],
   );
   const windows = useDesktop("windows", site.app);
-  const other = useDesktop(device === "macos" || device === "linux" ? device : null, site.app);
-  const desktop = device === "windows" ? windows : other;
+  const linux = useDesktop("linux", site.app);
+  const mac = useDesktop(device === "macos" ? device : null, site.app);
+  const desktop = device === "windows" ? windows : device === "linux" ? linux : mac;
   const android = release.state === "ready" && release.value.app ? release.value : null;
   // The Android feed says what its app is called; one from before it did was built under the package's name.
   const built =
@@ -275,7 +292,17 @@ export function GetAppPage() {
   const rows: [string, string, string][] = [
     ["Any browser", `Charts, trading${site.training ? " and training" : ""}, nothing to install`, "Encrypted, through our server, which can’t read it"],
     ...(android ? ([["Android", "Its own app", "Straight from your phone"]] as [string, string, string][]) : []),
-    ...(pkg ? ([["Windows", windows?.trading ? "Its own app" : "Its own app. Broker accounts are view only", "Straight from your PC"], ["Mac and Linux", "The website in its own window", "The same way as the browser"]] as [string, string, string][]) : []),
+    ...(pkg
+      ? ([
+          ["Windows", ownApp(windows), "Straight from your PC"],
+          ...(isLinuxApp(linux)
+            ? [
+                ["Linux", ownApp(linux), "Straight from your PC"],
+                ["Mac", "The website in its own window", "The same way as the browser"],
+              ]
+            : [["Mac and Linux", "The website in its own window", "The same way as the browser"]]),
+        ] as [string, string, string][])
+      : []),
     ["iPhone and iPad", "The website", "The same way as the browser"],
   ];
 
@@ -357,7 +384,7 @@ export function GetAppPage() {
           )}
           {device === "windows" && pkg && <WindowsPanel files={pkg.files} found={desktop} />}
           {device === "macos" && pkg && <MacPanel {...pkg} found={desktop} />}
-          {device === "linux" && pkg && <LinuxPanel pkg={pkg.pkg} />}
+          {device === "linux" && pkg && <LinuxPanel pkg={pkg.pkg} found={linux} />}
         </div>
         {earlier && device !== "ios" && (
           <p className="st-p">

@@ -224,6 +224,32 @@ it("says the Windows app can trade only when its release file does", async () =>
   expect(await screen.findByText(/the app for Android or Windows/)).toBeTruthy();
 });
 
+it("calls Linux a real app only from the version that is one", async () => {
+  const talyon = { ...plain, name: "Talyon", site: { ...site, name: "Talyon", package_files: "Talyon" } };
+  const publish = (more: object) =>
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      url === "/pkg/linux/latest.json"
+        ? new Response(JSON.stringify({ brand: "own", version: "1.3.0", url: "https://x.test/Talyon-x86_64.AppImage", size: 588, ...more }))
+        : new Response("{}", { status: 404 })));
+  publish({});
+  at("/app?os=linux", talyon);
+  expect(await screen.findByRole("heading", { name: "A real Linux app." })).toBeTruthy();
+  expect(screen.getByText(/view only in it for now/)).toBeTruthy();
+  // The file in the feed is the small one for old systems, so its size is not the app's.
+  expect(screen.getByText(/Version 1.3.0\. Needs .*Ubuntu 24.04/)).toBeTruthy();
+  expect(screen.getByRole("rowheader", { name: "Linux" })).toBeTruthy();
+  expect(screen.getByRole("rowheader", { name: "Mac" })).toBeTruthy();
+  cleanup();
+  publish({ trading: true });
+  at("/app?os=linux", talyon);
+  expect(await screen.findByText(/can place real trades/)).toBeTruthy();
+  cleanup();
+  publish({ version: "1.0.2" });
+  at("/app?os=linux", talyon);
+  expect(await screen.findByText(/The full Linux app is being built/)).toBeTruthy();
+  expect(screen.getByRole("rowheader", { name: "Mac and Linux" })).toBeTruthy();
+});
+
 it("judges the Android app's name by its own release file, not the desktop files", async () => {
   const talyon = { ...plain, name: "Talyon", site: { ...site, name: "Talyon", package: "trading-field-guide", package_files: "Talyon" } };
   const publish = (more: object) =>
