@@ -6221,7 +6221,7 @@ dependencies = [
 
 [[package]]
 name = "talyon"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "broker-wire",
  "talyon-alerts",
@@ -6242,7 +6242,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-ai-harness"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "futures",
  "reqwest 0.12.28",
@@ -6259,7 +6259,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-alerts"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6268,7 +6268,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-analytics"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6278,7 +6278,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-chart-gpu"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "serde",
@@ -6290,7 +6290,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-computer"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "futures",
  "reqwest 0.12.28",
@@ -6303,7 +6303,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-copier"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6313,7 +6313,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-core"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "android_logger",
  "async-trait",
@@ -6358,7 +6358,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-desktop-ffi"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "getrandom 0.3.4",
  "hex",
@@ -6388,7 +6388,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-exec-audit"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6396,7 +6396,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-hub"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "aes-gcm 0.10.3",
  "argon2",
@@ -6441,7 +6441,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-orderflow"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "serde",
@@ -6450,7 +6450,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-orders"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6460,7 +6460,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-otel"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "rand 0.8.8",
  "reqwest 0.12.28",
@@ -6472,7 +6472,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-pine"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6480,7 +6480,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-positions"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6490,7 +6490,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-propguard"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6498,7 +6498,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-scanner"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6507,7 +6507,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-script"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6516,7 +6516,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-sizing"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6524,7 +6524,7 @@ dependencies = [
 
 [[package]]
 name = "talyon-studies"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
