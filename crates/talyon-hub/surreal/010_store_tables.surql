@@ -1159,6 +1159,19 @@ DEFINE FIELD OVERWRITE fetched_ms ON snapshots TYPE int;
 -- CHECK (state IN ('ready','failed'))
 -- CHECK (size <= 5242880)
 
+-- ---- social_identities (key: [user_id, provider]) ----
+DEFINE TABLE OVERWRITE social_identities SCHEMAFULL;
+DEFINE FIELD OVERWRITE user_id ON social_identities TYPE int;
+DEFINE FIELD OVERWRITE tenant_id ON social_identities TYPE string;
+DEFINE FIELD OVERWRITE provider ON social_identities TYPE string;
+DEFINE FIELD OVERWRITE subject ON social_identities TYPE string;
+DEFINE FIELD OVERWRITE label ON social_identities TYPE string DEFAULT "";
+DEFINE FIELD OVERWRITE created_ms ON social_identities TYPE int;
+DEFINE FIELD OVERWRITE last_used_ms ON social_identities TYPE option<int>;
+DEFINE INDEX OVERWRITE social_identities_pk ON social_identities FIELDS user_id, provider UNIQUE;
+DEFINE INDEX OVERWRITE social_identities_subject ON social_identities FIELDS provider, subject UNIQUE;
+-- CHECK (provider IN ('google','facebook','x'))
+
 -- ---- speed_samples (key: integer record id) ----
 DEFINE TABLE OVERWRITE speed_samples SCHEMAFULL;
 DEFINE FIELD OVERWRITE user_id ON speed_samples TYPE int;
@@ -2079,6 +2092,18 @@ DEFINE EVENT OVERWRITE fk_shared_chart_views_1 ON TABLE shared_chart_views WHEN 
 };
 DEFINE EVENT OVERWRITE fk_shared_chart_views_1_parent ON TABLE tenants WHEN $event = "DELETE" THEN {
     IF count(SELECT VALUE id FROM shared_chart_views WHERE tenant_id = record::id($before.id) LIMIT 1) > 0 { THROW "FOREIGN KEY constraint failed: shared_chart_views still points at tenants" };
+};
+DEFINE EVENT OVERWRITE fk_social_identities_0 ON TABLE social_identities WHEN ($event = "CREATE" OR ($event = "UPDATE" AND ($before.tenant_id != $after.tenant_id))) AND $after.tenant_id != NONE THEN {
+    IF count(SELECT VALUE id FROM tenants WHERE id = type::record('tenants', $after.tenant_id) LIMIT 1) = 0 { THROW "FOREIGN KEY constraint failed: social_identities.tenant_id -> tenants" };
+};
+DEFINE EVENT OVERWRITE fk_social_identities_0_parent ON TABLE tenants WHEN $event = "DELETE" THEN {
+    IF count(SELECT VALUE id FROM social_identities WHERE tenant_id = record::id($before.id) LIMIT 1) > 0 { THROW "FOREIGN KEY constraint failed: social_identities still points at tenants" };
+};
+DEFINE EVENT OVERWRITE fk_social_identities_1 ON TABLE social_identities WHEN ($event = "CREATE" OR ($event = "UPDATE" AND ($before.user_id != $after.user_id))) AND $after.user_id != NONE THEN {
+    IF count(SELECT VALUE id FROM users WHERE id = type::record('users', $after.user_id) LIMIT 1) = 0 { THROW "FOREIGN KEY constraint failed: social_identities.user_id -> users" };
+};
+DEFINE EVENT OVERWRITE fk_social_identities_1_parent ON TABLE users WHEN $event = "DELETE" THEN {
+    DELETE social_identities WHERE user_id = record::id($before.id);
 };
 DEFINE EVENT OVERWRITE fk_telegram_bot_versions_0 ON TABLE telegram_bot_versions WHEN ($event = "CREATE" OR ($event = "UPDATE" AND ($before.tenant_id != $after.tenant_id))) AND $after.tenant_id != NONE THEN {
     IF count(SELECT VALUE id FROM tenants WHERE id = type::record('tenants', $after.tenant_id) LIMIT 1) = 0 { THROW "FOREIGN KEY constraint failed: telegram_bot_versions.tenant_id -> tenants" };

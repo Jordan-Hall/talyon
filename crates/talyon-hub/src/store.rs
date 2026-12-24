@@ -706,6 +706,7 @@ pub fn require_password_change(c: &Connection, id: i64) -> Result<()> {
         ),
         params![id],
     )?;
+    crate::social::disconnect_all(c, id)?;
     crate::access_tokens::delete_all(c, id)
 }
 

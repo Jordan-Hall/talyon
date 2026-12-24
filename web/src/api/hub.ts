@@ -2,7 +2,7 @@
 // (android/.../hub/HubClient.kt), plus `GET /v1/site` and the history form of
 // `GET /v1/signals` (`before`, `channel`).
 
-import { array, object, unknownValue, type Decoder } from "./decode";
+import { array, object, str, unknownValue, type Decoder } from "./decode";
 import { HubError, imageDataUrl, request, requestText, seg, upload } from "./http";
 import { browserLock, localTokenStore, Session } from "./session";
 import { mt5SearchDecoder, nativeProfileDecoder, type Mt5Search, type NativeProfileBundle } from "../trading/mt5-accounts";
@@ -152,6 +152,18 @@ export class Hub {
       body: { mfa_token: mfaToken, method, code: code.trim() },
     });
     this.session.accept(tokens);
+  }
+
+  /** The provider's own sign-in page, for this browser. */
+  async socialStart(provider: string): Promise<string> {
+    return (await request(`/v1/auth/social/${encodeURIComponent(provider)}/start`, object({ url: str }), { method: "POST" })).url;
+  }
+
+  /** Back from the provider: signed in, or on to the second step. */
+  async socialFinish(): Promise<SignInResult> {
+    const result = await request("/v1/auth/social/finish", signInDecoder, { method: "POST" });
+    if (result.kind === "signed-in") this.session.accept(result.tokens);
+    return result;
   }
 
   async emailSignInCode(mfaToken: string): Promise<void> {

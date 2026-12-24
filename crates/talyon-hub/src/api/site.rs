@@ -177,13 +177,14 @@ pub async fn site(
 ) -> ApiResult<Json<Value>> {
     let host = request_host(&uri, &headers).ok_or_else(ApiError::not_found)?;
     let t = brand_for_host(&hub, &host)?.ok_or_else(ApiError::not_found)?;
-    Ok(Json(site_info(&hub, &t)))
+    Ok(Json(site_info(&hub, &t, &host)))
 }
 
 /// What the site is told about itself: `GET /v1/site`, and inside index.html.
-fn site_info(hub: &Hub, t: &store::Tenant) -> Value {
+fn site_info(hub: &Hub, t: &store::Tenant, host: &str) -> Value {
     let mut brand = super::brand::public_brand(t);
     brand["site"] = site_offer(hub, t);
+    brand["site"]["social"] = serde_json::json!(hub.social.offered(host));
     brand["broker_websocket_origins"] = serde_json::json!(hub.cfg.web.broker_websocket_origins);
     brand
 }
@@ -648,7 +649,7 @@ pub async fn fallback(AxState(hub): AxState<State>, req: Request) -> Response {
     let info = {
         let mut t = brand.clone();
         t.name = own_name;
-        site_info(&hub, &t)
+        site_info(&hub, &t, &host)
     };
     let root_name = root_host(&hub, &host, &brand.id);
     let site = SiteView {

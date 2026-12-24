@@ -77,6 +77,13 @@ export function TermsPage() {
         account or permanently erase your account and associated journal,
         charts, and linked account numbers.
       </p>
+      <p id="connected-accounts">
+        If you connect Google, Facebook or X to sign in, we keep that
+        account&rsquo;s id and the email address, name or handle it shows us,
+        and use them only to sign you in. We never post for you or read
+        anything else. To delete them, open Sign-in and security and press
+        Disconnect; erasing your account deletes them too.
+      </p>
 
       <div className="row-actions">
         {user ? (

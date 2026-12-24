@@ -54,3 +54,73 @@
   justify-self: start;
   padding: 10px 0;
 }
+/* Sign in with Google, Facebook or X. One neutral button for all three, so none stands out
+   above another; the colours are Google's own for its button, in both themes. */
+.auth-social {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+}
+.auth-or {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  color: var(--muted);
+}
+.auth-or::before,
+.auth-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.st .auth-provider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 10px 16px;
+  border: 1px solid #747775;
+  border-radius: 6px;
+  background: #fff;
+  color: #1f1f1f;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.st .auth-provider:hover {
+  background: #f2f2f2;
+}
+.st .auth-provider:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.auth-provider svg,
+.auth-mark svg {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.auth-connected {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.auth-connected p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* The marks are drawn for white. */
+.auth-mark {
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}

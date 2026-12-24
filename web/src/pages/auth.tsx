@@ -1,17 +1,18 @@
 // Sign in, the second sign-in step, create an account, what comes next, and
 // reset a password. The same accounts as the brand's apps: one login works in both.
 
-import { useEffect, useId, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 
 import "./auth.css";
 import { isHouse } from "../brand/house";
 import { SitePage } from "../site/SitePage";
 import mark from "../site/img/mark-dark.webp";
-import { siteOf, type Challenge, type MfaMethod } from "../api/types";
+import { siteOf, type Challenge, type MfaMethod, type SignInResult } from "../api/types";
 import { useApp } from "../app/context";
 import { takeReturn } from "../app/return-to";
 import { Link, navigate } from "../app/router";
 import { ErrorNote, Notice, useSubmit } from "../ui/ui";
+import { SocialSignIn } from "./social";
 
 const MIN_PASSWORD = 10;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -165,11 +166,11 @@ export function SignInPage() {
   const [password, setPassword] = useState("");
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const left = useLeft();
-  const { busy, error, submit } = useSubmit(async () => {
-    const result = await hub.signIn(email, password);
+  const next = useCallback((result: SignInResult) => {
     if (result.kind === "second-step") setChallenge(result.challenge);
     else navigate(takeReturn(), true);
-  });
+  }, []);
+  const { busy, error, submit } = useSubmit(async () => next(await hub.signIn(email, password)));
   const send = (e: FormEvent) => {
     e.preventDefault();
     left.all("email", "password");
@@ -206,6 +207,7 @@ export function SignInPage() {
           {busy ? "Signing in…" : "Sign in"}
         </button>
       </form>
+      <SocialSignIn onResult={next} />
       <p className="st-p auth-other">
         {brand.registration === "open" ? (
           <>
@@ -240,12 +242,12 @@ function SecondStep({ challenge, email, onRestart }: { challenge: Challenge; ema
   });
   const hint: Record<MfaMethod, string> = {
     totp: "The 6-digit code your authenticator app shows now.",
-    email: `The 6-digit code we email to ${email}.`,
+    email: `The 6-digit code we email to ${email || "you"}.`,
     recovery: "One of the codes you saved when you turned on two-step sign-in. Each works once.",
   };
 
   return (
-    <AuthPage title="Confirm it is you" intro={`One more step to sign in as ${email}.`}>
+    <AuthPage title="Confirm it is you" intro={email ? `One more step to sign in as ${email}.` : "One more step to sign in."}>
       {challenge.methods.length > 1 && (
         <fieldset className="choices">
           <legend>How do you want to confirm?</legend>
@@ -271,7 +273,7 @@ function SecondStep({ challenge, email, onRestart }: { challenge: Challenge; ema
           <button type="button" className="st-btn2" onClick={() => sender.submit()} disabled={sender.busy}>
             {sender.busy ? "Sending…" : sent ? "Send another code" : "Email me a code"}
           </button>
-          {sent && <Notice>We sent a code to {email}.</Notice>}
+          {sent && <Notice>We sent a code to {email || "the email on your account"}.</Notice>}
           <ErrorNote message={sender.error} />
         </div>
       )}

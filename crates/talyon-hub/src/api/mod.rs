@@ -43,6 +43,7 @@ mod privacy;
 mod scripts;
 mod security;
 pub mod site;
+mod social;
 mod stream;
 mod telegram_traders;
 pub mod telemetry;
@@ -413,6 +414,38 @@ pub fn routes(hub: Arc<Hub>) -> Routes {
         .add(p.clone(), "/v1/auth/forgot", Public, security::forgot)
         .add(p.clone(), "/v1/auth/reset", Public, security::reset)
         .add(p.clone(), "/v1/auth/mfa", Public, security::answer)
+        .add(
+            p.clone(),
+            "/v1/auth/social/:provider/start",
+            Public,
+            social::start,
+        )
+        .add(
+            g.clone(),
+            "/v1/auth/social/:provider/callback",
+            Public,
+            social::callback,
+        )
+        .add(p.clone(), "/v1/auth/social/finish", Public, social::finish)
+        .add(g.clone(), "/v1/me/social", SelfUser, social::status)
+        .add(
+            p.clone(),
+            "/v1/me/social/finish",
+            SelfUser,
+            social::connect_finish,
+        )
+        .add(
+            p.clone(),
+            "/v1/me/social/:provider/start",
+            SelfUser,
+            social::connect_start,
+        )
+        .add(
+            p.clone(),
+            "/v1/me/social/:provider/disconnect",
+            SelfUser,
+            social::disconnect,
+        )
         .add(
             p.clone(),
             "/v1/auth/mfa/email",
@@ -2012,6 +2045,13 @@ pub async fn make_user(
 
 /// Routes that need no capability, by design. Anything else must declare one.
 pub const OPEN_ROUTES: &[(&str, &str)] = &[
+    ("POST", "/v1/auth/social/:provider/start"),
+    ("GET", "/v1/auth/social/:provider/callback"),
+    ("POST", "/v1/auth/social/finish"),
+    ("GET", "/v1/me/social"),
+    ("POST", "/v1/me/social/finish"),
+    ("POST", "/v1/me/social/:provider/start"),
+    ("POST", "/v1/me/social/:provider/disconnect"),
     ("GET", "/health"),
     ("GET", "/admin"),
     ("GET", "/v1/site"),

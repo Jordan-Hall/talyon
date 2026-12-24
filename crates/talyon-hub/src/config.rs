@@ -325,6 +325,9 @@ pub struct WebConfig {
     /// Empty by default. CORS grants neither identity nor account permissions.
     #[serde(default)]
     pub installed_app_origins: Vec<crate::browser_policy::InstalledAppOrigin>,
+    /// Sign in with Google, Facebook or X (social.rs). Off unless set.
+    #[serde(default)]
+    pub social: Option<crate::social::SocialConfig>,
 }
 
 /// `[web.sites.<brand>]`: the public website of one brand.
@@ -605,6 +608,9 @@ impl Config {
             }
         }
         self.partners.check()?;
+        if let Some(social) = &self.web.social {
+            social.check(&self.web.domains)?;
+        }
         if self.web.broker_websocket_origins.len() > 32 {
             return Err("web.broker_websocket_origins supports at most 32 origins".into());
         }

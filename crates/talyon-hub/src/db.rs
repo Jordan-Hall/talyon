@@ -1276,6 +1276,20 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX ai_calls_state ON ai_calls(state);
     "#,
+    // 53: the Google, Facebook or X account a member signs in with (social.rs).
+    r#"
+    CREATE TABLE social_identities (
+        user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        tenant_id    TEXT NOT NULL REFERENCES tenants(id),
+        provider     TEXT NOT NULL CHECK (provider IN ('google','facebook','x')),
+        subject      TEXT NOT NULL,
+        label        TEXT NOT NULL DEFAULT '',
+        created_ms   INTEGER NOT NULL,
+        last_used_ms INTEGER,
+        PRIMARY KEY (user_id, provider)
+    );
+    CREATE UNIQUE INDEX social_identities_subject ON social_identities(provider, subject);
+    "#,
 ];
 
 /// The hub's SQLite file, migrated: `sqlite` mode, and SQLite's half of `dual`.
@@ -1652,8 +1666,8 @@ mod tests {
         let v: i64 = c
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(v, 52);
-        assert_eq!(super::MIGRATIONS.len(), 52);
+        assert_eq!(v, 53);
+        assert_eq!(super::MIGRATIONS.len(), 53);
         // 32: the existing meetup is in person and its RSVP holds a place.
         let kind: String = c
             .query_row("SELECT kind FROM meetups WHERE id=7", [], |r| r.get(0))
