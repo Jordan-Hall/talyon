@@ -17,30 +17,30 @@
 
 .st,
 .st-tokens {
-  --cta: #e0ae4a;
-  --on-cta: #12100a;
-  --band: #e0ae4a;
-  --on-band: #12100a;
-  --blade: #b57d14;
+  --cta: #d9a441;
+  --on-cta: #0b0f14;
+  --band: #d9a441;
+  --on-band: #0b0f14;
+  --blade: #8a6212;
   --font-text: "Archivo", "Segoe UI", system-ui, sans-serif;
   --font-display: var(--font-text);
 
-  --bg: #e9ecee;
-  --surface: #f8f9fa;
-  --raised: #d9dfe3;
-  --high: #c9d0d6;
-  --track: #d2d9de;
-  --text: #0d1114;
-  --muted: #48535d;
-  --line: #c1c9d0;
+  --bg: #fafbfc;
+  --surface: #ffffff;
+  --raised: #f1f4f7;
+  --high: #e9edf2;
+  --track: #d5dae1;
+  --text: #10151b;
+  --muted: #5c6673;
+  --line: #d5dae1;
   --box: #6b7785;
-  --mark: #74500c;
-  --focus: #74500c;
-  --good: #0a5f3b;
-  --bad: #a92a22;
-  --good-bg: #d8ebe1;
-  --bad-bg: #f3dedc;
-  --neutral-bg: #d9dfe3;
+  --mark: #8a6212;
+  --focus: #8a6212;
+  --good: #087c59;
+  --bad: #b93838;
+  --good-bg: #e3f3ec;
+  --bad-bg: #f8e7e7;
+  --neutral-bg: #f1f4f7;
   /* training.css asks for these and falls back to dark-only values. */
   --border: var(--line);
   --surface-2: var(--raised);
@@ -50,23 +50,23 @@
 .st[data-dark="true"],
 .st-tokens[data-dark="true"],
 .st .st-dark {
-  --blade: #e0ae4a;
-  --bg: #0a0d10;
-  --surface: #12171c;
-  --raised: #1b2228;
-  --high: #262f37;
-  --track: #262f37;
-  --text: #f3f5f6;
-  --muted: #a7b1ba;
-  --line: #2a333b;
+  --blade: #d9a441;
+  --bg: #0b0f14;
+  --surface: #121820;
+  --raised: #1a222c;
+  --high: #212b37;
+  --track: #212b37;
+  --text: #e8ecf1;
+  --muted: #8a97a8;
+  --line: #22303d;
   --box: #6b7782;
-  --mark: #e7b655;
+  --mark: #d9a441;
   --focus: #e7b655;
-  --good: #5fd39a;
-  --bad: #ff8a80;
+  --good: #3fbf7f;
+  --bad: #ec635e;
   --good-bg: #10261c;
-  --bad-bg: #2d1614;
-  --neutral-bg: #1b2228;
+  --bad-bg: #2a1414;
+  --neutral-bg: #1a222c;
   color-scheme: dark;
 }
 /* Another brand's pages use its own colour on what can be pressed. */
@@ -83,11 +83,11 @@
 /* The app keeps its own theme on the document. Behind a public page, the scrollbar
    and the space past the ends follow the page instead. */
 :root:has(#root > .st-frame.st) {
-  --bg: #e9ecee;
+  --bg: #fafbfc;
   color-scheme: light;
 }
 :root:has(#root > .st-frame.st[data-dark="true"]) {
-  --bg: #0a0d10;
+  --bg: #0b0f14;
   color-scheme: dark;
 }
 @media (prefers-contrast: more) {
@@ -612,7 +612,7 @@
   margin-inline: auto;
   padding: 9px;
   border-radius: 42px;
-  background: #0a0d10;
+  background: #0b0f14;
   box-shadow: 0 30px 60px rgb(0 0 0 / 0.4);
 }
 .st .st-handset > img {
@@ -765,6 +765,9 @@
 .st .st-hero > img {
   width: min(100%, 580px);
   margin: 0 auto -10px;
+}
+.st[data-dark="true"] .st-hero > img {
+  filter: drop-shadow(0 0 1px rgb(208 220 236 / 0.28)) drop-shadow(0 20px 40px rgb(0 0 0 / 0.55));
 }
 .st .st-hero > .st-panel {
   margin-bottom: 40px;
@@ -997,16 +1000,16 @@
   color: inherit;
 }
 .st:not(.st-branded) .st-band {
-  --focus: #12100a;
+  --focus: #0b0f14;
 }
 .st:not(.st-branded) .st-band .st-btn {
-  background: #12100a;
+  background: #0b0f14;
   color: #fff;
 }
 .st:not(.st-branded) .st-band .st-btn2 {
   background: none;
-  box-shadow: inset 0 0 0 2px #12100a;
-  color: #12100a;
+  box-shadow: inset 0 0 0 2px #0b0f14;
+  color: #0b0f14;
 }
 .st .st-band > div {
   display: grid;
@@ -1098,23 +1101,23 @@
   vector-effect: non-scaling-stroke;
 }
 .st-candles .grid {
-  stroke: #1b2228;
+  stroke: #1a222c;
   stroke-width: 1;
 }
 .st-candles .wick-up {
-  stroke: #3fb27f;
+  stroke: #3fbf7f;
 }
 .st-candles .wick-down {
-  stroke: #ef6b63;
+  stroke: #ec635e;
 }
 .st-candles .body-up {
-  fill: #3fb27f;
+  fill: #3fbf7f;
 }
 .st-candles .body-down {
-  fill: #ef6b63;
+  fill: #ec635e;
 }
 .st-candles .entry {
-  stroke: #f3f5f6;
+  stroke: #e8ecf1;
   stroke-dasharray: 5 4;
 }
 .st .st-mini {
@@ -1135,14 +1138,14 @@
   border-top: 2px solid var(--level);
 }
 .st .st-level[data-kind="entry"] {
-  --level: #f3f5f6;
+  --level: #e8ecf1;
   border-top-style: dashed;
 }
 .st .st-level[data-kind="stop"] {
-  --level: #ef6b63;
+  --level: #ec635e;
 }
 .st .st-level[data-kind="target"] {
-  --level: #5fd39a;
+  --level: #3fbf7f;
 }
 .st .st-level > * {
   position: absolute;
@@ -1155,7 +1158,7 @@
   border: 0;
   border-radius: 6px;
   background: var(--level);
-  color: #0a0d10;
+  color: #0b0f14;
   font-size: 0.9375rem;
   font-weight: 700;
   white-space: nowrap;
@@ -1190,7 +1193,7 @@
   place-items: center;
   overflow: hidden;
   border-left: 4px solid var(--cta);
-  background: repeating-linear-gradient(135deg, #161c21 0 11px, #1b2228 11px 22px);
+  background: repeating-linear-gradient(135deg, #121820 0 11px, #1a222c 11px 22px);
   color: var(--muted);
   font-stretch: 114%;
   font-size: clamp(1.125rem, 2.4cqi, 2rem);
@@ -1216,13 +1219,13 @@
   padding: 0 24px;
   border: 0;
   border-radius: 6px;
-  background: #3fb27f;
-  color: #0a0d10;
+  background: #3fbf7f;
+  color: #0b0f14;
   font-size: 1.0625rem;
   font-weight: 700;
 }
 .st .st-deal[data-side="sell"] {
-  background: #ef6b63;
+  background: #ec635e;
 }
 .st .st-tracks {
   display: grid;
@@ -1424,6 +1427,7 @@
 .st .st-aside > img {
   width: min(300px, 60%);
   margin: 40px auto 8px;
+  filter: drop-shadow(0 0 1px rgb(208 220 236 / 0.28)) drop-shadow(0 16px 32px rgb(0 0 0 / 0.55));
 }
 .st .st-setup {
   display: grid;
@@ -1435,13 +1439,13 @@
   display: grid;
   grid-template-columns: 34px 1fr;
   padding: 14px 0;
-  border-top: 1px solid #46515b;
+  border-top: 1px solid #354556;
   color: #c3cbd2;
   line-height: 1.45;
 }
 .st .st-setup strong {
   display: block;
-  color: #f3f5f6;
+  color: #e8ecf1;
   font-size: 1.1875rem;
   font-weight: 600;
 }
