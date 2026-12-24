@@ -41,7 +41,7 @@ object WidgetTheme {
     const val TEXT = 0xFFE8ECF1
     const val MUTED = 0xFF8A97A8
     const val UP = 0xFF3FBF7F
-    const val DOWN = 0xFFE0524F
+    const val DOWN = 0xFFEC635E
     const val UP_CB = 0xFF4C92F2
     const val DOWN_CB = 0xFFF0902F
     const val AMBER = 0xFFE0A106

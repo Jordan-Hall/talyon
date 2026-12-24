@@ -41,7 +41,7 @@ function compactDayPnl(v: number): string {
 
 function pnlColor(v: number): string | undefined {
   if (v > 1e-6) return "var(--gd-up, #3fbf7f)";
-  if (v < -1e-6) return "var(--gd-down, #e0524f)";
+  if (v < -1e-6) return "var(--gd-down, #ec635e)";
   return undefined;
 }
 
@@ -145,11 +145,11 @@ export function JournalAnalyticsPanel({
         )}
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 8 }}>
-          <Kpi label="Profit factor" value={summary.profitFactor.toFixed(2)} color={summary.profitFactor >= 1.2 ? "var(--gd-up, #3fbf7f)" : summary.profitFactor < 1 ? "var(--gd-down, #e0524f)" : undefined} />
+          <Kpi label="Profit factor" value={summary.profitFactor.toFixed(2)} color={summary.profitFactor >= 1.2 ? "var(--gd-up, #3fbf7f)" : summary.profitFactor < 1 ? "var(--gd-down, #ec635e)" : undefined} />
           <Kpi label="Win rate" value={`${summary.winRatePct.toFixed(1)}%`} />
           <Kpi label="Average trade" value={formatSignedMoney(summary.expectancy, currency)} color={pnlColor(summary.expectancy)} />
           <Kpi label="Avg win / loss" value={`${summary.payoffRatio.toFixed(2)}x`} />
-          <Kpi label="Max drawdown" value={`${MINUS}${moneyAbs(summary.maxDrawdown, currency)}`} color="var(--gd-down, #e0524f)" />
+          <Kpi label="Max drawdown" value={`${MINUS}${moneyAbs(summary.maxDrawdown, currency)}`} color="var(--gd-down, #ec635e)" />
           <Kpi label="Streaks" value={`${summary.maxWinStreak}W / ${summary.maxLossStreak}L`} />
         </div>
       </section>
@@ -270,7 +270,7 @@ function EquitySparkline({ points, positive }: { points: number[]; positive: boo
   const coords = points.map((v, i) => [points.length > 1 ? (W * i) / (points.length - 1) : 0, yOf(v)] as const);
   const lineD = coords.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
   const fillD = `${lineD} L${W},${zeroY.toFixed(1)} L0,${zeroY.toFixed(1)} Z`;
-  const stroke = positive ? "var(--gd-up, #3fbf7f)" : "var(--gd-down, #e0524f)";
+  const stroke = positive ? "var(--gd-up, #3fbf7f)" : "var(--gd-down, #ec635e)";
 
   return (
     <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: H, display: "block" }} role="img" aria-label="Cumulative equity curve">

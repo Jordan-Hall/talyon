@@ -2723,8 +2723,9 @@ export function UnifiedChart({
         </select>
 
         {liveLabel && (
-          <span className="uc-live-pill" title="Where these prices come from">
-            ● {liveLabel}
+          <span className="uc-live-pill" title={`Where these prices come from: ${liveLabel}`}>
+            <span className="uc-live-full">● {liveLabel}</span>
+            <span className="uc-live-short" aria-hidden="true">● Live</span>
           </span>
         )}
 
@@ -2745,8 +2746,9 @@ export function UnifiedChart({
         )}
 
         {canOrder && !replayActive && (
-          <button type="button" className="uc-chip uc-spacer" aria-pressed={drawer === "order"} onClick={() => toggleDrawer("order")}>
-            Limit or stop order
+          <button type="button" className="uc-chip uc-spacer uc-order-btn" aria-pressed={drawer === "order"} title="Limit or stop order" onClick={() => toggleDrawer("order")}>
+            <span className="uc-order-full">Limit or stop order</span>
+            <span className="uc-order-short" aria-hidden="true">Order</span>
           </button>
         )}
 
@@ -3599,14 +3601,14 @@ export function UnifiedChart({
             className="uc-chip uc-btn-buy"
             onClick={() => setPaperPos({ buy: true, entry: lastClose })}
           >
-            Buy
+            ▲ Buy
           </button>
           <button
             type="button"
             className="uc-chip uc-btn-sell"
             onClick={() => setPaperPos({ buy: false, entry: lastClose })}
           >
-            Sell
+            ▼ Sell
           </button>
           {paperPos && (
             <button
@@ -4401,7 +4403,7 @@ export function UnifiedChart({
         >
           <span>Replay</span>
         </button>
-        <Link to="/trade" className="uc-dock-btn is-accent">
+        <Link to="/trade" className="uc-dock-btn">
           <span>Trades ↗</span>
         </Link>
       </div>

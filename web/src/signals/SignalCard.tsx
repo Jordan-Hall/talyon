@@ -10,6 +10,16 @@ export function formatWhen(ms: number): string {
   return WHEN.format(new Date(ms));
 }
 
+const STOP_LINE = /^(Emergency stop|Stop)\b/;
+const TARGET_LINE = /^Targets?\b/;
+
+function lineClass(line: string, index: number): string {
+  if (index === 0) return "signal-line signal-line-main";
+  if (STOP_LINE.test(line)) return "signal-line signal-line-row is-stop";
+  if (TARGET_LINE.test(line)) return "signal-line signal-line-row is-target";
+  return "signal-line signal-line-row";
+}
+
 export function SignalCard({ signal, showChannel = true }: { signal: Signal; showChannel?: boolean }) {
   const lines = describe(signal);
   const side = signal.call?.side ?? null;
@@ -27,7 +37,7 @@ export function SignalCard({ signal, showChannel = true }: { signal: Signal; sho
       </header>
       <ul className="signal-lines">
         {lines.map((line, i) => (
-          <li key={i}>{line}</li>
+          <li key={i} className={lineClass(line, i)}>{line}</li>
         ))}
       </ul>
       {(signal.edited || signal.voice) && (

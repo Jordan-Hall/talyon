@@ -77,7 +77,7 @@ object Palette {
     var themeMode by mutableStateOf("system")
 
     private val Green = Color(0xFF3FBF7F)
-    private val Red = Color(0xFFE0524F)
+    private val Red = Color(0xFFEC635E)
     // Blue and orange: far apart in luminance as well as hue, so they separate
     // even when the hue difference is lost.
     private val Blue = Color(0xFF4C92F2)
@@ -256,7 +256,7 @@ private val dark = darkColorScheme(
     surfaceContainer = Panel,
     surfaceContainerHigh = Raised,
     surfaceContainerHighest = Raised,
-    error = Color(0xFFE0524F),
+    error = Color(0xFFEC635E),
     outline = Line,
     outlineVariant = Line,
 )

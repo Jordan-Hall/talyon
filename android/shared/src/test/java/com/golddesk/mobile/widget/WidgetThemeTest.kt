@@ -9,7 +9,7 @@ class WidgetThemeTest {
         val normal = WidgetTheme.colours(false)
         val cb = WidgetTheme.colours(true)
         assertEquals(0xFF3FBF7F, normal.up)
-        assertEquals(0xFFE0524F, normal.down)
+        assertEquals(0xFFEC635E, normal.down)
         assertEquals(0xFF4C92F2, cb.up)
         assertEquals(0xFFF0902F, cb.down)
         assertEquals(normal.background, cb.background)

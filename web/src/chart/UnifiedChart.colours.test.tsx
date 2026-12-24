@@ -54,7 +54,7 @@ describe("UnifiedChart colours", () => {
   it("paints green and red candles from the tokens by default, and the gold last-price tag", () => {
     render(<UnifiedChart bars={bars()} symbol="XAUUSD" timeframe="M15" dark digits={2} />);
     expect(canvas.fills).toContain("#3FBF7F");
-    expect(canvas.fills).toContain("#E0524F");
+    expect(canvas.fills).toContain("#EC635E");
     expect(canvas.fills).toContain("#0B0F14");
     expect(canvas.fills).toContain("#E0B25C");
     expect(canvas.strokes).toContain("#E0B25C");
@@ -83,7 +83,7 @@ describe("UnifiedChart colours", () => {
     expect(canvas.fills).toContain("#4C92F2");
     expect(canvas.fills).toContain("#F0902F");
     expect(canvas.fills).not.toContain("#3FBF7F");
-    expect(canvas.fills).not.toContain("#E0524F");
+    expect(canvas.fills).not.toContain("#EC635E");
   });
 
   it("shows direction with an arrow and a sign, not colour alone", () => {

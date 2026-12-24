@@ -83,7 +83,7 @@ export interface DirectionColours { up: string; down: string; text: string; mute
 /** The design's direction tokens (docs/DESIGN.md "Direction, profit and loss"). */
 export function directionColours(dark: boolean, colourBlind: boolean): DirectionColours {
   const up = colourBlind ? (dark ? "#4C92F2" : "#1D5FC1") : dark ? "#3FBF7F" : "#087C59";
-  const down = colourBlind ? (dark ? "#F0902F" : "#A84B00") : dark ? "#E0524F" : "#B93838";
+  const down = colourBlind ? (dark ? "#F0902F" : "#A84B00") : dark ? "#EC635E" : "#B93838";
   return dark
     ? { up, down, text: "#E8ECF1", muted: "#8A97A8", grid: "#22303D", bg: "#0B0F14", caution: colourBlind ? "#F4DC5A" : "#E0A106" }
     : { up, down, text: "#10151B", muted: "#5C6673", grid: "#D5DAE1", bg: "#FAFBFC", caution: colourBlind ? "#F4DC5A" : "#E0A106" };

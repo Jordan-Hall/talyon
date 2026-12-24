@@ -3,22 +3,22 @@
    The brand's colour arrives as --brand and --on-brand (from the hub's
    accent) and is used only on what can be acted on, never as a wash.
 
-   Fraunces is the display face (SIL OFL 1.1, assets/fonts/OFL.txt), served
+   Archivo is the display face (SIL OFL 1.1, assets/fonts/OFL.txt), served
    from this site's own origin: the hub's policy is font-src 'self'. It sets
    words that name a place; every number stays in the sans with tabular
    figures. */
 
 @font-face {
-  font-family: "Fraunces";
-  src: url("./assets/fonts/fraunces-latin.woff2") format("woff2");
-  font-weight: 100 900;
-  font-style: normal;
+  font-family: "Archivo";
+  src: url("./assets/fonts/archivo-latin.woff2") format("woff2");
+  font-weight: 400 700;
+  font-stretch: 100% 125%;
   font-display: swap;
 }
 
 :root {
-  --brand: #b8862b;
-  --on-brand: #000000;
+  --brand: #8a6212;
+  --on-brand: #ffffff;
   --bg: #fafbfc;
   --surface: #ffffff;
   --raised: #f1f4f7;
@@ -28,7 +28,7 @@
   --text: #10151b;
   --muted: #5c6673;
   --line: #d5dae1;
-  --focus: #1d5fc1;
+  --focus: #8a6212;
   --good: #087c59;
   --bad: #b93838;
   --good-bg: #e3f3ec;
@@ -47,7 +47,7 @@
   --dur-standard: 200ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --font-text: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-display: "Archivo", "Segoe UI", system-ui, sans-serif;
   color-scheme: light;
   font-family: var(--font-text);
   font-size: 16px;
@@ -57,41 +57,45 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #07090c;
-    --surface: #111823;
-    --raised: #1a2431;
-    --high: #212e3d;
-    --hero-from: #111823;
-    --hero-to: #07090c;
-    --text: #e7edf4;
-    --muted: #9aa9bb;
-    --line: #232f3b;
-    --focus: #4c92f2;
-    --good: #3fb27f;
-    --bad: #e5484d;
+    --brand: #d9a441;
+    --on-brand: #0b0f14;
+    --bg: #0b0f14;
+    --surface: #121820;
+    --raised: #1a222c;
+    --high: #212b37;
+    --hero-from: #16202b;
+    --hero-to: #0e141b;
+    --text: #e8ecf1;
+    --muted: #8a97a8;
+    --line: #22303d;
+    --focus: #e7b655;
+    --good: #3fbf7f;
+    --bad: #ec635e;
     --good-bg: #10261c;
     --bad-bg: #2a1414;
-    --neutral-bg: #1a2431;
+    --neutral-bg: #1a222c;
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #07090c;
-  --surface: #111823;
-  --raised: #1a2431;
-  --high: #212e3d;
-  --hero-from: #111823;
-  --hero-to: #07090c;
-  --text: #e7edf4;
-  --muted: #9aa9bb;
-  --line: #232f3b;
-  --focus: #4c92f2;
-  --good: #3fb27f;
-  --bad: #e5484d;
+  --brand: #d9a441;
+  --on-brand: #0b0f14;
+  --bg: #0b0f14;
+  --surface: #121820;
+  --raised: #1a222c;
+  --high: #212b37;
+  --hero-from: #16202b;
+  --hero-to: #0e141b;
+  --text: #e8ecf1;
+  --muted: #8a97a8;
+  --line: #22303d;
+  --focus: #e7b655;
+  --good: #3fbf7f;
+  --bad: #ec635e;
   --good-bg: #10261c;
   --bad-bg: #2a1414;
-  --neutral-bg: #1a2431;
+  --neutral-bg: #1a222c;
   color-scheme: dark;
 }
 
@@ -131,6 +135,7 @@ h2,
 .brand-name,
 .card-title {
   font-family: var(--font-display);
+  font-stretch: 114%;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -334,8 +339,40 @@ main:focus {
 }
 
 .signal-lines {
+  list-style: none;
   margin: 0;
-  padding-left: 1.2em;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.signal-line {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.signal-line-main {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.signal-line-row {
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line);
+  background: var(--bg);
+  font-size: 0.9rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.signal-line-row.is-stop {
+  border-left-color: var(--bad);
+}
+
+.signal-line-row.is-target {
+  border-left-color: var(--good);
 }
 
 .tag {

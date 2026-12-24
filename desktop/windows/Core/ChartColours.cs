@@ -86,7 +86,7 @@ public sealed record ChartColours(
         // design/tokens.json base.color.direction.
         var (up, down) = (palette, dark) switch
         {
-            (ChartPalette.Standard, true) => (0xFF3FBF7Fu, 0xFFE0524Fu),
+            (ChartPalette.Standard, true) => (0xFF3FBF7Fu, 0xFFEC635Eu),
             (ChartPalette.Standard, false) => (0xFF087C59u, 0xFFB93838u),
             (ChartPalette.ColourBlind, true) => (0xFF4C92F2u, 0xFFF0902Fu),
             _ => (0xFF1D5FC1u, 0xFFA84B00u),

@@ -83,7 +83,7 @@ export function MarketHeatmap({
               : neg
                 ? `rgba(224,82,79,${intensity.toFixed(2)})`
                 : "var(--gd-surface-raised, #1a222c)";
-            const color = pos ? "var(--gd-up, #3fbf7f)" : neg ? "var(--gd-down, #e0524f)" : "inherit";
+            const color = pos ? "var(--gd-up, #3fbf7f)" : neg ? "var(--gd-down, #ec635e)" : "inherit";
             return (
               <button
                 key={q.symbol}
@@ -131,7 +131,7 @@ export function MarketHeatmap({
               const peak = Math.max(0.1, ...strength.map((s) => Math.abs(s.score)));
               return strength.map((s) => {
                 const pos = s.score >= 0;
-                const color = pos ? "var(--gd-up, #3fbf7f)" : "var(--gd-down, #e0524f)";
+                const color = pos ? "var(--gd-up, #3fbf7f)" : "var(--gd-down, #ec635e)";
                 const pct = Math.max(4, Math.min(100, (Math.abs(s.score) / peak) * 100));
                 return (
                   <div key={s.currency} style={{ display: "grid", gridTemplateColumns: "48px 1fr 74px", alignItems: "center", gap: 8, fontSize: 12, fontVariantNumeric: "tabular-nums" }}>
@@ -238,7 +238,7 @@ export function SessionHourHeatmap({
                     alignItems: "center",
                     justifyContent: "center",
                     fontWeight: 600,
-                    color: !cell ? "transparent" : cell.net >= 0 ? "var(--gd-up, #3fbf7f)" : "var(--gd-down, #e0524f)",
+                    color: !cell ? "transparent" : cell.net >= 0 ? "var(--gd-up, #3fbf7f)" : "var(--gd-down, #ec635e)",
                   }}
                 >
                   {txt}
