@@ -73,7 +73,22 @@ export function SettingsPage({ view, appearance }: { view: SettingsView; appeara
         <section className="card" aria-labelledby="bar-title"><h2 id="bar-title">What is on the bar</h2><TabChoice /></section>
       </Page>
     );
-    case "ai": return <Page title="AI and access"><OwnComputers /><AccessTokens /></Page>;
+    case "ai": return (
+      <Page title="AI and access">
+        <section className="card">
+          <ul className="settings-links">
+            <li>
+              <Link to="/ai">AI Desk &amp; Data Provider Keys</Link>
+              <span className="muted small">
+                Nexus-MoE Router, offline TradeLM v5 WASM chat, Live Drift Guard, and Brand / BYOK API keys (Finnhub, FRED, AlphaVantage).
+              </span>
+            </li>
+          </ul>
+        </section>
+        <OwnComputers />
+        <AccessTokens />
+      </Page>
+    );
     case "data": return <Page title="Your data"><YourData /></Page>;
     case "about": return <About />;
     // The list itself: on a phone it is the page; beside it on a wide screen, the accounts are open.

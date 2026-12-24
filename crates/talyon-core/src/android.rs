@@ -107,6 +107,18 @@ pub extern "system" fn Java_com_golddesk_mobile_engine_EngineNative_orderflowEva
     orderflow_out(&mut env, r)
 }
 
+/// On-device Edge AI (System-1 Nexus v6 SIMD decision + active exit + portfolio heat + TradeLM v5 INT8 BPE chat).
+/// JSON in -> JSON out, identical to the Browser WASM `evaluate_edge_ai` and iOS `gd_edge_ai` contract.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_golddesk_mobile_engine_EngineNative_edgeAi(
+    mut env: JNIEnv,
+    _class: JClass,
+    input: JString,
+) -> jstring {
+    let r = orderflow_str(&mut env, &input).map(|t| crate::edge_ai::evaluate_edge_ai(&t));
+    orderflow_out(&mut env, r)
+}
+
 /// Pure Pine Script v4/v5/v6 chart evaluation on-device (JSON RunRequest -> JSON RunOutput).
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_golddesk_mobile_engine_EngineNative_pineRun(

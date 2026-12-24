@@ -1,4 +1,4 @@
-/* @ts-self-types="./gd_core.d.ts" */
+/* @ts-self-types="./talyon_core.d.ts" */
 
 /**
  * The order-flow engine running in the browser, for data that must stay on
@@ -432,6 +432,30 @@ export function evaluate_desk(input_json) {
 }
 
 /**
+ * Unified pure-Rust on-device AI entrypoint for Browser WASM, Android JNI, iOS C-FFI & Desktop.
+ * @param {string} input_json
+ * @returns {string}
+ */
+export function evaluate_edge_ai(input_json) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(input_json, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.evaluate_edge_ai(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        deferred2_0 = r0;
+        deferred2_1 = r1;
+        return getStringFromWasm0(r0, r1);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
  * Pre-reservation checks only. Hosts must establish authority and book
  * completeness and enforce the shared cap before atomic reservation/dispatch.
  * @param {string} input_json
@@ -757,7 +781,7 @@ function __wbg_get_imports() {
     };
     return {
         __proto__: null,
-        "./gd_core_bg.js": import0,
+        "./talyon_core_bg.js": import0,
     };
 }
 
@@ -961,7 +985,7 @@ async function __wbg_init(module_or_path) {
     }
 
     if (module_or_path === undefined) {
-        module_or_path = new URL('gd_core_bg.wasm', import.meta.url);
+        module_or_path = new URL('talyon_core_bg.wasm', import.meta.url);
     }
     const imports = __wbg_get_imports();
 

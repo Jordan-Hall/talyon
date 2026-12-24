@@ -468,6 +468,32 @@ pub extern "C" fn gd_study_compute(request_json: *const c_char) -> *mut c_char {
     }
 }
 
+/// On-device Edge AI (System-1 Nexus v6 SIMD decision + active exit + portfolio heat + TradeLM v5 INT8 BPE chat).
+/// JSON in -> JSON out, identical to the Browser WASM `evaluate_edge_ai` and Android `edgeAi` contract.
+/// Free returned string with `gd_string_free`.
+#[unsafe(no_mangle)]
+pub extern "C" fn gd_edge_ai(request_json: *const c_char) -> *mut c_char {
+    clear_error();
+    if request_json.is_null() {
+        set_error("request is null");
+        return std::ptr::null_mut();
+    }
+    let text = match unsafe { CStr::from_ptr(request_json) }.to_str() {
+        Ok(t) => t,
+        Err(e) => {
+            set_error(format!("not UTF-8: {e}"));
+            return std::ptr::null_mut();
+        }
+    };
+    match catch_unwind(|| crate::edge_ai::evaluate_edge_ai(text)) {
+        Ok(s) => into_c(s),
+        Err(p) => {
+            set_error(format!("edge_ai panicked: {}", panic_text(p)));
+            std::ptr::null_mut()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -576,5 +602,19 @@ mod tests {
             serde_json::from_str(&take(gd_pine_run(pine_req.as_ptr())).unwrap()).unwrap();
         assert!(pine_out["error"].is_null());
         assert_eq!(pine_out["plots"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn edge_ai_ffi_status_and_null_guard_work() {
+        assert!(gd_edge_ai(std::ptr::null()).is_null());
+        assert!(take(gd_last_error()).unwrap().contains("null"));
+
+        let req = CString::new(r#"{"op":"status"}"#).unwrap();
+        let out: serde_json::Value =
+            serde_json::from_str(&take(gd_edge_ai(req.as_ptr())).unwrap()).unwrap();
+        assert_eq!(out["ok"], true);
+        assert!(out["result"]["loaded_markets"].is_array());
+        assert!(out["result"]["trade_lm"].is_object());
+        assert!(out["result"]["router"].is_object());
     }
 }

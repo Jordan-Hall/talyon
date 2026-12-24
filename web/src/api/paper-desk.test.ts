@@ -12,7 +12,7 @@ import { accountMatches, stateDecoder } from "./trading";
 const NOW = 1_766_400_000_000;
 const any: Decoder<any> = (v) => v;
 let rules: DeskRules;
-beforeAll(async () => { rules = await loadDeskRules(readFileSync("src/wasm/generated/gd_core/gd_core_bg.wasm")); });
+beforeAll(async () => { rules = await loadDeskRules(readFileSync("src/wasm/generated/talyon_core/talyon_core_bg.wasm")); });
 beforeEach(() => { vi.useFakeTimers({ now: NOW }); localStorage.clear(); });
 afterEach(() => { vi.useRealTimers(); });
 

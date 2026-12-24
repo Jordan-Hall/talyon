@@ -1,0 +1,19 @@
+﻿{
+    "trade_lm":  "/models/trade_lm.json",
+    "version":  "nexus-v6-verified-2026-12",
+    "ranker":  "/models/futures/cross_sectional_ranker.json",
+    "verified_futures_equities":  [
+                                      "YM_F",
+                                      "RTY_F",
+                                      "MSFT"
+                                  ],
+    "l2_hft":  "/models/l2_btc_hft.json",
+    "verified_markets":  [
+                             "BTCUSD",
+                             "ETHUSD",
+                             "GBPJPY",
+                             "AUDUSD",
+                             "SPX500"
+                         ],
+    "router":  "/models/nexus_router.json"
+}

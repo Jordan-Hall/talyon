@@ -257,3 +257,29 @@
   max-height: 280px;
   white-space: pre;
 }
+
+.ai-status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.7rem 0.95rem;
+  border-radius: 10px;
+  background: var(--surface, #131720);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  font-size: 0.8rem;
+}
+
+.ai-chip-active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #7dd3fc;
+}
+
+.ai-checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+}

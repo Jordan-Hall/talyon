@@ -1,5 +1,5 @@
 /*
- * gd-core C ABI, as the iOS app links it (src/ios.rs, feature `ios-ffi`).
+ * talyon-core C ABI, as the iOS app links it (src/ios.rs, feature `ios-ffi`).
  *
  * The engine runs in-process only while the app is open. It serves the same
  * HTTP API as the desk on 127.0.0.1:<port>, so the app talks to it with the
@@ -9,8 +9,8 @@
  * for the calling thread. Every string returned here is freed with
  * gd_string_free(). gd_start and gd_stop block; call them off the main thread.
  */
-#ifndef GD_CORE_H
-#define GD_CORE_H
+#ifndef TALYON_CORE_H
+#define TALYON_CORE_H
 
 #include <stddef.h>
 
@@ -53,8 +53,13 @@ char *gd_pine_backtest(const char *request_json);
 char *gd_study_catalog(void);
 char *gd_study_compute(const char *request_json);
 
+/* On-device Edge AI (System-1 Nexus v6 SIMD decision + Nexus-MoE Router +
+ * AI Dynamic Exit + Portfolio Risk Allocator + TradeLM v5 INT8 BPE chat).
+ * JSON in -> JSON out; free returned strings with gd_string_free(). */
+char *gd_edge_ai(const char *request_json);
+
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* GD_CORE_H */
+#endif /* TALYON_CORE_H */

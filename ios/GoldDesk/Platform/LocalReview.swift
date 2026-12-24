@@ -1,7 +1,7 @@
 import DeskKit
 import Foundation
 #if os(iOS)
-import GDCore
+import TalyonCore
 #else
 import GDDesktopFFI
 #endif

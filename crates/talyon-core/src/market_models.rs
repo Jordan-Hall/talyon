@@ -12,14 +12,62 @@
 #[cfg(not(target_arch = "wasm32"))]
 use crate::file_cache::FileCache;
 use crate::model::Bar;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::trade_model::TradeModel;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::{Arc, LazyLock};
 
 pub const MTF_FEATURES: usize = 38;
+pub const MTF_V6_FEATURES: usize = 50;
+
+pub const MTF_V6_CROSS_NAMES: [&str; 12] = [
+    "fracdiff_d40",
+    "peer1_ret1",
+    "peer1_ret4",
+    "peer2_ret4",
+    "rel_spread_p1",
+    "rel_spread_p2",
+    "levy_dir_p1",
+    "levy_dir_p2",
+    "levy_vol_price",
+    "peer1_vol_ratio",
+    "vix_z_lag1",
+    "tnx_ret5_lag1",
+];
+
+/// Canonical free-broker peer pair for each Nexus v6 cross-asset model.
+pub fn v6_peers_for_symbol(raw: &str) -> (&'static str, &'static str) {
+    match normalize_symbol(raw).as_str() {
+        "EURJPY" => ("USDJPY", "EURUSD"),
+        "GBPJPY" => ("USDJPY", "GBPUSD"),
+        "AUDUSD" => ("SPX500", "EURUSD"),
+        "USDJPY" => ("EURUSD", "SPX500"),
+        "EURUSD" => ("GBPUSD", "USDJPY"),
+        "GBPUSD" => ("EURUSD", "USDJPY"),
+        "USDCAD" => ("EURUSD", "SPX500"),
+        "NAS100" => ("SPX500", "GER40"),
+        "SPX500" => ("NAS100", "GER40"),
+        "GER40" => ("SPX500", "EURUSD"),
+        "BTCUSD" => ("ETHUSD", "NAS100"),
+        "ETHUSD" => ("BTCUSD", "NAS100"),
+        "XAUUSD" => ("XAGUSD", "USDJPY"),
+        "XAGUSD" => ("XAUUSD", "USDJPY"),
+        _ => ("EURUSD", "SPX500"),
+    }
+}
+
+/// Optional synchronous cross-asset peer bars & daily macro regime for 50-feature Nexus v6 models.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CrossAssetContext<'a> {
+    pub peer1_bars: Option<&'a [Bar]>,
+    pub peer2_bars: Option<&'a [Bar]>,
+    pub vix_z_lag1: f64,
+    pub tnx_ret5_lag1: f64,
+}
 
 pub const MTF_FEATURE_NAMES: [&str; MTF_FEATURES] = [
     "tick_rate_z",
@@ -142,6 +190,15 @@ pub struct PerMarketModel {
     /// Rolling yearly walk-forward results, when the trainer wrote them.
     #[serde(default)]
     pub walk_forward: Option<WalkForward>,
+    /// Optional Nexus v4/v5 (`Dory 2.0 + DeepSeek Engram + TokenSpeed`) kernel.
+    /// When present and valid, `predict_features` runs the elastic Dory-Engram
+    /// kernel instead of the legacy linear head (100% backward-compatible).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nexus: Option<crate::nexus_kernel::NexusKernel>,
+    /// Optional AI Dynamic Exit & Trade-Management Policy (regime-flip cut,
+    /// Bellman continuation-value exit, breakeven shield, and AI runner extension).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_policy: Option<crate::nexus_exit::NexusExitPolicy>,
 }
 
 /// One walk-forward test period: trained on everything before it, thresholds
@@ -766,18 +823,327 @@ pub fn extract_mtf_features(
     Some((feats, scale_base))
 }
 
+/// Extract the 50-feature Nexus v6 vector (38 base MTF + 12 causal Cross-Asset / Lévy Area /
+/// FracDiff / Macro features) bit-exact with `tools/train_nexus_v6.py`.
+/// When peer bars are absent, peer channels degrade cleanly to neutral `0.0` while `fracdiff_d40`
+/// and `levy_vol_price` still compute directly from the target symbol's bars.
+pub fn extract_mtf_v6_features(
+    bars: &[Bar],
+    tick: Option<TickSnapshot>,
+    decision_tf_min: u32,
+    cross: Option<&CrossAssetContext<'_>>,
+) -> Option<([f64; MTF_V6_FEATURES], f64)> {
+    let (base38, scale_base) = extract_mtf_features(bars, tick)?;
+    let seq24 = crate::nexus_kernel::extract_bar_sequence(bars, decision_tf_min, 24);
+    let sn = seq24.len();
+
+    // 1) Exact sign-equivariant FracDiff (d=0.40, window=20) on cumulative normalized returns
+    let mut cum_r = Vec::with_capacity(sn);
+    let mut acc = 0.0;
+    for b in &seq24 {
+        acc += b[0];
+        cum_r.push(acc);
+    }
+    let fd40 = (crate::nexus_kernel::fractional_diff_last(&cum_r, 0.40, 20) / 3.0).clamp(-6.0, 6.0);
+
+    // 2) Rough-Path Depth-2 Lévy Area: Volume -> Price (last 8 bars)
+    let w = sn.min(8);
+    let mut sym_r = [0.0; 8];
+    let mut d_lvol = [0.0; 8];
+    let mut sym_r4 = 0.0;
+    if w >= 2 {
+        let off = sn - w;
+        for t in 0..w {
+            sym_r[t] = seq24[off + t][0];
+            let prev_lv = if off + t > 0 { seq24[off + t - 1][5] } else { seq24[off + t][5] };
+            d_lvol[t] = seq24[off + t][5] - prev_lv;
+        }
+        let s4 = w.saturating_sub(4);
+        sym_r4 = (sym_r[s4..w].iter().sum::<f64>() * 0.5).clamp(-6.0, 6.0);
+    }
+    let levy_vp = crate::nexus_kernel::levy_area_lead_lag(&d_lvol[..w], &sym_r[..w]);
+
+    // 3) Peer 1 & Peer 2 synchronous returns, relative spread & directional Lévy lead-lag
+    let extract_peer = |pbars: Option<&[Bar]>| -> ([f64; 8], usize, f64, f64, f64) {
+        let Some(pb) = pbars.filter(|b| b.len() >= 10) else {
+            return ([0.0; 8], 0, 0.0, 0.0, 0.0);
+        };
+        let pseq = crate::nexus_kernel::extract_bar_sequence(pb, decision_tf_min, 24);
+        let pn = pseq.len();
+        let pw = pn.min(8);
+        if pw < 2 {
+            return ([0.0; 8], 0, 0.0, 0.0, 0.0);
+        }
+        let mut pr = [0.0; 8];
+        let off = pn - pw;
+        for t in 0..pw {
+            pr[t] = pseq[off + t][0];
+        }
+        let r1 = pr[pw - 1];
+        let s4 = pw.saturating_sub(4);
+        let r4 = (pr[s4..pw].iter().sum::<f64>() * 0.5).clamp(-6.0, 6.0);
+        // Volatility ratio proxy from recent bar log_range average
+        let vr = (pseq[pn - pw..pn].iter().map(|b| b[4]).sum::<f64>() / pw as f64).clamp(-2.0, 3.0);
+        (pr, pw, r1, r4, vr)
+    };
+
+    let (p1_r, p1_w, p1_r1, p1_r4, p1_vr) = extract_peer(cross.and_then(|c| c.peer1_bars));
+    let (p2_r, p2_w, _p2_r1, p2_r4, _) = extract_peer(cross.and_then(|c| c.peer2_bars));
+
+    let rel_p1 = (sym_r4 - p1_r4).clamp(-6.0, 6.0);
+    let rel_p2 = (sym_r4 - p2_r4).clamp(-6.0, 6.0);
+
+    let m1 = w.min(p1_w);
+    let levy_p1 = if m1 >= 2 {
+        (crate::nexus_kernel::levy_area_lead_lag(&p1_r[p1_w - m1..p1_w], &sym_r[w - m1..w])
+            * p1_r4.tanh())
+        .clamp(-4.0, 4.0)
+    } else {
+        0.0
+    };
+    let m2 = w.min(p2_w);
+    let levy_p2 = if m2 >= 2 {
+        (crate::nexus_kernel::levy_area_lead_lag(&p2_r[p2_w - m2..p2_w], &sym_r[w - m2..w])
+            * p2_r4.tanh())
+        .clamp(-4.0, 4.0)
+    } else {
+        0.0
+    };
+
+    let vix_z = cross.map_or(0.0, |c| if c.vix_z_lag1.is_finite() { c.vix_z_lag1.clamp(-4.0, 5.0) } else { 0.0 });
+    let tnx_r5 = cross.map_or(0.0, |c| if c.tnx_ret5_lag1.is_finite() { c.tnx_ret5_lag1.clamp(-4.0, 4.0) } else { 0.0 });
+
+    let mut out = [0.0; MTF_V6_FEATURES];
+    out[..MTF_FEATURES].copy_from_slice(&base38);
+    out[38] = fd40;
+    out[39] = p1_r1;
+    out[40] = p1_r4;
+    out[41] = p2_r4;
+    out[42] = rel_p1;
+    out[43] = rel_p2;
+    out[44] = levy_p1;
+    out[45] = levy_p2;
+    out[46] = levy_vp;
+    out[47] = p1_vr;
+    out[48] = vix_z;
+    out[49] = tnx_r5;
+    Some((out, scale_base))
+}
+
 impl PerMarketModel {
+    /// Predict probabilities & top drivers from raw bars + optional cross-asset context.
+    /// Automatically handles BOTH 38-feature (Nexus v4/v5) and 50-feature (Nexus v6) models,
+    /// using the zero-alloc `f32` SIMD `CompiledNexusKernel` hot path when valid!
+    pub fn predict_bars_with_cross_context(
+        &self,
+        bars: &[Bar],
+        tick: Option<TickSnapshot>,
+        cross: Option<&CrossAssetContext<'_>>,
+    ) -> Option<([f64; 3], Vec<FeatureDriver>, crate::nexus_kernel::NexusOutput)> {
+        let fdim = self.mean.len();
+        if fdim == MTF_V6_FEATURES {
+            let (raw50, scale_base) =
+                extract_mtf_v6_features(bars, tick, self.decision_tf_min, cross)?;
+            let spread_in_scale = tick
+                .filter(|t| t.ask > t.bid && scale_base > 0.0)
+                .map(|t| (t.ask - t.bid) / scale_base);
+            let seq = crate::nexus_kernel::extract_bar_sequence(bars, self.decision_tf_min, 8);
+            let (probs, drivers, out) =
+                self.predict_slice_with_seq_and_spread(&raw50, Some(&seq), spread_in_scale);
+            Some((probs, drivers, out))
+        } else {
+            let (raw38, scale_base) = extract_mtf_features(bars, tick)?;
+            let spread_in_scale = tick
+                .filter(|t| t.ask > t.bid && scale_base > 0.0)
+                .map(|t| (t.ask - t.bid) / scale_base);
+            let seq = crate::nexus_kernel::extract_bar_sequence(bars, self.decision_tf_min, 8);
+            let (probs, drivers, out) =
+                self.predict_slice_with_seq_and_spread(&raw38, Some(&seq), spread_in_scale);
+            Some((probs, drivers, out))
+        }
+    }
+
+    /// General slice predictor supporting both 38-feature (v5) and 50-feature (v6) models via `CompiledNexusKernel`.
+    pub fn predict_slice_with_seq_and_spread(
+        &self,
+        raw_feats: &[f64],
+        seq: Option<&[[f64; crate::nexus_kernel::SEQ_BAR_FEATURES]]>,
+        spread_in_scale: Option<f64>,
+    ) -> ([f64; 3], Vec<FeatureDriver>, crate::nexus_kernel::NexusOutput) {
+        let f = self.mean.len();
+        let neutral = crate::nexus_kernel::NexusOutput {
+            probs: [1.0 / 3.0; 3],
+            pred_vol: 0.0,
+            loops_used: 0,
+            engram_gate_mean: 0.0,
+            state: crate::nexus_kernel::ControlState::FastExitK1,
+        };
+        if f == 0 || self.std.len() != f || raw_feats.len() < f {
+            return ([1.0 / 3.0; 3], Vec::new(), neutral);
+        }
+        let mut x = vec![0.0; f];
+        for j in 0..f {
+            x[j] = ((raw_feats[j] - self.mean[j]) / self.std[j].max(1e-3)).clamp(-8.0, 8.0);
+        }
+        let feat_name = |j: usize| -> &'static str {
+            if j < MTF_FEATURES {
+                MTF_FEATURE_NAMES[j]
+            } else if j - MTF_FEATURES < MTF_V6_CROSS_NAMES.len() {
+                MTF_V6_CROSS_NAMES[j - MTF_FEATURES]
+            } else {
+                "cross_feat"
+            }
+        };
+
+        if let Some(nexus) = self.nexus.as_ref().filter(|n| n.is_valid() && n.feat_dim == f) {
+            let out = if let Some(ck) = crate::nexus_fast::CompiledNexusKernel::compile(nexus) {
+                let mut sc = ck.new_scratch();
+                ck.predict_fast(&x, seq, spread_in_scale, &mut sc)
+            } else {
+                nexus.predict_elastic_with_seq(&x, seq, spread_in_scale)
+            };
+            let skip_w = if nexus.w_skip.len() == 3 * f {
+                &nexus.w_skip
+            } else if self.weights.len() == 3 * f {
+                &self.weights
+            } else {
+                &[][..]
+            };
+            let mut drivers: Vec<FeatureDriver> = if !skip_w.is_empty() {
+                (0..f)
+                    .map(|j| {
+                        let contrib = (skip_w[j] - skip_w[f + j]) * x[j];
+                        let nm = feat_name(j);
+                        FeatureDriver {
+                            feature: nm.to_string(),
+                            value: (raw_feats[j] * 1000.0).round() / 1000.0,
+                            contribution: (contrib * 10000.0).round() / 10000.0,
+                            note: describe_feature(nm, raw_feats[j]),
+                        }
+                    })
+                    .filter(|d| d.contribution.abs() > 0.002)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            drivers.sort_by(|a, b| {
+                b.contribution
+                    .abs()
+                    .partial_cmp(&a.contribution.abs())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            drivers.truncate(5);
+            return (out.probs, drivers, out);
+        }
+
+        if f == MTF_FEATURES {
+            let mut arr = [0.0; MTF_FEATURES];
+            arr.copy_from_slice(&raw_feats[..MTF_FEATURES]);
+            let (p, dr) = self.predict_features_with_seq_and_spread(&arr, seq, spread_in_scale);
+            let mut out = neutral;
+            out.probs = p;
+            return (p, dr, out);
+        }
+        ([1.0 / 3.0; 3], Vec::new(), neutral)
+    }
+
     pub fn predict_features(&self, feats: &[f64; MTF_FEATURES]) -> ([f64; 3], Vec<FeatureDriver>) {
-        if self.mean.len() != MTF_FEATURES
-            || self.std.len() != MTF_FEATURES
-            || self.weights.len() != 3 * MTF_FEATURES
-            || self.bias.len() != 3
-        {
+        self.predict_features_with_seq_and_spread(feats, None, None)
+    }
+
+    pub fn predict_features_with_spread(
+        &self,
+        feats: &[f64; MTF_FEATURES],
+        spread_in_scale: Option<f64>,
+    ) -> ([f64; 3], Vec<FeatureDriver>) {
+        self.predict_features_with_seq_and_spread(feats, None, spread_in_scale)
+    }
+
+    pub fn predict_bars_and_features(
+        &self,
+        bars: &[Bar],
+        feats: &[f64; MTF_FEATURES],
+        spread_in_scale: Option<f64>,
+    ) -> ([f64; 3], Vec<FeatureDriver>) {
+        // Automatically support 50-feature Nexus v6 models even via legacy 38-feature call sites!
+        if self.mean.len() == MTF_V6_FEATURES {
+            if let Some((probs, drivers, _)) =
+                self.predict_bars_with_cross_context(bars, None, None)
+            {
+                return (probs, drivers);
+            }
+        }
+        let needs_seq = self.nexus.as_ref().map_or(false, |n| {
+            n.temporal_gdp.is_some()
+                || n.temporal_engram.is_some()
+                || n.extra_members
+                    .iter()
+                    .any(|m| m.temporal_gdp.is_some() || m.temporal_engram.is_some())
+        });
+        let seq = if needs_seq {
+            Some(crate::nexus_kernel::extract_bar_sequence(
+                bars,
+                self.decision_tf_min,
+                8,
+            ))
+        } else {
+            None
+        };
+        self.predict_features_with_seq_and_spread(feats, seq.as_deref(), spread_in_scale)
+    }
+
+    pub fn predict_features_with_seq_and_spread(
+        &self,
+        feats: &[f64; MTF_FEATURES],
+        seq: Option<&[[f64; crate::nexus_kernel::SEQ_BAR_FEATURES]]>,
+        spread_in_scale: Option<f64>,
+    ) -> ([f64; 3], Vec<FeatureDriver>) {
+        if self.mean.len() != MTF_FEATURES || self.std.len() != MTF_FEATURES {
             return ([1.0 / 3.0; 3], Vec::new());
         }
         let mut x = [0.0; MTF_FEATURES];
         for j in 0..MTF_FEATURES {
-            x[j] = (feats[j] - self.mean[j]) / self.std[j].max(1e-3);
+            x[j] = ((feats[j] - self.mean[j]) / self.std[j].max(1e-3)).clamp(-8.0, 8.0);
+        }
+
+        // Nexus v4/v5 (Dory 2.0 Temporal GDP + ELR + DeepSeek Engram + TokenSpeed FSM) path
+        if let Some(nexus) = self.nexus.as_ref().filter(|n| n.is_valid()) {
+            let out = nexus.predict_elastic_with_seq(&x, seq, spread_in_scale);
+            let skip_w = if nexus.w_skip.len() == 3 * MTF_FEATURES {
+                &nexus.w_skip
+            } else if self.weights.len() == 3 * MTF_FEATURES {
+                &self.weights
+            } else {
+                &[][..]
+            };
+            let mut drivers: Vec<FeatureDriver> = if !skip_w.is_empty() {
+                (0..MTF_FEATURES)
+                    .map(|j| {
+                        let contrib = (skip_w[j] - skip_w[MTF_FEATURES + j]) * x[j];
+                        FeatureDriver {
+                            feature: MTF_FEATURE_NAMES[j].to_string(),
+                            value: (feats[j] * 1000.0).round() / 1000.0,
+                            contribution: (contrib * 10000.0).round() / 10000.0,
+                            note: describe_feature(MTF_FEATURE_NAMES[j], feats[j]),
+                        }
+                    })
+                    .filter(|d| d.contribution.abs() > 0.002)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            drivers.sort_by(|a, b| {
+                b.contribution
+                    .abs()
+                    .partial_cmp(&a.contribution.abs())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            drivers.truncate(5);
+            return (out.probs, drivers);
+        }
+
+        if self.weights.len() != 3 * MTF_FEATURES || self.bias.len() != 3 {
+            return ([1.0 / 3.0; 3], Vec::new());
         }
         let mut z = [0.0; 3];
         for c in 0..3 {
@@ -809,6 +1175,19 @@ impl PerMarketModel {
         });
         drivers.truncate(5);
         (probs, drivers)
+    }
+
+    /// Re-evaluate an open trade on newly closed bars using this model's live Nexus v5/v6
+    /// probabilities + its configured (or default) [`crate::nexus_exit::NexusExitPolicy`].
+    pub fn evaluate_open_trade(
+        &self,
+        bars: &[Bar],
+        tick: Option<TickSnapshot>,
+        pos: &crate::nexus_exit::OpenPositionState,
+    ) -> Option<crate::nexus_exit::ExitDecision> {
+        let (_, _, ai_out) = self.predict_bars_with_cross_context(bars, tick, None)?;
+        let policy = self.exit_policy.clone().unwrap_or_default();
+        Some(policy.evaluate(pos, &ai_out))
     }
 }
 
@@ -1211,10 +1590,79 @@ pub fn builtin_verified_rules() -> Vec<DiscoveredRule> {
     ]
 }
 
+/// Ordered candidate directories containing Talyon's verified AI model assets
+/// (`manifest.json`, `nexus_router.json`, `trade_lm.json`, `markets/*.json`, `futures/*.json`).
+///
+/// Priority:
+/// 1. Explicit `TALYON_MODELS_DIR` or `GD_MODELS_DIR` environment variable
+/// 2. `data/models` (working directory)
+/// 3. `web/public/models` (bundled verified models in the repository/workspace)
+/// 4. Workspace-relative `../../data/models` and `../../web/public/models` (for tests/binaries run from crate subdirs)
+#[cfg(not(target_arch = "wasm32"))]
+pub fn candidate_models_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::with_capacity(6);
+    if let Ok(dir) = std::env::var("TALYON_MODELS_DIR").or_else(|_| std::env::var("GD_MODELS_DIR")) {
+        let trimmed = dir.trim();
+        if !trimmed.is_empty() {
+            dirs.push(std::path::PathBuf::from(trimmed));
+        }
+    }
+    for rel in ["data/models", "web/public/models"] {
+        let p = std::path::PathBuf::from(rel);
+        if !dirs.contains(&p) {
+            dirs.push(p);
+        }
+    }
+    let manifest_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for rel in ["data/models", "web/public/models"] {
+        let p = manifest_root.join(rel);
+        if !dirs.contains(&p) {
+            dirs.push(p);
+        }
+    }
+    dirs
+}
+
+/// Resolve the active models directory: honors explicit `TALYON_MODELS_DIR`/`GD_MODELS_DIR`
+/// first, then falls back cleanly to whichever of `data/models` or bundled `web/public/models`
+/// exists on disk.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn resolve_models_dir() -> std::path::PathBuf {
+    if let Ok(dir) = std::env::var("TALYON_MODELS_DIR").or_else(|_| std::env::var("GD_MODELS_DIR")) {
+        let trimmed = dir.trim();
+        if !trimmed.is_empty() {
+            return std::path::PathBuf::from(trimmed);
+        }
+    }
+    let candidates = candidate_models_dirs();
+    for dir in &candidates {
+        if dir.is_dir() {
+            return dir.clone();
+        }
+    }
+    std::path::PathBuf::from("web/public/models")
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_per_market_model(models_dir: &Path, symbol: &str) -> Option<Arc<PerMarketModel>> {
     let sym = normalize_symbol(symbol);
-    MARKET_MODELS.get(&models_dir.join("markets").join(format!("{sym}.json")))
+    let primary = models_dir.join("markets").join(format!("{sym}.json"));
+    if let Some(m) = MARKET_MODELS.get(&primary) {
+        return Some(m);
+    }
+    // If the caller passed a default/non-existent dir, fall back cleanly to bundled candidates
+    // only when no explicit env override was provided.
+    if std::env::var("TALYON_MODELS_DIR").is_err() && std::env::var("GD_MODELS_DIR").is_err() {
+        for dir in candidate_models_dirs() {
+            if dir == models_dir {
+                continue;
+            }
+            if let Some(m) = MARKET_MODELS.get(&dir.join("markets").join(format!("{sym}.json"))) {
+                return Some(m);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1727,8 +2175,6 @@ pub fn compile_deterministic_strategy(rule: &DiscoveredRule) -> DeterministicStr
     }
 }
 
-/// Evaluate a symbol using per-market 7-TF models + verified discovered rules + global fallback,
-/// then pass the result through Market-Structure Exits & the Discipline Gate.
 #[cfg(not(target_arch = "wasm32"))]
 fn hold_minutes(bars: usize, candle_minutes: u32) -> u32 {
     u32::try_from(bars)
@@ -1736,6 +2182,7 @@ fn hold_minutes(bars: usize, candle_minutes: u32) -> u32 {
         .saturating_mul(candle_minutes)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn no_model_gate() -> EvidenceGate {
     EvidenceGate {
         pass: false,
@@ -1744,6 +2191,9 @@ fn no_model_gate() -> EvidenceGate {
     }
 }
 
+/// Evaluate a symbol using per-market 7-TF models + verified discovered rules + global fallback,
+/// then pass the result through Market-Structure Exits & the Discipline Gate.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn decide_trade(
     models_dir: &Path,
     symbol: &str,
@@ -1817,13 +2267,21 @@ pub fn decide_trade(
         model_gate,
         model_hold,
     ) = {
+        let spread_in_scale = tick
+            .filter(|t| t.ask > t.bid && scale_base > 0.0)
+            .map(|t| (t.ask - t.bid) / scale_base);
         let market_choice = market_model.as_ref().map(|mm| {
-            let (p, dr) = mm.predict_features(&feats);
+            let (p, dr) = mm.predict_bars_and_features(bars, &feats, spread_in_scale);
+            let n_params = mm
+                .nexus
+                .as_ref()
+                .map(|n| n.param_count())
+                .unwrap_or(mm.params);
             (
                 p,
                 dr,
                 format!("{}:{}", mm.symbol, mm.model_name),
-                mm.params,
+                n_params,
                 mm.unseen_pf,
                 mm.unseen_net_r,
                 mm.sl_mult,
@@ -1842,21 +2300,23 @@ pub fn decide_trade(
             };
             let gpath = models_dir.join(format!("{prof}.json"));
             if let Some(tm) = GLOBAL_MODELS.get(&gpath) {
-                if let Some(f24) = crate::trade_model::features_at(bars, bars.len() - 1) {
-                    let pr = tm.predict(&f24);
+                if let Some(pr) = tm.predict_bars(bars) {
                     let slm = if prof == "scalp" { 1.8 } else { 1.5 };
                     let tpm = if prof == "scalp" { 2.7 } else { 2.25 };
                     (
                         [pr.p_buy, pr.p_sell, pr.p_flat],
                         Vec::new(),
                         format!("global:{prof}"),
-                        tm.weights.len() + tm.w1.len() + tm.w2.len() + tm.w3.len(),
+                        tm.nexus
+                            .as_ref()
+                            .map(|n| n.param_count())
+                            .unwrap_or(tm.weights.len() + tm.w1.len() + tm.w2.len() + tm.w3.len()),
                         tm.holdout_pf,
                         tm.holdout_net_r,
                         slm,
                         tpm,
-                        0.45,
-                        0.08,
+                        tm.gate_prob.unwrap_or(0.45),
+                        tm.gate_gap.unwrap_or(0.08),
                         trade_model_gate(
                             tm.holdout_calls,
                             tm.holdout_pf,
@@ -2096,6 +2556,7 @@ pub const NEWS_HOLD_SECS: f64 = 300.0;
 
 /// Turn a call into WAIT within five minutes of a high-impact release that moves its market.
 /// With no calendar the call stands and says the news could not be checked.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn hold_for_news(
     mut d: AiTradeDecision,
     calendar: Option<&crate::calendar::Calendar>,
@@ -2667,5 +3128,109 @@ mod tests {
         let code = compile_deterministic_strategy(&rules[0]);
         assert!(code.pine_script.contains("strategy("));
         assert!(code.rust_code.contains("pub fn signal_ger40_long"));
+    }
+
+    #[test]
+    fn per_market_model_executes_embedded_nexus_v4_kernel_and_vol_gate() {
+        let f = MTF_FEATURES;
+        let d = 4;
+        let ff = 8;
+        let k = 4;
+        let mut sign_mask = vec![1.0; f];
+        sign_mask[1] = -1.0;
+        sign_mask[10] = -1.0;
+        let mut w_skip = vec![0.0; 3 * f];
+        w_skip[1] = 1.2;
+        w_skip[f + 1] = -1.2;
+        let kernel = crate::nexus_kernel::NexusKernel {
+            feat_dim: f,
+            d_model: d,
+            ffn_dim: ff,
+            max_loops: k,
+            sign_mask,
+            elastic_min_prob: 0.34,
+            max_spread_to_vol: 0.4,
+            temperature: 1.0,
+            vol_in_log1p_scale: false,
+            w_in: vec![0.02; d * f],
+            b_in: vec![0.0; d],
+            ln_in_g: vec![1.0; d],
+            ln_in_b: vec![0.0; d],
+            engram: Some(crate::nexus_kernel::EngramMemory {
+                groups: vec![vec![1, 2, 5, 10], vec![16, 21, 26, 31]],
+                seeds: vec![131, 257],
+                table_size: 16,
+                embed_dim: d,
+                tables: vec![0.03; 2 * 16 * d],
+                gate_bias: vec![-0.3, -0.3],
+                mem_scale: 1.0,
+            }),
+            temporal_engram: None,
+            temporal_gdp: None,
+            cheby_kan: None,
+            gbdt: None,
+            loop_emb: vec![0.0; k * d],
+            w_reinject: vec![0.01; d * d],
+            ln_loop_g: vec![1.0; d],
+            ln_loop_b: vec![0.0; d],
+            w_ff1: vec![0.02; ff * d],
+            b_ff1: vec![0.0; ff],
+            w_ff2: vec![0.02; d * ff],
+            b_ff2: vec![0.0; d],
+            w_seam: vec![0.01; d * 2 * d],
+            b_seam: vec![-1.5; d],
+            ln_out_g: vec![1.0; d],
+            ln_out_b: vec![0.0; d],
+            w_out: vec![0.05; 3 * d],
+            b_out: vec![0.0; 3],
+            w_skip: w_skip.clone(),
+            b_skip: vec![0.0; 3],
+            w_vol: vec![0.2; d],
+            b_vol: 0.5,
+            w_vol_skip: vec![0.0; f],
+            extra_members: Vec::new(),
+        };
+        let mm = PerMarketModel {
+            symbol: "XAUUSD".into(),
+            schema: "talyon-nexus-v4".into(),
+            horizon_tag: "nexus_15m_1.5R".into(),
+            decision_tf_min: 15,
+            horizon_bars: 16,
+            sl_mult: 1.5,
+            tp_mult: 2.25,
+            gate_prob: 0.42,
+            gate_gap: 0.06,
+            model_name: "NexusV4".into(),
+            kind: "nexus_v4".into(),
+            active_features: f,
+            params: kernel.param_count(),
+            mean: vec![0.0; f],
+            std: vec![1.0; f],
+            weights: w_skip,
+            bias: vec![0.0; 3],
+            samples_train: 10_000,
+            samples_val: 2_000,
+            samples_unseen: 2_000,
+            unseen_logloss: 1.01,
+            baseline_logloss: 1.09,
+            unseen_calls: 120,
+            unseen_win_rate: 0.52,
+            unseen_net_r: 22.0,
+            unseen_pf: 1.28,
+            unseen_max_dd: 6.0,
+            unseen_months_pos: vec![8, 12],
+            unseen_weeks_pos: vec![30, 50],
+            unseen_days_pos: vec![120, 200],
+            walk_forward: None,
+            nexus: Some(kernel),
+            exit_policy: None,
+        };
+        let mut feats = [0.0; MTF_FEATURES];
+        feats[1] = 1.5;
+        let (p_ok, drivers) = mm.predict_features_with_spread(&feats, Some(0.1));
+        assert!(p_ok[0] > p_ok[1] && p_ok[0] > 0.5, "buy prob {:?}", p_ok);
+        assert!(!drivers.is_empty());
+        let (p_blocked, _) = mm.predict_features_with_spread(&feats, Some(5.0));
+        assert!(p_blocked[2] > 0.65, "vol-spread gate should block to flat: {:?}", p_blocked);
     }
 }

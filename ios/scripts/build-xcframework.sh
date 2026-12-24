@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds talyon-core (features ios-ffi, mt5-native-transport) as a static library
-# for device and simulator and packages it as ios/build/GDCore.xcframework.
+# for device and simulator and packages it as ios/build/TalyonCore.xcframework.
 # macOS with Xcode only.
 #
 #   ios/scripts/build-xcframework.sh            # release
@@ -27,14 +27,14 @@ done
 
 lib() { echo "$target_dir/$1/$profile/libtalyon_core.a"; }
 
-rm -rf "$out/GDCore.xcframework" "$out/sim" "$out/headers"
+rm -rf "$out/TalyonCore.xcframework" "$out/GDCore.xcframework" "$out/sim" "$out/headers"
 mkdir -p "$out/sim" "$out/headers"
 lipo -create "$(lib aarch64-apple-ios-sim)" "$(lib x86_64-apple-ios)" -output "$out/sim/libtalyon_core.a"
-cp "$workspace/crates/talyon-core/include/gd_core.h" "$workspace/crates/talyon-core/include/module.modulemap" "$out/headers/"
+cp "$workspace/crates/talyon-core/include/talyon_core.h" "$workspace/crates/talyon-core/include/module.modulemap" "$out/headers/"
 
 xcodebuild -create-xcframework \
   -library "$(lib aarch64-apple-ios)" -headers "$out/headers" \
   -library "$out/sim/libtalyon_core.a" -headers "$out/headers" \
-  -output "$out/GDCore.xcframework"
+  -output "$out/TalyonCore.xcframework"
 
-du -sh "$out/GDCore.xcframework"
+du -sh "$out/TalyonCore.xcframework"

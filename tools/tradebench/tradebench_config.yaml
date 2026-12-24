@@ -1,0 +1,32 @@
+# Talyon-TradeBench v1.0 Suite Configuration (NVIDIA NeMo Evaluator-compatible layout)
+framework: talyon-tradebench
+version: "1.0"
+leakage_policy: strict_causal_walk_forward_lag1
+cost_stress_multipliers: [1.0, 2.0]
+
+benchmarks:
+  - name: intraday_wf_2021_2026
+    scorer: tradebench_intraday_scorer
+    markets: [BTCUSD, ETHUSD, GBPJPY, SPX500]
+    unseen_years: [2021, 2022, 2023, 2024, 2025, 2026]
+    gate:
+      net_r_1x: 30.0
+      net_r_2x: 10.0
+      pf: 1.10
+      pos_years: 4
+
+statistics:
+  paired_bootstrap_samples: 2000
+  confidence_level: 0.95
+  mcnemar_exact: true
+
+solvers:
+  - BuyAndHold_LongOnly
+  - Classical_Trend_Momentum
+  - Classical_RSI_MeanRev
+  - Logistic50f_Linear
+  - Standalone_ObliviousGBDT
+  - StandardMLP_14k
+  - Talyon_NexusV6_Hybrid
+  - Talyon_NexusMoE_Router
+  - Talyon_NexusNano_Distilled

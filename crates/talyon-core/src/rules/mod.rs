@@ -116,6 +116,10 @@ pub struct RuleState {
     pub reversal_overrides_loaded: bool,
     /// Ticket -> unix timestamp (s) of the last closed candle that fired a reversal alert/action.
     pub reversal_fired: HashMap<i64, i64>,
+    /// Ticket -> unix timestamp (s) of the last closed candle evaluated by AI Dynamic Exit.
+    pub ai_exit_fired: HashMap<i64, i64>,
+    /// Tickets on which AI Dynamic Exit has already taken a partial close.
+    pub ai_exit_partial_done: HashSet<i64>,
     /// Real spreads per symbol by hour of day, for strategies' spread guard
     /// (sampled once a minute from live quotes; saved in the ledger under
     /// [`SPREADS_KEY`] so a restart keeps them).
@@ -202,6 +206,8 @@ impl RuleState {
         self.layer_risk.retain(|t, _| live.contains(t));
         self.reversal_overrides.retain(|t, _| live.contains(t));
         self.reversal_fired.retain(|t, _| live.contains(t));
+        self.ai_exit_fired.retain(|t, _| live.contains(t));
+        self.ai_exit_partial_done.retain(|t| live.contains(t));
     }
 
     pub fn allowed(&self, key: &str, now_ms: i64) -> bool {

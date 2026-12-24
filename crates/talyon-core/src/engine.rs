@@ -683,6 +683,8 @@ pub struct Engine {
     pub live_flow: rules::live_flow::LiveFlow,
     /// State for the modular charting, alert, order, prop-guard, and audit crates.
     pub(crate) modular: crate::modular::ModularState,
+    /// Per-symbol post-settlement rolling LiveDriftGuard circuit breakers (auto-halves size or demotes to WAIT on live decay).
+    drift_guards: Mutex<HashMap<String, crate::portfolio_risk::LiveDriftGuard>>,
 }
 
 /// The folder ticks are recorded into, when recording is on.
@@ -803,6 +805,7 @@ impl Engine {
             tick_window: Mutex::new(rules::entry_guards::TickWindow::default()),
             live_flow,
             modular,
+            drift_guards: Mutex::new(HashMap::new()),
         });
         // Rules an older app kept in its fixed set move into the rulebook before anything is checked.
         if let Err(e) = engine.rulebook_adopt_legacy() {
@@ -1786,6 +1789,7 @@ impl Engine {
                     {
                         self.note_close(old.profit);
                         self.rule_note_close(&old.symbol, old.profit);
+                        self.record_drift_from_close(&old.symbol, old.profit, snap.equity);
                         lost |= old.profit < 0.0;
                     }
                 }
@@ -2672,23 +2676,115 @@ impl Engine {
             prints: extras.prints.clone(),
             announcements_checked: extras.announcements_checked,
         };
-        // Every stored timeframe, M1 included, uses the trained swing model.
-        // M1 and M5 prefer a scalp model only when one has been kept.
+        // Prefer verified per-market Nexus v6/v5 model (`<models_dir>/markets/<SYM>.json`),
+        // falling back to global swing/scalp TradeModel with honest evidence-gate enforcement.
+        let models_dir = crate::market_models::resolve_models_dir();
+        let norm_sym = crate::market_models::normalize_symbol(symbol);
+        let mut nexus_pick: Option<(crate::decision::ModelView, crate::decision::ModelGateMeta)> =
+            None;
+        if let Some(mm) = crate::market_models::load_per_market_model(&models_dir, &norm_sym) {
+            let mut gate = mm.gate();
+            let drift = self.drift_report_for(&norm_sym);
+            if drift.status == crate::portfolio_risk::DriftStatus::DemotedWait {
+                gate.pass = false;
+                gate.reason = drift.reason;
+            }
+            let spread_opt = sight
+                .spread_frac
+                .filter(|&f| f > 0.0 && sight.price > 0.0)
+                .map(|f| f * sight.price);
+            let pred_opt = if mm.mean.len() == crate::market_models::MTF_V6_FEATURES {
+                let (p1_bars, p2_bars) = self.cached_v6_peer_bars(&norm_sym, tf);
+                let cross = crate::market_models::CrossAssetContext {
+                    peer1_bars: p1_bars.as_deref(),
+                    peer2_bars: p2_bars.as_deref(),
+                    vix_z_lag1: 0.0,
+                    tnx_ret5_lag1: 0.0,
+                };
+                mm.predict_bars_with_cross_context(&bars, None, Some(&cross))
+                    .map(|(p, dr, _)| (p, dr))
+            } else {
+                crate::market_models::extract_mtf_features(&bars, None).map(|(feats, scale_base)| {
+                    let spread_in_scale = spread_opt
+                        .filter(|_| scale_base > 0.0)
+                        .map(|sp| sp / scale_base);
+                    mm.predict_bars_and_features(&bars, &feats, spread_in_scale)
+                })
+            };
+            if let Some((p, _)) = pred_opt {
+                let meta = crate::decision::ModelGateMeta {
+                    model_name: format!("{}:{}", mm.symbol, mm.model_name),
+                    gate_prob: mm.gate_prob,
+                    gate_gap: mm.gate_gap,
+                    evidence_pass: gate.pass,
+                    evidence_reason: gate.reason,
+                };
+                let mv = crate::decision::ModelView {
+                    p_buy: p[0],
+                    p_sell: p[1],
+                    p_flat: p[2],
+                    samples: mm.samples_train.max(mm.unseen_calls).max(1),
+                };
+                nexus_pick = Some((mv, meta));
+            }
+        }
+        if let Some((mv, meta)) = nexus_pick.as_ref().filter(|(_, m)| m.evidence_pass) {
+            return Ok(crate::decision::decide_with_meta(&sight, Some(*mv), Some(meta)));
+        }
+
+        // Fallback to saved global swing/scalp TradeModel (honoring walk_forward evidence gate)
         let saved = if matches!(tf.name(), "M1" | "M5") {
             self.saved_trade_model("trade_model_scalp", "scalp")
         } else {
             None
         };
         let saved = saved.or_else(|| self.saved_trade_model("trade_model", "swing"));
-        let view = saved.as_ref().filter(|m| m.samples > 0).and_then(|m| {
-            m.predict_bars(&bars).map(|p| crate::decision::ModelView {
-                p_buy: p.p_buy,
-                p_sell: p.p_sell,
-                p_flat: p.p_flat,
-                samples: m.samples,
-            })
+        let global_pick = saved.as_ref().filter(|m| m.samples > 0).and_then(|m| {
+            let p = m.predict_bars(&bars)?;
+            let g_gate = m.walk_forward.as_ref().map(|wf| {
+                crate::market_models::evidence_gate(
+                    m.holdout_calls,
+                    m.holdout_pf,
+                    m.holdout_net_r,
+                    &[],
+                    Some(wf),
+                )
+            });
+            let meta = g_gate.map(|g| crate::decision::ModelGateMeta {
+                model_name: if m.profile.is_empty() {
+                    "trade-softmax".into()
+                } else {
+                    m.profile.clone()
+                },
+                gate_prob: m.gate_prob.unwrap_or(0.45),
+                gate_gap: m.gate_gap.unwrap_or(0.08),
+                evidence_pass: g.pass,
+                evidence_reason: g.reason,
+            });
+            Some((
+                crate::decision::ModelView {
+                    p_buy: p.p_buy,
+                    p_sell: p.p_sell,
+                    p_flat: p.p_flat,
+                    samples: m.samples,
+                },
+                meta,
+            ))
         });
-        Ok(crate::decision::decide(&sight, view))
+
+        match (global_pick, nexus_pick) {
+            (Some((mv, Some(meta))), _) if meta.evidence_pass => {
+                Ok(crate::decision::decide_with_meta(&sight, Some(mv), Some(&meta)))
+            }
+            (Some((mv, None)), _) => Ok(crate::decision::decide(&sight, Some(mv))),
+            (_, Some((mv, meta))) => {
+                Ok(crate::decision::decide_with_meta(&sight, Some(mv), Some(&meta)))
+            }
+            (Some((mv, Some(meta))), None) => {
+                Ok(crate::decision::decide_with_meta(&sight, Some(mv), Some(&meta)))
+            }
+            (None, None) => Ok(crate::decision::decide(&sight, None)),
+        }
     }
 
     fn saved_trade_model(
@@ -2837,15 +2933,267 @@ impl Engine {
         Some(crate::decision::parse_ask(&line))
     }
 
-    /// Talk directly to the locally-trained small trading language model (`trade_lm.json` or KV).
+    /// Talk directly to the locally-trained trading, company & futures LLM (`trade_lm.json` or KV).
     pub fn chat_trade_lm(&self, prompt: &str) -> Result<(String, usize, f64), EngineError> {
+        self.chat_trade_lm_with_context("", prompt)
+    }
+
+    /// Talk to `TradeLM v4` with optional grounded company fundamentals or futures contract context.
+    pub fn chat_trade_lm_with_context(
+        &self,
+        context: &str,
+        prompt: &str,
+    ) -> Result<(String, usize, f64), EngineError> {
         let lm = self.loaded_trade_lm().ok_or_else(|| {
             EngineError::Invalid(
                 "No trained trade_lm found. Run /decision/lm/train or install data/models/trade_lm.json.".into(),
             )
         })?;
-        let reply = lm.ask(prompt, 48);
+        let reply = if context.trim().is_empty() {
+            lm.ask(prompt, 56)
+        } else {
+            lm.ask_with_context(context, prompt, 56)
+        };
         Ok((reply, lm.vocab.len(), lm.loss))
+    }
+
+    /// Run unified live stock/futures quant forecaster + grounded `TradeLM` research brief (zero paid feeds,
+    /// auto-enriched via Brand -> BYOK -> Free Public Fallback data-provider keys).
+    pub async fn analyze_live_research(
+        &self,
+        symbol: &str,
+        question: Option<&str>,
+        fundamentals: Option<&crate::live_research::CompanyFundamentals>,
+    ) -> Result<crate::live_research::LiveResearchBrief, EngineError> {
+        let lm = self.loaded_trade_lm();
+        let prov = self.settings().data_providers;
+        crate::live_research::analyze_live_symbol(
+            symbol,
+            question,
+            fundamentals,
+            Some(&prov),
+            lm.as_ref(),
+        )
+        .await
+        .map_err(EngineError::Invalid)
+    }
+
+    /// Return masked status of all market-data providers (Brand > BYOK > Free Public Fallback).
+    pub fn provider_keys_status(&self) -> Vec<crate::data_providers::ProviderStatusView> {
+        self.settings().data_providers.status_views()
+    }
+
+    /// Record a settled trade outcome (in R units) into this symbol's rolling `LiveDriftGuard`.
+    pub fn record_drift_outcome(
+        &self,
+        symbol: &str,
+        realized_r: f64,
+    ) -> crate::portfolio_risk::DriftReport {
+        let key = crate::portfolio_risk::canonical_symbol(symbol);
+        let mut guards = self.drift_guards.lock().unwrap_or_else(|e| e.into_inner());
+        let g = guards.entry(key).or_default();
+        g.record_trade_r(realized_r);
+        g.evaluate()
+    }
+
+    /// Evaluate the current live drift status for a single symbol.
+    pub fn drift_report_for(&self, symbol: &str) -> crate::portfolio_risk::DriftReport {
+        let key = crate::portfolio_risk::canonical_symbol(symbol);
+        let guards = self.drift_guards.lock().unwrap_or_else(|e| e.into_inner());
+        guards
+            .get(&key)
+            .map(crate::portfolio_risk::LiveDriftGuard::evaluate)
+            .unwrap_or_else(|| crate::portfolio_risk::LiveDriftGuard::default().evaluate())
+    }
+
+    /// Return all tracked symbols' live drift guard reports for dashboards & APIs.
+    pub fn drift_status_all(&self) -> Vec<serde_json::Value> {
+        let guards = self.drift_guards.lock().unwrap_or_else(|e| e.into_inner());
+        let mut rows: Vec<(String, crate::portfolio_risk::DriftReport)> = guards
+            .iter()
+            .map(|(sym, g)| (sym.clone(), g.evaluate()))
+            .collect();
+        rows.sort_by(|a, b| a.0.cmp(&b.0));
+        rows.into_iter()
+            .map(|(sym, rep)| {
+                serde_json::json!({
+                    "symbol": sym,
+                    "status": rep.status,
+                    "window_trades": rep.rolling_trades,
+                    "rolling_pf": rep.rolling_pf,
+                    "rolling_net_r": rep.rolling_net_r,
+                    "risk_multiplier": rep.risk_scale,
+                    "paused": rep.status == crate::portfolio_risk::DriftStatus::DemotedWait,
+                    "reason": rep.reason,
+                })
+            })
+            .collect()
+    }
+
+    fn record_drift_from_close(&self, symbol: &str, profit: f64, equity: f64) {
+        if !profit.is_finite() || profit.abs() < 1e-9 {
+            return;
+        }
+        // Estimate 1R from configured risk-per-trade % (default 1.0%) on account equity.
+        let risk_usd = (equity.max(10.0) * 0.01).max(0.5);
+        let realized_r = (profit / risk_usd).clamp(-3.0, 6.0);
+        let _ = self.record_drift_outcome(symbol, realized_r);
+    }
+
+    /// Unified Nexus-MoE Meta-Router entrypoint: ONE AI model dynamically routing across
+    /// native per-market Nexus v6 specialists, verified zero-shot peers, macro/futures v2,
+    /// L2 HFT orderflow, 50-stock cross-sectional ranker, Abstain/Cash guard, and TradeLM v5.
+    pub async fn route_decision(
+        &self,
+        symbol: &str,
+        tf: Timeframe,
+        mut ctx: crate::nexus_router::RouterContext,
+        include_lm_summary: bool,
+    ) -> Result<serde_json::Value, EngineError> {
+        let boundary = crate::candles::bucket(now_ms() / 1000, tf);
+        let bars = self.get_bars(symbol, tf, 300, Some(boundary)).await?;
+        let norm_sym = crate::market_models::normalize_symbol(symbol);
+        let models_dir = crate::market_models::resolve_models_dir();
+
+        let router = std::fs::read_to_string(models_dir.join("nexus_router.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str::<crate::nexus_router::NexusRouterWeights>(&s).ok())
+            .unwrap_or_default();
+
+        let native = crate::market_models::load_per_market_model(&models_dir, &norm_sym);
+        let peer = crate::nexus_router::verified_zero_shot_peer(&norm_sym)
+            .and_then(|ps| crate::market_models::load_per_market_model(&models_dir, ps));
+        let macro_m = std::fs::read_to_string(models_dir.join("futures").join(format!("{norm_sym}.json")))
+            .ok()
+            .and_then(|s| serde_json::from_str::<crate::market_models::PerMarketModel>(&s).ok());
+        let (p1_bars, p2_bars) = self.cached_v6_peer_bars(&norm_sym, tf);
+
+        if ctx.equity <= 0.0 {
+            if let Some(snap) = self.snapshot.read().unwrap().as_ref() {
+                ctx.equity = snap.equity;
+            }
+        }
+        let drift_report = self.drift_report_for(&norm_sym);
+        let pool = crate::nexus_router::SpecialistPool {
+            native_model: native.as_deref(),
+            peer_model: peer.as_deref(),
+            macro_model: macro_m.as_ref(),
+            peer1_bars: p1_bars.as_deref(),
+            peer2_bars: p2_bars.as_deref(),
+            drift_report: Some(drift_report),
+        };
+        let routed = router.route(&norm_sym, &bars, &ctx, &pool);
+        let lm_note = if include_lm_summary {
+            self.chat_trade_lm_with_context(
+                &format!(
+                    "route {} action {} primary {} regime {} abstain {:.2}",
+                    routed.symbol,
+                    routed.action,
+                    routed.primary_expert,
+                    routed.regime_label,
+                    routed.abstain_weight
+                ),
+                "summarize routed trade decision and risk",
+            )
+            .ok()
+            .map(|(reply, _, _)| reply)
+        } else {
+            None
+        };
+        Ok(serde_json::json!({
+            "routed": routed,
+            "trade_lm_summary": lm_note,
+        }))
+    }
+
+    fn cached_v6_peer_bars(
+        &self,
+        norm_sym: &str,
+        tf: Timeframe,
+    ) -> (Option<Vec<Bar>>, Option<Vec<Bar>>) {
+        let (p1, p2) = crate::market_models::v6_peers_for_symbol(norm_sym);
+        let fetch_cached = |peer: &str| -> Option<Vec<Bar>> {
+            let bsym = self.broker_symbol(peer);
+            self.bars
+                .latest(&bsym, tf, 300, None)
+                .ok()
+                .filter(|v| v.len() >= 25)
+                .or_else(|| {
+                    self.bars
+                        .latest(peer, tf, 300, None)
+                        .ok()
+                        .filter(|v| v.len() >= 25)
+                })
+        };
+        (fetch_cached(p1), fetch_cached(p2))
+    }
+
+    /// Update User BYOK or Brand-Managed data-provider keys and persist to settings.
+    pub fn update_provider_keys(
+        &self,
+        brand_id: Option<String>,
+        prefer_brand_over_byok: Option<bool>,
+        brand_keys: Option<HashMap<String, String>>,
+        byok_keys: Option<HashMap<String, String>>,
+    ) -> Result<Vec<crate::data_providers::ProviderStatusView>, EngineError> {
+        let mut next = self.settings();
+        if let Some(bid) = brand_id {
+            let trimmed = bid.trim().to_string();
+            next.data_providers.brand_id = if trimmed.is_empty() { None } else { Some(trimmed) };
+        }
+        if let Some(pref) = prefer_brand_over_byok {
+            next.data_providers.prefer_brand_over_byok = pref;
+        }
+        if let Some(bk) = brand_keys {
+            for (k, v) in bk {
+                let key_norm = k.trim().to_ascii_lowercase();
+                if v.trim().is_empty() {
+                    next.data_providers.brand_keys.remove(&key_norm);
+                } else {
+                    next.data_providers.brand_keys.insert(key_norm, v.trim().to_string());
+                }
+            }
+        }
+        if let Some(uk) = byok_keys {
+            for (k, v) in uk {
+                let key_norm = k.trim().to_ascii_lowercase();
+                if v.trim().is_empty() {
+                    next.data_providers.byok_keys.remove(&key_norm);
+                } else {
+                    next.data_providers.byok_keys.insert(key_norm, v.trim().to_string());
+                }
+            }
+        }
+        let views = next.data_providers.status_views();
+        self.update_settings(next)?;
+        Ok(views)
+    }
+
+    /// Re-evaluate an open position on closed bars using the market's Nexus v5 + AI Dynamic Exit Policy.
+    pub async fn evaluate_open_trade_ai(
+        &self,
+        symbol: &str,
+        tf: Timeframe,
+        pos: &crate::nexus_exit::OpenPositionState,
+    ) -> Result<crate::nexus_exit::ExitDecision, EngineError> {
+        let boundary = crate::candles::bucket(now_ms() / 1000, tf);
+        let bars = self.get_bars(symbol, tf, 300, Some(boundary)).await?;
+        let models_dir = crate::market_models::resolve_models_dir();
+        let norm_sym = crate::market_models::normalize_symbol(symbol);
+        if let Some(mm) = crate::market_models::load_per_market_model(&models_dir, &norm_sym) {
+            if let Some(dec) = mm.evaluate_open_trade(&bars, None, pos) {
+                return Ok(dec);
+            }
+        }
+        // Fallback: evaluate with default NexusExitPolicy and neutral AI probabilities (still protects L2/BE/trail)
+        let neutral = crate::nexus_kernel::NexusOutput {
+            probs: [1.0 / 3.0; 3],
+            pred_vol: 0.0,
+            loops_used: 0,
+            engram_gate_mean: 0.0,
+            state: crate::nexus_kernel::ControlState::FastExitK1,
+        };
+        Ok(crate::nexus_exit::NexusExitPolicy::default().evaluate(pos, &neutral))
     }
 
     async fn gather(
@@ -3161,6 +3509,53 @@ impl Engine {
                         settings.correlated_exposure_cap_pct,
                     )
                     .map_err(EngineError::Invalid)?;
+                }
+            }
+            // Opt-in quadratic correlated portfolio heat check (`PortfolioRiskAllocator`, off by default).
+            if !ignore_cap
+                && !unprotected
+                && settings.ai_management.enforce_portfolio_heat_cap
+                && snap.equity > 0.0
+            {
+                if let Some((symbol, side, _)) = entry_side(&cmd) {
+                    let open_legs: Vec<crate::portfolio_risk::OpenRiskLeg> = snap
+                        .positions
+                        .iter()
+                        .filter_map(|p| {
+                            let cash = crate::rules::correlated_risk::position_open_risk_cash(p, &snap);
+                            let pct = (cash / snap.equity) * 100.0;
+                            (pct > 1e-6).then(|| crate::portfolio_risk::OpenRiskLeg {
+                                symbol: p.symbol.clone(),
+                                is_long: p.side == Side::Buy,
+                                risk_pct: pct,
+                            })
+                        })
+                        .collect();
+                    let mut alloc =
+                        crate::portfolio_risk::PortfolioRiskAllocator::for_account_equity(
+                            snap.equity,
+                        );
+                    if settings.ai_management.max_portfolio_heat_pct > 0.0 {
+                        alloc.max_portfolio_heat_pct =
+                            settings.ai_management.max_portfolio_heat_pct;
+                    }
+                    let proposed_pct = (risk / snap.equity) * 100.0;
+                    // Check whether the full proposed risk fits inside the correlated heat ceiling.
+                    alloc.max_single_trade_risk_pct =
+                        alloc.max_single_trade_risk_pct.max(proposed_pct);
+                    let verdict = alloc.allocate_risk_pct(
+                        &open_legs,
+                        symbol,
+                        side == Side::Buy,
+                        proposed_pct,
+                        1.0,
+                    );
+                    if !verdict.allowed || verdict.approved_risk_pct + 1e-3 < proposed_pct {
+                        return Err(EngineError::Invalid(format!(
+                            "portfolio heat guard: {}",
+                            verdict.reason
+                        )));
+                    }
                 }
             }
             // Net currency exposure cap (long EURUSD + long GBPUSD = double short USD).
@@ -4714,7 +5109,7 @@ impl Engine {
                     None
                 },
                 vol_forecast: if st.vol_target_pct > 0.0 {
-                    rules::vol_model::forecast_vol(symbol, tf.seconds(), &bars)
+                    rules::vol_model::forecast_vol_v2(symbol, tf.seconds(), &bars)
                 } else {
                     None
                 },
@@ -6158,7 +6553,10 @@ impl Engine {
                                     tick_engine.run_rules(&tick).await;
                                     for (tf, bar, was_closed) in closed {
                                         // A bar seen only in part is no basis for a decision.
-                                        if was_closed && !tick_engine.closed_was_partial(&tick.symbol, tf) { tick_engine.run_strategies(&tick.symbol, tf, &bar).await; }
+                                        if was_closed && !tick_engine.closed_was_partial(&tick.symbol, tf) {
+                                            tick_engine.run_strategies(&tick.symbol, tf, &bar).await;
+                                            tick_engine.run_ai_dynamic_exit(&tick.symbol, tf, &bar).await;
+                                        }
                                     }
                                 }
                                 Ok(()) = symbols_rx.changed() => break true,

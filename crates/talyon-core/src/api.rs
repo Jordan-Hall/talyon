@@ -102,10 +102,19 @@ pub fn router_with(
         .route("/markup", get(markup))
         .route("/market-read", get(market_read))
         .route("/decision", get(decision))
+        .route("/decision/route", post(route_nexus_moe_decision))
         .route("/decision/review", post(decision_review))
         .route("/decision/train", post(train_trade_model))
         .route("/decision/lm/train", post(train_trade_lm))
         .route("/decision/lm/chat", post(chat_trade_lm))
+        .route("/decision/exit/evaluate", post(evaluate_open_trade_exit))
+        .route("/decision/research/analyze", post(analyze_live_research))
+        .route("/decision/research/ranker", get(get_cross_sectional_ranker))
+        .route("/decision/portfolio/allocate", post(allocate_portfolio_risk))
+        .route("/decision/drift/status", get(get_drift_guard_status))
+        .route("/decision/drift/record", post(record_drift_guard_outcome))
+        .route("/settings/providers/status", get(get_provider_keys_status))
+        .route("/settings/providers/keys", post(update_provider_keys))
         .route("/drawings", get(get_drawings).put(put_drawing))
         .route("/drawings/:id", axum::routing::delete(delete_drawing))
         .route(
@@ -1684,18 +1693,228 @@ async fn train_trade_lm(State(st): State<AppState>, Json(b): Json<LmTrainBody>) 
 #[derive(Deserialize)]
 struct LmChatBody {
     prompt: String,
+    #[serde(default)]
+    context: String,
 }
 
-/// Chat directly with the locally-trained trading language model (`trade_lm.json`).
+/// Chat directly with the locally-trained trading, company & futures LLM (`trade_lm.json`).
 async fn chat_trade_lm(State(st): State<AppState>, Json(b): Json<LmChatBody>) -> Response {
-    match st.engine.chat_trade_lm(&b.prompt) {
+    match st.engine.chat_trade_lm_with_context(&b.context, &b.prompt) {
         Ok((reply, vocab, loss)) => Json(json!({
-            "model": "trade-lm",
+            "model": "trade-lm-v5-int8-bpe",
             "reply": reply,
             "vocab": vocab,
             "loss": loss,
         }))
         .into_response(),
+        Err(e) => err(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct ExitEvalBody {
+    symbol: String,
+    #[serde(default = "default_h1_tf")]
+    tf: String,
+    position: crate::nexus_exit::OpenPositionState,
+}
+
+fn default_h1_tf() -> String {
+    "H1".into()
+}
+
+#[derive(Deserialize)]
+struct RouteDecisionBody {
+    symbol: String,
+    #[serde(default = "default_h1_tf")]
+    tf: String,
+    #[serde(default)]
+    context: crate::nexus_router::RouterContext,
+    #[serde(default)]
+    include_lm_summary: bool,
+}
+
+/// Unified Nexus-MoE Meta-Router: ONE System-1 AI front-door dynamically routing to verified specialists.
+async fn route_nexus_moe_decision(
+    State(st): State<AppState>,
+    Json(b): Json<RouteDecisionBody>,
+) -> Response {
+    let Some(tf) = Timeframe::parse(&b.tf) else {
+        return err(EngineError::Invalid(format!("invalid timeframe {}", b.tf)));
+    };
+    let symbol = st.engine.broker_symbol(&b.symbol);
+    match st
+        .engine
+        .route_decision(&symbol, tf, b.context, b.include_lm_summary)
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(e),
+    }
+}
+
+/// Ask Nexus v5 + AI Dynamic Exit Manager whether to hold, cut early, lock profit, take a partial, or trail a runner.
+async fn evaluate_open_trade_exit(
+    State(st): State<AppState>,
+    Json(b): Json<ExitEvalBody>,
+) -> Response {
+    let Some(tf) = Timeframe::parse(&b.tf) else {
+        return err(EngineError::Invalid(format!("invalid timeframe {}", b.tf)));
+    };
+    let symbol = st.engine.broker_symbol(&b.symbol);
+    match st.engine.evaluate_open_trade_ai(&symbol, tf, &b.position).await {
+        Ok(dec) => Json(dec).into_response(),
+        Err(e) => err(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct LiveResearchBody {
+    symbol: String,
+    #[serde(default)]
+    question: Option<String>,
+    #[serde(default)]
+    fundamentals: Option<crate::live_research::CompanyFundamentals>,
+}
+
+/// Live free-data stock & stock-index futures quant forecast + TradeLM grounded analyst brief.
+async fn analyze_live_research(
+    State(st): State<AppState>,
+    Json(b): Json<LiveResearchBody>,
+) -> Response {
+    match st
+        .engine
+        .analyze_live_research(&b.symbol, b.question.as_deref(), b.fundamentals.as_ref())
+        .await
+    {
+        Ok(brief) => Json(brief).into_response(),
+        Err(e) => err(e),
+    }
+}
+
+/// Serve the latest 50-stock ChebyKAN cross-sectional alpha ranker report (`futures/cross_sectional_ranker.json`).
+async fn get_cross_sectional_ranker() -> Response {
+    let models_dir = crate::market_models::resolve_models_dir();
+    let path = models_dir.join("futures").join("cross_sectional_ranker.json");
+    match std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+    {
+        Some(mut v) => {
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("available".into(), json!(true));
+            }
+            Json(v).into_response()
+        }
+        None => Json(json!({
+            "available": false,
+            "reason": "cross_sectional_ranker.json not found in models/futures/"
+        }))
+        .into_response(),
+    }
+}
+
+/// Return live rolling post-settlement drift-guard reports across all tracked symbols.
+async fn get_drift_guard_status(State(st): State<AppState>) -> Response {
+    Json(json!({ "guards": st.engine.drift_status_all() })).into_response()
+}
+
+#[derive(Deserialize)]
+struct DriftRecordBody {
+    symbol: String,
+    realized_r: f64,
+}
+
+/// Record a settled live/paper trade R outcome into the symbol's rolling LiveDriftGuard.
+async fn record_drift_guard_outcome(
+    State(st): State<AppState>,
+    Json(b): Json<DriftRecordBody>,
+) -> Response {
+    let report = st.engine.record_drift_outcome(&b.symbol, b.realized_r);
+    Json(json!({
+        "symbol": crate::portfolio_risk::canonical_symbol(&b.symbol),
+        "report": report,
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+struct PortfolioAllocBody {
+    equity: f64,
+    symbol: String,
+    is_long: bool,
+    base_risk_pct: f64,
+    #[serde(default = "default_one_f64")]
+    forecast_vol_ratio: f64,
+    #[serde(default)]
+    open_legs: Vec<crate::portfolio_risk::OpenRiskLeg>,
+    #[serde(default)]
+    lots: f64,
+    #[serde(default = "default_lot_step_api")]
+    lot_step: f64,
+}
+
+fn default_one_f64() -> f64 {
+    1.0
+}
+fn default_lot_step_api() -> f64 {
+    0.01
+}
+
+/// Correlation- & volatility-targeted portfolio risk sizing + auto-tiered hybrid exit recommendation.
+async fn allocate_portfolio_risk(Json(b): Json<PortfolioAllocBody>) -> Response {
+    let alloc = crate::portfolio_risk::PortfolioRiskAllocator::for_account_equity(b.equity);
+    let risk = alloc.allocate_risk_pct(
+        &b.open_legs,
+        &b.symbol,
+        b.is_long,
+        b.base_risk_pct,
+        b.forecast_vol_ratio,
+    );
+    let exit_mode =
+        crate::portfolio_risk::select_hybrid_exit_mode(b.equity, b.lots, b.lot_step, &b.symbol);
+    Json(json!({
+        "allocation": risk,
+        "recommended_exit_mode": exit_mode,
+    }))
+    .into_response()
+}
+
+/// Safe masked view of Brand-Managed + User BYOK market-data provider keys and free signup links.
+async fn get_provider_keys_status(State(st): State<AppState>) -> Response {
+    let cfg = st.engine.settings().data_providers;
+    Json(json!({
+        "brand_id": cfg.brand_id,
+        "prefer_brand_over_byok": cfg.prefer_brand_over_byok,
+        "providers": cfg.status_views(),
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+struct UpdateProviderKeysBody {
+    #[serde(default)]
+    brand_id: Option<String>,
+    #[serde(default)]
+    prefer_brand_over_byok: Option<bool>,
+    #[serde(default)]
+    brand_keys: Option<std::collections::HashMap<String, String>>,
+    #[serde(default)]
+    byok_keys: Option<std::collections::HashMap<String, String>>,
+}
+
+/// Configure User BYOK keys or White-Label Brand keys (empty string value clears a key).
+async fn update_provider_keys(
+    State(st): State<AppState>,
+    Json(b): Json<UpdateProviderKeysBody>,
+) -> Response {
+    match st.engine.update_provider_keys(
+        b.brand_id,
+        b.prefer_brand_over_byok,
+        b.brand_keys,
+        b.byok_keys,
+    ) {
+        Ok(providers) => Json(json!({ "providers": providers })).into_response(),
         Err(e) => err(e),
     }
 }
