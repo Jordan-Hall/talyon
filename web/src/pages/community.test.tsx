@@ -287,7 +287,7 @@ describe("events", () => {
     routes["GET /v1/hubs"] = () => ({ body: { hubs: [], member: true } });
     routes["GET /v1/me/calendar-feed"] = () => ({ body: { active: false, created_ms: null } });
     renderAt("/events");
-    const day = await screen.findByRole("button", { name: /15 .*: 1 event$/ });
+    const day = await screen.findByRole("button", { name: /\b15\b.*: 1 event$/ });
     fireEvent.click(day);
     expect(await screen.findByRole("link", { name: "UK tour: Manchester" })).toBeTruthy();
     const q = sent("GET", "/v1/events")[0]!.url.searchParams;

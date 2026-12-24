@@ -108,6 +108,7 @@ struct RootView: View {
     @EnvironmentObject private var updater: IOSUpdaterModel
     @Environment(\.openURL) private var openURL
     @State private var tab = 0
+    @State private var chartSymbol = ""
     /// Colours read the colour-blind setting when they are drawn; a new
     /// identity redraws every screen the moment it changes.
     @AppStorage(Theme.colourBlindKey) private var colourBlind = false
@@ -148,9 +149,9 @@ struct RootView: View {
                     TabView(selection: $tab) {
                         NavigationStack { TradesView().statusStrip { tab = RootView.engineTab } }
                             .tabItem { Label("Trades", systemImage: "list.bullet.rectangle") }.tag(0)
-                        NavigationStack { MarketsView(onOpenChart: { _ in tab = 1 }).statusStrip { tab = RootView.engineTab } }
+                        NavigationStack { MarketsView(onSelectSymbol: openChart).statusStrip { tab = RootView.engineTab } }
                             .tabItem { Label("Markets", systemImage: "chart.line.uptrend.xyaxis") }.tag(6)
-                        NavigationStack { ChartView().statusStrip { tab = RootView.engineTab } }
+                        NavigationStack { ChartView(symbol: $chartSymbol).statusStrip { tab = RootView.engineTab } }
                             .tabItem { Label("Chart", systemImage: "chart.bar.xaxis") }.tag(1)
                         NavigationStack { PineStudioView().statusStrip { tab = RootView.engineTab } }
                             .tabItem { Label("Pine", systemImage: "chevron.left.forwardslash.chevron.right") }.tag(5)
@@ -166,5 +167,14 @@ struct RootView: View {
             }
         }
         .background(Theme.background.ignoresSafeArea())
+    }
+
+    /// Shows `symbol` on the chart. A brand with its own list of markets
+    /// charts only those.
+    private func openChart(_ symbol: String) {
+        let shown = model.markets.label(symbol)
+        guard model.brand.symbols.isEmpty || model.brand.symbols.contains(shown) else { return }
+        chartSymbol = shown
+        tab = 1
     }
 }

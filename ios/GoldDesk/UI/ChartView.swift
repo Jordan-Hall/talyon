@@ -7,7 +7,8 @@ struct ChartView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var loadGeneration = UUID()
-    @State private var display = ""
+    /// The market on the chart. The Markets screen sets it too.
+    @Binding private var display: String
     @State private var timeframe = "M15"
     @State private var bars: [CoreBar] = []
     @State private var loadedKey: LoadKey?
@@ -36,7 +37,13 @@ struct ChartView: View {
 
     private static let timeframes = ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"]
 
-    private var displays: [String] { let live = model.state.map { Array($0.specs.keys).sorted().prefix(16) }.map(Array.init) ?? []; return model.brand.symbols.isEmpty ? (live.isEmpty ? ["XAUUSD", "BTCUSD", "EURUSD", "GBPUSD", "US500", "DXY"] : live) : model.brand.symbols }
+    init(symbol: Binding<String>) { _display = symbol }
+
+    private var displays: [String] {
+        let offered = offeredMarkets
+        return display.isEmpty || offered.contains(display) || !model.brand.symbols.isEmpty ? offered : [display] + offered
+    }
+    private var offeredMarkets: [String] { let live = model.state.map { Array($0.specs.keys).sorted().prefix(16) }.map(Array.init) ?? []; return model.brand.symbols.isEmpty ? (live.isEmpty ? ["XAUUSD", "BTCUSD", "EURUSD", "GBPUSD", "US500", "DXY"] : live) : model.brand.symbols }
     private var brokerSymbol: String { model.markets.broker(display) ?? display }
     private struct LoadKey: Equatable {
         let client: ObjectIdentifier?

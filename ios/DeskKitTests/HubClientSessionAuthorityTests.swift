@@ -27,6 +27,20 @@ private final class SessionSwitchURLProtocol: URLProtocol {
     }
 }
 
+private extension URLRequest {
+    /// URLSession hands a URLProtocol the body as a stream and leaves httpBody empty.
+    var sentBody: Data? {
+        guard let stream = httpBodyStream else { return httpBody }
+        stream.open(); defer { stream.close() }
+        var data = Data(), chunk = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let n = stream.read(&chunk, maxLength: chunk.count)
+            if n <= 0 { return data }
+            data.append(chunk, count: n)
+        }
+    }
+}
+
 private final class AuthorityRequests {
     private let lock = NSLock()
     private var values: [URLRequest] = []
@@ -49,7 +63,7 @@ final class HubClientSessionAuthorityTests: XCTestCase {
             XCTAssertNil(requests.requests.last?.value(forHTTPHeaderField:"X-Tenant"))
         }
         do { _ = try await client.memberLiveAlertsJSON(true); XCTFail("Expected refusal") } catch { XCTAssertEqual((error as? HubError)?.status,401) }
-        XCTAssertEqual(requests.requests.last?.httpBody,Data(#"{"on":true}"#.utf8))
+        XCTAssertEqual(requests.requests.last?.sentBody,Data(#"{"on":true}"#.utf8))
         XCTAssertEqual(requests.requests.count,3)
     }
     func testMemberCommunityFiltersUseFixedPublicEndpoints() async throws {
@@ -87,7 +101,7 @@ final class HubClientSessionAuthorityTests: XCTestCase {
             XCTAssertEqual(requests.requests.last?.httpMethod, "PUT")
             XCTAssertEqual(requests.requests.last?.url?.path, id == nil ? "/v1/me/trader-profile/avatar" : "/v1/admin/traders/2/avatar")
             XCTAssertEqual(requests.requests.last?.value(forHTTPHeaderField: "Content-Type"), "image/png")
-            XCTAssertEqual(requests.requests.last?.httpBody, image.bytes)
+            XCTAssertEqual(requests.requests.last?.sentBody, image.bytes)
         }
         XCTAssertEqual(requests.requests.count,2)
     }

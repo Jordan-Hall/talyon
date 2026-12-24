@@ -16,7 +16,7 @@ export interface DesktopPlatform {
   id: DesktopOsId;
   name: string;
   shortBenefit: string;
-  speed: string;
+  does: string;
   security: string;
   requirements: string;
   summary: string;
@@ -29,35 +29,32 @@ export const DESKTOP_PLATFORMS: DesktopPlatform[] = [
   {
     id: "windows",
     name: "Windows",
-    shortBenefit: "Opens {brand} in its own window",
-    speed: "{brand} on the web, in its own window",
-    security: "Not code signed, so Windows may warn you. Updates are checked against their SHA-256",
-    requirements: "Windows 10 or 11 (64-bit) with Edge, Chrome or Brave",
-    summary:
-      "A small installer that adds Start Menu and Desktop shortcuts and opens {brand} in its own browser window.",
-    outputLabel: "{brand} launcher for Windows (.exe)",
+    shortBenefit: "Live charts from your own MT5 account",
+    does: "Search for your broker, pick its server and log in. Connected accounts are view only here",
+    security: "Windows may warn about an unknown publisher. Updates are checked against their SHA-256",
+    requirements: "Windows 10 or 11 (64-bit)",
+    summary: "The {brand} desktop app. It connects straight to your MetaTrader 5 broker.",
+    outputLabel: "{brand} for Windows (.exe)",
   },
   {
     id: "macos",
     name: "macOS",
-    shortBenefit: "Opens {brand} in its own window",
-    speed: "{brand} on the web, in its own window",
-    security: "Not signed or notarised by Apple, so macOS may ask you to allow it. Updates are checked against their SHA-256",
-    requirements: "macOS with Chrome, Brave or Edge; otherwise it opens your default browser",
-    summary:
-      "A small launcher that opens {brand} in its own browser window.",
-    outputLabel: "{brand} launcher for macOS",
+    shortBenefit: "Live charts from your own MT5 account",
+    does: "Search for your broker, pick its server and log in. Connected accounts are view only here",
+    security: "Not notarised by Apple. Your sign-in is kept in the Keychain. Updates are checked against their SHA-256",
+    requirements: "macOS 14 or newer, on Apple silicon or Intel",
+    summary: "The {brand} desktop app. It connects straight to your MetaTrader 5 broker.",
+    outputLabel: "{brand} for macOS",
   },
   {
     id: "linux",
     name: "Linux",
-    shortBenefit: "Opens {brand} in its own window",
-    speed: "{brand} on the web, in its own window",
-    security: "The APT repository is signed. The Arch package is not",
-    requirements: "Ubuntu, Debian, Mint, Fedora, RHEL, openSUSE or Arch, with a browser",
-    summary:
-      "A small package that adds {brand} to your applications menu and opens it in its own browser window. It updates with your system.",
-    outputLabel: "{brand} launcher for Linux (APT / DNF / Pacman)",
+    shortBenefit: "Live charts from your own MT5 account",
+    does: "Search for your broker, pick its server and log in. Connected accounts are view only here",
+    security: "The APT and RPM repositories are signed. The Arch package is not",
+    requirements: "Ubuntu 24.04, Debian 13, Fedora 40, Arch, or newer (64-bit)",
+    summary: "The {brand} desktop app. It connects straight to your MetaTrader 5 broker.",
+    outputLabel: "{brand} for Linux (APT / DNF / Pacman)",
   },
 ];
 
@@ -216,7 +213,7 @@ function DesktopApps({ initialOs, site, pkg, files }: {
         Windows, macOS &amp; Linux
       </h2>
       <p className="muted small">
-        These open {site.name} in its own browser window. They are not separate desktop programs.
+        Live charts from your own MetaTrader 5 account, in a desktop app.
       </p>
 
       <div className="segmented os-tabs" role="tablist" aria-label="Desktop operating system">
@@ -238,8 +235,8 @@ function DesktopApps({ initialOs, site, pkg, files }: {
         <p>{named(current.summary)}</p>
         <dl className="desktop-specs">
           <div>
-            <dt>Speed</dt>
-            <dd>{named(current.speed)}</dd>
+            <dt>What it does</dt>
+            <dd>{named(current.does)}</dd>
           </div>
           <div>
             <dt>Security</dt>
@@ -323,14 +320,16 @@ function DesktopApps({ initialOs, site, pkg, files }: {
             <ol className="steps">
               <li>Download and double-click <code>{files}-Setup-x64.exe</code>.</li>
               <li>Follow the quick setup wizard to add Start Menu &amp; Desktop shortcuts.</li>
-              <li>Launch <strong>{site.name}</strong> from the Start Menu. It opens in Edge, Chrome or Brave.</li>
+              <li>Launch <strong>{site.name}</strong> from the Start Menu.</li>
             </ol>
           </div>
         ) : (
           <div className="desktop-install-box">
             <strong>{site.name} for macOS</strong>
             <p className="muted small">
-              Download the launcher, or install it from Terminal or Homebrew.
+              Paste this into Terminal to install and open it. If you download the .zip instead,
+              macOS blocks the first start: allow it in System Settings, under Privacy &amp; Security,
+              with Open Anyway.
             </p>
             <pre className="code-block">
               <code>{`curl -fsSL ${origin}/pkg/install-macos.sh | sh`}</code>
