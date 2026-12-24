@@ -16,6 +16,7 @@ use super::app::{app, watch};
 use super::kit::*;
 use super::orders;
 use super::settings::search;
+use crate::core::guardian;
 use crate::core::json::{capital, flag, int, list, num, num_opt, seg, text as json_text, words};
 use crate::core::markets::now_ms;
 use crate::core::money::{self, plain};
@@ -1306,15 +1307,10 @@ fn limits_of(on: &Trading, g: &Value, presets: &Value, again: &Reload) -> gtk::W
     );
     if active {
         let part = |label: &str, used: &str, left: &str| {
-            let u = num(status, used);
-            gauge(
-                label,
-                u,
-                &format!(
-                    "{u:.1}%, {} left",
-                    money::format(num(status, left), &on.state.currency, false)
-                ),
-            )
+            let said = guardian::used_words(status, used, left, |v| {
+                money::format(v, &on.state.currency, false)
+            });
+            gauge(label, num(status, used), &said)
         };
         all.append(&part(
             "Daily loss used",
@@ -1379,6 +1375,35 @@ fn limits_of(on: &Trading, g: &Value, presets: &Value, again: &Reload) -> gtk::W
             );
         }));
     }
+    let mut typed: Option<(gtk::Entry, String)> = None;
+    if active {
+        let saved = guardian::saved(rules);
+        let (start, entry) = field("Starting balance of the account", &saved, "Not set", 16);
+        let (e, a, on, rules) = (entry.clone(), again.clone(), on.clone(), rules.clone());
+        let save = button("Save starting balance", move || {
+            let Some(balance) = guardian::balance(&e.text()) else {
+                problem("Not saved. Enter the starting balance as a number above zero.");
+                return;
+            };
+            let (d, on, a, mut next) = (app_desk(), on.clone(), a.clone(), rules.clone());
+            next["initial_balance"] = json!(balance);
+            run(
+                job(move || {
+                    d.0.core(&on, "PUT", "/propguard", Some(&next))?;
+                    Ok("Starting balance saved. The limits now use it.".into())
+                }),
+                move |ok| {
+                    if ok {
+                        a();
+                    }
+                },
+            );
+        });
+        save.set_valign(gtk::Align::End);
+        all.append(&wrapped(&[&start, &save]));
+        all.append(&quiet(guardian::START_HELP));
+        typed = Some((entry, saved));
+    }
     if active {
         let n = |k: &str| num_opt(rules, k).map_or("—".into(), plain);
         all.append(&quiet(&format!(
@@ -1391,7 +1416,14 @@ fn limits_of(on: &Trading, g: &Value, presets: &Value, again: &Reload) -> gtk::W
     // The figures move with the account.
     let (a, w) = (again.clone(), all.downgrade());
     glib::timeout_add_seconds_local(15, move || match w.upgrade() {
-        Some(w) if w.is_mapped() => {
+        // Redrawing would throw away a starting balance that is being typed.
+        Some(w)
+            if w.is_mapped()
+                && !typed.as_ref().is_some_and(|(e, saved)| {
+                    e.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN)
+                        || e.text() != saved.as_str()
+                }) =>
+        {
             a();
             glib::ControlFlow::Break
         }

@@ -14,6 +14,7 @@ pub mod connection;
 pub mod drawings;
 pub mod engine_state;
 pub mod files;
+pub mod guardian;
 pub mod history;
 pub mod hub;
 pub mod journal;
