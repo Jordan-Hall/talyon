@@ -1,0 +1,481 @@
+//! On-Device Edge AI Runtime for Browser WASM, Android JNI, iOS C-FFI & Desktop.
+//!
+//! Runs BOTH of Talyon's owned from-scratch AI engines **100% locally on the user's device**
+//! (zero external API keys, zero server roundtrips, offline-capable):
+//!
+//! 1. **System-1 Decision AI (`CompiledNexusKernel` `f32` zero-alloc SIMD + `NexusExitPolicy`
+//!    + `PortfolioRiskAllocator`)**: scores 38-feat v5 or 50-feat v6 cross-asset candle windows
+//!    in `~30 µs` on desktop / `< 0.3 ms` in Browser WASM & mobile phones!
+//! 2. **On-Device Chat LLM (`TradeLM v5` — `1.54 MB` Subword BPE + Per-Row INT8 + `O(T)` KV-Cache)**:
+//!    instant grounded company, futures, orderflow, and trading desk Q&A natively on-device!
+
+use crate::market_models::{
+    CrossAssetContext, MTF_V6_FEATURES, PerMarketModel, TickSnapshot, extract_mtf_features,
+    extract_mtf_v6_features, normalize_symbol,
+};
+use crate::model::Bar;
+use crate::nexus_exit::{NexusExitPolicy, OpenPositionState};
+use crate::nexus_fast::{CompiledNexusKernel, NexusScratch};
+use crate::nexus_kernel::extract_bar_sequence;
+use crate::nexus_router::{
+    NexusRouterWeights, RouterContext, SpecialistPool, verified_zero_shot_peer,
+};
+use crate::portfolio_risk::{OpenRiskLeg, PortfolioRiskAllocator, select_hybrid_exit_mode};
+use crate::trade_lm::TradeLm;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+struct CachedMarketAi {
+    model: PerMarketModel,
+    compiled: Option<CompiledNexusKernel>,
+    scratch: Option<NexusScratch>,
+}
+
+#[derive(Default)]
+struct EdgeAiState {
+    markets: HashMap<String, CachedMarketAi>,
+    trade_lm: Option<TradeLm>,
+    router: Option<NexusRouterWeights>,
+}
+
+fn state() -> &'static Mutex<EdgeAiState> {
+    static STATE: OnceLock<Mutex<EdgeAiState>> = OnceLock::new();
+    STATE.get_or_init(|| Mutex::new(EdgeAiState::default()))
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum EdgeAiRequest {
+    Status,
+    LoadMarketModel {
+        #[serde(default)]
+        symbol: String,
+        model_json: String,
+    },
+    LoadTradeLm {
+        model_json: String,
+    },
+    LoadRouter {
+        router_json: String,
+    },
+    RouteDecide {
+        symbol: String,
+        bars: Vec<Bar>,
+        #[serde(default)]
+        peer1_bars: Option<Vec<Bar>>,
+        #[serde(default)]
+        peer2_bars: Option<Vec<Bar>>,
+        #[serde(default)]
+        context: RouterContext,
+    },
+    DecideBars {
+        symbol: String,
+        bars: Vec<Bar>,
+        #[serde(default)]
+        peer1_bars: Option<Vec<Bar>>,
+        #[serde(default)]
+        peer2_bars: Option<Vec<Bar>>,
+        #[serde(default)]
+        vix_z_lag1: f64,
+        #[serde(default)]
+        tnx_ret5_lag1: f64,
+        #[serde(default)]
+        tick: Option<TickSnapshot>,
+    },
+    EvaluateExit {
+        symbol: String,
+        bars: Vec<Bar>,
+        #[serde(default)]
+        tick: Option<TickSnapshot>,
+        position: OpenPositionState,
+    },
+    AllocateRisk {
+        equity: f64,
+        symbol: String,
+        is_long: bool,
+        base_risk_pct: f64,
+        #[serde(default = "default_one")]
+        forecast_vol_ratio: f64,
+        #[serde(default)]
+        open_legs: Vec<OpenRiskLeg>,
+        #[serde(default)]
+        lots: f64,
+        #[serde(default = "default_step")]
+        lot_step: f64,
+    },
+    ChatLm {
+        prompt: String,
+        #[serde(default)]
+        context: String,
+        #[serde(default = "default_max_toks")]
+        max_tokens: usize,
+    },
+}
+
+fn default_one() -> f64 {
+    1.0
+}
+fn default_step() -> f64 {
+    0.01
+}
+fn default_max_toks() -> usize {
+    48
+}
+
+#[derive(Serialize)]
+struct EdgeResponse {
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    result: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+fn ok_val(v: serde_json::Value) -> String {
+    serde_json::to_string(&EdgeResponse {
+        ok: true,
+        result: Some(v),
+        error: None,
+    })
+    .unwrap_or_else(|_| r#"{"ok":false,"error":"serialize_failed"}"#.into())
+}
+
+fn err_msg(msg: impl Into<String>) -> String {
+    serde_json::to_string(&EdgeResponse {
+        ok: false,
+        result: None,
+        error: Some(msg.into()),
+    })
+    .unwrap_or_else(|_| r#"{"ok":false,"error":"serialize_failed"}"#.into())
+}
+
+fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
+    match req {
+        EdgeAiRequest::Status => {
+            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let mut syms: Vec<String> = guard.markets.keys().cloned().collect();
+            syms.sort();
+            let lm_info = guard.trade_lm.as_ref().map(|lm| {
+                json!({
+                    "loaded": true,
+                    "version": lm.version,
+                    "vocab": lm.vocab.len(),
+                    "bpe": lm.is_bpe(),
+                    "loops": lm.loops,
+                    "engram_size": lm.engram_size,
+                    "controller_accuracy": lm.controller_accuracy,
+                    "domain_accuracy": lm.domain_accuracy,
+                })
+            });
+            Ok(json!({
+                "loaded_markets": syms,
+                "trade_lm": lm_info.unwrap_or_else(|| json!({"loaded": false})),
+            }))
+        }
+        EdgeAiRequest::LoadMarketModel { symbol, model_json } => {
+            let mm: PerMarketModel =
+                serde_json::from_str(&model_json).map_err(|e| format!("invalid market model json: {e}"))?;
+            let sym = if symbol.trim().is_empty() {
+                normalize_symbol(&mm.symbol)
+            } else {
+                normalize_symbol(&symbol)
+            };
+            let gate = mm.gate();
+            let compiled = mm.nexus.as_ref().and_then(CompiledNexusKernel::compile);
+            let scratch = compiled.as_ref().map(CompiledNexusKernel::new_scratch);
+            let fast_compiled = compiled.is_some();
+            let feat_dim = mm.mean.len();
+            let model_name = mm.model_name.clone();
+            let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            guard.markets.insert(
+                sym.clone(),
+                CachedMarketAi {
+                    model: mm,
+                    compiled,
+                    scratch,
+                },
+            );
+            Ok(json!({
+                "symbol": sym,
+                "model_name": model_name,
+                "feat_dim": feat_dim,
+                "simd_f32_compiled": fast_compiled,
+                "evidence_pass": gate.pass,
+                "evidence_status": gate.status,
+                "evidence_reason": gate.reason,
+            }))
+        }
+        EdgeAiRequest::LoadTradeLm { model_json } => {
+            let lm = TradeLm::from_json_str(&model_json)?;
+            let info = json!({
+                "version": lm.version,
+                "vocab": lm.vocab.len(),
+                "bpe": lm.is_bpe(),
+                "int8_quantized": lm.q_wo.is_some(),
+                "loops": lm.loops,
+                "engram_size": lm.engram_size,
+                "controller_accuracy": lm.controller_accuracy,
+                "domain_accuracy": lm.domain_accuracy,
+            });
+            let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            guard.trade_lm = Some(lm);
+            Ok(info)
+        }
+        EdgeAiRequest::LoadRouter { router_json } => {
+            let rw: NexusRouterWeights = serde_json::from_str(&router_json)
+                .map_err(|e| format!("invalid router json: {e}"))?;
+            let info = json!({
+                "version": rw.version,
+                "num_experts": rw.num_experts,
+                "hidden_dim": rw.hidden_dim,
+            });
+            let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            guard.router = Some(rw);
+            Ok(info)
+        }
+        EdgeAiRequest::RouteDecide {
+            symbol,
+            bars,
+            peer1_bars,
+            peer2_bars,
+            context,
+        } => {
+            let sym = normalize_symbol(&symbol);
+            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let router = guard.router.clone().unwrap_or_default();
+            let native_model = guard.markets.get(&sym).map(|e| &e.model);
+            let peer_model = verified_zero_shot_peer(&sym)
+                .and_then(|ps| guard.markets.get(ps))
+                .map(|e| &e.model);
+            let pool = SpecialistPool {
+                native_model,
+                peer_model,
+                macro_model: None,
+                peer1_bars: peer1_bars.as_deref(),
+                peer2_bars: peer2_bars.as_deref(),
+                drift_report: None,
+            };
+            let routed = router.route(&sym, &bars, &context, &pool);
+            serde_json::to_value(routed).map_err(|e| e.to_string())
+        }
+        EdgeAiRequest::DecideBars {
+            symbol,
+            bars,
+            peer1_bars,
+            peer2_bars,
+            vix_z_lag1,
+            tnx_ret5_lag1,
+            tick,
+        } => {
+            let sym = normalize_symbol(&symbol);
+            let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let entry = guard
+                .markets
+                .get_mut(&sym)
+                .ok_or_else(|| format!("market model '{sym}' not loaded in edge AI"))?;
+            let mm = &entry.model;
+            let fdim = mm.mean.len();
+            let cross = CrossAssetContext {
+                peer1_bars: peer1_bars.as_deref(),
+                peer2_bars: peer2_bars.as_deref(),
+                vix_z_lag1,
+                tnx_ret5_lag1,
+            };
+            let (raw_vec, scale_base) = if fdim == MTF_V6_FEATURES {
+                let (v50, sc) = extract_mtf_v6_features(&bars, tick, mm.decision_tf_min, Some(&cross))
+                    .ok_or_else(|| "need at least 25 bars for Nexus v6".to_string())?;
+                (v50.to_vec(), sc)
+            } else {
+                let (v38, sc) = extract_mtf_features(&bars, tick)
+                    .ok_or_else(|| "need at least 25 bars for Nexus v5".to_string())?;
+                (v38.to_vec(), sc)
+            };
+            let spread_in_scale = tick
+                .filter(|t| t.ask > t.bid && scale_base > 0.0)
+                .map(|t| (t.ask - t.bid) / scale_base);
+            let seq = extract_bar_sequence(&bars, mm.decision_tf_min, 8);
+
+            let out = if let (Some(ck), Some(sc)) = (&entry.compiled, &mut entry.scratch) {
+                let mut xn = vec![0.0; fdim];
+                for j in 0..fdim {
+                    xn[j] = ((raw_vec[j] - mm.mean[j]) / mm.std[j].max(1e-3)).clamp(-8.0, 8.0);
+                }
+                ck.predict_fast(&xn, Some(&seq), spread_in_scale, sc)
+            } else {
+                mm.predict_slice_with_seq_and_spread(&raw_vec, Some(&seq), spread_in_scale).2
+            };
+            let gate = mm.gate();
+            let action = if !gate.pass {
+                "WAIT"
+            } else if out.probs[0] >= mm.gate_prob && (out.probs[0] - out.probs[1]) >= mm.gate_gap {
+                "BUY"
+            } else if out.probs[1] >= mm.gate_prob && (out.probs[1] - out.probs[0]) >= mm.gate_gap {
+                "SELL"
+            } else {
+                "WAIT"
+            };
+            Ok(json!({
+                "symbol": sym,
+                "model_name": mm.model_name,
+                "action": action,
+                "probs": out.probs,
+                "pred_vol": out.pred_vol,
+                "loops_used": out.loops_used,
+                "control_state": out.state,
+                "evidence_pass": gate.pass,
+                "evidence_status": gate.status,
+                "evidence_reason": gate.reason,
+            }))
+        }
+        EdgeAiRequest::EvaluateExit {
+            symbol,
+            bars,
+            tick,
+            position,
+        } => {
+            let sym = normalize_symbol(&symbol);
+            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let dec = if let Some(entry) = guard.markets.get(&sym) {
+                entry
+                    .model
+                    .evaluate_open_trade(&bars, tick, &position)
+                    .ok_or_else(|| "need at least 25 bars for AI exit evaluation".to_string())?
+            } else {
+                let neutral = crate::nexus_kernel::NexusOutput {
+                    probs: [1.0 / 3.0; 3],
+                    pred_vol: 0.0,
+                    loops_used: 0,
+                    engram_gate_mean: 0.0,
+                    state: crate::nexus_kernel::ControlState::FastExitK1,
+                };
+                NexusExitPolicy::default().evaluate(&position, &neutral)
+            };
+            serde_json::to_value(dec).map_err(|e| e.to_string())
+        }
+        EdgeAiRequest::AllocateRisk {
+            equity,
+            symbol,
+            is_long,
+            base_risk_pct,
+            forecast_vol_ratio,
+            open_legs,
+            lots,
+            lot_step,
+        } => {
+            let alloc = PortfolioRiskAllocator::for_account_equity(equity);
+            let res = alloc.allocate_risk_pct(
+                &open_legs,
+                &symbol,
+                is_long,
+                base_risk_pct,
+                forecast_vol_ratio,
+            );
+            let mode = select_hybrid_exit_mode(equity, lots, lot_step, &symbol);
+            Ok(json!({
+                "allocation": res,
+                "recommended_exit_mode": mode,
+            }))
+        }
+        EdgeAiRequest::ChatLm {
+            prompt,
+            context,
+            max_tokens,
+        } => {
+            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let lm = guard
+                .trade_lm
+                .as_ref()
+                .ok_or_else(|| "trade_lm not loaded in edge AI — call load_trade_lm first".to_string())?;
+            let max_n = max_tokens.clamp(1, 96);
+            let reply = if context.trim().is_empty() {
+                lm.ask(&prompt, max_n)
+            } else {
+                lm.ask_with_context(&context, &prompt, max_n)
+            };
+            Ok(json!({
+                "reply": reply,
+                "version": lm.version,
+                "vocab": lm.vocab.len(),
+                "bpe": lm.is_bpe(),
+                "int8_quantized": lm.q_wo.is_some(),
+            }))
+        }
+    }
+}
+
+/// Unified pure-Rust on-device AI entrypoint for Browser WASM, Android JNI, iOS C-FFI & Desktop.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn evaluate_edge_ai(input_json: &str) -> String {
+    match serde_json::from_str::<EdgeAiRequest>(input_json) {
+        Ok(req) => match handle(req) {
+            Ok(v) => ok_val(v),
+            Err(e) => err_msg(e),
+        },
+        Err(e) => err_msg(format!("invalid_edge_ai_request: {e}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edge_ai_runs_nexus_v6_decision_and_tradelm_v5_locally() {
+        let base = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/models");
+        // 1. Load Nexus v6 BTCUSD (50-feat Cross-Asset + ChebyKAN + ObliviousGBDT!)
+        let btc_json = std::fs::read_to_string(base.join("markets/BTCUSD.json")).expect("BTCUSD.json");
+        let load_m = evaluate_edge_ai(
+            &json!({"op": "load_market_model", "symbol": "BTCUSD", "model_json": btc_json}).to_string(),
+        );
+        let lv: serde_json::Value = serde_json::from_str(&load_m).unwrap();
+        assert_eq!(lv["ok"], true, "{load_m}");
+        assert_eq!(lv["result"]["feat_dim"], 50);
+        assert_eq!(lv["result"]["simd_f32_compiled"], true);
+        assert_eq!(lv["result"]["evidence_pass"], true);
+
+        // 2. Score 60 synthetic bars natively via compiled f32 SIMD path
+        let bars: Vec<Bar> = (0..60)
+            .map(|i| {
+                let c = 90_000.0 + i as f64 * 120.0;
+                Bar {
+                    time: 1_730_000_000 + i * 3600,
+                    open: c - 40.0,
+                    high: c + 90.0,
+                    low: c - 80.0,
+                    close: c,
+                    volume: 1000.0 + (i % 5) as f64 * 100.0,
+                }
+            })
+            .collect();
+        let dec_raw = evaluate_edge_ai(
+            &json!({"op": "decide_bars", "symbol": "BTCUSD", "bars": bars, "peer1_bars": bars}).to_string(),
+        );
+        let dv: serde_json::Value = serde_json::from_str(&dec_raw).unwrap();
+        assert_eq!(dv["ok"], true, "{dec_raw}");
+        assert_eq!(dv["result"]["evidence_pass"], true);
+
+        // 3. Load TradeLM v5 INT8 BPE & chat locally on unseen ticker PLTR!
+        let lm_json = std::fs::read_to_string(base.join("trade_lm.json")).expect("trade_lm.json");
+        let load_l = evaluate_edge_ai(&json!({"op": "load_trade_lm", "model_json": lm_json}).to_string());
+        let llv: serde_json::Value = serde_json::from_str(&load_l).unwrap();
+        assert_eq!(llv["ok"], true, "{load_l}");
+        assert_eq!(llv["result"]["bpe"], true);
+        assert_eq!(llv["result"]["int8_quantized"], true);
+
+        let chat_raw = evaluate_edge_ai(
+            &json!({
+                "op": "chat_lm",
+                "context": "future mnq curve backwardation oi rising price up cvd bullish roll active session rth",
+                "prompt": "analyze future",
+                "max_tokens": 36
+            })
+            .to_string(),
+        );
+        let cv: serde_json::Value = serde_json::from_str(&chat_raw).unwrap();
+        assert_eq!(cv["ok"], true, "{chat_raw}");
+        let reply = cv["result"]["reply"].as_str().unwrap();
+        assert!(reply.contains("new longs entering"), "unexpected reply: {reply}");
+    }
+}

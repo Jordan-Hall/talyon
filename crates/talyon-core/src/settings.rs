@@ -464,6 +464,9 @@ pub struct Settings {
     /// Multi-account trade copier follower rules.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub copier_rules: Vec<talyon_copier::FollowerRule>,
+    /// Multi-tenant Brand-Managed + User BYOK market-data provider keys (Brand > BYOK > 0-key fallback).
+    #[serde(default)]
+    pub data_providers: crate::data_providers::DataProviderKeysConfig,
 }
 
 pub use crate::markup::config::MarkupConfig;
@@ -530,6 +533,7 @@ impl Default for Settings {
             prop_guard: talyon_propguard::PropRuleSet::default(),
             execution_presets: Vec::new(),
             copier_rules: Vec::new(),
+            data_providers: crate::data_providers::DataProviderKeysConfig::default(),
         }
     }
 }

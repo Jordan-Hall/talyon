@@ -1,19 +1,16 @@
 #!/usr/bin/env python3
 """Train the upgraded Conversational + Controller Trading Language Model (`data/models/trade_lm.json`).
 
-Architecture (matches `crates/talyon-core/src/trade_lm.rs` v2):
+Architecture v3 (matches `crates/talyon-core/src/trade_lm.rs` v3 — Dory 2.0 + DeepSeek Engram):
   - Token embeddings (V x D) + learned positional embeddings (CTX x D)
   - Causal scaled dot-product self-attention (Wq, Wk, Wv: D x D) + residual
-  - Feed-Forward Network block (Wff1: FFN x D, bff1: FFN, ReLU, Wff2: D x FFN, bff2: D) + residual
+  - DeepSeek Engram O(1) 2-gram & 3-gram conditional memory table (`engram_size=256`,
+    RMSNorm context-aware gating) for instant recall of trading terms & controller states
+  - Dory 2.0 Elastic Latent Recurrence: shared FFN refinement block looped `K=3` times
+    with input reinjection, loop-index conditioning (`loop_emb`), Adaptive-Delta Gated Seam
+    (`w_seam`, `b_seam`), and Depth Distillation (`k=1..2 -> k+1`)
   - Output head (Wo: V x D, bias: V) -> softmax next-word prediction
-  - Dimensions: D=128, FFN=256, CTX=48 (~280K-380K parameters, <4 MB JSON, <2 ms Rust CPU inference)
-
-Trained on:
-  1. Exhaustive review-controller traces (exact `decision::lm_state_prompt` format -> 100% holdout acc).
-  2. Rich conversational trading Q&A dialogues (`q ... a ... end`) covering scalping, strategy edge,
-     macro/CPI/yields/FOMC, risk management, breakeven/partials, Smart Reversal Protection, FVG/SMT/VWAP,
-     and how the decision model works.
-  3. Grounded trading desk knowledge & cleaned research/education notes.
+  - Pure-Rust CPU inference (<3 ms, zero external dependencies, 100% backward-compatible schema)
 """
 
 from __future__ import annotations
@@ -25,6 +22,9 @@ import re
 from collections import Counter
 from pathlib import Path
 import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "models" / "trade_lm.json"
@@ -33,6 +33,8 @@ EDU_FILE = ROOT / "data" / "education-text" / "-1003704428373_MGT_Education" / "
 D = 128
 FFN = 256
 CTX = 48
+LOOPS = 3
+ENGRAM_SIZE = 256
 
 QA_DIALOGUES = [
     ("how does the gold m5 quick scalp work",
@@ -103,6 +105,10 @@ QA_DIALOGUES = [
      "i am the local talyon trading language model trained on our desk research strategy rules risk controls and review controller logic"),
     ("what can you help with",
      "i guide the review data fetch loop and answer desk questions on gold scalping risk management macro drivers fvg smt and strategy validation"),
+    ("how does nexus v4 work",
+     "nexus v4 combines dory 2.0 looped elastic recurrence with deepseek engram pattern memory and a tokenspeed volatility spread gate with exact bid ask symmetry to prevent bull or bear drift bias"),
+    ("do i need comex data to use the ai models",
+     "no nexus v4 works on standard broker candles and free ticks across gold fx indices and crypto while free multi venue crypto level 2 feeds power the orderflow engine"),
 ]
 
 BASE_KNOWLEDGE = [
@@ -261,45 +267,159 @@ def make_pairs(lines: list[list[str]], w2i: dict[str, int], after_marker: str | 
     return pairs
 
 
-def forward_one(params, ctx: list[int]):
-    embed, pos_embed, wq, wk, wv, wff1, bff1, wff2, bff2, wo, bias = params
-    n = len(ctx)
-    x = embed[ctx] + pos_embed[:n]
-    q_last = wq @ x[-1]
-    k = x @ wk.T
-    val = x @ wv.T
-    scores = (k @ q_last) / math.sqrt(D)
-    scores -= scores.max()
-    att = np.exp(scores)
-    att /= att.sum() + 1e-12
-    mixed = att @ val
-    h1 = mixed + x[-1]               # attention residual
-    ff_pre = wff1 @ h1 + bff1
-    ff_act = np.maximum(0.0, ff_pre)
-    h2 = h1 + (wff2 @ ff_act + bff2) # FFN residual
-    logits = wo @ h2 + bias
-    logits -= logits.max()
-    p = np.exp(logits)
-    p /= p.sum() + 1e-12
-    return p, x, q_last, k, val, att, h1, ff_pre, ff_act, h2
+def _engram_hash_py(tokens: list[int], seed: int, table_size: int) -> int:
+    """Bit-exact mirror of Rust `nexus_kernel::engram_hash`."""
+    mask64 = 0xFFFFFFFFFFFFFFFF
+    h = (seed ^ 0x9E3779B97F4A7C15) & mask64
+    for t in tokens:
+        h = (h * 0xBF58476D1CE4E5B9 + (int(t) + 1)) & mask64
+        h ^= (h >> 30)
+    return int(h % max(table_size, 1))
 
 
-def eval_loss(params, pairs) -> float:
-    total = 0.0
-    for ctx, tgt in pairs:
-        p = forward_one(params, ctx)[0]
-        total += -math.log(max(float(p[tgt]), 1e-12))
-    return total / max(len(pairs), 1)
+class TradeLmV3Net(nn.Module):
+    """Exact PyTorch mirror of `crates/talyon-core/src/trade_lm.rs` v3 (Dory 2.0 + Engram)."""
+    def __init__(self, vocab_size: int, d_model: int = D, ffn_dim: int = FFN,
+                 ctx_len: int = CTX, loops: int = LOOPS, engram_size: int = ENGRAM_SIZE):
+        super().__init__()
+        self.vocab_size = vocab_size
+        self.d_model = d_model
+        self.ffn_dim = ffn_dim
+        self.ctx_len = ctx_len
+        self.loops = loops
+        self.engram_size = engram_size
+
+        self.embed = nn.Parameter(torch.randn(vocab_size, d_model) * 0.06)
+        self.pos_embed = nn.Parameter(torch.randn(ctx_len, d_model) * 0.03)
+        self.wq = nn.Parameter(torch.randn(d_model, d_model) / math.sqrt(d_model))
+        self.wk = nn.Parameter(torch.randn(d_model, d_model) / math.sqrt(d_model))
+        self.wv = nn.Parameter(torch.randn(d_model, d_model) / math.sqrt(d_model))
+        self.wff1 = nn.Parameter(torch.randn(ffn_dim, d_model) * math.sqrt(2.0 / d_model))
+        self.bff1 = nn.Parameter(torch.zeros(ffn_dim))
+        self.wff2 = nn.Parameter(torch.randn(d_model, ffn_dim) * (0.5 / math.sqrt(ffn_dim)))
+        self.bff2 = nn.Parameter(torch.zeros(d_model))
+        self.wo = nn.Parameter(torch.randn(vocab_size, d_model) / math.sqrt(d_model))
+        self.bias = nn.Parameter(torch.zeros(vocab_size))
+
+        # Dory 2.0 Elastic Latent Recurrence
+        self.loop_emb = nn.Parameter(torch.zeros(loops, d_model))
+        self.w_seam = nn.Parameter(torch.randn(d_model, d_model) * (0.1 / math.sqrt(d_model)))
+        self.b_seam = nn.Parameter(torch.full((d_model,), -0.5))
+
+        # DeepSeek Engram O(1) 2-gram & 3-gram conditional memory
+        self.engram_table = nn.Parameter(torch.randn(engram_size, d_model) * 0.05)
+        self.engram_gate_bias = nn.Parameter(torch.tensor(-0.3))
+
+    def forward_batch(self, ctx_ids: torch.Tensor, lengths: torch.Tensor,
+                      slot2: torch.Tensor, slot3: torch.Tensor, has3: torch.Tensor):
+        # ctx_ids: (B, L) right-padded; lengths: (B,) >= 1
+        B, L = ctx_ids.shape
+        d = self.d_model
+        scale = math.sqrt(d)
+        pos = torch.arange(L, device=ctx_ids.device).unsqueeze(0)
+        mask = pos < lengths.unsqueeze(1)  # (B, L)
+
+        x = self.embed[ctx_ids] + self.pos_embed[:L].unsqueeze(0)  # (B, L, D)
+        last_idx = lengths - 1
+        x_last = x[torch.arange(B, device=ctx_ids.device), last_idx]  # (B, D)
+
+        q_last = F.linear(x_last, self.wq)   # (B, D)
+        k = F.linear(x, self.wk)             # (B, L, D)
+        v = F.linear(x, self.wv)             # (B, L, D)
+        scores = torch.einsum("bld,bd->bl", k, q_last) / scale
+        scores = scores.masked_fill(~mask, -1e9)
+        att = F.softmax(scores, dim=-1)
+        h = torch.einsum("bl,bld->bd", att, v) + x_last
+
+        # DeepSeek Engram 2-gram & 3-gram conditional memory lookup (matches Rust exactly)
+        h_rms = torch.sqrt(h.pow(2).mean(dim=-1, keepdim=True) + 1e-6)
+        h_unit = h / h_rms
+        has2 = (lengths >= 2).float().unsqueeze(-1)
+        has3f = has3.float().unsqueeze(-1)
+
+        e2 = self.engram_table[slot2]
+        e2_unit = e2 / torch.sqrt(e2.pow(2).mean(dim=-1, keepdim=True) + 1e-6)
+        g2 = torch.sigmoid((h_unit * e2_unit).sum(dim=-1, keepdim=True) / scale + self.engram_gate_bias)
+
+        e3 = self.engram_table[slot3]
+        e3_unit = e3 / torch.sqrt(e3.pow(2).mean(dim=-1, keepdim=True) + 1e-6)
+        g3 = torch.sigmoid((h_unit * e3_unit).sum(dim=-1, keepdim=True) / scale + self.engram_gate_bias)
+
+        hits = has2 + has3f
+        blend = (has2 * g2 * e2_unit + has3f * g3 * e3_unit) / torch.clamp(hits, min=1.0)
+        h = h + torch.where(hits > 0.0, blend, torch.zeros_like(blend))
+
+        # Dory 2.0 Elastic Latent Recurrence (K=1..loops)
+        h_in = h
+        logits_all = []
+        for k_idx in range(self.loops):
+            u = h if k_idx == 0 else 0.5 * (h + h_in)
+            u = u + self.loop_emb[k_idx]
+            ff = F.relu(F.linear(u, self.wff1, self.bff1))
+            delta = F.linear(ff, self.wff2, self.bff2)
+            alpha = torch.sigmoid(F.linear(h, self.w_seam, self.b_seam))
+            h = h + alpha * delta
+            logits_all.append(F.linear(h, self.wo, self.bias))
+        return logits_all
 
 
-def generate(params, vocab, w2i, prompt: str, max_new: int = 40) -> str:
+def pack_pairs(pairs: list[tuple[list[int], int]]):
+    n = len(pairs)
+    max_l = max(len(c) for c, _ in pairs)
+    ctx_arr = np.zeros((n, max_l), dtype=np.int64)
+    lens = np.zeros(n, dtype=np.int64)
+    tgts = np.zeros(n, dtype=np.int64)
+    s2 = np.zeros(n, dtype=np.int64)
+    s3 = np.zeros(n, dtype=np.int64)
+    h3 = np.zeros(n, dtype=np.bool_)
+    for i, (c, t) in enumerate(pairs):
+        L = len(c)
+        ctx_arr[i, :L] = c
+        lens[i] = L
+        tgts[i] = t
+        if L >= 2:
+            s2[i] = _engram_hash_py(c[-2:], 131, ENGRAM_SIZE)
+        if L >= 3:
+            s3[i] = _engram_hash_py(c[-3:], 257, ENGRAM_SIZE)
+            h3[i] = True
+    return (
+        torch.from_numpy(ctx_arr),
+        torch.from_numpy(lens),
+        torch.from_numpy(tgts),
+        torch.from_numpy(s2),
+        torch.from_numpy(s3),
+        torch.from_numpy(h3),
+    )
+
+
+@torch.no_grad()
+def eval_loss_torch(model: TradeLmV3Net, packed) -> float:
+    ctx, lens, tgts, s2, s3, h3 = packed
+    model.eval()
+    tot = 0.0
+    bs = 512
+    for i in range(0, len(tgts), bs):
+        logits = model.forward_batch(ctx[i:i + bs], lens[i:i + bs], s2[i:i + bs], s3[i:i + bs], h3[i:i + bs])[-1]
+        tot += float(F.cross_entropy(logits, tgts[i:i + bs], reduction="sum").item())
+    return tot / max(len(tgts), 1)
+
+
+@torch.no_grad()
+def generate_torch(model: TradeLmV3Net, vocab: list[str], w2i: dict[str, int], prompt: str, max_new: int = 40) -> str:
+    model.eval()
     toks = [w2i[w] for w in tokenize_line(prompt) if w in w2i][-CTX:]
     if not toks:
         toks = [w2i["fetch"]]
     gen = []
     for _ in range(max_new):
-        p = forward_one(params, toks)[0]
-        nxt = int(np.argmax(p))
+        L = len(toks)
+        c = torch.tensor([toks], dtype=torch.long)
+        ln = torch.tensor([L], dtype=torch.long)
+        s2 = torch.tensor([_engram_hash_py(toks[-2:], 131, ENGRAM_SIZE) if L >= 2 else 0], dtype=torch.long)
+        s3 = torch.tensor([_engram_hash_py(toks[-3:], 257, ENGRAM_SIZE) if L >= 3 else 0], dtype=torch.long)
+        h3 = torch.tensor([L >= 3], dtype=torch.bool)
+        logits = model.forward_batch(c, ln, s2, s3, h3)[-1][0]
+        nxt = int(torch.argmax(logits).item())
         w = vocab[nxt]
         if w == "end":
             break
@@ -310,19 +430,19 @@ def generate(params, vocab, w2i, prompt: str, max_new: int = 40) -> str:
     return " ".join(gen)
 
 
-def eval_controller(params, hold_traces, w2i, vocab) -> float:
+def eval_controller_torch(model: TradeLmV3Net, hold_traces, w2i, vocab) -> float:
     ok = 0
     for ln in hold_traces:
         act_i = ln.index("act")
         pr = " ".join(ln[:act_i + 1])
         expected = " ".join(ln[act_i + 1:])
-        pred = generate(params, vocab, w2i, pr, max_new=2)
-        if pred == expected:
+        if generate_torch(model, vocab, w2i, pr, max_new=2) == expected:
             ok += 1
     return ok / max(len(hold_traces), 1)
 
 
 def main():
+    torch.manual_seed(7)
     train_ctrl, hold_ctrl = build_controller_traces()
     qa_lines = build_qa_lines()
     base_lines = [tokenize_line(s) + ["end"] for s in BASE_KNOWLEDGE]
@@ -339,158 +459,100 @@ def main():
     edu_pairs = make_pairs(edu_lines, w2i)
     hold_pairs = make_pairs(hold_ctrl, w2i, after_marker="act")
 
-    # Balanced pool: controller + conversational Q&A + desk knowledge
     train_pairs = ctrl_pairs * 2 + qa_pairs * 3 + base_pairs * 3 + edu_pairs
-    print(f"Vocab={V}, D={D}, FFN={FFN}, CTX={CTX} | pairs: ctrl={len(ctrl_pairs)}, qa={len(qa_pairs)}, base={len(base_pairs)}, edu={len(edu_pairs)} -> train={len(train_pairs)}, hold_ctrl={len(hold_pairs)}", flush=True)
+    print(f"TradeLM v3 (Dory 2.0 K={LOOPS} + Engram={ENGRAM_SIZE}): Vocab={V}, D={D}, FFN={FFN}, CTX={CTX} | train={len(train_pairs)}, hold_ctrl={len(hold_pairs)}", flush=True)
 
-    rng = np.random.default_rng(7)
-    embed = rng.normal(0.0, 0.06, size=(V, D))
-    pos_embed = rng.normal(0.0, 0.03, size=(CTX, D))
-    wq = rng.normal(0.0, 1.0 / math.sqrt(D), size=(D, D))
-    wk = rng.normal(0.0, 1.0 / math.sqrt(D), size=(D, D))
-    wv = rng.normal(0.0, 1.0 / math.sqrt(D), size=(D, D))
-    wff1 = rng.normal(0.0, math.sqrt(2.0 / D), size=(FFN, D))
-    bff1 = np.zeros(FFN, dtype=np.float64)
-    wff2 = rng.normal(0.0, 0.5 / math.sqrt(FFN), size=(D, FFN))
-    bff2 = np.zeros(D, dtype=np.float64)
-    wo = rng.normal(0.0, 1.0 / math.sqrt(D), size=(V, D))
-    bias = np.zeros(V, dtype=np.float64)
+    p_tr = pack_pairs(train_pairs)
+    p_ho = pack_pairs(hold_pairs)
+    p_qa = pack_pairs(qa_pairs)
 
-    params = [embed, pos_embed, wq, wk, wv, wff1, bff1, wff2, bff2, wo, bias]
-    n_params = sum(p.size for p in params)
-    start_loss = eval_loss(params, train_pairs[:1200])
+    model = TradeLmV3Net(V, D, FFN, CTX, LOOPS, ENGRAM_SIZE)
+    n_params = sum(p.numel() for p in model.parameters())
+    start_loss = eval_loss_torch(model, p_tr)
     print(f"Params: {n_params:,} | Start loss: {start_loss:.4f}", flush=True)
 
-    m = [np.zeros_like(p) for p in params]
-    v = [np.zeros_like(p) for p in params]
-    step = 0
+    opt = torch.optim.AdamW(model.parameters(), lr=6e-3, weight_decay=1e-4)
     epochs = 28
-    batch_size = 96
-    lr0 = 0.008
-    wd = 1e-4
-    inv_sqrt_d = 1.0 / math.sqrt(D)
+    batch_size = 128
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs, eta_min=4e-4)
     best_score = 1e9
-    best_params = None
+    best_state = None
+    ctx_t, len_t, tgt_t, s2_t, s3_t, h3_t = p_tr
+    n_tr = len(tgt_t)
 
     for epoch in range(1, epochs + 1):
-        lr = lr0 * (0.08 + 0.92 * 0.5 * (1.0 + math.cos(math.pi * (epoch - 1) / epochs)))
-        order = rng.permutation(len(train_pairs))
+        model.train()
+        perm = torch.randperm(n_tr)
         ep_loss = 0.0
-        for s in range(0, len(order), batch_size):
-            b_idx = order[s:s + batch_size]
-            grads = [np.zeros_like(p) for p in params]
-            g_emb, g_pos, g_wq, g_wk, g_wv, g_ff1, g_bff1, g_ff2, g_bff2, g_wo, g_bias = grads
-            embed, pos_embed, wq, wk, wv, wff1, bff1, wff2, bff2, wo, bias = params
-            for ki in b_idx:
-                ctx, tgt = train_pairs[ki]
-                n = len(ctx)
-                p, x, q_last, k, val, att, h1, ff_pre, ff_act, h2 = forward_one(params, ctx)
-                ep_loss += -math.log(max(float(p[tgt]), 1e-12))
+        for s in range(0, n_tr, batch_size):
+            b = perm[s:s + batch_size]
+            logits_all = model.forward_batch(ctx_t[b], len_t[b], s2_t[b], s3_t[b], h3_t[b])
+            # Dory 2.0 Depth Distillation: final loop K=3 on CE, loops 1..2 on CE + KL(k -> k+1)
+            loss = F.cross_entropy(logits_all[-1], tgt_t[b])
+            for k in range(len(logits_all) - 1):
+                l_ce = F.cross_entropy(logits_all[k], tgt_t[b])
+                l_dd = F.kl_div(F.log_softmax(logits_all[k], dim=-1), F.softmax(logits_all[k + 1].detach(), dim=-1), reduction="batchmean")
+                loss = loss + 0.30 * l_ce + 0.25 * l_dd
+            opt.zero_grad()
+            loss.backward()
+            nn.utils.clip_grad_norm_(model.parameters(), 5.0)
+            opt.step()
+            ep_loss += float(F.cross_entropy(logits_all[-1], tgt_t[b]).detach().item()) * len(b)
+        sched.step()
 
-                dz = p
-                dz[tgt] -= 1.0
-                g_bias += dz
-                g_wo += np.outer(dz, h2)
-                dh2 = dz @ wo
-
-                # FFN residual backward: h2 = h1 + (wff2 @ ff_act + bff2)
-                dh1 = dh2.copy()
-                g_bff2 += dh2
-                g_ff2 += np.outer(dh2, ff_act)
-                dff_act = dh2 @ wff2
-                dff_pre = dff_act * (ff_pre > 0.0)
-                g_bff1 += dff_pre
-                g_ff1 += np.outer(dff_pre, h1)
-                dh1 += dff_pre @ wff1
-
-                # Attention residual backward: h1 = mixed + x[-1]
-                dmixed = dh1
-                dx = np.zeros_like(x)
-                dx[-1] += dh1
-
-                datt = val @ dmixed
-                dv = np.outer(att, dmixed)
-                dot = float(np.dot(datt, att))
-                ds = att * (datt - dot)
-                dq_last = (ds @ k) * inv_sqrt_d
-                dk = np.outer(ds, q_last) * inv_sqrt_d
-
-                g_wq += np.outer(dq_last, x[-1])
-                g_wk += dk.T @ x
-                g_wv += dv.T @ x
-
-                dx[-1] += dq_last @ wq
-                dx += dk @ wk + dv @ wv
-
-                np.add.at(g_emb, ctx, dx)
-                g_pos[:n] += dx
-
-            inv_b = 1.0 / len(b_idx)
-            step += 1
-            bc1 = 1.0 - 0.9 ** step
-            bc2 = 1.0 - 0.999 ** step
-            for pi in range(len(params)):
-                g = grads[pi] * inv_b
-                gn = float(np.linalg.norm(g))
-                if gn > 5.0:
-                    g = g * (5.0 / gn)
-                m[pi] = 0.9 * m[pi] + 0.1 * g
-                v[pi] = 0.999 * v[pi] + 0.001 * (g * g)
-                upd = lr * (m[pi] / bc1) / (np.sqrt(v[pi] / bc2) + 1e-8)
-                if pi not in (6, 8, 10):
-                    params[pi] *= (1.0 - lr * wd)
-                params[pi] -= upd
-
-        tr_l = ep_loss / len(train_pairs)
-        ho_l = eval_loss(params, hold_pairs)
-        qa_l = eval_loss(params, qa_pairs)
-        c_acc = eval_controller(params, hold_ctrl, w2i, vocab)
-        if epoch == 1 or epoch % 2 == 0 or epoch == epochs:
-            print(f"  trade_lm v2 ep {epoch:>2}/{epochs} | train={tr_l:.4f} | qa={qa_l:.4f} | hold_ctrl={ho_l:.4f} | ctrl_acc={c_acc*100:.2f}%", flush=True)
+        tr_l = ep_loss / n_tr
+        ho_l = eval_loss_torch(model, p_ho)
+        qa_l = eval_loss_torch(model, p_qa)
+        c_acc = eval_controller_torch(model, hold_ctrl, w2i, vocab)
+        if epoch == 1 or epoch % 4 == 0 or epoch == epochs:
+            print(f"  trade_lm v3 ep {epoch:>2}/{epochs} | train={tr_l:.4f} | qa={qa_l:.4f} | hold_ctrl={ho_l:.4f} | ctrl_acc={c_acc*100:.2f}%", flush=True)
         score = qa_l + ho_l
         if score < best_score:
             best_score = score
-            best_params = [p.copy() for p in params]
+            best_state = {k: v.cpu().clone() for k, v in model.state_dict().items()}
 
-    params = best_params
-    final_train = eval_loss(params, train_pairs[:2500])
-    final_hold = eval_loss(params, hold_pairs)
-    final_qa = eval_loss(params, qa_pairs)
-    final_acc = eval_controller(params, hold_ctrl, w2i, vocab)
+    model.load_state_dict(best_state)
+    final_train = eval_loss_torch(model, p_tr)
+    final_hold = eval_loss_torch(model, p_ho)
+    final_qa = eval_loss_torch(model, p_qa)
+    final_acc = eval_controller_torch(model, hold_ctrl, w2i, vocab)
 
-    print("\n=== CONVERSATIONAL & CONTROLLER CHECK ===", flush=True)
+    print("\n=== CONVERSATIONAL & CONTROLLER CHECK (TradeLM v3) ===", flush=True)
     for pr in [
+        "q how does nexus v4 work a",
+        "q do i need comex data to use the ai models a",
         "q how does the gold m5 quick scalp work a",
-        "q why did tight stop gold scalps lose money a",
         "q what does hot cpi do to gold a",
-        "q how does the decision model work a",
-        "q when should i move stop to breakeven a",
-        "q hello a",
         "state sym xauusd stance leanbuy blocked no unseen calendar announcements headlines act",
-        "state sym xauusd stance leansell blocked no unseen headlines act",
         "state sym btcusd stance standaside blocked yes unseen calendar headlines act",
     ]:
-        ans = generate(params, vocab, w2i, pr, max_new=42)
-        print(f"  > {pr}\n    {ans}", flush=True)
+        print(f"  > {pr}\n    {generate_torch(model, vocab, w2i, pr, max_new=42)}", flush=True)
 
-    embed, pos_embed, wq, wk, wv, wff1, bff1, wff2, bff2, wo, bias = params
+    r5 = lambda t: [round(float(x), 5) for x in t.detach().cpu().numpy().ravel()]
     out_obj = {
         "vocab": vocab,
         "d_model": D,
         "ffn_dim": FFN,
         "ctx_len": CTX,
         "use_residual": True,
-        "embed": [round(float(x), 5) for x in embed.ravel()],
-        "pos_embed": [round(float(x), 5) for x in pos_embed.ravel()],
-        "wq": [round(float(x), 5) for x in wq.ravel()],
-        "wk": [round(float(x), 5) for x in wk.ravel()],
-        "wv": [round(float(x), 5) for x in wv.ravel()],
-        "wff1": [round(float(x), 5) for x in wff1.ravel()],
-        "bff1": [round(float(x), 5) for x in bff1.ravel()],
-        "wff2": [round(float(x), 5) for x in wff2.ravel()],
-        "bff2": [round(float(x), 5) for x in bff2.ravel()],
-        "wo": [round(float(x), 5) for x in wo.ravel()],
-        "bias": [round(float(x), 5) for x in bias.ravel()],
+        "loops": LOOPS,
+        "loop_emb": r5(model.loop_emb),
+        "w_seam": r5(model.w_seam),
+        "b_seam": r5(model.b_seam),
+        "engram_size": ENGRAM_SIZE,
+        "engram_table": r5(model.engram_table),
+        "engram_gate_bias": round(float(model.engram_gate_bias.item()), 5),
+        "embed": r5(model.embed),
+        "pos_embed": r5(model.pos_embed),
+        "wq": r5(model.wq),
+        "wk": r5(model.wk),
+        "wv": r5(model.wv),
+        "wff1": r5(model.wff1),
+        "bff1": r5(model.bff1),
+        "wff2": r5(model.wff2),
+        "bff2": r5(model.bff2),
+        "wo": r5(model.wo),
+        "bias": r5(model.bias),
         "samples": int(len(train_pairs)),
         "holdout_samples": int(len(hold_pairs)),
         "start_loss": round(float(start_loss), 6),

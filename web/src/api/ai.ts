@@ -208,3 +208,185 @@ export class AiDeskApi {
     });
   }
 }
+
+// ---------------------------------------------------------------------------
+// Nexus v6 Core Engine & TradeLM v5 Local AI Client (`/v1/trading/core/*`)
+// ---------------------------------------------------------------------------
+
+export interface TradeLmChatResponse {
+  model: string;
+  reply: string;
+  vocab: number;
+  loss: number;
+}
+
+export interface LiveResearchBrief {
+  symbol: string;
+  display_name: string;
+  asset_class: string;
+  as_of_utc: string;
+  last_close: number;
+  horizon_days: number;
+  p_buy: number;
+  p_sell: number;
+  p_flat: number;
+  forecast_vol_ratio: number;
+  regime: string;
+  action: string;
+  confidence: number;
+  model_source: string;
+  model_evidence_pass: boolean;
+  macro_snapshot: Record<string, number>;
+  fundamentals_source: string;
+  fundamentals: {
+    pe_ratio?: number | null;
+    forward_pe?: number | null;
+    revenue_growth_yoy?: number | null;
+    profit_margin?: number | null;
+    debt_to_equity?: number | null;
+    market_cap_b?: number | null;
+    sector?: string | null;
+    summary?: string | null;
+  } | null;
+  analyst_summary: string;
+  bullets: string[];
+}
+
+export interface ProviderKeyStatus {
+  provider: string;
+  display_name: string;
+  free_tier: string;
+  signup_url: string;
+  active_source: "brand" | "byok" | "free_public" | string;
+  brand_configured: boolean;
+  byok_configured: boolean;
+  masked_key: string | null;
+}
+
+export interface ProviderKeysStatusResponse {
+  brand_id: string | null;
+  prefer_brand_over_byok: boolean;
+  providers: ProviderKeyStatus[];
+}
+
+export interface PortfolioAllocResponse {
+  allocation: {
+    allowed: boolean;
+    allocated_risk_pct: number;
+    portfolio_heat_pct: number;
+    max_heat_pct: number;
+    vol_scale: number;
+    reason: string;
+  };
+  recommended_exit_mode: string;
+}
+
+export interface DriftGuardSymbolStatus {
+  symbol: string;
+  window_trades: number;
+  rolling_pf: number;
+  rolling_net_r: number;
+  risk_multiplier: number;
+  paused: boolean;
+  reason: string;
+}
+
+export interface CrossSectionalRankerSnapshot {
+  as_of?: string;
+  universe_size?: number;
+  unseen_period?: string;
+  top5_return_pct?: number;
+  top5_sharpe?: number;
+  benchmark_return_pct?: number;
+  ls_return_pct?: number;
+  ls_sharpe?: number;
+  latest_top_longs?: Array<{ symbol: string; score: number; mom_20d?: number }>;
+  latest_top_shorts?: Array<{ symbol: string; score: number; mom_20d?: number }>;
+  available: boolean;
+}
+
+export class NexusCoreApi {
+  constructor(private readonly hub: Hub) {}
+
+  chatLm(prompt: string, context = ""): Promise<TradeLmChatResponse> {
+    return this.hub.call("/v1/trading/core/decision/lm/chat", passthrough<TradeLmChatResponse>, {
+      method: "POST",
+      body: { prompt, context },
+    });
+  }
+
+  analyzeResearch(body: {
+    symbol: string;
+    question?: string;
+  }): Promise<LiveResearchBrief> {
+    return this.hub.call(
+      "/v1/trading/core/decision/research/analyze",
+      passthrough<LiveResearchBrief>,
+      { method: "POST", body },
+    );
+  }
+
+  crossSectionalRanker(): Promise<CrossSectionalRankerSnapshot> {
+    return this.hub.call(
+      "/v1/trading/core/decision/research/ranker",
+      passthrough<CrossSectionalRankerSnapshot>,
+    );
+  }
+
+  driftStatus(): Promise<{ guards: DriftGuardSymbolStatus[] }> {
+    return this.hub.call(
+      "/v1/trading/core/decision/drift/status",
+      passthrough<{ guards: DriftGuardSymbolStatus[] }>,
+    );
+  }
+
+  allocatePortfolio(body: {
+    equity: number;
+    symbol: string;
+    is_long: boolean;
+    base_risk_pct: number;
+    forecast_vol_ratio?: number;
+    lots?: number;
+    lot_step?: number;
+    open_legs?: Array<{ symbol: string; is_long: boolean; risk_pct: number }>;
+  }): Promise<PortfolioAllocResponse> {
+    return this.hub.call(
+      "/v1/trading/core/decision/portfolio/allocate",
+      passthrough<PortfolioAllocResponse>,
+      { method: "POST", body },
+    );
+  }
+
+  providerKeysStatus(): Promise<ProviderKeysStatusResponse> {
+    return this.hub.call(
+      "/v1/trading/core/settings/providers/status",
+      passthrough<ProviderKeysStatusResponse>,
+    );
+  }
+
+  updateProviderKeys(body: {
+    brand_id?: string;
+    prefer_brand_over_byok?: boolean;
+    brand_keys?: Record<string, string>;
+    byok_keys?: Record<string, string>;
+  }): Promise<{ providers: ProviderKeyStatus[] }> {
+    return this.hub.call(
+      "/v1/trading/core/settings/providers/keys",
+      passthrough<{ providers: ProviderKeyStatus[] }>,
+      { method: "POST", body },
+    );
+  }
+
+  routeDecision(body: {
+    symbol: string;
+    tf?: string;
+    context?: Record<string, unknown>;
+    include_lm_summary?: boolean;
+  }): Promise<Record<string, unknown>> {
+    return this.hub.call(
+      "/v1/trading/core/decision/route",
+      passthrough<Record<string, unknown>>,
+      { method: "POST", body },
+    );
+  }
+}

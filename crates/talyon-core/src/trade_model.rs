@@ -93,6 +93,14 @@ pub struct TradeModel {
     /// The evidence gate then needs most years to be profitable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub walk_forward: Option<crate::market_models::WalkForward>,
+    /// Optional Nexus v4/v5 (`Dory 2.0 + DeepSeek Engram + TokenSpeed`) kernel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nexus: Option<crate::nexus_kernel::NexusKernel>,
+    /// Optional calibrated decision gate thresholds learned on validation fold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate_prob: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate_gap: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -599,6 +607,9 @@ impl TradeModel {
             holdout_logloss: 0.0,
             baseline_logloss: 0.0,
             walk_forward: None,
+            nexus: None,
+            gate_prob: None,
+            gate_gap: None,
         };
         let mut counts = [0.0; CLASSES];
         for s in train {
@@ -660,13 +671,25 @@ impl TradeModel {
     }
 
     fn predict_raw(&self, features: &[f64; FEATURES]) -> [f64; CLASSES] {
+        self.predict_raw_with_seq(features, None)
+    }
+
+    fn predict_raw_with_seq(
+        &self,
+        features: &[f64; FEATURES],
+        seq: Option<&[[f64; crate::nexus_kernel::SEQ_BAR_FEATURES]]>,
+    ) -> [f64; CLASSES] {
         let feat_n = self.mean.len();
         if feat_n == 0 || feat_n > FEATURES || self.std.len() != feat_n {
             return [1.0 / 3.0; CLASSES];
         }
         let mut x = vec![0.0; feat_n];
         for j in 0..feat_n {
-            x[j] = (features[j] - self.mean[j]) / self.std[j].max(1e-3);
+            x[j] = ((features[j] - self.mean[j]) / self.std[j].max(1e-3)).clamp(-8.0, 8.0);
+        }
+        // Nexus v4/v5 (Dory 2.0 Temporal GDP + ELR + DeepSeek Engram + TokenSpeed FSM) path
+        if let Some(nexus) = self.nexus.as_ref().filter(|n| n.is_valid()) {
+            return nexus.predict_elastic_with_seq(&x, seq, None).probs;
         }
         // 2-hidden-layer MLP (v3: feat_n -> H1 -> H2 -> C)
         if !self.w1.is_empty()
@@ -762,7 +785,25 @@ impl TradeModel {
 
     pub fn predict_bars(&self, bars: &[Bar]) -> Option<Probabilities> {
         let i = bars.len().checked_sub(1)?;
-        features_at(bars, i).map(|f| self.predict(&f))
+        let f = features_at(bars, i)?;
+        let needs_seq = self.nexus.as_ref().map_or(false, |n| {
+            n.temporal_gdp.is_some()
+                || n.temporal_engram.is_some()
+                || n.extra_members
+                    .iter()
+                    .any(|m| m.temporal_gdp.is_some() || m.temporal_engram.is_some())
+        });
+        let p = if needs_seq {
+            let seq = crate::nexus_kernel::extract_bar_sequence(bars, 0, 8);
+            self.predict_raw_with_seq(&f, Some(&seq))
+        } else {
+            self.predict_raw(&f)
+        };
+        Some(Probabilities {
+            p_buy: p[0],
+            p_sell: p[1],
+            p_flat: p[2],
+        })
     }
 }
 
@@ -850,6 +891,9 @@ mod tests {
             holdout_logloss: 0.9,
             baseline_logloss: 1.0,
             walk_forward: None,
+            nexus: None,
+            gate_prob: None,
+            gate_gap: None,
         };
         let p = m2.predict(&[0.5; FEATURES]);
         let sum = p.p_buy + p.p_sell + p.p_flat;
@@ -880,6 +924,9 @@ mod tests {
             holdout_logloss: 0.96,
             baseline_logloss: 0.97,
             walk_forward: None,
+            nexus: None,
+            gate_prob: None,
+            gate_gap: None,
         };
         let pl = legacy.predict(&[0.2; FEATURES]);
         assert!(((pl.p_buy + pl.p_sell + pl.p_flat) - 1.0).abs() < 1e-9);

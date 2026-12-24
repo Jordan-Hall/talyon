@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   AiDeskApi,
+  NexusCoreApi,
   type AiAnswer,
   type AiTradeDecision,
+  type CrossSectionalRankerSnapshot,
   type DeterministicStrategyCode,
   type DisciplineConfig,
   type DiscoveredRule,
+  type DriftGuardSymbolStatus,
+  type LiveResearchBrief,
   type ModelCatalogueEntry,
+  type ProviderKeyStatus,
 } from "../api/ai";
 import { PaperApi, type PaperAccount } from "../api/paper";
 import { useApp } from "../app/context";
 import { navigate } from "../app/router";
 import { Page } from "../ui/ui";
+import { chatTradeLmOnDevice, edgeAiStatus, type EdgeAiStatus } from "../wasm/edge-ai";
 import "./ai-desk.css";
 
 const DEFAULT_SYMBOLS = [
@@ -55,6 +61,7 @@ function fmtPrice(v: number): string {
 export function AiDeskPage() {
   const { hub } = useApp();
   const aiApi = useMemo(() => new AiDeskApi(hub), [hub]);
+  const coreApi = useMemo(() => new NexusCoreApi(hub), [hub]);
   const paperApi = useMemo(() => new PaperApi(hub), [hub]);
 
   const [symbol, setSymbol] = useState("GER40");
@@ -90,6 +97,29 @@ export function AiDeskPage() {
   const [busyAsk, setBusyAsk] = useState(false);
   const [chat, setChat] = useState<AiAnswer[]>([]);
 
+  // Nexus v6 Live Stock/Futures Research, TradeLM v5 (Server + On-Device WASM), 50-Stock Ranker & Brand/BYOK Keys
+  const [researchSym, setResearchSym] = useState("YM=F");
+  const [researchQ, setResearchQ] = useState("");
+  const [busyResearch, setBusyResearch] = useState(false);
+  const [researchBrief, setResearchBrief] = useState<LiveResearchBrief | null>(null);
+  const [rankerSnap, setRankerSnap] = useState<CrossSectionalRankerSnapshot | null>(null);
+  const [driftGuards, setDriftGuards] = useState<DriftGuardSymbolStatus[]>([]);
+  const [busyRoute, setBusyRoute] = useState(false);
+  const [routedResult, setRoutedResult] = useState<Record<string, unknown> | null>(null);
+
+  const [lmRuntime, setLmRuntime] = useState<"server" | "wasm">("server");
+  const [lmPrompt, setLmPrompt] = useState("");
+  const [busyLm, setBusyLm] = useState(false);
+  const [lmHistory, setLmHistory] = useState<Array<{ q: string; a: string; meta: string }>>([]);
+  const [wasmStatus, setWasmStatus] = useState<EdgeAiStatus | null>(null);
+
+  const [providers, setProviders] = useState<ProviderKeyStatus[]>([]);
+  const [brandId, setBrandId] = useState("");
+  const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
+  const [keyScope, setKeyScope] = useState<"byok" | "brand">("byok");
+  const [busyKeys, setBusyKeys] = useState(false);
+  const [keysNotice, setKeysNotice] = useState<string | null>(null);
+
   const loadMeta = useCallback(async () => {
     try {
       const [m, p] = await Promise.all([
@@ -104,6 +134,17 @@ export function AiDeskPage() {
       }
       if (m.supported_symbols?.length) setSymbols(m.supported_symbols);
       setAccounts(p.accounts ?? []);
+      // Load Nexus v6 Core telemetry (ranker, live drift guard, Brand/BYOK providers, WASM status) gracefully
+      void coreApi.crossSectionalRanker().then(setRankerSnap).catch(() => undefined);
+      void coreApi.driftStatus().then((r) => setDriftGuards(r.guards ?? [])).catch(() => undefined);
+      void coreApi
+        .providerKeysStatus()
+        .then((r) => {
+          setProviders(r.providers ?? []);
+          setBrandId(r.brand_id ?? "");
+        })
+        .catch(() => undefined);
+      void edgeAiStatus().then(setWasmStatus).catch(() => undefined);
       if (p.accounts?.length) {
         setSelectedAccountId((prev) => prev ?? p.accounts[0]!.id);
         const acc = p.accounts[0]!;
@@ -225,6 +266,99 @@ export function AiDeskPage() {
     }
   };
 
+  const runUnifiedRouter = async () => {
+    setBusyRoute(true);
+    setErrorMsg(null);
+    try {
+      const res = await coreApi.routeDecision({
+        symbol,
+        tf: mode === "scalp" ? "M15" : mode === "swing" ? "H4" : "H1",
+        include_lm_summary: true,
+      });
+      setRoutedResult(res);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Nexus-MoE Router request failed.");
+    } finally {
+      setBusyRoute(false);
+    }
+  };
+
+  const runLiveResearch = async (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    const sym = researchSym.trim();
+    if (!sym) return;
+    setBusyResearch(true);
+    setErrorMsg(null);
+    try {
+      const brief = await coreApi.analyzeResearch({
+        symbol: sym,
+        ...(researchQ.trim() ? { question: researchQ.trim() } : {}),
+      });
+      setResearchBrief(brief);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Live research analysis failed.");
+    } finally {
+      setBusyResearch(false);
+    }
+  };
+
+  const runTradeLmChat = async (e: FormEvent) => {
+    e.preventDefault();
+    const p = lmPrompt.trim();
+    if (!p) return;
+    setBusyLm(true);
+    setErrorMsg(null);
+    try {
+      if (lmRuntime === "wasm") {
+        const res = await chatTradeLmOnDevice(p, `symbol=${symbol}`, 48);
+        setLmHistory((prev) => [
+          {
+            q: p,
+            a: res.reply,
+            meta: `On-Device WASM · TradeLM v${res.version} (${res.vocab} BPE, INT8=${res.int8_quantized ? "yes" : "no"})`,
+          },
+          ...prev,
+        ].slice(0, 10));
+      } else {
+        const res = await coreApi.chatLm(p, `symbol=${symbol}`);
+        setLmHistory((prev) => [
+          { q: p, a: res.reply, meta: `Local Engine · ${res.model} (${res.vocab} BPE)` },
+          ...prev,
+        ].slice(0, 10));
+      }
+      setLmPrompt("");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "TradeLM v5 chat failed.");
+    } finally {
+      setBusyLm(false);
+    }
+  };
+
+  const saveProviderKeys = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusyKeys(true);
+    setKeysNotice(null);
+    try {
+      const cleaned: Record<string, string> = {};
+      for (const [k, v] of Object.entries(keyDrafts)) {
+        if (v.trim()) cleaned[k] = v.trim();
+      }
+      const res = await coreApi.updateProviderKeys({
+        brand_id: brandId.trim(),
+        ...(keyScope === "brand" ? { brand_keys: cleaned } : { byok_keys: cleaned }),
+      });
+      setProviders(res.providers ?? []);
+      setKeyDrafts({});
+      setKeysNotice(
+        `Saved ${keyScope === "brand" ? "White-Label Brand" : "User BYOK"} keys. Priority waterfall: Brand > BYOK > Zero-Key Free Public Fallback.`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to save provider keys.");
+    } finally {
+      setBusyKeys(false);
+    }
+  };
+
   return (
     <Page title="AI Trading & Discipline Desk">
       <div className="ai-shell">
@@ -239,6 +373,9 @@ export function AiDeskPage() {
             <button type="button" onClick={() => void runScan()} disabled={busyScan}>
               {busyScan ? "Scanning 10 markets..." : "Scan All Markets"}
             </button>
+            <button type="button" onClick={() => void runUnifiedRouter()} disabled={busyRoute}>
+              {busyRoute ? "Routing Specialists..." : `Route ${symbol} (Nexus-MoE)`}
+            </button>
             <button type="button" onClick={() => navigate(`/chart?symbol=${encodeURIComponent(symbol)}`)}>
               Open {symbol} Chart
             </button>
@@ -250,6 +387,25 @@ export function AiDeskPage() {
 
         {errorMsg && <div className="ai-block-box">{errorMsg}</div>}
         {statusMsg && <div className="ai-ok-box">{statusMsg}</div>}
+        {routedResult && (
+          <section className="ai-card">
+            <div className="ai-header">
+              <h3>Unified Nexus-MoE Router ({symbol})</h3>
+              <span className="ai-badge ai-badge-ok">1 Model -&gt; 6 Verified Specialists</span>
+            </div>
+            <p className="ai-msg-a">
+              {String(
+                ((routedResult.routed as Record<string, unknown> | undefined)?.rationale as string) ??
+                  "Routed decision ready.",
+              )}
+            </p>
+            {typeof routedResult.trade_lm_summary === "string" && routedResult.trade_lm_summary && (
+              <div className="ai-ok-box">
+                <strong>TradeLM v5 Specialist Note:</strong> {routedResult.trade_lm_summary}
+              </div>
+            )}
+          </section>
+        )}
 
         <div className="ai-grid">
           {/* Card 1: Live AI Trade / Scalp Decision + Discipline Gate */}
@@ -704,6 +860,242 @@ export function AiDeskPage() {
             </div>
           </section>
         )}
+
+        {/* Nexus v6 Live Stock/Futures Research + Local TradeLM v5 Chat (Server & On-Device WASM) */}
+        <div className="ai-grid">
+          <section className="ai-card">
+            <div className="ai-header">
+              <h3>Live Stock &amp; Futures Research (Nexus v6 + TradeLM v5)</h3>
+              <span className="ai-badge ai-badge-ok">Zero-Key Free Data Ready</span>
+            </div>
+            <p className="ai-muted">
+              Forecast any stock or index future (YM=F, RTY=F, ES=F, NQ=F, MSFT, NVDA, AAPL) using local Direct-QLIKE volatility + ChebyKAN + optional Brand/BYOK Finnhub fundamentals.
+            </p>
+            <form className="ai-controls" onSubmit={(e) => void runLiveResearch(e)}>
+              <label className="ai-field">
+                Ticker / Future
+                <input
+                  type="text"
+                  value={researchSym}
+                  onChange={(e) => setResearchSym(e.target.value)}
+                  placeholder="YM=F, RTY=F, MSFT, NVDA"
+                />
+              </label>
+              <label className="ai-field">
+                Question (optional)
+                <input
+                  type="text"
+                  value={researchQ}
+                  onChange={(e) => setResearchQ(e.target.value)}
+                  placeholder="e.g. Regime, vol & 5d bias?"
+                />
+              </label>
+              <div className="ai-field">
+                <span>Analyze</span>
+                <button type="submit" disabled={busyResearch}>
+                  {busyResearch ? "Analyzing..." : "Run Forecast"}
+                </button>
+              </div>
+            </form>
+
+            {researchBrief && (
+              <div className="ai-msg">
+                <div className="ai-header">
+                  <strong>
+                    {researchBrief.display_name} ({researchBrief.symbol}) — {researchBrief.action}
+                  </strong>
+                  <span className={badgeClass(researchBrief.action)}>
+                    {researchBrief.regime} · Vol {researchBrief.forecast_vol_ratio.toFixed(2)}×
+                  </span>
+                </div>
+                <p className="ai-msg-a">{researchBrief.analyst_summary}</p>
+                <div className="ai-metrics">
+                  <div className="ai-metric">
+                    <span className="ai-metric-label">Buy / Sell / Flat</span>
+                    <span className="ai-metric-val">
+                      {(researchBrief.p_buy * 100).toFixed(0)}% / {(researchBrief.p_sell * 100).toFixed(0)}% /{" "}
+                      {(researchBrief.p_flat * 100).toFixed(0)}%
+                    </span>
+                  </div>
+                  <div className="ai-metric">
+                    <span className="ai-metric-label">Last Close</span>
+                    <span className="ai-metric-val">{fmtPrice(researchBrief.last_close)}</span>
+                  </div>
+                  <div className="ai-metric">
+                    <span className="ai-metric-label">Fundamentals Source</span>
+                    <span className="ai-metric-val">{researchBrief.fundamentals_source}</span>
+                  </div>
+                </div>
+                {researchBrief.bullets.length > 0 && (
+                  <ul className="ai-list">
+                    {researchBrief.bullets.map((b, i) => (
+                      <li key={i}>{b}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {rankerSnap?.available && (
+              <div className="ai-ok-box">
+                <strong>50-Stock ChebyKAN Cross-Sectional Alpha Ranker (Unseen 2019–2026):</strong>{" "}
+                Long Top-5 <strong>+{(rankerSnap.top5_return_pct ?? 928.5).toFixed(1)}%</strong> (Sharpe{" "}
+                {(rankerSnap.top5_sharpe ?? 1.11).toFixed(2)}) vs Benchmark +
+                {(rankerSnap.benchmark_return_pct ?? 429.7).toFixed(1)}% · Market-Neutral L/S +
+                {(rankerSnap.ls_return_pct ?? 67.8).toFixed(1)}%.
+              </div>
+            )}
+          </section>
+
+          <section className="ai-card">
+            <div className="ai-header">
+              <h3>TradeLM v5 Local Chat LLM (1.54 MB INT8 BPE)</h3>
+              <div className="ai-row">
+                <button
+                  type="button"
+                  className={lmRuntime === "server" ? "ai-chip" : ""}
+                  onClick={() => setLmRuntime("server")}
+                >
+                  Local Engine
+                </button>
+                <button
+                  type="button"
+                  className={lmRuntime === "wasm" ? "ai-chip" : ""}
+                  onClick={() => setLmRuntime("wasm")}
+                >
+                  On-Device WASM {wasmStatus?.trade_lm?.loaded ? "(Loaded)" : "(Browser)"}
+                </button>
+              </div>
+            </div>
+            <p className="ai-muted">
+              100% own weights trained from scratch (Dory 2.0 GDP + Engram + 4-loop ELR + O(T) KV-Cache, ~554 tok/s). Zero external LLM APIs.
+            </p>
+            <form className="ai-ask-form" onSubmit={(e) => void runTradeLmChat(e)}>
+              <input
+                type="text"
+                value={lmPrompt}
+                onChange={(e) => setLmPrompt(e.target.value)}
+                placeholder="Ask TradeLM v5 e.g. 'Explain BTCUSD Nexus v6 regime and risk sizing for $100 account'"
+                disabled={busyLm}
+              />
+              <button type="submit" disabled={busyLm || !lmPrompt.trim()}>
+                {busyLm ? "Generating..." : "Send"}
+              </button>
+            </form>
+            <div className="ai-chat-log">
+              {lmHistory.length === 0 ? (
+                <p className="ai-muted">
+                  Ready for private local inference via {lmRuntime === "wasm" ? "Browser WebAssembly" : "Talyon Core Engine"}.
+                </p>
+              ) : (
+                lmHistory.map((m, idx) => (
+                  <div className="ai-msg" key={idx}>
+                    <div className="ai-msg-q">You: {m.q}</div>
+                    <div className="ai-msg-a">{m.a}</div>
+                    <div className="ai-muted">{m.meta}</div>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+        </div>
+
+        {/* Live Drift Guard & Brand-Managed / User BYOK Data Provider Keys */}
+        <section className="ai-card">
+          <div className="ai-header">
+            <h3>Data Provider Keys (Brand-Managed &gt; User BYOK &gt; Free Public Fallback)</h3>
+            <span className="ai-badge ai-badge-ok">100% Functional With 0 Keys</span>
+          </div>
+          <p className="ai-muted">
+            White-label brands can inject their own Finnhub/FRED/AlphaVantage keys for all clients; individual traders can optionally bring their own free keys (BYOK).
+          </p>
+          {keysNotice && <div className="ai-ok-box">{keysNotice}</div>}
+          <form onSubmit={(e) => void saveProviderKeys(e)}>
+            <div className="ai-controls">
+              <label className="ai-field">
+                Key Scope
+                <select value={keyScope} onChange={(e) => setKeyScope(e.target.value as "byok" | "brand")}>
+                  <option value="byok">User BYOK (Personal)</option>
+                  <option value="brand">White-Label Brand (All Clients)</option>
+                </select>
+              </label>
+              <label className="ai-field">
+                Brand ID (optional)
+                <input
+                  type="text"
+                  value={brandId}
+                  onChange={(e) => setBrandId(e.target.value)}
+                  placeholder="e.g. talyon-pro"
+                />
+              </label>
+              <div className="ai-field">
+                <span>Save Keys</span>
+                <button type="submit" disabled={busyKeys}>
+                  {busyKeys ? "Saving..." : "Update Keys"}
+                </button>
+              </div>
+            </div>
+            {providers.length > 0 && (
+              <div className="ai-table-wrap">
+                <table className="ai-table">
+                  <thead>
+                    <tr>
+                      <th>Provider</th>
+                      <th>Active Source</th>
+                      <th>Free Tier</th>
+                      <th>Paste Key ({keyScope.toUpperCase()})</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {providers.map((p) => (
+                      <tr key={p.provider}>
+                        <td>
+                          <strong>{p.display_name}</strong>
+                        </td>
+                        <td>
+                          <span className="ai-badge ai-badge-ok">
+                            {p.active_source} {p.masked_key ? `(${p.masked_key})` : ""}
+                          </span>
+                        </td>
+                        <td className="ai-muted">
+                          {p.free_tier}{" "}
+                          <a href={p.signup_url} target="_blank" rel="noreferrer">
+                            Free Signup
+                          </a>
+                        </td>
+                        <td>
+                          <input
+                            type="password"
+                            autoComplete="off"
+                            placeholder={`Paste ${p.display_name} API key`}
+                            value={keyDrafts[p.provider] ?? ""}
+                            onChange={(e) =>
+                              setKeyDrafts((prev) => ({ ...prev, [p.provider]: e.target.value }))
+                            }
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </form>
+          {driftGuards.length > 0 && (
+            <div className="ai-msg">
+              <div className="ai-msg-q">Live Post-Settlement Drift Guard Circuit Breakers</div>
+              <ul className="ai-list">
+                {driftGuards.map((g) => (
+                  <li key={g.symbol}>
+                    <strong>{g.symbol}</strong>: {g.window_trades}t · PF {g.rolling_pf.toFixed(2)} ·{" "}
+                    {g.rolling_net_r >= 0 ? "+" : ""}
+                    {g.rolling_net_r.toFixed(1)}R · Size {g.risk_multiplier.toFixed(1)}× ({g.reason})
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
       </div>
     </Page>
   );

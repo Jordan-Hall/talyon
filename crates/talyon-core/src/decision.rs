@@ -166,7 +166,25 @@ fn vote(factors: &mut Vec<Factor>, name: &'static str, points: i32, detail: Stri
     }
 }
 
+/// Optional calibrated gate & verification metadata from a Nexus v5 / Evidence-Gated model.
+#[derive(Debug, Clone)]
+pub struct ModelGateMeta {
+    pub model_name: String,
+    pub gate_prob: f64,
+    pub gate_gap: f64,
+    pub evidence_pass: bool,
+    pub evidence_reason: String,
+}
+
 pub fn decide(sight: &Sight, model: Option<ModelView>) -> Decision {
+    decide_with_meta(sight, model, None)
+}
+
+pub fn decide_with_meta(
+    sight: &Sight,
+    model: Option<ModelView>,
+    meta: Option<&ModelGateMeta>,
+) -> Decision {
     let mut factors = Vec::new();
     let mut unseen = Vec::new();
     let mut blocks = Vec::new();
@@ -473,7 +491,20 @@ pub fn decide(sight: &Sight, model: Option<ModelView>) -> Decision {
         call.p_buy.max(call.p_sell)
     };
     let blocked = !blocks.is_empty();
-    let called = top >= 0.45 && top - second >= 0.08;
+    let gate_p = meta.map(|m| m.gate_prob).unwrap_or(0.45);
+    let gate_g = meta.map(|m| m.gate_gap).unwrap_or(0.08);
+    let evidence_ok = meta.map(|m| m.evidence_pass).unwrap_or(true);
+    let mut blocks = blocks;
+    if !evidence_ok {
+        if let Some(m) = meta {
+            blocks.push(format!(
+                "Model {} is gated to WAIT ({}).",
+                m.model_name, m.evidence_reason
+            ));
+        }
+    }
+    let blocked = blocked || !evidence_ok;
+    let called = top >= gate_p && top - second >= gate_g;
     let stance = if blocked || !called {
         Stance::StandAside
     } else if want_buy {
@@ -489,13 +520,27 @@ pub fn decide(sight: &Sight, model: Option<ModelView>) -> Decision {
     } else {
         (top * 100.0).round().clamp(0.0, 100.0) as u8
     };
+    let model_label = meta
+        .map(|m| m.model_name.clone())
+        .unwrap_or_else(|| "trade-softmax".into());
     let summary = match stance {
-        Stance::LeanBuy => format!("{} model buy {:.0}%.", sight.symbol, call.p_buy * 100.0),
-        Stance::LeanSell => format!("{} model sell {:.0}%.", sight.symbol, call.p_sell * 100.0),
+        Stance::LeanBuy => format!(
+            "{} {} buy {:.0}%.",
+            sight.symbol,
+            model_label,
+            call.p_buy * 100.0
+        ),
+        Stance::LeanSell => format!(
+            "{} {} sell {:.0}%.",
+            sight.symbol,
+            model_label,
+            call.p_sell * 100.0
+        ),
         Stance::StandAside if blocked => format!("{} stands aside: {}.", sight.symbol, blocks[0]),
         Stance::StandAside => format!(
-            "{} model is flat (buy {:.0}%, sell {:.0}%, flat {:.0}%).",
+            "{} {} is flat (buy {:.0}%, sell {:.0}%, flat {:.0}%).",
             sight.symbol,
+            model_label,
             call.p_buy * 100.0,
             call.p_sell * 100.0,
             call.p_flat * 100.0
@@ -515,7 +560,7 @@ pub fn decide(sight: &Sight, model: Option<ModelView>) -> Decision {
         sends_orders: false,
         headlines,
         announcements,
-        model: "trade-softmax".into(),
+        model: model_label,
         p_buy: call.p_buy,
         p_sell: call.p_sell,
         p_flat: call.p_flat,

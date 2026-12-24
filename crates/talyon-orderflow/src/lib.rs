@@ -25,6 +25,7 @@
 #![cfg_attr(not(feature = "std"), no_std)]
 extern crate alloc;
 
+pub mod ai_features;
 pub mod book;
 pub mod crc32;
 pub mod crypto;
@@ -35,6 +36,7 @@ pub mod engine;
 pub mod fixed;
 pub mod footprint;
 pub mod frame;
+pub mod hft_scorer;
 pub mod markets;
 pub mod packed;
 pub mod profile;

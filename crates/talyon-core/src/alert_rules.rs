@@ -1171,6 +1171,7 @@ pub fn webhook_payload(
 }
 
 /// Posts a firing to the alert's webhook, off the tick path; a failure is logged, never retried.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn post_webhook(rule: &AlertRule, title: &str, body: &str, price: f64, at_ms: i64) {
     static WEBHOOK_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     let url = rule.webhook_url.trim().to_string();

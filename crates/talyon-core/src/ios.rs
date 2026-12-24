@@ -443,6 +443,32 @@ pub extern "C" fn gd_study_compute(request_json: *const c_char) -> *mut c_char {
     }
 }
 
+/// On-device Edge AI (System-1 Nexus v6 SIMD decision + active exit + portfolio heat + TradeLM v5 INT8 BPE chat).
+/// JSON in -> JSON out, identical to the Browser WASM `evaluate_edge_ai` and Android `edgeAi` contract.
+/// Free returned string with `gd_string_free`.
+#[unsafe(no_mangle)]
+pub extern "C" fn gd_edge_ai(request_json: *const c_char) -> *mut c_char {
+    clear_error();
+    if request_json.is_null() {
+        set_error("request is null");
+        return std::ptr::null_mut();
+    }
+    let text = match unsafe { CStr::from_ptr(request_json) }.to_str() {
+        Ok(t) => t,
+        Err(e) => {
+            set_error(format!("not UTF-8: {e}"));
+            return std::ptr::null_mut();
+        }
+    };
+    match catch_unwind(|| crate::edge_ai::evaluate_edge_ai(text)) {
+        Ok(s) => into_c(s),
+        Err(p) => {
+            set_error(format!("edge_ai panicked: {}", panic_text(p)));
+            std::ptr::null_mut()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
