@@ -685,9 +685,9 @@ export function ChartPage() {
   const [linkSymbol, setLinkSymbol] = useState(() => keptCharts()?.linked ?? true);
   const [activePane, setActivePane] = useState(0);
   const [extraPanes, setExtraPanes] = useState<ExtraPane[]>(() => keptCharts()?.panes ?? [
+    { symbol: "XAUUSD", timeframe: "H1" },
     { symbol: DEFAULT_MARKET, timeframe: "H1" },
-    { symbol: DEFAULT_MARKET, timeframe: "H4" },
-    { symbol: "BTCUSD", timeframe: "M15" },
+    { symbol: "ETHUSD", timeframe: "H4" },
   ]);
   // Kept on this device: how many charts fit depends on its screen.
   useEffect(() => {
