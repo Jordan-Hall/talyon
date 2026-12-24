@@ -146,7 +146,7 @@ Section: finance
 Priority: optional
 Architecture: amd64
 Maintainer: Talyon <$MAIL>
-Depends: xdg-utils, libc6 (>= 2.39), libgtk-4-1 (>= 4.12), libadwaita-1-0 (>= 1.5)
+Depends: xdg-utils, libc6 (>= 2.39), libgtk-4-1 (>= 4.12), libadwaita-1-0 (>= 1.5), libegl1, libgles2
 Description: Talyon, a trading and charting app
  Charts, orders and trading rules for your MT5 and paper accounts.
 EOF
@@ -185,6 +185,10 @@ BuildArch:      x86_64
 # system cannot meet makes dnf refuse every other update too. The launcher opens the website there.
 AutoReq:        no
 Requires:       xdg-utils
+# GTK opens these itself, so nothing else brings them in, and without them the app stops at once.
+# Rocky and RHEL 9 have them too, so they can be a hard need.
+Requires:       libGLESv2.so.2()(64bit)
+Requires:       libEGL.so.1()(64bit)
 Recommends:     libgtk-4.so.1()(64bit)
 Recommends:     libadwaita-1.so.0()(64bit)
 
@@ -232,6 +236,7 @@ arch = x86_64
 depend = xdg-utils
 depend = gtk4
 depend = libadwaita
+depend = libglvnd
 EOF
 PKG_FILE="trading-field-guide-${VERSION}-1-x86_64.pkg.tar.zst"
 (cd /tmp/archpkg && tar --zstd -cf "/out/arch/x86_64/${PKG_FILE}" .PKGINFO usr)
@@ -285,6 +290,7 @@ Talyon <$MAIL>
 xdg-utils
 gtk4
 libadwaita
+libglvnd
 """
 db_path = "/out/arch/x86_64/trading-field-guide.db.tar.gz"
 with tarfile.open(db_path, "w:gz") as tf:

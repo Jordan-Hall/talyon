@@ -120,13 +120,11 @@ public enum HubWords {
         text.split(whereSeparator: \.isNewline).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
     }
 
-    static let ukLocale = Locale(identifier: "en_GB")
-
-    static func price(_ v: Double) -> String { String(format: "%.2f", locale: ukLocale, v) }
+    static func price(_ v: Double) -> String { String(format: "%.2f", locale: Format.plain, v) }
 
     /// 30 → "30", 12.5 → "12.5".
     static func trimmed(_ v: Double) -> String {
-        v == v.rounded() && abs(v) < 1e15 ? String(Int64(v)) : String(format: "%g", locale: ukLocale, v)
+        v == v.rounded() && abs(v) < 1e15 ? String(Int64(v)) : String(format: "%g", locale: Format.plain, v)
     }
 
     // MARK: - problems

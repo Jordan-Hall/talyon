@@ -73,7 +73,7 @@ final class HubDecodingTests: XCTestCase {
         let s = try HubFixture.decode(HubSignal.self, "signal_call")
         XCTAssertEqual(s.id, 1)
         XCTAssertEqual(s.kind, "call")
-        XCTAssertEqual(s.channelId, -1_004_444_062_804)
+        XCTAssertEqual(s.channelId, -1_001_000_000_010)
         XCTAssertEqual(s.channel, "JT Gold VIP")
         XCTAssertNil(s.replyTo)
         XCTAssertEqual(s.call?.side, "buy")
