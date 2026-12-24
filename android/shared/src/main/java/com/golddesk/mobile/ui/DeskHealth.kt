@@ -69,7 +69,13 @@ fun deskIssues(
     val out = ArrayList<DeskIssue>()
     val engine = state.engine
     if (!connected) out += DeskIssue(Tone.ALARM, "Account not answering", "These are the last values it sent. Trade changes wait until it reconnects.")
-    if (!engine.transportUp) out += DeskIssue(Tone.ALARM, "Broker link down", "Orders cannot reach MT5. It keeps retrying; stops already at the broker still hold.", opensAccounts = true)
+    if (!engine.transportUp) {
+        val reason = engine.brokerError?.let(ArmWords::cleanBrokerError)?.takeIf { it.isNotEmpty() }
+        val title = if (reason != null && reason.contains("login refused", ignoreCase = true)) "Broker login refused" else "Broker link down"
+        val detail = if (reason != null) "${reason.trimEnd('.')}. Tap to check the account or log in again."
+            else "Orders cannot reach MT5. It keeps retrying; stops already at the broker still hold."
+        out += DeskIssue(Tone.ALARM, title, detail, opensAccounts = true)
+    }
     // The desk went back to the connection it was on; that is never silent.
     engine.transportNotice?.takeIf { it.isNotBlank() }?.let { out += DeskIssue(Tone.CAUTION, "Connection change undone", it) }
     if (engine.uncertain.isNotEmpty()) {

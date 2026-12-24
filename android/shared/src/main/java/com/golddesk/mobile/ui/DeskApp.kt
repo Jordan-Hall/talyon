@@ -786,8 +786,10 @@ fun DeskApp(activity: FragmentActivity) {
         screen = if (fromSettings) Screen.Settings else tabs.getOrNull(pager.currentPage)?.screen ?: tabs.firstOrNull()?.screen ?: opening
     }
     val engineState = coreSession?.state?.engine
+    val chipBrokerError = if (engineState?.transportUp == true) null else (engineState?.brokerError ?: coreSession?.brokerMessage)
     val accountChip = AccountWords.chip(prefs.activeAccount?.name, coreSession != null, coreSession?.connected == true, engineState?.armed == true,
-        paper = if (screen == Screen.Paper) paperName else if (onPaper) paperSession?.let { it.state; it.paper?.name } ?: PaperInUse.name(context) else null)
+        paper = if (screen == Screen.Paper) paperName else if (onPaper) paperSession?.let { it.state; it.paper?.name } ?: PaperInUse.name(context) else null,
+        brokerError = chipBrokerError)
     val menuActions = remember { mutableStateOf<List<MenuAction>>(emptyList()) }
     var askSwitch by remember { mutableStateOf<com.golddesk.mobile.data.TradingAccount?>(null) }
 

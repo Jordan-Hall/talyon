@@ -766,8 +766,9 @@ class EngineService : Service() {
         val known = st.login > 0 && !wrong
         val money = if (!known) null else com.golddesk.mobile.data.Money.format(st.equity, st.currency) +
             (if (st.positions.isEmpty()) "" else " (${com.golddesk.mobile.data.Money.format(st.positions.sumOf { it.profit }, st.currency, signed = true)})")
+        val brokerError = if (st.engine.transportUp) null else st.engine.brokerError?.takeIf { it.isNotBlank() }
         return h.view.copy(connected = true, armed = st.engine.armed, wrongAccount = wrong, money = money,
-            positions = if (known) st.positions.size else 0, brokerUp = st.engine.transportUp, error = null)
+            positions = if (known) st.positions.size else 0, brokerUp = st.engine.transportUp, error = brokerError)
     }
 
     private fun publishSeveral() {

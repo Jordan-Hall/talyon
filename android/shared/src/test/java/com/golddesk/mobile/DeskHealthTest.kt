@@ -17,8 +17,13 @@ import org.junit.Test
 
 class DeskHealthTest {
     private val now = 1_000_000_000L
-    private fun state(armed: Boolean = true, up: Boolean = true, positions: List<CorePosition> = emptyList(), uncertain: List<String> = emptyList()) =
-        CoreState(login = 1, engine = EngineStatus(armed = armed, transportUp = up, uncertain = uncertain), positions = positions)
+    private fun state(
+        armed: Boolean = true,
+        up: Boolean = true,
+        positions: List<CorePosition> = emptyList(),
+        uncertain: List<String> = emptyList(),
+        brokerError: String? = null,
+    ) = CoreState(login = 1, engine = EngineStatus(armed = armed, transportUp = up, uncertain = uncertain, brokerError = brokerError), positions = positions)
     private fun gold(sl: Double = 2300.0) = CorePosition(ticket = 7, symbol = "XAUUSD", sl = sl)
     private val fresh = mapOf("XAUUSD" to CoreTick("XAUUSD", now - 1_000, 2350.0, 2350.3))
 
@@ -48,6 +53,35 @@ class DeskHealthTest {
         assertTrue(issues.any { it.title == "Disarmed with trades open" && it.tone == Tone.CAUTION })
         // Both are put right in Accounts, so a tap opens it.
         assertEquals(setOf("Broker link down", "Disarmed with trades open"), issues.filter { it.opensAccounts }.map { it.title }.toSet())
+    }
+
+    @Test
+    fun aRefusedBrokerLoginNamesTheRefusalInsteadOfGenericLinkDown() {
+        val refused = deskIssues(
+            true,
+            true,
+            state(
+                armed = false,
+                up = false,
+                brokerError = "transport unavailable: login refused; check the account number, password and server (authentication rejected with status 1001)",
+            ),
+            emptyMap(),
+            now,
+        ).first()
+        assertEquals(Tone.ALARM, refused.tone)
+        assertEquals("Broker login refused", refused.title)
+        assertTrue(refused.detail, "status 1001" in refused.detail && "transport unavailable:" !in refused.detail)
+        assertTrue(refused.opensAccounts)
+
+        val unreachable = deskIssues(
+            true,
+            true,
+            state(armed = false, up = false, brokerError = "transport unavailable: cannot reach the broker"),
+            emptyMap(),
+            now,
+        ).first()
+        assertEquals("Broker link down", unreachable.title)
+        assertTrue(unreachable.detail, "cannot reach the broker" in unreachable.detail)
     }
 
     @Test

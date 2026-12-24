@@ -242,6 +242,23 @@ class SeveralAccountsTest {
         assertEquals("Demo GBP · connecting…", SeveralAccounts.line(running(demo, connected = false)))
         assertEquals("Demo GBP · not connected", SeveralAccounts.line(running(demo, connected = false).copy(error = "ledger: disk full")))
         assertEquals("Demo GBP · armed · broker link down", SeveralAccounts.line(running(demo, armed = true).copy(brokerUp = false)))
+        val refused = running(demo).copy(
+            brokerUp = false,
+            error = "transport unavailable: login refused; check the account number, password and server (authentication rejected with status 1001)",
+        )
+        assertEquals("Demo GBP · not armed · broker login refused", SeveralAccounts.line(refused))
+        assertEquals(
+            "Demo GBP · not armed · broker link down",
+            SeveralAccounts.line(running(demo).copy(brokerUp = false, error = "transport unavailable: cannot reach the broker")),
+        )
+        val switched = SeveralAccounts.switchWords(
+            leaving = live,
+            to = demo,
+            running = listOf(running(live, armed = true, onScreen = true), refused),
+            keepRunning = setOf(live.id, demo.id),
+        )
+        assertTrue(switched.warning, "Demo GBP could not log in to the broker: login refused" in switched.warning)
+        assertFalse(switched.warning, "Demo GBP is connected" in switched.warning)
     }
 
     @Test

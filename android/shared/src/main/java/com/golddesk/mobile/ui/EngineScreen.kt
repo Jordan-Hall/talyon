@@ -97,10 +97,18 @@ fun EngineScreen(
                 if (!up) downDetail else null,
             )
             val saved = prefs.activeAccount
-            val who = ArmWords.identity(state.login, state.server, state.accountMode, saved?.mtLogin ?: 0, saved?.mtServer.orEmpty())
+            val who = ArmWords.identity(
+                state.login,
+                state.server,
+                state.accountMode,
+                saved?.mtLogin ?: 0,
+                saved?.mtServer.orEmpty(),
+                brokerError = if (!up) downDetail else null,
+            )
             HealthRow(
-                if (who.connecting) Tone.CAUTION else if (who.real) Tone.CAUTION else Tone.OK, "Account",
+                if (who.failed != null) Tone.ALARM else if (who.connecting) Tone.CAUTION else if (who.real) Tone.CAUTION else Tone.OK, "Account",
                 if (who.connecting) who.line else "${state.login} · ${state.server} · " + ArmWords.modeWords(state.accountMode).replaceFirstChar { it.lowercase() },
+                if (who.failed != null) "Use Log in again below to check the account number, password or server." else null,
             )
             HealthRow(Tone.OK, "Balance", com.golddesk.mobile.data.Money.format(state.balance, state.currency), mark = false)
             HealthRow(Tone.OK, "Equity", com.golddesk.mobile.data.Money.format(state.equity, state.currency), mark = false)

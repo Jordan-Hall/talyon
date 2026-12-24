@@ -66,8 +66,16 @@ internal fun ArmControl(
         val chosenLogin = prefs.activeAccount?.mtLogin ?: 0L
         val engineLogin = session?.state?.login ?: 0L
         val wrongAccount = ArmWords.wrongAccount(chosenLogin, engineLogin)
+        val brokerUp = engine?.transportUp == true
+        val brokerError = if (brokerUp) null else (engine?.brokerError ?: session?.brokerMessage)?.let(ArmWords::cleanBrokerError)?.takeIf { it.isNotEmpty() }
         if (wrongAccount) Hint("This phone is still connected to $engineLogin, not the account you chose. Log in to it again in the MT5 accounts list on the Accounts page before arming.")
-        Button(onClick = { asking = true }, enabled = connected && !wrongAccount, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap).testTag("arm"), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) { Text("Arm the engine…", style = MaterialTheme.typography.titleSmall) }
+        else if (connected && brokerError != null) Text(
+            "Cannot arm: ${brokerError.trimEnd('.')}. Use Log in again to check the account number, password or server.",
+            color = LossRed,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+        Button(onClick = { asking = true }, enabled = connected && !wrongAccount && brokerError == null, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap).testTag("arm"), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) { Text("Arm the engine…", style = MaterialTheme.typography.titleSmall) }
     }
     if (asking && session != null) ArmDialog(session, prefs, scope, confirmIdentity, onError, onInfo) { asking = false }
 }
@@ -94,11 +102,13 @@ internal fun ArmDialog(
     // The broker reports the mode; only demo/contest/sim skip the real-money tick.
     // Until it has answered, the dialog names the saved account and Arm stays off.
     val saved = prefs.activeAccount
-    val who = ArmWords.identity(acct?.login, acct?.server, acct?.accountMode, saved?.mtLogin ?: 0, saved?.mtServer.orEmpty())
+    val brokerError = if (acct?.engine?.transportUp == true) null else (acct?.engine?.brokerError ?: session.brokerMessage)
+    val who = ArmWords.identity(acct?.login, acct?.server, acct?.accountMode, saved?.mtLogin ?: 0, saved?.mtServer.orEmpty(), brokerError = brokerError)
     val looksReal = who.real
     val tickReal = looksReal && !who.connecting
-    val accent = if (who.connecting) MaterialTheme.colorScheme.onSurfaceVariant else if (looksReal) LossRed else ProfitGreen
+    val accent = if (who.failed != null) LossRed else if (who.connecting) MaterialTheme.colorScheme.onSurfaceVariant else if (looksReal) LossRed else ProfitGreen
     val badgeText = when {
+        who.failed != null -> "▲ Login failed"
         who.connecting -> "● Connecting"
         looksReal -> "▲ Real money"
         else -> "● Demo"
@@ -165,7 +175,13 @@ internal fun ArmDialog(
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        if (who.connecting) {
+                        if (who.failed != null) {
+                            Text(
+                                "${who.failed.trimEnd('.')}. Close this and use Log in again to check the account number, password or server.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LossRed,
+                            )
+                        } else if (who.connecting) {
                             Text(
                                 "Arm turns on as soon as your broker answers. You can leave this open.",
                                 style = MaterialTheme.typography.bodySmall,

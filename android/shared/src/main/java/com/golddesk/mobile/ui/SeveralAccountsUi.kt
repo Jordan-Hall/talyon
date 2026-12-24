@@ -54,12 +54,20 @@ internal fun SeveralAccountsCard(
                 Row(Modifier.fillMaxWidth().heightIn(min = MinTap), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(r.name + if (r.onScreen) " (on screen)" else "", style = MaterialTheme.typography.bodyLarge)
+                        val brokerFailed = !r.brokerUp && !r.error.isNullOrBlank()
                         Text(
                             SeveralAccounts.line(r).removePrefix("${r.name} · "),
                             style = MaterialTheme.typography.bodySmall,
-                            color = when { r.wrongAccount -> LossRed; r.armed -> scheme.primary; else -> scheme.onSurfaceVariant },
+                            color = when { r.wrongAccount || brokerFailed -> LossRed; r.armed -> scheme.primary; else -> scheme.onSurfaceVariant },
                             modifier = Modifier.testTag("several-account-${r.accountId}"),
                         )
+                        if (brokerFailed) {
+                            Text(
+                                SeveralAccounts.cleanError(r.error!!),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LossRed,
+                            )
+                        }
                     }
                     if (r.armed) OutlinedButton(onClick = { onDisarm(r) }, modifier = Modifier.heightIn(min = MinTap).testTag("several-disarm-${r.accountId}")) { Text("Disarm") }
                 }

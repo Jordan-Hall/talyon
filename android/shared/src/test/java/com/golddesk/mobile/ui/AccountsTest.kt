@@ -45,6 +45,18 @@ class AccountsTest {
         assertEquals("○ Disarmed", AccountWords.chip("Demo", true, connected = true, armed = false).state)
         // A lost connection is never shown as armed, whatever was last heard.
         assertEquals("◆ Not connected", AccountWords.chip("Demo", true, connected = false, armed = true).state)
+        assertEquals(
+            "◆ Login failed",
+            AccountWords.chip("Demo", true, connected = true, armed = false, brokerError = "transport unavailable: login refused (status 1001)").state,
+        )
+        assertEquals(
+            "◆ Broker down",
+            AccountWords.chip("Demo", true, connected = true, armed = false, brokerError = "cannot reach the broker").state,
+        )
+        assertEquals(
+            "● Armed",
+            AccountWords.chip("Demo", true, connected = true, armed = true, brokerError = "cannot reach the broker").state,
+        )
         assertEquals("No account", AccountWords.chip(null, false, connected = false, armed = false).name)
         assertTrue(AccountWords.chip("Demo", true, connected = true, armed = true).spoken.contains("armed"))
         // On the Paper desk it names the paper account and never says armed.

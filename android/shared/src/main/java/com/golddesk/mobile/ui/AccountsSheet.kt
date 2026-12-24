@@ -69,13 +69,27 @@ object AccountWords {
         val short: String get() = if (state.startsWith("◆")) state else state.take(2) + name
     }
 
-    fun chip(name: String?, hasEngine: Boolean, connected: Boolean, armed: Boolean, paper: String? = null): Chip = when {
+    fun chip(
+        name: String?,
+        hasEngine: Boolean,
+        connected: Boolean,
+        armed: Boolean,
+        paper: String? = null,
+        brokerError: String? = null,
+    ): Chip = when {
         // Orders go to the paper account, so that is the one named.
         paper != null -> Chip(paper, "▢ Paper", "Account: $paper, paper, pretend money. All accounts")
         name.isNullOrBlank() && !hasEngine -> Chip("No account", "○ Add one", "No account yet. Add one")
         else -> {
             val who = name?.ifBlank { null } ?: "Desk"
-            val state = if (!connected) "◆ Not connected" else if (armed) "● Armed" else "○ Disarmed"
+            val problem = brokerError?.trim()?.takeIf { it.isNotEmpty() }
+            val state = when {
+                !connected -> "◆ Not connected"
+                armed -> "● Armed"
+                problem != null && problem.contains("login refused", ignoreCase = true) -> "◆ Login failed"
+                problem != null -> "◆ Broker down"
+                else -> "○ Disarmed"
+            }
             Chip(who, state, "Account: $who, ${state.drop(2).lowercase()}. Switch, arm or add an account")
         }
     }
