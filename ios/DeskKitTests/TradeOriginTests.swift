@@ -5,7 +5,7 @@ import XCTest
 final class TradeOriginTests: XCTestCase {
     // Sample channel names with the decorations channel_tag drops.
     private let channels: [ChannelRef] = [
-        "TT signals", "SIGNAL FORUM", "Elite Scalping", "Gold Calls",
+        "TT signals", "ALPHA FORUM", "Elite Scalping", "Gold Calls",
         "Alpha Desks & Rooms 2:0", "Ox Pulses", "Brisk Trades 2:0", "Pro Signals 2:0",
         "A&Z East Sessions 2:0", "ZQ Band Trader",
     ].enumerated().map { ChannelRef(id: -1000 - Int64($0.offset), name: $0.element) }
@@ -33,7 +33,7 @@ final class TradeOriginTests: XCTestCase {
         XCTAssertEqual(TradeOrigin.channelOf("Alpha Desks Rooms 4203#8f2a", channels: channels)?.name, "Alpha Desks & Rooms 2:0")
         XCTAssertEqual(TradeOrigin.channelOf("TT signals 77", channels: channels)?.name, "TT signals")
         XCTAssertEqual(TradeOrigin.channelOf("Pro Signals 20 1234", channels: channels)?.name, "Pro Signals 2:0")
-        XCTAssertEqual(TradeOrigin.channelOf("SIGNAL FORUM 981", channels: channels)?.name, "SIGNAL FORUM")
+        XCTAssertEqual(TradeOrigin.channelOf("ALPHA FORUM 981", channels: channels)?.name, "ALPHA FORUM")
     }
 
     func testACommentTheBrokerCutShortStillFindsItsChannel() {
