@@ -23,6 +23,7 @@ pub mod access_tokens;
 pub mod account_config;
 pub mod account_lease;
 pub mod affiliates;
+pub mod ai_record;
 pub mod api;
 pub mod auth;
 pub mod browser_policy;

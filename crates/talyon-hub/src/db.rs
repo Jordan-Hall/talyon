@@ -1251,6 +1251,31 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE paper_accounts ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}';
     ALTER TABLE paper_accounts ADD COLUMN rulebook_json TEXT NOT NULL DEFAULT '[]';
     "#,
+    // 52: what the AI desk called and how each call turned out (ai_record.rs). Nobody's: the
+    // calls are the AI's own, so a row names no member.
+    r#"
+    CREATE TABLE ai_calls (
+        symbol       TEXT NOT NULL,
+        mode         TEXT NOT NULL CHECK (mode IN ('auto','scalp','swing')),
+        side         TEXT NOT NULL CHECK (side IN ('buy','sell')),
+        made_by      TEXT NOT NULL,
+        rule         TEXT NOT NULL DEFAULT '',
+        confidence   REAL NOT NULL,
+        entry        REAL NOT NULL CHECK (entry > 0),
+        stop         REAL NOT NULL CHECK (stop > 0),
+        target       REAL NOT NULL CHECK (target > 0),
+        feed         TEXT NOT NULL,
+        scheduled    INTEGER NOT NULL,
+        state        TEXT NOT NULL CHECK (state IN ('open','target','stop','time','unknown')),
+        opened_ms    INTEGER NOT NULL,
+        expires_ms   INTEGER NOT NULL,
+        closed_ms    INTEGER,
+        exit_price   REAL,
+        r            REAL,
+        PRIMARY KEY (opened_ms, symbol, mode, side, made_by)
+    );
+    CREATE INDEX ai_calls_state ON ai_calls(state);
+    "#,
 ];
 
 /// The hub's SQLite file, migrated: `sqlite` mode, and SQLite's half of `dual`.
@@ -1628,7 +1653,7 @@ mod tests {
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
         assert_eq!(v, 51);
-        assert_eq!(super::MIGRATIONS.len(), 51);
+        assert_eq!(super::MIGRATIONS.len(), 52);
         // 32: the existing meetup is in person and its RSVP holds a place.
         let kind: String = c
             .query_row("SELECT kind FROM meetups WHERE id=7", [], |r| r.get(0))

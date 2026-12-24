@@ -1,5 +1,26 @@
 import { jsonDecoder, type Json, type Trading } from "./trading";
 
+/** Limits typed in by the trader, in money. 0 or null: no such limit. */
+export interface CustomLimits {
+  daily_loss: number;
+  total_loss: number;
+  /** The lowest the account may go moves up with the highest balance a day has ended on. */
+  trail_day_end: boolean;
+  lock_at: number | null;
+  highest_day_end: number;
+}
+
+export type DayReset = "utc" | "chicago" | "prague" | "broker";
+
+export interface BestDay {
+  best: number;
+  total: number;
+  share_pct: number | null;
+  cap_pct: number;
+  within: boolean;
+  needed: number;
+}
+
 export interface PropRuleSet {
   enabled: boolean;
   preset_name: string;
@@ -13,6 +34,8 @@ export interface PropRuleSet {
   blocked_utc_hours: number[];
   news_blackout_minutes: number;
   hard_block: boolean;
+  day_reset?: DayReset;
+  custom?: CustomLimits;
 }
 
 export interface PropGuardStatus {
@@ -23,6 +46,10 @@ export interface PropGuardStatus {
   total_dd_used_pct: number;
   total_buffer_cash: number | null;
   blocked_reasons: string[];
+  /** The lowest the account may go today. */
+  floor?: number | null;
+  /** This engine keeps limits in money. Older ones would ignore them, so they are not offered there. */
+  custom_limits?: boolean;
 }
 
 export interface ScanCell {
@@ -84,7 +111,8 @@ export interface PerformanceHeatmap {
 export interface ModularCoreClient {
   getPropGuard(): Promise<{ rules: PropRuleSet; status: PropGuardStatus }>;
   getPropGuardPresets(): Promise<{ presets: PropRuleSet[] }>;
-  savePropGuard(rules: PropRuleSet): Promise<{ ok: boolean; status: PropGuardStatus }>;
+  savePropGuard(rules: PropRuleSet): Promise<{ ok: boolean; rules?: PropRuleSet; status: PropGuardStatus }>;
+  getBestDay(): Promise<BestDay | null>;
   runBatch(kind: string, symbol?: string): Promise<Json>;
   getScannerMatrix(symbols?: string[]): Promise<ScannerMatrix>;
   getExcursion(days?: number): Promise<{ excursion: ExcursionSummary }>;
@@ -121,8 +149,11 @@ export function createModularClient(api: Pick<Trading, "core">): ModularCoreClie
     savePropGuard: async (rules) =>
       (await api.core("/propguard", jsonDecoder, "PUT", rules as unknown as Json)) as unknown as {
         ok: boolean;
+        rules?: PropRuleSet;
         status: PropGuardStatus;
       },
+    getBestDay: async () =>
+      ((await api.core("/propguard/best-day", jsonDecoder)) as unknown as { best_day: BestDay | null }).best_day,
     runBatch: async (kind, symbol) =>
       api.core("/orders/batch", jsonDecoder, "POST", {
         kind,

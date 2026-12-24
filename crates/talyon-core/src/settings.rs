@@ -553,6 +553,7 @@ impl Settings {
     /// lands on gold rather than on silence. A channel that trades something else
     /// still says so in its own config or in the message itself.
     pub fn normalize(&mut self) {
+        self.prop_guard.settle();
         for c in self.signal_channels.iter_mut() {
             if c.default_symbol.trim().is_empty() {
                 c.default_symbol = "XAUUSD".into();
@@ -613,6 +614,7 @@ impl Settings {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        self.prop_guard.check()?;
         if self.symbols.len() > 100
             || self.symbols.iter().any(|s| {
                 s.is_empty()

@@ -72,7 +72,7 @@ internal sealed partial class AiPage : Page
                 Make.Button("Open its chart", () => DesktopSession.ShowMarket(Account.Now?.State.BrokerSymbol(_symbol) ?? _symbol))), _view),
             _scan,
             Make.Card(Make.Heading("Ask a question"), Make.Wrapped(Quick.Select(q => (UIElement?)Make.Work(q, () => Ask(q), w => Say("▲ " + w))).ToArray()), question, Make.Wrapped(ask), _answers),
-            Limits(), Record(n));
+            TrackRecord(), Limits(), Record(n));
     }
 
     private static UIElement? Bullets(IEnumerable<string> words)
@@ -123,6 +123,25 @@ internal sealed partial class AiPage : Page
         Content = Make.Stack(10, Make.Text("They decide when the AI says wait. They are not your trading rules: those are on the Rules page.", "KReason"),
             Make.Wrapped(AiLimits.All.Select(l => (UIElement?)Make.Field(l.Words, OrderDraft.Plain(_limits[l.Key]), v => Say(_limits.Set(l.Key, v) is { } why ? "▲ " + why : ""))).ToArray())),
     };
+
+    /// <summary>Every call the AI made on the hub and how each turned out. A hub from before it kept them has nothing to show.</summary>
+    private static UIElement TrackRecord() => new Loader("how the AI’s calls turned out", async () =>
+    {
+        JsonNode? n;
+        try { n = await HubAsync(HttpMethod.Get, "/v1/ai/record"); }
+        catch (HubError e) when (e.Code == 404) { return null; }
+        var total = J.O(n, "total");
+        if (total is null) return null;
+        UIElement? Part(string title, IEnumerable<(string Title, string Detail)> rows)
+        {
+            var all = rows.Select(r => (UIElement?)Make.Row(r.Title, r.Detail)).ToArray();
+            return all.Length == 0 ? null : new Expander { Header = $"{title} ({all.Length})", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = Make.Stack(0, all) };
+        }
+        return Make.Card(Make.Heading("How its calls turned out"), Make.Text(J.S(total, "verdict"), "KRowTitle"),
+            Make.Text($"The AI is asked about {J.Words(n, "swept_markets").Count} markets every {J.L(n, "sweep_minutes")} minutes, and whenever somebody asks it. Every buy or sell it gives is followed on live prices to its target, its stop or its time limit. The spread is counted; commission and overnight fees are not. 1 R is what the call risked.", "KReason"),
+            J.L(total, "calls") > 0 ? Make.Figures(AiRecord.Figures(total)) : null,
+            Part("By market", J.List(n, "groups").Select(AiRecord.Group)), Part("Open now", J.List(n, "open").Select(AiRecord.Call)), Part("Latest to finish", J.List(n, "finished").Select(AiRecord.Call)));
+    });
 
     private UIElement Record(JsonNode? n)
     {

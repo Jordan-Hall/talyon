@@ -12,7 +12,9 @@ use super::accounts::app_desk;
 use super::app::app;
 use super::kit::*;
 use super::ticket::{start_from, Idea};
-use crate::core::ai::{price, step, unseen, way, Limits, View, LIMITS, MODES, QUICK};
+use crate::core::ai::{
+    called, price, step, tally, unseen, way, Limits, View, LIMITS, MODES, QUICK,
+};
 use crate::core::json::{list, num, text as json_text, words};
 use crate::core::markets::with_symbol;
 use crate::core::money::plain;
@@ -223,6 +225,7 @@ fn desk(v: &Value) -> gtk::Widget {
                 &quick,
                 &ai.answers,
             ]),
+            &track_record(),
             &limits(&ai),
             &record(v),
         ],
@@ -445,6 +448,75 @@ fn limits(ai: &Rc<Ai>) -> gtk::Expander {
         }
         stack(10, &[&quiet("They decide when the AI says wait. They are not your trading rules: those are on the Rules page."), &all, &says]).upcast()
     })
+}
+
+/// Every call the AI made on the hub and how each turned out. A hub from before it kept
+/// them has nothing to show.
+fn track_record() -> gtk::Widget {
+    let d = app_desk();
+    loaded(
+        "how the AI’s calls turned out",
+        move || match d.0.hub("GET", "/v1/ai/record", None) {
+            Err(e) if e.code == 404 => Ok(Value::Null),
+            r => r.map_err(|e| d.0.words(&e)),
+        },
+        |v: Value, _| {
+            let total = &v["total"];
+            if !total.is_object() {
+                return column(0).upcast();
+            }
+            let c = card(&[
+                &heading("How its calls turned out"),
+                &strong(&json_text(total, "verdict")),
+                &quiet(&format!("The AI is asked about {} markets every {:.0} minutes, and whenever somebody asks it. Every buy or sell it gives is followed on live prices to its target, its stop or its time limit. The spread is counted; commission and overnight fees are not. 1 R is what the call risked.", list(&v, "swept_markets").len(), num(&v, "sweep_minutes"))),
+            ]);
+            if num(total, "calls") > 0.0 {
+                c.append(&figures(&tally(total)));
+            }
+            let part = |title: String, all: Vec<(String, String)>| {
+                if !all.is_empty() {
+                    let all = Rc::new(all);
+                    c.append(&fold(&title, move || {
+                        let all = all.clone();
+                        by_page(
+                            (0..all.len()).collect(),
+                            20,
+                            "Show more",
+                            move |i: &usize, b| b.append(&two(&all[*i].0, &all[*i].1)),
+                        )
+                        .upcast()
+                    }));
+                }
+            };
+            part(
+                "By market".into(),
+                list(&v, "groups")
+                    .into_iter()
+                    .map(|g| {
+                        let by = match json_text(g, "made_by").as_str() {
+                            "rule" => "a tested rule".to_string(),
+                            m => m.to_string(),
+                        };
+                        (
+                            format!("{}, called by {by}", json_text(g, "symbol")),
+                            format!(
+                                "{:.0} won, {:.0} lost, total {}. {}",
+                                num(g, "won"),
+                                num(g, "lost"),
+                                tally(g)[3].1,
+                                json_text(g, "verdict")
+                            ),
+                        )
+                    })
+                    .collect(),
+            );
+            for (title, key) in [("Open now", "open"), ("Latest to finish", "finished")] {
+                let all: Vec<_> = list(&v, key).into_iter().map(called).collect();
+                part(format!("{title} ({})", all.len()), all);
+            }
+            c.upcast()
+        },
+    )
 }
 
 fn record(v: &Value) -> gtk::Box {

@@ -91,6 +91,9 @@ struct Desk {
     news: Option<News>,
     #[serde(default)]
     trend: Trend,
+    /// What the browser remembers of the firm's days (`GuardDays` keeps it).
+    #[serde(default)]
+    guard_days: Option<talyon_propguard::GuardDays>,
 }
 
 #[derive(Deserialize)]
@@ -189,6 +192,30 @@ enum Request {
     /// The prop firms' own limits, for this size of account.
     GuardPresets {
         balance: f64,
+    },
+    /// The firm's days with the account as it is now taken in, to be kept for next time.
+    GuardDays {
+        #[serde(default)]
+        days: talyon_propguard::GuardDays,
+        #[serde(default)]
+        reset: talyon_propguard::DayReset,
+        now_ms: i64,
+        balance: f64,
+        equity: f64,
+        first_start: f64,
+    },
+    /// The Guardian's rules to save, or why not.
+    GuardSave {
+        #[serde(default)]
+        saved: Option<talyon_propguard::PropRuleSet>,
+        sent: Value,
+    },
+    /// The best day against the whole profit. `results`: (Unix seconds, money made).
+    GuardBestDay {
+        results: Vec<(i64, f64)>,
+        #[serde(default)]
+        reset: talyon_propguard::DayReset,
+        cap_pct: f64,
     },
 }
 
@@ -350,7 +377,9 @@ impl Desk {
         talyon_propguard::AccountHealth {
             balance: s.balance,
             equity: s.equity,
-            day_start_equity: if self.counts.day_start > 0.0 {
+            day_start_equity: if let Some(d) = self.guard_days.filter(|d| d.start_equity > 0.0) {
+                d.start_equity
+            } else if self.counts.day_start > 0.0 {
                 self.counts.day_start
             } else {
                 s.equity
@@ -363,6 +392,7 @@ impl Desk {
                 .as_ref()
                 .and_then(|n| n.high)
                 .map(|minutes| (minutes * 60.0) as i64),
+            day_end_high: self.guard_days.map_or(0.0, |d| d.high),
         }
     }
 
@@ -690,6 +720,31 @@ fn answer(request: Request) -> Result<Value, String> {
             ))
         }
         Request::GuardPresets { balance } => json!(talyon_propguard::presets(balance)),
+        Request::GuardDays {
+            mut days,
+            reset,
+            now_ms,
+            balance,
+            equity,
+            first_start,
+        } => {
+            days.see(reset, now_ms.div_euclid(1000), balance, equity, first_start);
+            json!(days)
+        }
+        Request::GuardSave { saved, sent } => {
+            let rules = talyon_propguard::PropRuleSet::merged(&saved.unwrap_or_default(), &sent)
+                .map_err(|e| e.to_string())
+                .and_then(|r| r.check().map(|()| r));
+            match rules {
+                Ok(rules) => json!({"rules": rules}),
+                Err(why) => json!({"refused": why}),
+            }
+        }
+        Request::GuardBestDay {
+            results,
+            reset,
+            cap_pct,
+        } => json!(talyon_propguard::best_day(results, reset, cap_pct)),
     })
 }
 
@@ -823,6 +878,44 @@ mod tests {
         assert!(reason(&ask(cap.clone())).contains("Daily loss limit reached"));
         cap["op"] = json!("guard");
         assert_eq!(ask(cap)["level"], "blocked");
+    }
+
+    #[test]
+    fn the_browser_keeps_limits_in_money_and_the_firms_days() {
+        let sent = json!({"enabled": true, "preset_name": "Custom", "initial_balance": 10_000.0,
+            "max_daily_loss_pct": 0.0, "max_total_drawdown_pct": 0.0, "drawdown_kind": "static_initial", "day_reset": "chicago",
+            "custom": {"total_loss": 400.0, "trail_day_end": true, "lock_at": 10_000.0}});
+        let rules = ask(json!({"op": "guard_save", "sent": sent}))["rules"].clone();
+        assert_eq!(rules["max_total_drawdown_pct"], 4.0);
+        let mut bad = sent;
+        bad["initial_balance"] = json!(0.0);
+        assert!(ask(json!({"op": "guard_save", "sent": bad}))["refused"].is_string());
+
+        let look = |days: Value, now_ms: i64, balance: f64| {
+            ask(
+                json!({"op": "guard_days", "days": days, "reset": "chicago", "now_ms": now_ms, "balance": balance, "equity": balance, "first_start": balance}),
+            )
+        };
+        let first = look(json!({}), NOW, 10_300.0);
+        assert_eq!(first["high"], 0.0);
+        let next = look(first, NOW + 86_400_000, 10_300.0);
+        assert_eq!(next["high"], 10_300.0);
+        let mut guard = desk("guard", vec![]);
+        guard["limits"] = json!({"prop_guard": rules});
+        guard["guard_days"] = next;
+        let status = ask(guard);
+        assert_eq!(
+            (&status["floor"], &status["custom_limits"]),
+            (&json!(9_900.0), &json!(true))
+        );
+
+        let best = ask(
+            json!({"op": "guard_best_day", "results": [[100, 60.0], [90_000, 40.0]], "cap_pct": 50.0}),
+        );
+        assert_eq!(
+            (&best["share_pct"], &best["needed"]),
+            (&json!(60.0), &json!(20.0))
+        );
     }
 
     #[test]

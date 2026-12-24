@@ -315,6 +315,7 @@ mod tests {
             open_risk_cash: 0.0,
             utc_hour: 12,
             nearest_news_abs_secs: None,
+            day_end_high: 0.0,
         };
         let plan = |p: &PositionState, carry| {
             plan_safe_flip(p, q, &xau(), carry, 500.0, &PropRuleSet::default(), &health)

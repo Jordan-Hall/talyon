@@ -127,6 +127,72 @@ pub fn way(v: &Value) -> &'static str {
     }
 }
 
+fn signed(v: f64, places: usize) -> String {
+    let n = format!("{:.places$}", v.abs());
+    if n.chars().all(|c| matches!(c, '0' | '.')) {
+        n
+    } else {
+        format!("{}{n}", if v > 0.0 { "+" } else { "−" })
+    }
+}
+
+/// How the AI's own calls turned out, in figures.
+pub fn tally(t: &Value) -> Vec<(&'static str, String)> {
+    let some = |key: &str, words: &dyn Fn(f64) -> String| match t[key].as_f64() {
+        Some(v) => words(v),
+        None => "—".into(),
+    };
+    vec![
+        (
+            "Finished",
+            format!("{:.0} of {:.0}", num(t, "finished"), num(t, "calls")),
+        ),
+        (
+            "Won / lost",
+            format!("{:.0} / {:.0}", num(t, "won"), num(t, "lost")),
+        ),
+        ("Won", some("win_rate", &|v| format!("{:.0}%", v * 100.0))),
+        ("Total", format!("{} R", signed(num(t, "net_r"), 1))),
+        (
+            "Average call",
+            some("average_r", &|v| format!("{} R", signed(v, 2))),
+        ),
+        (
+            "Profit factor",
+            some("profit_factor", &|v| format!("{v:.2}")),
+        ),
+        ("Deepest fall", format!("{:.1} R", num(t, "max_drawdown_r"))),
+        (
+            "Most losses in a row",
+            format!("{:.0}", num(t, "worst_losing_run")),
+        ),
+    ]
+}
+
+/// One of its calls: (what it called, how it ended).
+pub fn called(c: &Value) -> (String, String) {
+    let ended = match text(c, "state").as_str() {
+        "open" => "Still open",
+        "target" => "Reached its target",
+        "stop" => "Hit its stop",
+        "time" => "Ran out of time",
+        _ => "Not known: the price feed stopped",
+    };
+    let result = c["r"]
+        .as_f64()
+        .map_or(String::new(), |r| format!(": {} R", signed(r, 1)));
+    (
+        format!("{} {}{result}", way(c), text(c, "symbol")),
+        format!(
+            "{}. In at {}, stop {}, target {}.",
+            ended,
+            price(num(c, "entry")),
+            price(num(c, "stop")),
+            price(num(c, "target"))
+        ),
+    )
+}
+
 /// (key, words, least, most, usual)
 pub const LIMITS: [(&str, &str, f64, f64, f64); 7] = [
     ("risk_per_trade_pct", "Risk per trade (%)", 0.1, 3.0, 0.5),
@@ -240,6 +306,23 @@ mod tests {
             ),
             "First target: 30.000 (1.50 R). At the high"
         );
+    }
+
+    #[test]
+    fn its_track_record_shows_losses_and_leaves_out_what_is_not_known() {
+        let t = tally(
+            &json!({"finished": 2, "calls": 3, "won": 0, "lost": 2, "win_rate": 0.0, "net_r": -2.2, "average_r": -1.1, "profit_factor": null, "max_drawdown_r": 2.2, "worst_losing_run": 2}),
+        );
+        assert_eq!(t[0].1, "2 of 3");
+        assert_eq!(
+            (t[2].1.as_str(), t[3].1.as_str(), t[5].1.as_str()),
+            ("0%", "−2.2 R", "—")
+        );
+        let (what, how) = called(
+            &json!({"side": "sell", "symbol": "GER40", "state": "stop", "r": -1.2, "entry": 20000.0, "stop": 20010.0, "target": 19980.0}),
+        );
+        assert_eq!(what, "▼ Sell GER40: −1.2 R");
+        assert!(how.starts_with("Hit its stop. In at 20000.00"), "{how}");
     }
 
     #[test]

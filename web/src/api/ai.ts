@@ -81,6 +81,8 @@ export interface AiTradeDecision {
   top_drivers: FeatureDriver[];
   discipline: DisciplineAudit;
   explanation: string;
+  /** How long the model behind it was trained to hold. Hubs before the track record leave it out. */
+  hold_minutes?: number;
 }
 
 export interface ModelCatalogueEntry {
@@ -159,6 +161,57 @@ export interface AiPaperExecuteResponse {
   decision: AiTradeDecision;
 }
 
+/** One call the AI made on the hub, and how it ended. */
+export interface AiCall {
+  symbol: string;
+  mode: string;
+  side: "buy" | "sell";
+  made_by: string;
+  rule: string;
+  confidence: number;
+  entry: number;
+  stop: number;
+  target: number;
+  scheduled: boolean;
+  state: "open" | "target" | "stop" | "time" | "unknown";
+  opened_ms: number;
+  expires_ms: number;
+  closed_ms: number | null;
+  exit_price: number | null;
+  r: number | null;
+}
+
+export interface AiTally {
+  calls: number;
+  open: number;
+  finished: number;
+  won: number;
+  lost: number;
+  at_target: number;
+  at_stop: number;
+  out_of_time: number;
+  unknown: number;
+  win_rate: number | null;
+  net_r: number;
+  average_r: number | null;
+  profit_factor: number | null;
+  max_drawdown_r: number;
+  worst_losing_run: number;
+  enough: boolean;
+  verdict: string;
+}
+
+export interface AiRecord {
+  since_ms: number | null;
+  enough_calls: number;
+  total: AiTally;
+  groups: (AiTally & { symbol: string; made_by: string })[];
+  open: AiCall[];
+  finished: AiCall[];
+  sweep_minutes: number;
+  swept_markets: string[];
+}
+
 const passthrough = <T,>(v: unknown): T => v as T;
 
 export class AiDeskApi {
@@ -170,6 +223,11 @@ export class AiDeskApi {
 
   scan(): Promise<AiScanResponse> {
     return this.hub.call("/v1/ai/scan", passthrough<AiScanResponse>);
+  }
+
+  /** Every call the AI made and how each turned out, losses included. */
+  record(): Promise<AiRecord> {
+    return this.hub.call("/v1/ai/record", passthrough<AiRecord>);
   }
 
   decide(body: {

@@ -61,7 +61,7 @@ private val AI_QUICK_PROMPTS = listOf(
     "Which AI strategies work best on unseen 2026?",
 )
 
-private fun fmtPx(v: Double): String = when {
+internal fun fmtPx(v: Double): String = when {
     !v.isFinite() || v == 0.0 -> "—"
     v >= 500.0 -> String.format(Locale.US, "%.2f", v)
     v >= 20.0 -> String.format(Locale.US, "%.3f", v)
@@ -307,6 +307,8 @@ fun AiDeskScreen(
                 }
             }
         }
+
+        AiRecordCard(client)
 
         // Verified Cross-Year Strategies + Deterministic Code Blueprints
         if (rules.isNotEmpty()) {

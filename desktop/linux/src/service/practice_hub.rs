@@ -640,6 +640,14 @@ fn sample(path: &str, past: &str) -> Option<Value> {
             "rules": [{ "symbol": "XAUUSD", "side": "sell", "horizon_tag": "15 minutes", "rule_text": "A close back under yesterday’s high.", "unseen_pf": 1.12, "unseen_net_r": -3.2 }],
             "teachings": [{ "symbol": "GER40", "side": "long", "horizon": "1 hour", "plain_english": "Buy the first close above the morning range.", "unseen_pf": 1.2, "unseen_net_r": 11.0, "pine_script": "//@version=5", "rust_code": "fn signal() {}" }],
         }),
+        "/v1/ai/record" => {
+            let call = |symbol: &str, side: &str, state: &str, r: Option<f64>| json!({ "symbol": symbol, "mode": "auto", "side": side, "made_by": "rule", "entry": 20_000.0, "stop": 19_980.0, "target": 20_040.0, "state": state, "opened_ms": now() - 3_600_000, "r": r });
+            let total = json!({ "calls": 4, "open": 1, "finished": 3, "won": 1, "lost": 2, "win_rate": 0.33, "net_r": -0.3, "average_r": -0.1, "profit_factor": 0.86, "max_drawdown_r": 2.2, "worst_losing_run": 2, "enough": false, "verdict": "Too few to judge: 3 of the 50 finished calls it takes." });
+            let mut group = total.clone();
+            group["symbol"] = json!("GER40");
+            group["made_by"] = json!("rule");
+            json!({ "total": total, "groups": [group], "open": [call("GER40", "buy", "open", None)], "finished": [call("GER40", "buy", "stop", Some(-1.1)), call("GER40", "sell", "target", Some(1.9)), call("GER40", "buy", "stop", Some(-1.1))], "enough_calls": 50, "sweep_minutes": 15, "swept_markets": ["GER40", "XAUUSD"] })
+        }
         "/v1/ai/scan" => {
             json!({ "decisions": [decision("XAUUSD", "WAIT", false), decision("GER40", "BUY", true), decision("US100", "SELL", false)] })
         }

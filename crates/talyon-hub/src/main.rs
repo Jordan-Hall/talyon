@@ -820,6 +820,7 @@ fn serve(cfg: Config) -> Result<(), String> {
             }
         }
         hub.spawn_reference_poller();
+        hub.spawn_ai_sweep();
         hub.news.attach_dir(&hub.cfg.data_dir);
         // Held until the hub stops: dropped, it would end the fetching.
         let (_news_on, news_off) = tokio::sync::watch::channel(false);

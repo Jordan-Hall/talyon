@@ -497,6 +497,9 @@ internal sealed partial class GuardianPage : Page
     private readonly StackPanel _limits = new() { Spacing = 10 };
     private string _for = "";
     private bool _asked;
+    /// <summary>Something typed is not saved yet, so the figures wait rather than wipe it.</summary>
+    private bool _typing, _ownOpen;
+    private string? _bestDay, _bestFor;
 
     public GuardianPage() : base("Keeps an account inside a prop firm’s limits. Off until you pick your firm.", every: 15) => Body.Children.Add(_place);
 
@@ -507,6 +510,8 @@ internal sealed partial class GuardianPage : Page
         if (key == _for) return;
         _for = key;
         _asked = false;
+        _typing = _ownOpen = false;
+        _bestDay = _bestFor = null;
         Ui.Free(_limits);
         _place.Children.Clear();
         _limits.Children.Clear();
@@ -526,9 +531,23 @@ internal sealed partial class GuardianPage : Page
         {
             var guard = await CoreAsync(HttpMethod.Get, "/propguard", on: on);
             var presets = J.List(await CoreAsync(HttpMethod.Get, "/propguard/presets", on: on), "presets");
-            if (!Account.Still(on)) return;
-            Show(on, J.O(guard, "rules"), J.O(guard, "status"), presets);
+            if (!Account.Still(on) || _typing) return;
+            var rules = J.O(guard, "rules");
+            var status = J.O(guard, "status");
+            Show(on, rules, status, presets);
             _asked = true;
+            // A year of history is slow to read, so once for each limit.
+            var asks = J.B(status, "custom_limits") && J.B(rules, "enabled") && J.D(rules, "consistency_cap_pct") > 0 ? $"{J.D(rules, "consistency_cap_pct")} {J.S(rules, "day_reset")}" : null;
+            if (asks == _bestFor) return;
+            _bestFor = asks;
+            _bestDay = null;
+            if (asks is null) return;
+            string? said;
+            try { said = OwnLimits.BestDay(J.O(await CoreAsync(HttpMethod.Get, "/propguard/best-day", on: on), "best_day"), v => Money.Format(v, on.State.Currency)); }
+            catch (Exception) { said = "Best day: not known, because the trade history could not be read."; }
+            if (!Account.Still(on) || _bestFor != asks) return;
+            _bestDay = said;
+            if (!_typing) Show(on, rules, status, presets);
         }
         catch (Exception e)
         {
@@ -548,8 +567,12 @@ internal sealed partial class GuardianPage : Page
         if (active)
         {
             string Left(string key) => Money.Format(J.D(status, key), on.State.Currency);
-            _limits.Children.Add(Gauge("Daily loss used", J.D(status, "daily_loss_used_pct"), $"{J.D(status, "daily_loss_used_pct"):0.0}%, {Left("daily_buffer_cash")} left"));
-            _limits.Children.Add(Gauge("Total drawdown used", J.D(status, "total_dd_used_pct"), $"{J.D(status, "total_dd_used_pct"):0.0}%, {Left("total_buffer_cash")} left"));
+            // No figure for what is left: that limit is not set.
+            UIElement Part(string label, string used, string left) => J.N(status, left) is null ? Make.Text($"{label}: no limit set", "KReason") : Gauge(label, J.D(status, used), $"{J.D(status, used):0.0}%, {Left(left)} left");
+            _limits.Children.Add(Part("Daily loss used", "daily_loss_used_pct", "daily_buffer_cash"));
+            _limits.Children.Add(Part("Total drawdown used", "total_dd_used_pct", "total_buffer_cash"));
+            if (J.N(status, "floor") is not null) _limits.Children.Add(Make.Text($"The lowest this account may go today: {Left("floor")}.{(J.B(J.O(rules, "custom"), "trail_day_end") ? " Check it against the figure your firm shows." : "")}"));
+            if (_bestDay is { } best) _limits.Children.Add(Make.Text(best));
             foreach (var why in J.Words(status, "blocked_reasons")) _limits.Children.Add(Make.Notice($"▲ {why}"));
         }
         _limits.Children.Add(presets.Count == 0 ? Make.Text("The firm limits are worked out from your balance, which is not known yet.", "KReason")
@@ -569,8 +592,59 @@ internal sealed partial class GuardianPage : Page
                     catch (Exception e) { Say("Not changed. " + Make.Problem(e)); }
                 });
             }).ToArray()));
-        if (active)
+        // An engine from before limits in money would ignore them, so they are not offered on one.
+        if (J.B(status, "custom_limits")) _limits.Children.Add(Own(on, rules));
+        if (active && J.O(rules, "custom") is null)
+        {
+            var start = Make.Field("Starting balance of the account", J.D(rules, "initial_balance") > 0 ? OrderDraft.Plain(J.D(rules, "initial_balance")) : "", hint: "The balance the firm gave you, not today's", width: 260);
+            var before = start.Text;
+            start.TextChanged += (_, _) => _typing = start.Text != before;
+            _limits.Children.Add(Make.Wrapped(start, Make.Work("Save starting balance", async () =>
+            {
+                if (!double.TryParse(start.Text.Replace(",", "").Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v) || v <= 0) throw new InvalidOperationException("Enter the balance the firm gave you.");
+                var next = (JsonObject)rules!.DeepClone();
+                next["initial_balance"] = v;
+                await SaveAsync(on, next, "Saved. The limits are worked out from it.");
+            }, w => Say("▲ " + w))));
             _limits.Children.Add(Make.Text($"Loses at most {J.S(rules, "max_daily_loss_pct")}% in a day and {J.S(rules, "max_total_drawdown_pct")}% in total, and risks at most {J.S(rules, "max_trade_risk_pct")}% on a trade. Check these against your firm’s current rules.", "KReason"));
+        }
+    }
+
+    private async Task SaveAsync(Trading on, JsonObject rules, string said)
+    {
+        await CoreAsync(HttpMethod.Put, "/propguard", rules, on);
+        _typing = _ownOpen = false;
+        Say(said);
+        Again();
+    }
+
+    private UIElement Own(Trading on, JsonObject? rules)
+    {
+        var own = new OwnLimits(rules);
+        UIElement Box(string key) => Make.Field(OwnLimits.Fields.First(f => f.Key == key).Words, own[key], v => { if (own[key] == v) return; own[key] = v; _typing = true; }, hint: key is "start" or "high" ? "" : "No limit", width: 260);
+        var trailing = Make.Wrapped(Box("lock"), Box("high"));
+        trailing.Visibility = own.Trail ? Visibility.Visible : Visibility.Collapsed;
+        var trail = new CheckBox { Content = "The lowest it may go moves up when a day ends on a new high", IsChecked = own.Trail };
+        void Trail(bool yes) { own.Trail = yes; _typing = true; trailing.Visibility = yes ? Visibility.Visible : Visibility.Collapsed; }
+        trail.Checked += (_, _) => Trail(true);
+        trail.Unchecked += (_, _) => Trail(false);
+        var fold = new Expander
+        {
+            IsExpanded = _ownOpen,
+            Header = J.B(rules, "enabled") && J.O(rules, "custom") is not null ? "✓ My own limits" : "My own limits", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = Make.Stack(10, Make.Text("Copy these from your firm’s rules. Leave empty what it does not have. The best day only warns you: it never stops a trade.", "KReason"),
+                Make.Wrapped(Box("start"), Box("daily"), Box("total")), trail, trailing,
+                Make.Wrapped(Box("best"), Make.Pick("The firm’s day starts at", OwnLimits.Resets, own.Reset, v => { if (own.Reset == v) return; own.Reset = v; _typing = true; }, 320)),
+                Make.Wrapped(Make.Work("Turn on my limits", async () =>
+                {
+                    var (sent, why) = own.Build();
+                    if (sent is null) throw new InvalidOperationException(why);
+                    await SaveAsync(on, sent, "Your limits are on. Orders that would break them are refused.");
+                }, w => Say("▲ " + w), primary: true))),
+        };
+        fold.Expanding += (_, _) => _ownOpen = true;
+        fold.Collapsed += (_, _) => _ownOpen = false;
+        return fold;
     }
 
     private async Task CloseAsync()

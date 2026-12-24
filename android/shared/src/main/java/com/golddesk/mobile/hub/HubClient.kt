@@ -1010,6 +1010,13 @@ class HubClient(
 
     suspend fun aiModelsJson(): String = authed("/v1/ai/models")
     suspend fun aiScanJson(): String = authed("/v1/ai/scan")
+
+    /** Every call the AI made on the hub and how each turned out. Null: a hub from before it kept them. */
+    suspend fun aiRecord(): AiRecord? = try {
+        HubJson.decodeFromString<AiRecord>(authed("/v1/ai/record"))
+    } catch (e: HubError) {
+        if (e.code == 404) null else throw e
+    }
     suspend fun aiDecideJson(symbol: String, mode: String = "auto"): String =
         authedJson(
             "/v1/ai/decide",

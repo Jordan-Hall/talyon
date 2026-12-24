@@ -61,6 +61,40 @@ public class MemberFormsTests
     }
 
     [Fact]
+    public void AFirmsLimitsInMoneyAreSentAsTypedWithNothingFilledIn()
+    {
+        var own = new OwnLimits(JsonNode.Parse("""{"enabled":false,"initial_balance":9000,"max_trade_risk_pct":1.5,"blocked_utc_hours":[19]}""") as JsonObject);
+        Assert.Equal("Enter the starting balance of the account.", own.Build().Why);
+        own["start"] = "50,000";
+        own["total"] = "2000";
+        own["lock"] = "50000";
+        var sent = own.Build().Rules!;
+        Assert.Equal(50000, J.D(sent, "initial_balance"));
+        Assert.Equal(0, J.D(sent, "max_trade_risk_pct"));
+        Assert.Equal(19, (int)J.Numbers(sent, "blocked_utc_hours")[0]);
+        Assert.Null(J.O(sent, "custom")!["lock_at"]);
+        own.Trail = true;
+        Assert.Equal(50000, J.D(J.O(own.Build().Rules, "custom"), "lock_at"));
+        own["daily"] = "-5";
+        Assert.StartsWith("Most you may lose in a day", own.Build().Why);
+        sent["day_reset"] = "chicago";
+        Assert.Equal(("50000", "2000", "", "chicago"), (new OwnLimits(sent)["start"], new OwnLimits(sent)["total"], new OwnLimits(sent)["daily"], new OwnLimits(sent).Reset));
+        Assert.Contains("above the 50% allowed", OwnLimits.BestDay(JsonNode.Parse("""{"best":900,"total":1000,"share_pct":90,"cap_pct":50,"within":false,"needed":800}"""), v => $"{v}"));
+        Assert.Contains("no profit", OwnLimits.BestDay(JsonNode.Parse("""{"share_pct":null,"cap_pct":50}"""), v => $"{v}"));
+        Assert.Null(OwnLimits.BestDay(null, v => ""));
+    }
+
+    [Fact]
+    public void TheAisTrackRecordShowsItsLossesAndLeavesOutWhatIsNotKnown()
+    {
+        var t = AiRecord.Figures(JsonNode.Parse("""{"finished":2,"calls":3,"won":0,"lost":2,"win_rate":0,"net_r":-2.2,"average_r":-1.1,"profit_factor":null,"max_drawdown_r":2.2,"worst_losing_run":2}"""));
+        Assert.Equal(new[] { "2 of 3", "0 / 2", "0%", "−2.2 R", "−1.10 R", "—", "2.2 R", "2" }, t.Select(f => f.Value));
+        var (title, detail) = AiRecord.Call(JsonNode.Parse("""{"side":"sell","symbol":"GER40","state":"stop","r":-1.2,"entry":20000,"stop":20010,"target":19980}"""));
+        Assert.Equal("▼ Sell GER40: −1.2 R", title);
+        Assert.StartsWith("Hit its stop. In at 20000.00", detail);
+    }
+
+    [Fact]
     public void The_ais_limits_stay_in_range()
     {
         var l = new AiLimits();

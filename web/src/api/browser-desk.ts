@@ -37,7 +37,7 @@ type Command = Obj & { type: string };
 type Result = { ok: boolean; retcode: number | null; order: number | null; deal: number | null; position: number | null; price: number | null; error: string };
 /** One order or change, written down before it is sent so it is never sent twice. */
 type Receipt = { id: string; command: Command; before?: Position | Order; sent_ms: number; result?: Result };
-type Memory = { held?: unknown; peak?: number; day?: [number, number]; week?: [number, number]; groups?: number[][]; receipts?: Receipt[] };
+type Memory = { held?: unknown; peak?: number; day?: [number, number]; week?: [number, number]; groups?: number[][]; receipts?: Receipt[]; guardDays?: Obj };
 type Listener = (event: string, value: unknown) => void;
 
 const WATCH_MS = 90_000;
@@ -335,7 +335,19 @@ export class BrowserDesk implements TradingRuntime {
         }));
       }
     }
-    return { now_ms: this.now(), book, snapshot, counts, trend, ...(news ? { news } : {}), held: this.memory().held ?? {}, limits: c.settings };
+    const guard_days = guard ? this.guardDays(obj(c.settings.prop_guard), snapshot, counts.day_start ?? 0) : null;
+    return { now_ms: this.now(), book, snapshot, counts, trend, ...(news ? { news } : {}), ...(guard_days ? { guard_days } : {}), held: this.memory().held ?? {}, limits: c.settings };
+  }
+
+  /** The firm's own days on this account: where today started and the highest balance one ended on. */
+  private guardDays(rules: Obj, s: Snapshot, first_start: number): Obj {
+    const old = obj(this.memory().guardDays);
+    const days = obj(this.o.rules({
+      op: 'guard_days', days: old, reset: rules.day_reset ?? 'utc', now_ms: this.now(),
+      balance: s.balance + Number(s.credit ?? 0), equity: s.equity, first_start,
+    }));
+    if (JSON.stringify(days) !== JSON.stringify(old)) this.keep(m => ({ ...m, guardDays: days }));
+    return days;
   }
 
   // Orders -------------------------------------------------------------------
@@ -543,8 +555,22 @@ export class BrowserDesk implements TradingRuntime {
       }
       case 'GET /propguard': return this.guard();
       case 'PUT /propguard':
-        await this.change(c => ({ settings: { ...c.settings, prop_guard: b }, rulebook: c.rulebook }));
+        await this.change(c => {
+          const saved = obj(c.settings.prop_guard);
+          const answer = obj(this.o.rules({ op: 'guard_save', ...('enabled' in saved ? { saved } : {}), sent: b }));
+          if (!answer.rules) throw invalid(String(answer.refused));
+          const next = obj(answer.rules), typed = (r: Obj) => r.custom ? JSON.stringify([r.initial_balance, obj(r.custom).highest_day_end]) : '';
+          // Another start or highest day is another evaluation: what was seen before is not its.
+          if (typed(next) && typed(next) !== typed(saved)) this.keep(m => ({ ...m, guardDays: { ...obj(m.guardDays), high: 0 } }));
+          return { settings: { ...c.settings, prop_guard: next }, rulebook: c.rulebook };
+        });
         return { ok: true, ...await this.guard() };
+      case 'GET /propguard/best-day': {
+        const rules = obj((await this.readConfig()).settings.prop_guard), cap_pct = Number(rules.consistency_cap_pct ?? 0), now = Math.floor(this.now() / 1000);
+        if (rules.enabled !== true || !(cap_pct > 0)) return { best_day: null };
+        const deals = await this.deals(now - 365 * DAY, now + 60);
+        return { best_day: this.o.rules({ op: 'guard_best_day', results: deals.map(d => [d.time, d.profit + d.swap + d.commission]), reset: rules.day_reset ?? 'utc', cap_pct }) };
+      }
       case 'GET /propguard/presets': {
         const s = this.snapshot(['']), saved = (await this.guard()).rules as { enabled?: boolean; initial_balance?: number } | null;
         // While the Guardian is on, its own starting balance counts: today's, after a loss, would move the floor down.

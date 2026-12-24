@@ -219,7 +219,7 @@ impl Engine {
         snap: &AccountSnapshot,
         symbol: Option<&str>,
     ) -> talyon_propguard::AccountHealth {
-        let day_start = self.day_start_equity(snap.equity);
+        let days = self.guard_days(snap);
         let peak = self
             .modular
             .raise_peak(&self.ledger, snap.equity, now_ms())
@@ -236,12 +236,98 @@ impl Engine {
         talyon_propguard::AccountHealth {
             balance: snap.balance,
             equity: snap.equity,
-            day_start_equity: day_start,
+            day_start_equity: days.start_equity,
             high_water_mark: peak,
             open_risk_cash: open_risk,
             utc_hour,
             nearest_news_abs_secs,
+            day_end_high: days.high,
         }
+    }
+
+    fn guard_days_key(snap: &AccountSnapshot) -> String {
+        format!("guard_days:{}:{}", snap.login, snap.server)
+    }
+
+    /// The firm's own days on this account: where today started and the highest one ended.
+    pub(crate) fn guard_days(&self, snap: &AccountSnapshot) -> talyon_propguard::GuardDays {
+        let key = Self::guard_days_key(snap);
+        let mut days: talyon_propguard::GuardDays = self
+            .ledger
+            .kv_get(&key)
+            .ok()
+            .flatten()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        let new = days.see(
+            self.settings().prop_guard.day_reset,
+            now_ms().div_euclid(1000),
+            snap.effective_balance(),
+            snap.equity,
+            self.day_start_equity(snap.equity),
+        );
+        if new {
+            if let Ok(raw) = serde_json::to_string(&days) {
+                let _ = self.ledger.kv_set(&key, &raw);
+            }
+        }
+        if days.start_equity <= 0.0 {
+            days.start_equity = snap.equity;
+        }
+        days
+    }
+
+    /// Save the Guardian's rules, `sent` by an app that may be older than this engine.
+    pub fn save_prop_guard(&self, sent: &serde_json::Value) -> Result<(), EngineError> {
+        let mut s = self.settings();
+        let saved = s.prop_guard.clone();
+        s.prop_guard = talyon_propguard::PropRuleSet::merged(&saved, sent)
+            .map_err(|e| EngineError::Invalid(format!("limits: {e}")))?;
+        let typed = |r: &talyon_propguard::PropRuleSet| {
+            r.custom
+                .as_ref()
+                .map(|c| (r.initial_balance, c.highest_day_end))
+        };
+        // Another start or highest day is another evaluation: what was seen before is not its.
+        let anew = typed(&s.prop_guard).is_some() && typed(&s.prop_guard) != typed(&saved);
+        self.update_settings(s)?;
+        if let Some(snap) = self.snapshot().filter(|_| anew) {
+            let days = talyon_propguard::GuardDays {
+                high: 0.0,
+                ..self.guard_days(&snap)
+            };
+            if let Ok(raw) = serde_json::to_string(&days) {
+                let _ = self.ledger.kv_set(&Self::guard_days_key(&snap), &raw);
+            }
+        }
+        Ok(())
+    }
+
+    /// The best day's share of the profit, from the broker's own history of up to a year.
+    /// None when the rules do not ask for it.
+    pub async fn prop_guard_best_day(
+        &self,
+    ) -> Result<Option<talyon_propguard::BestDay>, EngineError> {
+        let rules = self.settings().prop_guard;
+        if !rules.enabled || rules.consistency_cap_pct <= 0.0 {
+            return Ok(None);
+        }
+        let now = now_ms().div_euclid(1000);
+        let deals = tokio::time::timeout(
+            std::time::Duration::from_secs(60),
+            self.transport.deals(now - 365 * 86_400, now + 60),
+        )
+        .await
+        .map_err(|_| EngineError::Invalid("the broker's history took too long".into()))?
+        .map_err(|e| EngineError::Invalid(format!("the broker's history was not read: {e}")))?;
+        Ok(Some(talyon_propguard::best_day(
+            deals
+                .iter()
+                .filter(|d| !d.symbol.is_empty())
+                .map(|d| (d.time, d.net())),
+            rules.day_reset,
+            rules.consistency_cap_pct,
+        )))
     }
 
     /// Hard pre-trade gate enforced inside `mutate_locked_policy` when enabled.
@@ -282,6 +368,8 @@ impl Engine {
                 total_dd_used_pct: 0.0,
                 total_buffer_cash: 0.0,
                 blocked_reasons: vec![],
+                floor: None,
+                custom_limits: true,
             };
         };
         let health = self.account_health(&snap, None);
@@ -483,6 +571,10 @@ impl Engine {
     /// Called after each refreshed broker snapshot: updates peak equity & evaluates OCO sibling cancels.
     pub(crate) async fn modular_on_snapshot(&self, snap: &AccountSnapshot) {
         self.modular.raise_peak(&self.ledger, snap.equity, now_ms());
+        // Seen on every read, so a day's end is known with no Guardian page open.
+        if self.settings().prop_guard.enabled {
+            self.guard_days(snap);
+        }
         let open_pos: HashSet<i64> = snap.positions.iter().map(|p| p.ticket).collect();
         let pending_ord: HashSet<i64> = snap.orders.iter().map(|o| o.ticket).collect();
         let oco_actions = {

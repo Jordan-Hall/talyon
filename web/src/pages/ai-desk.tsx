@@ -12,6 +12,7 @@ import { PaperApi, type PaperAccount } from "../api/paper";
 import { useApp } from "../app/context";
 import { navigate } from "../app/router";
 import { Page } from "../ui/ui";
+import { AiRecordCard } from "./ai-record";
 import "./ai-desk.css";
 
 const DEFAULT_SYMBOLS = [
@@ -456,6 +457,8 @@ export function AiDeskPage() {
             </div>
           </section>
         </div>
+
+        <AiRecordCard api={aiApi} />
 
         {/* Card 3: Discipline Core Guardrails */}
         <section className="ai-card">

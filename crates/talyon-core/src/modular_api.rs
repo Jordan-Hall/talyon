@@ -39,6 +39,7 @@ pub fn routes() -> Router<AppState> {
         .route("/propguard", get(get_propguard).put(put_propguard))
         .route("/propguard/status", get(get_propguard_status))
         .route("/propguard/presets", get(get_propguard_presets))
+        .route("/propguard/best-day", get(get_propguard_best_day))
         // OCO, Pending Guards, Batch & Kill-Switch
         .route("/orders/oco", get(list_oco).post(create_oco))
         .route("/orders/oco/:id", delete(delete_oco))
@@ -362,14 +363,15 @@ async fn get_propguard(State(st): State<AppState>) -> Json<serde_json::Value> {
 
 async fn put_propguard(
     State(st): State<AppState>,
-    Json(rules): Json<talyon_propguard::PropRuleSet>,
+    Json(sent): Json<serde_json::Value>,
 ) -> Response {
-    let mut s = st.engine.settings();
-    s.prop_guard = rules;
-    match st.engine.update_settings(s) {
-        Ok(()) => {
-            Json(json!({ "ok": true, "status": st.engine.prop_guard_status() })).into_response()
-        }
+    match st.engine.save_prop_guard(&sent) {
+        Ok(()) => Json(json!({
+            "ok": true,
+            "rules": st.engine.settings().prop_guard,
+            "status": st.engine.prop_guard_status()
+        }))
+        .into_response(),
         Err(e) => (
             StatusCode::BAD_REQUEST,
             Json(json!({ "error": e.to_string() })),
@@ -382,6 +384,17 @@ async fn get_propguard_status(State(st): State<AppState>) -> Json<serde_json::Va
     Json(
         json!({ "status": st.engine.prop_guard_status(), "rules": st.engine.settings().prop_guard }),
     )
+}
+
+async fn get_propguard_best_day(State(st): State<AppState>) -> Response {
+    match st.engine.prop_guard_best_day().await {
+        Ok(best) => Json(json!({ "best_day": best })).into_response(),
+        Err(e) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
 }
 
 async fn get_propguard_presets(State(st): State<AppState>) -> Json<serde_json::Value> {
@@ -1116,6 +1129,7 @@ async fn copier_preview(
             health.balance = eq;
             health.day_start_equity = eq;
             health.high_water_mark = eq;
+            health.day_end_high = eq;
         }
         match talyon_copier::plan_copy(
             &req.master,
@@ -1237,6 +1251,62 @@ mod tests {
             (snap.positions[0].sl, snap.positions[0].tp),
             (0.0, 0.0),
             "no rule asks for a stop or target, so none is added"
+        );
+    }
+
+    #[tokio::test]
+    async fn limits_in_money_are_kept_and_refuse_a_trade_that_could_break_them() {
+        let (st, _sim) = flip_harness(true).await;
+        let put = |sent: serde_json::Value| put_propguard(State(st.clone()), Json(sent));
+        let mut rules = json!({ "enabled": true, "preset_name": "Custom", "initial_balance": 10_000.0,
+            "max_daily_loss_pct": 0.0, "max_total_drawdown_pct": 0.0, "drawdown_kind": "static_initial",
+            "consistency_cap_pct": 50.0, "day_reset": "chicago",
+            "custom": { "daily_loss": 100.0, "total_loss": 400.0, "trail_day_end": true, "lock_at": 10_000.0, "highest_day_end": 10_300.0 } });
+        rules["initial_balance"] = json!(0.0);
+        assert_eq!(put(rules.clone()).await.status(), StatusCode::BAD_REQUEST);
+        assert!(
+            !st.engine.settings().prop_guard.enabled,
+            "nothing was saved"
+        );
+        rules["initial_balance"] = json!(10_000.0);
+        assert_eq!(put(rules).await.status(), StatusCode::OK);
+        // The day's limit is the nearer one: 9,900 against 10,300 - 400.
+        let status = st.engine.prop_guard_status();
+        assert_eq!(
+            (status.floor, status.total_buffer_cash),
+            (Some(9_900.0), 100.0)
+        );
+        let buy = |id: &str, risk: f64| MutateRequest {
+            client_mutation_id: id.into(),
+            command: BrokerCommand::Market {
+                symbol: "XAUUSD".into(),
+                side: Side::Buy,
+                volume: 0.01,
+                sl: 3790.0,
+                tp: 0.0,
+                comment: String::new(),
+            },
+            risk_cash: Some(risk),
+        };
+        let refused = st.engine.mutate(buy("too-much", 150.0)).await.unwrap_err();
+        assert!(refused.to_string().contains("daily loss"), "{refused}");
+        assert!(st.engine.mutate(buy("fits", 11.0)).await.unwrap().ok);
+
+        // An app from before these saves the page: they stay.
+        let mut old = serde_json::to_value(st.engine.settings().prop_guard).unwrap();
+        old.as_object_mut().unwrap().remove("custom");
+        old.as_object_mut().unwrap().remove("day_reset");
+        assert_eq!(put(old).await.status(), StatusCode::OK);
+        let kept = st.engine.settings().prop_guard;
+        assert_eq!(kept.custom.unwrap().daily_loss, 100.0);
+        assert_eq!(kept.day_reset, talyon_propguard::DayReset::Chicago);
+
+        let best = st.engine.prop_guard_best_day().await.unwrap().unwrap();
+        assert_eq!((best.cap_pct, best.best), (50.0, 0.0));
+        _sim.deals_time_out(true);
+        assert!(
+            st.engine.prop_guard_best_day().await.is_err(),
+            "a history not read is not an empty one"
         );
     }
 

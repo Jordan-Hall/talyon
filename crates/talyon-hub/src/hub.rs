@@ -904,6 +904,19 @@ impl Hub {
         live
     }
 
+    /// Ask the AI desk about its markets just after every 15-minute candle closes, so its
+    /// track record does not depend on who asked, or when.
+    pub fn spawn_ai_sweep(self: &Arc<Self>) {
+        let hub = self.clone();
+        tokio::spawn(async move {
+            loop {
+                let wait = crate::ai_record::until_next_sweep_ms(hub.now_ms());
+                tokio::time::sleep(Duration::from_millis(wait)).await;
+                crate::api::ai_desk::sweep(&hub, true).await;
+            }
+        });
+    }
+
     /// Keep live Bid/Ask quotes streaming across ALL 15 core multi-asset markets
     /// (free built-in tick-by-tick WebSockets + public fallback + optional commercial feed)
     /// and run the 24/7 server-side Paper Practice SL/TP & PropGuard auto-executor.
@@ -1000,6 +1013,9 @@ impl Hub {
                     let live_map = hub.public_market_quotes(now);
                     let c = hub.db.lock().unwrap();
                     let _ = crate::paper::evaluate_open_positions(&c, &live_map, now);
+                    if let Err(e) = crate::ai_record::follow(&c, &live_map, now) {
+                        tracing::warn!("AI calls not followed: {e}");
+                    }
                 }
                 round += 1;
                 tokio::time::sleep(Duration::from_secs(1)).await;

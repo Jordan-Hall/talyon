@@ -493,6 +493,9 @@ pub struct AiTradeDecision {
     pub top_drivers: Vec<FeatureDriver>,
     pub discipline: DisciplineAudit,
     pub explanation: String,
+    /// How long the model or rule behind this was trained to hold a trade.
+    #[serde(default)]
+    pub hold_minutes: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1727,6 +1730,12 @@ pub fn compile_deterministic_strategy(rule: &DiscoveredRule) -> DeterministicStr
 /// Evaluate a symbol using per-market 7-TF models + verified discovered rules + global fallback,
 /// then pass the result through Market-Structure Exits & the Discipline Gate.
 #[cfg(not(target_arch = "wasm32"))]
+fn hold_minutes(bars: usize, candle_minutes: u32) -> u32 {
+    u32::try_from(bars)
+        .unwrap_or(u32::MAX)
+        .saturating_mul(candle_minutes)
+}
+
 fn no_model_gate() -> EvidenceGate {
     EvidenceGate {
         pass: false,
@@ -1778,6 +1787,7 @@ pub fn decide_trade(
             top_drivers: Vec::new(),
             discipline: audit,
             explanation: "Waiting for at least 25 closed candles to build strictly causal 7-timeframe structure.".into(),
+            hold_minutes: 0,
         };
     };
 
@@ -1805,6 +1815,7 @@ pub fn decide_trade(
         gate_p,
         gate_g,
         model_gate,
+        model_hold,
     ) = {
         let market_choice = market_model.as_ref().map(|mm| {
             let (p, dr) = mm.predict_features(&feats);
@@ -1820,6 +1831,7 @@ pub fn decide_trade(
                 mm.gate_prob,
                 mm.gate_gap,
                 mm.gate(),
+                hold_minutes(mm.horizon_bars, mm.decision_tf_min),
             )
         });
         let global_choice = || {
@@ -1853,6 +1865,8 @@ pub fn decide_trade(
                             tm.baseline_logloss,
                             tm.walk_forward.as_ref(),
                         ),
+                        // tools/train_gpu.py: 16 five-minute candles, or 16 hourly ones.
+                        hold_minutes(16, if prof == "scalp" { 5 } else { 60 }),
                     )
                 } else {
                     (
@@ -1867,6 +1881,7 @@ pub fn decide_trade(
                         0.45,
                         0.08,
                         no_model_gate(),
+                        0,
                     )
                 }
             } else {
@@ -1882,6 +1897,7 @@ pub fn decide_trade(
                     0.45,
                     0.08,
                     no_model_gate(),
+                    0,
                 )
             }
         };
@@ -1903,6 +1919,7 @@ pub fn decide_trade(
     let mut active_sl_mult = sl_mult;
     let mut active_tp_mult = tp_mult;
     let mut matched_rule_text = None;
+    let mut hold_minutes = model_hold;
 
     if let Some(ref rule) = matched_rule {
         raw_signal = if rule.side.eq_ignore_ascii_case("LONG") {
@@ -1913,6 +1930,7 @@ pub fn decide_trade(
         confidence = rule.unseen_wr.max(0.52);
         active_sl_mult = rule.sl_mult;
         active_tp_mult = rule.tp_mult;
+        hold_minutes = self::hold_minutes(rule.horizon_bars, rule.decision_tf_min);
         matched_rule_text = Some(format!(
             "[{} {} | Unseen 2026 PF {:.2}, {:+.1}R] IF {}",
             rule.horizon_tag, rule.side, rule.unseen_pf, rule.unseen_net_r, rule.rule_text
@@ -2050,7 +2068,27 @@ pub fn decide_trade(
         top_drivers: drivers,
         discipline,
         explanation,
+        hold_minutes,
     }
+}
+
+/// The same decision with nobody's own limits in it: the AI's own call, for its track record.
+/// One person's losing run or loose limits must not change what the AI is recorded as saying.
+pub fn without_personal_limits(mut d: AiTradeDecision) -> AiTradeDecision {
+    let sl_valid = d.entry > 0.0 && d.stop_loss > 0.0 && d.take_profit > 0.0;
+    d.discipline = evaluate_discipline(
+        &DisciplineConfig::default(),
+        &d.raw_signal,
+        d.spread_r,
+        d.rr,
+        sl_valid,
+    );
+    d.action = if d.discipline.allow_execution {
+        d.raw_signal.clone()
+    } else {
+        "WAIT".into()
+    };
+    d
 }
 
 /// How close to a high-impact release the AI gives no call, the same as the engine's own review.
@@ -2517,6 +2555,36 @@ mod tests {
         write_model(&tmp, "USDCAD", 66, 1.13, 5.1);
         let d = decide_trade(&tmp, "USDCAD", "auto", &bars, None, &cfg);
         assert_eq!(d.raw_signal, "BUY");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn the_ais_own_call_ignores_the_askers_losing_run() {
+        let tmp = std::env::temp_dir().join(format!("mm-own-{}", std::process::id()));
+        write_model(&tmp, "USDCAD", 66, 1.13, 5.1);
+        let mut mine = DisciplineConfig {
+            current_consecutive_losses: 9,
+            min_rr: 0.0,
+            ..DisciplineConfig::default()
+        };
+        let bars = synth_bars(240);
+        let d = decide_trade(&tmp, "USDCAD", "auto", &bars, None, &mine);
+        let plain = decide_trade(
+            &tmp,
+            "USDCAD",
+            "auto",
+            &bars,
+            None,
+            &DisciplineConfig::default(),
+        );
+        assert_eq!((d.raw_signal.as_str(), d.action.as_str()), ("BUY", "WAIT"));
+        assert_eq!(without_personal_limits(d.clone()).action, plain.action);
+        // Nor does loosening the limits turn a held call into one.
+        mine.current_consecutive_losses = 0;
+        let mut wide = decide_trade(&tmp, "USDCAD", "auto", &bars, None, &mine);
+        wide.spread_r = 5.0;
+        assert_eq!(without_personal_limits(wide).action, "WAIT");
+        assert!(d.hold_minutes >= 15, "{}", d.hold_minutes);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
