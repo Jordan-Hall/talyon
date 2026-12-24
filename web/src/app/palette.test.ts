@@ -28,7 +28,7 @@ describe("colours for profit and loss", () => {
     applyPalette("standard", true, root);
     expect(root.getAttribute("data-palette")).toBe("standard");
     expect(root.style.getPropertyValue("--chart-up")).toBe("#3FBF7F");
-    expect(root.style.getPropertyValue("--chart-down")).toBe("#E0524F");
+    expect(root.style.getPropertyValue("--chart-down")).toBe("#EC635E");
     // The site's own profit and loss colours are left to the style sheet.
     expect(root.style.getPropertyValue("--good")).toBe("");
 

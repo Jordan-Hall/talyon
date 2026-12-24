@@ -62,7 +62,7 @@ describe("chart colours come from design/tokens.json", () => {
 
   it("is green for profit and red for loss unless the member asks otherwise", () => {
     expect(chartColours(true, "standard").up).toBe("#3FBF7F");
-    expect(chartColours(true, "standard").down).toBe("#E0524F");
+    expect(chartColours(true, "standard").down).toBe("#EC635E");
     expect(chartColours(true, "colourBlind").up).toBe("#4C92F2");
     expect(chartColours(true, "colourBlind").down).toBe("#F0902F");
   });

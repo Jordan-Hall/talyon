@@ -70,7 +70,7 @@ private val RsiColor = Color(0xFFB07CE8)
 private val MacdColor = Color(0xFF4DA3FF)
 private val SignalColor = Color(0xFFE0A106)
 private val UpBar = Color(0xFF3FBF7F)
-private val DownBar = Color(0xFFE0524F)
+private val DownBar = Color(0xFFEC635E)
 private val PaneGrid = Color(0x2239424F)
 
 /** Wilder's RSI. Index 0..period-1 are NaN. */

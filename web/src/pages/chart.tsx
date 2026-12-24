@@ -1375,15 +1375,7 @@ export function ChartPage() {
           </div>
         </div>
       )}
-      <div className="uc-workspace-strip" role="toolbar" aria-label="Workspace layout and quick actions">
-        <button
-          type="button"
-          className="uc-chip"
-          title="Find a market, view or action"
-          onClick={() => setPaletteOpen(true)}
-        >
-          Search <kbd className="uc-key-hint">Ctrl K</kbd>
-        </button>
+      <div className="uc-workspace-strip" role="toolbar" aria-label="Chart side panels">
         <button
           type="button"
           className={`uc-chip${rightDock === "dom" ? " is-active" : ""}`}
@@ -1407,10 +1399,10 @@ export function ChartPage() {
             type="button"
             className={`uc-chip${rightDock === "ai" ? " is-active" : ""}`}
             aria-pressed={rightDock === "ai"}
-            title="Ask the AI on your own computer about this chart"
+            title="Show or hide the chart AI side panel"
             onClick={() => setRightDock((d) => (d === "ai" ? "none" : "ai"))}
           >
-            Ask AI
+            AI panel
           </button>
         )}
         <button

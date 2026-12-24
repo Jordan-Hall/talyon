@@ -65,7 +65,7 @@ object TradeCardExporter {
             typeface = Typeface.MONOSPACE
         }
         val upCol = Color.parseColor("#3FBF7F")
-        val downCol = Color.parseColor("#E0524F")
+        val downCol = Color.parseColor("#EC635E")
         val goldCol = Color.parseColor("#D9A441")
 
         val sideWord = if (summary.isBuy) "BUY" else "SELL"

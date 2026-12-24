@@ -483,7 +483,7 @@ class EngineService : Service() {
                     // Candles and the strategy watch for the widgets: launched, never awaited here.
                     com.golddesk.mobile.widget.WidgetData.refreshExtras(this@EngineService, client)
                     // Per-account 2-way cloud sync (strictly matched to this login+server, rate-limited).
-                    com.golddesk.mobile.hub.AccountConfigSyncer.tick(this@EngineService, client)
+                    com.golddesk.mobile.hub.AccountConfigSyncer.tick(this@EngineService, client, st.login)
                     val open = st.positions.sumOf { it.profit }
                     val armed = if (st.engine.armed) "armed" else "not armed"
                     // Keep the ongoing notification title short enough that Android never
@@ -748,6 +748,12 @@ class EngineService : Service() {
                     // A read that failed keeps what was last known: armed is never under-reported.
                     h.view = read.fold({ st -> seenView(h, st) }, { h.view.copy(connected = false) })
                     publishSeveral()
+                    // The account on screen syncs its settings in watchAccount. The others do it here, or a
+                    // limit or strategy changed elsewhere would not reach them until they were opened.
+                    val login = read.getOrNull()?.login ?: 0L
+                    if (key != screenKey && login > 0 && !h.view.wrongAccount) {
+                        com.golddesk.mobile.hub.AccountConfigSyncer.tick(this@EngineService, h.client, login, background = true)
+                    }
                 }
                 kotlinx.coroutines.withTimeoutOrNull(10_000) { poke.first { it != seen } }
             }

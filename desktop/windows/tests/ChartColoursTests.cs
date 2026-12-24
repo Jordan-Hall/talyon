@@ -58,7 +58,7 @@ public class ChartColoursTests
         var standard = ChartColours.For(true, ChartPalette.Standard);
         var friendly = ChartColours.For(true, ChartPalette.ColourBlind);
         Assert.Equal(0xFF3FBF7Fu, standard.Up);
-        Assert.Equal(0xFFE0524Fu, standard.Down);
+        Assert.Equal(0xFFEC635Eu, standard.Down);
         Assert.Equal(0xFF4C92F2u, friendly.Up);
         Assert.Equal(0xFFF0902Fu, friendly.Down);
     }

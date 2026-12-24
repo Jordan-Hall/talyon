@@ -26,7 +26,7 @@ pub struct Colours {
 
 pub fn colours(dark: bool, palette: Palette) -> Colours {
     let (up, down) = match (palette, dark) {
-        (Palette::Standard, true) => (0x3FBF7F, 0xE0524F),
+        (Palette::Standard, true) => (0x3FBF7F, 0xEC635E),
         (Palette::Standard, false) => (0x087C59, 0xB93838),
         (Palette::ColourBlind, true) => (0x4C92F2, 0xF0902F),
         (Palette::ColourBlind, false) => (0x1D5FC1, 0xA84B00),

@@ -32,7 +32,7 @@ object Overlay {
         IFVG -> androidx.compose.ui.graphics.Color(0xFFB893F3)
         FIB -> androidx.compose.ui.graphics.Color(0xFFD9A441)
         SESSIONS -> androidx.compose.ui.graphics.Color(0xFF8FB8DE)
-        else -> androidx.compose.ui.graphics.Color(0xFFE0524F)
+        else -> androidx.compose.ui.graphics.Color(0xFFEC635E)
     }
 }
 

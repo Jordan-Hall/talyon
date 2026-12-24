@@ -169,14 +169,32 @@ object AccountConfigSync {
 }
 
 /**
+ * When an account may sync again: each account in its own time, so one that
+ * runs in the background never uses up the turn of the one on screen.
+ * Coming on screen counts as new, so its status is right straight away.
+ */
+class SyncPace(private val intervalMs: Long) {
+    private val last = HashMap<Pair<Long, Boolean>, Long>()
+
+    @Synchronized
+    fun due(login: Long, background: Boolean, nowMs: Long): Boolean {
+        val before = last[login to background]
+        if (before != null && nowMs - before < intervalMs) return false
+        last[login to background] = nowMs
+        last.remove(login to !background)
+        return true
+    }
+}
+
+/**
  * Background 2-way sync runner between the phone's `gd-core` engine and `gd-hub`'s
  * per-account `account_configs` table. Strictly targets the single matched account.
  */
 object AccountConfigSyncer {
     private val scope = safeBackgroundScope("AccountConfigSync")
     private val mutex = Mutex()
-    @Volatile private var lastTickMs = 0L
     private const val MIN_INTERVAL_MS = 55_000L
+    private val pace = SyncPace(MIN_INTERVAL_MS)
     private const val PREF_ENABLED = "account_config_sync_enabled"
 
     private val _state = MutableStateFlow(AccountConfigSyncState())
@@ -191,14 +209,18 @@ object AccountConfigSyncer {
         prefs(context).edit().putBoolean(PREF_ENABLED, enabled).apply()
     }
 
-    /** Periodic background tick from `EngineService` (rate-limited to ~once a minute). */
-    fun tick(context: Context, engine: CoreClient) {
-        if (!isEnabled(context)) return
-        val now = System.currentTimeMillis()
-        if (now - lastTickMs < MIN_INTERVAL_MS) return
-        lastTickMs = now
+    /**
+     * Periodic tick from `EngineService` (each account about once a minute).
+     * [background] is an account that runs while another is on screen: it is
+     * synced the same way, but the Settings card keeps showing the one on screen.
+     */
+    fun tick(context: Context, engine: CoreClient, login: Long, background: Boolean = false) {
+        if (!isEnabled(context) || !pace.due(login, background, System.currentTimeMillis())) return
         val app = context.applicationContext
-        scope.launch { runCatching { syncNow(app, engine, forcePull = false) }.onFailure { failed(app, it) } }
+        scope.launch {
+            runCatching { syncNow(app, engine, forcePull = false, onCard = !background) }
+                .onFailure { failed(app, it, login, onCard = !background) }
+        }
     }
 
     /**
@@ -208,16 +230,15 @@ object AccountConfigSyncer {
      * settings. The reason goes on the Settings card and to the hub's reports,
      * once per distinct reason.
      */
-    @Volatile private var lastFailure: String? = null
-    private fun failed(context: Context, error: Throwable) {
+    private val lastFailure = java.util.concurrent.ConcurrentHashMap<Long, String>()
+    private fun failed(context: Context, error: Throwable, login: Long, onCard: Boolean = true) {
         if (error is kotlinx.coroutines.CancellationException) return
         val reason = failureWords(error.message ?: error.javaClass.simpleName)
-        _state.value = _state.value.copy(error = reason)
-        if (reason == lastFailure) return
-        lastFailure = reason
+        if (onCard) _state.value = _state.value.copy(error = reason)
+        if (lastFailure.put(login, reason) == reason) return
         val now = System.currentTimeMillis()
         OtelReporter.emit(context, name = "account.config.sync", startMs = now, endMs = now, ok = false, errorMessage = reason,
-            attributes = mapOf("mt5.login" to _state.value.login.toString(), "error.class" to error.javaClass.simpleName))
+            attributes = mapOf("mt5.login" to login.toString(), "error.class" to error.javaClass.simpleName))
     }
 
     /** What the Settings card says when the saved setup could not be applied or sent. */
@@ -234,15 +255,16 @@ object AccountConfigSyncer {
                 if (st.login == notice.login && st.server.equals(notice.server, ignoreCase = true)) {
                     syncNow(app, engine, forcePull = true)
                 }
-            }.onFailure { failed(app, it) }
+            }.onFailure { failed(app, it, notice.login) }
         }
     }
 
-    /** Run one 2-way sync pass for the currently connected account. Returns status summary. */
+    /** Run one 2-way sync pass for the account [engine] is connected to. [onCard]: show the outcome on the Settings card. */
     suspend fun syncNow(
         context: Context,
         engine: CoreClient,
         forcePull: Boolean = false,
+        onCard: Boolean = true,
     ): AccountConfigSyncState = mutex.withLock {
         val hub = HubRuntime.session(context)?.takeIf { it.auth.signedIn }
             ?: return _state.value.copy(error = "Sign in to sync account settings")
@@ -287,7 +309,7 @@ object AccountConfigSyncer {
                             else -> "Up to date (v${pass.config.version})"
                         },
                         error = lost,
-                    ).also { _state.value = it }
+                    ).also { if (onCard) _state.value = it }
                 }
             }
         }

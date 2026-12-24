@@ -8,7 +8,7 @@ import Foundation
 /// Tokens.swift. A new brand is a tokens entry, a target block and its
 /// assets, never Swift (docs/IOS.md).
 public struct Brand: Equatable {
-    /// The brand's id in design/tokens.json: "golddesk" (Talyon) or "tmt".
+    /// The brand's id in design/tokens.json: "talyon", say.
     public var id: String
     public var name: String
     /// The accent and its on-colours, dark and light, from the tokens.
@@ -28,7 +28,7 @@ public struct Brand: Equatable {
     public var defaultHubURL: String
 
     /// The brand a build without a known `GDBrandId` falls back to.
-    public static let fallbackId = "golddesk"
+    public static let fallbackId = "talyon"
     public static let defaultSymbols = ["XAUUSD", "BTCUSD", "DXY"]
 
     public static var fallback: Brand { Brand(info: [:]) }

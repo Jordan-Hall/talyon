@@ -22,7 +22,7 @@ pub fn css(dark: bool, palette: Palette) -> String {
 .notice {{ border-color: {accent}; border-left-width: 4px; }}
 .strong {{ font-weight: 600; }}
 .figure {{ font-size: 1.35em; font-weight: 600; font-feature-settings: \"tnum\"; }}
-.place-title {{ font-family: Fraunces, Georgia, serif; font-size: 1.5em; font-weight: 600; }}
+.place-title {{ font-family: Archivo, sans-serif; font-size: 1.5em; font-weight: 600; }}
 .gain {{ color: {up}; }}
 .loss {{ color: {down}; }}
 .problem {{ color: {fg}; font-weight: 600; }}
