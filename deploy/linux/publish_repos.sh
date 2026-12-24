@@ -22,6 +22,7 @@ SERVER="${OVH_SERVER:-ubuntu@203.0.113.10}"
 REPO_URL="${REPO_URL:-https://api.talyon.example/pkg}"
 WEB_URL="${WEB_URL:-https://talyon.example}"
 DRY_RUN="${DRY_RUN:-}"
+PKG_MAIL="${PKG_MAIL:-}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 echo "==> Publishing self-hosted Linux repositories (APT, RPM/DNF, Pacman, Universal) v${VERSION} -> ${SERVER}"
@@ -30,12 +31,13 @@ sed "s|https://api.talyon.example/pkg|$REPO_URL|g; s|https://talyon.example|$WEB
 tar -C "$APP_DIR" -czf - talyon-desktop brand.json brand-logo.png app-icon.png \
   | ssh "$SERVER" "rm -rf /tmp/tfg-app && mkdir -p /tmp/tfg-app && tar -C /tmp/tfg-app -xzf -"
 
-ssh -o ConnectTimeout=30 "$SERVER" "bash -s -- '$VERSION' '$REPO_URL' '$WEB_URL' '$DRY_RUN'" <<'REMOTE'
+ssh -o ConnectTimeout=30 "$SERVER" "bash -s -- '$VERSION' '$REPO_URL' '$WEB_URL' '$DRY_RUN' '$PKG_MAIL'" <<'REMOTE'
 set -euo pipefail
 VERSION="$1"
 REPO_URL="$2"
 WEB_URL="$3"
 DRY_RUN="${4:-}"
+PKG_MAIL="${5:-}"
 PKG_ROOT="/opt/gd-hub/data/pkg"
 KEY_DIR="/opt/gold-desk/secrets/linux-gpg"
 WORK="/tmp/tfg-pkg-build"
@@ -78,6 +80,7 @@ sudo docker run --rm \
   -e VERSION="$VERSION" \
   -e REPO_URL="$REPO_URL" \
   -e WEB_URL="$WEB_URL" \
+  -e PKG_MAIL="$PKG_MAIL" \
   debian:bookworm-slim bash -c '
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -89,8 +92,8 @@ gpg --batch --import /keys/private.asc >/dev/null 2>&1
 
 # The app itself, and a small launcher that starts it. Without the app beside it, or where the app cannot run, the launcher opens the website.
 STAGE=/tmp/stage
-# The address a package manager shows as its maintainer: packages@ the website.
-MAIL="packages@${WEB_URL#https://}"
+# The address a package manager shows as its maintainer: PKG_MAIL, or packages@ the website.
+MAIL="${PKG_MAIL:-packages@${WEB_URL#https://}}"
 APP_ID=$(python3 -c "import json; print(json.load(open(\"/app/brand.json\"))[\"app_id\"])")
 LIB="$STAGE/usr/lib/trading-field-guide"
 mkdir -p "$STAGE/usr/bin" "$STAGE/usr/share/applications" "$STAGE/usr/share/icons/hicolor/1024x1024/apps" "$LIB"
