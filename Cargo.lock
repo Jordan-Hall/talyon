@@ -6241,6 +6241,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "talyon-ai"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "talyon-ai-harness"
 version = "0.1.1"
 dependencies = [
@@ -6333,6 +6341,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "talyon-ai",
  "talyon-alerts",
  "talyon-analytics",
  "talyon-copier",

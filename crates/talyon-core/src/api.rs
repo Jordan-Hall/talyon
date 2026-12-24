@@ -111,6 +111,9 @@ pub fn router_with(
         .route("/decision/portfolio/allocate", post(allocate_portfolio_risk))
         .route("/decision/drift/status", get(get_drift_guard_status))
         .route("/decision/drift/record", post(record_drift_guard_outcome))
+        .route("/decision/non-decision/evaluate", post(evaluate_non_decision_suite))
+        .route("/decision/news/score", post(score_news_headline))
+        .route("/decision/tilt/evaluate", post(evaluate_trader_tilt))
         .route("/settings/providers/status", get(get_provider_keys_status))
         .route("/settings/providers/keys", post(update_provider_keys))
         .route("/drawings", get(get_drawings).put(put_drawing))
@@ -1823,6 +1826,80 @@ async fn record_drift_guard_outcome(
         "report": report,
     }))
     .into_response()
+}
+
+fn load_aux_model_file(filename: &str) -> Option<crate::non_decision_ai::CompactMlpModel> {
+    let models_dir = std::env::var("TALYON_MODELS_DIR")
+        .or_else(|_| std::env::var("GD_MODELS_DIR"))
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("data/models"));
+    std::fs::read_to_string(models_dir.join(filename))
+        .or_else(|_| std::fs::read_to_string(std::path::Path::new("web/public/models").join(filename)))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+}
+
+#[derive(Deserialize)]
+struct NonDecisionSuiteBody {
+    #[serde(default)]
+    macro_input: Option<crate::non_decision_ai::MacroRegimeInput>,
+    #[serde(default)]
+    tilt_input: Option<crate::non_decision_ai::TiltGuardInput>,
+    #[serde(default)]
+    tail_input: Option<crate::non_decision_ai::TailRiskInput>,
+    #[serde(default)]
+    exec_input: Option<crate::non_decision_ai::ExecCostInput>,
+    #[serde(default)]
+    headline: Option<String>,
+}
+
+/// Evaluate any subset of Talyon's 5 non-decision AI models in a single ultra-fast local call.
+async fn evaluate_non_decision_suite(Json(b): Json<NonDecisionSuiteBody>) -> Response {
+    let macro_out = b.macro_input.as_ref().map(|inp| {
+        let m = load_aux_model_file("macro_regime.json");
+        crate::non_decision_ai::evaluate_macro_regime(m.as_ref(), inp)
+    });
+    let tilt_out = b.tilt_input.as_ref().map(|inp| {
+        let m = load_aux_model_file("tilt_guard.json");
+        crate::non_decision_ai::evaluate_tilt_guard(m.as_ref(), inp)
+    });
+    let tail_out = b.tail_input.as_ref().map(|inp| {
+        let m = load_aux_model_file("tail_risk.json");
+        crate::non_decision_ai::evaluate_tail_risk(m.as_ref(), inp)
+    });
+    let exec_out = b.exec_input.as_ref().map(|inp| {
+        let m = load_aux_model_file("exec_cost.json");
+        crate::non_decision_ai::evaluate_exec_cost(m.as_ref(), inp)
+    });
+    let news_out = b.headline.as_deref().map(|h| {
+        let m = load_aux_model_file("news_pulse.json");
+        crate::non_decision_ai::score_news_pulse(m.as_ref(), h)
+    });
+    Json(json!({
+        "macro_regime": macro_out,
+        "tilt_guard": tilt_out,
+        "tail_risk": tail_out,
+        "exec_cost": exec_out,
+        "news_pulse": news_out,
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+struct NewsScoreBody {
+    headline: String,
+}
+
+async fn score_news_headline(Json(b): Json<NewsScoreBody>) -> Response {
+    let m = load_aux_model_file("news_pulse.json");
+    Json(crate::non_decision_ai::score_news_pulse(m.as_ref(), &b.headline)).into_response()
+}
+
+async fn evaluate_trader_tilt(Json(inp): Json<crate::non_decision_ai::TiltGuardInput>) -> Response {
+    let m = load_aux_model_file("tilt_guard.json");
+    Json(crate::non_decision_ai::evaluate_tilt_guard(m.as_ref(), &inp)).into_response()
 }
 
 #[derive(Deserialize)]

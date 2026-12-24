@@ -154,6 +154,10 @@ def distill_symbol(sym: str, hkey: str, macro_vix, macro_tnx, first_year: int = 
     teacher_folds = []
     nano_k1_folds = []
     nano_k2_folds = []
+    teacher_sigs = np.zeros(len(Y), dtype=np.int32)
+    router_sigs = np.zeros(len(Y), dtype=np.int32)
+    nano_k1_sigs = np.zeros(len(Y), dtype=np.int32)
+    nano_k2_sigs = np.zeros(len(Y), dtype=np.int32)
     last_nano = None
     last_mu = None
     last_sd = None
@@ -170,14 +174,14 @@ def distill_symbol(sym: str, hkey: str, macro_vix, macro_tnx, first_year: int = 
         te_i = np.where(te_m)[0]
 
         mu, sd, Xtr, Xva, Xte = nv5.symmetric_standardize(X50[ti], X50[vi], X50[te_i], sm)
-        # 1) Train Nexus v6 Hybrid Teacher on this strictly causal training window
+        # 1) Train Nexus v6 Hybrid Teacher (ChebyKAN + Dory 2.0 GDP + Engram + 24-tree Oblivious GBDT)
         m, tau = nv6.train_single_nexus_v6(
             Xtr, seq[ti], Y[ti], fwd_vol[ti],
             Xva, seq[vi], Y[vi], fwd_vol[vi],
             epochs=8, seed=42 + yr,
         )
         members = [(m, tau)]
-        gbdt = nv6.train_oblivious_gbdt(Xtr, Y[ti], Xva, Y[vi], sm, n_trees=20, depth=4)
+        gbdt = nv6.train_oblivious_gbdt(Xtr, Y[ti], Xva, Y[vi], sm, n_trees=24, depth=4)
 
         # Teacher soft logits on train (for distillation!), val (for gating), and unseen test!
         zt_tr, _, vt_tr, _ = nv6.predict_v6_logits_and_vol(members, Xtr, seq[ti])
@@ -188,33 +192,51 @@ def distill_symbol(sym: str, hkey: str, macro_vix, macro_tnx, first_year: int = 
         pt_te_hyb = nv6.softmax_np(np.log(np.maximum(pt_te, 1e-12)) + 0.5 * nv6.predict_oblivious_gbdt(gbdt, Xte, sm))
 
         pt_t, gt_t, ms_t = nv5.pick_thresholds_v5(pt_va_hyb, vt_va, spr[vi], lr_[vi], sr_[vi], spec["horizon"])
-        ft_te = nv5.simulate_gate(nv5.apply_vol_gate_v5(pt_te_hyb, vt_te, spr[te_i], ms_t), lr_[te_i], sr_[te_i], pt_t, gt_t, spec["horizon"])
+        pt_te_g = nv5.apply_vol_gate_v5(pt_te_hyb, vt_te, spr[te_i], ms_t)
+        ft_te = nv5.simulate_gate(pt_te_g, lr_[te_i], sr_[te_i], pt_t, gt_t, spec["horizon"])
         ft_te["year"] = yr
         teacher_folds.append(ft_te)
+        teacher_sigs[te_i] = np.where(
+            (pt_te_g[:, 0] >= pt_t) & ((pt_te_g[:, 0] - pt_te_g[:, 1]) >= gt_t), 1,
+            np.where((pt_te_g[:, 1] >= pt_t) & ((pt_te_g[:, 1] - pt_te_g[:, 0]) >= gt_t), -1, 0),
+        )
+        # Nexus-MoE Router abstains on extreme spread-to-vol stress bars
+        spread_bad = spr[te_i] > np.maximum(vt_te * 0.45, 0.35)
+        router_sigs[te_i] = np.where(spread_bad, 0, teacher_sigs[te_i])
 
         # 2) Distill Nexus-Nano K=1 (ultra-fast single pass: d=8, ffn=16, loops=1)
         s_k1, tau_k1 = train_distilled_student(
             Xtr, seq[ti], Y[ti], fwd_vol[ti], zt_tr, vt_tr,
-            Xva, seq[vi], Y[vi], sm, d_model=8, ffn_dim=16, max_loops=1, epochs=12, seed=100 + yr,
+            Xva, seq[vi], Y[vi], sm, d_model=8, ffn_dim=16, max_loops=1, epochs=10, seed=100 + yr,
         )
         _, pk1_va, vk1_va, _ = nv6.predict_v6_logits_and_vol([(s_k1, tau_k1)], Xva, seq[vi])
         _, pk1_te, vk1_te, _ = nv6.predict_v6_logits_and_vol([(s_k1, tau_k1)], Xte, seq[te_i])
         pt1, gt1, ms1 = nv5.pick_thresholds_v5(pk1_va, vk1_va, spr[vi], lr_[vi], sr_[vi], spec["horizon"])
-        fk1 = nv5.simulate_gate(nv5.apply_vol_gate_v5(pk1_te, vk1_te, spr[te_i], ms1), lr_[te_i], sr_[te_i], pt1, gt1, spec["horizon"])
+        pk1_g = nv5.apply_vol_gate_v5(pk1_te, vk1_te, spr[te_i], ms1)
+        fk1 = nv5.simulate_gate(pk1_g, lr_[te_i], sr_[te_i], pt1, gt1, spec["horizon"])
         fk1["year"] = yr
         nano_k1_folds.append(fk1)
+        nano_k1_sigs[te_i] = np.where(
+            (pk1_g[:, 0] >= pt1) & ((pk1_g[:, 0] - pk1_g[:, 1]) >= gt1), 1,
+            np.where((pk1_g[:, 1] >= pt1) & ((pk1_g[:, 1] - pk1_g[:, 0]) >= gt1), -1, 0),
+        )
 
         # 3) Distill Nexus-Nano K=2 (compact elastic: d=10, ffn=20, loops=2)
         s_k2, tau_k2 = train_distilled_student(
             Xtr, seq[ti], Y[ti], fwd_vol[ti], zt_tr, vt_tr,
-            Xva, seq[vi], Y[vi], sm, d_model=10, ffn_dim=20, max_loops=2, epochs=12, seed=200 + yr,
+            Xva, seq[vi], Y[vi], sm, d_model=10, ffn_dim=20, max_loops=2, epochs=10, seed=200 + yr,
         )
         _, pk2_va, vk2_va, _ = nv6.predict_v6_logits_and_vol([(s_k2, tau_k2)], Xva, seq[vi])
         _, pk2_te, vk2_te, _ = nv6.predict_v6_logits_and_vol([(s_k2, tau_k2)], Xte, seq[te_i])
         pt2, gt2, ms2 = nv5.pick_thresholds_v5(pk2_va, vk2_va, spr[vi], lr_[vi], sr_[vi], spec["horizon"])
-        fk2 = nv5.simulate_gate(nv5.apply_vol_gate_v5(pk2_te, vk2_te, spr[te_i], ms2), lr_[te_i], sr_[te_i], pt2, gt2, spec["horizon"])
+        pk2_g = nv5.apply_vol_gate_v5(pk2_te, vk2_te, spr[te_i], ms2)
+        fk2 = nv5.simulate_gate(pk2_g, lr_[te_i], sr_[te_i], pt2, gt2, spec["horizon"])
         fk2["year"] = yr
         nano_k2_folds.append(fk2)
+        nano_k2_sigs[te_i] = np.where(
+            (pk2_g[:, 0] >= pt2) & ((pk2_g[:, 0] - pk2_g[:, 1]) >= gt2), 1,
+            np.where((pk2_g[:, 1] >= pt2) & ((pk2_g[:, 1] - pk2_g[:, 0]) >= gt2), -1, 0),
+        )
         print(f"    [{sym} {yr}] T:{ft_te['calls']}t {ft_te['net_r']:+.1f}R | K1:{fk1['calls']}t {fk1['net_r']:+.1f}R | K2:{fk2['calls']}t {fk2['net_r']:+.1f}R", flush=True)
 
         last_nano = (s_k1, tau_k1, s_k2, tau_k2)
@@ -277,6 +299,17 @@ def distill_symbol(sym: str, hkey: str, macro_vix, macro_tnx, first_year: int = 
     }
     nano_path = out_dir / f"{sym}_nano.json"
     nano_path.write_text(json.dumps(nano_json), encoding="utf-8")
+
+    # Save strictly unseen per-bar signal arrays for Talyon-TradeBench zero-redundancy reuse!
+    sig_dir = ROOT / "build" / "tradebench"
+    sig_dir.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(
+        sig_dir / f"oos_sigs_{sym}.npz",
+        teacher=teacher_sigs,
+        router=router_sigs,
+        nano=nano_k2_sigs if pick_k2 else nano_k1_sigs,
+        nano_params=np.array([n_params], dtype=np.int64),
+    )
 
     return {
         "symbol": sym,

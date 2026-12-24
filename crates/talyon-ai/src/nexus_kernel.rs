@@ -20,7 +20,7 @@
 //!    Sign-Equivariance, post-hoc Temperature Calibration, and native multi-seed
 //!    bagged ensemble execution (`extra_members`).
 
-use crate::model::Bar;
+use crate::{AiBar, OhlcvBar};
 use serde::{Deserialize, Serialize};
 
 /// Number of dimensionless per-bar sequence features fed to `TemporalGdpEncoder`.
@@ -457,8 +457,8 @@ pub fn bar_motif_token(bar_feat: &[f64; SEQ_BAR_FEATURES]) -> u64 {
 /// Extract the last `max_len` strictly causal normalized decision-timeframe bars
 /// `[ret1, body, close_pos, wick_bal, log_range, log_vol]` for `TemporalGdpEncoder`
 /// and `TemporalEngram`. Zero CME/COMEX data required (works on standard broker OHLCV).
-pub fn extract_bar_sequence(
-    bars: &[Bar],
+pub fn extract_bar_sequence<B: OhlcvBar>(
+    bars: &[B],
     decision_tf_min: u32,
     max_len: usize,
 ) -> Vec<[f64; SEQ_BAR_FEATURES]> {
@@ -467,44 +467,46 @@ pub fn extract_bar_sequence(
     }
     // Resample to decision_tf_min buckets when bars are finer than decision_tf_min
     let step_sec = (decision_tf_min as i64) * 60;
-    let resampled: Vec<Bar>;
-    let src: &[Bar] = if step_sec > 0 {
-        // Detect median spacing of input bars
-        let dt_sample = (bars[bars.len() - 1].time - bars[bars.len() - 2].time).abs();
-        if dt_sample > 0 && dt_sample < step_sec {
-            let mut out: Vec<Bar> = Vec::new();
-            for b in bars {
-                let bkt = b.time.div_euclid(step_sec) * step_sec;
-                if let Some(last) = out.last_mut() {
-                    if last.time == bkt {
-                        if b.high > last.high {
-                            last.high = b.high;
-                        }
-                        if b.low < last.low {
-                            last.low = b.low;
-                        }
-                        last.close = b.close;
-                        last.volume += b.volume.max(0.0);
-                        continue;
+    let mut src: Vec<AiBar> = Vec::new();
+    let dt_sample = (bars[bars.len() - 1].bar_time() - bars[bars.len() - 2].bar_time()).abs();
+    if step_sec > 0 && dt_sample > 0 && dt_sample < step_sec {
+        for b in bars {
+            let bkt = b.bar_time().div_euclid(step_sec) * step_sec;
+            if let Some(last) = src.last_mut() {
+                if last.time == bkt {
+                    if b.bar_high() > last.high {
+                        last.high = b.bar_high();
                     }
+                    if b.bar_low() < last.low {
+                        last.low = b.bar_low();
+                    }
+                    last.close = b.bar_close();
+                    last.volume += b.bar_volume().max(0.0);
+                    continue;
                 }
-                out.push(Bar {
-                    time: bkt,
-                    open: b.open,
-                    high: b.high,
-                    low: b.low,
-                    close: b.close,
-                    volume: b.volume.max(0.0),
-                });
             }
-            resampled = out;
-            &resampled
-        } else {
-            bars
+            src.push(AiBar {
+                time: bkt,
+                open: b.bar_open(),
+                high: b.bar_high(),
+                low: b.bar_low(),
+                close: b.bar_close(),
+                volume: b.bar_volume().max(0.0),
+            });
         }
     } else {
-        bars
-    };
+        src.reserve(bars.len());
+        for b in bars {
+            src.push(AiBar {
+                time: b.bar_time(),
+                open: b.bar_open(),
+                high: b.bar_high(),
+                low: b.bar_low(),
+                close: b.bar_close(),
+                volume: b.bar_volume().max(0.0),
+            });
+        }
+    }
 
     let n = src.len();
     if n < 3 {

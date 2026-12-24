@@ -54,10 +54,10 @@ pub mod market_structure;
 pub mod markup;
 pub mod model;
 pub mod edge_ai;
-pub mod nexus_exit;
-pub mod nexus_fast;
 pub mod nexus_router;
-pub mod portfolio_risk;
+pub use talyon_ai::{
+    nexus_exit, nexus_fast, nexus_kernel, non_decision_ai, portfolio_risk, trade_lm,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub mod data_providers;
 #[cfg(not(target_arch = "wasm32"))]
@@ -68,7 +68,6 @@ pub mod modular;
 pub mod modular_api;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod multi_host;
-pub mod nexus_kernel;
 pub mod partials;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pine_import;
@@ -97,7 +96,6 @@ pub mod supervision;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod telegram;
 pub mod timeframe;
-pub mod trade_lm;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod trade_model;
 #[cfg(not(target_arch = "wasm32"))]
@@ -106,6 +104,33 @@ pub mod transport;
 pub mod transport_switch;
 
 pub use model::*;
+
+impl talyon_ai::OhlcvBar for crate::model::Bar {
+    #[inline]
+    fn bar_time(&self) -> i64 {
+        self.time
+    }
+    #[inline]
+    fn bar_open(&self) -> f64 {
+        self.open
+    }
+    #[inline]
+    fn bar_high(&self) -> f64 {
+        self.high
+    }
+    #[inline]
+    fn bar_low(&self) -> f64 {
+        self.low
+    }
+    #[inline]
+    fn bar_close(&self) -> f64 {
+        self.close
+    }
+    #[inline]
+    fn bar_volume(&self) -> f64 {
+        self.volume
+    }
+}
 #[cfg(not(target_arch = "wasm32"))]
 pub use settings::*;
 

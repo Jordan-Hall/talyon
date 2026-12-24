@@ -401,7 +401,13 @@ class TalyonNexusV6Solver(Solver):
         if self.use_moe_router and rp.exists():
             router_w = json.loads(rp.read_text(encoding="utf-8"))
 
-        def _sig(_s, d):
+        def _sig(sym, d):
+            ckpt = ROOT / "build" / "tradebench" / f"oos_sigs_{sym}.npz"
+            if ckpt.exists():
+                z = np.load(ckpt)
+                key = "router" if self.use_moe_router else "teacher"
+                if key in z and len(z[key]) == len(d["Y"]):
+                    return z[key].astype(np.int32)
             X50, seq, Y, lr, sr, spr, years, fvol = (
                 d["X50"], d["seq"], d["Y"], d["lr"], d["sr"], d["spr"], d["years"], d["fwd_vol"]
             )
@@ -457,7 +463,14 @@ class TalyonNexusNanoSolver(Solver):
 
         sm = nv6.MTF_V6_SIGN_MASK
 
-        def _sig(_s, d):
+        def _sig(sym, d):
+            ckpt = ROOT / "build" / "tradebench" / f"oos_sigs_{sym}.npz"
+            if ckpt.exists():
+                z = np.load(ckpt)
+                if "nano" in z and len(z["nano"]) == len(d["Y"]):
+                    if "nano_params" in z:
+                        self.params = int(z["nano_params"][0])
+                    return z["nano"].astype(np.int32)
             X50, seq, Y, lr, sr, spr, years, fvol = (
                 d["X50"], d["seq"], d["Y"], d["lr"], d["sr"], d["spr"], d["years"], d["fwd_vol"]
             )

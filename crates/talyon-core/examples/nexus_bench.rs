@@ -155,7 +155,7 @@ fn main() {
         println!("  [f32 SIMD zero-alloc] Deep Path (K=4): {:.2} us / bar ({:.2}x vs f64!) (sink={:.3})", us_f32_k4, us_k4 / us_f32_k4.max(1e-6), sink);
 
         // Benchmark Distilled Nexus-Nano Student if exported
-        let nano_path = PathBuf::from("data/models/markets_nano/BTCUSD_nano.json");
+        let nano_path = std::path::PathBuf::from("data/models/markets_nano/BTCUSD_nano.json");
         if let Ok(raw_n) = std::fs::read_to_string(&nano_path) {
             if let Ok(mn) = serde_json::from_str::<PerMarketModel>(&raw_n) {
                 if let Some(kn) = mn.nexus.as_ref() {

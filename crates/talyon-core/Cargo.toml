@@ -25,6 +25,8 @@ serde_json = "1"
 sha2 = "0.10.9"
 # Order flow studies and the on-device engine, shared with gd-hub.
 talyon-orderflow = { version = "0.1.1", path = "../talyon-orderflow" }
+# Pure-Rust AI inference crate (Nexus v6 SIMD, TradeLM INT8 BPE, AI exits, portfolio heat, non-decision AI).
+talyon-ai = { version = "0.1.1", path = "../talyon-ai" }
 # Pine Script v4/v5/v6 compiler, bar-by-bar VM, 34+ TA studies and dual-mode backtester.
 talyon-pine = { version = "0.1.1", path = "../talyon-pine" }
 # Pure modular charting studies shared by native and browser WASM.

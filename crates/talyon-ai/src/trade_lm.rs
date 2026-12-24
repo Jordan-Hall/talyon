@@ -1765,7 +1765,7 @@ mod tests {
                 let pv: serde_json::Value = serde_json::from_str(&raw_p).unwrap();
                 let mut loaded_no_exit = loaded.clone();
                 loaded_no_exit.early_exit_conf = 0.0;
-                if pv.get("version").and_then(|v| v.as_u64()) == Some(5) {
+                if pv.get("version").and_then(|v| v.as_u64()).unwrap_or(0) >= 5 {
                     for case in pv["cases"].as_array().unwrap() {
                         let prompt = case["prompt"].as_str().unwrap();
                         let expected_ids: Vec<usize> = case["token_ids"]
@@ -1781,10 +1781,10 @@ mod tests {
                         let (got_id, got_p) = loaded_no_exit
                             .next_token_id(&got_ids)
                             .expect("next token id");
-                        assert_eq!(got_id, expected_id, "v5 INT8 parity token mismatch for {prompt}");
+                        assert_eq!(got_id, expected_id, "v5/v6 INT8 parity token mismatch for {prompt}");
                         assert!(
                             (got_p - expected_prob).abs() < 2e-3,
-                            "v5 INT8 parity prob mismatch: rust={got_p} py={expected_prob}"
+                            "v5/v6 INT8 parity prob mismatch: rust={got_p} py={expected_prob}"
                         );
                     }
                 } else {

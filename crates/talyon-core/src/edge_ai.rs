@@ -20,6 +20,11 @@ use crate::nexus_kernel::extract_bar_sequence;
 use crate::nexus_router::{
     NexusRouterWeights, RouterContext, SpecialistPool, verified_zero_shot_peer,
 };
+use crate::non_decision_ai::{
+    CompactMlpModel, ExecCostInput, MacroRegimeInput, TailRiskInput, TiltGuardInput,
+    evaluate_exec_cost, evaluate_macro_regime, evaluate_tail_risk, evaluate_tilt_guard,
+    score_news_pulse,
+};
 use crate::portfolio_risk::{OpenRiskLeg, PortfolioRiskAllocator, select_hybrid_exit_mode};
 use crate::trade_lm::TradeLm;
 use serde::{Deserialize, Serialize};
@@ -38,6 +43,7 @@ struct EdgeAiState {
     markets: HashMap<String, CachedMarketAi>,
     trade_lm: Option<TradeLm>,
     router: Option<NexusRouterWeights>,
+    aux_models: HashMap<String, CompactMlpModel>,
 }
 
 fn state() -> &'static Mutex<EdgeAiState> {
@@ -59,6 +65,25 @@ enum EdgeAiRequest {
     },
     LoadRouter {
         router_json: String,
+    },
+    LoadAuxModel {
+        kind: String,
+        model_json: String,
+    },
+    EvaluateMacroRegime {
+        input: MacroRegimeInput,
+    },
+    EvaluateTilt {
+        input: TiltGuardInput,
+    },
+    EvaluateTailRisk {
+        input: TailRiskInput,
+    },
+    EvaluateExecCost {
+        input: ExecCostInput,
+    },
+    ScoreNewsPulse {
+        headline: String,
     },
     RouteDecide {
         symbol: String,
@@ -234,6 +259,40 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
             guard.router = Some(rw);
             Ok(info)
+        }
+        EdgeAiRequest::LoadAuxModel { kind, model_json } => {
+            let m: CompactMlpModel = serde_json::from_str(&model_json)
+                .map_err(|e| format!("invalid aux model json: {e}"))?;
+            let k = kind.trim().to_ascii_lowercase();
+            let name = m.model_name.clone();
+            let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            guard.aux_models.insert(k.clone(), m);
+            Ok(json!({ "kind": k, "model_name": name }))
+        }
+        EdgeAiRequest::EvaluateMacroRegime { input } => {
+            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let out = evaluate_macro_regime(guard.aux_models.get("macro_regime"), &input);
+            serde_json::to_value(out).map_err(|e| e.to_string())
+        }
+        EdgeAiRequest::EvaluateTilt { input } => {
+            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let out = evaluate_tilt_guard(guard.aux_models.get("tilt_guard"), &input);
+            serde_json::to_value(out).map_err(|e| e.to_string())
+        }
+        EdgeAiRequest::EvaluateTailRisk { input } => {
+            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let out = evaluate_tail_risk(guard.aux_models.get("tail_risk"), &input);
+            serde_json::to_value(out).map_err(|e| e.to_string())
+        }
+        EdgeAiRequest::EvaluateExecCost { input } => {
+            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let out = evaluate_exec_cost(guard.aux_models.get("exec_cost"), &input);
+            serde_json::to_value(out).map_err(|e| e.to_string())
+        }
+        EdgeAiRequest::ScoreNewsPulse { headline } => {
+            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let out = score_news_pulse(guard.aux_models.get("news_pulse"), &headline);
+            serde_json::to_value(out).map_err(|e| e.to_string())
         }
         EdgeAiRequest::RouteDecide {
             symbol,
