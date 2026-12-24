@@ -134,7 +134,9 @@ pub fn best_day_words(b: &Value, money: impl Fn(f64) -> String) -> Option<String
     }
     let cap = short(num(b, "cap_pct"));
     let Some(share) = num_opt(b, "share_pct") else {
-        return Some(format!("Best day: no profit to compare it with yet. The most allowed is {cap}% of the profit."));
+        return Some(format!(
+            "Best day: no profit to compare it with yet. The most allowed is {cap}% of the profit."
+        ));
     };
     let said = format!(
         "Best day: {}, {share:.0}% of the {} profit",
@@ -156,7 +158,10 @@ mod tests {
     fn a_firms_limits_are_sent_as_typed_with_nothing_filled_in() {
         let off = json!({"enabled": false, "blocked_utc_hours": [3], "hard_block": false});
         let empty = OwnLimits::of(&off);
-        assert_eq!((empty.start.as_str(), empty.best.as_str(), empty.trail), ("", "", false));
+        assert_eq!(
+            (empty.start.as_str(), empty.best.as_str(), empty.trail),
+            ("", "", false)
+        );
         assert!(empty.build(&off).is_err());
         let mine = OwnLimits {
             start: "50,000".into(),
@@ -168,16 +173,52 @@ mod tests {
             ..empty.clone()
         };
         let sent = mine.build(&off).unwrap();
-        assert_eq!(sent["custom"], json!({"daily_loss": 1000.0, "total_loss": 2000.0, "trail_day_end": true, "lock_at": 50000.0, "highest_day_end": 0.0}));
-        assert_eq!((&sent["blocked_utc_hours"], &sent["hard_block"]), (&json!([3]), &json!(false)));
-        assert_eq!((num(&sent, "max_trade_risk_pct"), num(&sent, "consistency_cap_pct")), (0.0, 0.0));
-        assert_eq!(OwnLimits::of(&sent), OwnLimits { start: "50000".into(), ..mine.clone() });
+        assert_eq!(
+            sent["custom"],
+            json!({"daily_loss": 1000.0, "total_loss": 2000.0, "trail_day_end": true, "lock_at": 50000.0, "highest_day_end": 0.0})
+        );
+        assert_eq!(
+            (&sent["blocked_utc_hours"], &sent["hard_block"]),
+            (&json!([3]), &json!(false))
+        );
+        assert_eq!(
+            (
+                num(&sent, "max_trade_risk_pct"),
+                num(&sent, "consistency_cap_pct")
+            ),
+            (0.0, 0.0)
+        );
+        assert_eq!(
+            OwnLimits::of(&sent),
+            OwnLimits {
+                start: "50000".into(),
+                ..mine.clone()
+            }
+        );
         // A floor that does not move has nowhere to stop.
-        let still = OwnLimits { trail: false, ..mine.clone() }.build(&off).unwrap();
+        let still = OwnLimits {
+            trail: false,
+            ..mine.clone()
+        }
+        .build(&off)
+        .unwrap();
         assert_eq!(still["custom"]["lock_at"], Value::Null);
-        assert!(OwnLimits { daily: "0".into(), ..mine.clone() }.build(&off).is_ok());
+        assert!(OwnLimits {
+            daily: "0".into(),
+            ..mine.clone()
+        }
+        .build(&off)
+        .is_ok());
         for bad in ["ten", "-5", "1e9", "."] {
-            assert!(OwnLimits { daily: bad.into(), ..mine.clone() }.build(&off).is_err(), "{bad}");
+            assert!(
+                OwnLimits {
+                    daily: bad.into(),
+                    ..mine.clone()
+                }
+                .build(&off)
+                .is_err(),
+                "{bad}"
+            );
         }
     }
 
@@ -185,7 +226,10 @@ mod tests {
     fn the_best_day_is_said_plainly() {
         let pounds = |v: f64| format!("£{v:.0}");
         assert_eq!(best_day_words(&Value::Null, pounds), None);
-        assert_eq!(best_day_words(&json!({"cap_pct": 40, "share_pct": null}), pounds).unwrap(), "Best day: no profit to compare it with yet. The most allowed is 40% of the profit.");
+        assert_eq!(
+            best_day_words(&json!({"cap_pct": 40, "share_pct": null}), pounds).unwrap(),
+            "Best day: no profit to compare it with yet. The most allowed is 40% of the profit."
+        );
         assert_eq!(best_day_words(&json!({"best": 600, "total": 1000, "share_pct": 60, "cap_pct": 40, "within": false, "needed": 500}), pounds).unwrap(),
             "▲ Best day: £600, 60% of the £1000 profit, above the 40% allowed. £500 more profit on other days would bring it within.");
     }

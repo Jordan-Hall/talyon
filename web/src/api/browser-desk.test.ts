@@ -214,6 +214,28 @@ describe("the guardian", () => {
     expect(saved.settings).toMatchObject({ account_risk_cap_pct: 2, prop_guard: rules });
     expect((await desk.request("/propguard", any, "GET")).rules).toEqual(rules);
   });
+
+  const own = { enabled: true, preset_name: "Custom", initial_balance: 10_000, max_daily_loss_pct: 0, max_total_drawdown_pct: 0, drawdown_kind: "static_initial", max_trade_risk_pct: 0, max_open_risk_pct: 0,
+    consistency_cap_pct: 40, blocked_utc_hours: [], news_blackout_minutes: 0, hard_block: true, day_reset: "chicago",
+    custom: { daily_loss: 500, total_loss: 1_000, trail_day_end: true, lock_at: 10_000, highest_day_end: 0 } };
+
+  it("keeps limits in money and refuses an order that could break them", async () => {
+    const { desk, sent } = setUp();
+    await desk.request("/propguard", any, "PUT", own);
+    const { rules: kept, status } = await desk.request("/propguard", any, "GET");
+    expect(kept).toMatchObject({ day_reset: "chicago", custom: own.custom });
+    expect(status).toMatchObject({ custom_limits: true, floor: 9_500 }); // today, the daily limit is the nearer one
+    await refusal(desk.request("/core/one-click", any, "POST", buy({ sl: 2540 })));
+    expect(sent).toHaveLength(0);
+    await desk.request("/core/one-click", any, "POST", { ...buy({ sl: 2590 }), client_mutation_id: "web-2" });
+    expect(sent).toHaveLength(1);
+  });
+
+  it("does not save limits that make no sense", async () => {
+    const { desk, saved } = setUp();
+    await refusal(desk.request("/propguard", any, "PUT", { ...own, custom: { ...own.custom, daily_loss: -5 } }));
+    expect(saved.settings).not.toHaveProperty("prop_guard");
+  });
 });
 
 describe("close everything", () => {

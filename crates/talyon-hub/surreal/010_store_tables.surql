@@ -365,6 +365,34 @@ DEFINE INDEX OVERWRITE affiliates_email ON affiliates FIELDS email;
 DEFINE INDEX OVERWRITE affiliates_token ON affiliates FIELDS token_hash;
 DEFINE INDEX OVERWRITE affiliates_code ON affiliates FIELDS code UNIQUE;
 
+-- ---- ai_calls (key: [opened_ms, symbol, mode, side, made_by]) ----
+DEFINE TABLE OVERWRITE ai_calls SCHEMAFULL;
+DEFINE FIELD OVERWRITE symbol ON ai_calls TYPE string;
+DEFINE FIELD OVERWRITE mode ON ai_calls TYPE string;
+DEFINE FIELD OVERWRITE side ON ai_calls TYPE string;
+DEFINE FIELD OVERWRITE made_by ON ai_calls TYPE string;
+DEFINE FIELD OVERWRITE rule ON ai_calls TYPE string DEFAULT "";
+DEFINE FIELD OVERWRITE confidence ON ai_calls TYPE number;
+DEFINE FIELD OVERWRITE entry ON ai_calls TYPE number;
+DEFINE FIELD OVERWRITE stop ON ai_calls TYPE number;
+DEFINE FIELD OVERWRITE target ON ai_calls TYPE number;
+DEFINE FIELD OVERWRITE feed ON ai_calls TYPE string;
+DEFINE FIELD OVERWRITE scheduled ON ai_calls TYPE int;
+DEFINE FIELD OVERWRITE state ON ai_calls TYPE string;
+DEFINE FIELD OVERWRITE opened_ms ON ai_calls TYPE int;
+DEFINE FIELD OVERWRITE expires_ms ON ai_calls TYPE int;
+DEFINE FIELD OVERWRITE closed_ms ON ai_calls TYPE option<int>;
+DEFINE FIELD OVERWRITE exit_price ON ai_calls TYPE option<number>;
+DEFINE FIELD OVERWRITE r ON ai_calls TYPE option<number>;
+DEFINE INDEX OVERWRITE ai_calls_pk ON ai_calls FIELDS opened_ms, symbol, mode, side, made_by UNIQUE;
+DEFINE INDEX OVERWRITE ai_calls_state ON ai_calls FIELDS state;
+-- CHECK (mode IN ('auto','scalp','swing'))
+-- CHECK (side IN ('buy','sell'))
+-- CHECK (entry > 0)
+-- CHECK (stop > 0)
+-- CHECK (target > 0)
+-- CHECK (state IN ('open','target','stop','time','unknown'))
+
 -- ---- audit (key: integer record id) ----
 DEFINE TABLE OVERWRITE audit SCHEMAFULL;
 DEFINE FIELD OVERWRITE tenant_id ON audit TYPE string;

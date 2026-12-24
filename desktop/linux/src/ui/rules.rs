@@ -1301,7 +1301,11 @@ fn best_day(on: &Trading, rules: &Value) -> gtk::Label {
         json_text(rules, "day_reset")
     );
     let line = text("");
-    let known = BEST_DAY.with_borrow(|b| b.as_ref().filter(|b| b.0 == key && now_ms() - b.2 < 600_000).map(|b| b.1.clone()));
+    let known = BEST_DAY.with_borrow(|b| {
+        b.as_ref()
+            .filter(|b| b.0 == key && now_ms() - b.2 < 600_000)
+            .map(|b| b.1.clone())
+    });
     line.set_visible(known.as_ref().is_some_and(|k| !k.is_empty()));
     if let Some(known) = known {
         line.set_text(&known);
@@ -1315,9 +1319,13 @@ fn best_day(on: &Trading, rules: &Value) -> gtk::Label {
         move || d.0.core(&o, "GET", "/propguard/best-day", None),
         move |read| {
             let said = match read {
-                Ok(v) => guardian::best_day_words(&v["best_day"], |v| money::format(v, &currency, false))
-                    .unwrap_or_default(),
-                Err(_) => "Best day: not known, because the trade history could not be read.".into(),
+                Ok(v) => {
+                    guardian::best_day_words(&v["best_day"], |v| money::format(v, &currency, false))
+                        .unwrap_or_default()
+                }
+                Err(_) => {
+                    "Best day: not known, because the trade history could not be read.".into()
+                }
             };
             BEST_DAY.with_borrow_mut(|b| {
                 if let Some(b) = b.as_mut().filter(|b| b.0 == key) {
@@ -1334,11 +1342,20 @@ fn best_day(on: &Trading, rules: &Value) -> gtk::Label {
 }
 
 /// Limits in money for a firm with no preset.
-fn own_limits(on: &Trading, rules: &Value, again: &Reload, editing: &Rc<Cell<bool>>) -> gtk::Widget {
+fn own_limits(
+    on: &Trading,
+    rules: &Value,
+    again: &Reload,
+    editing: &Rc<Cell<bool>>,
+) -> gtk::Widget {
     let own = flag(rules, "enabled") && rules["custom"].is_object();
     let (on, rules, again, touched) = (on.clone(), rules.clone(), again.clone(), editing.clone());
     let form = fold(
-        if own { "✓ My own limits" } else { "My own limits" },
+        if own {
+            "✓ My own limits"
+        } else {
+            "My own limits"
+        },
         move || {
             let all = column(10);
             all.append(&quiet("Copy these from your firm’s rules. Leave empty what it does not have. The best day only warns you: it never stops a trade."));
@@ -1347,7 +1364,10 @@ fn own_limits(on: &Trading, rules: &Value, again: &Reload, editing: &Rc<Cell<boo
             let mark = touched.clone();
             let entry = {
                 let (made, mark) = (made.clone(), mark.clone());
-                move |label: &str, value: &str, hint: &str, set: fn(&mut guardian::OwnLimits, String)| {
+                move |label: &str,
+                      value: &str,
+                      hint: &str,
+                      set: fn(&mut guardian::OwnLimits, String)| {
                     let (b, e) = field(label, value, hint, 16);
                     let (made, mark) = (made.clone(), mark.clone());
                     e.connect_changed(move |e| {
@@ -1382,10 +1402,15 @@ fn own_limits(on: &Trading, rules: &Value, again: &Reload, editing: &Rc<Cell<boo
             let (m, k) = (made.clone(), mark.clone());
             all.append(&wrapped(&[
                 &entry(guardian::BEST, &had.best, "No limit", |o, v| o.best = v),
-                &pick("The firm’s day starts at", &guardian::RESETS, &had.reset, move |r| {
-                    k.set(true);
-                    m.borrow_mut().reset = r.into();
-                }),
+                &pick(
+                    "The firm’s day starts at",
+                    &guardian::RESETS,
+                    &had.reset,
+                    move |r| {
+                        k.set(true);
+                        m.borrow_mut().reset = r.into();
+                    },
+                ),
             ]));
             let (on, rules, again) = (on.clone(), rules.clone(), again.clone());
             all.append(&wrapped(&[&primary("Turn on my limits", move || {
