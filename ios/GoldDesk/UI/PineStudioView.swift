@@ -2,30 +2,33 @@ import Charts
 import DeskKit
 import SwiftUI
 
-/// Native iOS Pine Script v4/v5/v6 Studio & Dual-Mode Strategy Backtester.
+/// Pine Studio: write a script, test it on real candles, and put it on the chart.
 struct PineStudioView: View {
     @EnvironmentObject private var model: AppModel
-    var initialSource: String?
-    var onApplyPlots: (([LocalPineEngine.PinePlot]) -> Void)?
+    @EnvironmentObject private var desk: ChartDesk
+    @EnvironmentObject private var router: Router
 
-    @State private var source: String = Self.defaultStarter
-    @State private var symbol = "XAUUSD"
+    @State private var source = Self.starter
+    @State private var market = ""
     @State private var timeframe = "M15"
-    @State private var realTickMode = false
-    @State private var initialCapital = "10000"
+    /// Charges the spread and overnight swap; without them results match TradingView.
+    @State private var withCosts = true
+    @State private var balance = "10000"
     @State private var spread = "0.25"
     @State private var running = false
-    @State private var error: String?
-    @State private var notice: String?
+    @State private var problem: String?
+    @State private var note: String?
     @State private var result: LocalPineEngine.BacktestSummary?
-    @State private var editingId: String?
-    @State private var savedScripts: [LocalPineEngine.SavedPineChartScript] = LocalPineEngine.PineChartScriptStore.load()
+    /// The saved script being changed.
+    @State private var editing: String?
+    /// What the editor held when it was last saved or opened.
+    @State private var savedSource = Self.starter
+    @State private var opening: ChartScript?
+    @State private var deleting: ChartScript?
 
-    private static let symbols = ["XAUUSD", "BTCUSD", "EURUSD", "GBPUSD", "US500", "NAS100"]
-    private static let tfs = ["M1", "M5", "M15", "H1", "H4", "D1"]
-    private static let quickTokens = [":=", "=>", "[1]", "ta.", "strategy.", "input.", "plot(", "na"]
+    private static let tokens = [":=", "=>", "[1]", "ta.", "strategy.", "input.", "plot(", "na"]
 
-    private static let defaultStarter = """
+    private static let starter = """
 //@version=5
 strategy("EMA Crossover ATR", overlay=true, initial_capital=10000)
 fastLen = input.int(9, "Fast EMA", minval=2, maxval=200)
@@ -44,242 +47,204 @@ if ta.crossunder(fast, slow)
     strategy.exit("S-Exit", "Short", stop=close + atrV * 1.5, limit=close - atrV * 3.0)
 """
 
+    private var markets: [String] {
+        let known = model.markets.offer(model.state?.specs.keys.sorted() ?? []).map { model.markets.label($0) }
+        let all = known.isEmpty ? MarketsView.usual : known
+        return market.isEmpty || all.contains(market) ? all : [market] + all
+    }
+    private var mine: [ChartScript] { desk.live.scripts + desk.live.shelf }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                // Mode & market selectors
-                Picker("Backtest mode", selection: $realTickMode) {
-                    Text("Standard Bar (1:1)").tag(false)
-                    Text("Real-Tick Truth").tag(true)
-                }
-                .pickerStyle(.segmented)
-
-                HStack(spacing: 10) {
-                    Picker("Market", selection: $symbol) {
-                        ForEach(Self.symbols, id: \.self) { Text($0).tag($0) }
-                    }.pickerStyle(.menu)
-                    Picker("TF", selection: $timeframe) {
-                        ForEach(Self.tfs, id: \.self) { Text($0).tag($0) }
-                    }.pickerStyle(.menu)
-                    Spacer()
-                    Button("Paste Pine") {
-                        if let text = UIPasteboard.general.string, !text.isEmpty { source = text }
-                    }.buttonStyle(.bordered)
-                }
-
-                HStack(spacing: 10) {
-                    TextField("Balance", text: $initialCapital)
-                        .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
-                    TextField("Spread", text: $spread)
-                        .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
-                    Button(running ? "Running…" : "▶ Test") {
-                        Task { await runBacktest() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(running)
-                }
-
-                HStack(spacing: 10) {
-                    Button(editingId == nil ? "+ Add to chart" : "Update on chart") {
-                        Task { await applyCustomChart() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(running)
-                    if editingId != nil {
-                        Button("New") { editingId = nil }
-                            .buttonStyle(.bordered)
-                    }
-                    if let notice {
-                        Text(notice).font(.caption).foregroundStyle(Theme.up)
-                    }
-                }
-
-                if !savedScripts.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(savedScripts) { sc in
-                                Button((sc.enabled ? "● " : "○ ") + sc.title) {
-                                    toggleSavedScript(sc.id)
-                                }
-                                .font(.caption)
-                                .buttonStyle(.bordered)
-                                Button("Edit") {
-                                    editingId = sc.id
-                                    source = sc.source
-                                }
-                                .font(.caption)
-                                .buttonStyle(.bordered)
-                                Button("×") {
-                                    removeSavedScript(sc.id)
-                                }
-                                .font(.caption)
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-
-                // Quick-symbol touch bar
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(Self.quickTokens, id: \.self) { tok in
-                            Button(tok) { source += tok }
-                                .font(.system(.caption, design: .monospaced))
-                                .buttonStyle(.bordered)
-                        }
-                    }
-                }
-
-                TextEditor(text: $source)
-                    .font(.system(.footnote, design: .monospaced))
-                    .frame(minHeight: 190)
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.outline))
-
-                if let error {
-                    Text("▲ \(error)").font(.footnote).foregroundStyle(Theme.down)
-                }
-
-                if let r = result {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text(r.title).font(.headline)
-                            Spacer()
-                            Text(r.nonRepainting ? "● Non-repainting" : "▲ Repaint warning")
-                                .font(.caption)
-                                .foregroundStyle(r.nonRepainting ? Theme.up : .orange)
-                        }
-                        HStack {
-                            metric("Net P&L", String(format: "%+.2f (%+.1f%%)", r.netProfit, r.returnPct), r.netProfit >= 0 ? Theme.up : Theme.down)
-                            Spacer()
-                            metric("Profit Factor", String(format: "%.2f", r.profitFactor), r.profitFactor >= 1.2 ? Theme.up : .orange)
-                            Spacer()
-                            metric("Max DD", String(format: "%.1f%%", r.maxDrawdownPct), r.maxDrawdownPct <= 15 ? Theme.up : Theme.down)
-                        }
-                        HStack {
-                            metric("Win Rate", String(format: "%.1f%%", r.winRatePct), Theme.text)
-                            Spacer()
-                            metric("Sharpe / Sortino", String(format: "%.2f / %.2f", r.sharpe, r.sortino), Theme.text)
-                            Spacer()
-                            metric("Trades", "\(r.totalTrades)", Theme.text)
-                        }
-                        if !r.robustnessVerdict.isEmpty {
-                            Text("\(r.robustnessVerdict) · OOS PF \(String(format: "%.2f", r.walkForwardPf))")
-                                .font(.caption).foregroundStyle(Theme.textMuted)
-                        }
-                        if r.equityCurve.count >= 2 {
-                            Chart(Array(r.equityCurve.enumerated()), id: \.offset) { idx, val in
-                                LineMark(x: .value("Bar", idx), y: .value("Equity", val))
-                                    .foregroundStyle(r.netProfit >= 0 ? Theme.up : Theme.down)
-                            }
-                            .frame(height: 120)
-                        }
-                        if let onApplyPlots, !r.plots.isEmpty {
-                            Button("Apply Pine overlay to Chart") { onApplyPlots(r.plots) }
-                                .buttonStyle(.borderedProminent)
-                        }
-                    }
-                    .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 12).stroke(Theme.outline))
-                }
+            VStack(alignment: .leading, spacing: Theme.Space.l) {
+                if !mine.isEmpty { saved }
+                editor
+                test
+                if let result { report(result) }
             }
-            .padding(16)
+            .padding(Theme.Space.l)
         }
-        .navigationTitle("Pine Studio")
+        .background(Theme.background)
+        .hidesKeyboardOnScroll()
+        .task { await desk.load() }
         .onAppear {
-            if let initialSource, !initialSource.isEmpty { source = initialSource }
+            if market.isEmpty { market = desk.cells.first?.market ?? markets.first ?? "XAUUSD" }
+            takeSent()
+        }
+        .onChange(of: desk.toEdit) { _, _ in takeSent() }
+        .confirmationDialog("Leave your changes?", isPresented: Binding(get: { opening != nil }, set: { if !$0 { opening = nil } }), titleVisibility: .visible, presenting: opening) { script in
+            Button("Leave them", role: .destructive) { load(script) }
+            Button("Keep editing", role: .cancel) {}
+        } message: { _ in Text("What you have written is not saved. Put it on the chart to keep it.") }
+        .confirmationDialog("Delete this script?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { script in
+            Button("Delete", role: .destructive) { delete(script) }
+            Button("Keep it", role: .cancel) {}
+        } message: { Text("\($0.title) and its code go from every device you are signed in on.") }
+    }
+
+    // MARK: - my scripts
+
+    private var saved: some View {
+        Card("My scripts") {
+            ForEach(mine) { script in
+                let on = desk.live.scripts.contains { $0.id == script.id }
+                VStack(alignment: .leading, spacing: 0) {
+                    Toggle(isOn: Binding(get: { on }, set: { want in desk.change { if want { $0.putOn(script) } else { $0.takeOff(script: script.id) } } })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(script.title).textRole(.bodyL)
+                            Text(on ? "On the chart" : "Not on the chart").textRole(.bodyS).foregroundStyle(Theme.textMuted)
+                        }
+                    }
+                    .frame(minHeight: Theme.minTap)
+                    HStack(spacing: Theme.Space.s) {
+                        WideButton(editing == script.id ? "Editing" : "Edit") { ask(script) }.disabled(editing == script.id)
+                        WideButton("Delete\u{2026}", .danger) { deleting = script }
+                    }
+                }
+            }
         }
     }
 
-    private func metric(_ title: String, _ value: String, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption2).foregroundStyle(Theme.textMuted)
-            Text(value).font(.subheadline.bold()).foregroundStyle(color).figures()
+    // MARK: - writing
+
+    private var editor: some View {
+        Card(editing.flatMap { id in mine.first { $0.id == id }?.title } ?? "New script") {
+            HStack(spacing: Theme.Space.s) {
+                WideButton("Paste") { if let text = Device.clipboard, !text.isEmpty { source += text } }
+                WideButton("New script") { ask(ChartScript(id: "", title: "", source: Self.starter)) }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Theme.Space.s) {
+                    ForEach(Self.tokens, id: \.self) { token in
+                        Button { source += token } label: { Text(token).font(.system(.body, design: .monospaced)).frame(minWidth: 30, minHeight: 30) }.buttonStyle(.bordered)
+                    }
+                }
+            }
+            TextEditor(text: $source)
+                .font(.system(.footnote, design: .monospaced))
+                .autocorrectionDisabled()
+                .asTyped()
+                .frame(height: 280)
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).stroke(Theme.outline))
+                .accessibilityLabel("Script")
+            if let problem { ProblemLine(problem) }
+            if let note { Text(note).textRole(.bodyM) }
+            WideButton(running ? "Working\u{2026}" : editing == nil ? "Put on the chart" : "Save on the chart", .main) { Task { await put() } }.disabled(running)
+            WideButton("Open the chart") { router.open(.chart) }
         }
     }
 
-    @MainActor private func runBacktest() async {
-        running = true; error = nil
+    // MARK: - testing
+
+    private var test: some View {
+        Card("Test it", note: "Runs a strategy over this market\u{2019}s last 1,000 candles. Past results do not say what comes next.") {
+            HStack {
+                Picker("Market", selection: $market) { ForEach(markets, id: \.self) { Text(marketName($0)).tag($0) } }
+                Picker("Timeframe", selection: $timeframe) { ForEach(ChartDesk.timeframes, id: \.self) { Text(ChartWords.timeframe($0)).tag($0) } }
+            }
+            .frame(minHeight: Theme.minTap)
+            ChoiceBar(options: [(value: true, label: "With costs"), (value: false, label: "As TradingView")], selection: $withCosts)
+            Text(withCosts ? "Takes off the spread, and swap for trades held overnight." : "No spread or swap, so it can be compared with TradingView.").textRole(.bodyS).foregroundStyle(Theme.textMuted)
+            LabeledContent("Starting balance") { TextField("10000", text: $balance).keys(.decimal).multilineTextAlignment(.trailing).fieldBox().frame(width: 130) }
+            if withCosts { LabeledContent("Spread, in price") { TextField("0.25", text: $spread).keys(.decimal).multilineTextAlignment(.trailing).fieldBox().frame(width: 130) } }
+            WideButton(running ? "Working\u{2026}" : "Run the test", .main) { Task { await run() } }.disabled(running)
+        }
+    }
+
+    private func report(_ r: LocalPineEngine.BacktestSummary) -> some View {
+        Card(r.title) {
+            if r.nonRepainting { Text("\u{2713} Does not change past signals").textRole(.bodyM) } else {
+                ProblemLine("This script can change its past signals, so the test may look better than live trading would.")
+                ForEach(r.repaintWarnings, id: \.self) { Text($0).textRole(.bodyS).foregroundStyle(Theme.textMuted) }
+            }
+            MoneyText(value: r.netProfit, currency: "", role: .display)
+            HStack {
+                Metric(label: "Return", value: "\(Format.signed(r.returnPct, digits: 1))%", tone: Tone(r.returnPct))
+                Metric(label: "Trades", value: "\(r.totalTrades)")
+                Metric(label: "Won", value: "\(Format.number(r.winRatePct, digits: 1))%")
+            }
+            HStack {
+                Metric(label: "Won per 1 lost", value: Format.number(r.profitFactor))
+                Metric(label: "Deepest fall", value: "\(Format.number(r.maxDrawdownPct, digits: 1))%")
+            }
+            HStack {
+                Metric(label: "Sharpe", value: Format.number(r.sharpe))
+                Metric(label: "Sortino", value: Format.number(r.sortino))
+            }
+            if !r.robustnessVerdict.isEmpty {
+                Text("\(r.robustnessVerdict). On candles kept back from the test it won \(Format.number(r.walkForwardPf)) per 1 lost.").textRole(.bodyM)
+            }
+            if r.equityCurve.count >= 2 {
+                Chart(Array(r.equityCurve.enumerated()), id: \.offset) { point in
+                    LineMark(x: .value("Step", point.offset), y: .value("Balance", point.element)).foregroundStyle(Theme.accent)
+                }
+                .chartXAxis(.hidden)
+                .chartYScale(domain: .automatic(includesZero: false))
+                .frame(height: 140)
+                .accessibilityLabel("Balance over the test")
+                .accessibilityValue("From \(Format.number(r.equityCurve.first ?? 0)) to \(Format.number(r.equityCurve.last ?? 0))")
+            }
+        }
+    }
+
+    // MARK: - actions
+
+    private func takeSent() {
+        guard let script = desk.toEdit else { return }
+        desk.toEdit = nil
+        ask(script)
+    }
+    private func ask(_ script: ChartScript) { if source == savedSource { load(script) } else { opening = script } }
+    private func load(_ script: ChartScript) {
+        source = script.source
+        savedSource = script.source
+        editing = mine.contains { $0.id == script.id } ? script.id : nil
+        problem = nil; note = nil; result = nil
+    }
+    private func delete(_ script: ChartScript) {
+        desk.change { live in
+            live.scripts.removeAll { $0.id == script.id }
+            live.shelf.removeAll { $0.id == script.id }
+            live.hidden.remove("script:\(script.id)")
+        }
+        if editing == script.id { editing = nil }
+    }
+
+    /// Real candles only: a test on made-up ones would mean nothing.
+    private func candles() async throws -> [CoreBar] {
+        let bars = ChartMath.clean(try await model.bars(model.markets.broker(market) ?? market, timeframe, count: 1000))
+        guard bars.count > 1 else { throw TradeProblem("There are no candles for \(marketName(market)) to run this on.") }
+        return bars
+    }
+
+    private func run() async {
+        guard let capital = TypedNumber.read(balance), capital > 0 else { problem = "Type a starting balance above 0."; return }
+        guard let cost = TypedNumber.read(spread) else { problem = "Type the spread as a number."; return }
+        running = true; problem = nil; note = nil; result = nil
         defer { running = false }
-        var bars: [CoreBar] = []
-        if let client = model.client, model.connected {
-            bars = (try? await client.bars(symbol: symbol, timeframe: timeframe, count: 500)) ?? []
-        }
-        if bars.isEmpty {
-            let now = Int64(Date().timeIntervalSince1970)
-            var p = 2650.0
-            bars = (0..<300).map { i in
-                let o = p
-                let c = 2650.0 + Double(i) * 0.2 + sin(Double(i) * 0.15) * 7.0
-                p = c
-                return CoreBar(time: now - Int64((300 - i) * 900), open: o, high: max(o, c) + 3.0, low: min(o, c) - 3.0, close: c, volume: 120.0)
-            }
-        }
         do {
-            let res = try await LocalPineEngine.backtest(
-                source: source,
-                symbol: symbol,
-                tf: timeframe,
-                bars: bars,
-                realTicks: realTickMode,
-                initialCapital: Double(initialCapital) ?? 10_000,
-                spread: Double(spread) ?? 0.25
-            )
-            result = res
-        } catch {
-            self.error = error.localizedDescription
-        }
+            result = try await LocalPineEngine.backtest(source: source, symbol: market, tf: timeframe, bars: try await candles(), realTicks: withCosts,
+                                                        initialCapital: capital, spread: withCosts ? cost : 0)
+        } catch { problem = model.describe(error) }
     }
 
-    @MainActor private func applyCustomChart() async {
-        running = true; error = nil; notice = nil
+    private func put() async {
+        running = true; problem = nil; note = nil
         defer { running = false }
-        var bars: [CoreBar] = []
-        if let client = model.client, model.connected {
-            bars = (try? await client.bars(symbol: symbol, timeframe: timeframe, count: 500)) ?? []
-        }
-        if bars.isEmpty {
-            let now = Int64(Date().timeIntervalSince1970)
-            var p = 2650.0
-            bars = (0..<300).map { i in
-                let o = p
-                let c = 2650.0 + Double(i) * 0.2 + sin(Double(i) * 0.15) * 7.0
-                p = c
-                return CoreBar(time: now - Int64((300 - i) * 900), open: o, high: max(o, c) + 3.0, low: min(o, c) - 3.0, close: c, volume: 120.0)
-            }
-        }
+        let code = source
         do {
-            let vis = try await LocalPineEngine.run(source: source, symbol: symbol, tf: timeframe, bars: bars)
-            let id = editingId ?? ("pine-" + vis.title.lowercased().replacingOccurrences(of: " ", with: "-"))
-            let entry = LocalPineEngine.SavedPineChartScript(
-                id: id,
-                title: vis.title,
-                source: source,
-                enabled: true,
-                overlay: vis.overlay
-            )
-            if let idx = savedScripts.firstIndex(where: { $0.id == id }) ?? savedScripts.firstIndex(where: { $0.title.caseInsensitiveCompare(vis.title) == .orderedSame }) {
-                savedScripts[idx] = entry
-            } else {
-                savedScripts.append(entry)
+            let chart = try await LocalPineEngine.chart(source: code, symbol: market, tf: timeframe, bars: try await candles(), inputs: [:])
+            let drawn = ScriptDrawing.read(chart, id: "script", title: "Script", bars: [])
+            if let wrong = drawn.problem { problem = wrong; return }
+            var script = mine.first { $0.id == editing } ?? ChartScript(title: drawn.title, source: code)
+            script.title = drawn.title; script.source = code; script.overlay = drawn.overlay
+            let ready = script
+            desk.change { live in
+                if let i = live.scripts.firstIndex(where: { $0.id == ready.id }) { live.scripts[i] = ready } else { live.putOn(ready) }
             }
-            editingId = id
-            LocalPineEngine.PineChartScriptStore.save(savedScripts)
-            onApplyPlots?(vis.plots)
-            notice = "Added \(vis.title) to chart (\(vis.overlay ? "overlay" : "pane"))"
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
-
-    private func toggleSavedScript(_ id: String) {
-        if let idx = savedScripts.firstIndex(where: { $0.id == id }) {
-            savedScripts[idx].enabled.toggle()
-            LocalPineEngine.PineChartScriptStore.save(savedScripts)
-        }
-    }
-
-    private func removeSavedScript(_ id: String) {
-        savedScripts.removeAll { $0.id == id }
-        LocalPineEngine.PineChartScriptStore.save(savedScripts)
+            editing = ready.id
+            savedSource = code
+            note = "\(drawn.title) is on the chart, \(drawn.overlay ? "over the candles" : "in a pane of its own")."
+        } catch { problem = model.describe(error) }
     }
 }

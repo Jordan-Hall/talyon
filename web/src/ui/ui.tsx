@@ -1,3 +1,4 @@
+import { isListed } from "../app/seo";
 import { siteOf } from "../api/types";
 import {
   useCallback,
@@ -11,6 +12,7 @@ import {
 
 import { friendlyError } from "../api/http";
 import { useApp } from "../app/context";
+import { PageTitle, useFramed } from "../app/PageTitle";
 import { Link } from "../app/router";
 
 /** The views inside one page (Signals: Inbox, Performance…). Each is an address, so it can be linked and reloaded. */
@@ -86,13 +88,15 @@ export function Page({
 }) {
   const { brand } = useApp();
   useEffect(() => {
-    document.title = `${title} · ${siteOf(brand).name}`;
+    // A page search engines list keeps the title it is listed under.
+    if (!isListed(window.location.pathname)) document.title = `${title} · ${siteOf(brand).name}`;
   }, [title, brand]);
+  const framed = useFramed();
   return (
     <section className="page" aria-labelledby="page-title">
       <header className="page-heading">
-        <span className="eyebrow">{siteOf(brand).name}</span>
-        <h1 id="page-title">{title}</h1>
+        {!framed && <span className="eyebrow">{siteOf(brand).name}</span>}
+        <PageTitle>{title}</PageTitle>
         {intro && <p className="intro">{intro}</p>}
       </header>
       {children}

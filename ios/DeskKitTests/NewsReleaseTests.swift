@@ -4,7 +4,7 @@ import XCTest
 final class NewsReleaseTests: XCTestCase {
     private func identified(currency: String, actual: String, id: String, time: Int64 = 1780000000) throws -> NewsRelease {
         let data = try JSONSerialization.data(withJSONObject: ["title": "CPI", "currency": currency, "importance": "high",
-            "actual": actual, "forecast": "3.0", "release_id": id, "scheduled_ts": time])
+            "actual": actual, "forecast": "3.0", "release_id": id, "scheduled_ts": time] as [String: Any])
         return try JSONDecoder().decode(NewsRelease.self, from: data)
     }
     func testStableServerIdentitySeparatesCurrenciesAndDoesNotRepeatRevisedActuals() throws {
@@ -37,7 +37,7 @@ final class NewsReleaseTests: XCTestCase {
     }
     private func release(importance: String = "high", actual: String = "3.2") throws -> NewsRelease {
         let data = try JSONSerialization.data(withJSONObject: ["title": "CPI", "currency": "USD", "importance": importance,
-            "actual": actual, "forecast": "3.0", "previous": "2.9"])
+            "actual": actual, "forecast": "3.0", "previous": "2.9"] as [String: Any])
         return try JSONDecoder().decode(NewsRelease.self, from: data)
     }
     func testOnlyPublishedFiguresMatchingImportanceProduceAlerts() throws {

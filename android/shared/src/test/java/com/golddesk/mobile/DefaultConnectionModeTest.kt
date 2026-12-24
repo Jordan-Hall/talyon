@@ -19,13 +19,13 @@ class DefaultConnectionModeTest {
     fun withoutASignInTheFormSaysSoInsteadOfFallingBackToTheWebTerminal() {
         val words = emulatorNeedsSignIn("Talyon")
         assertTrue(words, words.startsWith("Sign in to Talyon first"))
-        assertTrue(words, words.contains("cannot place trades yet"))
+        assertFalse(words, words.contains("web terminal", ignoreCase = true))
     }
 
     @Test
     fun anUnavailableEmulatorNeverTellsTheUserToChooseTheWebTerminal() {
         val words = emulatorUnavailable("Broker-Live", "Talyon", "Not allowed: no profile.")
-        assertTrue(words, words.startsWith("The MT5 emulator is not ready for Broker-Live yet"))
+        assertTrue(words, words.startsWith("Talyon cannot connect to Broker-Live yet"))
         assertTrue(words, words.contains("Not allowed: no profile."))
         assertFalse(words, words.contains("web terminal", ignoreCase = true))
         assertFalse(emulatorUnavailable("S", "B", null as String?).contains("null"))

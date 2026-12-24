@@ -55,7 +55,7 @@ fn is_https_request(headers: &HeaderMap) -> bool {
         .is_some_and(|v| v.eq_ignore_ascii_case("https"))
 }
 
-fn read_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+pub(crate) fn read_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     for value in headers.get_all(header::COOKIE) {
         let Ok(raw) = value.to_str() else { continue };
         for part in raw.split(';') {

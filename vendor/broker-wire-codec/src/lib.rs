@@ -109,6 +109,10 @@ pub mod bitpack;
 #[cfg(target_arch = "wasm32")]
 #[allow(unreachable_pub)]
 mod browser_codec;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod browser_deals;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod browser_desk;
 pub mod browser_history;
 pub mod browser_quotes;
 pub mod browser_trade;

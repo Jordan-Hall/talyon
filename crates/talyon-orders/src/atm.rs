@@ -389,6 +389,7 @@ mod tests {
             open_risk_cash: 0.0,
             utc_hour: 12,
             nearest_news_abs_secs: None,
+            day_end_high: 0.0,
         };
         let mut rules = talyon_propguard::preset("trailing_eval", 10_000.0);
         rules.max_daily_loss_pct = 4.0; // $400 limit -> only $50 headroom left

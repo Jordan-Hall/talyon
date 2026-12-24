@@ -551,6 +551,20 @@ async fn arming_is_remembered_and_recovered_but_a_user_disarm_sticks() {
     e.rearm_if_intended();
     assert!(!e.armed());
 }
+/// "Close everything" used to be undone by the next heartbeat, seconds later.
+#[tokio::test]
+async fn closing_everything_stays_off_until_the_owner_arms_again() {
+    let (_, e) = ready(10_000.0).await;
+    assert!(e.armed());
+    e.execute_order_actions(vec![talyon_orders::OrderAction::DisarmEngine {
+        reason: "Emergency flatten kill-switch".into(),
+    }])
+    .await;
+    assert!(!e.armed());
+    e.rearm_if_intended();
+    e.heartbeat();
+    assert!(!e.armed(), "trading came back on by itself");
+}
 #[tokio::test]
 async fn an_account_change_disarms_but_keeps_the_owners_intent() {
     // The supervision refuses sends until the account is re-confirmed, but
@@ -1788,6 +1802,33 @@ async fn bars_backfill_and_include_forming_bar() {
     );
 }
 #[tokio::test]
+async fn a_strategy_test_runs_on_the_candles_held_when_there_are_no_older_ones() {
+    let sim = SimTransport::new(10_000.0);
+    let e = engine(&sim);
+    let st = crate::rules::strategy::Strategy {
+        id: "s".into(),
+        timeframe: "M15".into(),
+        ..Default::default()
+    };
+    sim.history_time_out(true);
+    // Nothing is held, so there is nothing to test on.
+    assert!(e.backtest_strategy(&st, "XAUUSD", 1_500).await.is_err());
+    sim.history_time_out(false);
+    // Candles that stop a week ago are too old to pass for the last ones.
+    let now = now_ms() / 1000;
+    for (end, runs) in [(now - 7 * 86_400, false), (now, true)] {
+        let bars = sim
+            .history_latest("XAUUSD", Timeframe::M15, 500, Some(end))
+            .await
+            .unwrap();
+        e.bars.upsert("XAUUSD", Timeframe::M15, &bars).unwrap();
+        sim.history_time_out(true);
+        let tested = e.backtest_strategy(&st, "XAUUSD", 1_500).await;
+        assert_eq!(tested.is_ok(), runs, "{:?}", tested.err());
+        sim.history_time_out(false);
+    }
+}
+#[tokio::test]
 async fn omitted_or_understated_risk_cannot_bypass_the_public_cap() {
     let (sim, e) = ready(100.0).await;
     protect(&e);
@@ -1833,6 +1874,7 @@ async fn auto_and_approved_provider_signals_execute_on_small_accounts_once() {
             voice: false,
             topic_id: None,
             topic: None,
+            late: false,
         };
         let outcome = e.on_signal(message.clone()).await;
         match outcome {
@@ -1926,6 +1968,7 @@ async fn an_auto_signal_against_an_open_trade_waits_and_approving_closes_the_ope
         voice: false,
         topic_id: None,
         topic: None,
+        late: false,
     };
     let id = match e.on_signal(message).await {
         Handled::Queued { id, summary, .. } => {
@@ -1955,6 +1998,192 @@ async fn an_auto_signal_against_an_open_trade_waits_and_approving_closes_the_ope
     );
 }
 
+/// The phone was off when the trader said it. A close still closes the trade
+/// it was said of; a call is history, and a trade opened since is not touched.
+#[tokio::test]
+async fn a_late_message_manages_only_a_trade_that_was_on_when_it_was_posted() {
+    use crate::signals::engine_ops::Handled;
+    use crate::signals::inbox::Inbound;
+    use crate::signals::{ChannelConfig, Mode};
+    let (sim, e) = ready(10_000.0).await;
+    let mut channel = ChannelConfig::new(-123, "provider");
+    channel.mode = Mode::Auto;
+    let mut settings = e.settings();
+    settings.signal_channels.push(channel);
+    e.update_settings(settings).unwrap();
+    let post = |message_id, at_ms, late, text: &str| Inbound {
+        channel_id: -123,
+        channel: "provider".into(),
+        message_id,
+        at_ms,
+        late,
+        text: text.into(),
+        ..Default::default()
+    };
+    let on = async || sim.snapshot().await.unwrap().positions.len();
+    let call = "BUY XAUUSD NOW SL 1990 TP 2020";
+
+    let opened = e.on_signal(post(1, now_ms() - 900_000, true, call)).await;
+    assert!(matches!(opened, Handled::Ignored { .. }), "{opened:?}");
+    assert_eq!(on().await, 0, "a late call opens nothing");
+
+    let placed = e.on_signal(post(2, now_ms(), false, call)).await;
+    assert!(matches!(placed, Handled::Placed { .. }), "{placed:?}");
+    assert_eq!(on().await, 1);
+
+    let before = e
+        .on_signal(post(3, now_ms() - 900_000, true, "Close all trades now"))
+        .await;
+    assert!(matches!(before, Handled::Ignored { .. }), "{before:?}");
+    assert_eq!(on().await, 1, "said before this trade was opened");
+
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    e.on_signal(post(4, now_ms(), true, "Close all trades now"))
+        .await;
+    assert_eq!(on().await, 0, "said of this trade, only heard late");
+}
+
+/// A phone that follows one trader of a forum but has not got that trader's
+/// reader refuses every one of their calls: the reader is what names them.
+#[tokio::test]
+async fn a_followed_traders_call_is_taken_only_with_their_reader() {
+    use crate::signals::engine_ops::Handled;
+    use crate::signals::inbox::Inbound;
+    use crate::signals::{ChannelConfig, Mode};
+    let (sim, e) = ready(10_000.0).await;
+    let mut channel = ChannelConfig::new(-123, "provider");
+    channel.mode = Mode::Auto;
+    channel.sources = vec!["premium".into()];
+    let mut settings = e.settings();
+    settings.signal_channels.push(channel);
+    e.update_settings(settings.clone()).unwrap();
+    let block = |message_id| Inbound {
+        channel_id: -123,
+        channel: "provider".into(),
+        message_id,
+        at_ms: now_ms(),
+        text: "Direction: BUY XAU/USD\nEntry: 2001_1998\nSL: 1990\nTP1: 2010\nTP2: 2020".into(),
+        ..Default::default()
+    };
+    match e.on_signal(block(1)).await {
+        Handled::Ignored { reason } => assert!(reason.contains("does not follow"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    settings
+        .signal_channels
+        .iter_mut()
+        .find(|c| c.id == -123)
+        .unwrap()
+        .dialect
+        .reader = Some("forum_smc_split".into());
+    e.update_settings(settings).unwrap();
+    let taken = e.on_signal(block(2)).await;
+    assert!(matches!(taken, Handled::Placed { .. }), "{taken:?}");
+    let snap = sim.snapshot().await.unwrap();
+    assert!(!snap.positions.is_empty() || !snap.orders.is_empty());
+}
+
+/// Two posts missed while the phone was off can come in the wrong order: the
+/// older one never moves a stop the newer one has already set. The same post
+/// heard again, by either route, closes nothing twice.
+#[tokio::test]
+async fn a_late_message_never_undoes_a_newer_one() {
+    use crate::signals::engine_ops::Handled;
+    use crate::signals::inbox::Inbound;
+    use crate::signals::{ChannelConfig, Mode};
+    let (sim, e) = ready(10_000.0).await;
+    let mut channel = ChannelConfig::new(-123, "provider");
+    channel.mode = Mode::Auto;
+    let mut settings = e.settings();
+    settings.signal_channels.push(channel);
+    e.update_settings(settings).unwrap();
+    let post = |message_id, at_ms, late, text: &str| Inbound {
+        channel_id: -123,
+        channel: "provider".into(),
+        message_id,
+        at_ms,
+        late,
+        text: text.into(),
+        ..Default::default()
+    };
+    let state = async || {
+        let s = sim.snapshot().await.unwrap();
+        let volume: f64 = s.positions.iter().map(|p| p.volume).sum();
+        (volume, s.positions.first().map(|p| p.sl))
+    };
+    let placed = e
+        .on_signal(post(1, now_ms(), false, "BUY XAUUSD NOW SL 1990 TP 2020"))
+        .await;
+    assert!(matches!(placed, Handled::Placed { .. }), "{placed:?}");
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let older = now_ms();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let newer = now_ms();
+
+    let moved = e.on_signal(post(4, newer, true, "Move SL to 1995")).await;
+    assert!(matches!(moved, Handled::Managed { .. }), "{moved:?}");
+    assert_eq!(state().await.1, Some(1995.0));
+    e.on_signal(post(3, older, true, "Move SL to 1992")).await;
+    assert_eq!(state().await.1, Some(1995.0), "the older post won");
+
+    let full = state().await.0;
+    e.on_signal(post(5, now_ms(), false, "Close 50% now")).await;
+    let half = state().await.0;
+    assert!(half > 0.0 && half < full * 0.6, "{half} of {full}");
+    e.on_signal(post(5, now_ms(), true, "Close 50% now")).await;
+    let mut other_route = post(5, now_ms(), true, "Close  50% now ");
+    other_route.source = Some(crate::signals::inbox::Source::PrivateTelegram);
+    e.on_signal(other_route).await;
+    assert_eq!(state().await.0, half, "heard again, it closed more");
+}
+
+/// A trader fixing the words of "close half" does not ask for half again.
+#[tokio::test]
+async fn an_edited_partial_close_is_taken_once() {
+    use crate::signals::engine_ops::Handled;
+    use crate::signals::inbox::Inbound;
+    use crate::signals::{ChannelConfig, Mode};
+    let (sim, e) = ready(10_000.0).await;
+    let mut channel = ChannelConfig::new(-123, "provider");
+    channel.mode = Mode::Auto;
+    let mut settings = e.settings();
+    settings.signal_channels.push(channel);
+    e.update_settings(settings.clone()).unwrap();
+    let post = |message_id, edited, text: &str| Inbound {
+        channel_id: -123,
+        channel: "provider".into(),
+        message_id,
+        edited,
+        at_ms: now_ms(),
+        text: text.into(),
+        ..Default::default()
+    };
+    let volume = async || -> f64 {
+        let s = sim.snapshot().await.unwrap();
+        s.positions.iter().map(|p| p.volume).sum()
+    };
+    let placed = e
+        .on_signal(post(1, false, "BUY XAUUSD NOW SL 1990 TP 2020"))
+        .await;
+    assert!(matches!(placed, Handled::Placed { .. }), "{placed:?}");
+    let full = volume().await;
+    settings
+        .signal_channels
+        .iter_mut()
+        .find(|c| c.id == -123)
+        .unwrap()
+        .dialect
+        .reader = Some("forum_ema_swing".into());
+    e.update_settings(settings).unwrap();
+    e.on_signal(post(2, false, "Make this make risk by closing 50% now"))
+        .await;
+    let half = volume().await;
+    assert!(half > 0.0 && half < full * 0.6, "{half} of {full}");
+    e.on_signal(post(2, true, "Make this half risk by closing 50% now"))
+        .await;
+    assert_eq!(volume().await, half, "the edit closed more");
+}
+
 #[tokio::test]
 async fn management_stays_silent_unless_something_actually_changes() {
     use crate::signals::engine_ops::Handled;
@@ -1979,6 +2208,7 @@ async fn management_stays_silent_unless_something_actually_changes() {
         voice: false,
         topic_id: None,
         topic: None,
+        late: false,
     };
     assert!(matches!(e.on_signal(entry).await, Handled::Placed { .. }));
     assert_eq!(sim.snapshot().await.unwrap().positions.len(), 1);
@@ -2795,6 +3025,7 @@ mod held_back_legs {
             risk_cash: 10.0,
             dropped_legs: 0,
             over_budget: false,
+            risk_pct: 0.0,
             source: None,
             zone: None,
         }
@@ -3686,6 +3917,42 @@ async fn currency_exposure_and_leverage_caps_refuse_entries_only_when_on() {
     e.update_settings(s).unwrap();
     let err = e.mutate(market("lev", 0.01)).await.unwrap_err().to_string();
     assert!(err.contains("leverage cap"), "{err}");
+}
+
+/// Gold's smallest lot at a wide stop was most of a small account, whatever
+/// the strategy's own risk said.
+#[tokio::test]
+async fn a_trade_over_the_owners_share_of_equity_is_refused_even_at_the_smallest_lot() {
+    for (pct, refused) in [(0.0, false), (10.0, false), (0.1, true)] {
+        let (_, e) = ready(1_000.0).await;
+        let mut s = e.settings();
+        s.max_trade_risk_pct = pct;
+        e.update_settings(s).unwrap();
+        let got = e.mutate(market("share", 0.01)).await;
+        assert_eq!(got.is_err(), refused, "{pct}%: {got:?}");
+        if let Err(err) = got {
+            let err = err.to_string();
+            assert!(err.contains("0.1% most per trade"), "{err}");
+        }
+    }
+    // By hand too. A hand trade with no stop has no risk to measure, and the
+    // cap does not turn into a demand for one: that is a rule of its own.
+    for (sl, refused) in [(1990.0, true), (0.0, false)] {
+        let (_, e) = ready(1_000.0).await;
+        let mut s = e.settings();
+        s.max_trade_risk_pct = 0.1;
+        e.update_settings(s).unwrap();
+        let mut req = market("hand", 0.01);
+        req.risk_cash = None;
+        if let BrokerCommand::Market { sl: stop, .. } = &mut req.command {
+            *stop = sl;
+        }
+        let got = e.one_click(req).await;
+        assert_eq!(got.is_err(), refused, "stop {sl}: {got:?}");
+    }
+    let mut s = Settings::default();
+    s.max_trade_risk_pct = 101.0;
+    assert!(s.validate().is_err());
 }
 
 #[tokio::test]

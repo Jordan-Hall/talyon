@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalDrawerSheet
@@ -65,13 +64,14 @@ import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Videocam
 import kotlinx.coroutines.flow.first
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.lifecycle.Lifecycle
@@ -243,7 +243,9 @@ fun DeskApp(activity: FragmentActivity) {
     val opening: Screen = remember { if ("home" in prefs.bottomTabs) Screen.Home else Screen.Chart }
     var screen: Screen by remember {
         mutableStateOf(
-            if (prefs.firstRunOpensOnLaunch) Screen.FirstRun()
+            // Someone already practising on a paper account is past the welcome.
+            if (PaperInUse.read(context) != com.golddesk.mobile.data.AccountInUse.MT5) opening
+            else if (prefs.firstRunOpensOnLaunch) Screen.FirstRun()
             else if (prefs.onboarded && prefs.isCoreConfigured) opening
             else if (prefs.firstRun.dismissed) opening
             else if (prefs.isConfigured && !prefs.isCoreConfigured) Screen.Dashboard
@@ -289,7 +291,7 @@ fun DeskApp(activity: FragmentActivity) {
         if (Reporter.isTransientLoopbackFailure(throwable)) return
         val message = when (throwable) {
             is DeskError -> throwable.detail
-            is CoreError -> "${throwable.error}: ${throwable.detail}"
+            is CoreError -> if (throwable.error == "close_incomplete") throwable.detail else "${throwable.error}: ${throwable.detail}"
             else -> throwable.message ?: throwable::class.simpleName ?: "request failed"
         }
         haptic(Haptic.Reject)
@@ -308,12 +310,21 @@ fun DeskApp(activity: FragmentActivity) {
         // screen: after a switch there is no session until the service points at that engine.
         val engineOnScreen = phoneEngine.running && com.golddesk.mobile.engine.SeveralAccounts.screenMatches(phoneEngine.key, prefs.connection)
         com.golddesk.mobile.data.sessionEndpoint(prefs.engineMode, prefs.coreUrl, prefs.coreToken, engineOnScreen, phoneEngine.url, phoneEngine.token)
-            ?.let { CoreSession(CoreClient(it.url, it.token, prefs.connection), scope, ::notify) }
+            ?.let { CoreSession(CoreClient(it.url, it.token, prefs.connection, byHandFor = com.golddesk.mobile.data.AccountInUse.MT5), scope, ::notify) }
     }
     DisposableEffect(coreSession) {
         coreSession?.start()
         reporter.attach(coreSession?.client)
         onDispose { coreSession?.stop() }
+    }
+    // The account in use: MT5, or one paper account with a session of its own. An order goes to the session it was
+    // drawn on and to no other; AccountInUse checks it again as it leaves.
+    var inUse by remember { mutableStateOf(PaperInUse.read(context).also { com.golddesk.mobile.data.AccountInUse.switchTo(it) }) }
+    val onPaper = inUse != com.golddesk.mobile.data.AccountInUse.MT5
+    DisposableEffect(coreSession) {
+        PaperDesks.mt5 = coreSession
+        PaperDesks.mt5Account = { prefs.activeAccount?.storageKey ?: if (coreSession != null) "desk" else null }
+        onDispose { PaperDesks.mt5 = null }
     }
     // Home-screen widgets in real time while the app runs: every state change and quote tick goes
     // through the widgets' throttle (a widget is drawn only when what it shows changed, at most
@@ -542,7 +553,7 @@ fun DeskApp(activity: FragmentActivity) {
     }
     signalPopup?.let { offer ->
         SignalOfferDialog(
-            offer = offer,
+            offer = offer, account = if (onPaper) prefs.activeAccount?.name ?: "your MT5 account" else null,
             onDismiss = { signalPopup = null },
             onApprove = {
                 val s = coreSession
@@ -637,7 +648,25 @@ fun DeskApp(activity: FragmentActivity) {
     // list. Getting that wrong is what once left History unreachable.
     var tabKeys by remember { mutableStateOf(prefs.bottomTabs) }
     var showTabChooser by remember { mutableStateOf(false) }
-    var propSwitcherOpen by remember { mutableStateOf(false) }
+    // The one Accounts sheet, and the page of it that is open; null is closed.
+    var accountsAt by remember { mutableStateOf<AccountsPage?>(null) }
+    var paperName by remember { mutableStateOf("Paper") }
+    val paperSession: CoreSession? = remember(inUse, hub, hubSignedIn) {
+        if (!onPaper) null else PaperDesks.of(context, hub, hubSignedIn, inUse, PaperInUse.name(context))?.let { CoreSession(CoreClient("http://paper.invalid", desk = it), scope, ::notify) }
+    }
+    DisposableEffect(paperSession) { paperSession?.start(); onDispose { paperSession?.stop() } }
+    // What the chart, Trades, History, Markets and the ticket work on. A paper account that can't be reached is never swapped for MT5.
+    val trading: CoreSession? = if (onPaper) paperSession else coreSession
+    /** False, and nothing changed, while an order is still on its way. */
+    fun useAccount(key: String, name: String = ""): Boolean {
+        val before = inUse
+        if (!PaperInUse.use(context, key, name)) { notify(PaperInUse.WAIT); return false }
+        inUse = key
+        val mt5 = prefs.activeAccount?.name ?: "Your MT5 account"
+        if (key != before) notify(if (key == com.golddesk.mobile.data.AccountInUse.MT5) "You are using $mt5 now."
+            else "You are using $name now, a paper account." + if (coreSession?.state?.engine?.armed == true) " $mt5 stays armed: signals and strategies still trade it." else "")
+        return true
+    }
     val tabs = remember(tabKeys) {
         tabKeys.mapNotNull { TAB_CHOICES[it] }.ifEmpty { DEFAULT_BOTTOM_TABS.mapNotNull { k -> TAB_CHOICES[k] } }
     }
@@ -712,11 +741,55 @@ fun DeskApp(activity: FragmentActivity) {
             }
         }
     }
+    // The one menu, "More on this page" and the search all open pages here.
+    fun openPage(p: AppPage) {
+        closeDrawer()
+        when (p.act) {
+            MenuAct.ACCOUNTS -> accountsAt = AccountsPage.All
+            MenuAct.ADD_MT5 -> accountsAt = AccountsPage.Mt5
+            MenuAct.ADD_PAPER -> accountsAt = AccountsPage.Form(PaperForm())
+            MenuAct.TABS -> showTabChooser = true
+            MenuAct.UPDATE -> installUpdate()
+            null -> p.screen?.let { PageStart.ask(it, p.part); go(it) }
+        }
+    }
+    // One setting: its page, with the setting brought into view and outlined there.
+    fun openSetting(s: Setting) { SettingAsked.ask(s); openPage(s.page) }
+    LaunchedEffect(SettingAsked.want) { SettingAsked.want?.let { delay(SettingAsked.GIVE_UP_MS); SettingAsked.done(it) } }
+    fun openMarket(symbol: String) { ChartRequest.symbol = symbol; go(Screen.Chart) }
+    // A page inside a screen, asked for from the menu, is dropped once you are somewhere else.
+    LaunchedEffect(screen) { PageStart.leave(screen) }
+    val menuFor = MenuFor(
+        engine = coreSession != null, hub = hub != null, signedIn = hubSignedIn, sections = sections,
+        // Nothing of the brand's opens until a one-time password has been replaced.
+        admin = if (hubSignedIn && !passwordChangeDue) hubAdmin else emptyList(),
+        desk = !BuildConfig.BRAND_CUSTOMER_APP && api != null,
+        paper = onPaper,
+    )
+    val openFound by androidx.compose.runtime.rememberUpdatedState<(Found) -> Unit> { f ->
+        when (f) { is Found.OneSetting -> openSetting(f.setting); is Found.Page -> { SettingAsked.ask(null); openPage(f.page) }; is Found.Market -> openMarket(f.symbol) }
+    }
+    val settingsDoor = remember(menuFor) { SettingsDoor(menuFor) { openFound(it) } }
+    val menuMarkets = rememberMarkets(trading)
+    val searchMarkets = remember(menuMarkets, trading?.state?.specs?.keys) {
+        (menuMarkets.symbols + trading?.state?.specs?.keys.orEmpty()).distinct().filter { menuMarkets.allows(it) }.map { it to marketName(menuMarkets.label(it)) }
+    }
+    // A page opened from Settings goes back to Settings, as the phone's own settings do.
+    var before by remember { mutableStateOf(screen) }
+    var fromSettings by remember { mutableStateOf(false) }
+    LaunchedEffect(screen) {
+        fromSettings = screen != Screen.Settings && screen !in tabs.map { it.screen } && before == Screen.Settings
+        before = screen
+    }
     BackHandler(enabled = drawerState.isOpen) { closeDrawer() }
     BackHandler(enabled = !drawerState.isOpen && screen !in tabs.map { it.screen } && screen !is Screen.Onboarding && screen !is Screen.FirstRun) {
-        screen = tabs.getOrNull(pager.currentPage)?.screen ?: tabs.firstOrNull()?.screen ?: opening
+        screen = if (fromSettings) Screen.Settings else tabs.getOrNull(pager.currentPage)?.screen ?: tabs.firstOrNull()?.screen ?: opening
     }
     val engineState = coreSession?.state?.engine
+    val chipBrokerError = if (engineState?.transportUp == true) null else (engineState?.brokerError ?: coreSession?.brokerMessage)
+    val accountChip = AccountWords.chip(prefs.activeAccount?.name, coreSession != null, coreSession?.connected == true, engineState?.armed == true,
+        paper = if (screen == Screen.Paper) paperName else if (onPaper) paperSession?.let { it.state; it.paper?.name } ?: PaperInUse.name(context) else null,
+        brokerError = chipBrokerError)
     val menuActions = remember { mutableStateOf<List<MenuAction>>(emptyList()) }
     var askSwitch by remember { mutableStateOf<com.golddesk.mobile.data.TradingAccount?>(null) }
 
@@ -732,7 +805,7 @@ fun DeskApp(activity: FragmentActivity) {
         val refusal = if (severalOn) com.golddesk.mobile.engine.SeveralAccounts.switchRefusal(prefs.accounts, to, prefs.keepRunningIds) else null
         val words = if (severalOn) com.golddesk.mobile.engine.SeveralAccounts.switchWords(prefs.activeAccount, to, enginesNow, prefs.keepRunningIds).let { SwitchWords(it.warning, it.action, it.loud) }
             else switchWords(inUse = false, leavingName = prefs.activeAccount?.name, toName = to.name, armed = engineState?.armed == true)
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { askSwitch = null },
             title = { Text("Switch to ${to.name}?") },
             text = { Text(refusal ?: words?.warning.orEmpty()) },
@@ -740,6 +813,7 @@ fun DeskApp(activity: FragmentActivity) {
                 if (refusal == null) androidx.compose.material3.TextButton(
                     onClick = {
                         askSwitch = null
+                        if (!useAccount(com.golddesk.mobile.data.AccountInUse.MT5)) return@TextButton
                         val keptBefore = prefs.keepRunningIds
                         scope.launch {
                             runCatching { switchToAccount(context, prefs, coreSession, to) }
@@ -761,18 +835,28 @@ fun DeskApp(activity: FragmentActivity) {
         )
     }
 
-    if (propSwitcherOpen) {
-        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { propSwitcherOpen = false }) {
-            PropSwitcherSheet(
-                accounts = prefs.accounts,
-                activeId = prefs.activeAccountId,
-                state = coreSession?.state,
-                onSwitch = { a -> if (a.id != prefs.activeAccountId) askSwitch = a },
-                onAddAccount = { go(Screen.Setup) },
-                onInfo = ::notify,
-                onDismiss = { propSwitcherOpen = false },
-            )
-        }
+    accountsAt?.let { at ->
+        AccountsSheet(
+            prefs = prefs, session = coreSession, hub = hub, hubSignedIn = hubSignedIn, start = at,
+            running = com.golddesk.mobile.engine.SeveralAccounts.withScreen(accountsRunning, prefs.activeAccount?.storageKey, engineState?.armed, coreSession?.state?.login ?: 0L),
+            inUse = inUse, scope = scope,
+            confirmIdentity = { title, run -> confirmed(title, "Confirm it is you before live trading starts", run) },
+            // The switch question comes after, on its own: never switched and armed in one press.
+            onSwitch = { a -> accountsAt = null; if (a.id != prefs.activeAccountId) askSwitch = a else if (useAccount(com.golddesk.mobile.data.AccountInUse.MT5) && screen == Screen.Paper) go(opening) },
+            onConnected = { a ->
+                accountsAt = null; HubRuntime.pendingFromHub.value = null
+                useAccount(com.golddesk.mobile.data.AccountInUse.MT5)
+                apiVersion++; status = null
+                notify("${a.name} is connected. It is disarmed until you arm it.")
+            },
+            onPaper = { a, onPhone, chart ->
+                useAccount(PaperInUse.keyOf(a, onPhone), a.name).also { ok -> if (ok) { accountsAt = null; paperName = a.name; if (chart) go(Screen.Chart) } }
+            },
+            onPaperGone = { useAccount(com.golddesk.mobile.data.AccountInUse.MT5) },
+            onManage = { accountsAt = null; go(Screen.Engine) },
+            onSignIn = if (hub != null) ({ accountsAt = null; go(Screen.HubAccount) }) else null,
+            onError = ::report, onInfo = ::notify, onDismiss = { accountsAt = null },
+        )
     }
 
     if (showTabChooser) {
@@ -784,7 +868,7 @@ fun DeskApp(activity: FragmentActivity) {
             text = {
                 Column {
                     Text(
-                        "Tick what sits on the bar and use the arrows to put it in order. Anything unticked is still in the menu.",
+                        "Tick what sits on the bar, up to five, and use the arrows to put it in order. To add another, untick one first: it stays in the menu.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -795,19 +879,20 @@ fun DeskApp(activity: FragmentActivity) {
                         val at = onBar.indexOf(key)
                         val on = at >= 0
                         val last = on && onBar.size <= 1
+                        val full = !on && onBar.size >= AppMenu.MAX_TABS
                         fun move(to: Int) {
                             tabKeys = onBar.toMutableList().apply { add(to, removeAt(at)) }
                             prefs.bottomTabs = tabKeys
                         }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Row(
-                                Modifier.weight(1f).clickable(enabled = !last) {
-                                    tabKeys = if (on) onBar - key else onBar + key
+                                Modifier.weight(1f).clickable(enabled = !last && !full) {
+                                    tabKeys = AppMenu.toggleTab(onBar, key)
                                     prefs.bottomTabs = tabKeys
                                 }.padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Checkbox(checked = on, enabled = !last, onCheckedChange = null)
+                                Checkbox(checked = on, enabled = !last && !full, onCheckedChange = null)
                                 Icon(tab.icon, null, Modifier.padding(horizontal = 10.dp))
                                 Text(tab.label)
                             }
@@ -823,6 +908,7 @@ fun DeskApp(activity: FragmentActivity) {
         )
     }
 
+    androidx.compose.runtime.CompositionLocalProvider(LocalSettingsDoor provides settingsDoor) {
     Box(Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -831,163 +917,45 @@ fun DeskApp(activity: FragmentActivity) {
         // be able to close it.
         gesturesEnabled = drawerState.isOpen,
         drawerContent = {
-            ModalDrawerSheet {
-                // Scrolls: the menu is longer than a phone screen, and what sits at
-                // its end (the brand account, Brand admin) must stay reachable.
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 18.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(BuildConfig.BRAND_NAME, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                        IconButton(onClick = ::closeDrawer) { Icon(Icons.Filled.Close, "Close menu") }
-                    }
-                    val armed = engineState?.armed == true
-                    Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        // Shape and word carry the state (DESIGN.md Home hero): ● Armed,
-                        // ○ Disarmed, ◆ Not connected, ○ No account. Direction colours
-                        // are kept for buy/sell and profit/loss only.
-                        StatusDot(
-                            when { coreSession == null -> MaterialTheme.colorScheme.onSurfaceVariant; coreSession.connected && armed -> MaterialTheme.colorScheme.primary; coreSession.connected -> MaterialTheme.colorScheme.onSurfaceVariant; else -> MaterialTheme.colorScheme.error },
-                            when { coreSession == null -> "No account"; coreSession.connected && armed -> "Armed"; coreSession.connected -> "Disarmed"; else -> "Not connected" },
-                            shape = when { coreSession == null -> "○"; coreSession.connected && armed -> "●"; coreSession.connected -> "○"; else -> "◆" },
-                        )
-                    }
-                    // Which account you are looking at, and how to change it.
-                    // Switching repoints every screen at once, because each
-                    // account is its own engine.
-                    val accounts = prefs.accounts
-                    if (accounts.size > 1) {
-                        // One drop-down, not a row per account: four or more filled the menu (owner, 23 Nov).
-                        // Nicknames are set on MT5 accounts.
-                        AccountPicker(accounts, prefs.activeAccountId, Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                            running = com.golddesk.mobile.engine.SeveralAccounts.withScreen(accountsRunning, prefs.activeAccount?.storageKey, engineState?.armed, coreSession?.state?.login ?: 0L)) { a ->
-                            if (a.id != prefs.activeAccountId) askSwitch = a
-                            scope.launch {
-                                closeDrawer()
-                            }
-                        }
-                    } else {
-                        prefs.activeAccount?.let { Hint(it.name, Modifier.padding(horizontal = 12.dp)) }
-                    }
-                    NavigationDrawerItem(
-                        label = { Text(if (accounts.isEmpty()) "Connect an MT5 account" else "MT5 accounts") },
-                        icon = { Icon(Icons.Filled.AccountBalance, null) },
-                        selected = screen == Screen.Engine,
-                        onClick = { go(Screen.Engine) },
-                    )
-                    // The brand account sits by the MT5 accounts: who you are signed in
-                    // as, or the way to sign in. Events and Brand admin both
-                    // come from it.
-                    if (hub != null) {
-                        val me = hubMe?.user
-                        NavigationDrawerItem(
-                            label = { Text(when {
-                                !hubSignedIn -> "Sign in to ${BuildConfig.BRAND_NAME}"
-                                passwordChangeDue -> "Choose your own password"
-                                else -> "${BuildConfig.BRAND_NAME} account"
-                            }) },
-                            badge = if (hubSignedIn && me != null) ({ Text(me.roleName.ifBlank { me.role }.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall) }) else null,
-                            icon = { Icon(Icons.Filled.Person, null) },
-                            selected = screen == Screen.HubAccount || screen == Screen.HubSecurity,
-                            onClick = { go(Screen.HubAccount) },
-                        )
-                        if (hubSignedIn && !passwordChangeDue && com.golddesk.mobile.hub.AdminSection.Health in hubAdmin) NavigationDrawerItem(
-                            label = { Text("Monitoring") },
-                            icon = { Icon(Icons.Filled.Memory, null) },
-                            selected = screen == Screen.HubMonitor,
-                            onClick = { go(Screen.HubMonitor) },
-                        )
-                        if (hubSignedIn && !passwordChangeDue && hubAdmin.isNotEmpty()) NavigationDrawerItem(
-                            label = { Text("Brand admin") },
-                            icon = { Icon(Icons.Filled.AdminPanelSettings, null) },
-                            selected = screen == Screen.HubAdmin,
-                            onClick = { go(Screen.HubAdmin) },
-                        )
-                    }
-                    Gap(10)
-                    if (tabs.none { it.screen == Screen.Home }) {
-                        NavigationDrawerItem(label = { Text("Home") }, icon = { Icon(Icons.Filled.Home, null) }, selected = screen == Screen.Home, onClick = { go(Screen.Home) })
-                    }
-                    // The menu holds what the bar does not (owner, 29 Nov: nothing twice).
-                    // A section taken off the bar in "Customise tabs" appears here instead.
-                    val onBar = tabs.map { it.screen }.toSet()
-                    for (t in TAB_CHOICES.values.filter { it.screen !in onBar }) {
-                        NavigationDrawerItem(label = { Text(t.label) }, icon = { Icon(t.icon, null) }, selected = screen == t.screen, onClick = { go(t.screen) })
-                    }
-                    // One menu for every brand, in three groups; each thing has one place.
-                    SectionTitle("Trading tools", Modifier.padding(horizontal = 12.dp))
-                    NavigationDrawerItem(
-                        label = { Text("Trade management") },
-                        icon = { Icon(Icons.Filled.Tune, null) },
-                        selected = screen == Screen.Rules,
-                        onClick = { go(Screen.Rules) },
-                    )
-                    if (coreSession != null || hubSignedIn) NavigationDrawerItem(label = { Text("Price alerts") }, icon = { Icon(Icons.Filled.Notifications, null) }, selected = screen == Screen.Alerts, onClick = { go(Screen.Alerts) })
-                    NavigationDrawerItem(label = { Text("Calendar & news") }, icon = { Icon(Icons.Filled.DateRange, null) }, selected = screen == Screen.Calendar, onClick = { go(Screen.Calendar) })
-                    // Customers reach both from the Strategy lab.
-                    if (!BuildConfig.BRAND_CUSTOMER_APP) {
-                        NavigationDrawerItem(
-                            label = { Text("Pine Script Studio") },
-                            icon = { Icon(Icons.Filled.EditNote, null) },
-                            selected = screen is Screen.PineStudio,
-                            onClick = { go(Screen.PineStudio()) },
-                        )
-                        NavigationDrawerItem(
-                            label = { Text("Script Marketplace") },
-                            icon = { Icon(Icons.Filled.AutoAwesome, null) },
-                            selected = screen == Screen.Marketplace,
-                            onClick = { go(Screen.Marketplace) },
-                        )
-                    }
-                    SectionTitle("Learn and connect", Modifier.padding(horizontal = 12.dp))
-                    NavigationDrawerItem(label = { Text("Training") }, icon = { Icon(Icons.Filled.EditNote, null) }, selected = screen == Screen.Training, onClick = { go(Screen.Training) })
-                    NavigationDrawerItem(label = { Text("AI Trading Desk") }, icon = { Icon(Icons.Filled.AutoAwesome, null) }, selected = screen == Screen.AiDesk, onClick = { go(Screen.AiDesk) })
-                    NavigationDrawerItem(label = { Text("Paper practice") }, icon = { Icon(Icons.Filled.AccountBalance, null) }, selected = screen == Screen.Paper, onClick = { go(Screen.Paper) })
-                    if (sections.liveCalls) NavigationDrawerItem(label = { Text("Live calls") }, icon = { Icon(Icons.Filled.Videocam, null) }, selected = screen is Screen.LiveCalls, onClick = { go(Screen.LiveCalls()) })
-                    if (sections.events) NavigationDrawerItem(label = { Text("Hubs & events") }, icon = { Icon(Icons.Filled.Event, null) }, selected = screen is Screen.Events, onClick = { go(Screen.Events()) })
-                    if (sections.traders) NavigationDrawerItem(label = { Text("Traders") }, icon = { Icon(Icons.Filled.Groups, null) }, selected = screen is Screen.Traders, onClick = { go(Screen.Traders()) })
-                    SectionTitle("Account and app", Modifier.padding(horizontal = 12.dp))
-                    NavigationDrawerItem(
-                        label = { Text("Account") },
-                        icon = { Icon(Icons.Filled.Memory, null) },
-                        selected = screen == Screen.Engine,
-                        onClick = { go(Screen.Engine) },
-                    )
-                    NavigationDrawerItem(label = { Text("Settings") }, icon = { Icon(Icons.Filled.Settings, null) }, selected = screen == Screen.Settings, onClick = { go(Screen.Settings) })
-                    NavigationDrawerItem(
-                        label = { Text("Customise tabs") },
-                        icon = { Icon(Icons.Filled.Tune, null) },
-                        selected = false,
-                        onClick = { showTabChooser = true },
-                    )
+            AppMenuDrawer(
+                brand = BuildConfig.BRAND_NAME, who = menuFor, open = drawerState.isOpen,
+                top = buildList {
+                    // Which account you are looking at, and whether it may act: tap for every account.
+                    add(MenuTop("Accounts", accountChip.name + ", " + accountChip.state.lowercase(), "menu-accounts", Icons.Filled.SwapHoriz) { closeDrawer(); accountsAt = AccountsPage.All })
                     appRelease?.let { r ->
-                        NavigationDrawerItem(
-                            label = { Text(if (appUpdating) "Updating…" else "Update available" + (if (r.versionName.isNotBlank()) " · ${r.versionName}" else "")) },
-                            icon = { Icon(Icons.Filled.Memory, null, tint = WarnAmber) },
-                            selected = false,
-                            onClick = ::installUpdate,
-                        )
+                        add(MenuTop(if (appUpdating) "Updating…" else "Update available" + (if (r.versionName.isNotBlank()) " · ${r.versionName}" else ""), "Installs in a minute; your trades stay at the broker", "menu-update", Icons.Filled.SystemUpdate, ::installUpdate))
                     }
-                    NavigationDrawerItem(label = { Text("Diagnostics") }, icon = { Icon(Icons.Filled.BugReport, null) }, selected = screen == Screen.Logs, onClick = { go(Screen.Logs) })
-                    if (!BuildConfig.BRAND_CUSTOMER_APP && api != null) {
-                        SectionTitle("Desk (Python runtime)", Modifier.padding(horizontal = 12.dp))
-                        NavigationDrawerItem(label = { Text("Desk status") }, icon = { Icon(Icons.Filled.AccountBalance, null) }, selected = screen == Screen.Dashboard, onClick = { go(Screen.Dashboard) })
-                    }
-                }
-            }
+                    // The brand account: who you are signed in as, or the way to sign in.
+                    if (hub != null) add(MenuTop(
+                        when {
+                            !hubSignedIn -> "Sign in to ${BuildConfig.BRAND_NAME}"
+                            passwordChangeDue -> "Choose your own password"
+                            else -> "${BuildConfig.BRAND_NAME} account"
+                        },
+                        hubMe?.user?.takeIf { hubSignedIn }?.let { me -> me.roleName.ifBlank { me.role }.replaceFirstChar { it.uppercase() } }.orEmpty(), "menu-brand-account", Icons.Filled.Person,
+                    ) { go(Screen.HubAccount) })
+                    // What the bar does not hold. A place taken off it is here instead; Strategies has its own group.
+                    for ((key, t) in TAB_CHOICES) if (key != "strategies" && tabs.none { it.screen == t.screen }) add(MenuTop(t.label, "", "menu-tab-$key", t.icon) { go(t.screen) })
+                },
+                markets = searchMarkets, onOpen = ::openPage, onMarket = ::openMarket, onSetting = ::openSetting, onClose = ::closeDrawer,
+            )
         },
     ) {
     // The desk's health, on every screen: the one place that says the engine
     // is disarmed, the broker link is down or a held market's price has gone
     // stale, without having to open Engine to find out.
+    // Someone who only trades on paper has nothing at a broker to watch.
+    val paperAlone = onPaper && coreSession == null
     var healthNow by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { healthNow = System.currentTimeMillis(); com.golddesk.mobile.engine.visibleDelay(5_000) } }
     val healthMarkets = rememberMarkets(coreSession)
     // The chart turned sideways is the chart alone: no tab bar, and the desk
     // strip only while something needs the owner.
     val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val chartFullScreen = landscape && screen is Screen.Chart && coreSession != null
+    val chartFullScreen = landscape && screen is Screen.Chart && trading != null
     var deskActionBusy by remember { mutableStateOf<IssueAction?>(null) }
     var closedNotices by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    val issues = (if (screen is Screen.Onboarding || screen is Screen.FirstRun) emptyList() else deskIssues(
+    val issues = (if (screen is Screen.Onboarding || screen is Screen.FirstRun || paperAlone) emptyList() else deskIssues(
         hasEngine = coreSession != null, connected = coreSession?.connected == true,
         state = coreSession?.state, quotes = coreSession?.quotes.orEmpty(), nowMs = healthNow,
         label = { marketName(healthMarkets.label(it)) },
@@ -1009,32 +977,22 @@ fun DeskApp(activity: FragmentActivity) {
             if (screen !is Screen.Onboarding && screen !is Screen.FirstRun) Column {
             if (screen !is Screen.Chart) {
                 TopAppBar(
-                    title = { Text(when (screen) { Screen.Home -> "Home"; Screen.Positions -> "Trades"; Screen.History -> "History"; Screen.Rules -> "Trade management"; Screen.Strategies -> "Strategy lab"; Screen.Logs -> "Diagnostics"; Screen.Engine -> "Account"; Screen.Setup -> "MT5 accounts"; Screen.Settings -> "Settings"; Screen.Signals -> "Signals"; Screen.Calendar -> "Calendar & news"; Screen.Training -> "Training platform"; Screen.AiDesk -> "AI trading desk"; Screen.Paper -> "Paper practice desk"; Screen.Dashboard -> "Desk status"; Screen.Alerts -> "Price alerts"; Screen.Markets -> "Markets"; is Screen.Trade -> "Order ticket"; Screen.HubAccount -> "${BuildConfig.BRAND_NAME} account"; Screen.HubAdmin -> "Brand admin"; Screen.HubMonitor -> "Monitoring"; Screen.HubSecurity -> "Sign-in and security"; is Screen.Journal -> "Journal"; is Screen.LiveCalls -> "Live calls"; is Screen.Events -> "Hubs & events"; is Screen.Traders -> "Traders"; else -> "" }, style = DisplayType.section) },
+                    title = { Text(when (screen) { Screen.Home -> "Home"; Screen.Positions -> "Trades"; Screen.History -> "History"; Screen.Rules -> "Rules"; Screen.Strategies -> "Strategies"; Screen.Logs -> "Diagnostics"; Screen.Engine -> "Accounts"; Screen.Setup -> "MT5 accounts"; Screen.Settings -> "Settings"; Screen.Signals -> "Signals"; Screen.Calendar -> "Calendar & news"; Screen.Training -> "Training platform"; Screen.AiDesk -> "AI trading desk"; Screen.Paper -> "Paper practice desk"; Screen.Dashboard -> "Desk status"; Screen.Alerts -> "Price alerts"; Screen.Markets -> "Markets"; is Screen.Trade -> "Order ticket"; Screen.HubAccount -> "${BuildConfig.BRAND_NAME} account"; Screen.HubAdmin -> "Brand admin"; Screen.HubMonitor -> "Monitoring"; Screen.HubSecurity -> "Sign-in and security"; is Screen.Journal -> "Journal"; is Screen.LiveCalls -> "Live calls"; is Screen.Events -> "Hubs & events"; is Screen.Traders -> "Traders"; is Screen.PineStudio -> "Pine Studio"; Screen.Marketplace -> "Marketplace"; else -> "" }, style = DisplayType.section) },
                     navigationIcon = { IconButton(onClick = ::openDrawer) { Icon(Icons.Filled.Menu, "Menu") } },
                     actions = {
-                        if (prefs.accounts.isNotEmpty()) {
-                            TextButton(
-                                onClick = { propSwitcherOpen = true },
-                                modifier = Modifier.testTag("prop-account-switcher"),
-                            ) {
-                                Text(
-                                    prefs.activeAccount?.name?.take(12) ?: "Accounts",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
+                        AccountChip(accountChip, { accountsAt = AccountsPage.All })
                         if (assistantButton) IconButton(onClick = { assistantOpen = true }, modifier = Modifier.testTag("assistant-open")) {
                             Icon(Icons.Outlined.OutlinedAutoAwesome, "Assistant", tint = MaterialTheme.colorScheme.primary)
                         }
-                        OverflowMenu(menuActions.value)
+                        MoreOnThisPage(menuActions.value, AppMenu.moreOn(screen, menuFor), ::openPage)
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 )
             }
             DeskStatusStrip(
                 issues = if (chartFullScreen) issues.filter { it.tone != Tone.OK } else issues,
-                onClick = { go(Screen.Engine) },
+                // The two that arming or switching puts right open Accounts; the rest are explained on the connection page.
+                onClick = { if (issues.firstOrNull()?.opensAccounts == true) accountsAt = AccountsPage.All else go(Screen.Engine) },
                 busy = deskActionBusy,
                 onClose = { key -> closedNotices = ArrayList(closedNotices.takeLast(20) + key) },
                 onAction = { action ->
@@ -1054,6 +1012,10 @@ fun DeskApp(activity: FragmentActivity) {
                 // The chart draws no top bar, so the strip clears the status bar itself.
                 modifier = if (screen is Screen.Chart) Modifier.statusBarsPadding() else Modifier,
             )
+            // Pages about the MT5 account say so while a paper one is in use.
+            if (onPaper && (coreSession != null || prefs.activeAccount != null) && !(screen is Screen.Home && coreSession == null)) aboutMt5(screen, prefs.activeAccount?.name ?: "Your account", PaperInUse.name(context))?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("about-mt5"))
+            }
             // Below the published minimum: the offer stays on every screen until the update is in. It is a strip, not a dialog,
             // so nothing (closing a trade included) is ever behind it.
             val pendingRelease = appRelease
@@ -1097,8 +1059,8 @@ fun DeskApp(activity: FragmentActivity) {
         // each screen publishes its top-bar actions; cleared on navigation
         LaunchedEffect(screen) { menuActions.value = emptyList() }
         Box(Modifier.fillMaxSize()) {
-            if (assistantOpen && coreSession != null) AssistantSheet(coreSession, prefs, pageAssistant, initialText = assistantAsk,
-                page = AssistantPages.of(screen), onDismiss = { assistantOpen = false; assistantAsk = null })
+            if (assistantOpen && trading != null) androidx.compose.runtime.key(trading) { AssistantSheet(trading, prefs, pageAssistant, initialText = assistantAsk,
+                page = AssistantPages.of(screen), onDismiss = { assistantOpen = false; assistantAsk = null }) }
             // Which screens are paged is decided by `tabs`, never by a list
             // written out here. The two drifted apart once and History became
             // unreachable: it was a tab, but the pager branch did not name it,
@@ -1109,13 +1071,15 @@ fun DeskApp(activity: FragmentActivity) {
             // One definition of what each tab screen looks like, used whether
             // it is reached by swiping the pager or from the drawer, so the
             // two can never disagree about whether a screen exists.
+            // Another account: every page starts again, so nothing typed or drawn for the last one is left on it.
+            CompositionLocalProvider(LocalOnPaper provides onPaper) { androidx.compose.runtime.key(inUse) {
             val tabContent: @Composable (Screen) -> Unit = { target ->
                 @Suppress("NAME_SHADOWING") val padding = padFor(target, scaffoldPadding)
                 when (target) {
                     // Home reads only; it works with no account at all (a
                     // customer build before pairing, or hub-only), so it never
                     // waits on an engine the way the trading tabs do.
-                    is Screen.Home -> HomeScreen(session = coreSession, hub = hub, contentPadding = padding, onOpen = { go(it) }, phoneHosted = prefs.engineMode == "phone", onError = ::report, onInfo = ::notify,
+                    is Screen.Home -> HomeScreen(session = trading, desk = coreSession, paper = if (onPaper) PaperInUse.name(context) else null, hub = hub, contentPadding = padding, onOpen = { go(it) }, phoneHosted = prefs.engineMode == "phone", onError = ::report, onInfo = ::notify,
                         setupCard = { FinishSettingUpCard(prefs, coreSession) { target ->
                             go(when (target) {
                                 com.golddesk.mobile.data.SetupTarget.CONNECT -> Screen.FirstRun(start = com.golddesk.mobile.data.FirstRunStep.CONNECT)
@@ -1127,10 +1091,12 @@ fun DeskApp(activity: FragmentActivity) {
                             })
                         } })
                     is Screen.Chart -> {
-                        val s = coreSession
+                        val s = trading
+                        // The paper account in use can't be reached: say so. Its chart is never swapped for the MT5 one.
+                        if (s == null && onPaper) ChartNoAccount(padding, title = "Sign in to use ${PaperInUse.name(context)}, or choose another account.", action = "Accounts") { accountsAt = AccountsPage.All }
                         // No account at all: ask for one. An account whose engine is
                         // starting, paused or failed: say that, never "connect an account".
-                        if (s == null && prefs.activeAccount == null) ChartNoAccount(padding) { go(Screen.Setup) }
+                        else if (s == null && prefs.activeAccount == null) ChartNoAccount(padding) { go(Screen.Setup) }
                         else if (s == null) ChartNoAccount(padding, title = phoneEngine.error?.let { "Not connected to your account: $it" }
                             ?: "Connecting to your account…", action = "Check the connection") { go(Screen.Engine) }
                         else ChartScreen(session = s, prefs = prefs, contentPadding = padding, onError = ::report, onInfo = ::notify,
@@ -1138,13 +1104,15 @@ fun DeskApp(activity: FragmentActivity) {
                             onOpenPineStudio = { sc ->
                                 screen = if (sc == null) Screen.PineStudio()
                                 else Screen.PineStudio(source = sc.source, editingId = sc.id, inputsJson = sc.inputsJson)
-                            })
+                            }, onOpenMarketplace = { go(Screen.Marketplace) },
+                            morePages = AppMenu.moreOn(Screen.Chart, menuFor).map { p -> MenuAction(p.title) { openPage(p) } },
+                            account = accountChip, onAccounts = { accountsAt = AccountsPage.All })
                     }
-                    is Screen.Positions -> coreSession?.let { PositionsScreen(it, padding, ::report, ::notify, setMenu = { menuActions.value = it }, onOpenEngine = { go(Screen.Engine) }, onOpenHistory = { go(Screen.History) }) } ?: NeedsEngine(padding) { screen = Screen.Engine }
-                    is Screen.Markets -> coreSession?.let { MarketsScreen(session = it, prefs = prefs, contentPadding = padding, onOpenChart = { sym -> prefs.chartSymbol = sym; go(Screen.Chart) }, onOpenTrade = { sym -> screen = Screen.Trade(sym) }, onError = ::report, onInfo = ::notify) } ?: NeedsEngine(padding) { screen = Screen.Engine }
-                    is Screen.History -> if (coreSession != null || historyJournal != null) HistoryScreen(coreSession, padding, ::report, setMenu = { menuActions.value = it }, journal = historyJournal,
+                    is Screen.Positions -> trading?.let { PositionsScreen(it, padding, ::report, ::notify, setMenu = { menuActions.value = it }, onOpenEngine = { go(Screen.Engine) }, onOpenHistory = { go(Screen.History) }) } ?: if (onPaper) PaperAway(padding) { accountsAt = AccountsPage.All } else NeedsEngine(padding) { screen = Screen.Engine }
+                    is Screen.Markets -> trading?.let { MarketsScreen(session = it, prefs = prefs, contentPadding = padding, onOpenChart = { sym -> prefs.chartSymbol = sym; go(Screen.Chart) }, onOpenTrade = { sym -> screen = Screen.Trade(sym) }, onError = ::report, onInfo = ::notify) } ?: if (onPaper) PaperAway(padding) { accountsAt = AccountsPage.All } else NeedsEngine(padding) { screen = Screen.Engine }
+                    is Screen.History -> if (onPaper && trading == null) PaperAway(padding) { accountsAt = AccountsPage.All } else if (trading != null || historyJournal != null) HistoryScreen(trading, padding, ::report, setMenu = { menuActions.value = it }, journal = historyJournal.takeIf { !onPaper },
                         start = historyStart, onStarted = { historyStart = "" }, onSignIn = historySignIn, onInfo = ::notify) else NeedsEngine(padding) { screen = Screen.Engine }
-                    is Screen.Strategies -> coreSession?.let { StrategiesScreen(it, padding, ::report, ::notify, onOpenChart = { go(Screen.Chart) }) } ?: NeedsEngine(padding) { screen = Screen.Engine }
+                    is Screen.Strategies -> coreSession?.let { StrategiesScreen(it, padding, ::report, ::notify, onOpenChart = { go(Screen.Chart) }) } ?: NeedsEngine(padding, STRATEGIES_NEED) { screen = Screen.Engine }
                     else -> coreSession?.let {
                         SignalsScreen(
                             it,
@@ -1180,8 +1148,8 @@ fun DeskApp(activity: FragmentActivity) {
                             notify("Nothing trades until you arm this account. Arm is on this screen when you are ready.")
                             screen = Screen.Engine
                         } else go(opening)
-                    })
-                current is Screen.Onboarding -> OnboardingScreen(prefs, coreSession, padding) {
+                    }, onPaper = { go(opening); accountsAt = AccountsPage.Form(PaperForm()) })
+                current is Screen.Onboarding -> OnboardingScreen(prefs, coreSession, padding, onPaper = { go(opening); accountsAt = AccountsPage.Form(PaperForm()) }) {
                     apiVersion++; status = null
                     screen = if (prefs.isCoreConfigured) opening else Screen.Dashboard
                 }
@@ -1204,10 +1172,11 @@ fun DeskApp(activity: FragmentActivity) {
                 // taking Signals off the bar turned it into a black screen.
                 current is Screen.Home || current is Screen.Chart || current is Screen.Positions || current is Screen.Signals || current is Screen.Markets ->
                     tabContent(current)
+                current is Screen.Rules && paperSession != null -> PaperRulesPage(paperSession, coreSession, PaperInUse.name(context), prefs.activeAccount?.name ?: "MT5", padding, ::report, ::notify) { screen = Screen.Engine }
                 current is Screen.Rules -> coreSession?.let { RulesScreen(it, padding, ::report, ::notify) } ?: NeedsEngine(padding) { screen = Screen.Engine }
-                current is Screen.Strategies -> coreSession?.let { StrategiesScreen(it, padding, ::report, ::notify) } ?: NeedsEngine(padding) { screen = Screen.Engine }
+                current is Screen.Strategies -> coreSession?.let { StrategiesScreen(it, padding, ::report, ::notify) } ?: NeedsEngine(padding, STRATEGIES_NEED) { screen = Screen.Engine }
                 current is Screen.Logs -> coreSession?.let { LogScreen(it, padding, ::report) } ?: NeedsEngine(padding) { screen = Screen.Engine }
-                current is Screen.History -> if (coreSession != null || historyJournal != null) HistoryScreen(coreSession, padding, ::report, setMenu = { menuActions.value = it }, journal = historyJournal,
+                current is Screen.History -> if (onPaper && trading == null) PaperAway(padding) { accountsAt = AccountsPage.All } else if (trading != null || historyJournal != null) HistoryScreen(trading, padding, ::report, setMenu = { menuActions.value = it }, journal = historyJournal.takeIf { !onPaper },
                         start = historyStart, onStarted = { historyStart = "" }, onSignIn = historySignIn, onInfo = ::notify) else NeedsEngine(padding) { screen = Screen.Engine }
                 current is Screen.Engine -> EngineScreen(session = coreSession, prefs = prefs, phoneEngineRunning = phoneEngine.running, contentPadding = padding, onEngineConfigChanged = { apiVersion++ }, onStartPhoneEngine = ::startPhoneEngine, onStopPhoneEngine = { EngineService.stop(context) }, onError = ::report, onInfo = ::notify, confirmIdentity = { title, run -> confirmed(title, "Confirm it is you before live trading starts", run) }, onSignIn = if (hub != null) ({ screen = Screen.HubAccount }) else null)
                 current is Screen.Settings -> SettingsScreen(
@@ -1255,6 +1224,11 @@ fun DeskApp(activity: FragmentActivity) {
                     contentPadding = padding,
                     onSignIn = { screen = Screen.HubAccount },
                     onInfo = ::notify,
+                    onAccounts = { id -> accountsAt = if (id == null) AccountsPage.Form(PaperForm()) else AccountsPage.Paper(id) },
+                    onAccount = { paperName = it },
+                    // The page names its own account, whichever is in use, and these orders can reach nothing else.
+                    deskOf = { a, onPhone -> PaperDesks.of(context, hub, hubSignedIn, PaperInUse.keyOf(a, onPhone), a.name)?.let { CoreClient("http://paper.invalid", desk = it, byHandFor = null) } },
+                    onChart = { a, onPhone -> if (useAccount(PaperInUse.keyOf(a, onPhone), a.name)) go(Screen.Chart) },
                 )
                 current is Screen.PineStudio -> PineStudioScreen(
                     session = coreSession,
@@ -1276,10 +1250,11 @@ fun DeskApp(activity: FragmentActivity) {
                     onInfo = ::notify,
                 )
                 current is Screen.Alerts -> AlertsScreen(core = coreSession?.client, hub = hub?.client?.takeIf { hubSignedIn }, symbols = coreSession?.state?.specs?.keys?.toList().orEmpty(), livePrices = coreSession?.quotes?.mapValues { (_, tick) -> tick.bid to tick.ask }.orEmpty(), contentPadding = padding, onDone = { screen = tabs.getOrNull(pager.currentPage)?.screen ?: opening }, onError = ::report)
-                current is Screen.Trade -> coreSession?.let {
-                    OrderTicketScreen(session = it, symbol = current.symbol, defaultRiskPct = prefs.riskPct, contentPadding = padding, onDone = { go(opening) }, onError = ::report, onInfo = ::notify)
+                current is Screen.Trade -> if (onPaper && trading == null) PaperAway(padding) { accountsAt = AccountsPage.All } else trading?.let {
+                    androidx.compose.runtime.key(it) { OrderTicketScreen(session = it, symbol = current.symbol, defaultRiskPct = prefs.riskPct, sizing = prefs.quickTrade(current.symbol), contentPadding = padding, onDone = { go(opening) }, onError = ::report, onInfo = ::notify) }
                 } ?: TradeScreen(api = api, symbol = current.symbol, state = status?.symbols?.get(current.symbol), livePrice = livePrices[current.symbol], defaultRiskPct = prefs.riskPct, contentPadding = padding, onRiskPctChanged = { prefs.riskPct = it }, onDone = { screen = Screen.Dashboard }, onError = ::report)
             }
+            } }
         }
     }
     ShakeIssueHost(
@@ -1291,10 +1266,12 @@ fun DeskApp(activity: FragmentActivity) {
         reporter = reporter,
         onInfo = ::notify,
     )
+    FullPageHost()
     AppLockHost(
         activity = activity,
         prefs = prefs,
     )
+    }
     }
     }
 }
@@ -1302,28 +1279,36 @@ fun DeskApp(activity: FragmentActivity) {
 /** One entry in a screen's top-bar overflow menu. */
 data class MenuAction(val label: String, val checked: Boolean? = null, val onClick: () -> Unit)
 
+/** What a page about the MT5 account says while a paper account is in use; null for every other page. */
+internal fun aboutMt5(screen: Screen, mt5: String, paper: String): String? = when (screen) {
+    Screen.Home -> "You are using $paper, a paper account. $mt5 (MT5) is still connected."
+    Screen.Signals, Screen.Strategies -> "These trade $mt5 (MT5), never your paper account $paper."
+    Screen.Rules -> "The rules of $mt5 (MT5) hold on your paper account $paper too. $paper can also have its own."
+    Screen.Engine -> "This is about $mt5 (MT5). You are trading on $paper, a paper account."
+    else -> null
+}
+
+/** The paper account in use is kept with a brand account nobody is signed in to. */
 @Composable
-private fun OverflowMenu(actions: List<MenuAction>) {
-    if (actions.isEmpty()) return
-    var open by remember { mutableStateOf(false) }
-    IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, "More actions") }
-    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-        for (a in actions) DropdownMenuItem(
-            text = { Text(a.label) },
-            leadingIcon = a.checked?.let { c -> { Checkbox(checked = c, onCheckedChange = null) } },
-            onClick = { a.onClick(); if (a.checked == null) open = false },
-        )
+private fun PaperAway(padding: PaddingValues, onGo: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
+        Text("This paper account can't be reached", style = MaterialTheme.typography.headlineSmall)
+        Hint("Sign in to use it, or choose another account. Nothing is sent anywhere else meanwhile.")
+        Gap(12)
+        Button(onClick = onGo) { Text("Accounts") }
     }
 }
 
+private const val STRATEGIES_NEED = "Strategies are built and tested on your broker's own prices, so they need an MT5 account. A demo account is enough."
+
 /** Empty state for the tabs that need a running engine. */
 @Composable
-private fun NeedsEngine(padding: PaddingValues, onGo: () -> Unit) {
+internal fun NeedsEngine(padding: PaddingValues, why: String = "This page fills in once an MT5 account is connected.", onGo: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
         Text("No MT5 account connected", style = MaterialTheme.typography.headlineSmall)
-        Hint("Connect an MT5 account and this tab fills in.")
+        Hint(why)
         Gap(12)
-        Button(onClick = onGo) { Text("Open Account") }
+        Button(onClick = onGo) { Text("Connect an account") }
     }
 }
 
@@ -1338,7 +1323,7 @@ data class SignalOffer(val id: String, val channel: String, val summary: String,
  * a quiet banner or, with the app shut, the phone notification.
  */
 @Composable
-private fun SignalOfferDialog(offer: SignalOffer, onDismiss: () -> Unit, onApprove: () -> Unit, onReject: () -> Unit) {
+private fun SignalOfferDialog(offer: SignalOffer, account: String?, onDismiss: () -> Unit, onApprove: () -> Unit, onReject: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(offer.title.ifBlank { offer.channel }) },
@@ -1349,6 +1334,8 @@ private fun SignalOfferDialog(offer: SignalOffer, onDismiss: () -> Unit, onAppro
                     Gap(6)
                 }
                 Text(offer.summary, style = MaterialTheme.typography.bodyLarge)
+                // A signal is never copied to a paper account, so while one is in use the account it goes to is named.
+                account?.let { Gap(6); Text("This goes to $it (MT5), not to your paper account.", style = MaterialTheme.typography.bodyMedium) }
                 if (offer.risk > 0) {
                     Gap(6)
                     Text("At risk if the stop is hit: ${String.format(java.util.Locale.UK, "%.2f", offer.risk)} ${offer.currency}".trim(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1360,55 +1347,4 @@ private fun SignalOfferDialog(offer: SignalOffer, onDismiss: () -> Unit, onAppro
         confirmButton = { Button(onClick = onApprove) { Text(if (offer.opposite > 0) "Close opposite and place" else "Place trade") } },
         dismissButton = { TextButton(onClick = onReject) { Text("Decline") } },
     )
-}
-
-/** The account in use as a drop-down: its nickname and login, then every saved account to switch to. */
-@Composable
-private fun AccountPicker(
-    accounts: List<com.golddesk.mobile.data.TradingAccount>, activeId: String, modifier: Modifier = Modifier,
-    /** Every engine on this phone while several accounts run at once; empty otherwise. */
-    running: List<com.golddesk.mobile.engine.SeveralAccounts.Running> = emptyList(),
-    onPick: (com.golddesk.mobile.data.TradingAccount) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    val active = accounts.firstOrNull { it.id == activeId } ?: accounts.first()
-    Box(modifier.fillMaxWidth()) {
-        Surface(
-            onClick = { open = true },
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("account-picker")
-                .semantics { contentDescription = "Account: ${active.name}. Tap to switch." },
-        ) {
-            Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (active.onPhone) Icons.Filled.Memory else Icons.Filled.AccountBalance, null, tint = MaterialTheme.colorScheme.primary)
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(active.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    Text(com.golddesk.mobile.data.Accounts.detail(active), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-                Text(if (open) "▲" else "▼", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (a in accounts) {
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text((if (a.id == active.id) "✓ " else "") + a.name, style = MaterialTheme.typography.bodyLarge)
-                            Text(com.golddesk.mobile.data.Accounts.detail(a), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            // Connected in the background, and armed or not: said for every account that runs.
-                            val engine = running.firstOrNull { it.key == a.storageKey }
-                            com.golddesk.mobile.engine.SeveralAccounts.pickerWords(running, a)?.let { words ->
-                                Text(words, style = MaterialTheme.typography.labelMedium,
-                                    color = if (engine?.armed == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.testTag("account-pick-state-${a.id}"))
-                            }
-                        }
-                    },
-                    onClick = { open = false; if (a.id != active.id) onPick(a) },
-                    modifier = Modifier.heightIn(min = 52.dp).testTag("account-pick-${a.id}"),
-                )
-            }
-        }
-    }
 }

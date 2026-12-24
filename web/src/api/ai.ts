@@ -81,6 +81,8 @@ export interface AiTradeDecision {
   top_drivers: FeatureDriver[];
   discipline: DisciplineAudit;
   explanation: string;
+  /** How long the model behind it was trained to hold. Hubs before the track record leave it out. */
+  hold_minutes?: number;
 }
 
 export interface ModelCatalogueEntry {
@@ -159,6 +161,57 @@ export interface AiPaperExecuteResponse {
   decision: AiTradeDecision;
 }
 
+/** One call the AI made on the hub, and how it ended. */
+export interface AiCall {
+  symbol: string;
+  mode: string;
+  side: "buy" | "sell";
+  made_by: string;
+  rule: string;
+  confidence: number;
+  entry: number;
+  stop: number;
+  target: number;
+  scheduled: boolean;
+  state: "open" | "target" | "stop" | "time" | "unknown";
+  opened_ms: number;
+  expires_ms: number;
+  closed_ms: number | null;
+  exit_price: number | null;
+  r: number | null;
+}
+
+export interface AiTally {
+  calls: number;
+  open: number;
+  finished: number;
+  won: number;
+  lost: number;
+  at_target: number;
+  at_stop: number;
+  out_of_time: number;
+  unknown: number;
+  win_rate: number | null;
+  net_r: number;
+  average_r: number | null;
+  profit_factor: number | null;
+  max_drawdown_r: number;
+  worst_losing_run: number;
+  enough: boolean;
+  verdict: string;
+}
+
+export interface AiRecord {
+  since_ms: number | null;
+  enough_calls: number;
+  total: AiTally;
+  groups: (AiTally & { symbol: string; made_by: string })[];
+  open: AiCall[];
+  finished: AiCall[];
+  sweep_minutes: number;
+  swept_markets: string[];
+}
+
 const passthrough = <T,>(v: unknown): T => v as T;
 
 export class AiDeskApi {
@@ -170,6 +223,11 @@ export class AiDeskApi {
 
   scan(): Promise<AiScanResponse> {
     return this.hub.call("/v1/ai/scan", passthrough<AiScanResponse>);
+  }
+
+  /** Every call the AI made and how each turned out, losses included. */
+  record(): Promise<AiRecord> {
+    return this.hub.call("/v1/ai/record", passthrough<AiRecord>);
   }
 
   decide(body: {
@@ -220,47 +278,69 @@ export interface TradeLmChatResponse {
   loss: number;
 }
 
-export interface LiveResearchBrief {
-  symbol: string;
-  display_name: string;
-  asset_class: string;
-  as_of_utc: string;
-  last_close: number;
-  horizon_days: number;
-  p_buy: number;
-  p_sell: number;
-  p_flat: number;
-  forecast_vol_ratio: number;
-  regime: string;
-  action: string;
-  confidence: number;
-  model_source: string;
-  model_evidence_pass: boolean;
-  macro_snapshot: Record<string, number>;
-  fundamentals_source: string;
-  fundamentals: {
-    pe_ratio?: number | null;
-    forward_pe?: number | null;
-    revenue_growth_yoy?: number | null;
-    profit_margin?: number | null;
-    debt_to_equity?: number | null;
-    market_cap_b?: number | null;
-    sector?: string | null;
-    summary?: string | null;
-  } | null;
-  analyst_summary: string;
-  bullets: string[];
+export interface FredMacroSnapshot {
+  yield_curve_10y2y?: number | null;
+  fed_funds_rate?: number | null;
+  unemployment_rate?: number | null;
+  hy_credit_spread?: number | null;
+  source: string;
 }
 
+export interface LiveResearchBrief {
+  symbol: string;
+  asset_class: string;
+  last_close: number;
+  atr20?: number;
+  model_loaded?: boolean;
+  model_name?: string;
+  evidence_pass?: boolean;
+  evidence_status?: string;
+  evidence_reason?: string;
+  /** [p_up, p_down, p_flat] calibrated 5d/10d probabilities from Rust LiveResearchBrief */
+  probs?: [number, number, number];
+  verdict?: string;
+  forecast_vol_ratio: number;
+  vix_level?: number | null;
+  tnx_level?: number | null;
+  fred_macro?: FredMacroSnapshot | null;
+  levy_lead_lag_vs_bench?: number;
+  fracdiff_trend?: number;
+  lm_context?: string;
+  lm_briefing?: string;
+  // Optional legacy compatibility fields
+  display_name?: string;
+  action?: string;
+  regime?: string;
+  p_buy?: number;
+  p_sell?: number;
+  p_flat?: number;
+  fundamentals_source?: string;
+  analyst_summary?: string;
+  bullets?: string[];
+}
+
+export type KeyResolutionSource =
+  | { source: "brand"; brand_id: string }
+  | { source: "user_byok" }
+  | { source: "free_public_fallback" }
+  | string;
+
 export interface ProviderKeyStatus {
-  provider: string;
+  id?: string;
+  key_name?: string;
+  provider?: string;
   display_name: string;
-  free_tier: string;
+  free_tier_available?: boolean;
+  free_tier_summary?: string;
+  free_tier?: string;
   signup_url: string;
-  active_source: "brand" | "byok" | "free_public" | string;
-  brand_configured: boolean;
-  byok_configured: boolean;
-  masked_key: string | null;
+  active_source: KeyResolutionSource;
+  has_brand_key?: boolean;
+  has_byok_key?: boolean;
+  brand_configured?: boolean;
+  byok_configured?: boolean;
+  masked_active_key?: string | null;
+  masked_key?: string | null;
 }
 
 export interface ProviderKeysStatusResponse {
@@ -272,10 +352,14 @@ export interface ProviderKeysStatusResponse {
 export interface PortfolioAllocResponse {
   allocation: {
     allowed: boolean;
-    allocated_risk_pct: number;
-    portfolio_heat_pct: number;
-    max_heat_pct: number;
-    vol_scale: number;
+    approved_risk_pct?: number;
+    allocated_risk_pct?: number;
+    heat_before_pct?: number;
+    heat_after_pct?: number;
+    portfolio_heat_pct?: number;
+    max_heat_pct?: number;
+    vol_multiplier?: number;
+    vol_scale?: number;
     reason: string;
   };
   recommended_exit_mode: string;
@@ -283,6 +367,7 @@ export interface PortfolioAllocResponse {
 
 export interface DriftGuardSymbolStatus {
   symbol: string;
+  status?: "healthy" | "caution_half_size" | "demoted_wait" | string;
   window_trades: number;
   rolling_pf: number;
   rolling_net_r: number;
@@ -291,10 +376,34 @@ export interface DriftGuardSymbolStatus {
   reason: string;
 }
 
+export interface CrossSectionalRankerYear {
+  year: number;
+  rebalances: number;
+  long_top5_pct: number;
+  bench_pct: number;
+  active_pct: number;
+  ls_neutral_pct: number;
+  sharpe_lo: number;
+  sharpe_ls: number;
+}
+
 export interface CrossSectionalRankerSnapshot {
+  available?: boolean;
   as_of?: string;
   universe_size?: number;
+  rebalance_days?: number;
+  rt_cost_bps?: number;
+  total_rebalances?: number;
   unseen_period?: string;
+  long_top5_total_pct?: number;
+  long_top5_sharpe?: number;
+  long_top5_max_dd_pct?: number;
+  ew_benchmark_total_pct?: number;
+  ls_neutral_total_pct?: number;
+  ls_neutral_sharpe?: number;
+  ls_neutral_max_dd_pct?: number;
+  years?: CrossSectionalRankerYear[];
+  // Optional alias fields
   top5_return_pct?: number;
   top5_sharpe?: number;
   benchmark_return_pct?: number;
@@ -302,7 +411,40 @@ export interface CrossSectionalRankerSnapshot {
   ls_sharpe?: number;
   latest_top_longs?: Array<{ symbol: string; score: number; mom_20d?: number }>;
   latest_top_shorts?: Array<{ symbol: string; score: number; mom_20d?: number }>;
+}
+
+export interface RoutedSpecialistVote {
+  expert: string;
+  expert_name: string;
+  model_id: string;
+  gate_weight: number;
   available: boolean;
+  evidence_pass: boolean;
+  probs: [number, number, number];
+  pred_vol: number;
+  note: string;
+}
+
+export interface RoutedDecision {
+  symbol: string;
+  asset_class: string;
+  action: string;
+  probs: [number, number, number];
+  confidence: number;
+  abstain_weight: number;
+  primary_expert: string;
+  pred_vol: number;
+  regime_label: string;
+  recommended_exit_mode: string;
+  risk_multiplier: number;
+  router_version: string;
+  specialists: RoutedSpecialistVote[];
+  rationale: string;
+}
+
+export interface RouteDecisionResponse {
+  routed: RoutedDecision;
+  trade_lm_summary?: string | null;
 }
 
 export class NexusCoreApi {
@@ -382,10 +524,10 @@ export class NexusCoreApi {
     tf?: string;
     context?: Record<string, unknown>;
     include_lm_summary?: boolean;
-  }): Promise<Record<string, unknown>> {
+  }): Promise<RouteDecisionResponse> {
     return this.hub.call(
       "/v1/trading/core/decision/route",
-      passthrough<Record<string, unknown>>,
+      passthrough<RouteDecisionResponse>,
       { method: "POST", body },
     );
   }

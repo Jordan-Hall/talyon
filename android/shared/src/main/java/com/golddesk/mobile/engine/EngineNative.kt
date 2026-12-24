@@ -100,4 +100,14 @@ object EngineNative {
 
     /** Compute any built-in TA study (`{id, period, param2?, bars}` -> StudyResult JSON). */
     external fun studyCompute(requestJson: String): String
+
+    // ---- On-device Edge AI (System-1 Nexus v6 SIMD + Nexus-MoE Router + TradeLM v5 INT8 BPE) ----
+
+    /**
+     * Unified on-device Edge AI entrypoint (`status`, `load_market_model`, `load_trade_lm`,
+     * `load_router`, `decide_bars`, `route_decide`, `evaluate_exit`, `allocate_risk`, `chat_lm`).
+     * JSON in -> JSON out, identical to Browser WASM `evaluate_edge_ai` and iOS `gd_edge_ai`.
+     * Call from a worker thread, never Android's UI thread.
+     */
+    external fun edgeAi(requestJson: String): String
 }

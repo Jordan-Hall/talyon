@@ -166,6 +166,27 @@ async fn a_zero_level_never_strips_a_filled_position() {
     assert!(p.sl > 0.0 && p.tp > 0.0);
 }
 #[tokio::test]
+async fn a_position_placed_with_neither_can_be_given_just_a_stop() {
+    let (sim, e, mut r) = ready().await;
+    let bare = BrokerCommand::ModifyPosition {
+        ticket: r.ticket,
+        sl: 0.0,
+        tp: 0.0,
+    };
+    sim.send(&bare, "bare").await.unwrap();
+    e.refresh_snapshot().await.unwrap();
+    (r.expected.sl, r.expected.tp) = (0.0, 0.0);
+    r.operation = MobileAction::Edit {
+        sl: 1990.0,
+        tp: 0.0,
+        entry: None,
+    };
+    let done = e.mobile_trade_action(r).await.unwrap();
+    assert!(done.ok, "{done:?}");
+    let p = &sim.snapshot().await.unwrap().positions[0];
+    assert_eq!((p.sl, p.tp), (1990.0, 0.0));
+}
+#[tokio::test]
 async fn a_full_close_is_not_accepted_as_a_partial() {
     let (sim, e, mut r) = ready().await;
     r.operation = MobileAction::Partial { volume: 0.02 };
@@ -400,10 +421,10 @@ async fn crossing_the_threshold_does_not_write_the_switch_off() {
 
 #[test]
 fn breakeven_does_not_add_a_tick_due_to_binary_rounding() {
-    assert!((breakeven_price(20.07, 0.01, Side::Buy) - 20.07).abs() < 1e-10);
-    assert!((breakeven_price(20.07, 0.01, Side::Sell) - 20.07).abs() < 1e-10);
-    assert!((breakeven_price(20.075, 0.01, Side::Buy) - 20.08).abs() < 1e-10);
-    assert!((breakeven_price(20.075, 0.01, Side::Sell) - 20.07).abs() < 1e-10);
+    assert!((trade_change::breakeven_price(20.07, 0.01, Side::Buy) - 20.07).abs() < 1e-10);
+    assert!((trade_change::breakeven_price(20.07, 0.01, Side::Sell) - 20.07).abs() < 1e-10);
+    assert!((trade_change::breakeven_price(20.075, 0.01, Side::Buy) - 20.08).abs() < 1e-10);
+    assert!((trade_change::breakeven_price(20.075, 0.01, Side::Sell) - 20.07).abs() < 1e-10);
 }
 use crate::deterministic::SmallAccount;
 

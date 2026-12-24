@@ -49,6 +49,8 @@ data class StudyInfoDto(
     val pane: String = "price",
     val volume: Boolean = false,
     val listed: Boolean = true,
+    /** Its usual settings, as the engine draws it; an older engine sends none. */
+    val spec: kotlinx.serialization.json.JsonObject? = null,
 )
 
 @Serializable
@@ -124,16 +126,45 @@ data class PropRuleSetDto(
     @SerialName("blocked_utc_hours") val blockedUtcHours: List<Int> = emptyList(),
     @SerialName("news_blackout_minutes") val newsBlackoutMinutes: Int = 0,
     @SerialName("hard_block") val hardBlock: Boolean = true,
+    /** When the firm's day starts. Null from an engine older than limits in money. */
+    @SerialName("day_reset") val dayReset: String? = null,
+    /** Limits in money. The percentages above are then worked out from them by the engine. */
+    val custom: CustomLimitsDto? = null,
+)
+
+@Serializable
+data class CustomLimitsDto(
+    @SerialName("daily_loss") val dailyLoss: Double = 0.0,
+    @SerialName("total_loss") val totalLoss: Double = 0.0,
+    @SerialName("trail_day_end") val trailDayEnd: Boolean = false,
+    @SerialName("lock_at") val lockAt: Double? = null,
+    @SerialName("highest_day_end") val highestDayEnd: Double = 0.0,
+)
+
+/** How much of the profit came from the best day. A warning only: it never stops a trade. */
+@Serializable
+data class BestDayDto(
+    val best: Double = 0.0,
+    val total: Double = 0.0,
+    @SerialName("share_pct") val sharePct: Double? = null,
+    @SerialName("cap_pct") val capPct: Double = 0.0,
+    val within: Boolean = true,
+    val needed: Double = 0.0,
 )
 
 @Serializable
 data class PropGuardStatusDto(
     val level: String = "off",
     @SerialName("daily_loss_used_pct") val dailyLossUsedPct: Double = 0.0,
-    @SerialName("daily_buffer_cash") val dailyBufferCash: Double = 0.0,
+    /** Null when that limit is off. */
+    @SerialName("daily_buffer_cash") val dailyBufferCash: Double? = null,
     @SerialName("total_dd_used_pct") val totalDdUsedPct: Double = 0.0,
-    @SerialName("total_buffer_cash") val totalBufferCash: Double = 0.0,
+    @SerialName("total_buffer_cash") val totalBufferCash: Double? = null,
     @SerialName("blocked_reasons") val blockedReasons: List<String> = emptyList(),
+    /** The lowest the account may go today, null with no limit set. */
+    val floor: Double? = null,
+    /** The engine keeps limits in money. An older one would ignore them. */
+    @SerialName("custom_limits") val customLimits: Boolean = false,
 )
 
 @Serializable
@@ -141,7 +172,8 @@ data class PropPreTradeVerdictDto(
     val allowed: Boolean = true,
     val level: String = "off",
     val reasons: List<String> = emptyList(),
-    @SerialName("max_safe_risk_cash") val maxSafeRiskCash: Double = 0.0,
+    /** Null when the Guardian is off, so nothing caps it. */
+    @SerialName("max_safe_risk_cash") val maxSafeRiskCash: Double? = null,
 )
 
 @Serializable

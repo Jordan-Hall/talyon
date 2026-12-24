@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {beforeAll,expect,it,vi} from 'vitest';
 import {loadExecutionPolicy} from './policy';
 import {chartScriptForDisplay,runChartScriptInWorker} from './scripts';
-beforeAll(async()=>{await loadExecutionPolicy(Uint8Array.from(await readFile(new URL('./generated/gd_core/gd_core_bg.wasm',import.meta.url))));});
+beforeAll(async()=>{await loadExecutionPolicy(Uint8Array.from(await readFile(new URL('./generated/talyon_core/talyon_core_bg.wasm',import.meta.url))));});
 const bars=[{time:1700000000,open:10,high:11,low:9,close:10,volume:1},{time:1700000900,open:12,high:13,low:11,close:12,volume:2}];
 it('runs native scripts locally with plots, drawings and reviewed input bounds',async()=>{
   const fetch=vi.spyOn(globalThis,'fetch');try{const output=chartScriptForDisplay(await runChartScriptInWorker(JSON.stringify({source:'let p = input_int("Period", 2, 1, 20); plot(sma(close, p), "Average", color.blue); hline(10.0, "Support");',inputs:{Period:1},symbol:'XAUUSD',tf:'M15',bars})));

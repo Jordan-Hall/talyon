@@ -85,7 +85,7 @@ const LIGHT = {
 // design/tokens.json base.color.direction.
 const DIRECTION: Record<ChartPalette, { dark: { up: string; down: string }; light: { up: string; down: string } }> = {
   standard: {
-    dark: { up: "#3FBF7F", down: "#E0524F" },
+    dark: { up: "#3FBF7F", down: "#EC635E" },
     light: { up: "#087C59", down: "#B93838" },
   },
   colourBlind: {

@@ -3,13 +3,13 @@ name = "talyon"
 version.workspace = true
 edition = "2024"
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 documentation = "https://docs.rs/talyon"
 readme = "README.md"
 keywords = ["trading", "finance", "sdk", "orderflow", "pinescript"]
 categories.workspace = true
-description = "Unified MIT-licensed Rust multi-asset trading SDK (Pine Script, chart studies, orderflow, sizing, propguard, positions, orders, analytics, broker-wire)"
+description = "Unified Rust multi-asset trading SDK (Pine Script, chart studies, orderflow, sizing, propguard, positions, orders, analytics, broker-wire)"
 
 [features]
 default = [

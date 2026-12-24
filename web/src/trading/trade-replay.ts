@@ -301,3 +301,22 @@ export function reviewBars<B extends { time: number; open: number; high: number;
   }
   return [...byTime.values()].sort((a, b) => a.time - b.time);
 }
+
+export interface ReviewStep { id: 'before' | 'entry' | 'exit' | 'after'; label: string; cursor: number }
+/** The parts a trade has: an open one has no exit, and one that closed on the last candle nothing after it. `cursor` is how many candles are shown there. */
+export function reviewSteps(entry: number, exit: number | null, total: number): ReviewStep[] {
+  const steps: ReviewStep[] = [
+    { id: 'before', label: 'Before', cursor: Math.max(1, entry) },
+    { id: 'entry', label: 'Entry', cursor: entry + 1 },
+  ];
+  if (exit !== null) steps.push({ id: 'exit', label: 'Exit', cursor: exit + 1 });
+  if (total > (exit ?? entry) + 1) steps.push({ id: 'after', label: exit === null ? 'Now' : 'After', cursor: total });
+  return steps;
+}
+
+/** The line under the result: how many trades it is made of, and how many won. */
+export function historyWords(count: number, won: number, days: number): string {
+  const over = `in the last ${days === 7 ? 'week' : days === 30 ? 'month' : days === 365 ? 'year' : `${days} days`}`;
+  if (count === 0) return `No closed trades ${over}`;
+  return `${count} closed ${count === 1 ? 'trade' : 'trades'} ${over}, ${won} won (${Math.round((won / count) * 100)}%)`;
+}

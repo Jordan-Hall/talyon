@@ -307,6 +307,7 @@ pub fn score_replay_challenge(
             open_risk_cash: 0.0,
             utc_hour: 12,
             nearest_news_abs_secs: None,
+            day_end_high: hwm,
         },
     )
 }

@@ -39,6 +39,7 @@ pub fn routes() -> Router<AppState> {
         .route("/propguard", get(get_propguard).put(put_propguard))
         .route("/propguard/status", get(get_propguard_status))
         .route("/propguard/presets", get(get_propguard_presets))
+        .route("/propguard/best-day", get(get_propguard_best_day))
         // OCO, Pending Guards, Batch & Kill-Switch
         .route("/orders/oco", get(list_oco).post(create_oco))
         .route("/orders/oco/:id", delete(delete_oco))
@@ -362,14 +363,15 @@ async fn get_propguard(State(st): State<AppState>) -> Json<serde_json::Value> {
 
 async fn put_propguard(
     State(st): State<AppState>,
-    Json(rules): Json<talyon_propguard::PropRuleSet>,
+    Json(sent): Json<serde_json::Value>,
 ) -> Response {
-    let mut s = st.engine.settings();
-    s.prop_guard = rules;
-    match st.engine.update_settings(s) {
-        Ok(()) => {
-            Json(json!({ "ok": true, "status": st.engine.prop_guard_status() })).into_response()
-        }
+    match st.engine.save_prop_guard(&sent) {
+        Ok(()) => Json(json!({
+            "ok": true,
+            "rules": st.engine.settings().prop_guard,
+            "status": st.engine.prop_guard_status()
+        }))
+        .into_response(),
         Err(e) => (
             StatusCode::BAD_REQUEST,
             Json(json!({ "error": e.to_string() })),
@@ -384,6 +386,17 @@ async fn get_propguard_status(State(st): State<AppState>) -> Json<serde_json::Va
     )
 }
 
+async fn get_propguard_best_day(State(st): State<AppState>) -> Response {
+    match st.engine.prop_guard_best_day().await {
+        Ok(best) => Json(json!({ "best_day": best })).into_response(),
+        Err(e) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
 async fn get_propguard_presets(State(st): State<AppState>) -> Json<serde_json::Value> {
     // The limits are worked out from the balance (falling back to credit equity), so there are none without it.
     let Some(bal) = st
@@ -394,15 +407,15 @@ async fn get_propguard_presets(State(st): State<AppState>) -> Json<serde_json::V
     else {
         return Json(json!({ "presets": [] }));
     };
-    let presets = vec![
-        talyon_propguard::preset("off", bal),
-        talyon_propguard::preset("ftmo", bal),
-        talyon_propguard::preset("fundednext", bal),
-        talyon_propguard::preset("alphacapital", bal),
-        talyon_propguard::preset("the5ers", bal),
-        talyon_propguard::preset("trailing_eval", bal),
-    ];
-    Json(json!({ "presets": presets }))
+    // While the Guardian is on, its starting balance is the one that counts: today's
+    // balance after a loss would move the firm's floor down.
+    let saved = st.engine.settings().prop_guard;
+    let start = if saved.enabled && saved.initial_balance > 0.0 {
+        saved.initial_balance
+    } else {
+        bal
+    };
+    Json(json!({ "presets": talyon_propguard::presets(start) }))
 }
 
 async fn list_oco(State(st): State<AppState>) -> Json<serde_json::Value> {
@@ -491,20 +504,52 @@ async fn orders_batch(
         .collect();
     let actions = talyon_orders::plan_batch(&req, &positions, &pending);
     let results = st.engine.execute_order_actions(actions).await;
-    Json(json!({ "ok": true, "executed": results })).into_response()
+    let left: Vec<String> = results
+        .iter()
+        .filter(|r| r["ok"] != true)
+        .map(|r| {
+            let what = match r["action"].as_str() {
+                Some("cancel_order") => "waiting order",
+                Some("disarm_engine") => "trading could not be turned off",
+                _ => "trade",
+            };
+            let ticket = r["ticket"].as_i64().map(|t| format!(" #{t}"));
+            let why = r["error"].as_str().map(|e| format!(" ({e})"));
+            format!(
+                "{what}{}{}",
+                ticket.unwrap_or_default(),
+                why.unwrap_or_default()
+            )
+        })
+        .collect();
+    // "Close everything" that left something open is never an "ok": every app
+    // shows this as the failure it is.
+    if matches!(req, talyon_orders::BatchRequest::EmergencyFlattenAndDisarm) && !left.is_empty() {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "close_incomplete",
+                "detail": format!(
+                    "Not everything was closed. Still to check: {}. Close these in MT5 now, or arm the account and try again.",
+                    left.join("; ")
+                ),
+                "executed": results,
+            })),
+        )
+            .into_response();
+    }
+    Json(json!({ "ok": left.is_empty(), "executed": results })).into_response()
 }
 
 #[derive(Deserialize)]
 struct FlipReq {
-    #[serde(default = "d_rr")]
-    rr_multiple: f64,
     #[serde(default)]
     dry_run: bool,
 }
-fn d_rr() -> f64 {
-    2.0
-}
 
+/// Close a trade and open the other way at the same size. The new trade has no stop or
+/// target unless the trader's own rules need one; then it takes the old trade's own
+/// distances. If the rules would still refuse it, that is said before anything is closed.
 async fn position_flip(
     State(st): State<AppState>,
     Path(ticket): Path<i64>,
@@ -547,19 +592,81 @@ async fn position_flip(
     };
     let health = st.engine.account_health(&snap, Some(&pos.symbol));
     let rules = st.engine.settings().prop_guard;
-    let plan = match talyon_positions::plan_safe_flip(
-        &ps,
-        talyon_sizing::Quote {
-            bid: q.bid,
-            ask: q.ask,
-        },
-        &to_sizing_terms(&spec),
-        req.rr_multiple,
-        &rules,
-        &health,
-    ) {
-        Ok(p) => p,
-        Err(why) => return (StatusCode::CONFLICT, Json(json!({ "error": why }))).into_response(),
+    // The account as it will be once the old trade is closed.
+    let mut after = snap.clone();
+    after.positions.retain(|p| p.ticket != ticket);
+    let mut chosen = None;
+    let mut refused = String::new();
+    use talyon_positions::FlipCarry;
+    for carry in [
+        FlipCarry::Nothing,
+        FlipCarry::Stop,
+        FlipCarry::StopAndTarget,
+    ] {
+        let bare = BrokerCommand::Market {
+            symbol: pos.symbol.clone(),
+            side: from_sizing_side(ps.side.opposite()),
+            volume: pos.volume,
+            sl: 0.0,
+            tp: 0.0,
+            comment: "flip".into(),
+        };
+        let open_risk = crate::entry_preflight::entry_risk(&bare, &after, None, true)
+            .map(|(risk, _)| risk)
+            .unwrap_or(snap.equity);
+        let plan = match talyon_positions::plan_safe_flip(
+            &ps,
+            talyon_sizing::Quote {
+                bid: q.bid,
+                ask: q.ask,
+            },
+            &to_sizing_terms(&spec),
+            carry,
+            open_risk,
+            &rules,
+            &health,
+        ) {
+            Ok(p) => p,
+            Err(why) => {
+                // The first reason is the one that asked for more than the bare trade.
+                if refused.is_empty() {
+                    refused = why;
+                }
+                continue;
+            }
+        };
+        let order = BrokerCommand::Market {
+            symbol: pos.symbol.clone(),
+            side: from_sizing_side(plan.new_side),
+            volume: plan.new_volume,
+            sl: plan.new_sl,
+            tp: plan.new_tp,
+            comment: "flip".into(),
+        };
+        match st
+            .engine
+            .rule_refusal(&order, &after, plan.new_risk_cash, plan.new_sl == 0.0)
+        {
+            Some(why) => {
+                if refused.is_empty() {
+                    refused = why;
+                }
+            }
+            None => {
+                chosen = Some(plan);
+                break;
+            }
+        }
+    }
+    let Some(plan) = chosen else {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "reverse_refused",
+                "detail": format!("Not reversed, and nothing was closed: {refused}"),
+            })),
+        )
+            .into_response();
     };
     if req.dry_run {
         return Json(json!({ "plan": plan })).into_response();
@@ -582,7 +689,7 @@ async fn position_flip(
                 "sell"
             };
             let msg = format!(
-                "Cannot reverse: another {open} on {} (#{}) is open and hedging is off. Close it first or turn on hedging in Settings, Risk and safety.",
+                "Cannot reverse: another {open} on {} (#{}) is open and hedging is off. Close it first, or allow hedging in Settings.",
                 pos.symbol, blocker.ticket
             );
             return (
@@ -667,7 +774,7 @@ async fn position_flip(
     }
     let open_res = st
         .engine
-        .mutate(MutateRequest {
+        .one_click(MutateRequest {
             client_mutation_id: format!("flip-open-{}-{}", ticket, now_ms()),
             command: BrokerCommand::Market {
                 symbol: pos.symbol.clone(),
@@ -689,7 +796,7 @@ async fn position_flip(
             StatusCode::CONFLICT,
             Json(json!({
                 "error": "reverse_open_failed",
-                "detail": format!("Reverse leg failed: {e}"),
+                "detail": format!("Your trade was closed, but the other way was not opened: {e}"),
                 "plan": plan,
             })),
         )
@@ -1022,6 +1129,7 @@ async fn copier_preview(
             health.balance = eq;
             health.day_start_equity = eq;
             health.high_water_mark = eq;
+            health.day_end_high = eq;
         }
         match talyon_copier::plan_copy(
             &req.master,
@@ -1127,10 +1235,7 @@ mod tests {
         let resp = position_flip(
             State(st.clone()),
             Path(buy_ticket),
-            Json(FlipReq {
-                rr_multiple: 2.0,
-                dry_run: false,
-            }),
+            Json(FlipReq { dry_run: false }),
         )
         .await;
         assert_eq!(
@@ -1142,6 +1247,133 @@ mod tests {
         assert_eq!(snap.positions.len(), 1);
         assert_eq!(snap.positions[0].side, Side::Sell);
         assert_ne!(snap.positions[0].ticket, buy_ticket);
+        assert_eq!(
+            (snap.positions[0].sl, snap.positions[0].tp),
+            (0.0, 0.0),
+            "no rule asks for a stop or target, so none is added"
+        );
+    }
+
+    #[tokio::test]
+    async fn limits_in_money_are_kept_and_refuse_a_trade_that_could_break_them() {
+        let (st, _sim) = flip_harness(true).await;
+        let put = |sent: serde_json::Value| put_propguard(State(st.clone()), Json(sent));
+        let mut rules = json!({ "enabled": true, "preset_name": "Custom", "initial_balance": 10_000.0,
+            "max_daily_loss_pct": 0.0, "max_total_drawdown_pct": 0.0, "drawdown_kind": "static_initial",
+            "consistency_cap_pct": 50.0, "day_reset": "chicago",
+            "custom": { "daily_loss": 100.0, "total_loss": 400.0, "trail_day_end": true, "lock_at": 10_000.0, "highest_day_end": 10_300.0 } });
+        rules["initial_balance"] = json!(0.0);
+        assert_eq!(put(rules.clone()).await.status(), StatusCode::BAD_REQUEST);
+        assert!(
+            !st.engine.settings().prop_guard.enabled,
+            "nothing was saved"
+        );
+        rules["initial_balance"] = json!(10_000.0);
+        assert_eq!(put(rules).await.status(), StatusCode::OK);
+        // The day's limit is the nearer one: 9,900 against 10,300 - 400.
+        let status = st.engine.prop_guard_status();
+        assert_eq!(
+            (status.floor, status.total_buffer_cash),
+            (Some(9_900.0), 100.0)
+        );
+        let buy = |id: &str, risk: f64| MutateRequest {
+            client_mutation_id: id.into(),
+            command: BrokerCommand::Market {
+                symbol: "XAUUSD".into(),
+                side: Side::Buy,
+                volume: 0.01,
+                sl: 3790.0,
+                tp: 0.0,
+                comment: String::new(),
+            },
+            risk_cash: Some(risk),
+        };
+        let refused = st.engine.mutate(buy("too-much", 150.0)).await.unwrap_err();
+        assert!(refused.to_string().contains("daily loss"), "{refused}");
+        assert!(st.engine.mutate(buy("fits", 11.0)).await.unwrap().ok);
+
+        // An app from before these saves the page: they stay.
+        let mut old = serde_json::to_value(st.engine.settings().prop_guard).unwrap();
+        old.as_object_mut().unwrap().remove("custom");
+        old.as_object_mut().unwrap().remove("day_reset");
+        assert_eq!(put(old).await.status(), StatusCode::OK);
+        let kept = st.engine.settings().prop_guard;
+        assert_eq!(kept.custom.unwrap().daily_loss, 100.0);
+        assert_eq!(kept.day_reset, talyon_propguard::DayReset::Chicago);
+
+        let best = st.engine.prop_guard_best_day().await.unwrap().unwrap();
+        assert_eq!((best.cap_pct, best.best), (50.0, 0.0));
+        _sim.deals_time_out(true);
+        assert!(
+            st.engine.prop_guard_best_day().await.is_err(),
+            "a history not read is not an empty one"
+        );
+    }
+
+    #[tokio::test]
+    async fn flip_follows_a_stop_rule_or_says_no_before_closing() {
+        let (st, _sim) = flip_harness(false).await;
+        let seed = |id: &str, sl: f64| MutateRequest {
+            client_mutation_id: id.into(),
+            command: BrokerCommand::Market {
+                symbol: "XAUUSD".into(),
+                side: Side::Buy,
+                volume: 0.05,
+                sl,
+                tp: 0.0,
+                comment: String::new(),
+            },
+            risk_cash: None,
+        };
+        let flip = |ticket| {
+            position_flip(
+                State(st.clone()),
+                Path(ticket),
+                Json(FlipReq { dry_run: false }),
+            )
+        };
+        assert!(st.engine.one_click(seed("bare", 0.0)).await.unwrap().ok);
+        st.engine.refresh_snapshot().await.unwrap();
+        let bare = st.engine.snapshot().unwrap().positions[0].ticket;
+        let rule = crate::rulebook::from_legacy(
+            &serde_json::from_value(json!({ "require_stop": true })).unwrap(),
+            0,
+        )
+        .remove(0);
+        st.engine.rulebook_add(rule).unwrap();
+
+        // The rule needs a stop and the trade never had one: refused, and still open.
+        assert_eq!(flip(bare).await.status(), StatusCode::CONFLICT);
+        st.engine.refresh_snapshot().await.unwrap();
+        assert_eq!(st.engine.snapshot().unwrap().positions[0].ticket, bare);
+
+        // With a stop of its own, the new trade takes the same distance.
+        st.engine
+            .mutate(MutateRequest {
+                client_mutation_id: "close-bare".into(),
+                command: BrokerCommand::ClosePosition {
+                    ticket: bare,
+                    volume: None,
+                },
+                risk_cash: None,
+            })
+            .await
+            .unwrap();
+        st.engine.refresh_snapshot().await.unwrap();
+        assert!(
+            st.engine
+                .one_click(seed("stopped", 3790.0))
+                .await
+                .unwrap()
+                .ok
+        );
+        st.engine.refresh_snapshot().await.unwrap();
+        let stopped = st.engine.snapshot().unwrap().positions[0].ticket;
+        assert_eq!(flip(stopped).await.status(), StatusCode::OK);
+        let now = st.engine.snapshot().unwrap().positions[0].clone();
+        assert_eq!(now.side, Side::Sell);
+        assert!(now.sl > now.price_open, "{now:?}");
+        assert_eq!(now.tp, 0.0);
     }
 
     #[tokio::test]
@@ -1174,10 +1406,7 @@ mod tests {
         let resp = position_flip(
             State(st.clone()),
             Path(first_ticket),
-            Json(FlipReq {
-                rr_multiple: 2.0,
-                dry_run: false,
-            }),
+            Json(FlipReq { dry_run: false }),
         )
         .await;
         assert_eq!(resp.status(), StatusCode::CONFLICT);

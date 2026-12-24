@@ -78,6 +78,9 @@ object ReplayLearning {
         return out
     }
 
+    /** Decimals that keep a distance readable: 0.00025 on EURUSD, 1.250 on USDJPY, 12.40 on gold. */
+    internal fun distanceDecimals(price: Double): Int = when { price < 20 -> 5; price < 500 -> 3; else -> 2 }
+
     private fun estimateAtr(bars: List<CoreBar>, upTo: Int, period: Int = 14): Double {
         val end = min(bars.size - 1, upTo)
         if (end < 0) return 0.0
@@ -100,6 +103,8 @@ object ReplayLearning {
         entryIndex: Int?,
         exitIndex: Int?,
         events: List<MarketStructureEvent>,
+        /** The market's own decimals; guessed from its price when they are not known. */
+        digits: Int = distanceDecimals(review.entry),
     ): Summary? {
         if (bars.isEmpty() || entryIndex == null || entryIndex !in bars.indices) return null
         val endIdx = if (exitIndex != null && exitIndex >= entryIndex) min(exitIndex, bars.lastIndex) else bars.lastIndex
@@ -178,32 +183,16 @@ object ReplayLearning {
         }
         val topMissed = missed.sortedByDescending { it.followThroughPts }.take(3)
 
+        fun far(v: Double) = String.format(java.util.Locale.UK, "%.${digits.coerceIn(0, 8)}f", v)
+        val kept = String.format(java.util.Locale.UK, "%.0f%%", capture)
         val lesson = when {
-            stopHunt -> String.format(
-                java.util.Locale.UK,
-                "Stop-hunt check: after closing at a loss, price moved +%.2f pts in your direction.",
-                postBestFromEntry,
-            )
-            !lost && leftOnTable > max(atr * 1.2, abs(realized) * 0.6) -> String.format(
-                java.util.Locale.UK,
-                "Left on the table: price continued +%.2f pts past your exit. A partial runner could have captured more.",
-                leftOnTable,
-            )
-            !lost && avoidedReversal > atr -> String.format(
-                java.util.Locale.UK,
-                "Well-timed exit: captured %.0f%% of peak move before price reversed %.2f pts against you.",
-                capture, avoidedReversal,
-            )
-            lost && mfe >= atr * 1.2 -> String.format(
-                java.util.Locale.UK,
-                "Round-trip trade: ran +%.2f pts in favour before closing red. Breakeven at +1R would have protected it.",
-                mfe,
-            )
-            else -> String.format(
-                java.util.Locale.UK,
-                "Peak gain +%.2f pts vs %.2f pts drawdown heat (%.0f%% captured).",
-                mfe, mae, capture,
-            )
+            stopHunt -> "You were taken out at a loss, then price went ${far(postBestFromEntry)} your way. A wider stop, or waiting for the sweep first, could have kept you in."
+            !lost && leftOnTable > max(atr * 1.2, abs(realized) * 0.6) ->
+                "Price ran ${far(leftOnTable)} further your way after you got out. Leaving part of the trade on with a trailing stop would have caught some of it."
+            !lost && avoidedReversal > atr -> "Good exit. You kept $kept of the best move, then price turned ${far(avoidedReversal)} against you."
+            lost && mfe >= atr * 1.2 -> "This trade was ${far(mfe)} in profit before it lost. Moving the stop to breakeven on the way would have protected it."
+            lost -> "It went ${far(mfe)} your way at best and ${far(mae)} against you."
+            else -> "It went ${far(mfe)} your way at best and ${far(mae)} against you. You kept $kept of the best move."
         }
 
         return Summary(

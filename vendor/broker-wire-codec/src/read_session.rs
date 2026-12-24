@@ -83,6 +83,15 @@ fn account_valid(account: AccountState, login: u64) -> Result<()> {
     }
     Ok(())
 }
+/// Broker clock minus UTC, in seconds.
+#[cfg(any(test, target_arch = "wasm32"))]
+fn offset(synchronized: &SynchronizedState) -> Result<i64> {
+    synchronized
+        .server_timezone_minutes
+        .filter(|minutes| (-840..=840).contains(minutes))
+        .map(|minutes| i64::from(minutes) * 60)
+        .ok_or_else(|| error("native server timezone is missing"))
+}
 impl NativeReadSession {
     /// Create a new session in the `"initial"` phase after validating the
     /// canonical decimal `login`, password size, and `profile_json`.
@@ -420,15 +429,27 @@ impl NativeReadSession {
                             if message.payload.first() == Some(&7) {
                                 prices.sync_catalog(&observed.symbols()?)?;
                             }
-                            if let crate::updates::Update::Account(accounts) =
-                                crate::updates::decode_update(&message.payload)?
-                            {
-                                for updated in accounts {
-                                    account_valid(updated, this.login)?;
-                                    read_only |= updated.is_read_only();
-                                    account = updated;
-                                    synchronized.account = updated;
+                            match crate::updates::decode_update(&message.payload)? {
+                                crate::updates::Update::Account(accounts) => {
+                                    for updated in accounts {
+                                        account_valid(updated, this.login)?;
+                                        read_only |= updated.is_read_only();
+                                        account = updated;
+                                        synchronized.account = updated;
+                                    }
                                 }
+                                // A closed trade carries the new balance; the broker
+                                // sends no account update for it.
+                                crate::updates::Update::Positions(changes) => {
+                                    for (balance, credit) in
+                                        changes.iter().filter_map(|change| change.balance)
+                                    {
+                                        account.balance = balance;
+                                        account.credit = credit;
+                                        account_valid(account, this.login)?;
+                                    }
+                                }
+                                _ => {}
                             }
                         }
                         if matches!(message.command, 50 | 51) && prices.has_catalog()? {
@@ -665,6 +686,66 @@ impl NativeReadSession {
             let projection = prices.json()?;
             Ok((state, projection))
         })
+    }
+    #[cfg(any(test, target_arch = "wasm32"))]
+    fn desk(&self) -> Result<crate::browser_desk::Desk<'_>> {
+        let State::Ready {
+            account,
+            synchronized,
+            observed,
+            prices,
+            ..
+        } = &self.state
+        else {
+            return Err(error("native account not synchronized"));
+        };
+        let (symbols, orders, positions) = observed.records()?;
+        Ok(crate::browser_desk::Desk {
+            account: *account,
+            mode: self.profile.account_mode(self.login)?,
+            server: self.profile.server(),
+            terms: synchronized
+                .terms
+                .as_ref()
+                .ok_or_else(|| error("native account terms missing"))?,
+            offset_seconds: offset(synchronized)?,
+            symbols,
+            orders,
+            positions,
+            prices: prices.quoted(),
+        })
+    }
+    /// The account as the engine writes it: money worked out, times in UTC.
+    /// A failure here says what cannot be worked out and leaves the session open.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn desk_snapshot_json(&self, now_ms: i64, only: &[String]) -> Result<String> {
+        Ok(self.desk()?.snapshot(now_ms, only)?.to_string())
+    }
+    /// Ids of the markets to follow so that these names, and every open trade, can be valued.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn desk_follow(&self, names: &[String]) -> Result<Vec<i32>> {
+        Ok(self
+            .desk()?
+            .follow(names, crate::browser_deals::MAX_SUBSCRIPTIONS))
+    }
+    /// Prices that moved since the last call, in UTC.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn take_desk_ticks_json(&mut self) -> Result<String> {
+        let State::Ready {
+            synchronized,
+            prices,
+            ..
+        } = &mut self.state
+        else {
+            return Err(error("native quote prices not synchronized"));
+        };
+        let offset = offset(synchronized)?;
+        let rows = prices
+            .take_changed()
+            .into_iter()
+            .map(|(name, price)| crate::browser_desk::tick(&name, price, offset))
+            .collect();
+        Ok(serde_json::Value::Array(rows).to_string())
     }
     /// Serialize the current account balance, credit, leverage, trade flags,
     /// and read-only status to JSON.

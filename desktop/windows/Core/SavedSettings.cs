@@ -143,6 +143,13 @@ public sealed class SavedSettings
             {
                 Amount("account_risk_cap_pct", "Risk cap %", 100),
                 Amount("signal_daily_loss_pct", "Daily loss stop %", 100),
+                new Setting("currency_exposure_cap_pct", "Risk on one currency %", SettingKind.Amount) { Max = 100, Missing = 0 },
+                new Setting("account_max_leverage", "Largest total position (times equity)", SettingKind.Amount) { Max = 500, Missing = 0 },
+                Toggle("allow_hedging", "Allow a buy and a sell of one market at once (hedging)"),
+            }),
+            new("Strategy checks", "Compares each automatic strategy’s live trades with its backtest. When live results fall well below it, the strategy switches to Alert and says why.", new[]
+            {
+                Toggle("drift_monitor.enabled", "Pause strategies that drift from their backtest"),
             }),
             new("Auto breakeven", "Moves the stop to entry, plus the lock, once a trade is this far ahead. Applies to every market without its own rule.", new[]
             {
@@ -160,6 +167,12 @@ public sealed class SavedSettings
                 Amount("default_rules.trailing.step_pips", "Step (pips)"),
             }),
             new("Layering", "Adds more trades to a position, one of two ways. Adding on pullbacks averages into a trade that is going against you. Applies to every market without its own rule.", layering),
+            new("Close all when in profit", "Closes every open trade once together they are up this much, after swap and commission. 0 means not used; with both set, whichever comes first.", new[]
+            {
+                Toggle("close_in_profit.enabled", "Close all once in profit"),
+                new Setting("close_in_profit.target_cash", "Target (account currency)", SettingKind.Amount) { Missing = 0 },
+                new Setting("close_in_profit.target_pct", "Target (% of equity)", SettingKind.Amount) { Max = 100, Missing = 0 },
+            }),
             new("Daily target", "Bank the day once it is up this much. It counts open profit, and once reached it holds for the rest of the broker day.", new[]
             {
                 Toggle("daily_target.enabled", "Daily target on"),

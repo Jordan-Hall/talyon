@@ -303,6 +303,65 @@ pub struct CloseInProfitRule {
     pub symbol: String,
 }
 
+/// Opt-in live AI trade supervision and correlated portfolio heat guard.
+///
+/// Off by default for safety: no AI exit action or portfolio heat block runs
+/// unless the trader explicitly enables it. Even when enabled, AI Dynamic Exit
+/// is strictly gated by both the model's `evidence_gate` (`PASS`) and the
+/// symbol's post-settlement `LiveDriftGuard` (`!= DemotedWait`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AiManagementRule {
+    /// Master opt-in switch for bar-close AI Dynamic Exit supervision. Off by default.
+    pub enabled: bool,
+    /// When `false` (default), AI Dynamic Exit emits advisory alerts only and sends
+    /// zero broker mutations. Set `true` (with the engine armed) to allow monotonic
+    /// SL tightening, partial take-profit, runner extension, or regime-flip exits.
+    pub allow_broker_mutations: bool,
+    /// Minimum closed-bar timeframe on which AI Dynamic Exit evaluates (default `"M15"`).
+    pub min_timeframe: String,
+    /// Opt-in quadratic correlated portfolio heat check (`PortfolioRiskAllocator`)
+    /// during entry admission. Off by default.
+    pub enforce_portfolio_heat_cap: bool,
+    /// Maximum correlated portfolio heat (`sqrt(w^T Sigma w)`) in % of equity when
+    /// `enforce_portfolio_heat_cap` is enabled (`0.0` uses the equity-tier default).
+    pub max_portfolio_heat_pct: f64,
+}
+
+impl Default for AiManagementRule {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            allow_broker_mutations: false,
+            min_timeframe: "M15".into(),
+            enforce_portfolio_heat_cap: false,
+            max_portfolio_heat_pct: 4.0,
+        }
+    }
+}
+
+impl AiManagementRule {
+    pub fn parsed_min_tf(&self) -> crate::timeframe::Timeframe {
+        crate::timeframe::Timeframe::parse(&self.min_timeframe)
+            .unwrap_or(crate::timeframe::Timeframe::M15)
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if !(0.0..=100.0).contains(&self.max_portfolio_heat_pct)
+            || !self.max_portfolio_heat_pct.is_finite()
+        {
+            return Err("ai_management.max_portfolio_heat_pct must be between 0 and 100".into());
+        }
+        if crate::timeframe::Timeframe::parse(&self.min_timeframe).is_none() {
+            return Err(format!(
+                "ai_management.min_timeframe '{}' is not a valid timeframe",
+                self.min_timeframe
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct SymbolRules {
@@ -348,6 +407,11 @@ pub struct Settings {
     /// currency (e.g., 5.50 USD on a $100 account). Zero turns it off.
     #[serde(default)]
     pub max_trade_risk_cash: f64,
+    /// The same ceiling as a share of equity: a new trade whose stop would
+    /// lose more than this % is refused, even at the broker's smallest lot,
+    /// which the percentage sizing otherwise allows. Zero turns it off.
+    #[serde(default)]
+    pub max_trade_risk_pct: f64,
     /// No new signal entries once equity is this % below where the day
     /// started. Zero turns it off, which is the default.
     pub signal_daily_loss_pct: f64,
@@ -467,6 +531,9 @@ pub struct Settings {
     /// Multi-tenant Brand-Managed + User BYOK market-data provider keys (Brand > BYOK > 0-key fallback).
     #[serde(default)]
     pub data_providers: crate::data_providers::DataProviderKeysConfig,
+    /// Opt-in live AI Dynamic Exit supervision & correlated portfolio heat guard (off by default).
+    #[serde(default)]
+    pub ai_management: AiManagementRule,
 }
 
 pub use crate::markup::config::MarkupConfig;
@@ -509,6 +576,7 @@ impl Default for Settings {
             currency_exposure_cap_pct: 0.0,
             account_max_leverage: 0.0,
             max_trade_risk_cash: 0.0,
+            max_trade_risk_pct: 0.0,
             signal_daily_loss_pct: 0.0,
             risk_override: Default::default(),
             auto_cull: Default::default(),
@@ -534,6 +602,7 @@ impl Default for Settings {
             execution_presets: Vec::new(),
             copier_rules: Vec::new(),
             data_providers: crate::data_providers::DataProviderKeysConfig::default(),
+            ai_management: AiManagementRule::default(),
         }
     }
 }
@@ -551,6 +620,7 @@ impl Settings {
     /// lands on gold rather than on silence. A channel that trades something else
     /// still says so in its own config or in the message itself.
     pub fn normalize(&mut self) {
+        self.prop_guard.settle();
         for c in self.signal_channels.iter_mut() {
             if c.default_symbol.trim().is_empty() {
                 c.default_symbol = "XAUUSD".into();
@@ -611,6 +681,7 @@ impl Settings {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        self.prop_guard.check()?;
         if self.symbols.len() > 100
             || self.symbols.iter().any(|s| {
                 s.is_empty()
@@ -656,8 +727,12 @@ impl Settings {
         }
         self.risk_override.validate()?;
         self.reversal_guard.validate()?;
+        self.ai_management.validate()?;
         if !(0.0..=100.0).contains(&self.account_risk_cap_pct) {
             return Err("account_risk_cap_pct must be between 0 and 100".into());
+        }
+        if !(0.0..=100.0).contains(&self.max_trade_risk_pct) {
+            return Err("max_trade_risk_pct must be between 0 and 100".into());
         }
         if !(0.0..=100.0).contains(&self.correlated_exposure_cap_pct) {
             return Err("correlated_exposure_cap_pct must be between 0 and 100".into());

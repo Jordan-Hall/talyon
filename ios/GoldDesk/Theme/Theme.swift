@@ -1,6 +1,5 @@
 import DeskKit
 import SwiftUI
-import UIKit
 
 // docs/DESIGN.md on iOS. Every value comes from design/tokens.json through the
 // generated Tokens.swift; nothing here is a colour or size literal of its own.
@@ -10,32 +9,28 @@ import UIKit
 // its on-colours, picked by the target's GDBrandId, so a new client is
 // configuration and assets, never a code change.
 
-extension UIColor {
-    /// A colour from 0xRRGGBB.
-    convenience init(rgb: RGBHex) {
-        self.init(red: CGFloat((rgb >> 16) & 0xFF) / 255, green: CGFloat((rgb >> 8) & 0xFF) / 255,
-                  blue: CGFloat(rgb & 0xFF) / 255, alpha: 1)
-    }
-}
-
 enum Theme {
-    /// This build's brand, from its Info.plist. It never changes while the app runs.
+    /// This build's brand: from its Info.plist, or the desktop engine's on a Mac. It never changes while the app runs.
+    #if os(iOS)
     static let brand = Brand(info: Bundle.main.infoDictionary ?? [:])
+    #else
+    static let brand = DesktopBrandProfile.active.brand
+    #endif
 
     /// Blue/orange instead of green/red, light yellow caution and magenta
-    /// alarm, for red-green colour blindness. Set on the Engine page and read
+    /// alarm, for red-green colour blindness. Set in Settings, Appearance, and read
     /// whenever a colour is drawn; nothing carries meaning in hue alone either way.
     static let colourBlindKey = "colourBlind"
     static var colourBlind: Bool { UserDefaults.standard.bool(forKey: colourBlindKey) }
 
     /// A colour that follows the light or dark theme.
     static func dynamic(dark: RGBHex, light: RGBHex) -> Color {
-        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: dark) : UIColor(rgb: light) })
+        Color(themed: { $0 ? dark : light })
     }
 
     /// A colour that follows the theme and the colour-blind setting.
     private static func palette(_ pick: @escaping (_ dark: Bool, _ colourBlind: Bool) -> RGBHex) -> Color {
-        Color(uiColor: UIColor { UIColor(rgb: pick($0.userInterfaceStyle == .dark, Theme.colourBlind)) })
+        Color(themed: { pick($0, Theme.colourBlind) })
     }
 
     // MARK: ground and text
@@ -122,8 +117,12 @@ enum Theme {
         static let pill = CGFloat(Tokens.Radius.pill)
     }
 
-    /// The smallest thing a thumb is asked to hit, in points (docs/DESIGN.md: 44 pt on iOS).
+    /// The smallest thing a thumb is asked to hit, in points (docs/DESIGN.md: 44 pt on iOS). A pointer needs less.
+    #if os(iOS)
     static let minTap: CGFloat = 44
+    #else
+    static let minTap: CGFloat = 32
+    #endif
 }
 
 // MARK: - type

@@ -30,6 +30,25 @@ class HubToEngineTest {
         assertEquals(0, server.requestCount)
     }
 
+    @Test fun aLateCloseStillReachesTheEngineMarkedLate() = runBlocking {
+        server.start()
+        EngineService.state.value = PhoneEngine(true, server.port, "t")
+        HubToEngine.resetCache()
+        val json = "application/json"
+        server.enqueue(MockResponse().setHeader("content-type", json).setBody("""{"signal_channels":[{"id":-1001,"name":"Pro Signals","mode":"auto"}]}"""))
+        repeat(2) { server.enqueue(MockResponse().setHeader("content-type", json).setBody("""{"outcome":"managed"}""")) }
+        val close = signal(now - 17 * 60_000).copy(kind = "management", text = "Close trade")
+        assertTrue(HubToEngine.deliver(close, now))
+        server.takeRequest()
+        assertTrue(server.takeRequest().body.readUtf8().contains("\"late\":true"))
+        // On time: not marked.
+        assertTrue(HubToEngine.deliver(close.copy(messageId = 43, atMs = now), now))
+        assertFalse(server.takeRequest().body.readUtf8().contains("late"))
+        // A day old, or an edit: history.
+        assertFalse(HubToEngine.deliver(close.copy(atMs = now - 25 * 60 * 60_000), now))
+        assertFalse(HubToEngine.deliver(close.copy(edited = true), now))
+    }
+
     @Test fun aNewChannelIsAddedAsNotifyThenTheMessageGoesIn() = runBlocking {
         server.start()
         EngineService.state.value = PhoneEngine(true, server.port, "t")
@@ -69,6 +88,29 @@ class HubToEngineTest {
         assertTrue(put, put.contains("\"max_layers\":3"))
         assertTrue(put, put.contains("\"mode\":\"notify\""))
         assertFalse(put, put.contains("\"mode\":\"auto\""))
+    }
+
+    @Test fun aChannelWithoutItsReaderGetsItBeforeItsFirstMessageAndOnlyOnce() = runBlocking {
+        server.start()
+        EngineService.state.value = PhoneEngine(true, server.port, "t")
+        val json = "application/json"
+        HubToEngine.resetCache()
+        val had = """{"signal_channels":[{"id":-1001,"name":"Pro Signals","mode":"auto","sources":["premium"],"dialect":{"watch_only":false}}]}"""
+        // Already on the engine (one read), then the reader's read and write, then the message.
+        repeat(3) { server.enqueue(MockResponse().setHeader("content-type", json).setBody(had)) }
+        repeat(2) { server.enqueue(MockResponse().setHeader("content-type", json).setBody("""{"outcome":"placed"}""")) }
+        val setup = kotlinx.serialization.json.Json.parseToJsonElement("""{"dialect":{"reader":"smc_split"}}""") as kotlinx.serialization.json.JsonObject
+        assertTrue(HubToEngine.deliver(signal(now), now, setup = { setup }))
+        assertEquals("GET", server.takeRequest().method)
+        assertEquals("GET", server.takeRequest().method)
+        val put = server.takeRequest()
+        assertEquals("PUT", put.method)
+        val body = put.body.readUtf8()
+        assertTrue(body, body.contains("\"reader\":\"smc_split\""))
+        assertTrue(body, body.contains("\"mode\":\"auto\""))
+        assertEquals("/signals/inbound", server.takeRequest().path)
+        assertTrue(HubToEngine.deliver(signal(now).copy(messageId = 43), now, setup = { setup }))
+        assertEquals("/signals/inbound", server.takeRequest().path)
     }
 
     @Test fun aForumTopicGoesInAsPostedForTheEngineToFindItsChannel() = runBlocking {

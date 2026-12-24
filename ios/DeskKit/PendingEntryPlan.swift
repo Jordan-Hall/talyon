@@ -23,7 +23,7 @@ public struct PendingEntryPlan {
               volume.isFinite, volume >= spec.volumeMin, volume <= spec.volumeMax,
               abs((volume - spec.volumeMin) / spec.volumeStep - ((volume - spec.volumeMin) / spec.volumeStep).rounded()) < 0.000001,
               entry.isFinite, entry > 0, stopLimit.isFinite, stopLimit >= 0,
-              stopLoss.isFinite, stopLoss > 0, takeProfit.isFinite, takeProfit >= 0,
+              stopLoss.isFinite, stopLoss >= 0, takeProfit.isFinite, takeProfit >= 0,
               spec.stopsLevelPoints >= 0, expiry == 0 || (expiry > now && expiry <= 4102444800) else {
             throw PendingEntryProblem("Choose valid pending-order prices, expiry and broker lot limits.")
         }
@@ -42,14 +42,16 @@ public struct PendingEntryPlan {
             throw PendingEntryProblem("The trigger is on the wrong side or inside the broker's minimum distance.")
         }
         for level in limited ? [entry, fill] : [entry] {
-            guard (level - stopLoss) * sign > 0, (level - stopLoss) * sign + 1e-9 >= minimum,
+            guard stopLoss == 0 || ((level - stopLoss) * sign > 0 && (level - stopLoss) * sign + 1e-9 >= minimum),
                   takeProfit == 0 || ((takeProfit - level) * sign > 0 && (takeProfit - level) * sign + 1e-9 >= minimum) else {
             throw PendingEntryProblem("The trigger, stop or target is on the wrong side or inside the broker's minimum distance.")
             }
         }
+        guard stopLoss > 0 || !limited else { throw PendingEntryProblem("A stop-limit order needs a stop.") }
         let riskEntry = limited ? (buy ? max(entry, fill) : min(entry, fill)) : entry
-        let risk = abs(riskEntry - stopLoss) / spec.tickSize * spec.tickValue * volume
-        guard risk.isFinite, risk > 0 else { throw PendingEntryProblem("Risk could not be calculated for this pending order.") }
+        // With no stop there is no set risk to state; 0 says so.
+        let risk = stopLoss == 0 ? 0 : abs(riskEntry - stopLoss) / spec.tickSize * spec.tickValue * volume
+        guard risk.isFinite, stopLoss == 0 || risk > 0 else { throw PendingEntryProblem("Risk could not be calculated for this pending order.") }
         self.symbol = symbol; self.orderType = orderType; self.volume = volume; self.entry = entry; self.stopLimit = stopLimit
         self.stopLoss = stopLoss; self.takeProfit = takeProfit; self.expiry = expiry
         side = buy ? "buy" : "sell"; self.fill = fill; riskCash = risk
@@ -57,7 +59,7 @@ public struct PendingEntryPlan {
 
     public func command() throws -> Data {
         try JSONSerialization.data(withJSONObject: ["type": "pending", "symbol": symbol, "kind": orderType, "volume": volume,
-            "price": entry, "stop_limit": stopLimit, "sl": stopLoss, "tp": takeProfit, "expiry": expiry, "comment": "rn-reviewed"], options: [.sortedKeys])
+            "price": entry, "stop_limit": stopLimit, "sl": stopLoss, "tp": takeProfit, "expiry": expiry, "comment": "rn-reviewed"] as [String: Any], options: [.sortedKeys])
     }
 }
 

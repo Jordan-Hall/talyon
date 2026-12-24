@@ -90,6 +90,8 @@ data class Protections(
     val accountMaxLeverage: Double = 0.0,
     /** Hard cash cap on any single trade's stop-loss risk in account currency; 0 is off. */
     val maxTradeRiskCash: Double = 0.0,
+    /** The same cap as a % of equity; 0 is off. */
+    val maxTradeRiskPct: Double = 0.0,
     /** No new signal or strategy entries once the day is down this %; 0 is off. */
     val signalDailyLossPct: Double = 0.0,
     /** False: an entry against an open trade on the same symbol is refused, or waits for you. */
@@ -146,6 +148,7 @@ object ProtectionsJson {
             currencyExposureCapPct = num(settings["currency_exposure_cap_pct"]) ?: d.currencyExposureCapPct,
             accountMaxLeverage = num(settings["account_max_leverage"]) ?: d.accountMaxLeverage,
             maxTradeRiskCash = num(settings["max_trade_risk_cash"]) ?: d.maxTradeRiskCash,
+            maxTradeRiskPct = num(settings["max_trade_risk_pct"]) ?: d.maxTradeRiskPct,
             signalDailyLossPct = num(settings["signal_daily_loss_pct"]) ?: d.signalDailyLossPct,
             allowHedging = bool(settings["allow_hedging"]) ?: d.allowHedging,
             forbidHedging = bool(settings["forbid_hedging"]) ?: d.forbidHedging,
@@ -173,6 +176,7 @@ object ProtectionsJson {
         out["currency_exposure_cap_pct"] = JsonPrimitive(p.currencyExposureCapPct.coerceIn(0.0, 100.0))
         out["account_max_leverage"] = JsonPrimitive(p.accountMaxLeverage.coerceIn(0.0, 500.0))
         out["max_trade_risk_cash"] = JsonPrimitive(p.maxTradeRiskCash.coerceAtLeast(0.0))
+        out["max_trade_risk_pct"] = JsonPrimitive(p.maxTradeRiskPct.coerceIn(0.0, 100.0))
         out["signal_daily_loss_pct"] = JsonPrimitive(p.signalDailyLossPct.coerceIn(0.0, 100.0))
         out["allow_hedging"] = JsonPrimitive(p.allowHedging)
         out["forbid_hedging"] = JsonPrimitive(p.forbidHedging)

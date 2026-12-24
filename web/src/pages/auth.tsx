@@ -1,19 +1,23 @@
 // Sign in, the second sign-in step, create an account, what comes next, and
 // reset a password. The same accounts as the brand's apps: one login works in both.
 
-import { useEffect, useId, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 
 import "./auth.css";
-import { siteOf, type Challenge, type MfaMethod } from "../api/types";
+import { isHouse } from "../brand/house";
+import { SitePage } from "../site/SitePage";
+import mark from "../site/img/mark-dark.webp";
+import { siteOf, type Challenge, type MfaMethod, type SignInResult } from "../api/types";
 import { useApp } from "../app/context";
 import { takeReturn } from "../app/return-to";
 import { Link, navigate } from "../app/router";
 import { ErrorNote, Notice, useSubmit } from "../ui/ui";
+import { SocialSignIn } from "./social";
 
 const MIN_PASSWORD = 10;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** The sign-in pages: one narrow column, with room beside it on a wide screen. */
+/** The sign-in pages: the form, with the setting-up notes beside it on a wide screen. */
 function AuthPage({ title, intro, aside, children }: { title: string; intro?: ReactNode; aside?: ReactNode; children: ReactNode }) {
   const { brand } = useApp();
   const box = useRef<HTMLDivElement>(null);
@@ -23,14 +27,21 @@ function AuthPage({ title, intro, aside, children }: { title: string; intro?: Re
     box.current?.querySelector<HTMLInputElement>("input:not([type=radio])")?.focus();
   }, [title, brand]);
   return (
-    <section className={aside ? "auth has-aside" : "auth"} aria-labelledby="page-title">
-      <div className="auth-main" ref={box}>
-        <h1 id="page-title">{title}</h1>
-        {intro && <p className="auth-intro">{intro}</p>}
-        {children}
-      </div>
-      {aside && <aside className="auth-aside">{aside}</aside>}
-    </section>
+    <SitePage>
+      <section className={aside ? "st-wrap st-auth has-aside" : "st-wrap st-auth"} aria-labelledby="page-title">
+        <div className="st-auth-main" ref={box}>
+          <h1 id="page-title" className="st-h2">{title}</h1>
+          {intro && <p className="st-p">{intro}</p>}
+          {children}
+        </div>
+        {aside && (
+          <aside className="st-aside st-dark">
+            {isHouse(brand) && <img src={mark} alt="" width={1000} height={981} decoding="async" />}
+            {aside}
+          </aside>
+        )}
+      </section>
+    </SitePage>
   );
 }
 
@@ -96,20 +107,30 @@ const passwordProblem = (v: string) => {
 };
 const newPasswordHint = (v: string) => (v ? (passwordProblem(v) ?? "Long enough.") : `At least ${MIN_PASSWORD} characters. Three unrelated words work well.`);
 
-function Steps({ now }: { now: number }) {
+/** The four steps. `now` is the one in hand; a visitor signing in has none. */
+function Steps({ now }: { now?: number }) {
   const { brand } = useApp();
   const steps = [
-    [`Create your ${siteOf(brand).name} account`, "Your name, email and a password."],
-    ["Connect your MT5 account", "Use the broker you already have."],
-    ["Choose what to follow", "Turn on the signal channels and strategies you want."],
-    ["Arm it when you are ready", "Nothing trades until you do. Stops and targets sit with your broker."],
+    brand.registration === "open"
+      ? ["Make an account", "Your name, email and a password."]
+      : ["Get your login", `${siteOf(brand).name} gives these out.`],
+    ["Connect MT5, or don’t yet", "Use the broker you have, or stay on pretend money."],
+    ["Write your rules", "Two or three is plenty. You can skip this too."],
+    ["Switch trading on", "Nothing trades until you do."],
   ];
   return (
-    <ol className="auth-steps" aria-label="Getting set up">
+    <ol className="st-setup" aria-label="Getting set up">
       {steps.map(([name, text], i) => (
-        <li key={name} className={i < now ? "is-done" : i === now ? "is-now" : undefined} aria-current={i === now ? "step" : undefined}>
-          <strong>{name}</strong>
-          <span>{text}</span>
+        <li
+          key={name}
+          className={i === (now ?? 0) ? "is-now" : now !== undefined && i < now ? "is-done" : undefined}
+          aria-current={i === now ? "step" : undefined}
+        >
+          <span className="st-num">{i + 1}</span>
+          <div>
+            <strong>{name}</strong>
+            {text}
+          </div>
         </li>
       ))}
     </ol>
@@ -126,13 +147,13 @@ export function WelcomePage() {
       aside={<Steps now={1} />}
     >
       <div className="auth-next">
-        <Link to="/trade" className="button primary">
+        <Link to="/trade" className="st-btn">
           Connect your MT5 account
         </Link>
-        <Link to="/app" className="button">
+        <Link to="/app" className="st-btn2">
           Get the app
         </Link>
-        <Link to="/">Look around first</Link>
+        <Link to="/paper">Practise with pretend money first</Link>
       </div>
     </AuthPage>
   );
@@ -145,11 +166,11 @@ export function SignInPage() {
   const [password, setPassword] = useState("");
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const left = useLeft();
-  const { busy, error, submit } = useSubmit(async () => {
-    const result = await hub.signIn(email, password);
+  const next = useCallback((result: SignInResult) => {
     if (result.kind === "second-step") setChallenge(result.challenge);
     else navigate(takeReturn(), true);
-  });
+  }, []);
+  const { busy, error, submit } = useSubmit(async () => next(await hub.signIn(email, password)));
   const send = (e: FormEvent) => {
     e.preventDefault();
     left.all("email", "password");
@@ -159,8 +180,8 @@ export function SignInPage() {
   if (challenge) return <SecondStep challenge={challenge} email={email.trim()} onRestart={() => setChallenge(null)} />;
 
   return (
-    <AuthPage title="Sign in" intro={`The same login works on the ${name} website and in its apps.`}>
-      <form onSubmit={send} noValidate>
+    <AuthPage title="Welcome back" intro={`The same login works on the ${name} website and in its apps.`} aside={<Steps />}>
+      <form className="st-form" onSubmit={send} noValidate>
         <Box
           label="Email"
           type="email"
@@ -182,14 +203,15 @@ export function SignInPage() {
           <Link to="/reset-password">Forgot your password?</Link>
         </p>
         <ErrorNote message={error} />
-        <button className="primary" type="submit" disabled={busy}>
+        <button className="st-btn" type="submit" disabled={busy}>
           {busy ? "Signing in…" : "Sign in"}
         </button>
       </form>
-      <p className="auth-other">
+      <SocialSignIn onResult={next} />
+      <p className="st-p auth-other">
         {brand.registration === "open" ? (
           <>
-            New here? <Link to="/create-account">Create an account</Link>
+            New to {name}? <Link to="/create-account">Create an account</Link>
           </>
         ) : (
           `Need a login? Ask ${name} for one.`
@@ -220,12 +242,12 @@ function SecondStep({ challenge, email, onRestart }: { challenge: Challenge; ema
   });
   const hint: Record<MfaMethod, string> = {
     totp: "The 6-digit code your authenticator app shows now.",
-    email: `The 6-digit code we email to ${email}.`,
+    email: `The 6-digit code we email to ${email || "you"}.`,
     recovery: "One of the codes you saved when you turned on two-step sign-in. Each works once.",
   };
 
   return (
-    <AuthPage title="Confirm it is you" intro={`One more step to sign in as ${email}.`}>
+    <AuthPage title="Confirm it is you" intro={email ? `One more step to sign in as ${email}.` : "One more step to sign in."}>
       {challenge.methods.length > 1 && (
         <fieldset className="choices">
           <legend>How do you want to confirm?</legend>
@@ -248,14 +270,14 @@ function SecondStep({ challenge, email, onRestart }: { challenge: Challenge; ema
       )}
       {method === "email" && (
         <div className="stack">
-          <button type="button" onClick={() => sender.submit()} disabled={sender.busy}>
+          <button type="button" className="st-btn2" onClick={() => sender.submit()} disabled={sender.busy}>
             {sender.busy ? "Sending…" : sent ? "Send another code" : "Email me a code"}
           </button>
-          {sent && <Notice>We sent a code to {email}.</Notice>}
+          {sent && <Notice>We sent a code to {email || "the email on your account"}.</Notice>}
           <ErrorNote message={sender.error} />
         </div>
       )}
-      <form onSubmit={submit} noValidate>
+      <form className="st-form" onSubmit={submit} noValidate>
         <Box
           label={method === "recovery" ? "Recovery code" : "Code"}
           hint={hint[method]}
@@ -265,11 +287,11 @@ function SecondStep({ challenge, email, onRestart }: { challenge: Challenge; ema
           onValue={setCode}
         />
         <ErrorNote message={error} />
-        <button className="primary" type="submit" disabled={busy || !code.trim()}>
+        <button className="st-btn" type="submit" disabled={busy || !code.trim()}>
           {busy ? "Checking…" : "Continue"}
         </button>
       </form>
-      <p className="auth-other">
+      <p className="st-p auth-other">
         <button type="button" className="link" onClick={onRestart}>
           Back to sign in
         </button>
@@ -295,7 +317,7 @@ export function CreateAccountPage() {
     return (
       <AuthPage title="Create an account">
         <p>{name} gives out logins itself. Ask them for one, then sign in here or in the app.</p>
-        <Link to="/sign-in" className="button primary">
+        <Link to="/sign-in" className="st-btn">
           Go to sign in
         </Link>
       </AuthPage>
@@ -309,7 +331,7 @@ export function CreateAccountPage() {
   };
   return (
     <AuthPage title="Create your account" intro="Nothing trades until you say so." aside={<Steps now={0} />}>
-      <form noValidate onSubmit={send}>
+      <form className="st-form" noValidate onSubmit={send}>
         <Box label="Your name" autoComplete="name" value={fullName} onValue={setFullName} problem={left.seen("name", fullName.trim() ? null : "Enter your name.")} />
         <Box
           label="Email"
@@ -337,18 +359,18 @@ export function CreateAccountPage() {
           </p>
         )}
         <p className="auth-terms">
-          By creating an account you agree to our <Link to="/terms">Terms &amp; Anonymised Statistics</Link>. You can turn the statistics off in Account.
+          By creating an account you agree to our <Link to="/terms">terms</Link>, including anonymous statistics. You can turn those off in Account.
         </p>
-        <button className="primary" type="submit" disabled={busy}>
+        <button className="st-btn" type="submit" disabled={busy}>
           {busy ? "Creating your account…" : "Create account"}
         </button>
       </form>
-      <p className="auth-other">
+      <p className="st-p auth-other">
         Already have an account? <Link to="/sign-in">Sign in</Link>
       </p>
       <details className="auth-keep">
         <summary>What we keep about your broker account</summary>
-        <p>Its number and server, so {name} can match it to its broker records. We never ask for or keep your MT5 password.</p>
+        <p>Its number and server, so {name} can match it to its broker records. Your MT5 password is never sent to us in a form we can read, and we don’t keep it.</p>
       </details>
     </AuthPage>
   );
@@ -373,7 +395,7 @@ export function ResetPasswordPage() {
   if (step === "done") {
     return (
       <AuthPage title="Password changed" intro="Every device was signed out. Sign in with your new password.">
-        <Link to="/sign-in" className="button primary">
+        <Link to="/sign-in" className="st-btn">
           Sign in
         </Link>
       </AuthPage>
@@ -384,6 +406,7 @@ export function ResetPasswordPage() {
     return (
       <AuthPage title="Choose a new password" intro={`If ${email.trim()} has an account, we have emailed it an 8-digit code. It works for 20 minutes.`}>
         <form
+        className="st-form"
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
@@ -410,11 +433,11 @@ export function ResetPasswordPage() {
             problem={left.seen("password", passwordProblem(password))}
           />
           <ErrorNote message={reset.error} />
-          <button className="primary" type="submit" disabled={reset.busy}>
+          <button className="st-btn" type="submit" disabled={reset.busy}>
             {reset.busy ? "Saving…" : "Save new password"}
           </button>
         </form>
-        <p className="auth-other">
+        <p className="st-p auth-other">
           <button type="button" className="link" onClick={() => setStep("email")}>
             Use a different email or send a new code
           </button>
@@ -426,6 +449,7 @@ export function ResetPasswordPage() {
   return (
     <AuthPage title="Reset your password" intro="We will email you a code to choose a new one.">
       <form
+        className="st-form"
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
@@ -435,11 +459,11 @@ export function ResetPasswordPage() {
       >
         <Box label="Email" type="email" autoComplete="username" value={email} onValue={setEmail} problem={left.seen("email", emailProblem(email))} />
         <ErrorNote message={ask.error} />
-        <button className="primary" type="submit" disabled={ask.busy}>
+        <button className="st-btn" type="submit" disabled={ask.busy}>
           {ask.busy ? "Sending…" : "Email me a code"}
         </button>
       </form>
-      <p className="auth-other">
+      <p className="st-p auth-other">
         <Link to="/sign-in">Back to sign in</Link>
       </p>
     </AuthPage>

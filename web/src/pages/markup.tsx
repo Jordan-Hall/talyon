@@ -8,7 +8,6 @@ import {
 } from "../api/markup";
 import { HubError, Problem } from "../api/http";
 import { useApp } from "../app/context";
-import { Link } from "../app/router";
 import {
   ErrorNote,
   Field,
@@ -18,6 +17,7 @@ import {
   useLoad,
   useSubmit,
 } from "../ui/ui";
+import { usePath } from "../app/router";
 import { DEFAULT_MARKET } from "../trading/markets";
 
 const TIMEFRAMES = ["M1", "M5", "M15", "M30", "H1", "H4", "D1"];
@@ -76,10 +76,6 @@ export function SharedChartsPage() {
       title="Shared charts"
       intro="Share chart drawings with your brand or followers. Broker positions and account balances stay private."
     >
-      <p>
-        <Link to="/chart">Broker chart</Link> ·{" "}
-        <Link to="/scripts">Chart scripts</Link>
-      </p>
       <div className="library-layout">
         <div>
           {charts.state === "ready" && charts.value.length === 0 && (
@@ -640,6 +636,25 @@ export function ScriptsPage() {
     visibility: Script["visibility"];
   } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // Opened from the chart: straight to that script's code.
+  const asked = Number(new URLSearchParams(usePath().split("?")[1] ?? "").get("edit"));
+  useEffect(() => {
+    if (!Number.isSafeInteger(asked) || asked <= 0) return;
+    let live = true;
+    api.script(asked).then(
+      (d) => {
+        if (!live) return;
+        if (!d.script.mine || d.source == null) return setMessage("Only a script's author can edit it.");
+        setEditing({ id: d.script.id, name: d.script.name, description: d.script.description, source: d.source, visibility: d.script.visibility });
+      },
+      () => live && setMessage("That script could not be opened. It may have been deleted."),
+    );
+    return () => { live = false; };
+  }, [api, asked]);
+  const editor = useRef<HTMLFormElement>(null);
+  const editingId = editing?.id ?? null;
+  // The editor is under the list, so it comes into view when a script is opened.
+  useEffect(() => { if (editingId !== null) editor.current?.scrollIntoView?.({ block: "start" }); }, [editingId]);
   const save = useSubmit(async () => {
     if (!editing) return;
     const { id, ...body } = editing;
@@ -650,13 +665,9 @@ export function ScriptsPage() {
   });
   return (
     <Page
-      title="Chart scripts"
+      title="Scripts"
       intro="Create, share and install drawing scripts. Scripts draw on charts and cannot place broker orders."
     >
-      <p>
-        <Link to="/shared-charts">Shared charts</Link> ·{" "}
-        <Link to="/chart">Broker chart</Link>
-      </p>
       {message && <Notice>{message}</Notice>}
       <div className="toolbar">
         <Field
@@ -716,7 +727,7 @@ export function ScriptsPage() {
           />
         ))}
       {editing && (
-        <form className="card form" onSubmit={save.submit}>
+        <form ref={editor} className="card form" onSubmit={save.submit}>
           <h2>{editing.id === null ? "New script" : "Edit script"}</h2>
           <Field
             label="Name"

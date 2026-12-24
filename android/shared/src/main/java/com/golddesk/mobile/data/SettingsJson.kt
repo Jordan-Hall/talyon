@@ -182,7 +182,7 @@ object SettingsJson {
     val PROTECTION_KEYS = setOf(
         "account_risk_cap_pct", "signal_daily_loss_pct", "max_stale_ms", "max_quote_age_ms",
         "forbid_hedging", "allow_hedging", "signals_ignore_risk_cap", "signals_keep_all_layers",
-        "currency_exposure_cap_pct", "account_max_leverage",
+        "currency_exposure_cap_pct", "account_max_leverage", "max_trade_risk_cash", "max_trade_risk_pct",
     )
 
     internal fun channels(settings: JsonObject): List<JsonObject> =

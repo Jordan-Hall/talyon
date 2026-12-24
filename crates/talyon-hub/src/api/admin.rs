@@ -849,13 +849,9 @@ pub async fn put_logo(
         .get("content-type")
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default();
-    let sniffed = crate::snapshot::sniff_image(&body)
-        .ok_or_else(|| ApiError::bad("the logo must be a PNG, JPEG or WebP image"))?;
+    let sniffed = crate::snapshot::logo_type(&body).map_err(ApiError::bad)?;
     if !kind.is_empty() && kind != sniffed {
         return Err(ApiError::bad("the content-type does not match the image"));
-    }
-    if body.len() > 256 * 1024 {
-        return Err(ApiError::bad("the logo must be at most 256 KB"));
     }
     let c = hub.db.lock().unwrap();
     store::set_logo(&c, &a.tenant, sniffed, &body)?;

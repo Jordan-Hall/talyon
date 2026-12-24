@@ -22,17 +22,17 @@ data class PineConversion(
 
 /** What the owner is told about a strategy read from words or Pine: exactly what was taken and what was not. */
 internal object StrategyReadWords {
-    const val WORDS_TITLE = "Write it in your own words"
+    /** One place to start a strategy, however it is started. */
+    const val TITLE = "Build a strategy"
     const val WORDS_LINE = "Say how it should trade. We show what we read, and what we did not."
-    const val PINE_TITLE = "Paste a TradingView strategy"
-    const val PINE_LINE = "Simple breakout strategies convert. We list what could not be converted."
+    const val PINE_LINE = "Simple breakout and moving average cross strategies convert. We list what could not be converted."
     const val UNREAD_HEADING = "Not understood — nothing was taken from these"
     const val READ_HEADING = "What we read"
     const val SAVE_LABEL = "Save, switched off"
     const val SAVE_HINT = "A new strategy always starts switched off. Turn it on from its page after you have read the test."
     const val OPEN_LABEL = "Review, test and save"
     const val WORDS_NONE = "We could not read a strategy from this. Nothing was taken. Your words are still here to edit."
-    const val PINE_NONE = "This could not be converted. Only simple breakout strategies convert today, and moving-average crossovers are not supported yet."
+    const val PINE_NONE = "This could not be converted. Only simple breakout and moving average cross strategies convert today."
     const val NOT_OPENABLE = "We read this, but the builder cannot open it for editing yet, so it cannot be saved here."
 
     /** One line of the reading: [text] without the "(default)" marker, and whether it is a default the owner may change. */

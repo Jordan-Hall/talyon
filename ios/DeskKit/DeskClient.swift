@@ -7,11 +7,14 @@ public struct DeskError: Error, Equatable, LocalizedError {
     public var detail: String
 
     public var isLeaseHeld: Bool { error == "lease_held_by" }
+    /// "Close everything" left something open; `detail` names it.
+    public var isCloseIncomplete: Bool { error == "close_incomplete" }
     public var isNotArmed: Bool { error == "not_armed" }
     public var isUnauthorized: Bool { status == 401 }
 
     public var errorDescription: String? {
-        if isUnauthorized { return "The desk refused the token. Check the pairing token on the desk." }
+        if isUnauthorized { return "Your computer refused \(DeviceWords.this). Pair it again in Settings." }
+        if isCloseIncomplete, !detail.isEmpty { return detail }
         return detail.isEmpty ? error : "\(error): \(detail)"
     }
 
@@ -116,7 +119,7 @@ public final class DeskClient {
         try decoder.decode(T.self, from: data)
     }
 
-    private func request(_ path: String, method: String = "GET", body: Data? = nil) -> URLRequest {
+    func request(_ path: String, method: String = "GET", body: Data? = nil) -> URLRequest {
         var r = URLRequest(url: URL(string: baseURL.absoluteString + path)!)
         r.httpMethod = method
         if !token.isEmpty { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
@@ -127,7 +130,7 @@ public final class DeskClient {
         return r
     }
 
-    private func call(_ r: URLRequest) async throws -> Data {
+    func call(_ r: URLRequest) async throws -> Data {
         let (data, response) = try await session.data(for: r)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw DeskError.parse(status: status, body: data) }
@@ -227,6 +230,67 @@ public final class DeskClient {
     public func mutateSaved(_ body: Data) async throws -> BrokerResult {
         try Self.decode(BrokerResult.self, try await call(request("/mutate", method: "POST", body: body)))
     }
+
+    /// A new order placed by hand, by the route its own bytes ask for: the
+    /// first time and every time it is asked about again.
+    public func sendOrder(_ body: Data) async throws -> BrokerResult {
+        try Self.decode(BrokerResult.self, try await call(request(try OrderCommand.path(body: body), method: "POST", body: body)))
+    }
+
+    // MARK: - the trader's own rules
+
+    public func rulebook() async throws -> Rulebook { try Rulebook.parse(try await call(request("/rulebook"))) }
+    // Each of these answers with the rules as they are now, so a change that waits is seen at once.
+    public func addRule(_ rule: [String: Any]) async throws -> Rulebook {
+        try Rulebook.parse(try await call(request("/rulebook/rules", method: "POST", body: try RawJSON.data(rule))))
+    }
+    public func changeRule(_ id: String, _ rule: [String: Any]) async throws -> Rulebook {
+        try Rulebook.parse(try await call(request("/rulebook/rules/\(Self.component(id))", method: "PUT", body: try RawJSON.data(rule))))
+    }
+    public func removeRule(_ id: String) async throws -> Rulebook {
+        try Rulebook.parse(try await call(request("/rulebook/rules/\(Self.component(id))", method: "DELETE")))
+    }
+    /// Keeps a rule as it is: the change that was waiting does not happen.
+    public func keepRule(_ id: String) async throws -> Rulebook {
+        try Rulebook.parse(try await call(request("/rulebook/pending/\(Self.component(id))", method: "DELETE")))
+    }
+    public func readRules(_ text: String) async throws -> RuleReading {
+        try RuleReading.parse(try await call(request("/rulebook/read", method: "POST", body: try RawJSON.data(["text": text]))))
+    }
+
+    // MARK: - settings, limits and news
+
+    public func settings() async throws -> [String: Any] { try RawJSON.object(try await call(request("/settings"))) }
+    public func saveSettings(_ settings: [String: Any]) async throws -> [String: Any] {
+        try RawJSON.object(try await call(request("/settings", method: "PUT", body: try RawJSON.data(settings))))
+    }
+    public func guardian() async throws -> Guardian { try Guardian.parse(try await call(request("/propguard"))) }
+    public func guardianPresets() async throws -> [Guardian.Preset] { try Guardian.presets(try await call(request("/propguard/presets"))) }
+    public func saveGuardian(_ rules: [String: Any]) async throws {
+        _ = try await call(request("/propguard", method: "PUT", body: try RawJSON.data(rules)))
+    }
+    /// Closes every trade, cancels every waiting order and disarms. Throws
+    /// `close_incomplete` (409) when anything is still open.
+    public func closeEverything() async throws {
+        _ = try await call(request("/orders/batch", method: "POST", body: try RawJSON.data(["kind": "emergency_flatten_and_disarm"])))
+    }
+    /// The stop to entry on every trade in profit whose stop is short of it.
+    public func moveWinnersToBreakeven() async throws -> BatchResult {
+        try BatchResult.parse(try await call(request("/orders/batch", method: "POST", body: try RawJSON.data(BatchResult.moveWinners))))
+    }
+
+    // MARK: two orders as one plan
+
+    /// Shares one risk between two entries. It places nothing.
+    public func splitZone(_ body: Data) async throws -> Data { try await call(request("/trade/split-zone", method: "POST", body: body)) }
+    public func linkedOrders() async throws -> [LinkedOrders] { try LinkedOrders.list(try await call(request("/orders/oco"))) }
+    public func linkOrders(_ body: Data) async throws { _ = try await call(request("/orders/oco", method: "POST", body: body)) }
+    public func unlinkOrders(_ id: String) async throws {
+        let name = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_"))) ?? id
+        _ = try await call(request("/orders/oco/\(name)", method: "DELETE"))
+    }
+
+    public func calendar() async throws -> NewsCalendar { try NewsCalendar.parse(try await call(request("/calendar"))) }
 
     /// Change an existing trade: the exact bytes of a `TradeActionRequest`.
     /// Sending the same bytes again asks about the same change; it never

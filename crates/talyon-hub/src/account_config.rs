@@ -169,6 +169,17 @@ fn valid_updated_by(by: &str) -> bool {
     matches!(by, "client" | "admin" | "cli" | "web")
 }
 
+/// Rules that cannot be read are an error, never "no rules": an app would drop its own to match.
+fn stored_json(column: usize, raw: &str) -> crate::storage::Result<Value> {
+    serde_json::from_str(raw).map_err(|e| {
+        crate::storage::Error::FromSqlConversionFailure(
+            column,
+            crate::storage::Type::Text,
+            Box::new(e),
+        )
+    })
+}
+
 /// Read the stored config for one account; returns `version: 0` with empty
 /// `settings`/`rulebook` when nothing has been stored for this account yet.
 pub fn get(c: &Connection, acct: &Account) -> crate::storage::Result<AccountConfig> {
@@ -193,8 +204,8 @@ pub fn get(c: &Connection, acct: &Account) -> crate::storage::Result<AccountConf
                     updated_by: r.get(2)?,
                     updated_actor: r.get(3)?,
                     note: r.get(4)?,
-                    settings: serde_json::from_str(&settings_raw).unwrap_or_else(|_| Value::Object(Map::new())),
-                    rulebook: serde_json::from_str(&rulebook_raw).unwrap_or_else(|_| Value::Array(Vec::new())),
+                    settings: stored_json(5, &settings_raw)?,
+                    rulebook: stored_json(6, &rulebook_raw)?,
                 })
             },
         )

@@ -541,15 +541,17 @@ final class HubWordsTests: XCTestCase {
         let customer = HubPermissions(try HubFixture.decode(HubCapabilities.self, "capabilities_customer").capabilities)
         XCTAssertFalse(customer.hasAdmin)
         let staff = HubPermissions(try HubFixture.decode(HubCapabilities.self, "capabilities_staff").capabilities)
-        XCTAssertEqual(staff.sections, [.users, .accounts, .channels])
+        XCTAssertEqual(staff.sections, [.members, .users, .accounts, .channels])
         XCTAssertTrue(staff.grantsChannels)
         XCTAssertFalse(staff.changesRoles)
         let roles = try HubFixture.decode(HubRolesEnvelope.self, "admin_roles_staff").roles
         XCTAssertEqual(staff.assignable(roles), [], "no users.promote, no role changes")
         let owner = HubPermissions(try HubFixture.decode(HubCapabilities.self, "capabilities_owner").capabilities)
-        XCTAssertEqual(owner.sections, HubAdminSection.allCases)
+        XCTAssertEqual(owner.sections, [.members, .users, .roles, .accounts, .channels, .profiles, .branding, .telegram, .audit])
         XCTAssertEqual(owner.assignable(roles).map(\.key), ["staff", "customer"])
         XCTAssertEqual(HubAdminSection.visible(["audit.view"]), [.audit])
-        XCTAssertEqual(HubAdminSection.allCases.map(\.title), ["Users", "MT5 accounts", "Channel access", "Audit log", "Branding"])
+        XCTAssertEqual(HubAdminSection.visible(["tenants.manage"]), [.brands, .partners])
+        XCTAssertEqual(Set(HubAdminSection.allCases.map(\.title)).count, HubAdminSection.allCases.count)
+        XCTAssertEqual(Set(HubAdminSection.allCases.map(\.group)), Set(HubAdminSection.groups))
     }
 }

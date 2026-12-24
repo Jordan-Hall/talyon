@@ -61,7 +61,8 @@ class ChartStateTest {
         model.state.subChartPx = 180f
         model.crosshair = 100f to 200f
         model.crosshairAnchor = 50f to 60f
-        model.placing = com.golddesk.mobile.chart.Placing(true, 123.0)
+        model.orderSide = true
+        model.orderDraft = com.golddesk.mobile.chart.OrderDraft("XAUUSD", true, "stop", 123.0, 0.01)
         model.lineChart = true
         model.resetSeries(900, listOf(CoreBar(1_700_000_000L, 100.0, 102.0, 99.0, 101.0, 1.0)))
         assertEquals(900f, model.state.widthPx, 0f)
@@ -72,7 +73,8 @@ class ChartStateTest {
         assertEquals(900L, model.series.tfSeconds)
         assertEquals(null, model.crosshair)
         assertEquals(null, model.crosshairAnchor)
-        assertEquals(null, model.placing)
+        assertEquals(null, model.orderSide)
+        assertEquals(null, model.orderDraft)
         assertTrue(model.state.isFollowing)
         assertTrue(model.lineChart)
     }

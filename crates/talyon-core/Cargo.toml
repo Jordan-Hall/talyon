@@ -3,7 +3,7 @@ name = "talyon-core"
 version.workspace = true
 edition = "2024"
 description = "talyon family: multi-broker trading engine, risk ledger, signal channel router, and broker-wire 1.0 execution core"
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 documentation = "https://docs.rs/talyon-core"
@@ -31,6 +31,8 @@ talyon-ai = { version = "0.1.1", path = "../talyon-ai" }
 talyon-pine = { version = "0.1.1", path = "../talyon-pine" }
 # Pure modular charting studies shared by native and browser WASM.
 talyon-studies = { version = "0.1.1", path = "../talyon-studies" }
+# The account guardian, checked before an order by the engine and the browser.
+talyon-propguard = { version = "0.1.1", path = "../talyon-propguard" }
 # The bounded chart-script vocabulary is shared by native and browser WASM.
 rhai = { version = "1.26", default-features = false, features = ["std", "sync", "no_module", "no_time", "no_custom_syntax"] }
 
@@ -41,7 +43,6 @@ rhai = { version = "1.26", default-features = false, features = ["wasm-bindgen"]
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 talyon-alerts = { version = "0.1.1", path = "../talyon-alerts" }
 talyon-sizing = { version = "0.1.1", path = "../talyon-sizing" }
-talyon-propguard = { version = "0.1.1", path = "../talyon-propguard" }
 talyon-orders = { version = "0.1.1", path = "../talyon-orders" }
 talyon-positions = { version = "0.1.1", path = "../talyon-positions" }
 talyon-copier = { version = "0.1.1", path = "../talyon-copier" }
@@ -77,7 +78,7 @@ mt5-native-transport = ["dep:broker-wire-session", "broker-wire-session/live"]
 # The FIX seam. A published protocol and a broker-issued credential, so no
 # gate beyond compiling it in; the order path is still refused in every build.
 fix-transport = ["dep:broker-wire-fix"]
-# The C ABI the iOS app links (src/ios.rs, include/gd_core.h). Built as a
+# The C ABI the iOS app links (src/ios.rs, include/talyon_core.h). Built as a
 # static library for the XCFramework: see .github/workflows/ios.yml.
 ios-ffi = []
 

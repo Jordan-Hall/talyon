@@ -335,6 +335,7 @@ fn inbound(message_id: i64, reply_to: Option<i64>, at_ms: i64, text: &str) -> In
         voice: false,
         topic_id: None,
         topic: None,
+        late: false,
     }
 }
 

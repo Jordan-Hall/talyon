@@ -48,6 +48,9 @@ const WORDS: Words = Words {
         "sl to be",
         "be to entry",
         "sl to break even",
+        "sl. to be",
+        "set your breakeven",
+        "set your beat breakeven",
     ],
     breakeven_limit: &[
         "be at lower",
@@ -55,15 +58,17 @@ const WORDS: Words = Words {
         "be at limit",
         "breakeven is limit",
         "breakeven is at limit",
+        "sl to limit",
     ],
     bare_breakeven: false,
     breakeven_at_price: true,
     stop_verbs: &["move", "set"],
     cancel: &["not valid", "cancel"],
     pull_pending: &[],
+    pull_alone: &[],
     breakeven_from: &[],
     keep: &[],
-    stop_is: &["sl should be"],
+    stop_is: &["sl should be", "update sl at", "update sl to"],
     target_is: &[],
     targets_alone: false,
     not_instructions: &[],
@@ -185,6 +190,36 @@ mod tests {
             actions(id(), "SL should be 83"),
             vec![Action::SetStop(2783.0)]
         );
+    }
+
+    #[test]
+    fn stop_and_breakeven_words_as_he_types_them() {
+        assert_eq!(
+            actions(id(), "Update sl at 2830"),
+            vec![Action::SetStop(2830.0)]
+        );
+        for text in [
+            "Set your breakeven hold it",
+            "SET YOUR BEAT BREAKEVEN",
+            "Running 60 pips move sl. To be",
+        ] {
+            assert_eq!(actions(id(), text), vec![Action::Breakeven], "{text:?}");
+        }
+        assert_eq!(
+            actions(id(), "Take partial move sl to limit"),
+            vec![
+                Action::PartialClose { fraction: 0.5 },
+                Action::BreakevenAtLimit
+            ]
+        );
+        let d = super::super::testing::dialect(id());
+        for text in ["Parameter updated", "40 pips sl required"] {
+            assert_eq!(
+                read(-1001, text, &d, "XAUUSD", 2813.0),
+                Intent::None,
+                "{text:?}"
+            );
+        }
     }
 
     /// The one-line call is in at market, on the topic's default stop until

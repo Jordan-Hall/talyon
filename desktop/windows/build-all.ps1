@@ -25,14 +25,26 @@ param(
     [string]$BrandDir = "",
     [string]$ExeName = "TalyonDesktop",
     [string]$AppIdGuid = "",
+    # What the app was called before, so an update takes the old program and shortcuts away.
+    [string]$OldName = "",
+    [string]$OldExeName = "",
     [string]$Icon = "",
     [int]$VersionCode = 0,
     # One per brand, and never changed once that brand has shipped an .msi.
     [string]$MsiUpgradeCode = "5C0E2B6E-6F3B-4E4E-9B5E-3D0B5C7A9F21",
+    # Nobody can trade a broker account from this build. Its engine library refuses.
+    [switch]$ViewOnlyBrokers,
     [switch]$SkipRust
 )
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+
+if (-not $Icon) {
+    # The brand's own: from its overlay folder, or drawn in design/brands.
+    foreach ($dir in @($BrandDir, (Join-Path $Root "design\brands\$BrandId"))) {
+        if ($dir -and (Test-Path (Join-Path $dir "app.ico"))) { $Icon = (Resolve-Path (Join-Path $dir "app.ico")).Path; break }
+    }
+}
 
 function Step([string]$what) { Write-Host ""; Write-Host "==> $what" }
 function Check([string]$what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (exit $LASTEXITCODE)." } }
@@ -47,7 +59,7 @@ if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { throw "The .NET 9
 
 if (-not $SkipRust) {
     Step "Engine library (Rust, release)"
-    cargo build --manifest-path "$Root\Cargo.toml" -p talyon-desktop-ffi -p talyon-ai-harness --release -j 2
+    cargo build --manifest-path "$Root\Cargo.toml" -p talyon-desktop-ffi -p talyon-ai-harness --release -j 2 @(if ($ViewOnlyBrokers) { "--features", "talyon-desktop-ffi/view-only-brokers" })
     Check "The engine library build"
 }
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$Root\target" }
@@ -59,6 +71,8 @@ $mcp = Join-Path $target "release\talyon-mcp.exe"
 if (Test-Path $mcp) { Copy-Item -Force $mcp "$PSScriptRoot\NativeBin\talyon-mcp.exe" }
 
 Step "Unit tests (price axis, colours, feed parsing, window layout, chart scene)"
+# With it set, the tests fail unless the library being packed refuses to trade a broker account.
+$env:TALYON_EXPECT_VIEW_ONLY = if ($ViewOnlyBrokers) { "1" } else { $null }
 dotnet test "$PSScriptRoot\tests\Kedge.Desktop.Tests.csproj" --nologo
 Check "The unit tests"
 
@@ -115,6 +129,7 @@ $base = "$ExeName-Setup-$Arch"
 $extra = @("/DAppExeName=$ExeName.exe")
 if ($AppIdGuid) { $extra += "/DAppIdGuid=$AppIdGuid" }
 if ($Icon) { $extra += "/DSetupIcon=$Icon" }
+if ($OldName -and $OldExeName -and $OldExeName -ne $ExeName) { $extra += "/DOldName=$OldName", "/DOldExeName=$OldExeName.exe" }
 & $iscc @extra "/DAppName=$AppName" "/DAppPublisher=$Publisher" "/DAppPublisherURL=$PublisherUrl" "/DAppVersion=$AppVersion" `
     "/DSourceDir=$pub" "/DOutputBaseFilename=$base" "$PSScriptRoot\installer.iss" | Select-Object -Last 2
 Check "Inno Setup"

@@ -2,7 +2,7 @@
 
 [![crates.io](https://img.shields.io/crates/v/talyon-sizing.svg)](https://crates.io/crates/talyon-sizing)
 [![docs.rs](https://img.shields.io/docsrs/talyon-sizing)](https://docs.rs/talyon-sizing)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Jordan-Hall/talyon/blob/master/LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue.svg)](https://github.com/Jordan-Hall/talyon/blob/master/LICENSE)
 
 Talyon family: deterministic multi-asset position sizing, risk math, margin guard, split-entry ladders, and TP planners.
 
@@ -44,4 +44,4 @@ All public crates share one version number at <https://github.com/Jordan-Hall/ta
 
 ## License
 
-Licensed under the [MIT License](https://github.com/Jordan-Hall/talyon/blob/master/LICENSE).
+Licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](https://github.com/Jordan-Hall/talyon/blob/master/LICENSE).

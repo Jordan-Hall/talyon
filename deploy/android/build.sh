@@ -83,6 +83,8 @@ work="$(mktemp -d)"
 "$bt/apksigner" verify "$work/app.apk"
 # The feed names the application id, so a phone never offers one app the other's APK.
 app_id="$("$bt/aapt2" dump packagename "$work/app.apk")"
+# What the phone calls the app; the download page says so while it is not the site's name.
+app_name="$("$bt/aapt2" dump badging "$work/app.apk" 2>/dev/null | sed -n "s/^application-label:'\(.*\)'$/\1/p" || true)"
 
 if [[ -n "$no_publish" ]]; then
   out="/out/$app-$tenant-$name.apk"
@@ -141,7 +143,7 @@ cp "$work/app.apk" "$dest/app.apk.new" && mv -f "$dest/app.apk.new" "$dest/app.a
 # every phone of the brand finding updates. Phones from before patches ignore
 # the "patches" list.
 FEED_STAMP="$stamp" FEED_NAME="$name" FEED_SIZE="$size" FEED_SHA="$sha256" FEED_URL="$hub$path/app.apk" \
-FEED_APP_ID="$app_id" FEED_CHANNEL="$channel" FEED_NOTES="$notes" FEED_PATCH_BASE="$hub$patch_route" \
+FEED_APP_ID="$app_id" FEED_APP_NAME="$app_name" FEED_CHANNEL="$channel" FEED_NOTES="$notes" FEED_PATCH_BASE="$hub$patch_route" \
 FEED_ROLLOUT="${GD_ROLLOUT:-}" FEED_MIN_VERSION="${GD_MIN_VERSION:-}" \
 python3 - "$patches_tsv" > "$dest/latest.json.new" <<'PY'
 import json, os, sys
@@ -153,7 +155,7 @@ for line in open(sys.argv[1]):
                     "url": e["FEED_PATCH_BASE"] + "/" + file, "size": int(size), "sha256": sha})
 feed = {
     "version_code": int(e["FEED_STAMP"]), "version_name": e["FEED_NAME"], "size": int(e["FEED_SIZE"]),
-    "sha256": e["FEED_SHA"], "url": e["FEED_URL"], "app_id": e["FEED_APP_ID"], "channel": e["FEED_CHANNEL"],
+    "sha256": e["FEED_SHA"], "url": e["FEED_URL"], "app_id": e["FEED_APP_ID"], "app_name": e["FEED_APP_NAME"], "channel": e["FEED_CHANNEL"],
     "notes": e["FEED_NOTES"], "patches": patches,
 }
 # Staged rollout and oldest supported build: only when asked for, so a plain
@@ -192,7 +194,7 @@ if [[ "$app/$channel" == "native/stable" ]]; then
       if [[ -f "$old" && "$old" != *"-${sha256:0:16}.zst" ]]; then rm -f "$old"; fi
     done
     FEED_STAMP="$stamp" FEED_NAME="$name" FEED_SIZE="$size" FEED_SHA="$sha256" FEED_URL="$hub$path/test/app.apk" \
-    FEED_APP_ID="$app_id" FEED_CHANNEL="test" FEED_NOTES="$notes" FEED_PATCH_BASE="$hub$path/test" \
+    FEED_APP_ID="$app_id" FEED_APP_NAME="$app_name" FEED_CHANNEL="test" FEED_NOTES="$notes" FEED_PATCH_BASE="$hub$path/test" \
     FEED_ROLLOUT="${GD_ROLLOUT:-}" FEED_MIN_VERSION="${GD_MIN_VERSION:-}" \
     python3 - "$patches_tsv" > "$test_dir/latest.json.new" <<'PY'
 import json, os, sys
@@ -204,7 +206,7 @@ for line in open(sys.argv[1]):
                     "url": e["FEED_PATCH_BASE"] + "/" + file, "size": int(size), "sha256": sha})
 feed = {
     "version_code": int(e["FEED_STAMP"]), "version_name": e["FEED_NAME"], "size": int(e["FEED_SIZE"]),
-    "sha256": e["FEED_SHA"], "url": e["FEED_URL"], "app_id": e["FEED_APP_ID"], "channel": e["FEED_CHANNEL"],
+    "sha256": e["FEED_SHA"], "url": e["FEED_URL"], "app_id": e["FEED_APP_ID"], "app_name": e["FEED_APP_NAME"], "channel": e["FEED_CHANNEL"],
     "notes": e["FEED_NOTES"], "patches": patches,
 }
 if e.get("FEED_ROLLOUT"):

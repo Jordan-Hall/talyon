@@ -12,7 +12,7 @@ enum class ConnectionMode(val label: String, val short: String, val detail: Stri
         "Needs the bridge URL and token printed by run_mobile_stack on the computer running MT5. That computer must stay on."),
     WEBTERM("MT5 web terminal", "Web terminal", "Uses the same service as MT5 in a browser. Works with any MT5 account.",
         "Your MT5 login, server and password. No computer involved."),
-    NATIVE("MT5 emulator", "MT5 emulator", "Connects like the MT5 desktop app, straight to your broker.",
+    NATIVE("MT5", "MT5", "Connects straight to your broker, like the MT5 app.",
         "Your MT5 login, server and password, and a signed-in ${com.golddesk.mobile.BuildConfig.BRAND_NAME} account.");
 
     companion object {

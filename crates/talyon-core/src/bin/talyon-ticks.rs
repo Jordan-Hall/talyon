@@ -657,6 +657,12 @@ fn market(
         Some(series)
     };
     let to_account = rates.as_ref().map(|r| move |t: i64| r.to_account(t));
+    let markup_bars = a
+        .get("markup-bars")
+        .map(|v| v.parse::<usize>().ok().filter(|n| *n >= 300))
+        .map(|v| v.ok_or("--markup-bars is a whole number, 300 or more"))
+        .transpose()?
+        .unwrap_or(0);
     let cfg = MarkupConfig::default();
     let ranker = Ranker::default_weights();
     let mem = memory_check(max_mb);
@@ -670,9 +676,16 @@ fn market(
             }
         }
         let last = w.last().map(|b| b.time).unwrap_or(0);
-        let start = w.partition_point(|b| b.time < last - 70 * 86_400);
+        // Day, week and month levels need 70 days, which a shortened window
+        // may not hold: read them from all the candles up to this one.
+        let at = bars.partition_point(|b| b.time <= last);
+        let w_all = match (w.last(), at.checked_sub(1).map(|k| &bars[k])) {
+            (Some(a), Some(b)) if a == b => &bars[..at],
+            _ => w,
+        };
+        let start = w_all.partition_point(|b| b.time < last - 70 * 86_400);
         markup::compute(symbol, tf, w, &spec, &cfg, &ranker).with_periods(
-            &markup::periods::daily_from_bars(&w[start..], server_offset_at(last, zone)),
+            &markup::periods::daily_from_bars(&w_all[start..], server_offset_at(last, zone)),
         )
     };
     let source = StoredTicks::zoned(store, symbol, zone, spread);
@@ -684,6 +697,7 @@ fn market(
             .contains_key("costs")
             .then(|| talyon_core::rules::backtest_costs::default_costs(&spec)),
         max_trades: 100_000,
+        decide_on: markup_bars,
         to_account: to_account
             .as_ref()
             .map(|f| talyon_core::rules::fx_convert::ToAccount(f)),
@@ -804,6 +818,9 @@ fn portfolio(a: &HashMap<String, String>, store: TickStore, max_mb: u64) -> Resu
         if file.costs {
             args.insert("costs".into(), "1".into());
         }
+        if let Some(n) = file.markup_bars {
+            args.insert("markup-bars".into(), n.to_string());
+        }
         let todo: Vec<_> = idx
             .iter()
             .map(|&i| library_strategy(&file.legs[i].strategy, &tf))
@@ -832,7 +849,8 @@ fn portfolio(a: &HashMap<String, String>, store: TickStore, max_mb: u64) -> Resu
                     rate_out: rate(t.exit_time),
                 })
                 .collect::<Vec<_>>();
-            if !result.trades_listed_all {
+            // Too few candles to run leaves the flag unset with no trades at all.
+            if !result.trades_listed_all && result.trades > 0 {
                 return Err(format!(
                     "{symbol} {tf} {}: more trades than the replay lists",
                     file.legs[i].strategy
@@ -968,6 +986,9 @@ struct LegFile {
     account_currency: Option<String>,
     #[serde(default)]
     cache: Option<String>,
+    /// Read market structure from at most this many of the latest candles.
+    #[serde(default)]
+    markup_bars: Option<usize>,
     legs: Vec<LegDef>,
 }
 fn yes() -> bool {

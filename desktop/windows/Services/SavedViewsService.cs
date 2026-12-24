@@ -25,7 +25,15 @@ internal static class SavedViewsService
     {
         if (DesktopSession.Account.Auth.State is not HubAuthState.SignedIn member)
         {
-            var done = change(DesktopSession.State.LocalViews);
+            var local = DesktopSession.State.LocalViews;
+            // Views kept on this PC hold its scripts, as the shared ones do.
+            local[ScriptShelf.On] = DesktopSession.State.Scripts.DeepClone();
+            local[ScriptShelf.Off] = DesktopSession.State.ScriptsOff.DeepClone();
+            var done = change(local);
+            if (!JsonNode.DeepEquals(local[ScriptShelf.On], DesktopSession.State.Scripts))
+                DesktopSession.Scripts.Take((JsonArray)local[ScriptShelf.On]!.DeepClone(), (JsonArray?)local[ScriptShelf.Off]?.DeepClone() ?? new JsonArray());
+            local.Remove(ScriptShelf.On);
+            local.Remove(ScriptShelf.Off);
             DesktopSession.SaveSoon();
             return done;
         }

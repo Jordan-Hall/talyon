@@ -1,5 +1,6 @@
 // Pieces shared by the journal, live calls, events and traders pages.
 
+import { siteOf } from "../api/types";
 import { useEffect, useState, type ReactNode } from "react";
 
 import type { Switches } from "../api/types";
@@ -40,7 +41,7 @@ export function Gated({ name, title, children }: { name: keyof Switches; title: 
     return (
       <Page title={title}>
         <p>
-          {SECTION_NAME[name]} is not open at {brand.name} yet. It appears here and on Home as soon as it is.
+          {SECTION_NAME[name]} is not open at {siteOf(brand).name} yet. It appears here and on Home as soon as it is.
         </p>
         <p>
           <Link to="/">Back to Home</Link>

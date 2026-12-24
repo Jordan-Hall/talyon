@@ -8,6 +8,7 @@ public enum DrawingKind
     Horizontal,
     Rectangle,
     Fibonacci,
+    Text,
 }
 
 /// <summary>One drawing, held by time and price so it stays put on every timeframe.</summary>
@@ -15,6 +16,35 @@ public sealed record Drawing(DrawingKind Kind, long Time1, double Price1, long T
 {
     /// <summary>The same on every app that shows it.</summary>
     public string Id { get; init; } = Guid.NewGuid().ToString();
+
+    /// <summary>"#38bdf8", or empty for the usual colour.</summary>
+    public string Colour { get; init; } = "";
+    public int Width { get; init; } = 1;
+    /// <summary>What it says on the chart. For <see cref="DrawingKind.Text"/> that is all there is of it.</summary>
+    public string Words { get; init; } = "";
+    /// <summary>It is put down with one click and has no second end.</summary>
+    public bool OnePoint => Kind is DrawingKind.Horizontal or DrawingKind.Text;
+    public const int MostWords = 200;
+
+    /// <summary>Words as the chart and every other app can hold them: one line, no control signs.</summary>
+    public static string Plain(string typed)
+    {
+        var s = string.Join(' ', new string(typed.Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        return s.EnumerateRunes().Count() <= MostWords ? s : string.Concat(s.EnumerateRunes().Take(MostWords));
+    }
+
+    public static bool IsColour(string s) => s.Length == 7 && s[0] == '#' && s.Skip(1).All(char.IsAsciiHexDigit);
+
+    /// <summary>The whole drawing taken along by a drag.</summary>
+    public Drawing Moved(long seconds, double price) => this with
+    {
+        Time1 = Time1 + seconds, Time2 = Time2 + seconds, Price1 = Math.Max(1e-9, Price1 + price), Price2 = Math.Max(1e-9, Price2 + price),
+    };
+
+    /// <summary>One end put somewhere else.</summary>
+    public Drawing WithEnd(bool first, long time, double price) => first
+        ? this with { Time1 = time, Price1 = price, Time2 = OnePoint ? time : Time2, Price2 = OnePoint ? price : Price2 }
+        : this with { Time2 = time, Price2 = price };
 
     public static readonly double[] FibLevels = { 0, 0.236, 0.382, 0.5, 0.618, 0.786, 1 };
 
@@ -52,6 +82,13 @@ public sealed class DrawingSet
     {
         var next = Items.Where(d => !ReferenceEquals(d, drawing)).ToArray();
         if (next.Length != Items.Count) Change(next);
+    }
+
+    /// <summary>A drawing moved or restyled, in its own place in the list.</summary>
+    public void Replace(Drawing was, Drawing now)
+    {
+        if (was == now || !Items.Any(d => ReferenceEquals(d, was))) return;
+        Change(Items.Select(d => ReferenceEquals(d, was) ? now : d).ToArray());
     }
 
     public void Clear()
@@ -122,6 +159,8 @@ public static class ChartDrawings
             var hit = d.Kind switch
             {
                 DrawingKind.Horizontal => Math.Abs(py - y1) <= reach,
+                // About as wide as its letters.
+                DrawingKind.Text => Math.Abs(py - y1) <= 9 && px >= x1 - reach && px <= x1 + 12 + Math.Max(3, d.Words.Length) * 6.5,
                 DrawingKind.Trend => Distance(px, py, x1, y1, x2, y2) <= reach,
                 DrawingKind.Fibonacci => across && Drawing.FibLevels.Any(l => Math.Abs(py - y(d.FibPrice(l))) <= reach),
                 _ => new[] { (x1, y1, x2, y1), (x1, y2, x2, y2), (x1, y1, x1, y2), (x2, y1, x2, y2) }

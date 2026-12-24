@@ -4,6 +4,7 @@
 //! - `GET  /v1/ai/models`        — installed per-market 7-TF + global models & verified rules
 //! - `POST /v1/ai/decide`        — live multi-timeframe AI trade/scalp decision + Discipline Gate
 //! - `POST /v1/ai/ask`           — plain-English "Ask Talyon AI" with live market & model context
+//! - `GET  /v1/ai/record`        — every call the AI made here and how it turned out
 //! - `POST /v1/ai/paper-execute` — 1-click discipline-gated AI paper trade into a Hub Paper Account
 
 use axum::Json;
@@ -17,6 +18,7 @@ use talyon_core::market_models::{
 
 use super::me::fetch_bars_for_ai;
 use super::{ApiError, ApiResult, Caller, State};
+use crate::ai_record;
 use crate::paper::{self, PlaceOrderInput};
 
 fn models_dir(hub: &crate::hub::Hub) -> std::path::PathBuf {
@@ -47,6 +49,33 @@ fn live_tick_snapshot(hub: &crate::hub::Hub, symbol: &str, now_ms: i64) -> Optio
     } else {
         None
     }
+}
+
+/// The AI's decision, held back around big news like the engine's own review. The AI's own
+/// call goes on its track record, whatever limits the person asking has set for themselves.
+fn decide_now(
+    hub: &crate::hub::Hub,
+    symbol: &str,
+    mode: &str,
+    bars: &[talyon_core::model::Bar],
+    cfg: &DisciplineConfig,
+    now_ms: i64,
+    scheduled: bool,
+) -> market_models::AiTradeDecision {
+    let tick = live_tick_snapshot(hub, symbol, now_ms);
+    let decision = decide_trade(&models_dir(hub), symbol, mode, bars, tick, cfg);
+    let news = hub.news.snapshot_at(now_ms);
+    let held = |d| market_models::hold_for_news(d, news.calendar.as_ref(), now_ms as f64 / 1000.0);
+    let own = held(market_models::without_personal_limits(decision.clone()));
+    if let Some(call) =
+        ai_record::Call::from_decision(&own, &hub.public_market_quotes(now_ms), scheduled, now_ms)
+    {
+        let c = hub.db.lock().unwrap();
+        if let Err(e) = ai_record::note(&c, &call) {
+            tracing::warn!("AI call not recorded: {e}");
+        }
+    }
+    held(decision)
 }
 
 /// `GET /v1/ai/models`: list all installed AI models, cross-year verified rules, and deterministic code lessons.
@@ -106,9 +135,8 @@ pub async fn decide(
     let tf = pick_tf_for_mode(&req.mode);
     let now_ms = hub.now_ms();
     let bars = fetch_bars_for_ai(&hub, &sym, tf, 300).await;
-    let tick = live_tick_snapshot(&hub, &sym, now_ms);
     let cfg = req.discipline.unwrap_or_default();
-    let decision = decide_trade(&models_dir(&hub), &sym, &req.mode, &bars, tick, &cfg);
+    let decision = decide_now(&hub, &sym, &req.mode, &bars, &cfg, now_ms, false);
     Ok(Json(json!({
         "decision": decision,
         "bars_used": bars.len(),
@@ -162,8 +190,7 @@ pub async fn ask(
         };
         let tf = pick_tf_for_mode(mode);
         let bars = fetch_bars_for_ai(&hub, s, tf, 300).await;
-        let tick = live_tick_snapshot(&hub, s, now_ms);
-        Some(decide_trade(&dir, s, mode, &bars, tick, &cfg))
+        Some(decide_now(&hub, s, mode, &bars, &cfg, now_ms, false))
     } else {
         None
     };
@@ -195,9 +222,8 @@ pub async fn paper_execute(
     let tf = pick_tf_for_mode(&req.mode);
     let now_ms = hub.now_ms();
     let bars = fetch_bars_for_ai(&hub, &sym, tf, 300).await;
-    let tick = live_tick_snapshot(&hub, &sym, now_ms);
     let cfg = req.discipline.unwrap_or_default();
-    let decision = decide_trade(&models_dir(&hub), &sym, &req.mode, &bars, tick, &cfg);
+    let decision = decide_now(&hub, &sym, &req.mode, &bars, &cfg, now_ms, false);
 
     if decision.action != "BUY" && decision.action != "SELL" {
         return Ok(Json(json!({
@@ -233,6 +259,7 @@ pub async fn paper_execute(
         risk_pct,
         sl: decision.stop_loss,
         tp: decision.take_profit,
+        price: None,
         mark_price: None,
         comment: format!(
             "AI {} ({:.0}% conf, {})",
@@ -240,6 +267,7 @@ pub async fn paper_execute(
             decision.confidence * 100.0,
             decision.model_used
         ),
+        client_mutation_id: None,
     };
 
     let c = hub.db.lock().unwrap();
@@ -262,21 +290,48 @@ pub async fn paper_execute(
     })))
 }
 
+/// The markets the AI looks at on a sweep.
+const SWEPT: [&str; 10] = [
+    "XAUUSD", "NAS100", "SPX500", "GER40", "UK100", "EURUSD", "GBPUSD", "USDJPY", "USDCAD",
+    "EURJPY",
+];
+
+/// The AI's view of every swept market; its calls go on the track record.
+pub(crate) async fn sweep(
+    hub: &crate::hub::Hub,
+    scheduled: bool,
+) -> Vec<market_models::AiTradeDecision> {
+    let cfg = DisciplineConfig::default();
+    let mut decisions = Vec::with_capacity(SWEPT.len());
+    for sym in SWEPT {
+        let bars = fetch_bars_for_ai(hub, sym, "M15", 200).await;
+        // Each market at its own moment: the fetches before it take time, and a call is
+        // filled at the price now.
+        let now_ms = hub.now_ms();
+        decisions.push(decide_now(hub, sym, "auto", &bars, &cfg, now_ms, scheduled));
+    }
+    decisions
+}
+
+/// `GET /v1/ai/record`: every call the AI made here and how each turned out, losses included.
+pub async fn record(AxState(hub): AxState<State>, _caller: Caller) -> ApiResult<Json<Value>> {
+    let now_ms = hub.now_ms();
+    let record = {
+        let c = hub.db.lock().unwrap();
+        ai_record::record(&c)?
+    };
+    let mut body = serde_json::to_value(record).map_err(|_| ApiError::bad("record"))?;
+    body["swept_markets"] = json!(SWEPT);
+    body["sweep_minutes"] = json!(ai_record::SWEEP_MS / 60_000);
+    body["server_ms"] = json!(now_ms);
+    Ok(Json(body))
+}
+
 /// Also allow `GET /v1/ai/scan`: quick multi-market sweep across the top symbols.
 pub async fn scan_markets(AxState(hub): AxState<State>, _caller: Caller) -> ApiResult<Json<Value>> {
     let dir = models_dir(&hub);
     let now_ms = hub.now_ms();
-    let cfg = DisciplineConfig::default();
-    let symbols = [
-        "XAUUSD", "NAS100", "SPX500", "GER40", "UK100", "EURUSD", "GBPUSD", "USDJPY", "USDCAD",
-        "EURJPY",
-    ];
-    let mut decisions = Vec::with_capacity(symbols.len());
-    for sym in symbols {
-        let bars = fetch_bars_for_ai(&hub, sym, "M15", 200).await;
-        let tick = live_tick_snapshot(&hub, sym, now_ms);
-        decisions.push(decide_trade(&dir, sym, "auto", &bars, tick, &cfg));
-    }
+    let decisions = sweep(&hub, false).await;
     Ok(Json(json!({
         "decisions": decisions,
         "rules_count": market_models::load_verified_rules(&dir).len(),

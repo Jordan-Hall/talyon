@@ -32,21 +32,8 @@ object Overlay {
         IFVG -> androidx.compose.ui.graphics.Color(0xFFB893F3)
         FIB -> androidx.compose.ui.graphics.Color(0xFFD9A441)
         SESSIONS -> androidx.compose.ui.graphics.Color(0xFF8FB8DE)
-        else -> androidx.compose.ui.graphics.Color(0xFFE0524F)
+        else -> androidx.compose.ui.graphics.Color(0xFFEC635E)
     }
-}
-
-/** An order being placed by dragging its line up or down the chart. */
-data class Placing(val buy: Boolean, val price: Double) {
-    /** What this becomes at [price], given the market. */
-    fun kind(bid: Double, ask: Double): String = when {
-        buy && price < ask -> "buy_limit"
-        buy -> "buy_stop"
-        price > bid -> "sell_limit"
-        else -> "sell_stop"
-    }
-
-    fun label(bid: Double, ask: Double): String = kind(bid, ask).replace('_', ' ').uppercase()
 }
 
 /**
@@ -110,6 +97,34 @@ class ChartModel(tfSeconds: Long) {
     var chartStyle by mutableStateOf(ChartStyle.CANDLES)
     /** Where volume sits on the chart: Bottom histogram, Left/Right Volume Profile (VPVR), or Off. */
     var volumePlacement by mutableStateOf(VolumePlacement.OFF)
+    /** Where the volume bars were put; null along the bottom. */
+    var volumeBox by mutableStateOf<ChartBox?>(null)
+    /** Lower studies put on the chart, by [SubChart.kind], or [ChartBoxStore.PINE]. One not here has its own pane. */
+    var studyBoxes by mutableStateOf<Map<String, ChartBox>>(emptyMap())
+    /** The study whose handles are showing. */
+    var selectedBox by mutableStateOf<String?>(null)
+    /** A box under a finger, not saved until it is let go of. */
+    var boxDraft by mutableStateOf<Pair<String, ChartBox>?>(null)
+    /** A study being dragged out of its pane, and where its name now is. */
+    var paneLift by mutableStateOf<Pair<StudyPlace, androidx.compose.ui.geometry.Offset>?>(null)
+    /** Every study that can be placed, where it was last drawn. */
+    var studyPlaces by mutableStateOf<List<StudyPlace>>(emptyList())
+
+    fun boxOf(id: String): ChartBox? = boxDraft?.takeIf { it.first == id }?.second
+        ?: if (id == ChartBoxStore.DOCKED_VOLUME) volumeBox else studyBoxes[id]
+
+    /** The place whose handles show: none while a drawing tool or the crosshair has the chart, or once its study is gone. */
+    val shownBox: StudyPlace? get() = if (tool != null || crosshair != null) null else studyPlaces.firstOrNull { it.id == selectedBox && it.box != null }
+
+    /**
+     * Whether a touch is for a box and not for the chart. Asked before anything
+     * else, so holding a box can never pan the chart or move a trade's line;
+     * only a drawing tool or the crosshair, which own the whole chart, are first.
+     */
+    fun boxGrabAt(x: Float, y: Float, target: Float): BoxGrab? =
+        if (tool != null || crosshair != null || orderSide != null) null
+        else boxGrabAt(studyPlaces, shownBox?.id, x, y, state.widthPx, state.heightPx, target)
+
     /** Legacy alias kept in sync with [chartStyle] for backwards compatibility. */
     var lineChart: Boolean
         get() = chartStyle == ChartStyle.LINE
@@ -209,12 +224,20 @@ class ChartModel(tfSeconds: Long) {
     fun tagCloseAt(x: Float, y: Float, slop: Float = 8f): TradeLine? =
         tagCloseHits.firstOrNull { (r, _) -> x >= r.left - slop && x <= r.right + slop && y >= r.top - slop && y <= r.bottom + slop }?.second
     /**
-     * A pending order the user is placing by dragging its line: the side and
-     * the price it currently sits at. The kind (limit or stop) follows from
-     * where that price is relative to the market, exactly as the broker's rules
-     * require, so the order cannot be built wrong.
+     * "+ Order" was chosen and the next press on the chart is its price: true to
+     * buy, false to sell. Null otherwise.
      */
-    var placing by mutableStateOf<Placing?>(null)
+    var orderSide by mutableStateOf<Boolean?>(null)
+    /** An order drawn on the chart and not sent. Its lines drag; the card beside it sends or drops it. */
+    var orderDraft by mutableStateOf<OrderDraft?>(null)
+
+    /** The line of the unsent order under a finger, the nearest within [reach]. */
+    fun orderLineAt(y: Float, reach: Float): OrderLine? {
+        val d = orderDraft ?: return null
+        return OrderLine.entries.filter { ChartOrder.priceOf(d, it) > 0 }
+            .minByOrNull { kotlin.math.abs(state.yOf(ChartOrder.priceOf(d, it)) - y) }
+            ?.takeIf { kotlin.math.abs(state.yOf(ChartOrder.priceOf(d, it)) - y) <= reach }
+    }
 
     /** Wall clock, ticked once a second so the countdown redraws. */
     var nowMs by mutableStateOf(0L)
@@ -285,8 +308,18 @@ class ChartModel(tfSeconds: Long) {
     /** Where a finger is placing or dragging a drawing point; the chart shows a magnifier above it. Null otherwise. */
     var magnifyAt by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
 
-    /** Studies switched off with the eye in the legend: still listed, not drawn. */
-    var hiddenStudies by mutableStateOf<Set<String>>(emptySet())
+    /** On the chart but not drawn, by the names every app shares ([ChartHidden]). */
+    var hidden by mutableStateOf<Set<String>>(emptySet())
+    fun isHidden(key: String): Boolean = key in hidden
+    val orbShown: Boolean get() = studies.orb.enabled && studies.orb.validZone && !isHidden(StudyKeys.ORB)
+    val oltgShown: Boolean get() = studies.oltg.enabled && !isHidden(StudyKeys.OLTG)
+
+    /** What the Layout sheet turned off ([ChartShown]). What is not drawn is not there to touch either. */
+    var switchedOff by mutableStateOf<Set<String>>(emptySet())
+    fun shows(key: String): Boolean = key !in switchedOff
+
+    /** Volume as it is drawn: hidden is the same as off, and keeps its place. */
+    val drawnVolume: VolumePlacement get() = if (isHidden(ChartHidden.VOLUME)) VolumePlacement.OFF else volumePlacement
 
     /** This market's closed trades, drawn as an entry arrow, an exit mark and a dotted line between. */
     var pastTrades by mutableStateOf<List<PastTrade>>(emptyList())
@@ -372,10 +405,18 @@ class ChartModel(tfSeconds: Long) {
     var rustStudies by mutableStateOf<List<com.golddesk.mobile.data.StudyOutputDto>>(emptyList())
     /** The studies the engine offers, for the picker. */
     var studyCatalogue by mutableStateOf<List<com.golddesk.mobile.data.StudyInfoDto>>(emptyList())
+    /** Each study's own lengths ([StudyValues]). */
+    var studyValues by mutableStateOf(kotlinx.serialization.json.JsonObject(emptyMap()))
+    fun nameOf(sub: SubChart): String = StudyValues.name(sub, studyCatalogue, studyValues)
     /** Studies that are on and could not be drawn. */
     var failedStudies by mutableStateOf<Set<String>>(emptySet())
-    /** Every pane under the chart: the member's own, then studies that need one. */
-    val panes: List<SubChart> get() = subCharts + StudyDrawing.ownPanes(rustStudies, activeRustStudies, subCharts)
+    /** Every lower study: the member's own, then studies that need a pane. */
+    private val lowerStudies: List<SubChart> get() =
+        (subCharts + StudyDrawing.ownPanes(rustStudies, activeRustStudies, subCharts)).filter { !isHidden(ChartHidden.of(it)) }
+    /** The lower studies put on the chart. Of two of a kind, the first takes the box. */
+    val boxedStudies: List<SubChart> get() = lowerStudies.filter { it.kind in studyBoxes }.distinctBy { it.kind }
+    /** Every pane under the chart. */
+    val panes: List<SubChart> get() = lowerStudies - boxedStudies.toSet()
     /** Rust `gd-studies` FRVP / VPVR / TPO / CVD profile computed via `POST /chart/profile`. */
     var chartProfile by mutableStateOf<com.golddesk.mobile.data.ChartProfileResponse?>(null)
     /** Enabled Rust study keys (e.g. "supertrend", "ichimoku", "keltner", "donchian", "pivots", "killzones", "tpo"). */
@@ -401,7 +442,7 @@ class ChartModel(tfSeconds: Long) {
         state.subChartFraction = previous.subChartFraction
         state.subChartPx = previous.subChartPx
         state.setSize(previous.widthPx, previous.heightPx)
-        crosshair = null; crosshairAnchor = null; draggingTrade = null; placing = null
+        crosshair = null; crosshairAnchor = null; draggingTrade = null; orderSide = null; orderDraft = null
         touch()
     }
 
@@ -473,16 +514,16 @@ class ChartModel(tfSeconds: Long) {
      * pixels, and comes from the caller because only it knows the density.
      */
     fun hitAt(x: Float, y: Float, reach: Float = 20f): Target? {
-        for (d in drawings.asReversed()) {
+        if (shows(ChartShown.DRAWINGS)) for (d in drawings.asReversed()) {
             val h = DrawingGeometry.hitTest(d, state, x, y) ?: continue
             return Target.DrawingHit(d, h)
         }
         // Every trade line answers a tap, including a position's entry: it
         // cannot be dragged anywhere, but it is the line you press to reach
         // the trade's controls, and excluding it meant the tap fell through
-        // to the quick wheel instead. Whether it can then be MOVED is
+        // to the quick panel instead. Whether it can then be MOVED is
         // TradeLine.draggable, checked by the drag, not here.
-        val nearest = tradeLines()
+        val nearest = (if (shows(ChartShown.TRADES)) tradeLines() else emptyList())
             .minByOrNull { kotlin.math.abs(state.yOf(displayPrice(it)) - y) }
         // A finger is about forty dp across and the line was given seven, in
         // the right-hand half only. Grabbing a stop to move it is one of the
@@ -491,7 +532,7 @@ class ChartModel(tfSeconds: Long) {
         // from there never snatches a level instead.
         // A partial line is grabbed on the same terms, and wins only when it is
         // closer to the finger than the stop, target or entry beside it.
-        val partial = partialLines.minByOrNull { kotlin.math.abs(state.yOf(it.price) - y) }
+        val partial = (if (shows(ChartShown.TRADES)) partialLines else emptyList()).minByOrNull { kotlin.math.abs(state.yOf(it.price) - y) }
         if (partial != null && kotlin.math.abs(state.yOf(partial.price) - y) <= reach && x > state.widthPx * 0.25f &&
             (nearest == null || kotlin.math.abs(state.yOf(partial.price) - y) < kotlin.math.abs(state.yOf(displayPrice(nearest)) - y))) {
             return Target.Partial(partial)
@@ -501,7 +542,7 @@ class ChartModel(tfSeconds: Long) {
         }
         // Then an alert line, on the same terms: grabbed from the right-hand
         // side, dragged to move the alert.
-        val alert = alertLines.minByOrNull { kotlin.math.abs(state.yOf(it.price) - y) }
+        val alert = (if (shows(ChartShown.ALERTS)) alertLines else emptyList()).minByOrNull { kotlin.math.abs(state.yOf(it.price) - y) }
         if (alert != null && kotlin.math.abs(state.yOf(alert.price) - y) <= reach && x > state.widthPx * 0.25f) {
             return Target.Alert(alert)
         }

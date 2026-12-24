@@ -3,7 +3,6 @@ package com.golddesk.mobile.hub
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -118,17 +117,18 @@ class AccountConfigSyncTest {
     }
 
     @Test
-    fun extractRuleDefinitionsUnwrapsRuleField() {
-        val raw = buildJsonObject {
-            put("rules", buildJsonArray {
-                add(buildJsonObject {
-                    put("id", "r1")
-                    put("rule", buildJsonObject { put("metric", "daily_loss_pct"); put("limit", 6.0) })
-                })
-            })
-        }
-        val defs = AccountConfigSync.extractRuleDefinitions(raw)
-        assertEquals(1, defs.size)
-        assertTrue((defs[0] as JsonObject).containsKey("metric"))
+    fun everyRunningAccountSyncsInItsOwnTime() {
+        val pace = SyncPace(55_000)
+        assertTrue(pace.due(1, background = false, nowMs = 100_000))
+        // The one on screen does not use up the background account's turn.
+        assertTrue(pace.due(2, background = true, nowMs = 100_001))
+        assertFalse(pace.due(1, background = false, nowMs = 110_000))
+        assertFalse(pace.due(2, background = true, nowMs = 110_000))
+        // Put on screen: synced at once, so the card shows this account.
+        assertTrue(pace.due(2, background = false, nowMs = 111_000))
+        assertTrue(pace.due(1, background = true, nowMs = 111_000))
+        // And back again.
+        assertTrue(pace.due(1, background = false, nowMs = 112_000))
+        assertTrue(pace.due(1, background = false, nowMs = 167_000))
     }
 }

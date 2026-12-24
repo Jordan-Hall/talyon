@@ -1,5 +1,5 @@
 # XcodeGen spec for the Talyon iOS app. The .xcodeproj is generated, never committed:
-#   ios/scripts/build-xcframework.sh   # talyon-core → ios/build/GDCore.xcframework
+#   ios/scripts/build-xcframework.sh   # talyon-core → ios/build/TalyonCore.xcframework
 #   cd ios && xcodegen generate
 name: Talyon
 options:
@@ -74,9 +74,13 @@ targetTemplates:
   BrandApp:
     type: application
     platform: iOS
+    sources:
+      - path: ../web/public/models
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: DeskKit
-      - framework: build/GDCore.xcframework
+      - framework: build/TalyonCore.xcframework
         embed: false
       - sdk: Security.framework
       - sdk: SystemConfiguration.framework
@@ -88,10 +92,10 @@ targetTemplates:
           UIColorName: LaunchBackground
           UIImageName: LaunchMark
         UIApplicationSupportsIndirectInputEvents: true
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         ITSAppUsesNonExemptEncryption: false
         UIBackgroundModes: [remote-notification]
-        NSFaceIDUsageDescription: Confirm it is you before the engine is armed.
+        NSFaceIDUsageDescription: Confirm it is you before the app opens or an account is armed.
         NSLocalNetworkUsageDescription: Connect to your trading desk on your own network.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true

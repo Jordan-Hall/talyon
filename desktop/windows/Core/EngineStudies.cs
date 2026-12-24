@@ -1,10 +1,15 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Kedge.Desktop.Windows.Core;
 
 /// <summary>One of the engine's studies, as the picker lists it.</summary>
-public sealed record StudyInfo(string Key, string Name, string About, string Group, bool OwnPane, bool Volume, bool Listed);
+public sealed record StudyInfo(string Key, string Name, string About, string Group, bool OwnPane, bool Volume, bool Listed)
+{
+    /// <summary>Its usual settings, as the engine takes them.</summary>
+    public string Spec { get; init; } = "";
+}
 
 public sealed record StudyBox(string Name, long Start, long End, double High, double Low);
 
@@ -22,6 +27,26 @@ public sealed class DrawnStudy
     public IReadOnlyList<string> Roles { get; init; } = Array.Empty<string>();
     public IReadOnlyList<double> Levels { get; init; } = Array.Empty<double>();
     public (double Low, double High)? Range { get; init; }
+    /// <summary>What a script adds: its own colours and widths, levels at a price, signs, lines and shaded candles.</summary>
+    public IReadOnlyList<uint?> Colours { get; init; } = Array.Empty<uint?>();
+    public IReadOnlyList<int> Widths { get; init; } = Array.Empty<int>();
+    public IReadOnlyList<ScriptLevel> PriceLevels { get; init; } = Array.Empty<ScriptLevel>();
+    public IReadOnlyList<ScriptMark> Marks { get; init; } = Array.Empty<ScriptMark>();
+    public IReadOnlyList<ScriptSegment> Segments { get; init; } = Array.Empty<ScriptSegment>();
+    public IReadOnlyList<(int At, uint Colour)> Backs { get; init; } = Array.Empty<(int, uint)>();
+    /// <summary>Candles a script paints, by their place.</summary>
+    public IReadOnlyDictionary<int, uint> BarColours { get; init; } = new Dictionary<int, uint>();
+    public IReadOnlyList<ScriptTable> Tables { get; init; } = Array.Empty<ScriptTable>();
+
+    /// <summary>The same drawing under another key, so it can be moved with what is kept for that one.</summary>
+    public DrawnStudy As(string key) => new()
+    {
+        Key = key, Name = Name, OwnPane = OwnPane, Volume = Volume, Lines = Lines, Boxes = Boxes, Flags = Flags, Roles = Roles, Levels = Levels, Range = Range,
+        Colours = Colours, Widths = Widths, PriceLevels = PriceLevels, Marks = Marks, Segments = Segments, Backs = Backs, BarColours = BarColours, Tables = Tables,
+    };
+
+    public uint? Colour(int line) => line < Colours.Count ? Colours[line] : null;
+    public int Wide(int line) => line < Widths.Count ? Widths[line] : 1;
 
     public string Role(int line) => line < Roles.Count ? Roles[line] : "main";
 
@@ -63,7 +88,10 @@ public static class EngineStudies
         {
             using var doc = JsonDocument.Parse(json);
             foreach (var s in doc.RootElement.GetProperty("studies").EnumerateArray())
-                list.Add(new StudyInfo(Text(s, "key"), Text(s, "name"), Text(s, "about"), Text(s, "group"), Text(s, "pane") == "sub", True(s, "volume"), True(s, "listed")));
+                list.Add(new StudyInfo(Text(s, "key"), Text(s, "name"), Text(s, "about"), Text(s, "group"), Text(s, "pane") == "sub", True(s, "volume"), True(s, "listed"))
+                {
+                    Spec = s.TryGetProperty("spec", out var spec) && spec.ValueKind == JsonValueKind.Object ? spec.GetRawText() : "",
+                });
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
         {
@@ -72,10 +100,16 @@ public static class EngineStudies
         return list;
     }
 
-    public static string Request(IReadOnlyList<Bar> bars, IEnumerable<string> keys) => JsonSerializer.Serialize(new
+    /// <param name="settings">Each study's own settings; one that has none is drawn at its usual.</param>
+    public static string Request(IReadOnlyList<Bar> bars, IEnumerable<string> keys, JsonObject? settings = null) => JsonSerializer.Serialize(new
     {
         bars = bars.Select(b => new { time = b.Time, open = b.Open, high = b.High, low = b.Low, close = b.Close, volume = b.Volume }),
-        specs = keys.Select(key => new { key }),
+        specs = keys.Select(key =>
+        {
+            // The engine draws a study named by its key at its usual settings, and one given in full as it is given.
+            return settings?[key] is JsonObject && StudySettings.SpecOf(settings, key) is { Count: > 0 } full && full["kind"] is not null
+                ? full : new JsonObject { ["key"] = key };
+        }),
     });
 
     public static List<DrawnStudy> Read(string json)

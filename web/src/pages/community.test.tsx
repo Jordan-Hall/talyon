@@ -93,14 +93,13 @@ function renderAt(path: string) {
 const sent = (method: string, path: string) => calls.filter((c) => c.method === method && c.url.pathname === path);
 
 describe("switch gating", () => {
-  it("keeps Unavailable on Home and no links while the brand's switches are off", async () => {
+  it("leaves out of Home what the brand has switched off", async () => {
     routes["GET /v1/me"] = me(ALL_OFF);
     renderAt("/");
-    expect(await screen.findByRole("region", { name: "Journal" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Latest signals" })).toBeTruthy();
     await waitFor(() => expect(sent("GET", "/v1/me")).toHaveLength(1));
-    expect(screen.getAllByText("Unavailable").length).toBeGreaterThanOrEqual(4);
+    for (const name of ["Journal", "Live calls", "Traders", "Hubs & events"]) expect(screen.queryByRole("region", { name })).toBeNull();
     expect(screen.queryByRole("link", { name: "Log a trade" })).toBeNull();
-    // The journal has no menu entry of its own: it is inside History. Home's card links to it once it is on.
     expect(screen.queryByRole("link", { name: "Open Journal" })).toBeNull();
     expect(sent("GET", "/v1/me/journal/summary")).toHaveLength(0);
   });

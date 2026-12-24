@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -87,7 +86,7 @@ private fun TitleWithWhy(title: String, sentence: String?, enabled: Boolean, lar
 /** A title, one sentence of what it does, and its switch. */
 @Composable
 internal fun SwitchLine(title: String, sentence: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().settingSpot(title).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             TitleWithWhy(title, sentence, enabled, large = true)
         }
@@ -112,7 +111,7 @@ internal fun StepperLine(
     onChange: (Double) -> Unit,
 ) {
     fun snap(v: Double) = (Math.round(v / step) * step).coerceIn(min, max)
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().settingSpot(title).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Column(Modifier.weight(1f)) {
             TitleWithWhy(title, sentence, enabled, large = false)
         }
@@ -130,8 +129,9 @@ internal fun StepperLine(
  * standard.
  */
 @Composable
-internal fun MoreOptions(changed: Int = 0, content: @Composable () -> Unit) {
+internal fun MoreOptions(changed: Int = 0, name: String = "More options", content: @Composable () -> Unit) {
     var open by remember { mutableStateOf(false) }
+    OpenForSetting(name, open) { open = true }
     if (open) content()
     else if (changed > 0) Hint(if (changed == 1) "1 more option changed from the default." else "$changed more options changed from the default.")
     TextButton(onClick = { open = !open }, modifier = Modifier.heightIn(min = MinTap)) { Text(if (open) "Fewer options" else "More options") }

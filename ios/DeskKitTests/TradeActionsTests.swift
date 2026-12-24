@@ -80,7 +80,17 @@ final class TradeActionRequestTests: XCTestCase {
         let unknown = DeskError.parse(status: 409, body: Data(#"{"error":"uncertain","detail":"broker did not answer"}"#.utf8))
         XCTAssertTrue(TradeWords.outcomeUnknown(unknown))
         XCTAssertTrue(TradeWords.outcomeUnknown(DeskError.parse(status: 503, body: Data())))
-        XCTAssertEqual(TradeWords.problem(DeskError.parse(status: 404, body: Data())), "This engine needs the trade-management update. Nothing was sent.")
+        XCTAssertEqual(TradeWords.problem(DeskError.parse(status: 404, body: Data())), "This account needs an update before trades can be changed here. Nothing was sent.")
+    }
+
+    func testAnUnfinishedCloseEverythingIsSaidInFull() {
+        // The reason for one trade must not stand in for the whole list.
+        let detail = "Not everything was closed. Still to check: trade #7 (position_already_closed); waiting order #9; trading could not be turned off. Close these in MT5 now, or arm the account and try again."
+        let e = DeskError(status: 409, error: "close_incomplete", detail: detail)
+        XCTAssertTrue(e.isCloseIncomplete)
+        XCTAssertEqual(TradeWords.problem(e), detail)
+        XCTAssertEqual(e.errorDescription, detail)
+        XCTAssertFalse(TradeWords.problem(DeskError(status: 409, error: "close_incomplete", detail: "")).isEmpty)
     }
 }
 
@@ -175,7 +185,7 @@ final class TradeLevelsTests: XCTestCase {
         XCTAssertEqual(lines, [
             "From TT signals · 50% at TP1, 30% at TP2, rest runs to TP3; stop to breakeven after TP1, stop to TP1 after TP2",
             "Next target TP2 2366.00 (+36.0 pips): close 30%, stop to TP1",
-            "The stop is at breakeven: this trade can no longer lose.",
+            "The stop is at breakeven. A jump in price or fees can still cost a little.",
         ])
         p.comment = "mobile:5d1c"
         XCTAssertEqual(deskLines(ManagedTrade(position: p), plan: nil, current: 2362.4, pip: 0.1, digits: 2),

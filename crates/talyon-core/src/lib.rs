@@ -21,6 +21,7 @@ pub mod api;
 pub mod assistant;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod broker_depth;
+pub mod broker_words;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod calendar;
 #[cfg(not(target_arch = "wasm32"))]
@@ -78,6 +79,7 @@ pub mod price_alerts;
 pub mod receipt_policy;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod research;
+pub mod rule_facts;
 pub mod rulebook;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod rules;
@@ -96,6 +98,7 @@ pub mod supervision;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod telegram;
 pub mod timeframe;
+pub mod trade_change;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod trade_model;
 #[cfg(not(target_arch = "wasm32"))]

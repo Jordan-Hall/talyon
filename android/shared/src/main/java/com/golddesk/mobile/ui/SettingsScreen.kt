@@ -65,9 +65,9 @@ internal class SettingsLinks(
 )
 
 /**
- * Settings: one home that lists Account, Trading, Chart, Notifications,
- * Appearance, AI and voice and About, each with its value now in one line,
- * and a focused page behind each. Longer groups inside a page are closed
+ * Settings: one home that lists every settings page in named groups
+ * ([SettingsHome]), each with its value now in one line, and a focused page
+ * behind each. Longer groups inside a page are closed
  * sections ([Fold]) that say their value, as in the Strategy lab.
  *
  * Nothing here asks where the app connects: the hub is built in, and the
@@ -88,6 +88,7 @@ internal fun SettingsScreen(
     startPage: SettingsPage = SettingsPage.HOME,
 ) {
     var page by remember { mutableStateOf(startPage) }
+    OnPageStart(Screen.Settings::class) { part -> SettingsPage.entries.firstOrNull { it.name == part }?.let { page = it } }
     fun up(p: SettingsPage) = when (p) {
         SettingsPage.ORDER_FLOW -> SettingsPage.CHART
         SettingsPage.WIDGETS -> SettingsPage.APPEARANCE
@@ -121,17 +122,27 @@ internal fun SettingsScreen(
             TextButton(onClick = { page = up(page) }, modifier = Modifier.testTag("settings-back")) { Text("‹ " + up(page).title.ifBlank { "Settings" }) }
             Text(page.title, style = MaterialTheme.typography.headlineMedium)
         }
+        SettingsSearch(SettingsIndex.pageOf(page), spacing = 8.dp) {
         when (page) {
             SettingsPage.HOME -> {
-                Hint("Tap a row to change it.", Modifier.padding(top = 8.dp, bottom = 4.dp))
-                SettingsLink("Account", SettingsWords.account(signedIn?.let { it.name.ifBlank { it.email } }, prefs.accounts.size), { page = SettingsPage.ACCOUNT }, Modifier.testTag("settings-account"))
-                SettingsLink("Trading", SettingsWords.trading(prefs.oneClick, prefs.quickTrade("GLOBAL"), protections), { page = SettingsPage.TRADING }, Modifier.testTag("settings-trading"))
-                SettingsLink("Chart", SettingsWords.chart(prefs.showOrderBar, prefs.orderBarPosition), { page = SettingsPage.CHART }, Modifier.testTag("settings-chart"))
-                SettingsLink("Notifications", SettingsWords.notifications(prefs.notifyTrades, prefs.newsReleaseAlertsEnabled, prefs.newsReleaseAlertsImportance), { page = SettingsPage.NOTIFICATIONS }, Modifier.testTag("settings-notifications"))
-                SettingsLink("Appearance", SettingsWords.appearance(prefs.themeMode, prefs.colourBlind), { page = SettingsPage.APPEARANCE }, Modifier.testTag("settings-appearance"))
                 val aiCfg = remember(page) { com.golddesk.mobile.engine.AiSettingsStore.load(context) }
-                SettingsLink("AI and voice", "Pine Script & strategy AI · ${aiCfg.displayLabel()}", { page = SettingsPage.ASSISTANT }, Modifier.testTag("settings-assistant"))
-                SettingsLink("About", SettingsWords.about(BuildConfig.BRAND_NAME, BuildConfig.APP_VERSION_NAME), { page = SettingsPage.ABOUT }, Modifier.testTag("settings-about"))
+                val door = LocalSettingsDoor.current
+                SettingsHomeList(
+                    door?.who ?: MenuFor(engine = session != null, hub = hub != null, signedIn = signedIn != null),
+                    now = { p ->
+                        if (p.screen != Screen.Settings) null else when (SettingsPage.valueOf(p.part)) {
+                            SettingsPage.ACCOUNT -> SettingsWords.account(signedIn?.let { it.name.ifBlank { it.email } }, prefs.accounts.size)
+                            SettingsPage.TRADING -> SettingsWords.trading(prefs.oneClick, prefs.quickTrade("GLOBAL"), protections)
+                            SettingsPage.CHART -> SettingsWords.chart(prefs.showOrderBar, prefs.orderBarPosition)
+                            SettingsPage.NOTIFICATIONS -> SettingsWords.notifications(prefs.notifyTrades, prefs.newsReleaseAlertsEnabled, prefs.newsReleaseAlertsImportance)
+                            SettingsPage.APPEARANCE -> SettingsWords.appearance(prefs.themeMode, prefs.colourBlind)
+                            SettingsPage.ASSISTANT -> aiCfg.displayLabel()
+                            SettingsPage.ABOUT -> SettingsWords.about(BuildConfig.BRAND_NAME, BuildConfig.APP_VERSION_NAME)
+                            else -> null
+                        }
+                    },
+                    onOpen = { p -> if (p.screen == Screen.Settings) page = SettingsPage.valueOf(p.part) else door?.open?.invoke(Found.Page(p)) },
+                )
             }
             SettingsPage.ACCOUNT -> {
                 AccountPage(session, prefs, signedIn, links, onInfo)
@@ -164,6 +175,7 @@ internal fun SettingsScreen(
             SettingsPage.WIDGETS -> WidgetsPage(prefs, onInfo)
             SettingsPage.ABOUT -> AboutPage(session, prefs, update, updating, links, { page = SettingsPage.UPDATES }, onInfo, onEngineConfigChanged)
         }
+        }
     }
     }
 }
@@ -187,7 +199,7 @@ private fun ColumnScope.AccountPage(session: CoreSession?, prefs: Prefs, signedI
         SettingsLink("Sign-in and security", "Password, two-step sign-in and recovery codes", links.security)
         YourData(hub, brand, onInfo)
     } else {
-        Hint("Sign in for $brand signals and the MT5 emulator.")
+        Hint("Sign in for $brand signals and to connect MT5 accounts.")
         Button(onClick = links.brandAccount, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) { Text("Sign in") }
     }
     AppLockSettingsSection(prefs = prefs, onInfo = onInfo)
@@ -280,7 +292,7 @@ private fun ColumnScope.AccountPage(session: CoreSession?, prefs: Prefs, signedI
             }
         }
         Gap(8)
-        OutlinedButton(onClick = { scope.launch { hub.signOut(); onInfo("Signed out of $brand") } }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) {
+        OutlinedButton(onClick = { scope.launch { hub.signOut(); onInfo("Signed out of $brand") } }, modifier = Modifier.fillMaxWidth().settingSpot("Sign out").heightIn(min = MinTap)) {
             Text("Sign out of $brand")
         }
         Hint("Your MT5 accounts stay on this phone.")
@@ -303,13 +315,15 @@ private fun ColumnScope.TradingPage(
     var open by remember { mutableStateOf<String?>(null) }
     fun toggle(key: String) { open = if (open == key) null else key }
     var oneClick by remember { mutableStateOf(prefs.oneClick) }
+    var askOneClick by remember { mutableStateOf(false) }
     var protection by remember { mutableStateOf(prefs.quickTradeProtection) }
     var sizeLine by remember { mutableStateOf(SettingsWords.size(prefs.quickTrade("GLOBAL"))) }
     Hint("How trades go out, and what protects the account.")
-    SwitchLine("One-click trading", "Buy and Sell on the chart send at once.", oneClick) {
-        prefs.oneClick = it; oneClick = it
+    SwitchLine("1-click trading", "Buy and Sell on the chart send at once, with no confirmation.", oneClick) {
+        if (it) askOneClick = true else { prefs.oneClick = false; oneClick = false }
     }
-    SwitchLine("Attach the preset stop and target", "Every quick trade carries them.", protection) {
+    if (askOneClick) OneClickDialog(session?.let(::accountWords).orEmpty(), null, onYes = { prefs.oneClick = true; oneClick = true; askOneClick = false }, onNo = { askOneClick = false })
+    SwitchLine("Add a stop and target to quick trades", "Uses the distances in Order size. Off: quick trades go with neither.", protection) {
         prefs.quickTradeProtection = it; protection = it
     }
     Gap(4)
@@ -512,7 +526,7 @@ private fun ColumnScope.AppearancePage(prefs: Prefs, tabs: List<String>, links: 
     var themeMode by remember { mutableStateOf(prefs.themeMode) }
     var colourBlind by remember { mutableStateOf(prefs.colourBlind) }
     Hint("Theme, the colours for up and down, and the bar.")
-    Text("Theme", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+    Text("Theme", style = MaterialTheme.typography.titleSmall, modifier = Modifier.settingSpot("Theme").padding(top = 4.dp))
     Segments(listOf("system", "light", "dark").map { it to if (it == "system") "Phone" else SettingsWords.theme(it) }, themeMode) {
         themeMode = it; prefs.themeMode = it; Palette.themeMode = it
     }
@@ -548,12 +562,12 @@ private fun ColumnScope.WidgetsPage(prefs: Prefs, onInfo: (String) -> Unit) {
 
     Gap(6)
     Text("Appearance & Privacy", style = MaterialTheme.typography.titleSmall)
-    Text("Card style", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+    Text("Card style", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.settingSpot("Card style").padding(top = 4.dp))
     Segments(com.golddesk.mobile.widget.WidgetTheme.STYLES, style) {
         style = it; prefs.widgetStyle = it
         com.golddesk.mobile.widget.WidgetData.refreshWidgets(context)
     }
-    Text("Accent colour", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+    Text("Accent colour", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.settingSpot("Accent colour").padding(top = 6.dp))
     Segments(com.golddesk.mobile.widget.WidgetTheme.ACCENTS, accent) {
         accent = it; prefs.widgetAccent = it
         com.golddesk.mobile.widget.WidgetData.refreshWidgets(context)
@@ -584,7 +598,7 @@ private fun ColumnScope.WidgetsPage(prefs: Prefs, onInfo: (String) -> Unit) {
     }
 
     Gap(8)
-    Text("Add to home screen", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+    Text("Add to home screen", style = MaterialTheme.typography.titleSmall, modifier = Modifier.settingSpot("Add to home screen").padding(top = 4.dp))
     if (!canPin) Hint("Your launcher cannot add widgets from here. Touch and hold the home screen, choose Widgets, then find ${BuildConfig.BRAND_NAME}.")
     WidgetChoices.forEach { (name, desc, receiver) ->
         val placedCount = remember(receiver) {
@@ -644,7 +658,7 @@ private fun ColumnScope.WidgetsPage(prefs: Prefs, onInfo: (String) -> Unit) {
         Hint("Educational and testing tools only — not financial advice. Nothing beats manual trading judgment; widgets, alerts, and strategies can lag or contain bugs.")
     }
     if (confirmTrading) {
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { confirmTrading = false },
             title = { Text("Trade from the home screen?") },
             text = {
@@ -905,6 +919,7 @@ internal fun ProtectionsEditor(
     var saving by remember { mutableStateOf(false) }
     var lastCap by remember { mutableStateOf(initial.accountRiskCapPct.takeIf { it > 0 } ?: 5.0) }
     var lastTradeCash by remember { mutableStateOf(initial.maxTradeRiskCash.takeIf { it > 0 } ?: 5.0) }
+    var lastTradePct by remember { mutableStateOf(initial.maxTradeRiskPct.takeIf { it > 0 } ?: 10.0) }
     var lastLoss by remember { mutableStateOf(initial.signalDailyLossPct.takeIf { it > 0 } ?: 5.0) }
     val editable = !saving
     fun edit(next: Protections) { d = next }
@@ -916,6 +931,14 @@ internal fun ProtectionsEditor(
     }
     if (d.accountRiskCapPct > 0) StepperLine("Most at risk at once", d.accountRiskCapPct, step = 0.5, min = 0.5, max = 100.0, unit = "%", enabled = editable) {
         lastCap = it; edit(d.copy(accountRiskCapPct = it))
+    }
+
+    SwitchLine("Max risk per trade (%)", "Refuses any trade that would lose more than this share of the account at its stop, even at the smallest size. A trade you place without a stop is not covered.", d.maxTradeRiskPct > 0, editable) { on ->
+        if (!on && d.maxTradeRiskPct > 0) lastTradePct = d.maxTradeRiskPct
+        edit(d.copy(maxTradeRiskPct = if (on) lastTradePct else 0.0))
+    }
+    if (d.maxTradeRiskPct > 0) StepperLine("Most on one trade", d.maxTradeRiskPct, step = 0.5, min = 0.5, max = 100.0, unit = "%", enabled = editable) {
+        lastTradePct = it; edit(d.copy(maxTradeRiskPct = it))
     }
 
     SwitchLine("Max risk per trade (cash)", "Blocks wide-stop strategies, signals, or manual entries above this cash loss before they reach the broker.", d.maxTradeRiskCash > 0, editable) { on ->
@@ -967,7 +990,7 @@ internal fun ProtectionsEditor(
     }
 
     MoreOptions(changed = hiddenProtectionsChanged(d)) {
-        SwitchLine("One direction per symbol", "Refuse an entry against an open trade on the same symbol.", !d.allowHedging, editable) {
+        SwitchLine("One direction per symbol", "Refuse a buy while a sell is open on the same market, and the other way round. Turn off to allow hedging.", !d.allowHedging, editable) {
             edit(d.copy(allowHedging = !it))
         }
         SwitchLine("Never hold a buy and a sell", "For accounts that forbid hedging.", d.forbidHedging, editable) {

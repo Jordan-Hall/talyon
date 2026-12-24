@@ -10,10 +10,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The edit request the trade sheet sends. gd-core refuses a zero stop or
- * target on a filled position (`filled_position_keeps_stop_and_target`), and
- * the sheet's Remove target switch used to start on for a position with no
- * target, so Set stop / Move stop on such a position always failed.
+ * The edit request the trade sheet sends. gd-core refuses to take a stop or
+ * target off a filled position (`filled_position_keeps_stop_and_target`), but
+ * one placed without them can be given either on its own.
  */
 class TradeEditRequestTest {
     private val account = MobileAccount(10_000_001, "VantageMarkets-Demo", "GBP")
@@ -24,11 +23,11 @@ class TradeEditRequestTest {
     private fun JsonObject.num(k: String) = this[k]!!.jsonPrimitive.double
 
     @Test
-    fun aPositionWithNoTargetAsksForOneInsteadOfSendingZero() {
+    fun aPositionWithNeitherCanBeGivenJustAStop() {
         // As the sheet opens it: the stop typed, the target field empty.
-        val blank = runCatching { noTarget.editOperation("2381.00", "", "", removeSl = false, removeTp = true, tick = 0.01) }
-        assertTrue(blank.isFailure)
-        assertTrue(blank.exceptionOrNull()!!.message!!, "target" in blank.exceptionOrNull()!!.message!!)
+        val stopOnly = noTarget.editOperation("2381.00", "", "", removeSl = false, removeTp = false, tick = 0.01)
+        assertEquals(2381.0, stopOnly.num("sl"), 0.0)
+        assertEquals(0.0, stopOnly.num("tp"), 0.0)
         val op = noTarget.editOperation("2381.00", "2360.00", "", removeSl = false, removeTp = true, tick = 0.01)
         assertEquals(setOf("action", "sl", "tp"), op.keys)
         assertEquals("edit", op["action"]!!.jsonPrimitive.content)
@@ -45,11 +44,27 @@ class TradeEditRequestTest {
     }
 
     @Test
+    fun clearingABoxNeverTakesALevelOffAPosition() {
+        for ((sl, tp) in listOf("" to "2366.00", "2348.10" to "")) {
+            assertTrue(runCatching { protected.editOperation(sl, tp, "", removeSl = false, removeTp = false, tick = 0.01) }.isFailure)
+        }
+    }
+
+    @Test
     fun aPendingOrderCanStillDropALevelAndCarriesItsEntry() {
         val op = order.editOperation("2339.00", "", "2346.00", removeSl = false, removeTp = true, tick = 0.01)
         assertEquals(setOf("action", "sl", "tp", "entry"), op.keys)
         assertEquals(0.0, op.num("tp"), 0.0)
         assertEquals(2346.0, op.num("entry"), 0.0)
+    }
+
+    @Test
+    fun anOrderPlacedWithNeitherCanBeMovedWithoutBeingAskedForThem() {
+        val bare = order.copy(sl = 0.0, tp = 0.0)
+        val op = bare.editOperation("", "", "2346.00", removeSl = false, removeTp = false, tick = 0.01)
+        assertEquals(listOf(0.0, 0.0, 2346.0), listOf(op.num("sl"), op.num("tp"), op.num("entry")))
+        // One it has is not dropped by clearing the box.
+        assertTrue(runCatching { order.editOperation("", "2360.00", "2346.00", removeSl = false, removeTp = false, tick = 0.01) }.isFailure)
     }
 
     @Test

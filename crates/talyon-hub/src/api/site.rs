@@ -19,10 +19,11 @@ use super::{ApiError, ApiResult, State};
 use crate::hub::Hub;
 use crate::store;
 
-/// What the site may load: only its own files and the hub on the same
-/// origin. No frames, no inline script or style, and no plug-ins.
+/// What the site may load: only its own files, the hub on the same origin,
+/// and an optional user-run loopback relay on localhost/127.0.0.1. No frames,
+/// no inline script or style, and no plug-ins.
 pub const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; \
-font-src 'self'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+font-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:* ws://[::1]:* wss://127.0.0.1:* wss://localhost:* wss://[::1]:*; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 /// Paths that belong to the API or the staff page, never to the site: these
 /// and everything under them. (The watcher's `/signals/inbound` is the one
@@ -177,13 +178,14 @@ pub async fn site(
 ) -> ApiResult<Json<Value>> {
     let host = request_host(&uri, &headers).ok_or_else(ApiError::not_found)?;
     let t = brand_for_host(&hub, &host)?.ok_or_else(ApiError::not_found)?;
-    Ok(Json(site_info(&hub, &t)))
+    Ok(Json(site_info(&hub, &t, &host)))
 }
 
 /// What the site is told about itself: `GET /v1/site`, and inside index.html.
-fn site_info(hub: &Hub, t: &store::Tenant) -> Value {
+fn site_info(hub: &Hub, t: &store::Tenant, host: &str) -> Value {
     let mut brand = super::brand::public_brand(t);
     brand["site"] = site_offer(hub, t);
+    brand["site"]["social"] = serde_json::json!(hub.social.offered(host));
     brand["broker_websocket_origins"] = serde_json::json!(hub.cfg.web.broker_websocket_origins);
     brand
 }
@@ -258,58 +260,131 @@ fn content_type(path: &Path) -> &'static str {
     }
 }
 
-/// Host-aware `robots.txt`: indexes the apex landing page & `training.*` public
-/// curriculum/calculators while preventing duplicate indexing of `live.*`/`monitoring.*`.
-pub fn render_robots_txt(host: &str) -> String {
-    let h = host.trim().to_ascii_lowercase();
-    if h.starts_with("monitoring.") || h.starts_with("live.") || h.starts_with("api.") {
+/// One page of the site as search engines and link previews are told of it.
+/// `web/src/app/pages.json` is the same file for the browser's side; a web
+/// test keeps the two equal.
+#[derive(Debug, Clone, Deserialize)]
+struct SitePage {
+    path: String,
+    /// `{name}` in any text is the brand's name.
+    title: String,
+    description: String,
+    heading: String,
+    text: Vec<String>,
+    /// `/social/<image>-1.jpg`. Talyon's own artwork, so only its pages use it.
+    image: String,
+    image_alt: String,
+    index: bool,
+    /// The part of the site this page belongs to, when not every brand has it.
+    #[serde(default)]
+    needs: Option<String>,
+    #[serde(default)]
+    parent: Option<String>,
+    #[serde(default)]
+    kind: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SitePages {
+    /// The first part of every address the app answers.
+    sections: Vec<String>,
+    pages: Vec<SitePage>,
+}
+
+static PAGES: std::sync::LazyLock<SitePages> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("pages.json")).expect("pages.json is checked by a test")
+});
+
+/// The site as one visitor's address sees it.
+struct SiteView<'a> {
+    tenant: &'a store::Tenant,
+    /// The brand's main address, which every page names as its own: the same
+    /// page also opens on `live.` and `training.`.
+    root: &'a str,
+    host: &'a str,
+    /// `GET /v1/site` for this brand.
+    info: &'a Value,
+}
+
+impl SiteView<'_> {
+    fn has(&self, part: &str) -> bool {
+        self.info["site"][part].as_bool().unwrap_or(false)
+    }
+
+    /// Talyon itself, not a brand running on it (`isHouse` on the web).
+    fn house(&self) -> bool {
+        self.tenant.name == "Talyon"
+    }
+
+    fn offers(&self, page: &SitePage) -> bool {
+        page.needs.as_deref().is_none_or(|part| self.has(part))
+    }
+
+    fn page(&self, path: &str) -> Option<&'static SitePage> {
+        let path = match path.trim_end_matches('/') {
+            "" if self.host.starts_with("training.") => "/training",
+            "" => "/",
+            p => p,
+        };
+        PAGES
+            .pages
+            .iter()
+            .find(|p| p.path == path && self.offers(p))
+    }
+
+    fn text(&self, s: &str) -> String {
+        s.replace("{name}", &self.tenant.name)
+    }
+}
+
+/// Whether the app answers this address, or only says "not found".
+fn known_page(path: &str) -> bool {
+    let first = path.trim_start_matches('/').split('/').next().unwrap_or("");
+    first.is_empty() || PAGES.sections.iter().any(|s| s == first)
+}
+
+/// The brand's main address for a host: `live.brand.com` is `brand.com`, but
+/// only while that is the same brand's.
+fn root_host(hub: &Hub, host: &str, brand: &str) -> String {
+    const PARTS: &[&str] = &[
+        "www",
+        "live",
+        "app",
+        "trade",
+        "training",
+        "monitoring",
+        "api",
+    ];
+    if let Some((first, rest)) = host.split_once('.') {
+        let same = || matches!(brand_for_host(hub, rest), Ok(Some(t)) if t.id == brand);
+        if PARTS.contains(&first) && rest.contains('.') && same() {
+            return rest.to_string();
+        }
+    }
+    host.to_string()
+}
+
+/// `robots.txt`. Private pages are not listed: each says `noindex` itself,
+/// which a crawler only sees if it may read the page. The logo and the few
+/// answers public pages are drawn from stay open.
+fn render_robots_txt(host: &str, root: &str) -> String {
+    if host.starts_with("monitoring.") || host.starts_with("api.") {
         return "User-agent: *\nDisallow: /\n".to_string();
     }
-    if h.starts_with("training.") {
-        return format!(
-            "User-agent: *\nAllow: /$\nAllow: /training\nAllow: /training/tools\nAllow: /training/course/\nAllow: /terms\nAllow: /licences\nDisallow: /account\nDisallow: /monitor\nDisallow: /crm\nDisallow: /v1/\n\nSitemap: https://{h}/sitemap.xml\n"
-        );
-    }
     format!(
-        "User-agent: *\nAllow: /$\nAllow: /app\nAllow: /partners\nAllow: /training\nAllow: /training/tools\nAllow: /training/course/\nAllow: /terms\nAllow: /licences\nDisallow: /account\nDisallow: /chart\nDisallow: /trade\nDisallow: /journal\nDisallow: /signals\nDisallow: /monitor\nDisallow: /crm\nDisallow: /sign-in\nDisallow: /create-account\nDisallow: /v1/\n\nSitemap: https://{h}/sitemap.xml\n"
+        "User-agent: *\nDisallow: /v1/\nDisallow: /admin\nAllow: /v1/tenants/\nAllow: /v1/site\nAllow: /v1/public/\nAllow: /v1/partners/plans\nAllow: /v1/app/\n\nSitemap: https://{root}/sitemap.xml\n"
     )
 }
 
-/// Host-aware XML sitemap listing every public indexable route for this brand domain.
-pub fn render_sitemap_xml(host: &str) -> String {
-    let h = host.trim().to_ascii_lowercase();
-    let entries: Vec<(&str, &str, &str)> = if h.starts_with("training.") {
-        vec![
-            ("/", "1.0", "weekly"),
-            ("/training/tools", "0.95", "weekly"),
-            ("/training/course/risk-foundation", "0.9", "weekly"),
-            ("/training/course/trade-management", "0.85", "weekly"),
-            ("/training/course/charting-structure", "0.85", "weekly"),
-            ("/training/course/broker-mechanics", "0.8", "monthly"),
-            ("/training/course/gold-fundamentals", "0.85", "weekly"),
-            ("/training/course/orderflow-mastery", "0.85", "weekly"),
-            ("/training/course/prop-survival", "0.85", "weekly"),
-            ("/training/course/pine-script-lab", "0.85", "weekly"),
-            ("/training/course/psychology-review", "0.85", "weekly"),
-            ("/terms", "0.5", "monthly"),
-        ]
-    } else {
-        vec![
-            ("/", "1.0", "weekly"),
-            ("/app", "0.9", "weekly"),
-            ("/partners", "0.7", "monthly"),
-            ("/training", "0.9", "weekly"),
-            ("/training/tools", "0.85", "weekly"),
-            ("/terms", "0.5", "monthly"),
-            ("/licences", "0.4", "monthly"),
-        ]
-    };
+/// Every page this brand wants found, at its main address.
+fn render_sitemap_xml(site: &SiteView) -> String {
     let mut xml = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
     );
-    for (path, prio, freq) in entries {
+    for page in PAGES.pages.iter().filter(|p| p.index && site.offers(p)) {
         xml.push_str(&format!(
-            "  <url>\n    <loc>https://{h}{path}</loc>\n    <changefreq>{freq}</changefreq>\n    <priority>{prio}</priority>\n  </url>\n"
+            "  <url><loc>https://{}{}</loc></url>\n",
+            site.root, page.path
         ));
     }
     xml.push_str("</urlset>\n");
@@ -327,59 +402,180 @@ fn html_escape(s: &str) -> String {
 
 /// What the page says about itself before any script runs: what a link
 /// preview, a search engine and the browser tab read. All of it the brand's.
-fn brand_head(t: &store::Tenant, host: &str) -> String {
-    let name = html_escape(&t.name);
-    let about = format!("{name}: trade, chart and follow your signals on web, phone and desktop.");
-    let origin = html_escape(&format!("https://{host}"));
+fn brand_head(site: &SiteView, path: &str) -> String {
+    let t = site.tenant;
+    let page = site.page(path);
+    // A private page's link preview is the home page's; it is never indexed.
+    let shown = page.unwrap_or(&PAGES.pages[0]);
+    let origin = format!("https://{}", site.root);
+    let url = format!("{origin}{}", shown.path);
+    let title = site.text(&shown.title);
+    let about = site.text(&shown.description);
+    let index = page.is_some_and(|p| p.index)
+        && !["live.", "monitoring.", "api."]
+            .iter()
+            .any(|h| site.host.starts_with(h));
     let meta = |kind: &str, key: &str, value: &str| {
-        format!("<meta {kind}=\"{key}\" content=\"{value}\" />\n")
+        format!(
+            "<meta {kind}=\"{key}\" content=\"{}\" />\n",
+            html_escape(value)
+        )
     };
-    let mut head =
-        format!("<title>{name}</title>\n<link rel=\"manifest\" href=\"/site.webmanifest\" />\n");
+    let mut head = format!(
+        "<title>{}</title>\n<link rel=\"manifest\" href=\"/site.webmanifest\" />\n",
+        html_escape(&title)
+    );
     head += &meta("name", "description", &about);
-    head += &meta("name", "theme-color", &html_escape(&t.accent));
+    head += &meta(
+        "name",
+        "robots",
+        if index {
+            "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+        } else {
+            "noindex, nofollow"
+        },
+    );
+    head += &format!(
+        "<link rel=\"canonical\" href=\"{}\" />\n",
+        html_escape(&url)
+    );
+    head += &meta("name", "theme-color", &t.accent);
     head += &meta("property", "og:type", "website");
-    head += &meta("property", "og:site_name", &name);
-    head += &meta("property", "og:title", &name);
+    head += &meta("property", "og:locale", "en_GB");
+    head += &meta("property", "og:site_name", &t.name);
+    head += &meta("property", "og:title", &title);
     head += &meta("property", "og:description", &about);
-    head += &meta("property", "og:url", &format!("{origin}/"));
-    head += &meta("name", "twitter:card", "summary");
-    head += &meta("name", "twitter:title", &name);
+    head += &meta("property", "og:url", &url);
+    head += &meta("name", "twitter:title", &title);
     head += &meta("name", "twitter:description", &about);
-    if t.has_logo {
-        let logo = format!("/v1/tenants/{}/logo", html_escape(&t.id));
+    let logo = t.has_logo.then(|| format!("/v1/tenants/{}/logo", t.id));
+    if let Some(logo) = &logo {
+        let logo = html_escape(logo);
         head += &format!(
             "<link rel=\"icon\" href=\"{logo}\" />\n<link rel=\"apple-touch-icon\" href=\"{logo}\" />\n"
         );
-        head += &meta("property", "og:image", &format!("{origin}{logo}"));
-        head += &meta("name", "twitter:image", &format!("{origin}{logo}"));
+    }
+    if site.house() {
+        let image = format!("{origin}/social/{}-1.jpg", shown.image);
+        head += &meta("name", "twitter:card", "summary_large_image");
+        head += &meta("property", "og:image", &image);
+        head += &meta("property", "og:image:type", "image/jpeg");
+        head += &meta("property", "og:image:width", "1200");
+        head += &meta("property", "og:image:height", "630");
+        head += &meta("property", "og:image:alt", &shown.image_alt);
+        head += &meta("name", "twitter:image", &image);
+        head += &meta("name", "twitter:image:alt", &shown.image_alt);
+    } else {
+        head += &meta("name", "twitter:card", "summary");
+        if let Some(logo) = &logo {
+            head += &meta("property", "og:image", &format!("{origin}{logo}"));
+            head += &meta("name", "twitter:image", &format!("{origin}{logo}"));
+        }
+    }
+    if index {
+        // Data, not a script, so the policy allows it. `<` is escaped so no
+        // text can close the element.
+        let data = structured_data(site, shown, &origin, logo.as_deref());
+        head += &format!(
+            "<script type=\"application/ld+json\">{}</script>\n",
+            data.to_string().replace('<', "\\u003c")
+        );
     }
     head
 }
 
-/// index.html with its marked block replaced by the brand's own, and the
+/// The same facts for search engines, in schema.org's words.
+fn structured_data(site: &SiteView, page: &SitePage, origin: &str, logo: Option<&str>) -> Value {
+    use serde_json::json;
+    let name = &site.tenant.name;
+    let org = format!("{origin}/#organization");
+    let url = format!("{origin}{}", page.path);
+    let mut owner =
+        json!({ "@type": "Organization", "@id": org, "name": name, "url": format!("{origin}/") });
+    if let Some(logo) = logo {
+        owner["logo"] = json!(format!("{origin}{logo}"));
+    }
+    let mut graph = vec![owner];
+    if page.path == "/" {
+        graph.push(json!({
+            "@type": "WebSite", "@id": format!("{origin}/#website"), "name": name,
+            "url": format!("{origin}/"), "inLanguage": "en-GB", "publisher": { "@id": org },
+        }));
+        if site.house() {
+            graph.push(json!({
+                "@type": "SoftwareApplication", "name": name, "url": format!("{origin}/"),
+                "description": site.text(&page.description), "applicationCategory": "FinanceApplication",
+                "operatingSystem": "Web, Android", "publisher": { "@id": org },
+                "image": format!("{origin}/social/{}-1.jpg", page.image),
+                "offers": { "@type": "Offer", "price": "0", "priceCurrency": "GBP" },
+            }));
+        }
+    }
+    if page.kind.as_deref() == Some("course") {
+        graph.push(json!({
+            "@type": "Course", "name": page.heading, "description": site.text(&page.description),
+            "url": url, "inLanguage": "en-GB", "isAccessibleForFree": true, "provider": { "@id": org },
+        }));
+    }
+    if let Some(parent) = page
+        .parent
+        .as_ref()
+        .and_then(|path| PAGES.pages.iter().find(|p| &p.path == path))
+    {
+        let crumb = |n: u8, label: &str, path: &str| json!({ "@type": "ListItem", "position": n, "name": label, "item": format!("{origin}{path}") });
+        let short = |p: &SitePage| p.title.split(" | ").next().unwrap_or(&p.title).to_string();
+        graph.push(json!({
+            "@type": "BreadcrumbList",
+            "itemListElement": [crumb(1, name, "/"), crumb(2, &short(parent), &parent.path), crumb(3, &page.heading, &page.path)],
+        }));
+    }
+    json!({ "@context": "https://schema.org", "@graph": graph })
+}
+
+/// The page in plain words, for a reader that runs no scripts.
+fn plain_page(site: &SiteView, path: &str) -> String {
+    let Some(page) = site.page(path) else {
+        return String::new();
+    };
+    let mut out = format!("<h1>{}</h1>\n", html_escape(&site.text(&page.heading)));
+    for line in &page.text {
+        out += &format!("<p>{}</p>\n", html_escape(&site.text(line)));
+    }
+    out += "<ul>\n";
+    for p in PAGES.pages.iter().filter(|p| p.index && site.offers(p)) {
+        out += &format!(
+            "<li><a href=\"{}\">{}</a></li>\n",
+            p.path,
+            html_escape(&site.text(&p.heading))
+        );
+    }
+    out + "</ul>\n"
+}
+
+/// `text` with everything between a pair of marks, and the marks, replaced.
+fn fill(text: String, mark: &str, with: &str) -> String {
+    let (start, end) = (format!("<!--{mark}-->"), format!("<!--/{mark}-->"));
+    match (text.find(&start), text.find(&end)) {
+        (Some(a), Some(b)) if a < b => format!("{}{with}{}", &text[..a], &text[b + end.len()..]),
+        _ => text,
+    }
+}
+
+/// index.html with its marked blocks replaced by the brand's own, and the
 /// answer of `GET /v1/site` in a meta tag: the app starts without asking. A build
 /// without the marks is served as it is.
-fn brand_page(page: Vec<u8>, t: &store::Tenant, host: &str, info: &Value) -> Vec<u8> {
-    const START: &str = "<!--brand-head-->";
-    const END: &str = "<!--/brand-head-->";
-    let Ok(text) = std::str::from_utf8(&page) else {
-        return page;
+fn brand_page(page: Vec<u8>, site: &SiteView, path: &str) -> Vec<u8> {
+    let text = match String::from_utf8(page) {
+        Ok(text) => text,
+        Err(e) => return e.into_bytes(),
     };
-    let (Some(a), Some(b)) = (text.find(START), text.find(END)) else {
-        return page;
-    };
-    if b < a {
-        return page;
-    }
-    format!(
-        "{}{}<meta name=\"hub-site\" content=\"{}\" />\n{}",
-        &text[..a],
-        brand_head(t, host),
-        html_escape(&info.to_string()),
-        &text[b + END.len()..]
-    )
-    .into_bytes()
+    let head = format!(
+        "{}<meta name=\"hub-site\" content=\"{}\" />\n",
+        brand_head(site, path),
+        html_escape(&site.info.to_string())
+    );
+    let text = fill(text, "brand-head", &head);
+    fill(text, "brand-page", &plain_page(site, path)).into_bytes()
 }
 
 /// The installed website's name, colour and icon.
@@ -446,11 +642,28 @@ pub async fn fallback(AxState(hub): AxState<State>, req: Request) -> Response {
         Err(e) => return e.into_response(),
     };
     let req_path = req.uri().path();
+    if req_path == "/favicon.ico" && brand.has_logo {
+        let logo = format!("/v1/tenants/{}/logo", brand.id);
+        return axum::response::Redirect::temporary(&logo).into_response();
+    }
+    // As `GET /v1/site` answers: under the brand's own name.
+    let info = {
+        let mut t = brand.clone();
+        t.name = own_name;
+        site_info(&hub, &t, &host)
+    };
+    let root_name = root_host(&hub, &host, &brand.id);
+    let site = SiteView {
+        tenant: &brand,
+        root: &root_name,
+        host: &host,
+        info: &info,
+    };
     if req_path == "/robots.txt" {
         let body = if *req.method() == Method::HEAD {
             Vec::new()
         } else {
-            render_robots_txt(&host).into_bytes()
+            render_robots_txt(&host, &root_name).into_bytes()
         };
         return with_site_headers(
             (
@@ -467,7 +680,7 @@ pub async fn fallback(AxState(hub): AxState<State>, req: Request) -> Response {
         let body = if *req.method() == Method::HEAD {
             Vec::new()
         } else {
-            render_sitemap_xml(&host).into_bytes()
+            render_sitemap_xml(&site).into_bytes()
         };
         return with_site_headers(
             (
@@ -503,13 +716,17 @@ pub async fn fallback(AxState(hub): AxState<State>, req: Request) -> Response {
     let Ok(bytes) = tokio::fs::read(&file).await else {
         return not_found();
     };
-    let bytes = if file.file_name().is_some_and(|n| n == "index.html") {
-        // As `GET /v1/site` answers: under the brand's own name.
-        let mut t = brand.clone();
-        t.name = own_name;
-        brand_page(bytes, &brand, &host, &site_info(&hub, &t))
+    let is_page = file.file_name().is_some_and(|n| n == "index.html");
+    let bytes = if is_page {
+        brand_page(bytes, &site, req_path)
     } else {
         bytes
+    };
+    // The app still draws its own "not found" page.
+    let status = if is_page && req_path != "/index.html" && !known_page(req_path) {
+        StatusCode::NOT_FOUND
+    } else {
+        StatusCode::OK
     };
     // Built assets carry a content hash in their name, so they never change.
     let cache = if req.uri().path().starts_with("/assets/") {
@@ -523,12 +740,7 @@ pub async fn fallback(AxState(hub): AxState<State>, req: Request) -> Response {
         bytes
     };
     with_site_headers(
-        (
-            StatusCode::OK,
-            [(header::CONTENT_TYPE, content_type(&file))],
-            body,
-        )
-            .into_response(),
+        (status, [(header::CONTENT_TYPE, content_type(&file))], body).into_response(),
         cache,
         &hub.cfg.web.broker_websocket_origins,
     )
@@ -546,15 +758,16 @@ mod tests {
         t.has_logo = true;
         // The built page is not in the hub's own source tree.
         let built = "<head><!--brand-head--><title>Trading platform</title><!--/brand-head--><script src=\"/app.js\"></script></head>";
-        let page = String::from_utf8(brand_page(
-            built.into(),
-            &t,
-            "tmt.example",
-            &serde_json::json!({"id": "tmt", "name": "T<M> & \"T\""}),
-        ))
-        .unwrap();
+        let info = serde_json::json!({"id": "tmt", "name": "T<M> & \"T\""});
+        let site = SiteView {
+            tenant: &t,
+            root: "tmt.example",
+            host: "tmt.example",
+            info: &info,
+        };
+        let page = String::from_utf8(brand_page(built.into(), &site, "/")).unwrap();
         assert!(
-            page.contains("<title>T&lt;M&gt; &amp; &quot;T&quot;</title>"),
+            page.contains("<title>T&lt;M&gt; &amp; &quot;T&quot;: the MT5"),
             "{page}"
         );
         assert!(page.contains("https://tmt.example/v1/tenants/tmt/logo"));
@@ -567,13 +780,26 @@ mod tests {
             page.contains("src=\"/app.js\""),
             "the app itself is untouched"
         );
-        for other in ["talyon", "talyon", "kedge"] {
-            assert!(!page.to_lowercase().contains(other), "{other}");
+        for path in PAGES
+            .pages
+            .iter()
+            .map(|p| p.path.as_str())
+            .chain(["/trade"])
+        {
+            let page = String::from_utf8(brand_page(built.into(), &site, path)).unwrap();
+            for other in ["talyon", "/social/", "github", "kedge"] {
+                assert!(!page.to_lowercase().contains(other), "{path}: {other}");
+            }
+            let data = page
+                .split("ld+json\">")
+                .nth(1)
+                .and_then(|s| s.split("</script>").next());
+            if let Some(data) = data {
+                let data: Value = serde_json::from_str(data).unwrap();
+                assert_eq!(data["@graph"][0]["name"], "T<M> & \"T\"");
+            }
         }
-        assert_eq!(
-            brand_page(b"plain".to_vec(), &t, "x", &Value::Null),
-            b"plain"
-        );
+        assert_eq!(brand_page(b"plain".to_vec(), &site, "/"), b"plain");
         let m = brand_manifest(&t);
         assert_eq!(
             (m["name"].as_str(), m["theme_color"].as_str()),
@@ -645,21 +871,101 @@ mod tests {
     }
 
     #[test]
-    fn seo_robots_and_sitemap_are_host_aware_and_block_app_subdomains() {
-        let apex_robots = render_robots_txt("talyon.example");
-        assert!(apex_robots.contains("Allow: /$"));
-        assert!(apex_robots.contains("Sitemap: https://talyon.example/sitemap.xml"));
-        assert!(apex_robots.contains("Disallow: /monitor"));
+    fn every_public_page_has_its_own_preview_and_private_ones_stay_out_of_search() {
+        let c = crate::db::open_in_memory().unwrap();
+        store::create_tenant(&c, "house", "Talyon", "#112233").unwrap();
+        let mut t = store::tenant(&c, "house").unwrap().unwrap();
+        t.has_logo = true;
+        let info = serde_json::json!({"site": {"training": true, "partners": true}});
+        let on = |host| SiteView {
+            tenant: &t,
+            root: "talyon.example",
+            host,
+            info: &info,
+        };
+        let site = on("talyon.example");
+        let mut seen = std::collections::HashSet::new();
+        for p in &PAGES.pages {
+            let head = brand_head(&site, &p.path);
+            let url = format!("https://talyon.example{}", p.path);
+            assert!(
+                head.contains(&format!("property=\"og:url\" content=\"{url}\"")),
+                "{head}"
+            );
+            assert!(head.contains(&format!("rel=\"canonical\" href=\"{url}\"")));
+            assert!(head.contains(&format!(
+                "content=\"https://talyon.example/social/{}-1.jpg\"",
+                p.image
+            )));
+            assert_eq!(
+                head.contains("content=\"index, follow"),
+                p.index,
+                "{}",
+                p.path
+            );
+            assert!(!head.contains("{name}"));
+            assert!(
+                seen.insert(&p.title) && seen.insert(&p.description),
+                "{} repeats",
+                p.path
+            );
+            assert!(known_page(&p.path));
+            assert!(
+                p.parent
+                    .iter()
+                    .all(|x| PAGES.pages.iter().any(|p| &p.path == x))
+            );
+        }
+        for private in ["/trade", "/settings/accounts", "/nope"] {
+            assert!(brand_head(&site, private).contains("content=\"noindex, nofollow\""));
+        }
+        assert!(brand_head(&on("live.talyon.example"), "/").contains("noindex"));
+        // The training address opens the training page, and says where it lives.
+        assert!(
+            brand_head(&on("training.talyon.example"), "/")
+                .contains("rel=\"canonical\" href=\"https://talyon.example/training\"")
+        );
+        assert!(
+            plain_page(&site, "/").contains("<h1>You set the limit. Talyon holds you to it.</h1>")
+        );
+        assert!(!known_page("/nope") && !known_page("/apps") && known_page("/journal/41"));
+    }
 
-        let live_robots = render_robots_txt("live.talyon.example");
-        assert!(live_robots.contains("Disallow: /"));
+    #[test]
+    fn robots_and_sitemap_name_only_what_the_brand_has() {
+        let c = crate::db::open_in_memory().unwrap();
+        store::create_tenant(&c, "acme", "Acme", "#112233").unwrap();
+        let t = store::tenant(&c, "acme").unwrap().unwrap();
+        let map = |info: Value| {
+            render_sitemap_xml(&SiteView {
+                tenant: &t,
+                root: "acme.example",
+                host: "acme.example",
+                info: &info,
+            })
+        };
+        let all = map(serde_json::json!({"site": {"training": true, "partners": true}}));
+        for path in [
+            "/",
+            "/app",
+            "/chart",
+            "/affiliates",
+            "/training/course/risk-foundation",
+        ] {
+            assert!(
+                all.contains(&format!("<loc>https://acme.example{path}</loc>")),
+                "{path}"
+            );
+        }
+        assert!(!all.contains("/sign-in"));
+        let few = map(Value::Null);
+        assert!(few.contains("/app<") && !few.contains("/training") && !few.contains("/partners"));
 
-        let mon_robots = render_robots_txt("monitoring.talyon.example");
-        assert!(mon_robots.contains("Disallow: /"));
-
-        let sitemap = render_sitemap_xml("talyon.example");
-        assert!(sitemap.contains("<loc>https://talyon.example/</loc>"));
-        assert!(sitemap.contains("<loc>https://talyon.example/app</loc>"));
-        assert!(sitemap.contains("<loc>https://talyon.example/terms</loc>"));
+        let robots = render_robots_txt("acme.example", "acme.example");
+        assert!(robots.contains("Sitemap: https://acme.example/sitemap.xml"));
+        assert!(robots.contains("Allow: /v1/tenants/") && !robots.contains("/chart"));
+        assert!(
+            render_robots_txt("monitoring.acme.example", "acme.example").ends_with("Disallow: /\n")
+        );
     }
 }

@@ -42,7 +42,7 @@ const groups = [
   {
     cwd: coreWorkspace,
     packages: ['talyon-core'],
-    modules: [{ crate: 'talyon_core', outName: 'gd_core' }],
+    modules: [{ crate: 'talyon_core', outName: 'talyon_core' }],
     releaseArgs: ['--release'],
     releaseDir: 'release',
   },

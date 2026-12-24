@@ -2,6 +2,7 @@
 // Shows live service heartbeats, OpenTelemetry trace throughput, delivery
 // latency percentiles, brand fleet overview, and cross-brand audit logs.
 
+import { PageTitle } from "../app/PageTitle";
 import { siteOf } from "../api/types";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -391,7 +392,7 @@ export function MonitorPage() {
     return (
       <section className="mon-page">
         <div className="mon-panel">
-          <h1>Platform monitoring</h1>
+          <PageTitle>Monitoring</PageTitle>
           <p className="muted">Super-admin permissions are required to view platform observability.</p>
         </div>
       </section>
@@ -407,11 +408,17 @@ export function MonitorPage() {
             <span className="mon-status-label">
               {allHealthy
                 ? "All monitored services operational"
-                : `${downCount} service${downCount === 1 ? "" : "s"} degraded`}
+                : downCount > 0
+                  ? `${downCount} service${downCount === 1 ? "" : "s"} not working`
+                  : services.length === 0
+                    ? "No services are being watched"
+                    : telemetry?.enabled
+                      ? "Services are up, but some of their reports failed to send"
+                      : "Services are up, but their reporting is turned off"}
             </span>
             {updatedAt && <span className="mon-muted">· Updated {relativeAgo(updatedAt)}</span>}
           </div>
-          <h1>Platform Monitoring</h1>
+          <PageTitle>Monitoring</PageTitle>
         </div>
         <div className="mon-actions">
           <button
@@ -512,6 +519,7 @@ export function MonitorPage() {
                     key={w.days}
                     type="button"
                     className={`mon-window-btn${perfDays === w.days ? " is-active" : ""}`}
+                    aria-pressed={perfDays === w.days}
                     onClick={() => setPerfDays(w.days)}
                   >
                     {w.label}
@@ -522,6 +530,7 @@ export function MonitorPage() {
                 <button
                   type="button"
                   className={`mon-window-btn${perfSource === "trade" ? " is-active" : ""}`}
+                  aria-pressed={perfSource === "trade"}
                   onClick={() => setPerfSource("trade")}
                 >
                   Broker trades
@@ -529,6 +538,7 @@ export function MonitorPage() {
                 <button
                   type="button"
                   className={`mon-window-btn${perfSource === "all" ? " is-active" : ""}`}
+                  aria-pressed={perfSource === "all"}
                   onClick={() => setPerfSource("all")}
                 >
                   All journal
@@ -681,7 +691,7 @@ export function MonitorPage() {
               onClick={() => {
                 const winLabel = perfDays === 0 ? "All-time" : `Last ${perfDays} days`;
                 const text =
-                  `${brand.name} Anonymised Community Stats (${winLabel}): ` +
+                  `${siteOf(brand).name} Anonymised Community Stats (${winLabel}): ` +
                   `${perf.summary.trades.toLocaleString()} closed trades across ${perf.summary.total_lots.toFixed(2)} lots | ` +
                   `Win rate ${perf.summary.win_rate_pct.toFixed(1)}% | Profit Factor ${perf.summary.profit_factor.toFixed(2)} | ` +
                   `Gross Won ${fmtUsd(perf.summary.total_won_usd, true)} | Gross Lost ${fmtUsd(-perf.summary.total_lost_usd)} | ` +

@@ -12,13 +12,13 @@ import org.junit.Test
  * ordinary phones, so members could not change timeframe.
  */
 class ChartToolbarLayoutTest {
-    private val tap = MinTap.value
-    private val all = listOf(ToolbarIconKind.CROSSHAIR, ToolbarIconKind.STUDIES, ToolbarIconKind.DRAW, ToolbarIconKind.ASSISTANT)
+    private val tap = ChartToolbarLayout.ICON
+    private val all = listOf(ToolbarIconKind.CROSSHAIR, ToolbarIconKind.STUDIES, ToolbarIconKind.DRAW, ToolbarIconKind.ASSISTANT, ToolbarIconKind.ORDER)
 
     /** A phone's real width in dp, as the app measures it (drawn at DENSITY_SCALE). */
     private fun appWidth(realDp: Int) = realDp / DENSITY_SCALE
 
-    private val roomNeeded = ChartToolbarLayout.MARKET_MIN + ChartToolbarLayout.DOT + ChartToolbarLayout.TIMEFRAME
+    private val roomNeeded = ChartToolbarLayout.MARKET_MIN + ChartToolbarLayout.TIMEFRAME
 
     @Test fun theTimeframeAlwaysHasRoomOnCommonPhones() {
         for (real in listOf(320, 360, 375, 393, 411, 430, 480, 600, 800)) {
@@ -47,7 +47,29 @@ class ChartToolbarLayoutTest {
         }
     }
 
-    @Test fun theCrosshairLeavesFirstAndStudiesLast() {
+    @Test fun studiesDrawAndOrdersFitTheOwnersPhone() {
+        // A Pixel 7 with its display size turned up is 378 dp wide.
+        for (real in listOf(378, 393, 411)) {
+            val shown = ChartToolbarLayout.plan(appWidth(real), tap, tap, all).shown
+            assertTrue("$real: $shown", shown.containsAll(listOf(ToolbarIconKind.STUDIES, ToolbarIconKind.DRAW, ToolbarIconKind.ORDER)))
+        }
+        assertEquals(listOf(ToolbarIconKind.ORDER), ChartToolbarLayout.plan(ChartToolbarLayout.START + 3 * tap + roomNeeded + 1f, tap, tap, all).shown)
+    }
+
+    @Test fun theAccountUnderTheMarketSaysWhatStopsIt() {
+        assertEquals("● live usd", AccountWords.Chip("live usd", "● Armed", "").short)
+        assertEquals("○ live usd", AccountWords.Chip("live usd", "○ Disarmed", "").short)
+        assertEquals("◆ Not connected", AccountWords.Chip("live usd", "◆ Not connected", "").short)
+    }
+
+    @Test fun theBarSaysWhatATapWillDo() {
+        val d = com.golddesk.mobile.data.QuickTradeDefaults()
+        assertEquals("lots ⌄", barCaption(d, oneClick = false, protection = false))
+        assertEquals("1-click SL+TP ⌄", barCaption(d, oneClick = true, protection = true))
+        assertEquals("risk SL ⌄", barCaption(d.copy(mode = "percent", targetDistance = 0.0), oneClick = false, protection = true))
+    }
+
+    @Test fun theCrosshairLeavesFirst() {
         val tight = ChartToolbarLayout.plan(appWidth(393), tap, tap, all)
         if (tight.inMenu.isNotEmpty()) assertTrue(ToolbarIconKind.CROSSHAIR in tight.inMenu)
         val none = ChartToolbarLayout.plan(10f, tap, tap, all)

@@ -1,4 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { friendlyError, Problem } from "../api/http";
+import { useApp } from "../app/context";
 import { Trading, jsonObjectDecoder, type Json } from "../api/trading";
 import { monthGrid, spanDays, stepSpan, utcDay, type CalendarSpan } from "./calendar-range";
 export type Document = { [key: string]: Json };
@@ -80,15 +82,16 @@ export function RecommendedChannels({
 }
 
 export function LowAccountOverrides({ api, ready, report }: Props) {
-  const [status, setStatus] = useState<Document>({}),
+  const [status, setStatus] = useState<Document | null>(null),
     [ack, setAck] = useState(false),
     [busy, setBusy] = useState(false);
   useEffect(() => {
     void api
       .core("/execution/low-account-override", jsonObjectDecoder)
-      .then(setStatus)
-      .catch(report);
+      // Only an engine that runs strategies has these; anywhere else there is nothing to show.
+      .then(setStatus, (e: unknown) => { if (!(e instanceof Problem)) report(e); });
   }, [api, report]);
+  if (!status) return null;
   async function change(s: Document) {
     setBusy(true);
     try {
@@ -98,7 +101,7 @@ export function LowAccountOverrides({ api, ready, report }: Props) {
           jsonObjectDecoder,
           "PUT",
           {
-            account: status.account,
+            account: status?.account ?? null,
             strategy_id: s.id,
             enabled: s.enabled !== true,
             expected_enabled: s.enabled === true,
@@ -152,23 +155,25 @@ const SPANS: CalendarSpan[] = ["Day", "Week", "Month"];
 const dayTitle = (t: number, opts: Intl.DateTimeFormatOptions) =>
   new Date(t).toLocaleDateString("en-GB", { timeZone: "UTC", ...opts });
 
-export function TradingCalendar({
-  api,
-  report,
-}: {
-  api: Trading;
-  report: (e: unknown) => void;
-}) {
-  const [calendar, setCalendar] = useState<Document>({});
+/** The week's economic releases, from the calendar the hub keeps: it needs no account. */
+export function TradingCalendar() {
+  const { hub } = useApp();
+  const [calendar, setCalendar] = useState<Document | null>(null);
+  const [failed, setFailed] = useState("");
   const [span, setSpan] = useState<CalendarSpan>("Week");
   const [anchor, setAnchor] = useState(() => utcDay(Date.now()));
   useEffect(() => {
     const load = () =>
-      void api.core("/calendar", jsonObjectDecoder).then(setCalendar).catch(report);
+      void hub.call("/v1/market/calendar", jsonObjectDecoder).then(
+        (c) => { setCalendar(c); setFailed(""); },
+        (e: unknown) => setFailed(friendlyError(e)),
+      );
     load();
     const id = setInterval(load, 60_000);
     return () => clearInterval(id);
-  }, [api, report]);
+  }, [hub]);
+  if (!calendar)
+    return failed ? <p role="alert">The calendar did not load: {failed}</p> : <p role="status">Loading the calendar…</p>;
   const actuals = calendar.has_actuals !== false;
   const byDay = new Map<number, Document[]>();
   for (const e of list(calendar.events).sort((x, y) => number(x.timestamp) - number(y.timestamp))) {
@@ -188,7 +193,7 @@ export function TradingCalendar({
     <section>
       <h2>Economic calendar</h2>
       {text(calendar.note) && <p>{text(calendar.note)}</p>}
-      <div role="group" aria-label="Calendar span">
+      <div role="group" className="calendar-spans" aria-label="Calendar span">
         {SPANS.map((s) => (
           <button key={s} aria-pressed={span === s} onClick={() => setSpan(s)}>
             {s}
@@ -245,7 +250,7 @@ export function TradingCalendar({
               {dayTitle(d, { weekday: "long", day: "numeric", month: "long" })}
               {d === today ? " · today" : ""}
             </h3>
-            {(byDay.get(d) ?? []).length === 0 && <p>No releases in the calendar for this day.</p>}
+            {(byDay.get(d) ?? []).length === 0 && <p>{calendar.ok === false ? "The news could not be loaded, so this day may have releases." : "No releases in the calendar for this day."}</p>}
             {(byDay.get(d) ?? []).map((e, i) => (
               <article className="trading-card" key={i}>
                 <b>

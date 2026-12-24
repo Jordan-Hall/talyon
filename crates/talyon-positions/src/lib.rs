@@ -187,12 +187,26 @@ pub struct FlipPlan {
     pub new_risk_cash: f64,
 }
 
-/// Plan a safe 1-tap Reverse/Flip preserving SL distance (or fallback) and checking `gd-propguard`.
+/// What a reversed trade takes over from the one it replaces, at the same distances.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlipCarry {
+    /// No stop and no target: the usual case.
+    Nothing,
+    /// The old trade's stop distance.
+    Stop,
+    /// The old trade's stop and target distances.
+    StopAndTarget,
+}
+
+/// Plan a one-tap reverse and check it against `gd-propguard`. A stop or target is only
+/// ever one the old trade had, and only when `carry` asks for it; none is made up.
+/// `open_risk_cash` is what a trade with no stop is counted as risking.
 pub fn plan_safe_flip(
     pos: &PositionState,
     quote: Quote,
     terms: &SymbolTerms,
-    rr_multiple: f64,
+    carry: FlipCarry,
+    open_risk_cash: f64,
     prop_rules: &PropRuleSet,
     health: &AccountHealth,
 ) -> Result<FlipPlan, String> {
@@ -201,20 +215,34 @@ pub fn plan_safe_flip(
         Side::Buy => quote.ask,
         Side::Sell => quote.bid,
     });
-    let prev_dist = if pos.sl > 0.0 {
-        (pos.entry - pos.sl).abs()
+    // Only a level on its own side of the entry has a distance worth taking over: a stop
+    // already moved past the entry was locking in profit, not limiting a loss.
+    let old = pos.side.sign();
+    let stop_dist = if pos.sl > 0.0 {
+        (pos.entry - pos.sl) * old
     } else {
         0.0
     };
-    let dist = if prev_dist > terms.tick_size * 2.0 {
-        prev_dist
+    let target_dist = if pos.tp > 0.0 {
+        (pos.tp - pos.entry) * old
     } else {
-        terms.pip_size() * 20.0
+        0.0
     };
-    let new_sl = terms.round_price(new_entry - new_side.sign() * dist);
-    let new_tp =
-        terms.round_price(new_entry + new_side.sign() * dist * rr_multiple.clamp(0.5, 10.0));
-    let new_risk_cash = terms.cash_for_distance(dist, pos.volume);
+    let least = terms.tick_size * 2.0;
+    let (mut new_sl, mut new_tp, mut new_risk_cash) = (0.0, 0.0, open_risk_cash);
+    if carry != FlipCarry::Nothing {
+        if stop_dist <= least {
+            return Err("the trade has no stop to carry over".into());
+        }
+        new_sl = terms.round_price(new_entry - new_side.sign() * stop_dist);
+        new_risk_cash = terms.cash_for_distance(stop_dist, pos.volume);
+    }
+    if carry == FlipCarry::StopAndTarget {
+        if target_dist <= least {
+            return Err("the trade has no target to carry over".into());
+        }
+        new_tp = terms.round_price(new_entry + new_side.sign() * target_dist);
+    }
 
     let verdict = talyon_propguard::evaluate_pre_trade(prop_rules, health, new_risk_cash);
     if !verdict.allowed {
@@ -263,6 +291,47 @@ mod tests {
             LayerScope::ManualAndAuto,
             TradeSourceKind::Manual
         ));
+    }
+
+    #[test]
+    fn a_reverse_never_makes_up_a_stop_or_target() {
+        let pos = |sl: f64, tp: f64| PositionState {
+            ticket: 1,
+            side: Side::Buy,
+            entry: 3600.0,
+            sl,
+            tp,
+            volume: 0.1,
+        };
+        let q = Quote {
+            bid: 3610.0,
+            ask: 3610.2,
+        };
+        let health = AccountHealth {
+            balance: 10_000.0,
+            equity: 10_000.0,
+            day_start_equity: 10_000.0,
+            high_water_mark: 10_000.0,
+            open_risk_cash: 0.0,
+            utc_hour: 12,
+            nearest_news_abs_secs: None,
+            day_end_high: 0.0,
+        };
+        let plan = |p: &PositionState, carry| {
+            plan_safe_flip(p, q, &xau(), carry, 500.0, &PropRuleSet::default(), &health)
+        };
+        let full = pos(3595.0, 3620.0);
+        let bare = plan(&full, FlipCarry::Nothing).unwrap();
+        assert_eq!((bare.new_side, bare.new_entry), (Side::Sell, 3610.0));
+        assert_eq!((bare.new_sl, bare.new_tp), (0.0, 0.0));
+        assert_eq!(bare.new_risk_cash, 500.0);
+        let stop = plan(&full, FlipCarry::Stop).unwrap();
+        assert_eq!((stop.new_sl, stop.new_tp), (3615.0, 0.0));
+        let both = plan(&full, FlipCarry::StopAndTarget).unwrap();
+        assert_eq!((both.new_sl, both.new_tp), (3615.0, 3590.0));
+        assert!(plan(&pos(0.0, 0.0), FlipCarry::Stop).is_err());
+        assert!(plan(&pos(3605.0, 0.0), FlipCarry::Stop).is_err());
+        assert!(plan(&pos(3595.0, 0.0), FlipCarry::StopAndTarget).is_err());
     }
 
     #[test]

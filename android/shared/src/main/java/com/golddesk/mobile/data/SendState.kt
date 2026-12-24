@@ -29,12 +29,12 @@ sealed interface SendState {
     val done: Boolean get() = this is Confirmed || this is Saved
 
     /** One line for the status strip. */
-    fun words(): String = when (this) {
+    fun words(paper: Boolean = false): String = when (this) {
         Idle -> ""
-        Sending -> "Sending to the broker…"
-        is Confirmed -> "Confirmed by the broker" + (ticket?.let { " · #$it" } ?: "")
+        Sending -> if (paper) "Sending to your paper account…" else "Sending to the broker…"
+        is Confirmed -> if (paper) "Done on your paper account" else "Confirmed by the broker" + (ticket?.let { " · #$it" } ?: "")
         is Refused -> "Refused: $reason"
-        is Unknown -> "Not confirmed yet — checking with the broker. $reason".trimEnd()
+        is Unknown -> "Not confirmed yet — checking with ${if (paper) "your paper account" else "the broker"}. $reason".trimEnd()
         is Saved -> "Saved on this phone · $what"
     }
 
@@ -48,8 +48,10 @@ sealed interface SendState {
          * A failed call. A 4xx that is not "uncertain" is a definite no from the
          * engine (nothing reached the broker); everything else may have arrived.
          */
-        fun of(error: Throwable): SendState {
+        fun of(error: Throwable, askedAgain: Boolean = false): SendState {
             val core = error as? CoreError
+            // Asking about an order already sent, from another account: that says nothing about the order.
+            if (askedAgain && core?.error == AccountInUse.REFUSED) return Unknown("Switch back to the account it was sent on to check it.")
             return if (core != null && core.code in 400..499 && core.error != "uncertain")
                 Refused(refusalWords(core.detail.ifBlank { core.error }, null))
             else Unknown(error.message?.let { "($it)" }.orEmpty())

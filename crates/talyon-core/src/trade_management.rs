@@ -1880,6 +1880,282 @@ impl Engine {
             }
         }
     }
+
+    /// Opt-in bar-close AI Dynamic Exit supervision (`NexusExitPolicy` + `select_hybrid_exit_mode`).
+    ///
+    /// Off by default (`settings.ai_management.enabled == false`). Strictly gated by:
+    /// 1. Verified per-market model `evidence_gate` (`mm.gate().pass`)
+    /// 2. Per-symbol post-settlement `LiveDriftGuard` (`status != DemotedWait`)
+    /// 3. Monotonic broker SL safety (never widens or removes a protective stop)
+    /// 4. Advisory-only by default unless `allow_broker_mutations && self.armed()`.
+    pub(super) async fn run_ai_dynamic_exit(&self, symbol: &str, tf: Timeframe, bar: &Bar) {
+        let settings = self.settings();
+        let cfg = &settings.ai_management;
+        if !cfg.enabled || tf.seconds() < cfg.parsed_min_tf().seconds() {
+            return;
+        }
+        let Some(snap) = self
+            .snapshot()
+            .filter(crate::supervision::transport::complete)
+        else {
+            return;
+        };
+        let sym_positions: Vec<Position> = snap
+            .positions
+            .iter()
+            .filter(|p| p.symbol == symbol)
+            .cloned()
+            .collect();
+        if sym_positions.is_empty() {
+            return;
+        }
+        let Some(spec) = snap.specs.get(symbol).cloned() else {
+            return;
+        };
+
+        let norm_sym = crate::market_models::normalize_symbol(symbol);
+        // Gate 1: Live post-settlement drift breaker.
+        let drift = self.drift_report_for(&norm_sym);
+        if drift.status == crate::portfolio_risk::DriftStatus::DemotedWait {
+            return;
+        }
+        // Gate 2: Verified per-market model must exist and pass evidence_gate.
+        let models_dir = crate::market_models::resolve_models_dir();
+        let Some(mm) = crate::market_models::load_per_market_model(&models_dir, &norm_sym) else {
+            return;
+        };
+        if !mm.gate().pass {
+            return;
+        }
+
+        let tick_opt = snap.quotes.get(symbol).cloned();
+        let spread = tick_opt
+            .as_ref()
+            .filter(|q| q.ask >= q.bid && q.bid > 0.0)
+            .map(|q| q.ask - q.bid)
+            .unwrap_or(0.0);
+        let acct_hash = short_hash(&account(&snap));
+        let armed = self.armed();
+
+        for p in sym_positions {
+            let (already_fired, partial_taken, recorded_risk) = {
+                let st = self.rule_state.lock().unwrap();
+                let fired = st.ai_exit_fired.get(&p.ticket).copied().unwrap_or(0) >= bar.time;
+                let partial = st.ai_exit_partial_done.contains(&p.ticket);
+                let risk = st.layer_risk.get(&p.ticket).copied().unwrap_or(0.0);
+                (fired, partial, risk)
+            };
+            if already_fired {
+                continue;
+            }
+            let initial_risk = if recorded_risk > 0.0 {
+                recorded_risk
+            } else if p.sl > 0.0 && (p.price_open - p.sl) * p.side.sign() > 0.0 {
+                (p.price_open - p.sl).abs()
+            } else {
+                (bar.high - bar.low).max(spec.point * 10.0)
+            };
+            if !(initial_risk > 0.0) {
+                continue;
+            }
+            let current_price = tick_opt
+                .as_ref()
+                .map(|q| if p.side == Side::Buy { q.bid } else { q.ask })
+                .filter(|v| *v > 0.0)
+                .unwrap_or(bar.close);
+            let elapsed_s = (bar.time - p.time_open).max(0);
+            let bars_held = ((elapsed_s / tf.seconds().max(60)) as usize).max(1);
+            let raw_r = ((current_price - p.price_open) * p.side.sign()) / initial_risk;
+
+            let pos_state = crate::nexus_exit::OpenPositionState {
+                is_long: p.side == Side::Buy,
+                entry_price: p.price_open,
+                current_price,
+                stop_loss: p.sl,
+                take_profit: p.tp,
+                initial_risk,
+                bar_scale: (bar.high - bar.low).max(initial_risk * 0.5),
+                bars_held,
+                max_horizon_bars: 24,
+                max_favorable_r: raw_r.max(0.0),
+                max_adverse_r: raw_r.min(0.0),
+                entry_prob: mm.gate_prob.clamp(0.45, 0.70),
+                current_spread: spread,
+                l2_toxicity: 0.0,
+                l2_lean: 0.0,
+                lots: p.volume,
+                lot_step: spec.volume_step.max(0.01),
+                partial_taken,
+            };
+
+            let exit_mode = crate::portfolio_risk::select_hybrid_exit_mode(
+                snap.equity,
+                p.volume,
+                spec.volume_step.max(0.01),
+                &p.symbol,
+            );
+            let Ok(dec) = self.evaluate_open_trade_ai(symbol, tf, &pos_state).await else {
+                continue;
+            };
+            {
+                let mut st = self.rule_state.lock().unwrap();
+                st.ai_exit_fired.insert(p.ticket, bar.time);
+            }
+
+            if matches!(dec.action, crate::nexus_exit::ExitAction::Hold) {
+                continue;
+            }
+            // Respect the selected hybrid exit mode (e.g. CryptoCleanTpAndRegimeFlip avoids tight BE
+            // stop-hunting, keeping only regime-flip exits & runner extensions).
+            if exit_mode == crate::portfolio_risk::HybridExitMode::CryptoCleanTpAndRegimeFlip
+                && matches!(
+                    dec.action,
+                    crate::nexus_exit::ExitAction::TightenStop { .. }
+                        | crate::nexus_exit::ExitAction::PartialTakeProfit { .. }
+                )
+            {
+                continue;
+            }
+
+            self.emit(Event::Warning {
+                message: format!(
+                    "AI exit ({exit_mode:?}) #{} {}: {:?} — {}",
+                    p.ticket, p.symbol, dec.action, dec.reason
+                ),
+            });
+
+            if !cfg.allow_broker_mutations || !armed {
+                continue;
+            }
+
+            let is_tighter_sl = |new_sl: f64| -> bool {
+                new_sl > 0.0
+                    && (p.sl <= 0.0 || (new_sl - p.sl) * p.side.sign() > 0.0)
+                    && tick_opt
+                        .as_ref()
+                        .is_none_or(|t| crate::rules::stop_allowed(&spec, &p, t, new_sl))
+            };
+
+            match dec.action {
+                crate::nexus_exit::ExitAction::Hold => {}
+                crate::nexus_exit::ExitAction::ExitNow
+                | crate::nexus_exit::ExitAction::TakeProfitNow => {
+                    let id = format!("ai-close:{acct_hash}:{}:{}", p.ticket, bar.time);
+                    let _ = self
+                        .mutate_inner(
+                            MutateRequest {
+                                client_mutation_id: id,
+                                command: BrokerCommand::ClosePosition {
+                                    ticket: p.ticket,
+                                    volume: None,
+                                },
+                                risk_cash: None,
+                            },
+                            true,
+                            false,
+                        )
+                        .await;
+                }
+                crate::nexus_exit::ExitAction::TightenStop { new_sl } => {
+                    let sl = spec.round_price(new_sl);
+                    if is_tighter_sl(sl) {
+                        let id = format!("ai-sl:{acct_hash}:{}:{}", p.ticket, bar.time);
+                        let _ = self
+                            .mutate_inner(
+                                MutateRequest {
+                                    client_mutation_id: id,
+                                    command: BrokerCommand::ModifyPosition {
+                                        ticket: p.ticket,
+                                        sl,
+                                        tp: p.tp,
+                                    },
+                                    risk_cash: None,
+                                },
+                                true,
+                                false,
+                            )
+                            .await;
+                    }
+                }
+                crate::nexus_exit::ExitAction::PartialTakeProfit { close_frac, new_sl } => {
+                    let want = crate::execution::floor_volume(p.volume * close_frac, &spec);
+                    let rem = p.volume - want;
+                    if want >= spec.volume_min && rem + 1e-9 >= spec.volume_min {
+                        let id = format!("ai-part:{acct_hash}:{}:{}", p.ticket, bar.time);
+                        let res = self
+                            .mutate_inner(
+                                MutateRequest {
+                                    client_mutation_id: id,
+                                    command: BrokerCommand::ClosePosition {
+                                        ticket: p.ticket,
+                                        volume: Some(want),
+                                    },
+                                    risk_cash: None,
+                                },
+                                true,
+                                false,
+                            )
+                            .await;
+                        if matches!(res, Ok(ref r) if r.ok) {
+                            self.rule_state
+                                .lock()
+                                .unwrap()
+                                .ai_exit_partial_done
+                                .insert(p.ticket);
+                            let sl = spec.round_price(new_sl);
+                            if is_tighter_sl(sl) {
+                                let be_id = format!("ai-be:{acct_hash}:{}:{}", p.ticket, bar.time);
+                                let _ = self
+                                    .mutate_inner(
+                                        MutateRequest {
+                                            client_mutation_id: be_id,
+                                            command: BrokerCommand::ModifyPosition {
+                                                ticket: p.ticket,
+                                                sl,
+                                                tp: p.tp,
+                                            },
+                                            risk_cash: None,
+                                        },
+                                        true,
+                                        false,
+                                    )
+                                    .await;
+                            }
+                        }
+                    }
+                }
+                crate::nexus_exit::ExitAction::ExtendRunner { new_sl, new_tp } => {
+                    let sl = {
+                        let cand = spec.round_price(new_sl);
+                        if is_tighter_sl(cand) { cand } else { p.sl }
+                    };
+                    let tp = {
+                        let cand = spec.round_price(new_tp);
+                        let extends = p.tp <= 0.0 || (cand - p.tp) * p.side.sign() > 0.0;
+                        if cand > 0.0 && extends { cand } else { p.tp }
+                    };
+                    if (sl - p.sl).abs() > 1e-9 || (tp - p.tp).abs() > 1e-9 {
+                        let id = format!("ai-run:{acct_hash}:{}:{}", p.ticket, bar.time);
+                        let _ = self
+                            .mutate_inner(
+                                MutateRequest {
+                                    client_mutation_id: id,
+                                    command: BrokerCommand::ModifyPosition {
+                                        ticket: p.ticket,
+                                        sl,
+                                        tp,
+                                    },
+                                    risk_cash: None,
+                                },
+                                true,
+                                false,
+                            )
+                            .await;
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

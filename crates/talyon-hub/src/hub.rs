@@ -23,6 +23,8 @@ pub struct Limits {
     pub login_email: RateLimiter,
     pub register_ip: RateLimiter,
     pub refresh_ip: RateLimiter,
+    /// Sign in with Google, Facebook or X: each trip counts three times.
+    pub social_ip: RateLimiter,
     /// Second-factor answers, per client address.
     pub mfa_ip: RateLimiter,
     /// Reset-code requests, per address and per brand+email.
@@ -79,6 +81,7 @@ impl Default for Limits {
             forgot_ip: RateLimiter::new(10, Duration::from_secs(3600)),
             forgot_email: RateLimiter::new(3, Duration::from_secs(3600)),
             reset_ip: RateLimiter::new(20, Duration::from_secs(900)),
+            social_ip: RateLimiter::new(60, Duration::from_secs(900)),
             charts_user: RateLimiter::new(
                 crate::charts::WRITES_PER_MINUTE,
                 Duration::from_secs(60),
@@ -173,6 +176,8 @@ pub struct Hub {
     pub orderflow: crate::orderflow::OrderFlow,
     /// What listed companies earn (`[companies]`), kept half a day each.
     pub companies: crate::companies::Companies,
+    /// The week's economic releases, fetched once here for everyone.
+    pub news: Arc<talyon_core::calendar_feed::NewsFeed>,
     /// The price-alert backstop's memory between quotes; see `price_alerts`.
     pub alert_watch: crate::price_alerts::Watch,
     /// Whether order-flow alerts are paused for a stopped live feed.
@@ -185,6 +190,8 @@ pub struct Hub {
     /// Prevents a dropped 4G/Wi-Fi response or app kill mid-refresh from
     /// revoking the session while keeping reuse detection intact.
     pub refresh_retries: Mutex<HashMap<Vec<u8>, (String, String, i64, crate::api::auth::Tokens)>>,
+    /// Sign in with Google, Facebook or X; see `social`.
+    pub social: crate::social::Social,
     /// Zero-knowledge blind WebSocket-to-TCP relay manager for browser WASM mt5-native clients.
     /// Members' own computers that are connected; see `computers`.
     pub computers: crate::computers::Computers,
@@ -279,6 +286,7 @@ impl Hub {
                     default_symbol: &ch.default_symbol,
                     dialect: &ch.dialect,
                 };
+                self.refs.fall_back_to(&self.public_refs, received);
                 signal::read(&msg, &cfg, &self.refs, &mut last, received)
             };
             // The platform's name for the channel; each tenant may relabel it.
@@ -901,6 +909,19 @@ impl Hub {
         live
     }
 
+    /// Ask the AI desk about its markets just after every 15-minute candle closes, so its
+    /// track record does not depend on who asked, or when.
+    pub fn spawn_ai_sweep(self: &Arc<Self>) {
+        let hub = self.clone();
+        tokio::spawn(async move {
+            loop {
+                let wait = crate::ai_record::until_next_sweep_ms(hub.now_ms());
+                tokio::time::sleep(Duration::from_millis(wait)).await;
+                crate::api::ai_desk::sweep(&hub, true).await;
+            }
+        });
+    }
+
     /// Keep live Bid/Ask quotes streaming across ALL 15 core multi-asset markets
     /// (free built-in tick-by-tick WebSockets + public fallback + optional commercial feed)
     /// and run the 24/7 server-side Paper Practice SL/TP & PropGuard auto-executor.
@@ -968,7 +989,7 @@ impl Hub {
                                             bid,
                                             ask,
                                             "live_broker_feed",
-                                            now,
+                                            quoted_ms(q, now),
                                         );
                                     }
                                 }
@@ -997,6 +1018,9 @@ impl Hub {
                     let live_map = hub.public_market_quotes(now);
                     let c = hub.db.lock().unwrap();
                     let _ = crate::paper::evaluate_open_positions(&c, &live_map, now);
+                    if let Err(e) = crate::ai_record::follow(&c, &live_map, now) {
+                        tracing::warn!("AI calls not followed: {e}");
+                    }
                 }
                 round += 1;
                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -1464,6 +1488,17 @@ fn note_for(event: &signal::SignalEvent, kind: &str) -> PushNote {
     }
 }
 
+/// When the broker sent this price. The desk repeats its last one for as long as
+/// its broker link is down, so the time it was read says nothing: gold stood at
+/// 3603.54 as a live price for 15 hours from 22 Dec 2026. A quote with no time
+/// (an older desk) counts as read now.
+fn quoted_ms(quote: &serde_json::Value, now_ms: i64) -> i64 {
+    quote["time_ms"]
+        .as_i64()
+        .filter(|t| *t > 0)
+        .map_or(now_ms, |t| t.min(now_ms))
+}
+
 /// When the desk's Bitcoin price was quoted (it trades all week), else its
 /// newest price of any symbol.
 fn newest_price_ms(state: &serde_json::Value) -> Option<i64> {
@@ -1607,6 +1642,32 @@ mod setup_tests {
             Some((31.2, 1_764_000_000_000))
         );
         assert_eq!(meta(serde_json::json!({"regularMarketPrice": 31.2})), None);
+    }
+
+    #[test]
+    fn a_desk_price_its_broker_stopped_sending_is_not_live() {
+        let now = 1_790_000_000_000;
+        let refs = crate::signal::References::new(Default::default());
+        let put = |q: serde_json::Value| {
+            refs.set_live_quote(
+                "XAUUSD",
+                3603.0,
+                3604.0,
+                "live_broker_feed",
+                super::quoted_ms(&q, now),
+            )
+        };
+        put(json!({"time_ms": now - 15 * 3_600_000}));
+        assert_eq!(refs.live("XAUUSD", now), None);
+        put(json!({"time_ms": now - 2_000}));
+        assert_eq!(refs.live("XAUUSD", now), Some(3603.5));
+        put(json!({}));
+        assert_eq!(refs.live("XAUUSD", now), Some(3603.5));
+        // A broker clock running ahead cannot keep a price live for longer.
+        assert_eq!(
+            super::quoted_ms(&json!({"time_ms": now + 9_000_000}), now),
+            now
+        );
     }
 
     #[test]

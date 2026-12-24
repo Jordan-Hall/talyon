@@ -102,8 +102,20 @@ class ChartToolbarWordsTest {
     fun armNeverNamesAccountZeroWhileConnecting() {
         val waiting = ArmWords.identity(0, "", null, savedLogin = 10000001, savedServer = "VantageInternational-Demo")
         assertTrue(waiting.connecting)
+        assertEquals(null, waiting.failed)
         assertEquals("Connecting to your account… · Account 10000001 on VantageInternational-Demo", waiting.line)
         assertFalse("Account 0" in waiting.line)
+        val refused = ArmWords.identity(
+            0,
+            "",
+            null,
+            savedLogin = 26162956,
+            savedServer = "VantageMarkets-Demo",
+            brokerError = "transport unavailable: login refused; check the account number, password and server (authentication rejected with status 1001)",
+        )
+        assertTrue(refused.connecting)
+        assertEquals("Broker login failed · Account 26162956 on VantageMarkets-Demo", refused.line)
+        assertEquals("login refused; check the account number, password and server (authentication rejected with status 1001)", refused.failed)
         val unknown = ArmWords.identity(null, null, null)
         assertEquals("Connecting to your account…", unknown.line)
         val demo = ArmWords.identity(10000001, "VantageInternational-Demo", "demo")

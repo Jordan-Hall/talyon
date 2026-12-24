@@ -6369,6 +6369,8 @@ dependencies = [
 name = "talyon-desktop-ffi"
 version = "0.1.1"
 dependencies = [
+ "async-trait",
+ "futures",
  "getrandom 0.3.4",
  "hex",
  "keyring",

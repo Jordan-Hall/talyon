@@ -2,9 +2,9 @@
 
 [![crates.io](https://img.shields.io/crates/v/talyon.svg)](https://crates.io/crates/talyon)
 [![docs.rs](https://img.shields.io/docsrs/talyon)](https://docs.rs/talyon)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Jordan-Hall/talyon/blob/master/LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue.svg)](https://github.com/Jordan-Hall/talyon/blob/master/LICENSE)
 
-Unified, MIT-licensed Rust multi-asset trading SDK covering Pine Script,
+Unified Rust multi-asset trading SDK covering Pine Script,
 chart studies, orderflow microstructure, position sizing, prop-firm risk
 guardrails, live position lifecycle, multi-account trade copying, analytics,
 and companion broker wire protocols via [`broker-wire`](https://crates.io/crates/broker-wire).
@@ -42,4 +42,4 @@ talyon = { version = "0.1", features = ["full"] }
 
 ## License
 
-Licensed under the [MIT License](https://github.com/Jordan-Hall/talyon/blob/master/LICENSE).
+Licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](https://github.com/Jordan-Hall/talyon/blob/master/LICENSE).

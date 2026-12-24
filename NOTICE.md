@@ -2,7 +2,8 @@
 
 ## License
 
-This project (`talyon`) is released under the [MIT License](LICENSE).
+This project (`talyon`) is released under the
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE).
 
 ## Trademarks, non-affiliation, and interoperability
 
@@ -12,7 +13,7 @@ Ltd. `FIX` is a trademark of FIX Protocol Ltd. `TradingView` and `Pine Script`
 are trademarks of TradingView, Inc. All other product names, exchange names,
 broker names, and marks belong to their respective owners.
 
-`talyon` is an **independent, unofficial, unapproved** open-source trading SDK
+`talyon` is an **independent, unofficial, unapproved** source-available trading SDK
 and multi-platform application suite. It is **not affiliated with, endorsed by,
 sponsored by, approved by, or supported by** MetaQuotes Ltd, Spotware Systems
 Ltd, FIX Protocol Ltd, TradingView, Inc., or any brokerage. Broker wire

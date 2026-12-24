@@ -2,9 +2,9 @@
 
 [![crates.io](https://img.shields.io/crates/v/talyon-script.svg)](https://crates.io/crates/talyon-script)
 [![docs.rs](https://img.shields.io/docsrs/talyon-script)](https://docs.rs/talyon-script)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Jordan-Hall/talyon/blob/master/LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue.svg)](https://github.com/Jordan-Hall/talyon/blob/master/LICENSE)
 
-**TalyonScript** is an open-source, non-repainting, orderflow-native indicator and strategy scripting language built for traders and AI coding agents.
+**TalyonScript** is a source-available, non-repainting, orderflow-native indicator and strategy scripting language built for traders and AI coding agents.
 
 Unlike candle-only scripting languages or closed cloud runtimes:
 - **Familiar TypeScript-like syntax** (`param`, `input`, `output`, `let`, `function onBar()`, `if/else`) that humans and LLMs write accurately on the first try.

@@ -572,6 +572,38 @@ fn five_hundred() -> u32 {
 }
 
 /// Chart history for any signed-in user, from the desk's store.
+#[derive(Deserialize)]
+pub struct CalendarQuery {
+    #[serde(default)]
+    symbol: String,
+}
+
+/// The week's economic releases. With a symbol, also how many minutes away the
+/// nearest one that moves it is: `nearest` is null while no calendar has been
+/// fetched, so nobody reads "unknown" as "no news".
+pub async fn calendar(
+    AxState(hub): AxState<State>,
+    _caller: Caller,
+    Query(q): Query<CalendarQuery>,
+) -> ApiResult<Json<Value>> {
+    if q.symbol.len() > 40 {
+        return Err(ApiError::bad("symbol: 40 characters at most"));
+    }
+    let now = hub.now_ms() / 1000;
+    let snap = hub.news.snapshot_at(hub.now_ms());
+    let mut out = snap.json(now);
+    let nearest = snap
+        .calendar
+        .as_ref()
+        .filter(|_| !q.symbol.is_empty())
+        .map(|c| {
+            let minutes = |high| c.minutes_to(&q.symbol, high, now as f64);
+            json!({ "high": minutes(true), "any": minutes(false) })
+        });
+    out["nearest"] = json!(nearest);
+    Ok(Json(out))
+}
+
 pub async fn market_bars(
     AxState(hub): AxState<State>,
     _caller: Caller,

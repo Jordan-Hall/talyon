@@ -156,6 +156,7 @@ object SeveralAccounts {
         val target = running.firstOrNull { it.key == to.storageKey }
         val toWords = when {
             target?.armed == true -> "${to.name} is already armed."
+            target != null && !target.brokerUp && !target.error.isNullOrBlank() -> "${to.name} could not log in to the broker: ${cleanError(target.error).trimEnd('.')}."
             target != null -> "${to.name} is connected and not armed until you arm it."
             else -> "${to.name} starts disarmed until you arm it."
         }
@@ -200,14 +201,27 @@ object SeveralAccounts {
 
     // ---- the ongoing notification and Home ---------------------------------------------
 
+    /** Drops the internal transport prefix so the broker's own reason reads plainly. */
+    fun cleanError(error: String): String {
+        val trimmed = error.trim()
+        return if (trimmed.startsWith("transport unavailable:", ignoreCase = true)) {
+            trimmed.substringAfter(':').trim()
+        } else trimmed
+    }
+
+    /** Short broker failure label for compact lists and notifications. */
+    fun shortBrokerError(error: String): String =
+        if (error.contains("login refused", ignoreCase = true)) "broker login refused" else "broker link down"
+
     /** How one account reads in a list: armed or not first, because that is what matters. */
     fun stateWords(r: Running): String = when {
         r.wrongAccount && r.armed -> "ARMED on another login. Disarm it"
         r.wrongAccount -> "not on this account. Log in again"
         !r.error.isNullOrBlank() && !r.connected -> "not connected"
         !r.connected -> if (r.armed) "armed · not answering" else "connecting…"
-        r.armed && !r.brokerUp -> "armed · broker link down"
+        r.armed && !r.brokerUp -> if (!r.error.isNullOrBlank()) "armed · ${shortBrokerError(r.error)}" else "armed · broker link down"
         r.armed -> "armed"
+        !r.brokerUp && !r.error.isNullOrBlank() -> "not armed · ${shortBrokerError(r.error)}"
         !r.brokerUp -> "not armed · logging in to the broker"
         else -> "not armed"
     }

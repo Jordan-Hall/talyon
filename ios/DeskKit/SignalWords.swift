@@ -31,12 +31,12 @@ public enum SignalWords {
             return "Refused: \(inner)."
         }
         switch r {
-        case "ChannelOff": return "The channel is set to Off, so the desk only recorded it."
-        case "UnknownChannel": return "The desk does not know this channel. Add it under Channels to trade it."
+        case "ChannelOff": return "The channel is set to Off, so it was only recorded."
+        case "UnknownChannel": return "This channel is not on your list. Add it under Channels to trade it."
         case "NotASignal": return "No trade in this message: chat, results or commentary."
         case "AlreadySeen": return "This exact message was handled already."
         case "NothingToManage":
-            return "An update for a trade the desk does not hold, usually one from before the channel was switched on."
+            return "An update for a trade that is not open here, usually one from before the channel was switched on."
         case "TooManyOpen": return "The channel already has as many trades open as it is allowed."
         case "NotFollowingManagement": return "The channel manages its own trades, and this one is set not to follow them."
         case "signal_already_decided": return "You had already answered this signal."
@@ -48,7 +48,7 @@ public enum SignalWords {
             return "An earlier attempt may have reached the broker, so it was not sent again. Check MT5 before acting."
         }
         if r.hasPrefix("processing interrupted") {
-            return "The desk was interrupted while handling it. Check MT5 before acting."
+            return "Handling it was interrupted. Check MT5 before acting."
         }
         return capitalisedFirst(r.replacingOccurrences(of: "_", with: " "))
     }
@@ -63,7 +63,7 @@ public enum SignalWords {
         let legs = plan.legs.count > 1 ? ", \(plan.legs.count) entries" : ""
         let head = "\(side) \(marketName(plan.symbol)) \(at)\(legs)"
         let stop = plan.stop > 0
-            ? "Stop \(fmt(plan.stop))" + (plan.stopAssumed ? " (the channel gave none; this is the desk's)" : "")
+            ? "Stop \(fmt(plan.stop))" + (plan.stopAssumed ? " (the channel gave none; this is Talyon's own)" : "")
             : "No stop"
         let targets = plan.targets.prefix(3).enumerated().map { "TP\($0.offset + 1) \(fmt($0.element))" }.joined(separator: ", ")
         var parts = [stop]

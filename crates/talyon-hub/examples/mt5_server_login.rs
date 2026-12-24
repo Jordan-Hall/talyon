@@ -35,6 +35,7 @@ async fn main() -> Result<(), String> {
         return Err("not a demo server; set ALLOW_REAL=1 to log in anyway".into());
     }
 
+    println!("addresses: {}", server.addresses.join(","));
     let template = Template::builtin();
     let address = server.addresses.join(",");
     let bundle = template.bundle(&address, login, &server.name, server.mode);

@@ -327,6 +327,18 @@ impl References {
         }
     }
 
+    /// While the broker's feed is down, shorthand is read against the public
+    /// price: a restart forgets the last call, and the config's fixed price can
+    /// be hundreds out. The price is never "live" here, so nothing is scored
+    /// or alerted on it.
+    pub fn fall_back_to(&self, public: &References, now_ms: i64) {
+        for (symbol, price, _) in public.live_all(now_ms) {
+            if self.live_price(&symbol, now_ms).is_none() {
+                self.learn(&symbol, price);
+            }
+        }
+    }
+
     pub fn price(&self, symbol: &str, now_ms: i64) -> Option<f64> {
         self.live_price(symbol, now_ms)
             .or_else(|| self.fallback(symbol))
@@ -581,6 +593,24 @@ TP 4400"),
         // A live price wins when it is fresh.
         refs.set_live("XAUUSD", 4391.0, 5);
         assert_eq!(refs.for_message("XAUUSD", "BUY 90", 10), Some(4391.0));
+    }
+
+    /// Gold was near 3580 with the broker's feed down and 4290 in the config.
+    #[test]
+    fn shorthand_is_read_against_the_public_price_while_the_feed_is_down() {
+        let refs = References::new([("XAUUSD".to_string(), 4290.0)].into());
+        let public = References::new(Default::default());
+        let now = 10_000_000;
+        public.set_live("XAUUSD", 3579.6, now - LIVE_FOR_MS);
+        refs.fall_back_to(&public, now);
+        assert_eq!(refs.for_message("XAUUSD", "sell 78", now), Some(4290.0));
+        public.set_live("XAUUSD", 3579.6, now);
+        refs.fall_back_to(&public, now);
+        assert_eq!(refs.for_message("XAUUSD", "sell 78", now), Some(3579.6));
+        assert_eq!(refs.live("XAUUSD", now), None, "it is not a broker price");
+        refs.set_live("XAUUSD", 3581.0, now);
+        refs.fall_back_to(&public, now);
+        assert_eq!(refs.for_message("XAUUSD", "sell 78", now), Some(3581.0));
     }
 
     /// A forum post comes in under the group with its topic: it is read by

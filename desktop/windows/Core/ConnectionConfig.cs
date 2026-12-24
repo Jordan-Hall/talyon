@@ -162,6 +162,34 @@ public static class ConnectionConfig
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
+    /// <summary>
+    /// What the engine is started with for a paper account: no broker, no
+    /// password, its markets, and the settings and rules the hub keeps for it.
+    /// </summary>
+    /// <param name="version">0 when no device ever saved any: what this PC has then stands.</param>
+    public static string PaperHost(TradingAccount account, string accountsRoot, string engineId, string token, IEnumerable<string> markets, long version, JsonObject settings, JsonArray rules)
+    {
+        if (!account.Paper) throw new ArgumentException("This is not a paper account");
+        var hosted = new JsonObject { ["symbols"] = new JsonArray(markets.Select(m => (JsonNode)m!).ToArray()) };
+        if (version > 0)
+        {
+            var own = (JsonObject)settings.DeepClone();
+            var pending = own[PendingRules] as JsonArray;
+            own.Remove(PendingRules);
+            own.Remove("transport");
+            hosted["settings"] = own;
+            hosted["rulebook"] = new JsonObject { ["rules"] = rules.DeepClone(), ["pending"] = pending?.DeepClone() ?? new JsonArray() };
+        }
+        return new JsonObject
+        {
+            ["engine_id"] = $"{engineId}-{account.StorageKey[..12]}", ["bind"] = "127.0.0.1:0", ["token"] = token,
+            ["data_dir"] = Path.Combine(accountsRoot, account.StorageKey), ["require_fresh_arm"] = true, ["hosted"] = hosted,
+        }.ToJsonString(Plain);
+    }
+
+    /// <summary>Where the hub keeps rule changes that are still waiting: beside the settings (web: browser-desk.ts).</summary>
+    public const string PendingRules = "rulebook_pending";
+
     /// <summary>A random token for the engine's local address: 32 bytes, URL-safe.</summary>
     public static string NewToken() =>
         Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');

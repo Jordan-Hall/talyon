@@ -92,7 +92,7 @@ final class DecodingTests: XCTestCase {
         let p = try XCTUnwrap(s.pending.first)
         let offer = SignalWords.offer(p)
         XCTAssertEqual(offer.head, "Sell Gold at 2660.00, 2 entries")
-        XCTAssertEqual(offer.detail, "Stop 2670.00 (the channel gave none; this is the desk's) · TP1 2650.00, TP2 2640.00 · "
+        XCTAssertEqual(offer.detail, "Stop 2670.00 (the channel gave none; this is Talyon's own) · TP1 2650.00, TP2 2640.00 · "
                        + "risks 25.00 if stopped · more than your risk limit")
         XCTAssertTrue(SignalWords.offerNeedsCare(p))
         XCTAssertEqual(s.baskets.first?.tickets, [900_001])

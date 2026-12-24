@@ -20,7 +20,6 @@ export type Route =
   | { page: "chart" }
   | { page: "markets" }
   | { page: "app" }
-  | { page: "account" }
   | { page: "security" }
   | { page: "profile" }
   | { page: "licences" }
@@ -30,8 +29,7 @@ export type Route =
   | { page: "training"; tab?: "curriculum" | "drills" | "pine" | "tools"; slug?: string }
   | { page: "ai" }
   | { page: "paper" }
-  | { page: "local-trading" }
-  | { page: "crm" }
+  | { page: "crm"; section?: string }
   | { page: "monitor" }
   | { page: "shared-charts" }
   | { page: "scripts" }
@@ -40,13 +38,14 @@ export type Route =
       tab:
         | "Trades"
         | "New order"
-        | "Trade management"
         | "Strategies"
         | "Calendar"
         | "Alerts";
     }
   | { page: "history"; view: "journal" | "account" }
-  | { page: "settings" }
+  | { page: "rules"; view: "non-negotiables" | "management" | "guardian" }
+  /** `null` is the list of settings pages. */
+  | { page: "settings"; view: "accounts" | "appearance" | "ai" | "data" | "about" | null }
   /** An address that moved: the page that now holds what it showed. */
   | { page: "redirect"; to: string }
   | { page: "journal-new" }
@@ -65,7 +64,7 @@ export type Route =
   | { page: "not-found" };
 
 /** Pages with a number in their address: `/journal/41` and the like. */
-const NUMBERED: [RegExp, (id: number) => Route][] = [
+export const NUMBERED: [RegExp, (id: number) => Route][] = [
   [/^\/channels\/(-?\d{1,20})$/, (id) => ({ page: "channel", id })],
   [/^\/journal\/(\d{1,18})$/, (id) => ({ page: "journal-entry", id })],
   [/^\/journals\/(\d{1,18})$/, (id) => ({ page: "shared-journal", id })],
@@ -75,7 +74,7 @@ const NUMBERED: [RegExp, (id: number) => Route][] = [
   [/^\/traders\/(\d{1,18})$/, (id) => ({ page: "trader", id })],
 ];
 
-const FIXED: Record<string, Route> = {
+export const FIXED: Record<string, Route> = {
   "/": { page: "home" },
   "/sign-in": { page: "sign-in" },
   "/welcome": { page: "welcome" },
@@ -88,7 +87,7 @@ const FIXED: Record<string, Route> = {
   "/chart": { page: "chart" },
   "/markets": { page: "markets" },
   "/app": { page: "app" },
-  "/account": { page: "account" },
+  "/account": { page: "redirect", to: "/settings/accounts" },
   "/account/security": { page: "security" },
   "/account/details": { page: "profile" },
   "/licences": { page: "licences" },
@@ -101,21 +100,29 @@ const FIXED: Record<string, Route> = {
   "/training/pine": { page: "training", tab: "pine" },
   "/ai": { page: "ai" },
   "/paper": { page: "paper" },
-  "/crm": { page: "crm" },
+  "/admin": { page: "crm" },
+  "/crm": { page: "redirect", to: "/admin" },
   "/monitor": { page: "monitor" },
   "/shared-charts": { page: "shared-charts" },
   "/scripts": { page: "scripts" },
   "/trade": { page: "trading", tab: "Trades" },
-  "/trade/local": { page: "local-trading" },
+  "/trade/local": { page: "redirect", to: "/settings/accounts" },
   "/positions": { page: "redirect", to: "/trade" },
   "/orders/new": { page: "trading", tab: "New order" },
   "/history": { page: "history", view: "journal" },
   "/history/account": { page: "history", view: "account" },
   "/strategies": { page: "trading", tab: "Strategies" },
-  "/trade-management": { page: "trading", tab: "Trade management" },
-  // The trading desk's old Settings tab was breakeven, trailing and layering.
-  "/settings": { page: "redirect", to: "/trade-management" },
-  "/preferences": { page: "settings" },
+  "/rules": { page: "rules", view: "non-negotiables" },
+  "/rules/management": { page: "rules", view: "management" },
+  "/rules/guardian": { page: "rules", view: "guardian" },
+  "/trade-management": { page: "redirect", to: "/rules/management" },
+  "/settings": { page: "settings", view: null },
+  "/settings/accounts": { page: "settings", view: "accounts" },
+  "/settings/appearance": { page: "settings", view: "appearance" },
+  "/settings/ai": { page: "settings", view: "ai" },
+  "/settings/data": { page: "settings", view: "data" },
+  "/settings/about": { page: "settings", view: "about" },
+  "/preferences": { page: "redirect", to: "/settings" },
   "/calendar": { page: "trading", tab: "Calendar" },
   "/alerts": { page: "trading", tab: "Alerts" },
   "/journal": { page: "redirect", to: "/history" },
@@ -138,6 +145,8 @@ export function parseRoute(pathname: string): Route {
   if (courseMatch?.[1]) {
     return { page: "training", tab: "curriculum", slug: courseMatch[1].toLowerCase() };
   }
+  const admin = /^\/admin\/([a-z-]{1,40})$/.exec(path);
+  if (admin?.[1]) return { page: "crm", section: admin[1] };
   for (const [pattern, route] of NUMBERED) {
     const m = pattern.exec(path);
     if (m?.[1]) {

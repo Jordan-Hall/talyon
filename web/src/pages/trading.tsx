@@ -1,4 +1,5 @@
 import { displayPrice, displayVolume, formatMoney } from "../trading/format";
+import { siteOf } from "../api/types";
 import {
   useCallback,
   useEffect,
@@ -13,13 +14,8 @@ import {Link} from "../app/router";
 import {
   Trading,
   accountMatches,
-  newestState,
-  stateDecoder,
-  statusDecoder,
-  executionDecoder,
   resultDecoder,
   reviewedTrade,
-  quoteDecoder,
   dealDecoder,
   barDecoder,
   jsonObjectDecoder,
@@ -31,7 +27,7 @@ import {
 import { array } from "../api/decode";
 import { friendlyError } from "../api/http";
 import {
-  definitiveRefusal,
+  refusalSettles,
   intentKey,
   pendingIntent,
   rememberIntent,
@@ -41,7 +37,11 @@ import {
 } from "../trading/intent";
 import { mergedTrades } from "../trading/groups";
 import { MergedTrades } from "../trading/MergedTrades";
-import type { Account } from "../api/types";
+import { ConnectCard } from "../components/ConnectCard";
+import { ModularGuardianPanel } from "../trading/ModularDeskPanels";
+import { PageTitle } from "../app/PageTitle";
+import { useDesk, useDeskLive } from "../trading/desk";
+import { automates } from "../trading/desk-store";
 import {
   TradingSettings,
   TradingSignals,
@@ -51,7 +51,7 @@ import { LowAccountOverrides, TradingCalendar } from "../trading/advanced";
 import { AlertWatcher, PriceAlerts } from "../trading/alerts";
 import { NewsReleaseNotices, useNewsNotices } from '../trading/news-notices';
 import { TradeReviewPanel, type ReviewBarLoader } from "../trading/TradeReview";
-import { closedTrades, reviewFromDeals, signalTimeFor, type TradeReview } from "../trading/trade-replay";
+import { closedTrades, historyWords, reviewFromDeals, signalTimeFor, type TradeReview } from "../trading/trade-replay";
 import "../trading/trading.css";
 import { DEFAULT_MARKETS } from "../trading/markets";
 
@@ -66,6 +66,7 @@ export type TradingSection =
   | "History"
   | "Signals"
   | "Trade management"
+  | "Guardian"
   | "Strategies"
   | "Calendar"
   | "Alerts";
@@ -77,8 +78,9 @@ const SECTION_TITLE: Record<TradingSection, string> = {
   History: "Account history",
   Signals: "Channel settings",
   "Trade management": "Trade management",
-  Strategies: "Strategy lab",
-  Calendar: "Calendar & news",
+  Guardian: "Account Guardian",
+  Strategies: "Strategies",
+  Calendar: "Calendar and news",
   Alerts: "Price alerts",
 };
 
@@ -100,6 +102,13 @@ export function TradingPage(props: Parameters<typeof TradingWorkspace>[0] = {}) 
   return <TradingWorkspace key={lifetime.current.generation} {...props}/>;
 }
 
+/** Whether an order was sent and never answered on this account. */
+function useUnanswered(identityKey: string): [boolean, (pending: boolean) => void] {
+  const [pending, setPending] = useState(() => !!pendingIntent(identityKey));
+  useEffect(() => setPending(!!pendingIntent(identityKey)), [identityKey]);
+  return [pending, setPending];
+}
+
 function TradingWorkspace({
   initialTab = "Trades",
   embedded = false,
@@ -108,29 +117,19 @@ function TradingWorkspace({
   /** Shown inside another page (Signals, History), which already has the page's heading. */
   embedded?: boolean;
 } = {}) {
-  const { hub, user, brand } = useApp(),
-    api = useMemo(() => new Trading(hub), [hub]);
-  const [accounts, setAccounts] = useState<Account[]>([]),
-    [accountId, setAccountId] = useState(0),
-    [password, setPassword] = useState("");
-
-  const [state, setState] = useState<CoreState | null>(null),
-    [connected, setConnected] = useState(false),
-    [serverTradingEnabled, setServerTradingEnabled] = useState(true),
-    [busy, setBusy] = useState(false),
+  const { hub, user, brand } = useApp();
+  const { desk, account, link, trading: api } = useDesk();
+  const { state, execution, streaming, problem } = useDeskLive();
+  const [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [tab, setTab] = useState<TradingSection>(initialTab);
   const title = SECTION_TITLE[tab];
+  const book = initialTab === "Trades" || initialTab === "New order";
   useEffect(() => {
     if (!embedded) document.title = `${title} · ${hub.brand}`;
   }, [hub.brand, title, embedded]);
-  const [warningRead, setWarningRead] = useState(false),
-    [realAccount, setRealAccount] = useState(false);
-  const [pendingRequest, setPendingRequest] = useState(false);
-  const [streamReady, setStreamReady] = useState(false);
-  const [execution, setExecution] = useState<ReturnType<
-    typeof executionDecoder
-  > | null>(null);
+  const identityKey = intentKey(hub.brand, user?.id ?? 0, account?.id ?? 0);
+  const [pendingRequest, setPendingRequest] = useUnanswered(identityKey);
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (pendingRequest) event.preventDefault();
@@ -138,439 +137,75 @@ function TradingWorkspace({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [pendingRequest]);
-  const account = accounts.find((x) => x.id === accountId);
-  const identityKey = intentKey(hub.brand, user?.id ?? 0, accountId);
-  const noticeMode = state && account && accountMatches(state, account) ? state.account_mode : account?.mode;
+  const mine = !!state && !!account && accountMatches(state, account);
+  const noticeMode = mine ? state.account_mode : account?.mode;
   const news = useNewsNotices(hub.session.reviewContext, user && account ? JSON.stringify([hub.brand, user.id, account.id, account.login, account.server, noticeMode]) : null);
+  useEffect(() => desk.listen((name, value) => {
+    if (name === "news_released") news.receive(value);
+  }), [desk, news.receive]);
+  // An order with no answer is what the Trades page opens on. Other pages only point to it.
   useEffect(() => {
-    const intent = pendingIntent(identityKey);
-    setPendingRequest(!!intent);
-    setTab(
-      intent ? (intent.kind === "trade" ? "Trades" : "New order") : initialTab,
-    );
-  }, [identityKey, initialTab]);
-  const isRealAccount =
-    state?.account_mode === "real" || account?.mode === "real";
-  const report = useCallback((e: unknown) => setMessage(friendlyError(e)), []);
-  const refresh = useCallback(async () => {
-    const s = await api.core("/state", stateDecoder);
-    try {
-      setExecution(await api.core("/execution", executionDecoder));
-    } catch {
-      setExecution(null);
-    }
-    setState((old) => newestState(old, s));
-    return s;
-  }, [api]);
-  useEffect(() => {
-    if (!user) return;
-    let alive = true;
-    Promise.all([hub.accounts(), api.call("/status", statusDecoder)])
-      .then(([a, s]) => {
-        if (alive) {
-          setAccounts(a);
-          const owned = a.find((account) => account.id === s.account_id);
-          setConnected(s.connected && !!owned);
-          setServerTradingEnabled(s.server_trading_enabled !== false);
-          const recovering = a.find((account) =>
-            pendingIntent(intentKey(hub.brand, user.id, account.id)),
-          );
-          setAccountId(owned?.id ?? recovering?.id ?? a[0]?.id ?? 0);
-        }
-      })
-      .catch(report);
-    return () => {
-      alive = false;
-    };
-  }, [hub, api, user, report]);
-  useEffect(() => {
-    if (!user || !connected) return;
-    const controller = new AbortController();
-    const authContext = hub.session.reviewContext;
-    let timeout: ReturnType<typeof setTimeout>;
-    let failures = 0;
-    const loop = async () => {
-      try {
-        const observed = await refresh();
-        await api.events(controller.signal, (name, data) => {
-          if (controller.signal.aborted) return;
-          if (hub.session.reviewContext !== authContext) { controller.abort(); return; }
-          setStreamReady(true);
-          failures = 0;
-          if (name === "tick") {
-            const quote = quoteDecoder(data, "tick");
-            setState((old) =>
-              old && (old.quotes[quote.symbol]?.time_ms ?? 0) <= quote.time_ms
-                ? { ...old, quotes: { ...old.quotes, [quote.symbol]: quote } }
-                : old,
-            );
-          } else if (name === 'news_released') {
-            if (account && accountMatches(observed, account)) news.receive(data);
-          } else if (
-            ["snapshot", "mutation", "lease", "transport"].includes(name)
-          ) {
-            void refresh().catch(report);
-          }
-        });
-        setStreamReady(false);
-      } catch (e) {
-        if (!controller.signal.aborted) {
-          report(e);
-          setStreamReady(false);
-          failures++;
-          void api
-            .call("/status", statusDecoder)
-            .then((status) => {
-              if (!status.connected && !controller.signal.aborted) {
-                setConnected(false);
-                setState(null);
-                setExecution(null);
-                setWarningRead(false);
-                setRealAccount(false);
-              }
-            })
-            .catch(report);
-        }
-      }
-      if (!controller.signal.aborted)
-        timeout = setTimeout(
-          () => void loop(),
-          Math.min(15000, 1000 * 2 ** failures),
-        );
-    };
-    void loop();
-    const timer = setInterval(() => void refresh().catch(report), 5000);
-    return () => {
-      controller.abort();
-      clearTimeout(timeout);
-      clearInterval(timer);
-    };
-  }, [api, connected, refresh, report, account, news.receive, hub, user?.id]);
-  const ready =
-    connected &&
-    streamReady &&
-    !!state &&
-    !!account &&
-    accountMatches(state, account) &&
-    state.engine.transport_up;
+    const intent = book ? pendingIntent(identityKey) : undefined;
+    setTab(intent ? (intent.kind === "trade" ? "Trades" : "New order") : initialTab);
+  }, [identityKey, initialTab, book]);
+  const report = useCallback((e: unknown) => {
+    if (!(e instanceof DOMException && e.name === "AbortError")) setMessage(friendlyError(e));
+  }, []);
+  const refresh = desk.refresh;
+  const ready = link.state === "on" && streaming && mine && state.engine.transport_up;
   // A market picked in Market watch opens the order ticket with it; the
-  // ticket still asks for the stop and target and shows the review.
+  // ticket still shows the order before it is sent.
   const [ladderPrefill, setLadderPrefill] = useState<OrderPrefill | null>(null);
-  async function connect(e: FormEvent) {
-    e.preventDefault();
+  const control = async (path: "/execution/pause" | "/execution/resume", body: unknown, done: string) => {
     setBusy(true);
-    setMessage("");
-    const secret = password;
-    setPassword("");
     try {
-      await api.call("/connect", jsonObjectDecoder, "POST", {
-        account_id: accountId,
-        password: secret,
-        transport: "native",
-      });
-      setState(null);
-      setExecution(null);
-      setConnected(true);
-      void api.ensureRecommendedChannels().catch(report);
+      await desk.control(path, body);
+      setMessage(done);
     } catch (e) {
       report(e);
     } finally {
       setBusy(false);
     }
-  }
-  async function control(path: string, body: unknown = {}) {
-    setBusy(true);
-    try {
-      if (path === "/arm" && state && hub) {
-        try {
-          const leaseResp = await hub.call(
-            `/v1/me/account-lease?login=${encodeURIComponent(String(state.login))}&server=${encodeURIComponent(state.server)}`,
-            jsonObjectDecoder,
-          );
-          const holder = (leaseResp as Record<string, unknown>).device_name;
-          if (typeof holder === "string" && holder.trim().length > 0) {
-            const proceed = window.confirm(
-              `This account is currently armed on ${holder}. Disarm it there first, or continue to ask the engine to check the lease.`,
-            );
-            if (!proceed) return;
-          }
-        } catch {
-          setMessage("Could not reach the hub to check other armed devices — proceeding with arming.");
-        }
-      }
-      await api.core(path, jsonObjectDecoder, "POST", body);
-      await refresh();
-      setMessage("Engine updated.");
-    } catch (e) {
-      report(e);
-    } finally {
-      setBusy(false);
-    }
-  }
-  const floatingPnl = useMemo(
-    () =>
-      state
-        ? state.positions.reduce(
-            (sum, p) => sum + p.profit + p.swap + p.commission,
-            0,
-          )
-        : 0,
-    [state],
-  );
+  };
+  const floatingPnl = state?.positions.reduce((sum, p) => sum + p.profit + p.swap + p.commission, 0) ?? 0;
   const watchlistSymbols = useMemo(() => {
     if (!state) return [];
-    const priority: readonly string[] = DEFAULT_MARKETS;
-    const active = [
-      ...state.positions.map((p) => p.symbol),
-      ...state.orders.map((o) => o.symbol),
-    ];
-    const all = Object.keys(state.specs);
-    const ordered: string[] = [];
-    for (const s of [...active, ...priority, ...all]) {
-      if (s in state.specs && !ordered.includes(s)) ordered.push(s);
-      if (ordered.length >= 10) break;
-    }
-    return ordered;
+    const ordered = new Set([...state.positions, ...state.orders].map((t) => t.symbol));
+    for (const s of [...DEFAULT_MARKETS, ...Object.keys(state.specs)]) ordered.add(s);
+    return [...ordered].filter((s) => s in state.specs).slice(0, 10);
   }, [state]);
+  const stopped = execution?.account.hard_stop ?? null;
+  const paused = execution?.account.paused === true || stopped !== null;
   if (!user)
     return (
       <section className="trading">
-        <div className="trading-heading">
-          <div className="trading-heading-left">
-            <h1>{title}</h1>
-          </div>
-        </div>
+        <div className="trading-heading"><PageTitle>{title}</PageTitle></div>
         <p className="trading-subtitle">Sign in to connect your MT5 account.</p>
       </section>
     );
   return (
     <section className="trading">
-      <div className="trading-heading">
-        <div className="trading-heading-left">
-          {embedded ? <h2>{title}</h2> : <h1>{title}</h1>}
-        </div>
-        <div className="trading-heading-actions">
-          {tab === "Strategies" && (
-            <>
-              <Link to="/training/pine" className="button">Pine Script Studio</Link>
-              <Link to="/scripts" className="button">Chart scripts</Link>
-              <Link to="/shared-charts" className="button">Shared charts</Link>
-            </>
-          )}
-          <Link to="/trade/local" className="button trading-local-link">
-            Connect an MT5 account
-          </Link>
-          <span
-            className={`trading-mode ${connected ? (isRealAccount ? "is-real" : "is-demo") : ""}`}
-          >
-            <span
-              className={`trading-dot ${connected ? (ready ? "is-live" : "is-warn") : ""}`}
-              aria-hidden="true"
-            />
-            {connected
-              ? isRealAccount
-                ? "Real money"
-                : "Demo account"
-              : "Account offline"}
-          </span>
-        </div>
-      </div>
+      {/* Inside another page, that page already says what this is. */}
+      {!embedded && <PageTitle>{title}</PageTitle>}
       {message && (
         <p role="status" className="trading-note">
           {message}
         </p>
       )}
-      {account && <NewsReleaseNotices store={news.store} snapshot={news.snapshot} />}
-      {!connected && tab === "Trade management" && <StoredSettings />}
-      {!connected ? (
-        <div className="trading-connect-shell">
-          <div className="trading-connect">
-            <div className="trading-connect-header">
-              <h2>Connect your MT5 account</h2>
-              <p>
-                Log in to your MT5 account in this browser to trade from here, or use the Android and
-                desktop apps. Your MT5 password stays in this browser and is never sent to our servers.
-              </p>
-              <div className="row-actions">
-                <Link to="/trade/local" className="button primary">
-                  Log in to MT5
-                </Link>
-                <Link to="/paper" className="button">
-                  Paper practice
-                </Link>
-                <Link to="/app" className="button">
-                  Get the app
-                </Link>
-              </div>
-            </div>
-          </div>
-          {serverTradingEnabled ? (
-          <form onSubmit={connect} className="trading-connect">
-            <div className="trading-connect-header">
-              <h2>Saved MT5 accounts</h2>
-              <p>
-                Choose a saved MT5 account below to connect, or use Log in to MT5 above for direct
-                in-browser execution.
-              </p>
-            </div>
-            <label className="trading-connect-full">
-              Account
-              <select
-                value={accountId}
-                onChange={(e) => setAccountId(Number(e.target.value))}
-              >
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.login} · {a.server} · {a.mode}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Trading password
-              <input
-                type="password"
-                autoComplete="off"
-                required
-                placeholder="Broker trading password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
-            <div className="trading-connect-submit">
-              <span className="trading-muted">
-                Your password stays in session memory and is never stored on disk.
-              </span>
-              <button className="btn-primary" disabled={busy || !account}>
-                {busy ? "Connecting…" : "Connect account"}
-              </button>
-            </div>
-          </form>
-          ) : accounts.length > 0 ? (
-          <div className="trading-connect">
-            <div className="trading-connect-header">
-              <h2>Saved MT5 accounts ({accounts.length})</h2>
-              <p>
-                Open browser MT5 login to connect directly from this browser — your MT5 password
-                never touches our servers.
-              </p>
-            </div>
-            <ul>
-              {accounts.map((a) => (
-                <li key={a.id}>
-                  <strong>{a.login}</strong> · {a.server} ({a.mode})
-                </li>
-              ))}
-            </ul>
-            <div className="row-actions">
-              <Link to="/trade/local" className="button primary">
-                Connect in browser
-              </Link>
-            </div>
-          </div>
-          ) : null}
-          <aside className="trading-connect-aside">
-            <span className="trading-eyebrow">Workspace capabilities</span>
-            <h3>One desk for manual and signal execution</h3>
-            <ul>
-              <li>Direct MT5 native and web-terminal execution with pre-trade risk sizing.</li>
-              <li>Live position telemetry with one-click breakeven, partials, and trailing controls.</li>
-              <li>Interactive broker charts with automatic structure zones, period highs/lows, and order flow.</li>
-              <li>Explicit arm/disarm safety switch and immutable order review before every send.</li>
-            </ul>
-          </aside>
-        </div>
+      {automates(link) && <NewsReleaseNotices store={news.store} snapshot={news.snapshot} choices={tab === "Calendar"} />}
+      {pendingRequest && !book && (
+        <p role="alert" className="trading-alert-banner">
+          An order has had no answer yet. <Link to="/trade">Check it in Trades</Link>.
+        </p>
+      )}
+      {!account && tab === "Trade management" && <StoredSettings />}
+      {!account && tab === "Calendar" ? (
+        <TradingCalendar />
+      ) : !account ? (
+        <ConnectCard words={SECTION_NEEDS[tab]} />
       ) : (
         <>
-          <div className="trading-session">
-            <div className="trading-session-id">
-              <span
-                className={`trading-dot ${state?.engine.transport_up ? "is-live" : "is-warn"}`}
-                aria-hidden="true"
-              />
-              <b>
-                {state
-                  ? `${state.login} · ${state.server}`
-                  : "Loading broker account…"}
-              </b>
-              <span className="trading-session-status">
-                {state?.engine.transport_up
-                  ? "Broker connected"
-                  : "Waiting for broker"}
-              </span>
-            </div>
-            <div className="trading-session-controls">
-              <span
-                className={`trading-armed-pill ${state?.engine.armed ? "is-armed" : "is-disarmed"}`}
-              >
-                <span
-                  className={`trading-dot ${state?.engine.armed ? "is-live" : "is-warn"}`}
-                  aria-hidden="true"
-                />
-                {state?.engine.armed ? "Engine armed" : "Engine disarmed"}
-              </span>
-              <button
-                className={state?.engine.armed ? "btn-compact" : "btn-compact btn-primary"}
-                disabled={
-                  !ready ||
-                  busy ||
-                  state?.engine.find_only ||
-                  (!state?.engine.armed &&
-                    (!warningRead || (isRealAccount && !realAccount)))
-                }
-                onClick={() =>
-                  void control(state?.engine.armed ? "/disarm" : "/arm", {
-                    warning_read: warningRead,
-                    real_account: realAccount,
-                  })
-                }
-              >
-                {state?.engine.armed ? "Disarm" : "Arm trading"}
-              </button>
-              <button
-                className="btn-compact"
-                hidden={execution?.account.paused === true}
-                disabled={!ready || busy || !execution}
-                onClick={() =>
-                  void control("/execution/pause", {
-                    reason: "Paused from website",
-                  })
-                }
-              >
-                Pause new entries
-              </button>
-              <button
-                className="btn-compact btn-buy-outline"
-                hidden={
-                  execution?.account.paused === false &&
-                  !execution.account.hard_stop
-                }
-                disabled={!ready || busy || !execution}
-                onClick={() =>
-                  void control("/execution/resume", { acknowledge: true })
-                }
-              >
-                Resume entries
-              </button>
-              <button
-                className="btn-compact btn-danger-outline"
-                disabled={busy || pendingRequest}
-                onClick={() => {
-                  void api
-                    .call("/disconnect", jsonObjectDecoder, "POST")
-                    .then(() => {
-                      setConnected(false);
-                      setState(null);
-                      setExecution(null);
-                    })
-                    .catch(report);
-                }}
-              >
-                Disconnect
-              </button>
-            </div>
-          </div>
-          {state && (
+          {book && state && (
             <dl className="trading-metrics">
               <div>
                 <dt>Balance</dt>
@@ -581,16 +216,8 @@ function TradingWorkspace({
                 <dd>{formatMoney(Number(state.equity), state.currency)}</dd>
               </div>
               <div>
-                <dt>Floating P&amp;L</dt>
-                <dd
-                  className={
-                    Math.abs(floatingPnl) < 0.005
-                      ? ""
-                      : floatingPnl > 0
-                        ? "is-pos"
-                        : "is-neg"
-                  }
-                >
+                <dt>Open profit or loss</dt>
+                <dd className={Math.abs(floatingPnl) < 0.005 ? "" : floatingPnl > 0 ? "is-pos" : "is-neg"}>
                   {signedResult(floatingPnl)} {state.currency}
                 </dd>
               </div>
@@ -598,51 +225,18 @@ function TradingWorkspace({
                 <dt>Free margin</dt>
                 <dd>{formatMoney(Number(state.margin_free), state.currency)}</dd>
               </div>
-              <div>
-                <dt>Open / Pending</dt>
-                <dd>
-                  {state.positions.length} / {state.orders.length}
-                </dd>
-              </div>
             </dl>
           )}
           {!ready && (
-            <p role="alert" className="trading-alert-banner">
-              Waiting for the selected account identity and broker connection.
-              Trading controls are unavailable.
+            <p role="status" className="trading-alert-banner">
+              {link.state === "reconnecting" ? "Reconnecting to your broker… " : problem ? `The account could not be read: ${problem} ` : "Reading the account… "}
+              Nothing can be sent until it is back.
             </p>
           )}
-          {!state?.engine.armed && (
-            <div className="trading-warning">
-              <p>
-                Arming allows this engine to send real orders and run enabled
-                automatic strategies. Broker losses can exceed your planned
-                risk.
-              </p>
-              <div className="trading-warning-checks">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={warningRead}
-                    onChange={(e) => setWarningRead(e.target.checked)}
-                  />{" "}
-                  I have read and accept the trading warning.
-                </label>
-                {isRealAccount && (
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={realAccount}
-                      onChange={(e) => setRealAccount(e.target.checked)}
-                    />{" "}
-                    I understand this is a real money account.
-                  </label>
-                )}
-              </div>
-            </div>
+          {stopped !== null && (
+            <p role="alert" className="trading-alert-banner">New trades are stopped: {stopped}</p>
           )}
-          {/* New order is an action on Trades (and on the chart), not a tab of its own. */}
-          {(tab === "Trades" || tab === "New order") && (
+          {book && (
             <div className="trading-actions">
               {tab === "Trades" ? (
                 <button
@@ -661,10 +255,24 @@ function TradingWorkspace({
               <Link to={chartLink(state)} className="button">
                 Open the chart
               </Link>
+              <Link to="/rules" className="button">
+                Your rules
+              </Link>
+              {automates(link) && execution && (
+                <button
+                  type="button"
+                  disabled={!ready || busy}
+                  onClick={() => void (paused
+                    ? control("/execution/resume", { acknowledge: true }, "New trades are on again.")
+                    : control("/execution/pause", { reason: "Paused from website" }, "New trades are paused. Open ones are still managed."))}
+                >
+                  {paused ? "Resume new trades" : "Pause new trades"}
+                </button>
+              )}
             </div>
           )}
           <div
-            className={`trading-workspace ${tab === "New order" ? "trading-workspace-order" : ""}`}
+            className={`trading-workspace ${tab === "New order" ? "trading-workspace-order" : ""} ${book ? "" : "is-single"}`}
           >
             <div className="trading-main-panel">
               <AlertWatcher api={api} state={state} report={report} />
@@ -678,6 +286,7 @@ function TradingWorkspace({
                   refresh={refresh}
                   report={report}
                   onPending={setPendingRequest}
+                  trails={automates(link)}
                 />
               )}
               {state && tab === "New order" && (
@@ -699,7 +308,14 @@ function TradingWorkspace({
               {tab === "Signals" && (
                 <TradingSignals api={api} ready={ready} report={report} />
               )}
-              {tab === "Alerts" && <PriceAlerts key={identityKey} api={api} state={state} report={report} brandName={brand.name} />}
+              {tab === "Alerts" && <PriceAlerts key={identityKey} api={api} state={state} report={report} brandName={siteOf(brand).name} />}
+              {(tab === "Trade management" || tab === "Strategies") && !automates(link) && (
+                <p className="notice">
+                  {account.paper
+                    ? "Set these up here. Paper accounts are traded by hand: nothing below runs on this one."
+                    : "Set these up here. The phone and desktop apps run them while they are armed on this account; this browser doesn't."}
+                </p>
+              )}
               {(tab === "Trade management" || tab === "Strategies") && (
                 <TradingSettings
                   key={`${identityKey}:${tab}`}
@@ -709,102 +325,77 @@ function TradingWorkspace({
                   report={report}
                 />
               )}
+              {tab === "Guardian" && <ModularGuardianPanel api={api} ready={ready} report={report} paper={!!account.paper} />}
               {tab === "Trade management" && (
                 <LowAccountOverrides api={api} ready={ready} report={report} />
               )}
               {tab === "Calendar" && (
-                <TradingCalendar api={api} report={report} />
+                <TradingCalendar />
               )}
             </div>
-            <aside className="trading-context" aria-label="Desk status">
-              {state && watchlistSymbols.length > 0 && (
-                <section className="trading-rail-card" aria-label="Market watch">
-                  <span className="trading-eyebrow">Market watch</span>
-                  <h2>Live quotes</h2>
-                  <div className="watchlist-table">
-                    {watchlistSymbols.map((sym) => {
-                      const q = state.quotes[sym];
-                      return (
-                        <button
-                          key={sym}
-                          type="button"
-                          className="watchlist-row"
-                          disabled={pendingRequest}
-                          title={`Open ${sym} order ticket`}
-                          onClick={() => {
-                            setLadderPrefill({
-                              symbol: sym,
-                              kind: "buy_limit",
-                              price: q?.bid ?? 0,
-                              words: `${sym} from Market Watch`,
-                              nonce: Date.now(),
-                            });
-                            setTab("New order");
-                          }}
-                        >
-                          <span className="watchlist-sym">{sym}</span>
-                          <span className="watchlist-bid">
-                            {q ? displayPrice(q.bid, sym, state) : "—"}
-                          </span>
-                          <span className="watchlist-ask">
-                            {q ? displayPrice(q.ask, sym, state) : "—"}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
-              <section className="trading-rail-card">
-                <span className="trading-eyebrow">Account control</span>
-                <h2>{pendingRequest ? "Review in progress" : tab}</h2>
-                <dl>
-                  <div>
-                    <dt>Execution</dt>
-                    <dd className={state?.engine.armed ? "is-pos" : ""}>
-                      {state?.engine.armed ? "Armed" : "Disarmed"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>New entries</dt>
-                    <dd>
-                      {!execution
-                        ? "Checking"
-                        : execution.account.hard_stop
-                          ? "Risk stopped"
-                          : execution.account.paused
-                            ? "Paused"
-                            : "Not paused"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Live updates</dt>
-                    <dd className={streamReady ? "is-pos" : ""}>
-                      {streamReady ? "Connected" : "Reconnecting"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Open positions</dt>
-                    <dd>{state?.positions.length ?? 0}</dd>
-                  </div>
-                  <div>
-                    <dt>Pending orders</dt>
-                    <dd>{state?.orders.length ?? 0}</dd>
-                  </div>
-                </dl>
+            {book && (
+              <aside className="trading-context" aria-label="Market watch">
                 {pendingRequest && (
-                  <p>
-                    Keep this exact request open until its outcome is confirmed. Your reviewed intent is saved for this account.
-                  </p>
+                  <p>Keep this order open until its answer is known. It is saved for this account.</p>
                 )}
-              </section>
-            </aside>
+                {state && watchlistSymbols.length > 0 && (
+                  <section className="trading-rail-card">
+                    <h2>Live prices</h2>
+                    <div className="watchlist-table">
+                      {watchlistSymbols.map((sym) => {
+                        const q = state.quotes[sym];
+                        return (
+                          <button
+                            key={sym}
+                            type="button"
+                            className="watchlist-row"
+                            disabled={pendingRequest}
+                            title={`New order on ${sym}`}
+                            onClick={() => {
+                              setLadderPrefill({
+                                symbol: sym,
+                                kind: "buy_limit",
+                                price: q?.bid ?? 0,
+                                words: `${sym} from Live prices`,
+                                nonce: Date.now(),
+                              });
+                              setTab("New order");
+                            }}
+                          >
+                            <span className="watchlist-sym">{sym}</span>
+                            <span className="watchlist-bid">
+                              {q ? displayPrice(q.bid, sym, state) : "—"}
+                            </span>
+                            <span className="watchlist-ask">
+                              {q ? displayPrice(q.ask, sym, state) : "—"}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+              </aside>
+            )}
           </div>
         </>
       )}
     </section>
   );
 }
+
+/** What each page shows once an account is in use. */
+const SECTION_NEEDS: Record<TradingSection, string> = {
+  Trades: "Your balance, open trades and waiting orders appear here.",
+  "New order": "Your balance, open trades and waiting orders appear here.",
+  History: "Your account's closed trades appear here.",
+  Signals: "How each channel's signals are traded is set for each account.",
+  "Trade management": "Breakeven, trailing and layering are set for each account.",
+  Guardian: "The Guardian keeps an account inside a prop firm's limits.",
+  Strategies: "Strategies are built, tested and run for each account.",
+  Calendar: "",
+  Alerts: "Your price alerts and their prices appear here.",
+};
 
 /** The chart, on the market of the first open trade or order when there is one. */
 function chartLink(state: CoreState | null): string {
@@ -820,6 +411,7 @@ export function TradeBook({
   refresh,
   report,
   onPending,
+  trails = false,
 }: {
   identityKey: string;
   api: Trading;
@@ -828,6 +420,8 @@ export function TradeBook({
   refresh: () => Promise<CoreState>;
   report: (e: unknown) => void;
   onPending: (pending: boolean) => void;
+  /** The engine behind this account can trail one trade by itself. */
+  trails?: boolean;
 }) {
   const restored = pendingIntent(identityKey);
   const tradeIntent = restored?.kind === "trade" ? restored : null;
@@ -859,8 +453,9 @@ export function TradeBook({
     const revision = ++reviewRevision.current;
     setSelected(t);
     setOperation(action);
-    setSl(String(t.sl));
-    setTp(String(t.tp));
+    // Blank, not 0: a level the trade does not have is not asked for.
+    setSl(t.sl > 0 ? String(t.sl) : "");
+    setTp(t.tp > 0 ? String(t.tp) : "");
     setEntry(String("kind" in t ? t.price : t.price_open));
     setVolume(String(t.volume / 2));
     setRequest(null);
@@ -892,6 +487,7 @@ export function TradeBook({
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!selected || !ready || submitting.current) return;
+    let askedBefore = false;
     submitting.current = true;
     setBusy(true);
     try {
@@ -918,6 +514,7 @@ export function TradeBook({
         request ??
         reviewedTrade(state, selected, op, `mobile:${crypto.randomUUID()}`);
       setRequest(payload);
+      askedBefore = pendingIntent(identityKey) !== undefined;
       rememberIntent(identityKey, {
         kind: "trade",
         request: payload,
@@ -942,7 +539,7 @@ export function TradeBook({
         await refresh();
       }
     } catch (e) {
-      if (definitiveRefusal(e)) {
+      if (refusalSettles(e, askedBefore)) {
         settleIntent(identityKey);
         setRequest(null);
         setNotice(
@@ -1056,40 +653,45 @@ export function TradeBook({
           <button className="btn-compact" disabled={!ready} onClick={() => review(t, "partial")}>
             Partial
           </button>
-          <button
-            className="btn-compact"
-            disabled={!ready}
-            onClick={() =>
-              void api
-                .core(
-                  `/positions/${t.ticket}/trailing`,
-                  jsonObjectDecoder,
-                  "POST",
-                  { enabled: true },
-                )
-                .then(refresh)
-                .catch(report)
-            }
-          >
-            Trail this trade
-          </button>
-          <button
-            className="btn-compact"
-            disabled={!ready}
-            onClick={() =>
-              void api
-                .core(
-                  `/positions/${t.ticket}/trailing`,
-                  jsonObjectDecoder,
-                  "POST",
-                  { enabled: false },
-                )
-                .then(refresh)
-                .catch(report)
-            }
-          >
-            Don't trail this trade
-          </button>
+          {/* Only an engine that manages trades by itself can trail one. */}
+          {trails && (
+            <>
+            <button
+              className="btn-compact"
+              disabled={!ready}
+              onClick={() =>
+                void api
+                  .core(
+                    `/positions/${t.ticket}/trailing`,
+                    jsonObjectDecoder,
+                    "POST",
+                    { enabled: true },
+                  )
+                  .then(refresh)
+                  .catch(report)
+              }
+            >
+              Trail this trade
+            </button>
+            <button
+              className="btn-compact"
+              disabled={!ready}
+              onClick={() =>
+                void api
+                  .core(
+                    `/positions/${t.ticket}/trailing`,
+                    jsonObjectDecoder,
+                    "POST",
+                    { enabled: false },
+                  )
+                  .then(refresh)
+                  .catch(report)
+              }
+            >
+              Don't trail this trade
+            </button>
+            </>
+          )}
           <span className="pos-actions-spacer" />
           <button
             className="btn-compact btn-danger-outline"
@@ -1229,24 +831,24 @@ export function TradeBook({
                 </label>
               )}
               <label>
-                Stop
+                {selected.sl > 0 ? "Stop" : "Stop (optional)"}
                 <input
                   type="number"
                   step="any"
-                  min={"kind" in selected ? 0 : 0.00000001}
-                  required
+                  min={"kind" in selected || !(selected.sl > 0) ? 0 : 0.00000001}
+                  required={selected.sl > 0}
                   value={sl}
                   disabled={!!request}
                   onChange={(e) => setSl(e.target.value)}
                 />
               </label>
               <label>
-                Target
+                {selected.tp > 0 ? "Target" : "Target (optional)"}
                 <input
                   type="number"
                   step="any"
-                  min={"kind" in selected ? 0 : 0.00000001}
-                  required
+                  min={"kind" in selected || !(selected.tp > 0) ? 0 : 0.00000001}
+                  required={selected.tp > 0}
                   value={tp}
                   disabled={!!request}
                   onChange={(e) => setTp(e.target.value)}
@@ -1385,19 +987,29 @@ function OrderForm({
     : kind === "buy"
       ? (quote?.ask ?? 0)
       : (quote?.bid ?? 0);
+  // A stop is the trader's choice, or their own rule's, and the hub checks those rules.
+  const noStop = sl.trim() === "" || Number(sl) === 0;
+  const bareLots = noStop && sizeMode === "lots";
   const sizing = sizedVolume({
     mode: sizeMode,
     value: Number(lots),
     equity: state.equity,
     entry: entryPrice,
-    stop: Number(sl),
+    // Lots do not depend on the stop: any distance checks them against the broker's limits.
+    stop: bareLots ? entryPrice / 2 : Number(sl),
     spec,
   });
+  const sizeProblem =
+    noStop && kind.endsWith("stop_limit")
+      ? "A stop limit order needs a stop."
+      : noStop && !bareLots
+        ? "Add a stop to size by risk, or choose fixed lots."
+        : sizing.error;
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!review) {
-      if (sizing.error) {
-        setNote(sizing.error);
+      if (sizeProblem) {
+        setNote(sizeProblem);
         return;
       }
       const command: { [key: string]: Json } = {
@@ -1428,15 +1040,17 @@ function OrderForm({
     await send(
       review,
       orderIntent?.endpoint ??
-        (oneClick && !pending ? "/one-click" : "/mutate"),
+        ((oneClick && !pending) || noStop ? "/one-click" : "/mutate"),
     );
   }
   async function send(
     request: NonNullable<typeof review>,
     endpoint: "/mutate" | "/one-click",
   ) {
+    let askedBefore = false;
     setBusy(true);
     try {
+      askedBefore = pendingIntent(identityKey) !== undefined;
       rememberIntent(identityKey, { kind: "order", request, endpoint });
       const result = await api.core(endpoint, resultDecoder, "POST", request);
       if (result.ok) {
@@ -1450,7 +1064,7 @@ function OrderForm({
         setNote(`Refused: ${result.error || "the broker gave no reason (see Diagnostics)"}`);
       }
     } catch (e) {
-      if (definitiveRefusal(e)) {
+      if (refusalSettles(e, askedBefore)) {
         settleIntent(identityKey);
         setReview(null);
         setNote(
@@ -1492,7 +1106,7 @@ function OrderForm({
       </div>
       {ladder && (
         <p role="status" className="trading-note">
-          From the depth ladder: {ladder.words}. Add a stop and a target, then review it. Nothing is sent until you confirm.
+          From the depth ladder: {ladder.words}. Add a stop and target if you want them, then review it. Nothing is sent until you confirm.
         </p>
       )}
       <div className="order-quote-strip" role="group" aria-label="Live market quotes">
@@ -1611,23 +1225,21 @@ function OrderForm({
             />
           </label>
           <label>
-            Stop loss
+            Stop loss (optional)
             <input
               type="number"
               step="any"
-              min="0.00000001"
-              required
+              min="0"
               value={sl}
               onChange={(e) => setSl(e.target.value)}
             />
           </label>
           <label>
-            Take profit
+            Take profit (optional)
             <input
               type="number"
               step="any"
-              min="0.00000001"
-              required
+              min="0"
               value={tp}
               onChange={(e) => setTp(e.target.value)}
             />
@@ -1695,18 +1307,18 @@ function OrderForm({
         </div>
         <div>
           <span>Cash at risk</span>
-          <strong>{formatMoney(sizing.risk, state.currency)}</strong>
+          <strong>{noStop ? "No stop set" : formatMoney(sizing.risk, state.currency)}</strong>
         </div>
         <div>
           <span>Reward : Risk</span>
           <strong>{rrRatio !== null ? `1 : ${rrRatio.toFixed(2)}` : "—"}</strong>
         </div>
       </div>
-      {sizing.error && <p className="trading-alert-banner">{sizing.error}</p>}
+      {sizeProblem && <p className="trading-alert-banner">{sizeProblem}</p>}
       {review && (
         <p className="trading-note">
           Review {kind.replaceAll("_", " ")} {symbol},{" "}
-          {wireText(review.command.volume)} lots, SL {sl}, TP {tp}. Request{" "}
+          {wireText(review.command.volume)} lots, {noStop ? "no stop" : `stop ${sl}`}, {Number(tp) > 0 ? `target ${tp}` : "no target"}. Request{" "}
           {review.client_mutation_id}
         </p>
       )}
@@ -1718,7 +1330,7 @@ function OrderForm({
             !ready ||
             busy ||
             !state.engine.armed ||
-            (!review && !!sizing.error) ||
+            (!review && !!sizeProblem) ||
             (oneClick && !pending && !quickAcknowledged && !review)
           }
         >
@@ -1786,15 +1398,16 @@ function History({
     const r = reviewFromDeals(trade.deals, signalTime) ?? trade.review;
     setReviewing({ title: `${r.isBuy ? "▲ Buy" : "▼ Sell"} ${r.symbol} · #${trade.positionId}`, review: r });
   }
-  const closedNet = useMemo(
-    () => trades.reduce((sum, t) => sum + (t.review.net ?? 0), 0),
-    [trades],
-  );
-  const winners = useMemo(
-    () => trades.filter((t) => (t.review.net ?? 0) > 0).length,
-    [trades],
-  );
-  const winRate = trades.length > 0 ? Math.round((winners / trades.length) * 100) : null;
+  const [market, setMarket] = useState("");
+  const [side, setSide] = useState<"" | "buy" | "sell">("");
+  const [result, setResult] = useState<"" | "won" | "lost">("");
+  // The total is of what is listed, so the two never disagree.
+  const shown = trades.filter((t) =>
+    (!market || t.review.symbol === market) &&
+    (!side || t.review.isBuy === (side === "buy")) &&
+    (!result || (result === "won" ? (t.review.net ?? 0) > 0 : (t.review.net ?? 0) < 0)));
+  const closedNet = shown.reduce((sum, t) => sum + (t.review.net ?? 0), 0);
+  const winners = shown.filter((t) => (t.review.net ?? 0) > 0).length;
   return (
     <section>
       {reviewing && (
@@ -1806,88 +1419,64 @@ function History({
           onClose={() => setReviewing(null)}
         />
       )}
-      <div className="trading-section-head">
-        <h2>Closed trades</h2>
-        <label className="history-period-field">
-          <span>Period</span>
-          <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
-            {[7, 30, 90, 365].map((d) => (
-              <option key={d} value={d}>
-                {d} days
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <div className="history-summary">
+      <header className="history-head">
         <div>
-          <span>Window</span>
-          <strong>Last {days}d</strong>
-        </div>
-        <div>
-          <span>Closed trades</span>
-          <strong>{trades.length}</strong>
-        </div>
-        <div>
-          <span>Win rate</span>
-          <strong>{winRate !== null ? `${winRate}%` : "—"}</strong>
-        </div>
-        <div>
-          <span>Net P&amp;L</span>
-          <strong className={Math.abs(closedNet) < 0.005 ? "" : closedNet > 0 ? "is-pos" : "is-neg"}>
+          <strong className={`history-net ${Math.abs(closedNet) < 0.005 ? "" : closedNet > 0 ? "is-pos" : "is-neg"}`}>
             {formatMoney(closedNet, state?.currency ?? "", true)}
           </strong>
+          <p>{historyWords(shown.length, winners, days)}</p>
         </div>
-      </div>
-      {trades.length === 0 ? (
-        <div className="trading-card">
-          <p className="muted small">No closed trades in this period.</p>
+        <div className="history-period" role="group" aria-label="Period">
+          {([[7, "Week"], [30, "Month"], [90, "3 months"], [365, "Year"]] as const).map(([d, label]) => (
+            <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)}>{label}</button>
+          ))}
         </div>
-      ) : (
-        <div className="trading-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Closed</th>
-                <th>Market</th>
-                <th>Side</th>
-                <th>Entry → exit</th>
-                <th>Net</th>
-                <th>Chart</th>
-              </tr>
-            </thead>
-            <tbody>
-              {trades.map((t) => {
-                const netVal = t.review.net ?? 0;
-                return (
-                  <tr key={t.positionId}>
-                    <td>{new Date(t.review.closeTime * 1000).toLocaleString()}</td>
-                    <td><strong>{t.review.symbol}</strong></td>
-                    <td>
-                      <span className={`dir-badge ${t.review.isBuy ? "is-buy" : "is-sell"}`}>
-                        {t.review.isBuy ? "▲ buy" : "▼ sell"}
-                      </span>
-                    </td>
-                    <td>
-                      {displayPrice(t.review.entry, t.review.symbol, state)} → {t.review.exit === null ? "—" : displayPrice(t.review.exit, t.review.symbol, state)}
-                    </td>
-                    <td className={Math.abs(netVal) < 0.005 ? "" : netVal > 0 ? "is-pos" : "is-neg"}>
-                      {t.review.net === null || t.review.net === undefined ? "—" : formatMoney(t.review.net, state?.currency ?? "", true)}
-                    </td>
-                    <td>
-                      <button type="button" className="btn-compact" onClick={() => void review(t)}>Review on chart</button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+      </header>
+      {trades.length > 0 && (
+        <div className="history-filters" role="group" aria-label="Filter closed trades">
+          <label>Market
+            <select value={market} onChange={(e) => setMarket(e.target.value)}>
+              <option value="">All</option>
+              {[...new Set(trades.map((t) => t.review.symbol))].sort().map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+          </label>
+          <label>Side
+            <select value={side} onChange={(e) => setSide(e.target.value as typeof side)}>
+              <option value="">Both</option><option value="buy">▲ Buys</option><option value="sell">▼ Sells</option>
+            </select>
+          </label>
+          <label>Result
+            <select value={result} onChange={(e) => setResult(e.target.value as typeof result)}>
+              <option value="">All</option><option value="won">Won</option><option value="lost">Lost</option>
+            </select>
+          </label>
+          {(market || side || result) && <button type="button" onClick={() => { setMarket(""); setSide(""); setResult(""); }}>Clear</button>}
         </div>
       )}
-      <div className="trading-section-head trading-section-spacer">
-        <h2>Broker history</h2>
-        <span className="trading-muted">{periodDeals.length} deals</span>
-      </div>
+      {shown.length === 0 ? (
+        <p className="muted">{trades.length === 0 ? "No trades closed in this period." : "No trades match. Clear the filter to see all of them."}</p>
+      ) : (
+        <ul className="history-list" aria-label="Closed trades">
+          {shown.map((t) => {
+            const net = t.review.net ?? 0;
+            const digits = (p: number) => displayPrice(p, t.review.symbol, state);
+            return (
+              <li key={t.positionId}>
+                <button type="button" onClick={() => void review(t)} aria-label={`Replay ${t.review.isBuy ? "buy" : "sell"} ${t.review.symbol}, ${formatMoney(net, state?.currency ?? "", true)}`}>
+                  <span className="history-what">
+                    <strong>{t.review.symbol}</strong> {t.review.isBuy ? "▲ Buy" : "▼ Sell"} {displayVolume(t.deals.filter((d) => d.entry === "in").reduce((n, d) => n + d.volume, 0), t.review.symbol, state)}
+                    <small>{new Date(t.review.closeTime * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}, {digits(t.review.entry)} to {t.review.exit === null ? "still open" : digits(t.review.exit)}</small>
+                  </span>
+                  <strong className={Math.abs(net) < 0.005 ? "" : net > 0 ? "is-pos" : "is-neg"}>{t.review.net == null ? "Not known" : formatMoney(net, state?.currency ?? "", true)}</strong>
+                  <span className="history-replay">▶ Replay</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <details className="history-deals">
+        <summary>Every deal from the broker ({periodDeals.length})</summary>
       <div className="trading-scroll">
         <table>
           <thead>
@@ -1908,7 +1497,7 @@ function History({
                   <td>{new Date(d.time * 1000).toLocaleString()}</td>
                   <td><strong>{d.symbol}</strong></td>
                   <td>
-                    {d.side} {d.entry}
+                    {d.side === "buy" ? "▲ Buy" : "▼ Sell"}, {d.entry === "in" ? "opened" : d.entry === "inout" ? "reversed" : "closed"}
                   </td>
                   <td>{displayVolume(d.volume, d.symbol, state)}</td>
                   <td>{displayPrice(d.price, d.symbol, state)}</td>
@@ -1921,6 +1510,7 @@ function History({
           </tbody>
         </table>
       </div>
+      </details>
     </section>
   );
 }

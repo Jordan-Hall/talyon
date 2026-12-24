@@ -194,9 +194,18 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
                     "domain_accuracy": lm.domain_accuracy,
                 })
             });
+            let router_info = guard.router.as_ref().map(|r| {
+                json!({
+                    "loaded": true,
+                    "version": r.version,
+                    "num_experts": r.num_experts,
+                    "hidden_dim": r.hidden_dim,
+                })
+            });
             Ok(json!({
                 "loaded_markets": syms,
                 "trade_lm": lm_info.unwrap_or_else(|| json!({"loaded": false})),
+                "router": router_info.unwrap_or_else(|| json!({"loaded": false})),
             }))
         }
         EdgeAiRequest::LoadMarketModel { symbol, model_json } => {
@@ -482,7 +491,7 @@ mod tests {
 
     #[test]
     fn edge_ai_runs_nexus_v6_decision_and_tradelm_v5_locally() {
-        let base = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/models");
+        let base = crate::market_models::resolve_models_dir();
         // 1. Load Nexus v6 BTCUSD (50-feat Cross-Asset + ChebyKAN + ObliviousGBDT!)
         let btc_json = std::fs::read_to_string(base.join("markets/BTCUSD.json")).expect("BTCUSD.json");
         let load_m = evaluate_edge_ai(

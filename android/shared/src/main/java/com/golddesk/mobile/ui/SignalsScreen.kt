@@ -5,6 +5,9 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import kotlinx.coroutines.delay
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -106,6 +109,10 @@ fun SignalsScreen(
     // Opened from a signal's result notification: its decision trail is in History.
     val linked by AppLinks.signal.collectAsState()
     LaunchedEffect(linked) { if (linked != null) { tab = "History"; AppLinks.signal.value = null } }
+    OnPageStart(Screen.Signals::class) { part ->
+        tab = if (part == "Traders") "Channels" else part
+        channelsSubTab = if (part == "Traders") "Traders" else "Channels"
+    }
     var state by remember(session) { mutableStateOf(SignalsState()) }
     var history by remember(session) { mutableStateOf<List<SignalRecord>>(emptyList()) }
     var telegramStatus by remember(session) { mutableStateOf<com.golddesk.mobile.data.TelegramStatus?>(null) }
@@ -247,13 +254,13 @@ fun SignalsScreen(
     }
 
     Column(Modifier.fillMaxSize().padding(contentPadding)) {
+    val settingUp = tab == "Channels" || tab == "Telegram"
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Where signals come from is set up behind the gear; what they did is the page itself.
-        val settingUp = tab == "Channels" || tab == "Telegram"
         val views = if (settingUp) listOf(
             "Channels" to (if (state.channels.isNotEmpty()) "Channels · ${state.channels.size}" else "Channels"),
             "Telegram" to (if (telegramReady) "Telegram · connected" else "Telegram"),
@@ -298,8 +305,22 @@ fun SignalsScreen(
             modifier = Modifier.heightIn(min = MinTap),
         )
     }
+    // Channels and Telegram are settings: searched as the rest are. What is found lies over the list, which stays as it was.
+    val settingsPage = if (settingUp) SettingsIndex.page(tab) else null
+    val search = rememberSettingsSearching(settingsPage).takeIf { settingUp }
+    search?.let { SettingsSearchField(it, Modifier.padding(horizontal = 16.dp)) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    androidx.compose.runtime.CompositionLocalProvider(LocalSettingsPage provides settingsPage) {
+    // A row further down is not there until it is scrolled to.
+    val wanted = wantedSetting()
+    LaunchedEffect(wanted, state.channels.size) {
+        if (wanted == null) return@LaunchedEffect
+        delay(200)
+        for (i in 0 until listState.layoutInfo.totalItemsCount) { if (SettingAsked.found || SettingAsked.want != wanted) break; listState.scrollToItem(i); delay(60) }
+    }
+    Box(Modifier.fillMaxWidth().weight(1f)) {
     LazyColumn(
-        Modifier.fillMaxWidth().weight(1f),
+        Modifier.fillMaxSize().then(if (search?.any == true) Modifier.clearAndSetSemantics {} else Modifier), state = listState,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -662,6 +683,11 @@ fun SignalsScreen(
                 }
             }
         }
+    }
+    search?.takeIf { it.any }?.let {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) { SettingsSearchResults(it) }
+    }
+    }
     }
     }
     rulesFor?.let { c ->

@@ -9,7 +9,7 @@ namespace Kedge.Desktop.Tests;
 /// <summary>A hub that is a function: every request is recorded with its body.</summary>
 internal sealed class FakeHub : HttpMessageHandler
 {
-    public sealed record Call(string Method, string Path, string Body, string? Authorization);
+    public sealed record Call(string Method, string Path, string Body, string? Authorization, string? Brand = null);
 
     private readonly Func<Call, (int Status, string Body)> _answer;
     public List<Call> Calls { get; } = new();
@@ -19,7 +19,7 @@ internal sealed class FakeHub : HttpMessageHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
-        var call = new Call(request.Method.Method, request.RequestUri!.PathAndQuery, body, request.Headers.Authorization?.ToString());
+        var call = new Call(request.Method.Method, request.RequestUri!.PathAndQuery, body, request.Headers.Authorization?.ToString(), request.Headers.TryGetValues("X-Tenant", out var brand) ? string.Join(",", brand) : null);
         lock (Calls) Calls.Add(call);
         var (status, text) = _answer(call);
         return new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
@@ -188,6 +188,34 @@ public class HubClientTests
         var call = Assert.Single(hub.Calls);
         Assert.Equal("/v1/auth/register", call.Path);
         Assert.Equal("{\"tenant\":\"tfg\",\"name\":\"Ann\",\"email\":\"ann@example.invalid\",\"password\":\"three words here\",\"device\":\"Windows PC\"}", call.Body);
+    }
+
+    [Theory]
+    [InlineData("XAUUSD", null, 2)]
+    [InlineData("XAUUSD", 120L, 1)]
+    [InlineData("XAUUSD", 60L, 0)]
+    [InlineData("AUDNZD", null, 0)]
+    public async Task Candles_come_from_the_public_store_while_the_platforms_does_not_answer(string symbol, long? before, int found)
+    {
+        const string bars = "[{\"time\":60,\"open\":1,\"high\":1,\"low\":1,\"close\":1,\"volume\":1},{\"time\":120,\"open\":1,\"high\":1,\"low\":1,\"close\":1,\"volume\":1}]";
+        var hub = new FakeHub(c => !c.Path.StartsWith("/v1/public/", StringComparison.Ordinal) ? (502, "no desk configured") : c.Path.Contains("XAUUSD", StringComparison.Ordinal) ? (200, bars) : (400, "not a public market"));
+        var client = new HubClient("https://hub.example.invalid", hub, new HubAuth(new MemoryTokenStore { Session = new("refresh-1", long.MaxValue, 7, "member@example.invalid", "Sam", "tfg", "") }, (_, _) => Task.FromResult(new HubTokens("access-1", 900, "refresh-2", 2_592_000, new HubUser(7, "tfg", "member@example.invalid", "Sam")))));
+        if (found == 0) Assert.Equal(502, (await Assert.ThrowsAsync<HubError>(() => client.BarsAsync(symbol, "M1", 100, before))).Code);
+        else Assert.Equal(found, (await client.BarsAsync(symbol, "M1", 100, before)).Count);
+    }
+
+    [Fact]
+    public async Task Acting_for_another_brand_is_said_on_that_call_only()
+    {
+        var hub = new FakeHub(c => c.Path == "/again" && c.Authorization == "Bearer access-1" ? (401, "{}") : (200, c.Path == "/csv" ? "a,b" : "{}"));
+        var client = new HubClient("https://hub.example.invalid", hub, new HubAuth(new MemoryTokenStore { Session = new("refresh-1", long.MaxValue, 7, "member@example.invalid", "Sam", "tfg", "") }, (r, _) => Task.FromResult(new HubTokens(r == "refresh-1" ? "access-1" : "access-2", 900, r == "refresh-1" ? "refresh-2" : "refresh-3", 2_592_000, new HubUser(7, "tfg", "member@example.invalid", "Sam")))));
+        await client.AskAsync(HttpMethod.Get, "/own");
+        await client.AskAsync(HttpMethod.Put, "/theirs", new System.Text.Json.Nodes.JsonObject { ["a"] = 1 }, "other");
+        Assert.Equal("a,b", await client.TextAsync("/csv", "other"));
+        await client.SendPictureAsync("/logo", new byte[] { 1 }, "image/png", HttpMethod.Put, "other");
+        // The call made again after a new sign-in is still for the same brand.
+        await client.AskAsync(HttpMethod.Post, "/again", null, "other");
+        Assert.Equal(new (string, string, string?)[] { ("GET", "/own", null), ("PUT", "/theirs", "other"), ("GET", "/csv", "other"), ("PUT", "/logo", "other"), ("POST", "/again", "other"), ("POST", "/again", "other") }, hub.Calls.Select(c => (c.Method, c.Path, c.Brand)));
     }
 
     [Fact]

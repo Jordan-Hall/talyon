@@ -5,6 +5,13 @@ namespace Kedge.Desktop.Tests;
 
 public class ChartStudiesTests
 {
+    [Fact]
+    public void A_scripts_whole_number_is_not_shown_with_a_decimal()
+    {
+        static string Of(string json) => new ScriptInput("n", "int", System.Text.Json.Nodes.JsonNode.Parse(json), Array.Empty<string>()).Words;
+        Assert.Equal(("9", "1.5", "true", "sma"), (Of("9.0"), Of("1.5"), Of("true"), Of("\"sma\"")));
+    }
+
     private static Bar B(long t, double c) => new(t, c, c, c, c);
     private static List<Bar> Closes(params double[] c) => c.Select((v, i) => B(i * 60, v)).ToList();
 
@@ -125,13 +132,58 @@ public class ChartStudiesTests
     public void Everything_together_stays_inside_the_chart()
     {
         var bars = Closes(Enumerable.Range(0, 300).Select(i => 100 + 10 * Math.Sin(i / 9.0)).ToArray());
-        var far = Enum.GetValues<DrawingKind>().Select(k => new Drawing(k, -90_000_000, 1, 90_000_000, 5000)).ToList();
+        var far = Enum.GetValues<DrawingKind>().Select(k => new Drawing(k, -90_000_000, 1, 90_000_000, 5000) { Words = "A long name for it" }).ToList();
         foreach (var style in Enum.GetValues<CandleStyle>())
         {
             var s = Scene(bars, new ChartView { Style = style, Log = true, Ema20 = true, Ema50 = true, Ema200 = true, Bollinger = true, Rsi = true, Compare = "B" }, far, Closes(5, 6, 7));
             Assert.All(s.Rects, r => Assert.True(r.X >= 0 && r.X + r.W <= 901 && r.Y >= -1 && r.Y + r.H <= 501, r.ToString()));
             Assert.True(s.Rects.Count < 60_000);
         }
+    }
+
+    [Fact]
+    public void Words_are_written_where_they_were_put_and_picked_by_their_letters()
+    {
+        var bars = Closes(Enumerable.Range(0, 100).Select(i => 100.0 + i % 7).ToArray());
+        var d = new Drawing(DrawingKind.Text, bars[80].Time, 103, bars[80].Time, 103) { Words = "Weekly high" };
+        var s = Scene(bars, new ChartView(), new[] { d });
+        var said = Assert.Single(s.Texts, t => t.Text == "Weekly high");
+        Assert.Equal(s.YOf(103), said.Y, 6);
+        Drawing? At(double px, double py) => ChartDrawings.At(new[] { d }, _ => 200, _ => 100, px, py);
+        Assert.Same(d, At(240, 104));
+        Assert.Null(At(400, 100));
+        Assert.Null(At(240, 130));
+        // It has one place, so an end moved is all of it moved.
+        Assert.Equal((5L, 9.0, 5L, 9.0), d.WithEnd(true, 5, 9) is var m ? (m.Time1, m.Price1, m.Time2, m.Price2) : default);
+        var state = new DesktopState();
+        state.Drawings["X"] = new() { d };
+        Assert.Equal(d, DesktopState.FromJson(state.ToJson()).Drawings["X"][0]);
+    }
+
+    [Fact]
+    public void A_scripts_candle_colours_leave_the_outline_and_its_table_stays_on_the_chart()
+    {
+        var bars = Enumerable.Range(0, 60).Select(i => new Bar(1000 + i * 60, 100, 106, 94, i % 2 == 0 ? 104 : 96)).ToList();
+        var run = ScriptRun.Read("p", "x", System.Text.Json.Nodes.JsonNode.Parse($$"""
+            {"title":"T","overlay":true,"barcolors":[{"time":{{bars[58].Time}},"color":"#112233"},{"time":5,"color":"#112233"}],
+             "tables":[{"position":"top_right","cells":[{"row":0,"col":0,"text":"Trend","bg_color":"#FF0000"},{"row":1,"col":1,"text":"Up","bg_color":null}]},{"position":"bottom_left","cells":[{"row":0,"col":0,"text":""}]}]}
+            """), bars);
+        var study = Assert.Single(run.Drawn);
+        Assert.Equal(new[] { 58 }, study.BarColours.Keys);
+        var table = Assert.Single(study.Tables);
+        Assert.Equal((2, 2, "", "Up"), (table.Rows.Count, table.Rows[0].Count, table.Rows[0][1].Text, table.Rows[1][1].Text));
+        var viewport = new ChartViewport();
+        viewport.Reset(bars.Count, 800);
+        var c = ChartColours.For(true, ChartPalette.ColourBlind);
+        var s = ChartScene.Build(new ChartSceneInput
+        {
+            Bars = bars, Viewport = viewport, Width = 900, Height = 500, Digits = 2, TimeframeSeconds = 60, Colours = c, FontSize = 12, Measure = t => t.Length * 7, NowUnix = 1_000_000,
+            View = new ChartView { Levels = false, Volume = "off" }, Studies = new[] { study },
+        });
+        var own = Assert.Single(s.Rects, r => r.Colour == 0xFF112233);
+        // The candle's own body is one pixel larger on every side, in its up colour.
+        Assert.Contains(s.Rects, r => r.Colour == c.Up && r.X == own.X - 1 && r.W == own.W + 2);
+        Assert.All(new[] { "Trend", "Up" }, w => Assert.InRange(Assert.Single(s.Texts, t => t.Text == w).X, s.PlotWidth / 2, s.PlotWidth));
     }
 
     [Fact]

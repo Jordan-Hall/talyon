@@ -415,3 +415,116 @@ async fn a_strategys_profit_locked_add_locks_the_basket_at_the_broker() {
         snap.positions
     );
 }
+
+#[test]
+fn resolve_models_dir_finds_bundled_verified_models() {
+    let dir = crate::market_models::resolve_models_dir();
+    assert!(
+        dir.join("manifest.json").is_file(),
+        "expected manifest.json in resolved models dir: {}",
+        dir.display()
+    );
+    assert!(dir.join("nexus_router.json").is_file());
+    assert!(dir.join("trade_lm.json").is_file());
+    assert!(dir.join("markets").join("BTCUSD.json").is_file());
+}
+
+#[test]
+fn ai_management_defaults_off_and_validates() {
+    let s = Settings::default();
+    assert!(!s.ai_management.enabled);
+    assert!(!s.ai_management.allow_broker_mutations);
+    assert!(!s.ai_management.enforce_portfolio_heat_cap);
+    assert!(s.validate().is_ok());
+
+    let mut bad = Settings::default();
+    bad.ai_management.min_timeframe = "M7".into();
+    assert!(bad.validate().is_err());
+
+    let mut bad_heat = Settings::default();
+    bad_heat.ai_management.max_portfolio_heat_pct = 150.0;
+    assert!(bad_heat.validate().is_err());
+}
+
+#[tokio::test]
+async fn portfolio_heat_guard_blocks_stacked_correlated_entry_when_opted_in() {
+    let sim = SimTransport::new(1_000.0);
+    sim.push_tick("XAUUSD", 2000.0, 2000.2, now_ms());
+    let ledger = Arc::new(Ledger::open_memory().unwrap());
+    let mut settings = sim_settings();
+    settings.ai_management.enforce_portfolio_heat_cap = true;
+    settings.ai_management.max_portfolio_heat_pct = 2.0;
+    let e = ready(&sim, ledger, settings).await;
+
+    // First trade: 0.01 lot on XAUUSD with $15 stop (~1.5% of $1,000 equity) -> allowed!
+    let _first = buy(&e, "heat-1", "XAUUSD", 1985.2, 2040.0, "").await;
+
+    // Second same-symbol trade adds another 1.5% (100% correlated -> 3.0% > 2.0% heat cap) -> blocked!
+    let blocked = e
+        .mutate_inner(
+            MutateRequest {
+                client_mutation_id: "heat-2".into(),
+                risk_cash: None,
+                command: BrokerCommand::Market {
+                    symbol: "XAUUSD".into(),
+                    side: Side::Buy,
+                    volume: 0.01,
+                    sl: 1985.2,
+                    tp: 2040.0,
+                    comment: "".into(),
+                },
+            },
+            true,
+            false,
+        )
+        .await;
+    match blocked {
+        Err(EngineError::Invalid(msg)) => {
+            assert!(msg.contains("portfolio heat guard"), "unexpected error: {msg}");
+        }
+        other => panic!("expected portfolio heat guard rejection, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn ai_dynamic_exit_is_gated_by_setting_and_drift_breaker() {
+    let sim = SimTransport::new(10_000.0);
+    let now_s = now_ms() / 1000;
+    sim.push_tick("BTCUSD", 91_000.0, 91_010.0, now_ms());
+    let ledger = Arc::new(Ledger::open_memory().unwrap());
+    let mut settings = sim_settings();
+    settings.symbols.push("BTCUSD".into());
+    // Default off: run_ai_dynamic_exit must not touch anything.
+    let e = ready(&sim, ledger.clone(), settings.clone()).await;
+    let ticket = buy(&e, "ai-exit-off", "BTCUSD", 90_000.0, 94_000.0, "").await;
+    let bar = Bar {
+        time: now_s,
+        open: 90_900.0,
+        high: 91_100.0,
+        low: 90_800.0,
+        close: 91_000.0,
+        volume: 500.0,
+    };
+    e.run_ai_dynamic_exit("BTCUSD", Timeframe::H1, &bar).await;
+    assert!(
+        !e.rule_state.lock().unwrap().ai_exit_fired.contains_key(&ticket),
+        "disabled ai_management must not evaluate open trades"
+    );
+
+    // Enable AI management, but trip LiveDriftGuard to DemotedWait -> still gated!
+    settings.ai_management.enabled = true;
+    e.update_settings(settings).unwrap();
+    for _ in 0..40 {
+        e.record_drift_outcome("BTCUSD", -1.0);
+    }
+    assert_eq!(
+        e.drift_report_for("BTCUSD").status,
+        crate::portfolio_risk::DriftStatus::DemotedWait
+    );
+    e.run_ai_dynamic_exit("BTCUSD", Timeframe::H1, &bar).await;
+    assert!(
+        !e.rule_state.lock().unwrap().ai_exit_fired.contains_key(&ticket),
+        "DemotedWait drift guard must block AI dynamic exit evaluation"
+    );
+}
+

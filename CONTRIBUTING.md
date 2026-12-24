@@ -24,5 +24,5 @@ Releases of the public Rust SDK crates are automated via `release-plz` on
 
 ## License
 
-By contributing you agree that your contributions are licensed under the MIT
-License.
+By contributing you agree that your contributions are licensed under the
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE).

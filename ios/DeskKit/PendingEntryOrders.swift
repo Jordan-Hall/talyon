@@ -12,18 +12,23 @@ public struct PendingEntryOrder: Codable, Equatable {
         self.scope = scope
     }
 
+    /// What the saved order is. A stop is not needed: nothing but the trader's
+    /// own rules asks for one, and the engine checks those. Orders saved by
+    /// earlier versions, which always had one, are read the same way.
     public func metadata() throws -> [String: Any] {
         guard login > 0, !server.isEmpty, UUID(uuidString: id) != nil, request.count <= 16384,
               let body = try JSONSerialization.jsonObject(with: request) as? [String: Any],
-              Set(body.keys) == Set(["client_mutation_id", "command", "risk_cash"]),
+              Set(body.keys).isSubset(of: Set(["client_mutation_id", "command", "risk_cash"])),
               body["client_mutation_id"] as? String == "rn:\(id)",
-              let risk = body["risk_cash"] as? Double, risk.isFinite, risk > 0,
               let command = body["command"] as? [String: Any],
               let symbol = command["symbol"] as? String, !symbol.isEmpty,
               let volume = command["volume"] as? Double, volume.isFinite, volume > 0,
-              let stop = command["sl"] as? Double, stop.isFinite, stop > 0,
+              let stop = command["sl"] as? Double, stop.isFinite, stop >= 0,
               let target = command["tp"] as? Double, target.isFinite, target >= 0,
-              command["comment"] as? String == "rn-reviewed" else { throw PendingEntryOrderProblem.invalid }
+              let comment = command["comment"] as? String, !comment.hasPrefix("st:") else { throw PendingEntryOrderProblem.invalid }
+        if let risk = body["risk_cash"] {
+            guard let cash = risk as? Double, cash.isFinite, cash >= 0 else { throw PendingEntryOrderProblem.invalid }
+        }
         var metadata: [String: Any] = ["id": id, "symbol": symbol, "volume": volume]
         switch command["type"] as? String {
         case "market":
@@ -39,7 +44,7 @@ public struct PendingEntryOrder: Codable, Equatable {
                   let expiry = command["expiry"] as? Double, expiry.isFinite, expiry >= 0,
                   expiry.rounded() == expiry, expiry <= 4102444800 else { throw PendingEntryOrderProblem.invalid }
             let buy = kind.hasPrefix("buy_")
-            guard kind.hasSuffix("stop_limit") ? limit > 0 && (buy ? limit <= entry : limit >= entry) : limit == 0 else { throw PendingEntryOrderProblem.invalid }
+            guard kind.hasSuffix("stop_limit") ? stop > 0 && limit > 0 && (buy ? limit <= entry : limit >= entry) : limit == 0 else { throw PendingEntryOrderProblem.invalid }
             metadata["side"] = buy ? "buy" : "sell"
             metadata["orderType"] = kind; metadata["entry"] = entry
             metadata["stopLimit"] = limit; metadata["expiry"] = expiry

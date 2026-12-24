@@ -26,9 +26,7 @@ export function applyTheme(choice: ThemeChoice, root: HTMLElement = document.doc
   else root.setAttribute("data-theme", choice);
 }
 
-/** The member's choice, a setter, and whether the page is dark now. */
-export function useTheme(): [ThemeChoice, (c: ThemeChoice) => void, boolean] {
-  const [choice, setChoice] = useState<ThemeChoice>(readThemeChoice);
+function useDeviceDark(): boolean {
   const [deviceDark, setDeviceDark] = useState(systemDark);
 
   useEffect(() => {
@@ -38,6 +36,37 @@ export function useTheme(): [ThemeChoice, (c: ThemeChoice) => void, boolean] {
     mq.addEventListener("change", on);
     return () => mq.removeEventListener("change", on);
   }, []);
+  return deviceDark;
+}
+
+const SITE_KEY = "gd.site.theme";
+
+/** The public pages' own choice. The app starts dark; these follow the visitor's device until they pick. */
+export function useSiteTheme(): [ThemeChoice, (c: ThemeChoice) => void, boolean] {
+  const [choice, setChoice] = useState<ThemeChoice>(() => {
+    try {
+      const v = window.localStorage.getItem(SITE_KEY);
+      return v === "light" || v === "dark" ? v : "system";
+    } catch {
+      return "system";
+    }
+  });
+  const deviceDark = useDeviceDark();
+  const pick = (c: ThemeChoice) => {
+    setChoice(c);
+    try {
+      window.localStorage.setItem(SITE_KEY, c);
+    } catch {
+      // Not remembered; still applied.
+    }
+  };
+  return [choice, pick, choice === "dark" || (choice === "system" && deviceDark)];
+}
+
+/** The member's choice, a setter, and whether the page is dark now. */
+export function useTheme(): [ThemeChoice, (c: ThemeChoice) => void, boolean] {
+  const [choice, setChoice] = useState<ThemeChoice>(readThemeChoice);
+  const deviceDark = useDeviceDark();
 
   useEffect(() => {
     applyTheme(choice);

@@ -219,6 +219,15 @@ android {
 
 // The talyon-core library cargoNdk builds, private brand-pack resources, and TDLib when given.
 // Added through the variant API: AGP 9's library DSL refuses a typed lookup of its source sets.
+val edgeModelsAssetsDir = layout.buildDirectory.dir("generated/edgeModelsAssets")
+val stageEdgeAiModels = tasks.register<Sync>("stageEdgeAiModels") {
+    group = "build"
+    description = "Bundle verified Nexus-MoE + TradeLM v5 models from web/public/models into Android assets/models"
+    from(rootProject.file("../web/public/models"))
+    into(edgeModelsAssetsDir.map { it.dir("models") })
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(stageEdgeAiModels) }
+
 val brandResById = brands.mapNotNull { b -> (b["resDir"] as? File)?.let { (b["id"] as String) to it } }.toMap()
 androidComponents {
     onVariants { variant ->
@@ -226,6 +235,7 @@ androidComponents {
         if (brandId != null) {
             brandResById[brandId]?.let { variant.sources.res?.addStaticSourceDirectory(it.absolutePath) }
         }
+        variant.sources.assets?.addStaticSourceDirectory(edgeModelsAssetsDir.get().asFile.absolutePath)
         variant.sources.jniLibs?.addStaticSourceDirectory(onnxDir.get().dir("jniLibs").asFile.absolutePath)
         if (!project.hasProperty("skipRust")) {
             variant.sources.jniLibs?.addStaticSourceDirectory(nativeOutput.get().asFile.absolutePath)

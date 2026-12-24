@@ -42,7 +42,6 @@ public static class SavedViews
         else if (Find(saved, id) is { } found) o = found;
         else return null;
 
-        // Only what this app can show: a VWAP chosen on the website stays.
         var market = ChartSync.Market(symbol);
         o["name"] = name.Length > 60 ? name[..60] : name;
         o["symbol"] = market;
@@ -55,10 +54,14 @@ public static class SavedViews
         overlays["ema50"] = view.Ema50;
         overlays["ema200"] = view.Ema200;
         overlays["bollinger"] = view.Bollinger;
+        overlays["sma20"] = view.Sma20;
+        overlays["vwap"] = view.Vwap;
+        overlays["levels"] = view.Levels;
         overlays["supertrend"] = view.Has("supertrend");
+        o["volumeDock"] = view.Volume;
         if (view.Rsi) o["oscPane"] = "rsi";
         else if (view.Has("atr")) o["oscPane"] = "atr";
-        else if (Text(o, "oscPane") is "" or "rsi" or "atr") o["oscPane"] = "none";
+        else o["oscPane"] = view.Macd ? "macd" : "none";
         // A view has one pane of this kind: ATR beside RSI goes with the studies.
         o["studies"] = new JsonArray(view.StudyKeys.Where(k => k != "supertrend" && (k != "atr" || view.Rsi)).Select(k => (JsonNode?)JsonValue.Create(k)).ToArray());
         if (saved["pine_scripts"] is JsonArray activePine) o["pineScripts"] = activePine.DeepClone();
@@ -78,14 +81,21 @@ public static class SavedViews
     }
 
     /// <summary>Marks a view as the one in use and gives its chart, or null when it is gone.</summary>
-    public static ChartWindowState? Open(JsonObject saved, string id)
+    /// <param name="now">The chart as it is: what a view does not say (where things are, what they are set to) stays.</param>
+    public static ChartWindowState? Open(JsonObject saved, string id, ChartView? now = null)
     {
         if (Find(saved, id) is not { } o) return null;
         saved["activeViewId"] = id;
-        if (o["pineScripts"] is JsonArray viewPine) saved["pine_scripts"] = viewPine.DeepClone();
+        if (o["pineScripts"] is JsonArray viewPine) ScriptShelf.Open(saved, viewPine);
         var on = o["overlays"] as JsonObject;
-        var view = new ChartView
+        var view = ((now ?? new ChartView()) with
         {
+            Sma20 = Bool(on, "sma20"),
+            Vwap = Bool(on, "vwap"),
+            Levels = Bool(on, "levels", true),
+            Volume = Text(o, "volumeDock") is { } dock && ChartView.VolumePlaces.Contains(dock) ? dock : "right",
+            Macd = Text(o, "oscPane") == "macd",
+            Compare = "",
             Style = Text(o, "style") switch { "hollow" => CandleStyle.Hollow, "heikin_ashi" => CandleStyle.HeikinAshi, "line" or "area" => CandleStyle.Line, _ => CandleStyle.Candles },
             Log = Text(o, "scaleMode") == "log",
             Ema20 = Bool(on, "ema20", true),
@@ -93,7 +103,7 @@ public static class SavedViews
             Ema200 = Bool(on, "ema200"),
             Bollinger = Bool(on, "bollinger"),
             Rsi = Text(o, "oscPane") == "rsi",
-        }.WithStudies(ChartSync.Texts(o["studies"] as JsonArray ?? new JsonArray())
+        }).WithStudies(ChartSync.Texts(o["studies"] as JsonArray ?? new JsonArray())
             .Concat(Bool(on, "supertrend") ? new[] { "supertrend" } : Array.Empty<string>())
             .Concat(Text(o, "oscPane") == "atr" ? new[] { "atr" } : Array.Empty<string>()));
         var symbol = Text(o, "symbol") is { Length: > 0 and <= 24 } s ? s.ToUpperInvariant() : DesktopState.DefaultSymbol;

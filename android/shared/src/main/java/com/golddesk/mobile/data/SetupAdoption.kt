@@ -9,6 +9,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.nio.CharBuffer
+import java.nio.charset.Charset
 import java.security.MessageDigest
 
 /** A recommended setup this phone put on a channel: its [hash] and the keys it set. */
@@ -97,6 +99,47 @@ object SetupAdoption {
         val dropped = old?.let { strip(it).keys - next.keys }.orEmpty()
         return JsonObject(channel.filterKeys { it !in dropped } + next)
     }
+
+    /**
+     * [settings] with each channel read the way the hub says, or null when they
+     * already are.
+     *
+     * Which reader understands a channel's messages is a fact about the channel,
+     * not a choice of the owner's, so it is never offered or remembered: it is
+     * put right. A phone set up before readers moved to the hub has none, and
+     * without one no call carries its trader's tag, so a channel that follows
+     * one trader refuses every call. [holds] cannot see it: to that a missing
+     * key is no difference.
+     *
+     * The filter words and names an earlier version garbled ("âœ…" for "✅") are
+     * put right with it, or those filters never match.
+     */
+    fun reading(settings: JsonObject, recommended: Map<Long, JsonObject>): JsonObject? {
+        val channels = SettingsJson.channels(settings)
+        val next = channels.map { c ->
+            val reader = ((recommended[SettingsJson.idOf(c)]?.get("dialect") as? JsonObject)?.get("reader") as? JsonPrimitive)?.takeIf { it.isString }
+            val old = c["dialect"] as? JsonObject
+            val dialect = (old?.let { ungarble(it) as JsonObject } ?: JsonObject(emptyMap())).let { if (reader == null) it else JsonObject(it + ("reader" to reader)) }
+            val name = c["name"]?.let { mapOf("name" to ungarble(it)) }.orEmpty()
+            JsonObject(c + name + if (old == null && reader == null) emptyMap() else mapOf("dialect" to dialect))
+        }
+        return if (next == channels) null else JsonObject(settings + ("signal_channels" to JsonArray(next)))
+    }
+
+    private fun ungarble(e: JsonElement): JsonElement = when (e) {
+        is JsonObject -> JsonObject(e.mapValues { ungarble(it.value) })
+        is JsonArray -> JsonArray(e.map { ungarble(it) })
+        is JsonPrimitive -> if (e.isString) JsonPrimitive(ungarble(e.content)) else e
+    }
+
+    /** UTF-8 once read as Windows-1252, read back; anything else is returned as it is. */
+    internal fun ungarble(s: String): String {
+        if (GARBLED.none { it in s }) return s
+        val bytes = runCatching { Charset.forName("windows-1252").newEncoder().encode(CharBuffer.wrap(s)) }.getOrNull() ?: return s
+        return runCatching { Charsets.UTF_8.newDecoder().decode(bytes).toString() }.getOrDefault(s)
+    }
+
+    private val GARBLED = listOf("\u00e2\u20ac", "\u00e2\u0153", "\u00f0\u0178")
 
     /**
      * One sync's step for channel [id]. [applied] is the last setup this phone

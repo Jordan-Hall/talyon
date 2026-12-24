@@ -1,12 +1,16 @@
 import DeskKit
 import Foundation
-import GDCore
+#if os(iOS)
+import TalyonCore
+#endif
 
 /// The gd-core engine inside this app (the Rust static library in
-/// GDCore.xcframework). iOS keeps no engine running in the background, so it
+/// TalyonCore.xcframework). iOS keeps no engine running in the background, so it
 /// runs only while the app is open: entries pause the instant the app leaves
 /// the foreground and the engine stops before iOS suspends the process.
 /// Starting and stopping block for a moment, so both run off the main thread.
+/// On a Mac the same calls reach the desktop engine (desktop/macos/Sources/Engine.swift),
+/// which keeps running until the app quits.
 enum LocalEngine {
     struct Status: Decodable {
         var running: Bool

@@ -52,7 +52,7 @@
             </ResourceDictionary.ThemeDictionaries>
 
             <!-- Words that name a place use the display face (tokens: Fraunces, falling back to Georgia). -->
-            <FontFamily x:Key="KDisplayFont">Fraunces, Georgia, Times New Roman</FontFamily>
+            <FontFamily x:Key="KDisplayFont">ms-appx:///Assets/fraunces_semibold.ttf#Fraunces, Georgia, Times New Roman</FontFamily>
 
             <!-- Type scale from the tokens: section titles (titleS), body (bodyM), explanations (bodyS). -->
             <Style x:Key="KSectionTitle" TargetType="TextBlock">
@@ -103,12 +103,43 @@
                 <Setter Property="Padding" Value="12" />
                 <Setter Property="Background" Value="{ThemeResource KSurfaceRaisedBrush}" />
             </Style>
+            <!-- Colours used from code: a style follows the theme when it changes, a brush looked up in code does not. -->
+            <Style x:Key="KMark" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource KAccentBrush}" />
+            </Style>
+            <Style x:Key="KRule" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource KOutlineBrush}" />
+            </Style>
+            <Style x:Key="KOutlined" TargetType="Border">
+                <Setter Property="BorderBrush" Value="{ThemeResource KOutlineBrush}" />
+            </Style>
+            <Style x:Key="KSunken" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource KBackgroundBrush}" />
+            </Style>
+            <Style x:Key="KPanel" TargetType="Grid">
+                <Setter Property="Background" Value="{ThemeResource KSurfaceBrush}" />
+            </Style>
+            <Style x:Key="KTab" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="BorderBrush" Value="{ThemeResource KAccentBrush}" />
+            </Style>
+            <Style x:Key="KCurve" TargetType="Polyline">
+                <Setter Property="Stroke" Value="{ThemeResource KAccentBrush}" />
+            </Style>
+            <!-- What opens over a page sits on the app's own surface, not Windows' grey. Dialogs: Make.Surface. -->
+            <Style TargetType="FlyoutPresenter" BasedOn="{StaticResource DefaultFlyoutPresenterStyle}">
+                <Setter Property="Background" Value="{ThemeResource KSurfaceBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource KOutlineBrush}" />
+            </Style>
+            <Style TargetType="MenuFlyoutPresenter" BasedOn="{StaticResource DefaultMenuFlyoutPresenterStyle}">
+                <Setter Property="Background" Value="{ThemeResource KSurfaceBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource KOutlineBrush}" />
+            </Style>
             <!-- A lesser action written as a link, in the brand's accent rather than the Windows one. -->
             <Style x:Key="KLinkButton" TargetType="HyperlinkButton" BasedOn="{StaticResource DefaultHyperlinkButtonStyle}">
                 <Setter Property="Foreground" Value="{ThemeResource KAccentBrush}" />
             </Style>
             <!-- The one main action on a screen, in the brand's accent. -->
-            <Style x:Key="KPrimaryButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+            <Style x:Key="KPrimaryButton" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
                 <Setter Property="Background" Value="{ThemeResource KAccentBrush}" />
                 <Setter Property="Foreground" Value="{ThemeResource KOnAccentBrush}" />
             </Style>

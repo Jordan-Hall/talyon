@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Engine page's wording, shared with the Android app's EngineScreen.
+/// Arming and connection wording, shared with the Android app's EngineScreen.
 public enum EngineText {
     /// "Waiting on the broker: 1 order, 2 stop moves" — how many unconfirmed
     /// commands and of what kind; the ids are for a log. Nil when none.
@@ -22,17 +22,17 @@ public enum EngineText {
     /// that the stops at the broker still hold.
     public static func armHint(_ engine: EngineStatus?) -> String {
         if engine?.armed == true {
-            return "This engine places and changes orders on its own: signal trades, breakeven, trailing stops and layering."
+            return "Trades on its own while armed: signal trades, breakeven, trailing stops and layering."
         }
         if let other = engine?.lease, !(engine?.leaseMine ?? false) {
-            return "Another engine (\(other.engineId)) is armed on this account. Disarm it there first: only one engine trades an account."
+            return "This account is armed on another device (\(other.engineId)). Disarm it there first: only one can trade an account at a time."
         }
         return "Nothing trades on its own. Stops and targets already at the broker still hold."
     }
 
-    public static let armWarning = "While armed, this engine places and changes orders on its own: signal trades, breakeven, trailing stops and layering. " +
-        "Only one engine can be armed on an account, so no other engine can trade it until this one is disarmed. " +
-        "Orders use the connection shown on the Engine page. Confirm that the account and server are yours before continuing."
+    public static let armWarning = "While armed, the app places and changes orders on its own: signal trades, breakeven, trailing stops and layering. " +
+        "Only one device can be armed on an account at a time. " +
+        "Confirm that the account and server are yours before continuing."
 
     /// "up · 120 ms" or "down".
     public static func brokerLink(_ engine: EngineStatus) -> String {

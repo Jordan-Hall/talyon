@@ -378,6 +378,7 @@ pub async fn market_model_file(
 }
 
 async fn serve_model_path(path: std::path::PathBuf, headers: HeaderMap) -> ApiResult<Response> {
+    use futures::StreamExt;
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
     let meta = tokio::fs::metadata(&path)
         .await
@@ -449,7 +450,9 @@ async fn serve_model_path(path: std::path::PathBuf, headers: HeaderMap) -> ApiRe
                 Err(e) => Some((Err(e), (r, buf))),
             }
         },
-    );
+    )
+    // The compressor may ask again after the end, which `unfold` panics on.
+    .fuse();
     let mut resp = (
         status,
         common,
@@ -472,6 +475,7 @@ pub async fn pkg_file(
     Path(rel): Path<String>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
+    use futures::StreamExt;
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
     let mut path = hub.cfg.data_dir.join("pkg");
     let mut depth = 0usize;
@@ -540,6 +544,10 @@ pub async fn pkg_file(
         "application/x-apple-diskimage"
     } else if last_seg.ends_with(".exe") || last_seg.ends_with(".msi") {
         "application/vnd.microsoft.portable-executable"
+    } else if last_seg.ends_with(".swbn") {
+        "application/webbundle"
+    } else if last_seg.ends_with(".mjs") {
+        "text/javascript; charset=utf-8"
     } else if last_seg.ends_with(".repo")
         || matches!(last_seg, "Release" | "InRelease" | "Packages")
     {
@@ -618,7 +626,9 @@ pub async fn pkg_file(
                 Err(e) => Some((Err(e), (r, buf))),
             }
         },
-    );
+    )
+    // The compressor may ask again after the end, which `unfold` panics on.
+    .fuse();
     let mut resp = (
         status,
         common,

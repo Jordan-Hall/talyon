@@ -42,8 +42,18 @@ pub fn estimate(
     snapshot: &AccountSnapshot,
     policy: &Policy,
 ) -> super::Result<Estimate> {
+    estimate_entry(command, snapshot, policy, false)
+}
+
+/// `allow_unprotected` only for an entry the engine cleared to go without a stop.
+fn estimate_entry(
+    command: &BrokerCommand,
+    snapshot: &AccountSnapshot,
+    policy: &Policy,
+    allow_unprotected: bool,
+) -> super::Result<Estimate> {
     policy.validate()?;
-    let risk_cash = crate::execution::entry_risk(command, snapshot)
+    let risk_cash = crate::execution::entry_risk_policy(command, snapshot, allow_unprotected)
         .map_err(Error::Invalid)?
         .ok_or_else(|| Error::Invalid("entry command required".into()))?;
     let symbol = command
@@ -412,7 +422,12 @@ impl Transport for SupervisedTransport {
             return Err(refusal("stale_quote"));
         }
         let row = self.journal.account(&key).map_err(refusal)?;
-        let cost = estimate(command, &snapshot, &row.policy).map_err(refusal)?;
+        let cleared = self
+            .engine
+            .get()
+            .and_then(Weak::upgrade)
+            .is_some_and(|engine| engine.cleared_without_stop(id));
+        let cost = estimate_entry(command, &snapshot, &row.policy, cleared).map_err(refusal)?;
         let store = self.signal_store()?;
         let origin = self.origin(command, id, &store);
         let payload = serde_json::to_string(command).map_err(refusal)?;

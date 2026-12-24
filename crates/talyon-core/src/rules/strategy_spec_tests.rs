@@ -2544,6 +2544,58 @@ fn with_ticks(feed: &super::super::ticks::MemoryTicks) -> BacktestOptions<'_> {
     }
 }
 
+// "Close after a number of candles": live closes once the candle has closed, at
+// the first price after it, and has paid for every night held until then.
+#[test]
+fn a_closing_rule_exits_at_the_first_tick_after_its_candle_and_pays_that_night() {
+    let (mut st, mut bars, markup_at) = both_in_one_candle();
+    st.exits = Some(crate::rules::exits::StrategyExits {
+        exit_after_bars: 1,
+        ..Default::default()
+    });
+    bars[2] = bar(1800, 2001.0, 2006.0, 1999.0, 2005.0);
+    let feed = tick_feed(
+        &[
+            (1800.5, 2000.80, 2001.20),
+            (2699.0, 2005.00, 2005.40),
+            (2705.0, 2003.00, 2003.60),
+        ],
+        0,
+        3600,
+    );
+    // The broker's day ends at 2700, with this candle.
+    let offset = 86_400 - 2700;
+    let run = |opts: &BacktestOptions| {
+        backtest_with(
+            &st,
+            "XAUUSD",
+            "M15",
+            &bars,
+            &spec(),
+            &markup_at,
+            offset,
+            1,
+            opts,
+        )
+        .sample[0]
+            .clone()
+    };
+    let free = run(&with_ticks(&feed));
+    assert_eq!(free.outcome, "closed_by_rule");
+    assert_eq!((free.exit, free.exit_time), (2003.00, 2705));
+    let paid = run(&BacktestOptions {
+        costs: Some(crate::rules::backtest_costs::Costs {
+            swap_long: -10.0,
+            weekend_swap: true,
+            ..Default::default()
+        }),
+        ..with_ticks(&feed)
+    });
+    assert!(paid.r < free.r, "one night of swap: {paid:?}");
+    // Without ticks: the candle's own close, at the time it closes.
+    assert_eq!(run(&BacktestOptions::default()).exit_time, 2700);
+}
+
 #[test]
 fn ticks_fill_the_entry_at_the_real_ask_and_a_target_reached_first_wins() {
     let (st, bars, markup_at) = both_in_one_candle();

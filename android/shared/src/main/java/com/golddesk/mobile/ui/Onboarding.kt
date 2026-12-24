@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -35,13 +36,13 @@ internal fun previousOnboardingStep(step: Step, hasHub: Boolean): Step = when (s
 
 /**
  * First run, as three real steps: the brand account (for signals, and what
- * the MT5 emulator needs), the MT5 account the phone trades, and a last
+ * connecting to MT5 needs), the MT5 account the phone trades, and a last
  * screen that says plainly that nothing trades until the account is armed.
  * The brand account can be skipped; the MT5 account cannot, because without
  * it there is nothing to show.
  */
 @Composable
-fun OnboardingScreen(prefs: Prefs, session: CoreSession?, contentPadding: PaddingValues, onFinished: () -> Unit) {
+fun OnboardingScreen(prefs: Prefs, session: CoreSession?, contentPadding: PaddingValues, onPaper: () -> Unit = {}, onFinished: () -> Unit) {
     val context = LocalContext.current
     val hub = remember { HubRuntime.session(context) }
     val auth = hub?.auth?.state?.collectAsState()?.value
@@ -93,8 +94,8 @@ fun OnboardingScreen(prefs: Prefs, session: CoreSession?, contentPadding: Paddin
                     ) {
                         Column(Modifier.padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
                             if (hub != null) ReadyFact("▲", "Signals as they are called", "Each $brand call on your phone within a second, with its entry, stop and targets.")
-                            ReadyFact("◆", "Stops and targets at your broker", "Every trade carries them in MT5 itself, so they hold even with the phone off.")
-                            ReadyFact("◯", "Nothing trades until you say", "Starts disarmed — auto-trading only runs once you arm your account.")
+                            ReadyFact("◆", "Stops and targets at your broker", "The ones you set are kept in MT5 itself, so they hold even with the phone off.")
+                            ReadyFact("◯", "Nothing trades until you say", "It starts disarmed. Automatic trading runs only once you arm your account.")
                         }
                     }
                 }
@@ -164,9 +165,11 @@ fun OnboardingScreen(prefs: Prefs, session: CoreSession?, contentPadding: Paddin
                     PrimaryDock("Create a $brand account") { creating = true; step = Step.ACCOUNT }
                     OutlinedButton(onClick = { creating = false; step = Step.ACCOUNT }, shape = RoundedCornerShape(Radius.control),
                         modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) { Text("Sign in") }
-                    TextButton(onClick = { skipped = true; step = Step.MT5 }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) { Text("Skip, just connect MT5") }
+                    TextButton(onClick = { skipped = true; step = Step.MT5 }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) { Text("Just connect MT5") }
+                    PaperStart(onPaper)
                 } else {
                     PrimaryDock("Connect your MT5 account") { step = Step.MT5 }
+                    PaperStart(onPaper)
                 }
                 Step.ACCOUNT -> if (signedIn) PrimaryDock("Continue to MT5") { skipped = false; step = Step.MT5 }
                     else TextButton(onClick = { skipped = true; step = Step.MT5 }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) { Text("Skip for now") }
@@ -175,6 +178,12 @@ fun OnboardingScreen(prefs: Prefs, session: CoreSession?, contentPadding: Paddin
             }
         }
     }
+}
+
+/** The way in for someone with no broker yet. */
+@Composable
+internal fun PaperStart(onPaper: () -> Unit) {
+    TextButton(onClick = onPaper, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap).testTag("start-paper")) { Text("Practise with pretend money") }
 }
 
 @Composable

@@ -1,0 +1,188 @@
+# Signed out, then in, then a paper account of its own.
+size 1280 860
+shot 01-home-signed-out
+go /settings/accounts
+shot 02-accounts-empty
+press Sign in
+wait 500
+shot 03-sign-in
+type Email = sam@example.com
+type Talyon password = practice-pass
+shot 03-sign-in-filled
+press Sign in
+wait 2000
+shot 04-signed-in
+go /settings/accounts?add
+wait 600
+shot 05-add-account
+say
+press Paper account
+wait 600
+shot 06-new-paper-account
+press Create it
+wait 3000
+maybe OK
+go /settings/accounts
+wait 1500
+shot 07-accounts
+
+# The chart: a line, a box, words, and a label on the line.
+go /chart
+wait 3000
+shot 10-chart
+press Draw
+wait 300
+shot 11-draw-menu
+press Trend line
+chart 0.35 0.65 0.7 0.3
+wait 300
+shot 12-line-picked
+press Write a label on this drawing
+wait 500
+shot 13-label-form
+type Words = Trend since the open
+press Save
+wait 600
+press Draw
+press Box
+chart 0.2 0.6 0.4 0.75
+press Draw
+press Words
+wait 300
+shot 14-press-where
+chart 0.5 0.2 0.5 0.2
+wait 500
+shot 15-words-form
+type Words = Supply zone, wait for the close
+press Put them on the chart
+wait 600
+shot 16-words-on-chart
+press Change these words
+wait 500
+type Words = Supply zone
+press Save
+wait 500
+shot 17-words-changed
+
+# Another member's chart, copied onto this one; then one of our own.
+go /shared-charts
+wait 1500
+shot 20-shared-charts
+press Open XAUUSD M15, By Alex Practice
+wait 1500
+shot 21-their-chart
+press Copy to my charts
+wait 2500
+shot 22-copied
+press Make the chart
+wait 2500
+shot 23-my-shared-chart
+press Share it
+wait 2500
+shot 24-shared-one
+press Edit
+wait 700
+shot 25-edit-shared
+press Cancel
+wait 400
+press Follow
+wait 1500
+go /chart
+wait 3000
+shot 26-chart-with-copied
+
+dark
+# The AI: its view, every market, a question, and the ticket it opens.
+go /ai
+wait 1500
+shot 30-ai
+press Get its view
+wait 1500
+shot 31-ai-view
+press Look at every market
+wait 1500
+shot 32-ai-scan
+type Your question = Should I buy now?
+press Ask the AI
+wait 1500
+open Limits for
+open Models
+open Rules it found
+open Strategies to learn
+wait 500
+size 1280 2600
+wait 800
+shot 33-ai-all
+size 1280 860
+wait 500
+press Open a ticket with these levels
+wait 1500
+shot 34-ai-ticket
+
+# The staff's roles in plain words.
+go /admin
+wait 1500
+shot 40-admin
+maybe Roles
+wait 1500
+shot 41-roles
+open Edit
+wait 500
+shot 42-role-edit
+open Add a role
+wait 500
+shot 43-role-add
+
+light
+# In step with the other apps.
+go /settings/chart
+wait 1500
+shot 50-chart-settings
+size 900 700
+wait 500
+shot 51-chart-settings-narrow
+go /ai
+wait 1500
+shot 52-ai-narrow
+go /shared-charts
+wait 1500
+shot 53-shared-narrow
+light
+wait 500
+go /chart
+wait 2500
+shot 54-chart-light
+size 420 800
+wait 600
+press Draw
+press Box
+chart 0.2 0.5 0.6 0.7
+wait 500
+shot 55-picked-narrow
+press Delete this drawing
+wait 300
+press All the places
+wait 600
+shot 56-places-narrow
+go /chart
+wait 600
+size 1280 860
+
+# A chart in its own window, which has its own questions, and is remembered.
+press More for this chart
+wait 400
+shot 60-more-menu
+press Open in its own window
+wait 3500
+front 61-chart-window
+shot 62-main-behind
+
+# With a drawing picked and hardly any room, in both windows.
+go /settings/chart
+window 360 640
+wait 800
+press Draw
+press Box
+chart 0.2 0.5 0.6 0.7
+wait 500
+front 63-chart-window-narrow

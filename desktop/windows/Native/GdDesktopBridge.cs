@@ -39,6 +39,19 @@ internal static partial class GdDesktopBridge
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int gd_desktop_start_demo(string dataDir);
 
+    /// <summary>Everything the engine asks of an account this app speaks to: a request number and its JSON. Must return at once.</summary>
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void AskCallback(long id, IntPtr requestJsonUtf8);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gd_desktop_start_hosted([MarshalAs(UnmanagedType.LPUTF8Str)] string configJson, AskCallback ask);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int gd_desktop_hosted_answer(long id, string replyJson);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int gd_desktop_hosted_tick(string symbol, double bid, double ask, long timeMs);
+
     [LibraryImport(Lib)] internal static partial void gd_desktop_stop();
     [LibraryImport(Lib)] internal static partial IntPtr gd_desktop_status();
 
@@ -55,6 +68,17 @@ internal static partial class GdDesktopBridge
     internal static partial IntPtr gd_desktop_compute_studies(string requestJson);
 
     [LibraryImport(Lib)] internal static partial IntPtr gd_desktop_study_catalogue();
+
+    /// <summary>The Pine engine, in this process: what a script draws, and how it would have traded.</summary>
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial IntPtr gd_pine_run(string requestJson);
+
+    /// <summary>The market structure of a finished trade's candles, and the few marks that explain it.</summary>
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial IntPtr gd_trade_review(string requestJson);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial IntPtr gd_pine_backtest(string requestJson);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial IntPtr gd_desktop_trade_preview(string requestJson);
@@ -164,6 +188,10 @@ internal static partial class GdDesktopBridge
         try { return Marshal.PtrToStringUTF8(ptr) ?? string.Empty; }
         finally { gd_desktop_string_free(ptr); }
     }
+
+    /// <summary>Whether this engine library was built to refuse every trade on a broker account.</summary>
+    internal static bool BrokersViewOnly() =>
+        System.Text.Json.Nodes.JsonNode.Parse(TakeString(gd_desktop_info_json()))?["brokers_view_only"]?.GetValue<bool>() == true;
 
     internal static string LastError() => TakeString(gd_desktop_last_error());
 }

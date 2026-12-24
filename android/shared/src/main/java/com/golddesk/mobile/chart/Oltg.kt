@@ -76,7 +76,7 @@ object OltgFvg {
 /** Draws the OLTG study: gaps, opening ranges, averages, VWAP, then the previous-period levels on top. */
 fun DrawScope.drawOltg(model: ChartModel, paint: Paint) {
     val o = model.studies.oltg
-    if (!o.enabled) return
+    if (!model.oltgShown) return
     val s = model.series
     val st = model.state
     if (s.size > 0) {

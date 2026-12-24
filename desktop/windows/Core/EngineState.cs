@@ -6,14 +6,15 @@ namespace Kedge.Desktop.Windows.Core;
 /// <summary>An open position, as the broker holds it.</summary>
 public sealed record EnginePosition(
     long Ticket, string Symbol, bool IsBuy, double Volume, double PriceOpen, double Sl, double Tp,
-    double Profit, double Swap, double Commission, long TimeOpen)
+    double Profit, double Swap, double Commission, long TimeOpen, string Comment = "")
 {
     /// <summary>Profit with swap and commission: what closing now would come to.</summary>
     public double Net => Profit + Swap + Commission;
 }
 
 /// <summary>A pending order waiting at the broker.</summary>
-public sealed record EngineOrder(long Ticket, string Symbol, string Kind, double Volume, double Price, double Sl, double Tp, long TimeSetup)
+public sealed record EngineOrder(long Ticket, string Symbol, string Kind, double Volume, double Price, double Sl, double Tp, long TimeSetup,
+    double StopLimit = 0, long Expiry = 0, string Comment = "")
 {
     public bool IsBuy => Kind.StartsWith("buy", StringComparison.OrdinalIgnoreCase);
 }
@@ -21,7 +22,7 @@ public sealed record EngineOrder(long Ticket, string Symbol, string Kind, double
 /// <summary>
 /// What the engine on this PC reports about the account it is logged in to
 /// (its local /state): the login it is really on, the money, the open trades,
-/// and the broker's own digits and prices. Read-only.
+/// and the broker's own terms and prices.
 /// </summary>
 public sealed record EngineSnapshot(
     long Login, string Server, string Currency, string? AccountMode,
@@ -30,6 +31,30 @@ public sealed record EngineSnapshot(
     IReadOnlyList<EnginePosition> Positions, IReadOnlyList<EngineOrder> Orders,
     IReadOnlyDictionary<string, int> Digits, IReadOnlyDictionary<string, Quote> Quotes)
 {
+    /// <summary>The broker's terms by its own symbol names.</summary>
+    public IReadOnlyDictionary<string, EngineSpec> Specs { get; init; } = new Dictionary<string, EngineSpec>();
+
+    /// <summary>Requests the broker has not settled yet.</summary>
+    public IReadOnlyList<string> Uncertain { get; init; } = Array.Empty<string>();
+
+    /// <summary>Trades the owner merged into one, as lists of tickets.</summary>
+    public IReadOnlyList<IReadOnlyList<long>> TradeGroups { get; init; } = Array.Empty<IReadOnlyList<long>>();
+
+    /// <summary>The day so far: what the account was worth when it began and since. Null until the engine has it.</summary>
+    public DaySoFar? Today { get; init; }
+
+    /// <summary>
+    /// The broker's own name for a chart market, when exactly one of its markets
+    /// is it. None or several is null: an order is never sent on a guess.
+    /// </summary>
+    public string? BrokerSymbol(string chartSymbol)
+    {
+        var exact = Specs.Keys.Where(k => string.Equals(k, chartSymbol.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        if (exact.Count == 1) return exact[0];
+        var like = Specs.Keys.Where(k => SameMarket(k, chartSymbol)).ToList();
+        return like.Count == 1 ? like[0] : null;
+    }
+
     /// <summary>The engine's /state answer, or null when it is not one.</summary>
     public static EngineSnapshot? Parse(string? json)
     {
@@ -46,20 +71,27 @@ public sealed record EngineSnapshot(
             {
                 positions.Add(new EnginePosition(
                     Long(p, "ticket"), Str(p, "symbol"), Str(p, "side") != "sell", Num(p, "volume"), Num(p, "price_open"), Num(p, "sl"), Num(p, "tp"),
-                    Num(p, "profit"), Num(p, "swap"), Num(p, "commission"), Long(p, "time_open")));
+                    Num(p, "profit"), Num(p, "swap"), Num(p, "commission"), Long(p, "time_open"), Str(p, "comment")));
             }
             var orders = new List<EngineOrder>();
             foreach (var o in Items(root, "orders"))
             {
-                orders.Add(new EngineOrder(Long(o, "ticket"), Str(o, "symbol"), Str(o, "kind"), Num(o, "volume"), Num(o, "price"), Num(o, "sl"), Num(o, "tp"), Long(o, "time_setup")));
+                orders.Add(new EngineOrder(Long(o, "ticket"), Str(o, "symbol"), Str(o, "kind"), Num(o, "volume"), Num(o, "price"), Num(o, "sl"), Num(o, "tp"), Long(o, "time_setup"),
+                    Num(o, "stop_limit"), Long(o, "expiry"), Str(o, "comment")));
             }
             var digits = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var terms = new Dictionary<string, EngineSpec>(StringComparer.OrdinalIgnoreCase);
             if (root.TryGetProperty("specs", out var specs) && specs.ValueKind == JsonValueKind.Object)
             {
                 foreach (var spec in specs.EnumerateObject())
                 {
                     if (spec.Value.ValueKind == JsonValueKind.Object && spec.Value.TryGetProperty("digits", out var d) && d.TryGetInt32(out var n) && n is >= 0 and <= 12)
+                    {
                         digits[spec.Name] = n;
+                        var v = spec.Value;
+                        terms[spec.Name] = new EngineSpec(spec.Name, n, Num(v, "point"), Num(v, "tick_size"), Num(v, "tick_value"),
+                            Num(v, "volume_min"), Num(v, "volume_step"), Num(v, "volume_max"), Num(v, "reference_price"), Num(v, "contract_size"));
+                    }
                 }
             }
             var quotes = new Dictionary<string, Quote>(StringComparer.OrdinalIgnoreCase);
@@ -76,7 +108,17 @@ public sealed record EngineSnapshot(
                 engine.ValueKind == JsonValueKind.Object && engine.TryGetProperty("transport_up", out var up) && up.ValueKind == JsonValueKind.True,
                 engine.ValueKind == JsonValueKind.Object ? StrOrNull(engine, "broker_error") : null,
                 engine.ValueKind == JsonValueKind.Object && engine.TryGetProperty("armed", out var armed) && armed.ValueKind == JsonValueKind.True,
-                positions, orders, digits, quotes);
+                positions, orders, digits, quotes)
+            {
+                Specs = terms,
+                Uncertain = engine.ValueKind == JsonValueKind.Object && engine.TryGetProperty("uncertain", out var u) && u.ValueKind == JsonValueKind.Array
+                    ? u.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : Array.Empty<string>(),
+                TradeGroups = root.TryGetProperty("trade_groups", out var g) && g.ValueKind == JsonValueKind.Array
+                    ? g.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Array)
+                        .Select(x => (IReadOnlyList<long>)x.EnumerateArray().Where(n => n.TryGetInt64(out _)).Select(n => n.GetInt64()).ToList()).ToList()
+                    : Array.Empty<IReadOnlyList<long>>(),
+                Today = DaySoFar.Read(root),
+            };
         }
         catch (JsonException)
         {
@@ -170,6 +212,25 @@ public sealed record EngineSnapshot(
         o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
 }
 
+/// <summary>Where the day stands: the account's worth when it began (UTC), through it, and the loss limit in force.</summary>
+public sealed record DaySoFar(double StartEquity, IReadOnlyList<double> Equity, IReadOnlyList<long> TimesMs, double LossLimitPct, bool LossLimitAll, int Losses, int LossStreak,
+    IReadOnlyList<(long DayMs, double Equity)> Days)
+{
+    internal static DaySoFar? Read(JsonElement root)
+    {
+        if (!root.TryGetProperty("today", out var t) || t.ValueKind != JsonValueKind.Object) return null;
+        static double N(JsonElement o, string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
+        static List<double> L(JsonElement o, string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Array
+            ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Number).Select(x => x.GetDouble()).ToList() : new();
+        var equity = L(t, "equity");
+        var times = L(t, "equity_ms").Select(x => (long)x).ToList();
+        return new DaySoFar(N(t, "start_equity"), equity, times.Count == equity.Count ? times : new List<long>(), N(t, "loss_limit_pct"),
+            t.TryGetProperty("loss_limit_all", out var all) && all.ValueKind == JsonValueKind.True, (int)N(t, "losses"), (int)N(t, "loss_streak"),
+            t.TryGetProperty("days", out var d) && d.ValueKind == JsonValueKind.Array
+                ? d.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object).Select(x => ((long)N(x, "day_ms"), N(x, "equity"))).ToList() : new());
+    }
+}
+
 /// <summary>What the screens may show from the engine, and in which words.</summary>
 public static class AccountView
 {
@@ -184,9 +245,10 @@ public static class AccountView
     /// <summary>The status line: whose prices are on screen, and how the account is getting on.</summary>
     public static string StatusLine(TradingAccount? account, AccountStatus? status, string publicPrices)
     {
-        if (account is null || status is null) return $"{publicPrices} No MT5 account connected.";
+        if (account is null || status is null) return $"{publicPrices} No account in use.";
         if (status.Link == Link.Connected)
-            return $"● Your broker's prices: {account.Name}, {AccountWords.Where(account)}. Trading is off.";
+            return account.Paper ? $"{publicPrices} {account.Name}, paper account: pretend money.{(status.Armed ? "" : " Trading is paused.")}"
+                : $"● Your broker's prices: {account.Name}, {AccountWords.Where(account)}. {(status.Armed ? "Armed." : "Disarmed.")}";
         var title = status.Title.EndsWith('…') ? status.Title : status.Title.TrimEnd('.') + ".";
         return $"{publicPrices} Public prices, not your broker's. {account.Name}: {title}";
     }

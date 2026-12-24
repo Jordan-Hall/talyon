@@ -2,6 +2,8 @@
 
 use axum::Json;
 use axum::extract::{Path, State as AxState};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -97,7 +99,8 @@ pub async fn reset(
     Ok(Json(json!({ "ok": true, "accounts": accounts })))
 }
 
-/// `POST /v1/paper/accounts/:id/orders`: open a market paper position with mandatory SL/TP.
+/// `POST /v1/paper/accounts/:id/orders`: open a paper position, or leave an order
+/// waiting when `price` is given. A stop and target are optional.
 pub async fn place_order(
     AxState(hub): AxState<State>,
     caller: Caller,
@@ -107,7 +110,7 @@ pub async fn place_order(
     let now_ms = hub.now_ms();
     let live = hub.public_market_quotes(now_ms);
     let c = hub.db.lock().unwrap();
-    let res = paper::open_position(
+    let res = paper::place(
         &c,
         &caller.user.tenant_id,
         caller.user.id,
@@ -151,9 +154,103 @@ pub async fn modify_position(
         req.sl,
         req.tp,
         req.move_to_be,
+        &live,
     )
     .map_err(ApiError::bad)?;
     let accounts = paper::list_accounts(&c, &caller.user.tenant_id, caller.user.id, &live, now_ms)?;
+    Ok(Json(json!({ "result": res, "accounts": accounts })))
+}
+
+/// `GET /v1/paper/accounts/:id/config`: the account's own rules and settings.
+pub async fn get_config(
+    AxState(hub): AxState<State>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<Value>> {
+    let c = hub.db.lock().unwrap();
+    let config = paper::config(&c, &caller.user.tenant_id, caller.user.id, id)
+        .map_err(ApiError::bad)?
+        .ok_or_else(ApiError::not_found)?;
+    Ok(Json(
+        json!({ "config": config, "defaults": super::account_config::defaults() }),
+    ))
+}
+
+/// `PUT /v1/paper/accounts/:id/config`: save them over the version last read;
+/// 409 when another device saved first, as for an MT5 account.
+pub async fn put_config(
+    AxState(hub): AxState<State>,
+    caller: Caller,
+    Path(id): Path<i64>,
+    Json(req): Json<super::account_config::MemberPutReq>,
+) -> ApiResult<Response> {
+    let c = hub.db.lock().unwrap();
+    let (tenant, user) = (&caller.user.tenant_id, caller.user.id);
+    let current = paper::config(&c, tenant, user, id)
+        .map_err(ApiError::bad)?
+        .ok_or_else(ApiError::not_found)?;
+    let saved = paper::put_config(
+        &c,
+        tenant,
+        user,
+        id,
+        req.base_version.unwrap_or(current.version),
+        &req.settings,
+        req.rulebook.as_ref().unwrap_or(&current.rulebook),
+    )
+    .map_err(ApiError::bad)?;
+    Ok(match saved {
+        Some(config) => Json(json!({ "config": config })).into_response(),
+        None => (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "version_conflict", "current": current })),
+        )
+            .into_response(),
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModifyOrderReq {
+    #[serde(default)]
+    pub price: Option<f64>,
+    #[serde(default)]
+    pub sl: Option<f64>,
+    #[serde(default)]
+    pub tp: Option<f64>,
+}
+
+/// `PATCH /v1/paper/accounts/:id/orders/:order_id`: move a waiting order or its stop and target.
+pub async fn modify_order(
+    AxState(hub): AxState<State>,
+    caller: Caller,
+    Path((id, order_id)): Path<(i64, i64)>,
+    Json(req): Json<ModifyOrderReq>,
+) -> ApiResult<Json<Value>> {
+    let now_ms = hub.now_ms();
+    let live = hub.public_market_quotes(now_ms);
+    let c = hub.db.lock().unwrap();
+    let (tenant, user) = (&caller.user.tenant_id, caller.user.id);
+    let res = paper::modify_order(
+        &c, tenant, user, id, order_id, req.price, req.sl, req.tp, &live,
+    )
+    .map_err(ApiError::bad)?;
+    let accounts = paper::list_accounts(&c, tenant, user, &live, now_ms)?;
+    Ok(Json(json!({ "result": res, "accounts": accounts })))
+}
+
+/// `DELETE /v1/paper/accounts/:id/orders/:order_id`: cancel a waiting order.
+pub async fn cancel_order(
+    AxState(hub): AxState<State>,
+    caller: Caller,
+    Path((id, order_id)): Path<(i64, i64)>,
+) -> ApiResult<Json<Value>> {
+    let now_ms = hub.now_ms();
+    let live = hub.public_market_quotes(now_ms);
+    let c = hub.db.lock().unwrap();
+    let (tenant, user) = (&caller.user.tenant_id, caller.user.id);
+    let res = paper::cancel_order(&c, tenant, user, id, order_id).map_err(ApiError::bad)?;
+    let accounts = paper::list_accounts(&c, tenant, user, &live, now_ms)?;
     Ok(Json(json!({ "result": res, "accounts": accounts })))
 }
 

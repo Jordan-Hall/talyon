@@ -31,7 +31,7 @@ import com.golddesk.mobile.data.TakeProfitStep
 /**
  * Debug-only: the trading screens on fixed sample data, for screenshots.
  * `adb shell am start -n com.golddesk.mobile/.ui.UiGalleryActivity --es screen trades [--ez cb true]`
- * Screens: trades, trades-disarmed, health, signals, rules, channels, history, connections, confirm,
+ * Screens: chart, trades, trades-disarmed, health, signals, rules, channels, history, connections, confirm,
  * settings and settings-<page> (account, trading, chart, notifications, appearance, updates, about, protections).
  */
 class UiGalleryActivity : FragmentActivity() {
@@ -51,6 +51,8 @@ class UiGalleryActivity : FragmentActivity() {
                             intent.getIntExtra("cursor", 0).takeIf { it > 0 },
                             intent.getFloatExtra("anim", -1f).takeIf { it >= 0f },
                         )
+                        // `--es screen chart [--ez script true] [--es handles @volume]`: the price chart with studies to place on it.
+                        "chart" -> ChartGallery(script = intent.getBooleanExtra("script", false), handles = intent.getStringExtra("handles"))
                         "trades", "trades-disarmed" -> {
                             DeskStatusStrip(deskIssues(true, true, f.state, f.quotes, now, ::marketName), onClick = {})
                             PositionsContent(
@@ -84,7 +86,9 @@ class UiGalleryActivity : FragmentActivity() {
                             item { ChannelRow(com.golddesk.mobile.data.SignalChannel(3, "Pro Signals 2:0", mode = "notify"), onRules = {}, onMode = {}) }
                         }
                         "history" -> androidx.compose.foundation.lazy.LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp)) {
-                            item { SectionTitle("Closed trades") }
+                            item { HistoryResult("${Glyph.UP} +£18.16", 1, "+1.8%", "4 trades, 2 won, 2 lost", "Balance £1,012.40, equity £1,020.10") }
+                            item { PeriodControl(listOf("today" to "Today", "week" to "Week", "month" to "Month", "year" to "Year"), "week", {}, null, false, {}, Modifier.padding(top = 8.dp)) }
+                            item { Column { HistoryViewRow(false, {}, listOf("Signals" to {}, "Gold" to {}), {}) } }
                             item { androidx.compose.material3.Text("26 Sept", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp)) }
                             var balance = f.state.balance
                             for ((i, t) in f.trades.withIndex()) {

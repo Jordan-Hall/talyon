@@ -105,7 +105,7 @@ object HomeWords {
      * waiting." [waiting] is null until the first read of the signals, and
      * then nothing is said about them rather than a guess.
      */
-    fun statusLine(hasAccount: Boolean, connected: Boolean, armed: Boolean, open: Int, pending: Int, waiting: Int?): String {
+    fun statusLine(hasAccount: Boolean, connected: Boolean, armed: Boolean, open: Int, pending: Int, waiting: Int?, paper: Boolean = false): String {
         if (!hasAccount) return "No account connected."
         if (!connected) return "Not connected to your broker."
         val parts = buildList {
@@ -118,7 +118,7 @@ object HomeWords {
                 else -> add("no signal waiting")
             }
         }
-        return (if (armed) "Armed. " else "Disarmed. ") + parts.joinToString(", ") + "."
+        return (if (paper) "" else if (armed) "Armed. " else "Disarmed. ") + parts.joinToString(", ") + "."
     }
 
     /** "£4.10" for the currencies with a sign, "4.10 CHF" for the rest, "4.10" with none. */

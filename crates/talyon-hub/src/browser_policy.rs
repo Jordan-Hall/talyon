@@ -73,14 +73,17 @@ pub fn content_security_policy(base: &str, origins: &[BrokerWebSocketOrigin]) ->
         .map(|origin| origin.0.as_str())
         .collect::<Vec<_>>();
     if sources.is_empty() {
-        base.to_owned()
-    } else {
-        base.replacen(
-            "connect-src 'self';",
-            &format!("connect-src 'self' {};", sources.join(" ")),
-            1,
-        )
+        return base.to_owned();
     }
+    let Some(start) = base.find("connect-src ") else {
+        return base.to_owned();
+    };
+    let rest = &base[start..];
+    let Some(semi) = rest.find(';') else {
+        return base.to_owned();
+    };
+    let insert_at = start + semi;
+    format!("{} {}{}", &base[..insert_at], sources.join(" "), &base[insert_at..])
 }
 
 #[cfg(test)]
@@ -144,13 +147,11 @@ mod tests {
         let base = crate::api::site::CONTENT_SECURITY_POLICY;
         assert_eq!(content_security_policy(base, &[]), base);
         let origin = BrokerWebSocketOrigin::try_from("wss://broker.example".to_string()).unwrap();
+        let expanded = content_security_policy(base, &[origin]);
+        assert!(expanded.contains(" wss://broker.example; frame-src 'none'"));
         assert_eq!(
-            content_security_policy(base, &[origin]),
-            base.replacen(
-                "connect-src 'self';",
-                "connect-src 'self' wss://broker.example;",
-                1
-            )
+            expanded.replacen(" wss://broker.example;", ";", 1),
+            base
         );
     }
 }

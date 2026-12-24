@@ -7,6 +7,8 @@ import { TrainingCmsSection } from "./training-cms";
 import {
   Admin,
   SWITCH_NAMES,
+  permissionList,
+  permissionWords,
   visibleCrmSections,
   type AdminUser,
   type Member,
@@ -26,6 +28,7 @@ import {
 import { seg } from "../api/http";
 import { cutoffMinutes, MAX_REPEATS, repeatStarts } from "../community/calendar";
 import { useApp } from "../app/context";
+import { navigate } from "../app/router";
 import {
   ErrorNote,
   Field,
@@ -695,7 +698,7 @@ export function EditRole({
       {grantableRoleCapabilities(powers).map((c) => (
         <div key={c}>
           <Check
-            label={c}
+            label={permissionWords(c)}
             checked={caps.includes(c)}
             disabled={role.key === "customer" && role.builtin}
             onChange={(on) =>
@@ -708,7 +711,7 @@ export function EditRole({
       ))}
       <Action
         label="Save role permissions"
-        confirm={`Change ${name || role.name} for every user with this role? Reviewed permissions: ${role.key === 'customer' && role.builtin ? 'none' : caps.join(', ') || 'none'}.`}
+        confirm={`Change ${name || role.name} for every user with this role? Reviewed permissions: ${role.key === 'customer' && role.builtin ? 'none' : caps.map(permissionWords).join(', ') || 'none'}.`}
         run={async () => {
           await admin.change(
             `/v1/admin/roles/${seg(role.key)}`,
@@ -740,7 +743,7 @@ function Roles({ admin, powers }: { admin: Admin; powers: Capabilities }) {
               <article key={r.key}>
                 <h3>{r.name}</h3>
                 <p>
-                  {r.users} users · {r.capabilities.join(", ")}
+                  {r.users} users · {permissionList(r.capabilities)}
                 </p>
                 {r.editable_by_you && (
                   <EditRole
@@ -771,12 +774,12 @@ function Roles({ admin, powers }: { admin: Admin; powers: Capabilities }) {
         )}
       </Result>
       <h3>Add role</h3>
-      <Field label="Role key" value={key} onValue={setKey} />
+      <Field label="Short name, for the records" value={key} onValue={setKey} />
       <Field label="Role name" value={name} onValue={setName} />
       {grantableRoleCapabilities(powers).map((c) => (
         <div key={c}>
           <Check
-            label={c}
+            label={permissionWords(c)}
             checked={caps.includes(c)}
             onChange={(on) =>
               setCaps((current) =>
@@ -2438,10 +2441,13 @@ export function CrmWorkspace({
   powers,
   hub,
   reload,
+  section,
 }: {
   powers: Capabilities;
   hub: ReturnType<typeof useApp>["hub"];
   reload: () => void;
+  /** From the address, so a section can be linked, reloaded and gone back to. */
+  section?: string | undefined;
 }) {
   const [tenantId, setTenantId] = useState(powers.tenant.id);
   const platformAdmin = useMemo(() => new Admin(hub), [hub, hub.session.reviewContext]);
@@ -2452,8 +2458,8 @@ export function CrmWorkspace({
         : Promise.resolve([]),
     [platformAdmin, powers.acts_on_other_brands],
   );
-  const [section, setSection] = useState<CrmSection>("members");
   const [navigationOpen, setNavigationOpen] = useState(false);
+  const [looking, setLooking] = useState("");
   const navigationId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const admin = useMemo(
@@ -2482,6 +2488,12 @@ export function CrmWorkspace({
     (s) => !acting || !hiddenWhenActing.includes(s.key),
   );
   const selected = visible.find((s) => s.key === section) ?? visible[0];
+  const words = looking.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = visible.filter((s) => {
+    const { group, purpose } = SECTION_PRESENTATION[s.key];
+    const text = `${s.title} ${group} ${purpose}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
   return (
     <div className="crm-workspace">
       <header className="crm-context">
@@ -2524,8 +2536,17 @@ export function CrmWorkspace({
           <nav
             className="crm-nav"
             aria-label="Brand admin sections"
-            data-open={navigationOpen}
+            data-open={navigationOpen || words.length > 0}
           >
+            <input
+              type="search"
+              className="crm-nav-search"
+              value={looking}
+              onChange={(e) => setLooking(e.target.value)}
+              placeholder="Search admin settings"
+              aria-label="Search admin settings"
+              autoComplete="off"
+            />
             <button
               className="crm-nav-toggle"
               type="button"
@@ -2537,8 +2558,13 @@ export function CrmWorkspace({
               <span aria-hidden="true">{navigationOpen ? "−" : "+"}</span>
             </button>
             <div className="crm-nav-groups" id={navigationId}>
+              {shown.length === 0 && (
+                <p role="status" className="muted small">
+                  Nothing found for “{looking.trim()}”.
+                </p>
+              )}
               {CRM_GROUP_ORDER.map((group) => {
-                const sections = visible.filter(
+                const sections = shown.filter(
                   (s) => SECTION_PRESENTATION[s.key].group === group,
                 );
                 return (
@@ -2553,8 +2579,9 @@ export function CrmWorkspace({
                             s.key === selected.key ? "page" : undefined
                           }
                           onClick={() => {
-                            setSection(s.key);
+                            navigate(`/admin/${s.key}`);
                             setNavigationOpen(false);
+                            setLooking("");
                             window.requestAnimationFrame(() =>
                               heading.current?.focus(),
                             );
@@ -2609,7 +2636,7 @@ export function CrmWorkspace({
     </div>
   );
 }
-export function CrmPage() {
+export function CrmPage({ section }: { section?: string | undefined } = {}) {
   const { hub, user } = useApp();
   const context = hub.session.reviewContext;
   const scope = useRef({context, revision: 0});
@@ -2629,7 +2656,7 @@ export function CrmPage() {
       intro="Manage your members and team, review broker access and keep your brand running."
     >
       <Result value={powers}>
-        {(p) => <><CrmWorkspace key={`${scope.current.revision}:${p.member_id}:${p.tenant.id}:${p.owner}:${p.acts_on_other_brands}:${[...p.capabilities].sort().join(',')}`} powers={p} hub={hub} reload={reload} /></>}
+        {(p) => <><CrmWorkspace key={`${scope.current.revision}:${p.member_id}:${p.tenant.id}:${p.owner}:${p.acts_on_other_brands}:${[...p.capabilities].sort().join(',')}`} powers={p} hub={hub} reload={reload} section={section} /></>}
       </Result>
     </Page>
   );

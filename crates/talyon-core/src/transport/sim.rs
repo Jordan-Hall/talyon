@@ -26,6 +26,8 @@ struct SimState {
     fail_with: Option<(i32, String)>,
     /// Time out every deal-history request (for tests): a busy bridge.
     deals_time_out: bool,
+    /// Time out every candle request (for tests): a feed with no older ones.
+    history_time_out: bool,
     /// Answer every cancel with a timeout, leaving the order (for tests): a
     /// broker whose dealer is slow.
     cancels_time_out: bool,
@@ -71,6 +73,7 @@ impl SimTransport {
                 cancels_time_out: false,
                 cancels_sent: 0,
                 deals_time_out: false,
+                history_time_out: false,
             })),
             ticks: tx,
         }
@@ -94,6 +97,10 @@ impl SimTransport {
 
     pub fn cancels_sent(&self) -> usize {
         self.lock().cancels_sent
+    }
+
+    pub fn history_time_out(&self, on: bool) {
+        self.lock().history_time_out = on;
     }
 
     pub fn deals_time_out(&self, on: bool) {
@@ -489,6 +496,9 @@ impl Transport for SimTransport {
         count: usize,
         before: Option<i64>,
     ) -> Result<Vec<Bar>, TransportError> {
+        if self.lock().history_time_out {
+            return Err(TransportError::Timeout);
+        }
         let end = before.unwrap_or(self.now_ms() / 1000 + tf.seconds());
         Ok(Self::synthetic_bars(symbol, tf, count, end))
     }

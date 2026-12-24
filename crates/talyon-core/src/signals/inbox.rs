@@ -67,6 +67,11 @@ pub struct Inbound {
     /// topic is listed as a channel of its own under this name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topic: Option<String>,
+    /// It was posted while this engine was off and is only now arriving. It
+    /// opens nothing: it may only manage a trade that was already on when it
+    /// was posted.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub late: bool,
 }
 
 impl Inbound {

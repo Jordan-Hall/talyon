@@ -5,19 +5,23 @@
 import { DEFAULT_MARKET, DEFAULT_MARKETS } from "../trading/markets";
 import { groupResultWords, runGroup } from "../trading/groups";
 import { MergedTrades } from "../trading/MergedTrades";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { Hub } from "../api/hub";
 import { liveQuote as livePublicQuote } from "../api/anonPaper";
 import { subscribePublicTicks, type PaperSymbolQuote } from "../api/paper";
 import { array, unknownValue } from "../api/decode";
 import { friendlyError } from "../api/http";
-import { Link } from "../app/router";
+import { Link, navigate, usePath } from "../app/router";
 import { useApp, useSwitch } from "../app/context";
 import { useDark } from "../app/theme";
 import type { Bar } from "../api/types";
 import { cleanBars, type BarSource, type Timeframe } from "../chart/bars";
 import { evalFormulaBars, formulaSymbols, isFormulaExpression, parseFormula } from "../chart/formula";
+import type { ChartOrders } from "../chart/OrderOnChart";
+import { deliverOrder, type OrderIntentHeld, type OrderOutcome } from "../trading/deliver";
+import { stopRuleFor, stopRules, type StopRule } from "../trading/rules";
+import { intentKey, pendingIntent } from "../trading/intent";
 import { DEFAULT_ATM_TEMPLATES, planAtmOrder } from "../chart/atm";
 import {
   UnifiedChart,
@@ -44,20 +48,21 @@ import { ScannerDock } from "../chart/ScannerDock";
 import { ComputerDock } from "../chart/ComputerDock";
 import { applyToChart, chartContext, type Suggestion } from "../chart/suggestions";
 import { fallbackDigits, formatPrice } from "../chart/priceAxis";
-import { AlertsApi, draftAt } from "../trading/alert-rules";
+import { alertStoreFor, draftAt, levelOf, moved, sameMarket } from "../trading/alert-rules";
+import { hubScriptId, readShelf, shelve, useChartScripts } from "../chart/chartScripts";
+import { Markup } from "../api/markup";
 import { ExecutionAnalytics } from "../chart/ExecutionAnalytics";
 import type { ClosedTradeMetricInput } from "../chart/analytics-calc";
 import { PineStudioDock } from "../pine/PineStudio";
+import { accountLabel } from "../api/paper-desk";
+import { useDesk, useDeskLive } from "../trading/desk";
 import { useLoad } from "../ui/ui";
 import {
-  Trading,
   barDecoder,
   quoteDecoder,
   resultDecoder,
   reviewedTrade,
-  stateDecoder,
   statusDecoder,
-  type CoreState,
 } from "../api/trading";
 import { watchMarkupStream } from "../api/markup-stream";
 import { pollChartClose } from "../orderflow/feed";
@@ -66,7 +71,8 @@ import { OrderflowSection } from "../orderflow/OrderflowView";
 /** The hub as a bar source: `GET /v1/market/bars`. */
 export function hubBars(hub: Hub): BarSource {
   return {
-    bars: (symbol, timeframe, count) => hub.bars(symbol, timeframe, count),
+    // The brand's own feed first; when it has none, the free one a visitor already gets.
+    bars: (symbol, timeframe, count) => hub.bars(symbol, timeframe, count).catch((e: unknown) => hub.publicBars(symbol, timeframe, count).catch(() => { throw e; })),
   };
 }
 
@@ -124,6 +130,20 @@ const LAYOUTS: [ChartLayoutId, string][] = [
   ["2x2", "Four (2×2)"],
 ];
 
+interface ExtraPane { symbol: string; timeframe: Timeframe }
+const CHARTS_KEY = "uc.charts";
+function keptCharts(): { layout: ChartLayoutId; linked: boolean; panes: ExtraPane[] } | null {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(CHARTS_KEY) ?? "null") as { layout?: unknown; linked?: unknown; panes?: unknown } | null;
+    const layout = LAYOUTS.find(([id]) => id === v?.layout)?.[0];
+    const panes = Array.isArray(v?.panes) ? (v.panes as ExtraPane[]) : [];
+    if (!layout || panes.length !== 3 || !panes.every((p) => typeof p?.symbol === "string" && p.symbol && Object.hasOwn(TF_SEC, p.timeframe))) return null;
+    return { layout, linked: v?.linked !== false, panes };
+  } catch {
+    return null;
+  }
+}
+
 const TF_SEC: Record<Timeframe, number> = {
   M1: 60,
   M5: 300,
@@ -135,41 +155,33 @@ const TF_SEC: Record<Timeframe, number> = {
 };
 
 export function ChartPage() {
-  const { hub, user } = useApp();
+  const { hub, user, brand } = useApp();
   const dark = useDark();
   const source = useMemo(() => (user ? hubBars(hub) : publicHubBars(hub)), [hub, user]);
-  const trading = useMemo(() => new Trading(hub), [hub, hub.session.reviewContext]);
-  const [connection] = useLoad(
-    () => (user ? trading.call("/status", statusDecoder) : Promise.resolve({ connected: false })),
-    [trading, user],
-  );
+  const { desk, trading, account } = useDesk();
+  const { state: coreState } = useDeskLive();
   const [channels] = useLoad(
     () => (user ? hub.channels() : Promise.resolve([])),
     [hub, user],
   );
-  const connectedHere = Boolean(user) && connection.state === "ready" && connection.value.connected;
+  /** An account to trade from. A paper one has no broker of its own: its prices are the hub's. */
+  const connectedHere = Boolean(user) && account !== null;
+  const brokerPrices = connectedHere && !account?.paper;
 
-  const [coreState, setCoreState] = useState<CoreState | null>(null);
   const [publicQuote, setPublicQuote] = useState<PaperSymbolQuote | null>(null);
   const [liveBars, setLiveBars] = useState<Bar[] | null>(null);
   const [tradeNotice, setTradeNotice] = useState("");
 
   const refreshCore = useCallback(async () => {
     if (!connectedHere) return null;
-    try {
-      const st = await trading.core("/state", stateDecoder);
-      setCoreState(st);
-      return st;
-    } catch {
-      return null;
-    }
-  }, [connectedHere, trading]);
+    return desk.refresh().catch(() => null);
+  }, [connectedHere, desk]);
 
   const brokerSymbols = useMemo(
     () => (coreState ? Object.keys(coreState.specs) : []),
     [coreState],
   );
-  const brokerLabel = coreState ? `MT5 · ${coreState.login}` : connectedHere ? "MT5 Live" : "";
+  const brokerLabel = brokerPrices && coreState ? `MT5 · ${coreState.login}` : brokerPrices ? "MT5" : "";
 
   const symbols = useMemo(() => {
     if (!user) return PUBLIC_SYMBOLS;
@@ -185,7 +197,21 @@ export function ChartPage() {
     () => symbolFromAddress(currentNavigationPath(window.location)) ?? DEFAULT_SYMBOLS[0] ?? DEFAULT_MARKET,
   );
   const [timeframe, setTimeframe] = useState<Timeframe>("M15");
-  const [pineOverlays, setPineOverlays] = useState<PineVisualOverlay[]>([]);
+  // A link followed while the chart is already open: the market, or Pine Studio and the marketplace.
+  const address = usePath();
+  const [askedScripts, setAskedScripts] = useState<{ tab: "editor" | "marketplace" } | null>(null);
+  useEffect(() => {
+    const asked = symbolFromAddress(address);
+    if (asked) setSymbol(asked);
+    const scripts = new URLSearchParams(address.split("?")[1] ?? "").get("scripts");
+    if (!scripts) return;
+    setAskedScripts({ tab: scripts === "marketplace" ? "marketplace" : "editor" });
+    // Asked once: the same link works again after the panel is closed.
+    navigate("/chart", true);
+  }, [address]);
+  // A backtest is drawn until something else is.
+  const [pinePreview, setPinePreview] = useState<PineVisualOverlay | null>(null);
+  const [scriptTab, setScriptTab] = useState<"editor" | "marketplace">("editor");
   const [editingPineScript, setEditingPineScript] = useState<SavedPineChartScript | null>(null);
   const [workspace, setWorkspace] = useState<ChartWorkspaceState>({
     version: 0,
@@ -272,7 +298,8 @@ export function ChartPage() {
           idx >= 0
             ? cur.pineScripts.map((p, i) => (i === idx ? script : p))
             : [...cur.pineScripts, script];
-        return { ...cur, pineScripts: nextScripts.slice(0, 24) };
+        const next = nextScripts.slice(0, 24);
+        return { ...cur, pineScripts: next, extra: shelve(cur.extra, [], next) };
       };
       persistWorkspace(apply(workspace), apply);
     },
@@ -281,10 +308,12 @@ export function ChartPage() {
 
   const handleApplyPineScripts = useCallback(
     (scripts: SavedPineChartScript[]) => {
-      const apply = (cur: ChartWorkspaceState): ChartWorkspaceState => ({
-        ...cur,
-        pineScripts: scripts.slice(0, 24),
-      });
+      // A view brings its own scripts. The ones it takes off stay in My scripts.
+      const apply = (cur: ChartWorkspaceState): ChartWorkspaceState => {
+        const next = scripts.slice(0, 24);
+        const kept = new Set(next.map((p) => p.id));
+        return { ...cur, pineScripts: next, extra: shelve(cur.extra, cur.pineScripts.filter((p) => !kept.has(p.id)), next) };
+      };
       persistWorkspace(apply(workspace), apply);
     },
     [persistWorkspace, workspace],
@@ -301,11 +330,23 @@ export function ChartPage() {
     [persistWorkspace, workspace],
   );
 
+  /** Off the chart. One of the member's own stays in My scripts; an installed one can be installed again. */
   const handleRemovePineScript = useCallback(
     (id: string) => {
       const apply = (cur: ChartWorkspaceState): ChartWorkspaceState => ({
         ...cur,
         pineScripts: cur.pineScripts.filter((p) => p.id !== id),
+        extra: shelve(cur.extra, cur.pineScripts.filter((p) => p.id === id), []),
+      });
+      persistWorkspace(apply(workspace), apply);
+    },
+    [persistWorkspace, workspace],
+  );
+  const handleDeletePineScript = useCallback(
+    (id: string) => {
+      const apply = (cur: ChartWorkspaceState): ChartWorkspaceState => ({
+        ...cur,
+        extra: { ...cur.extra, pine_off: readShelf(cur.extra).filter((p) => p.id !== id) },
       });
       persistWorkspace(apply(workspace), apply);
     },
@@ -313,7 +354,7 @@ export function ChartPage() {
   );
 
   const handleClearPineScripts = useCallback(() => {
-    setPineOverlays([]);
+    setPinePreview(null);
     if (workspace.pineScripts.length === 0) return;
     const apply = (cur: ChartWorkspaceState): ChartWorkspaceState => ({
       ...cur,
@@ -373,7 +414,7 @@ export function ChartPage() {
 
   const fetchSingleBars = useCallback(
     (sym: string) =>
-      connectedHere
+      brokerPrices
         ? trading
             .core(
               `/bars?symbol=${encodeURIComponent(sym)}&tf=${timeframe}&count=500`,
@@ -382,10 +423,10 @@ export function ChartPage() {
             .then(cleanBars)
             .catch(() => source.bars(sym, timeframe, 500).then(cleanBars))
         : source.bars(sym, timeframe, 500).then(cleanBars),
-    [connectedHere, trading, source, timeframe],
+    [brokerPrices, trading, source, timeframe],
   );
 
-  const [chartBars] = useLoad(
+  const [chartBars, reloadBars] = useLoad(
     async () => {
       if (isFormulaExpression(symbol)) {
         const expr = parseFormula(symbol);
@@ -405,12 +446,12 @@ export function ChartPage() {
   useEffect(() => {
     setLiveBars(null);
     setPublicQuote(null);
-  }, [symbol, timeframe]);
+  }, [symbol, timeframe, trading]);
 
   // Free real-time tick-by-tick SSE stream when not attached to a personal MT5 session:
   // updates Bid/Ask and the forming candlestick instantaneously just like live broker trading.
   useEffect(() => {
-    if (connectedHere || typeof EventSource === "undefined") return;
+    if (brokerPrices || typeof EventSource === "undefined") return;
     const symUp = symbol.toUpperCase();
     const applyTick = (q: PaperSymbolQuote) => {
       setPublicQuote(q);
@@ -454,64 +495,24 @@ export function ChartPage() {
       window.clearInterval(old);
       unsub();
     };
-  }, [connectedHere, symbol, timeframe, chartBars]);
+  }, [brokerPrices, symbol, timeframe, chartBars]);
 
-  // Live SSE streaming when MT5 is connected: real-time ticks update the forming candle & bid/ask immediately!
+  // With a broker connected, its own ticks move the forming candle.
   useEffect(() => {
-    if (!connectedHere) {
-      setCoreState(null);
-      return;
-    }
-    const controller = new AbortController();
-    let retryTimer: ReturnType<typeof setTimeout>;
-    let failures = 0;
-
-    const runStream = async () => {
-      try {
-        await refreshCore();
-        await trading.events(controller.signal, (name, data) => {
-          if (controller.signal.aborted) return;
-          failures = 0;
-          if (name === "tick") {
-            const q = quoteDecoder(data, "tick");
-            setCoreState((old) =>
-              old && (old.quotes[q.symbol]?.time_ms ?? 0) <= q.time_ms
-                ? { ...old, quotes: { ...old.quotes, [q.symbol]: q } }
-                : old,
-            );
-            if (q.symbol.toUpperCase() === symbol.toUpperCase() && q.bid > 0) {
-              const bucket = Math.floor(q.time_ms / 1000 / TF_SEC[timeframe]) * TF_SEC[timeframe];
-              setLiveBars((prev) => {
-                const base = prev ?? (chartBars.state === "ready" ? chartBars.value : []);
-                if (base.length === 0) return prev;
-                const last = base[base.length - 1]!;
-                if (bucket > last.time) {
-                  return [
-                    ...base.slice(-499),
-                    { time: bucket, open: q.bid, high: q.bid, low: q.bid, close: q.bid },
-                  ];
-                }
-                const nextLast: Bar = {
-                  ...last,
-                  high: Math.max(last.high, q.bid),
-                  low: Math.min(last.low, q.bid),
-                  close: q.bid,
-                };
-                return [...base.slice(0, -1), nextLast];
-              });
-            }
-          } else if (["snapshot", "mutation", "lease", "transport"].includes(name)) {
-            void refreshCore();
-          }
-        });
-      } catch {
-        if (!controller.signal.aborted) failures++;
-      }
-      if (!controller.signal.aborted) {
-        retryTimer = setTimeout(() => void runStream(), Math.min(12_000, 1200 * 2 ** failures));
-      }
-    };
-    void runStream();
+    if (!brokerPrices) return;
+    const stop = desk.listen((name, data) => {
+      if (name !== "tick") return;
+      const q = quoteDecoder(data, "tick");
+      if (q.symbol.toUpperCase() !== symbol.toUpperCase() || !(q.bid > 0)) return;
+      const bucket = Math.floor(q.time_ms / 1000 / TF_SEC[timeframe]) * TF_SEC[timeframe];
+      setLiveBars((prev) => {
+        const base = prev ?? (chartBars.state === "ready" ? chartBars.value : []);
+        if (base.length === 0) return prev;
+        const last = base[base.length - 1]!;
+        if (bucket > last.time) return [...base.slice(-499), { time: bucket, open: q.bid, high: q.bid, low: q.bid, close: q.bid }];
+        return [...base.slice(0, -1), { ...last, high: Math.max(last.high, q.bid), low: Math.min(last.low, q.bid), close: q.bid }];
+      });
+    });
 
     const syncBars = setInterval(() => {
       void trading
@@ -524,11 +525,10 @@ export function ChartPage() {
     }, 15_000);
 
     return () => {
-      controller.abort();
-      clearTimeout(retryTimer);
+      stop();
       clearInterval(syncBars);
     };
-  }, [connectedHere, trading, symbol, timeframe, refreshCore, chartBars]);
+  }, [brokerPrices, desk, trading, symbol, timeframe, chartBars]);
 
   const liveTrades = useMemo<LiveChartTrade[]>(() => {
     if (!coreState) return [];
@@ -650,77 +650,12 @@ export function ChartPage() {
     [coreState, symbol, trading, refreshCore],
   );
 
-  const handlePlaceFromBox = useCallback(
-    async (side: "buy" | "sell", entry: number, sl: number, tp: number) => {
-      if (!coreState) {
-        setTradeNotice("Connect an MT5 account on /trade to execute live orders.");
-        return;
-      }
-      const spec = coreState.specs[symbol];
-      const tpl =
-        workspace.atmTemplates.find((t) => t.id === workspace.activeAtmId) ??
-        DEFAULT_ATM_TEMPLATES[0]!;
-      // Without the broker's own contract terms a lot size would be a guess.
-      if (!spec) {
-        setTradeNotice(`Your broker has not sent the contract details for ${symbol} yet. Nothing was placed.`);
-        return;
-      }
-      const terms = {
-        digits: spec.digits,
-        point: spec.point,
-        tickSize: spec.tick_size,
-        tickValue: spec.tick_value,
-        volumeMin: spec.volume_min,
-        volumeStep: spec.volume_step,
-        volumeMax: spec.volume_max,
-      };
-      if (!(terms.tickSize > 0 && terms.tickValue > 0 && coreState.equity > 0)) {
-        setTradeNotice(`The size for ${symbol} cannot be worked out from your broker's details. Nothing was placed.`);
-        return;
-      }
-      const plan = planAtmOrder(tpl, side, entry, sl, coreState.equity, terms, tp);
-      if (!plan) {
-        setTradeNotice("The stop is on the wrong side or too close. Nothing was placed.");
-        return;
-      }
-      const legs = plan.legs;
-      let placed = 0;
-      try {
-        for (const leg of legs) {
-          const res = await trading.core("/mutate", resultDecoder, "POST", {
-            client_mutation_id: `web-atm:${crypto.randomUUID()}`,
-            command: {
-              type: "market",
-              symbol,
-              side,
-              volume: leg.volume,
-              sl: Number(sl.toFixed(terms.digits)),
-              tp: Number(leg.tpPrice.toFixed(terms.digits)),
-              comment: `atm:${tpl.id}:${leg.label}`,
-            },
-          });
-          if (res.ok) placed++;
-          else setTradeNotice(`Refused (${leg.label}): ${res.error || "broker rejected"}`);
-        }
-        if (placed > 0) {
-          setTradeNotice(
-            `Placed ${placed} ATM leg(s) · ${tpl.name} (${plan.totalVolume.toFixed(2)} lots)`,
-          );
-          await refreshCore();
-        }
-      } catch (e) {
-        setTradeNotice(friendlyError(e));
-      }
-    },
-    [coreState, symbol, workspace.atmTemplates, workspace.activeAtmId, trading, refreshCore],
-  );
-
   // Order flow lines up with this chart's own prices (each market's newest 1-minute close).
   const orderflowOn = useSwitch("orderflow");
   const startPoll = useRef<((s: string) => void) | null>(null);
   const closes = useRef<Map<string, ReturnType<typeof pollChartClose>>>(new Map());
   useEffect(() => {
-    if (!orderflowOn || connection.state === "loading") return;
+    if (!orderflowOn) return;
     const polls = closes.current;
     startPoll.current = (s) => {
       // The hub's name for the S&P 500 differs from the chart's.
@@ -731,7 +666,7 @@ export function ChartPage() {
       polls.clear();
       startPoll.current = null;
     };
-  }, [hub, orderflowOn, connection.state]);
+  }, [hub, orderflowOn]);
   const chartMidFor = useCallback((s: string) => {
     startPoll.current?.(s);
     return closes.current.get(s)?.read() ?? null;
@@ -744,17 +679,24 @@ export function ChartPage() {
   const bars = liveBars ?? (chartBars.state === "ready" ? chartBars.value : []);
 
   // Phase 2: Multi-Chart Linked Workspace, Cmd/Ctrl+K Palette & Brand-Scoped Shareable Views
-  const [layout, setLayout] = useState<ChartLayoutId>("1");
-  const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
+  const [layout, setLayout] = useState<ChartLayoutId>(() => keptCharts()?.layout ?? "1");
   // Set when the browser refused to open a chart window.
   const [popoutBlocked, setPopoutBlocked] = useState(false);
-  const [linkSymbol, setLinkSymbol] = useState(true);
+  const [linkSymbol, setLinkSymbol] = useState(() => keptCharts()?.linked ?? true);
   const [activePane, setActivePane] = useState(0);
-  const [extraPanes, setExtraPanes] = useState<{ symbol: string; timeframe: Timeframe }[]>([
+  const [extraPanes, setExtraPanes] = useState<ExtraPane[]>(() => keptCharts()?.panes ?? [
+    { symbol: "XAUUSD", timeframe: "H1" },
     { symbol: DEFAULT_MARKET, timeframe: "H1" },
-    { symbol: DEFAULT_MARKET, timeframe: "H4" },
-    { symbol: "BTCUSD", timeframe: "M15" },
+    { symbol: "ETHUSD", timeframe: "H4" },
   ]);
+  // Kept on this device: how many charts fit depends on its screen.
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CHARTS_KEY, JSON.stringify({ layout, linked: linkSymbol, panes: extraPanes }));
+    } catch {
+      // Private windows may refuse. It then lasts until the page closes.
+    }
+  }, [layout, linkSymbol, extraPanes]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [rightDock, setRightDock] = useState<"none" | "dom" | "scanner" | "analytics" | "ai">("none");
   const [sharedBanner, setSharedBanner] = useState<SharedChartSnapshot | null>(null);
@@ -796,7 +738,7 @@ export function ChartPage() {
       const digits = coreState?.specs[symbol]?.digits ?? fallbackDigits(bars.map((b) => b.close));
       const rounded = Number(price.toFixed(digits));
       try {
-        await new AlertsApi(trading).create(draftAt(symbol, rounded));
+        await alertStoreFor(trading).save(draftAt(symbol, rounded));
         setTradeNotice(`Live price alert saved: ${symbol} @ ${formatPrice(rounded, digits)} (synced to web & mobile)`);
       } catch (e) {
         setTradeNotice(friendlyError(e));
@@ -805,40 +747,168 @@ export function ChartPage() {
     [user, coreState, symbol, bars, liveQuote, trading],
   );
 
-  const handleQuickOrderAtPrice = useCallback(
-    async (side: "buy" | "sell", kind: "limit" | "stop", price: number) => {
-      if (!coreState) return;
-      const spec = coreState.specs[symbol];
-      const digits = spec?.digits ?? fallbackDigits(bars.map((b) => b.close));
-      const rounded = Number(price.toFixed(digits));
-      const volume = Math.max(spec?.volume_min ?? 0.01, 0.01);
-      const orderKind = `${side}_${kind}`;
+  // Orders drawn on the chart. The request is saved before it is sent, as the
+  // full ticket does, so one with no answer is asked about and never sent twice.
+  const accountId = account?.id ?? null;
+  const orderKey = intentKey(hub.brand, user?.id ?? 0, accountId ?? 0);
+  const [, recheckIntent] = useState(0);
+  const unanswered = connectedHere ? pendingIntent(orderKey) : undefined;
+  const sendingOrder = useRef(false);
+  const sendOrder = useCallback(
+    async (intent: OrderIntentHeld): Promise<OrderOutcome> => {
+      if (sendingOrder.current) return { state: "refused", words: "An order is already being sent." };
+      sendingOrder.current = true;
       try {
-        const res = await trading.core("/mutate", resultDecoder, "POST", {
-          client_mutation_id: `web-axis:${crypto.randomUUID()}`,
-          command: {
-            type: "pending",
-            symbol,
-            kind: orderKind,
-            price: rounded,
-            volume,
-            sl: 0,
-            tp: 0,
-            comment: "chart-axis",
-          },
-        });
-        setTradeNotice(
-          res.ok
-            ? `Placed ${side.toUpperCase()} ${kind.toUpperCase()} ${volume.toFixed(2)} lots @ ${formatPrice(rounded, digits)}`
-            : `Refused: ${res.error || "broker rejected order"}`,
-        );
-        await refreshCore();
-      } catch (e) {
-        setTradeNotice(friendlyError(e));
+        const outcome = await deliverOrder(orderKey, intent, (path, request) => trading.core(path, resultDecoder, "POST", request));
+        setTradeNotice(outcome.words);
+        return outcome;
+      } finally {
+        sendingOrder.current = false;
+        recheckIntent((n) => n + 1);
+        void refreshCore();
       }
     },
-    [coreState, symbol, bars, trading, refreshCore],
+    [orderKey, trading, refreshCore],
   );
+  const handlePlaceFromBox = useCallback(
+    async (side: "buy" | "sell", entry: number, sl: number, tp: number) => {
+      if (!coreState) {
+        setTradeNotice("Connect an account to place orders.");
+        return;
+      }
+      const spec = coreState.specs[symbol];
+      const tpl =
+        workspace.atmTemplates.find((t) => t.id === workspace.activeAtmId) ??
+        DEFAULT_ATM_TEMPLATES[0]!;
+      // Without the broker's own contract terms a lot size would be a guess.
+      if (!spec) {
+        setTradeNotice(`Your broker has not sent the contract details for ${symbol} yet. Nothing was placed.`);
+        return;
+      }
+      const terms = {
+        digits: spec.digits,
+        point: spec.point,
+        tickSize: spec.tick_size,
+        tickValue: spec.tick_value,
+        volumeMin: spec.volume_min,
+        volumeStep: spec.volume_step,
+        volumeMax: spec.volume_max,
+      };
+      if (!(terms.tickSize > 0 && terms.tickValue > 0 && coreState.equity > 0)) {
+        setTradeNotice(`The size for ${symbol} cannot be worked out from your broker's details. Nothing was placed.`);
+        return;
+      }
+      const plan = planAtmOrder(tpl, side, entry, sl, coreState.equity, terms, tp);
+      if (!plan) {
+        setTradeNotice("The stop is on the wrong side or too close. Nothing was placed.");
+        return;
+      }
+      const legs = plan.legs;
+      // The box sends at the market, whatever its entry line says.
+      const real = account?.paper ? "pretend money" : coreState.account_mode === "demo" ? "practice money" : "real money";
+      if (!window.confirm(`${side === "buy" ? "Buy" : "Sell"} ${plan.totalVolume.toFixed(2)} lots of ${symbol} now, at the market price, in ${legs.length} ${legs.length === 1 ? "order" : "orders"}? Stop ${sl.toFixed(terms.digits)}. ${account ? accountLabel(account) : `Account ${coreState.login}`}, ${real}.`)) {
+        setTradeNotice("Nothing was sent.");
+        return;
+      }
+      if (pendingIntent(orderKey)) {
+        setTradeNotice("An earlier order has had no answer. Nothing new was sent.");
+        return;
+      }
+      let placed = 0;
+      for (const leg of legs) {
+        const outcome = await sendOrder({
+          kind: "order",
+          endpoint: "/mutate",
+          request: {
+            client_mutation_id: `web-atm:${crypto.randomUUID()}`,
+            command: {
+              type: "market",
+              symbol,
+              side,
+              volume: leg.volume,
+              sl: Number(sl.toFixed(terms.digits)),
+              tp: Number(leg.tpPrice.toFixed(terms.digits)),
+              comment: `atm:${tpl.id}:${leg.label}`,
+            },
+          },
+        });
+        if (outcome.state !== "placed") {
+          // The rest are not sent on top of one that was refused or is unknown.
+          setTradeNotice(`${placed} of ${legs.length} placed. ${leg.label}: ${outcome.words} The rest were not sent.`);
+          return;
+        }
+        placed++;
+      }
+      setTradeNotice(`Placed ${placed} of ${legs.length}, ${plan.totalVolume.toFixed(2)} lots, ${tpl.name}.`);
+    },
+    [coreState, account, symbol, workspace.atmTemplates, workspace.activeAtmId, orderKey, sendOrder],
+  );
+
+  const [stopRuleList, setStopRuleList] = useState<StopRule[]>([]);
+  const ruleLogin = connectedHere ? coreState?.login : undefined;
+  useEffect(() => {
+    setStopRuleList([]);
+    if (!ruleLogin) return;
+    let alive = true;
+    let told = false;
+    const load = () => void trading.core("/rulebook", unknownValue).then((b) => {
+      if (alive) setStopRuleList(stopRules(b));
+      told = false;
+    }, () => {
+      if (alive && !told) setTradeNotice("Your rules could not be read just now. Every order is still checked against them before it is sent.");
+      told = true;
+    });
+    load();
+    window.addEventListener("focus", load);
+    const stop = desk.listen((name) => { if (name === "rulebook") load(); });
+    return () => {
+      alive = false;
+      stop();
+      window.removeEventListener("focus", load);
+    };
+  }, [ruleLogin, trading, desk]);
+  const orders = useMemo<ChartOrders | undefined>(() => {
+    const spec = coreState?.specs[symbol];
+    if (!connectedHere || !coreState || !spec) return undefined;
+    const { login, engine } = coreState;
+    const broker = coreState.quotes[symbol];
+    const mode = account?.paper ? "pretend money" : coreState.account_mode === "real" ? "real money" : coreState.account_mode === "demo" ? "practice money" : "check whether it is real money";
+    return {
+      terms: {
+        digits: spec.digits, tickSize: spec.tick_size, tickValue: spec.tick_value,
+        volumeMin: spec.volume_min, volumeStep: spec.volume_step, volumeMax: spec.volume_max,
+      },
+      quote: broker && broker.bid > 0 && broker.ask > 0 ? { bid: broker.bid, ask: broker.ask } : null,
+      stopRule: stopRuleFor(stopRuleList, symbol),
+      currency: coreState.currency,
+      account: account ? `${accountLabel(account)}, ${mode}` : `Account ${login}, ${mode}`,
+      fix: engine.armed || !engine.transport_up || unanswered ? null : { label: "Arm it", run: () => desk.open({ at: "arm" }) },
+      blocked: unanswered?.kind === "trade"
+          ? "A change to a trade has had no answer. Open Trades to check it."
+          : !engine.transport_up
+            ? "Your broker is not connected."
+            : !engine.armed
+              ? "Trading is not armed for this account."
+              : null,
+      waiting: unanswered?.kind === "order"
+        ? `${String(unanswered.request.command.kind ?? unanswered.request.command.side ?? "order").replaceAll("_", " ")}, ${String(unanswered.request.command.volume ?? "")} lots, ${String(unanswered.request.command.symbol ?? "")}.`
+        : null,
+      send: async (command) => {
+        // Another tab may have switched accounts since this was drawn.
+        const [now, status] = await Promise.all([refreshCore(), trading.call("/status", statusDecoder).catch(() => null)]);
+        if (!now || !status) return { state: "refused", words: "Your account could not be checked, so nothing was sent." };
+        if (now.login !== login || now.server !== coreState.server || status.account_id !== accountId)
+          return { state: "refused", words: "The connected account has changed, so nothing was sent. Refresh the page." };
+        if (pendingIntent(orderKey)) return { state: "refused", words: "An earlier order has had no answer. Nothing new was sent." };
+        // The hub takes an order with no stop here only. The trader's own rules are checked on both.
+        return sendOrder({ kind: "order", endpoint: command.sl === 0 ? "/one-click" : "/mutate", request: { client_mutation_id: `web-chart:${crypto.randomUUID()}`, command } });
+      },
+      check: async () => {
+        const held = pendingIntent(orderKey);
+        return held?.kind === "order" ? sendOrder(held) : { state: "refused", words: "Nothing is waiting." };
+      },
+    };
+  }, [connectedHere, coreState, account, desk, symbol, accountId, unanswered, stopRuleList, refreshCore, trading, orderKey, sendOrder]);
   const [shareStatus, setShareStatus] = useState("");
   const [closedTrades, setClosedTrades] = useState<ClosedTradeMetricInput[]>([]);
 
@@ -927,7 +997,7 @@ export function ChartPage() {
       if (s.kind === "chart") {
         handlePrimarySymbolChange(s.symbol);
         setTimeframe(s.timeframe);
-      } else if (s.kind === "alert") await new AlertsApi(trading).create(draftAt(s.symbol, s.price));
+      } else if (s.kind === "alert") await alertStoreFor(trading).save(draftAt(s.symbol, s.price));
       else if (s.kind === "pine_script") {
         const scriptId = `pine-${s.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || Date.now().toString(36)}`;
         handleSavePineScript({
@@ -1104,64 +1174,93 @@ export function ChartPage() {
           ? "layout-1-2"
           : "layout-2x2";
 
-  useEffect(() => {
-    let alive = true;
-    const active = workspace.pineScripts.filter((p) => p.enabled);
-    if (active.length === 0 || bars.length < 2) {
-      if (active.length === 0) setPineOverlays([]);
+  const shelf = useMemo(() => readShelf(workspace.extra), [workspace.extra]);
+  const chartScripts = useChartScripts({ hub, member: user?.id ?? null, own: workspace.pineScripts, shelf, symbol, timeframe, bars });
+  useEffect(() => setPinePreview(null), [symbol, timeframe]);
+  const pineOverlays = useMemo(
+    () =>
+      pinePreview && !workspace.pineScripts.some((p) => p.title === pinePreview.title)
+        ? [...chartScripts.overlays, pinePreview]
+        : chartScripts.overlays,
+    [chartScripts.overlays, pinePreview, workspace.pineScripts],
+  );
+  const removeScript = (id: string) => {
+    const onHub = hubScriptId(id);
+    if (onHub === null) handleRemovePineScript(id);
+    else void chartScripts.install(onHub, false).catch((e) => setTradeNotice(friendlyError(e)));
+  };
+  const addScript = async (id: string) => {
+    const onHub = hubScriptId(id);
+    if (onHub !== null) return chartScripts.install(onHub, true);
+    const kept = shelf.find((p) => p.id === id);
+    if (workspace.pineScripts.length >= 24) throw new Error("24 scripts are on the chart already. Remove one first.");
+    if (kept) handleSavePineScript({ ...kept, enabled: true });
+  };
+  const editScript = (id: string) => {
+    const onHub = hubScriptId(id);
+    setScriptTab("editor");
+    if (onHub === null) {
+      setEditingPineScript([...workspace.pineScripts, ...shelf].find((p) => p.id === id) ?? null);
       return;
     }
-    const barPayload = bars.map((b) => ({
-      time: b.time,
-      open: b.open,
-      high: b.high,
-      low: b.low,
-      close: b.close,
-      volume: "volume" in b && typeof (b as { volume?: unknown }).volume === "number" ? (b as { volume: number }).volume : 0,
-    }));
-    void Promise.all(
-      active.map(async (sc): Promise<PineVisualOverlay | null> => {
-        try {
-          const chart = (await hub.call(
-            "/v1/pine/run",
-            (v) => v as Record<string, unknown>,
-            {
-              method: "POST",
-              body: {
-                source: sc.source,
-                symbol,
-                tf: timeframe,
-                bars: barPayload,
-                inputs: sc.inputs ?? {},
-              },
-            },
-          )) as Record<string, unknown>;
-          if (chart.error) return null;
-          return {
-            title: String(chart.title ?? sc.title),
-            overlay: chart.overlay !== false,
-            plots: Array.isArray(chart.plots) ? (chart.plots as PineVisualOverlay["plots"]) : [],
-            shapes: Array.isArray(chart.shapes) ? (chart.shapes as PineVisualOverlay["shapes"]) : [],
-            hlines: Array.isArray(chart.hlines) ? (chart.hlines as PineVisualOverlay["hlines"]) : [],
-            bgcolors: Array.isArray(chart.bgcolors) ? (chart.bgcolors as PineVisualOverlay["bgcolors"]) : [],
-            barcolors: Array.isArray(chart.barcolors) ? (chart.barcolors as PineVisualOverlay["barcolors"]) : [],
-            lines: Array.isArray(chart.lines) ? (chart.lines as PineVisualOverlay["lines"]) : [],
-            boxes: Array.isArray(chart.boxes) ? (chart.boxes as PineVisualOverlay["boxes"]) : [],
-            labels: Array.isArray(chart.labels) ? (chart.labels as PineVisualOverlay["labels"]) : [],
-          };
-        } catch {
-          return null;
-        }
-      }),
-    ).then((results) => {
-      if (alive) {
-        setPineOverlays(results.filter((r): r is PineVisualOverlay => r !== null));
-      }
-    });
-    return () => {
-      alive = false;
-    };
-  }, [hub, workspace.pineScripts, symbol, timeframe, bars]);
+    // A published script is changed by keeping a copy on the chart.
+    void new Markup(hub).script(onHub).then(
+      (d) => {
+        if (d.source && d.script.language === "pine") setEditingPineScript({ id: `copy-${onHub}`, title: d.script.name, source: d.source, inputs: {}, enabled: true, overlay: true });
+        // Not written in Pine: its own editor is on the Scripts page.
+        else if (d.script.mine) navigate(`/scripts?edit=${onHub}`);
+        else setTradeNotice("Its author keeps the code private, so it cannot be edited.");
+      },
+      (e) => setTradeNotice(friendlyError(e)),
+    );
+  };
+  const setScriptInputs = (id: string, values: Record<string, unknown>) => {
+    const onHub = hubScriptId(id);
+    if (onHub !== null) return void chartScripts.setValues(onHub, values).catch((e) => setTradeNotice(friendlyError(e)));
+    const own = workspace.pineScripts.find((p) => p.id === id);
+    if (own) handleSavePineScript({ ...own, inputs: values });
+  };
+
+  // The member's alerts on this market, from the list every alert screen shares.
+  const alertStore = alertStoreFor(trading);
+  const allAlerts = useSyncExternalStore(alertStore.subscribe, alertStore.snapshot, alertStore.snapshot);
+  useEffect(() => {
+    if (signedIn && !alertStore.loaded) void alertStore.refresh().catch(() => {});
+  }, [signedIn, alertStore]);
+  const alertLines = useMemo(
+    () =>
+      signedIn
+        ? allAlerts
+            .filter((a) => sameMarket(a.symbol, symbol) && levelOf(a.trigger) !== null && (a.status === "watching" || a.status === "paused"))
+            .map((a) => ({ id: a.id, price: levelOf(a.trigger)!, paused: a.status === "paused" }))
+        : undefined,
+    [allAlerts, signedIn, symbol],
+  );
+  const moveAlert = (id: string, price: number) => {
+    const alert = allAlerts.find((a) => a.id === id);
+    const digits = coreState?.specs[symbol]?.digits ?? fallbackDigits(bars.map((b) => b.close));
+    if (alert) void alertStore.save(moved(alert, Number(price.toFixed(digits))), id).catch((e) => setTradeNotice(friendlyError(e)));
+  };
+
+  const layoutPanel = (
+    <>
+      <div className="uc-sheet-row" role="group" aria-label="Charts">
+        <span className="uc-sheet-label">Charts</span>
+        {LAYOUTS.map(([id, label]) => (
+          <button key={id} type="button" className="uc-ind-pill" aria-pressed={layout === id} onClick={() => setLayout(id)}>{label}</button>
+        ))}
+      </div>
+      <div className="uc-sheet-row">
+        <span className="uc-sheet-label" aria-hidden="true" />
+        {layout !== "1" && (
+          <button type="button" className="uc-ind-pill" aria-pressed={linkSymbol} onClick={() => setLinkSymbol((v) => !v)}>Same market on every chart</button>
+        )}
+        <button type="button" className="uc-ind-pill" onClick={() => popOut(symbol, timeframe)}>Open in its own window ↗</button>
+        <button type="button" className="uc-ind-pill" onClick={() => void handleShareCurrentView()}>Share this view</button>
+        {shareStatus && <span className="uc-hint-line" role="status">{shareStatus}</span>}
+      </div>
+    </>
+  );
 
   const primaryChart = (
     <UnifiedChart
@@ -1177,11 +1276,23 @@ export function ChartPage() {
       pineOverlays={pineOverlays}
       pineScripts={workspace.pineScripts}
       onTogglePineScript={handleTogglePineScript}
-      onEditPineScript={setEditingPineScript}
-      onRemovePineScript={handleRemovePineScript}
+      onEditPineScript={(sc) => editScript(sc.id)}
+      onRemovePineScript={removeScript}
+      installedScripts={chartScripts.installed}
+      scriptRuns={chartScripts.runs}
+      onScriptInputs={setScriptInputs}
+      scripts={{ find: chartScripts.find, onAdd: addScript, onRemove: removeScript, onEdit: editScript, onDelete: handleDeletePineScript }}
+      onOpenScripts={(tab) => {
+        setEditingPineScript(null);
+        setScriptTab(tab);
+      }}
+      layoutPanel={layoutPanel}
+      alertLines={alertLines}
+      onMoveAlert={moveAlert}
       onApplyPineScripts={handleApplyPineScripts}
       loading={bars.length === 0 && chartBars.state === "loading"}
-      liveLabel={connectedHere ? brokerLabel || "MT5 Live" : publicQuote ? publicQuote.note || "Live market price" : undefined}
+      empty={bars.length > 0 || chartBars.state === "loading" ? null : { words: chartBars.state === "failed" ? `The candles for ${symbol} did not load.` : `There are no candles for ${symbol} on this timeframe.`, retry: reloadBars }}
+      liveLabel={brokerPrices ? brokerLabel : publicQuote ? publicQuote.note || "Live market price" : undefined}
       liveQuote={liveQuote}
       liveTrades={liveTrades}
       atmTemplates={workspace.atmTemplates}
@@ -1197,7 +1308,7 @@ export function ChartPage() {
       onBatchAction={connectedHere ? handleBatchAction : undefined}
       onPlaceFromBox={connectedHere ? (s, en, sl, tp) => void handlePlaceFromBox(s, en, sl, tp) : undefined}
       onCreateAlertAtPrice={user ? (p) => void handleCreateAlertAtPrice(p) : undefined}
-      onQuickOrderAtPrice={connectedHere ? (s, k, p) => void handleQuickOrderAtPrice(s, k, p) : undefined}
+      orders={orders}
       syncedTimeSec={syncedCrosshairTime}
       onCrosshairTimeChange={handleCrosshairSync}
       onReplayTimeChange={setReplayCutoffTime}
@@ -1210,7 +1321,8 @@ export function ChartPage() {
       onSaveView={handleSaveView}
       onDeleteView={handleDeleteView}
       onActivateView={handleActivateView}
-      tradeHref="/trade"
+      tradeHref="/orders/new"
+      openScripts={askedScripts}
       pinePanel={
         <PineStudioDock
           hub={hub}
@@ -1221,17 +1333,9 @@ export function ChartPage() {
           savedScripts={workspace.pineScripts}
           editingScript={editingPineScript}
           onClearEditing={() => setEditingPineScript(null)}
-          onOverlay={(ov) =>
-            setPineOverlays((prev) => {
-              const idx = prev.findIndex((p) => p.title === ov.title);
-              if (idx >= 0) {
-                const next = [...prev];
-                next[idx] = ov;
-                return next;
-              }
-              return [...prev, ov];
-            })
-          }
+          onOverlay={setPinePreview}
+          startTab={scriptTab}
+          onInstalled={() => void chartScripts.refresh().catch(() => {})}
           onSaveScript={handleSavePineScript}
           onToggleScript={handleTogglePineScript}
           onRemoveScript={handleRemovePineScript}
@@ -1260,54 +1364,18 @@ export function ChartPage() {
             scanner &amp; bar replay with zero sign-in.
           </span>
           <div className="uc-btn-group">
-            <Link className="uc-chip uc-chip-primary" to="/create-account">
-              Create free account
-            </Link>
+            {brand.registration === "open" && (
+              <Link className="uc-chip uc-chip-primary" to="/create-account">
+                Create free account
+              </Link>
+            )}
             <Link className="uc-chip" to="/sign-in">
               Sign in to sync &amp; connect MT5
             </Link>
           </div>
         </div>
       )}
-      <div className="uc-workspace-strip" role="toolbar" aria-label="Workspace layout and quick actions">
-        <button
-          type="button"
-          className="uc-chip"
-          title="Open Command Palette (Ctrl+K / Cmd+K)"
-          onClick={() => setPaletteOpen(true)}
-        >
-          ⌘K Search
-        </button>
-        <button
-          type="button"
-          className="uc-chip uc-chip-primary"
-          title="Open this chart in a window of its own"
-          onClick={() => popOut(symbol, timeframe)}
-        >
-          Pop out ↗
-        </button>
-        <button
-          type="button"
-          className={`uc-chip${layout !== "1" ? " is-active" : ""}`}
-          aria-haspopup="menu"
-          aria-expanded={layoutMenuOpen}
-          aria-controls="uc-layout-menu"
-          title="Show more than one chart inside this window"
-          onClick={() => setLayoutMenuOpen((v) => !v)}
-        >
-          Layout{layout !== "1" ? `: ${LAYOUTS.find(([id]) => id === layout)?.[1] ?? ""}` : ""} ▾
-        </button>
-        {layout !== "1" && (
-          <button
-            type="button"
-            className={`uc-chip${linkSymbol ? " is-active" : ""}`}
-            aria-pressed={linkSymbol}
-            title="Sync symbol across all panes"
-            onClick={() => setLinkSymbol((v) => !v)}
-          >
-            {linkSymbol ? "🔗 Symbol Linked" : "Unlinked"}
-          </button>
-        )}
+      <div className="uc-workspace-strip" role="toolbar" aria-label="Chart side panels">
         <button
           type="button"
           className={`uc-chip${rightDock === "dom" ? " is-active" : ""}`}
@@ -1321,7 +1389,7 @@ export function ChartPage() {
           type="button"
           className={`uc-chip${rightDock === "scanner" ? " is-active" : ""}`}
           aria-pressed={rightDock === "scanner"}
-          title="Toggle Live Multi-Market Confluence Scanner"
+          title="Show or hide the market scanner"
           onClick={() => setRightDock((d) => (d === "scanner" ? "none" : "scanner"))}
         >
           Scanner
@@ -1331,65 +1399,27 @@ export function ChartPage() {
             type="button"
             className={`uc-chip${rightDock === "ai" ? " is-active" : ""}`}
             aria-pressed={rightDock === "ai"}
-            title="Ask the AI on your own computer about this chart"
+            title="Show or hide the chart AI side panel"
             onClick={() => setRightDock((d) => (d === "ai" ? "none" : "ai"))}
           >
-            Ask AI
+            AI panel
           </button>
         )}
         <button
           type="button"
           className={`uc-chip${rightDock === "analytics" ? " is-active" : ""}`}
           aria-pressed={rightDock === "analytics"}
-          title="Toggle Execution Quality & Session Heatmap"
+          title="Show or hide how your trades were filled"
           onClick={() => setRightDock((d) => (d === "analytics" ? "none" : "analytics"))}
         >
           Analytics
         </button>
-        <button
-          type="button"
-          className="uc-chip"
-          title="Create a brand-scoped shareable chart link"
-          onClick={() => void handleShareCurrentView()}
-        >
-          ↗ Share View
-        </button>
-        {shareStatus && <span className="uc-trade-notice">{shareStatus}</span>}
       </div>
-
-      {layoutMenuOpen && (
-        <div
-          id="uc-layout-menu"
-          className="uc-workspace-strip uc-layout-menu"
-          role="menu"
-          aria-label="Charts inside this window"
-          onKeyDown={(e) => {
-            if (e.key === "Escape") setLayoutMenuOpen(false);
-          }}
-        >
-          {LAYOUTS.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="menuitemradio"
-              aria-checked={layout === id}
-              className={`uc-chip${layout === id ? " is-active" : ""}`}
-              onClick={() => {
-                setLayout(id);
-                setLayoutMenuOpen(false);
-              }}
-            >
-              {label}
-            </button>
-          ))}
-          <span className="uc-layout-hint">Pop out gives each chart its own window.</span>
-        </div>
-      )}
 
       {popoutBlocked && (
         <div className="uc-shared-banner" role="alert">
           <span>
-            Your browser blocked the chart window. Allow pop-ups for this site and press Pop out again, or
+            Your browser blocked the chart window. Allow pop-ups for this site and try again, or
             show the charts side by side here.
           </span>
           <div className="uc-btn-group">
@@ -1462,6 +1492,17 @@ export function ChartPage() {
                     <span>
                       {pane.symbol} · {pane.timeframe}
                     </span>
+                    <button
+                      type="button"
+                      className="uc-pane-popout"
+                      onClick={() => {
+                        setExtraPanes((prev) => prev.map((p, i) => (i === idx ? { symbol, timeframe } : linkSymbol ? { ...p, symbol: pane.symbol } : p)));
+                        setSymbol(pane.symbol);
+                        setTimeframe(pane.timeframe);
+                      }}
+                    >
+                      Make main
+                    </button>
                     <button
                       type="button"
                       className="uc-pane-popout"

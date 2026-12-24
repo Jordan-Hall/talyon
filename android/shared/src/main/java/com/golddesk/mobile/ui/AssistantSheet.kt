@@ -30,7 +30,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -375,7 +374,7 @@ internal fun AssistantSheet(
                 val state = runCatching {
                     session.client.mutate(CoreCommands.market(b.symbol, b.buy, b.lots, b.sl, b.tp ?: 0.0, "mobile"), riskCash = risk)
                 }.fold({ SendState.of(it) }, { SendState.of(it) })
-                message = "$what: ${state.words()}"
+                message = "$what: ${state.words(session.paper != null)}"
                 runCatching { session.refresh() }
             } finally { busy = false }
         }

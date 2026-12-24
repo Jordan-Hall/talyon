@@ -161,7 +161,7 @@ internal sealed partial class ViewsMenu : StackPanel
     {
         var (chart, windows) = await SavedViewsService.EditAsync(saved =>
         {
-            var found = SavedViews.Open(saved, view.Id);
+            var found = SavedViews.Open(saved, view.Id, _pane.View);
             SavedViews.RestoreDrawings(saved, view.Id);
             return (found, SavedViews.Windows(saved, view.Id));
         });

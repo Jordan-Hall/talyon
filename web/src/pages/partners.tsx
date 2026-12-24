@@ -1,15 +1,18 @@
-// White-label plans and the application for one (/partners). Every plan and
-// price comes from the hub; nothing is created until the owner approves.
+// White label (/partners): try your name on it, see what hosting costs, and
+// contact us. Every plan and price comes from the hub. The message goes to the
+// owner's CRM once its email is confirmed; nothing is made or charged here.
 
-import { useState } from "react";
-import "./partners.css";
-import { array, num, object, str, withDefault } from "../api/decode";
+import { useEffect, useRef, useState } from "react";
+import { array, num, object, str, withDefault, type Infer } from "../api/decode";
 import { request } from "../api/http";
 import { siteOf } from "../api/types";
 import { useApp } from "../app/context";
 import { Link } from "../app/router";
+import { brandId, money, partnerTermsDecoder, price, type PartnerPlan } from "../partners/plans";
+import { MiniCandles } from "../site/candles";
+import { PlanTable } from "../site/PlanTable";
+import { CODE_URL, SitePage } from "../site/SitePage";
 import { ErrorNote, Field, Loading, Notice, Page, useLoad, useSubmit } from "../ui/ui";
-import { money, partnerTermsDecoder, price, type PartnerPlan } from "../partners/plans";
 
 export const offerDecoder = object({
   plans: array(partnerTermsDecoder),
@@ -19,113 +22,228 @@ export const offerDecoder = object({
   referral_months: num,
   referral_override_percent: withDefault(num, 0),
 });
+type Offer = Infer<typeof offerDecoder>;
 
 export type Billing = "monthly" | "annual";
 
+const COLOURS = [
+  ["Deep green", "#0C6B4F", "#FFFFFF"],
+  ["Violet", "#6A3FC8", "#FFFFFF"],
+  ["Sky", "#8CCBEF", "#10151B"],
+  ["Navy", "#1B3A73", "#FFFFFF"],
+  ["Pink", "#F2A7C8", "#10151B"],
+  ["Gold", "#D9A441", "#0B0F14"],
+] as const;
+
 export function PartnersPage() {
   const { brand } = useApp();
-  const name = siteOf(brand).name;
+  const site = siteOf(brand);
   const [offer] = useLoad(() => request("/v1/partners/plans", offerDecoder), []);
+  if (!site.partners || offer.state !== "ready")
+    return (
+      <SitePage>
+        <div className="st-wrap st-pad">
+          <Page title="White label">
+            {!site.partners ? (
+              <>
+                <p>{site.name} does not offer white-label brands here.</p>
+                <Link to="/">Go to Home</Link>
+              </>
+            ) : offer.state === "failed" ? (
+              <ErrorNote message={offer.message} />
+            ) : (
+              <Loading what="the plans" />
+            )}
+          </Page>
+        </div>
+      </SitePage>
+    );
+  return <Offered offer={offer.value} />;
+}
+
+function Offered({ offer }: { offer: Offer }) {
+  const { brand } = useApp();
+  const name = siteOf(brand).name;
   const [billing, setBilling] = useState<Billing>("monthly");
-  const [chosen, setChosen] = useState<string | null>(null);
-
-  if (!siteOf(brand).partners)
-    return (
-      <Page title="White label">
-        <p>{name} does not offer white-label brands here.</p>
-        <Link to="/">Go to Home</Link>
-      </Page>
-    );
-  if (offer.state === "failed")
-    return (
-      <Page title="White label">
-        <ErrorNote message={offer.message} />
-      </Page>
-    );
-  if (offer.state !== "ready")
-    return (
-      <Page title="White label">
-        <Loading what="the plans" />
-      </Page>
-    );
-  const o = offer.value;
-  const plan = o.plans.find((p) => p.id === chosen) ?? null;
-  const choose = (id: string) => {
+  const [chosen, setChosen] = useState(offer.plans[0]?.id ?? "");
+  // What the visitor typed. The example name below never reaches the form.
+  const [theirs, setTheirs] = useState("");
+  const form = useRef<HTMLElement>(null);
+  const contact = (id: string) => {
     setChosen(id);
-    document.getElementById("apply")?.scrollIntoView?.({ block: "start" });
+    form.current?.scrollIntoView?.({ block: "start" });
+    form.current?.querySelector<HTMLElement>("input, select")?.focus({ preventScroll: true });
   };
+  const yearly = offer.annual_months > 0;
   return (
-    <Page
-      title="Run it under your own brand"
-      intro={`Give your community the ${name} platform with your name, logo and colour. We host it and keep it up to date; your members and staff are yours.`}
-    >
-      {o.annual_months > 0 && (
-        <fieldset className="pt-billing">
-          <legend>How you pay</legend>
-          {(["monthly", "annual"] as const).map((b) => (
-            <label key={b}>
-              <input type="radio" name="billing" checked={billing === b} onChange={() => setBilling(b)} />
-              {b === "monthly" ? "Monthly" : "Yearly"}
-              {b === "annual" && o.annual_months < 12 && ` (pay for ${o.annual_months} months of 12)`}
-            </label>
-          ))}
-        </fieldset>
-      )}
-      <div className="pt-plans">
-        {o.plans.map((p) => (
-          <section key={p.id} className={p.id === chosen ? "pt-plan is-chosen" : "pt-plan"} aria-labelledby={`plan-${p.id}`}>
-            <h2 id={`plan-${p.id}`}>{p.name}</h2>
-            <p className="muted">{p.summary}</p>
-            <p className="pt-price">{price(p, billing, o.annual_months)}</p>
-            <p className="pt-terms">
-              {p.setup > 0 ? `${money(p.setup)} once to set up. ` : "No set-up fee. "}
-              {p.members.toLocaleString("en-GB")} members included, then {money(p.extra_member)} each a month.
-            </p>
-            <ul>
-              {p.includes.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
+    <SitePage>
+      <section className="st-wrap st-top st-stack-wide">
+        <div className="st-intro">
+          <h1 className="st-h1">Put your name over ours.</h1>
+          <p className="st-lead">
+            Give your trading community its own platform: your name, your logo and your colour. We host it and keep it up to
+            date.
+          </p>
+        </div>
+        <Preview typed={theirs} onType={setTheirs} />
+      </section>
+
+      <section className="st-wrap st-gap st-stack-wide">
+        <h2 className="st-h2">You run the community. We run the software.</h2>
+        <div className="st-thirds">
+          <div>
+            <h3 className="st-h3">You</h3>
+            <ul className="st-dots">
+              <li>Choose who gets in and what they can see</li>
+              <li>Bring your own signal channels, if you have any</li>
+              <li>Add your own courses, events and live calls</li>
+              <li>See your members and their access in one place</li>
             </ul>
-            <button type="button" className="button primary" aria-pressed={p.id === chosen} onClick={() => choose(p.id)}>
-              {p.id === chosen ? `${p.name} chosen` : `Choose ${p.name}`}
-            </button>
-          </section>
-        ))}
-      </div>
-      {o.tax_note && <p className="muted">{o.tax_note}</p>}
+          </div>
+          <div>
+            <h3 className="st-h3">Us</h3>
+            <ul className="st-dots">
+              <li>Host it and watch it</li>
+              <li>Send updates to every brand</li>
+              <li>Keep each brand’s data apart</li>
+              <li>Build your branded app, on the plans that include one</li>
+            </ul>
+          </div>
+        </div>
+      </section>
 
-      <section className="pt-steps" aria-labelledby="how-title">
-        <h2 id="how-title">How it works</h2>
-        <ol>
-          <li>Apply below and confirm your email with the code we send.</li>
-          <li>We review every application ourselves. No payment is taken and nothing goes live until it is approved.</li>
-          <li>Once approved, your brand and owner login are made and you get an email. Your web address, and any apps in your plan, follow when they are ready.</li>
-        </ol>
-        {o.referral_percent > 0 && (
-          <>
-            <h2>Earn commission instead</h2>
-            <p>
-              You do not need your own brand to work with us. Partners introduce brands and earn commission on what
-              those brands pay. <Link to="/affiliates">Become a partner</Link>
+      <section className="st-wrap st-gap st-stack-wide">
+        <div className="st-intro">
+          <div className="st-stack">
+            <h2 className="st-h2">The software is free. Hosting isn’t.</h2>
+            <p className="st-lead">
+              Run it on your own server and pay us nothing. Or we run it for you, and you pay for that.
             </p>
-          </>
-        )}
+          </div>
+          {yearly && (
+            <div className="st-seg" role="group" aria-label="How you pay">
+              {(["monthly", "annual"] as const).map((b) => (
+                <button key={b} type="button" aria-pressed={billing === b} onClick={() => setBilling(b)}>
+                  {b === "monthly" ? "Monthly" : "Yearly"}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <PlanTable
+          plans={offer.plans}
+          billing={billing}
+          annualMonths={offer.annual_months}
+          first={
+            <tr>
+              <th scope="row">
+                <strong>Run it yourself</strong>
+                <small>You have a server and like looking after it.</small>
+              </th>
+              <td className="st-price">
+                <strong>£0</strong>
+              </td>
+              <td data-label="Members">As many as your server can take</td>
+              <td data-label="You get">All the code. Updates and backups are your job.</td>
+              <td data-label="Set-up">Free</td>
+              <td>
+                <a className="st-btn2" href={CODE_URL}>
+                  Get the code
+                </a>
+              </td>
+            </tr>
+          }
+          action={(p) => (
+            <button type="button" className="st-btn2" aria-label={`Contact us about ${p.name}`} onClick={() => contact(p.id)}>
+              Contact us
+            </button>
+          )}
+        />
+        <p className="st-p">
+          {offer.tax_note}
+          {yearly && offer.annual_months < 12 && ` Pay yearly and get 12 months for the price of ${offer.annual_months}.`}
+        </p>
       </section>
 
-      <section id="apply" className="pt-apply" aria-labelledby="apply-title">
-        <h2 id="apply-title">Apply</h2>
-        {plan ? (
-          <Apply plan={plan} billing={billing} months={o.annual_months} />
-        ) : (
-          <p>Choose a plan above to start.</p>
-        )}
+      <section className="st-wrap st-gap st-end st-split is-even" aria-labelledby="contact-title" ref={form}>
+        <div className="st-stack">
+          <h2 className="st-h2" id="contact-title">
+            Tell us what you need
+          </h2>
+          <p className="st-lead">
+            There’s no checkout yet. Send us a message and a person will reply by email. You don’t pay anything, and nothing
+            goes live, until we’ve agreed it with you.
+          </p>
+          {offer.referral_percent > 0 && (
+            <p className="st-p">
+              Don’t want your own brand? <Link to="/affiliates">Introduce one to {name} and earn commission</Link>.
+            </p>
+          )}
+        </div>
+        <Contact offer={offer} chosen={chosen} onChoose={setChosen} billing={billing} name={theirs} onName={setTheirs} />
       </section>
-    </Page>
+    </SitePage>
   );
 }
 
-function Apply({ plan, billing, months }: { plan: PartnerPlan; billing: Billing; months: number }) {
-  const [brand, setBrand] = useState("");
+/** The visitor's own name and colour on the product, as they type. */
+function Preview({ typed, onType }: { typed: string; onType: (v: string) => void }) {
+  const [at, setAt] = useState(0);
+  const [colour, background, color] = COLOURS[at]!;
+  const name = typed.trim() || "Northgate Traders";
+  return (
+    <div className="st-namer">
+      <div className="st-stack">
+        <label className="st-big-label">
+          Try your name on it
+          <input value={typed} onChange={(e) => onType(e.target.value)} placeholder="Northgate Traders" maxLength={80} autoComplete="organization" />
+        </label>
+        <div role="group" aria-label="Your colour">
+          <strong>Your colour: {colour}</strong>
+          <div className="st-swatches">
+            {COLOURS.map(([label, hex], i) => (
+              <button key={label} type="button" aria-label={label} aria-pressed={i === at} style={{ background: hex }} onClick={() => setAt(i)} />
+            ))}
+          </div>
+          <p className="st-s">
+            You can bring your own shade. We turn down orange and red, because in here they mean a loss, and some of your
+            members will be colour-blind.
+          </p>
+        </div>
+      </div>
+      <div className="st-browser" aria-hidden="true">
+        <div className="st-address">https://{brandId(name) || "yourbrand"}.example</div>
+        <div className="st-preview-top" style={{ background, color }}>
+          <span style={{ background: color, color: background }}>{name.charAt(0).toUpperCase()}</span>
+          <strong>{name}</strong>
+        </div>
+        <div className="st-dark st-preview-body">
+          <div className="st-row">
+            <strong>XAUUSD</strong>
+            <span>M15</span>
+          </div>
+          <MiniCandles />
+          <span className="cta" style={{ background, color }}>
+            Connect an account
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function summary(p: PartnerPlan, billing: Billing, months: number) {
+  return `${p.name}, ${price(p, billing, months)}${p.setup > 0 ? `, and ${money(p.setup)} to set up` : ""}`;
+}
+
+function Contact({ offer, chosen, onChoose, billing, name, onName }: {
+  offer: Offer;
+  chosen: string;
+  onChoose: (id: string) => void;
+  billing: Billing;
+  name: string;
+  onName: (v: string) => void;
+}) {
   const [contact, setContact] = useState("");
   const [email, setEmail] = useState("");
   const [website, setWebsite] = useState("");
@@ -135,10 +253,14 @@ function Apply({ plan, billing, months }: { plan: PartnerPlan; billing: Billing;
   const [token, setToken] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [done, setDone] = useState(false);
+  const codeForm = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (token) codeForm.current?.querySelector("input")?.focus();
+  }, [token]);
   const send = useSubmit(async () => {
     const reply = await request("/v1/partners/apply", object({ token: str }), {
       method: "POST",
-      body: { brand, contact, email, website, message, introduced_by: introducedBy, plan: plan.id, billing, company_fax: fax },
+      body: { brand: name, contact, email, website, message, introduced_by: introducedBy, plan: chosen, billing, company_fax: fax },
     });
     setCode("");
     setToken(reply.token);
@@ -147,33 +269,53 @@ function Apply({ plan, billing, months }: { plan: PartnerPlan; billing: Billing;
     await request("/v1/partners/confirm", object({}), { method: "POST", body: { token, code } });
     setDone(true);
   });
-  if (done)
-    return <Notice>Your application is in. We will email {email} once it has been reviewed.</Notice>;
+  if (done) return <Notice>We have your message. A person will reply to {email}.</Notice>;
   if (token)
     return (
-      <form onSubmit={confirm.submit}>
-        <p>We sent an 8-digit code to {email}. It works for an hour.</p>
+      <form className="st-form" ref={codeForm} onSubmit={confirm.submit}>
+        <p className="st-p">
+          One last step, so we know the address is yours. We sent an 8-digit code to {email}. It works for an hour.
+        </p>
         <Field label="Code" value={code} onValue={setCode} inputMode="numeric" autoComplete="one-time-code" required />
         <ErrorNote message={confirm.error} />
-        <button className="button primary" disabled={confirm.busy}>Send application</button>
-        <button type="button" className="button" onClick={() => setToken(null)}>Change my details</button>
+        <div className="st-row">
+          <button className="st-btn" disabled={confirm.busy}>Send message</button>
+          <button type="button" className="st-btn2" onClick={() => setToken(null)}>Change my details</button>
+        </div>
       </form>
     );
   return (
-    <form onSubmit={send.submit}>
-      <p>
-        {plan.name}, {price(plan, billing, months)}
-        {plan.setup > 0 && `, and ${money(plan.setup)} to set up`}.
-      </p>
-      <Field label="Brand name" value={brand} onValue={setBrand} maxLength={80} required />
-      <Field label="Your name" value={contact} onValue={setContact} maxLength={80} autoComplete="name" required />
-      <Field label="Email" type="email" value={email} onValue={setEmail} autoComplete="email" hint="Becomes the owner's login if you are approved." required />
-      <Field label="Website or social page (optional)" value={website} onValue={setWebsite} maxLength={200} />
-      <Field label="Partner code (optional)" inputMode="numeric" value={introducedBy} onValue={setIntroducedBy} maxLength={120} />
-      <Field label="Anything we should know (optional)" value={message} onValue={setMessage} maxLength={1000} />
-      <input className="pt-fax" name="company_fax" aria-hidden="true" tabIndex={-1} autoComplete="off" value={fax} onChange={(e) => setFax(e.target.value)} />
+    <form className="st-form" onSubmit={send.submit}>
+      <Field label="Brand name" value={name} onValue={onName} maxLength={80} required />
+      <div className="st-pair">
+        <Field label="Your name" value={contact} onValue={setContact} maxLength={80} autoComplete="name" required />
+        <Field label="Email" type="email" value={email} onValue={setEmail} autoComplete="email" hint="We reply here." required />
+      </div>
+      <div className="field">
+        <label htmlFor="contact-plan">Which hosting?</label>
+        <select id="contact-plan" value={chosen} onChange={(e) => onChoose(e.target.value)} aria-describedby="contact-plan-hint">
+          {offer.plans.map((p) => (
+            <option key={p.id} value={p.id}>
+              {summary(p, billing, offer.annual_months)}
+            </option>
+          ))}
+        </select>
+        <p className="hint" id="contact-plan-hint">
+          Not sure? Pick the closest. Nothing is fixed until we’ve talked.
+        </p>
+      </div>
+      <div className="st-pair">
+        <Field label="Website or social page (optional)" value={website} onValue={setWebsite} maxLength={200} />
+        <Field label="Partner code (optional)" inputMode="numeric" value={introducedBy} onValue={setIntroducedBy} maxLength={120} />
+      </div>
+      <div className="field">
+        <label htmlFor="contact-message">Anything we should know (optional)</label>
+        <textarea id="contact-message" rows={4} maxLength={1000} value={message} onChange={(e) => setMessage(e.target.value)} />
+      </div>
+      <input className="st-trap" name="company_fax" aria-hidden="true" tabIndex={-1} autoComplete="off" value={fax} onChange={(e) => setFax(e.target.value)} />
       <ErrorNote message={send.error} />
-      <button className="button primary" disabled={send.busy}>Email me a code</button>
+      <button className="st-btn" disabled={send.busy}>Email me a code</button>
+      <p className="st-s">We email you a code first, to check the address is yours. Then your message is sent.</p>
     </form>
   );
 }

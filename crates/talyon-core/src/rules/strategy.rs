@@ -2176,6 +2176,10 @@ pub struct BacktestOptions<'a> {
     /// `None` (the default) takes the spec's money as it is. R and the
     /// trades never depend on it.
     pub to_account: Option<super::fx_convert::ToAccount<'a>>,
+    /// Decide on at most this many of the latest candles, as the live engine
+    /// does, instead of all the history so far, which makes a long replay
+    /// quadratic. Never fewer than the strategy needs. 0 reads them all.
+    pub decide_on: usize,
 }
 
 /// The price a position closes at on this tick: the bid for a buy, the ask
@@ -2648,8 +2652,8 @@ impl<'r> Replay<'r> {
                 t.excursion_over(seg);
             }
         }
-        // "Close past the average": at this candle's close, as live closes
-        // when the candle has closed.
+        // "Close past the average": as live closes, once the candle has
+        // closed: at the first real tick after it, else at its close.
         // "Close after a number of candles" likewise, at the Nth close since the fill.
         if exit.is_none()
             && self.plan_close.as_ref().is_some_and(|p| {
@@ -2657,11 +2661,17 @@ impl<'r> Replay<'r> {
                     || super::exits::time_exit_due(p, t.entered, self.tf_seconds, &bars[..=i])
             })
         {
-            exit = Some((
-                at_close.unwrap_or(bar.close - t.side.sign() * slip),
-                "closed_by_rule",
-            ));
-            exit_time = bar.time;
+            let after = self.fill_tick(i).map(|k| tick_seg(t.side, &k));
+            let price = after
+                .map(|k| k.close)
+                .or(at_close)
+                .unwrap_or(bar.close - t.side.sign() * slip);
+            exit = Some((price, "closed_by_rule"));
+            exit_time = after.map_or(end, |k| k.time);
+            if exit_time == i64::MAX {
+                exit_time = bar.time;
+            }
+            self.charge_swap(&mut t, exit_time);
         }
         if let Some((exit, outcome)) = exit {
             t.excursion(exit, exit);
@@ -2734,7 +2744,11 @@ impl<'r> Replay<'r> {
     ) -> bool {
         let bars = self.bars;
         let bar = &bars[i];
-        let window = &bars[..=i];
+        let from = match self.opts.decide_on {
+            0 => 0,
+            n => (i + 1).saturating_sub(n.max(self.st.bars_needed())),
+        };
+        let window = &bars[from..=i];
         if self.st.spread_guard_k > 0.0 {
             self.observe_spread(i);
         }

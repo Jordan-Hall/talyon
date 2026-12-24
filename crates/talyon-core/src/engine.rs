@@ -342,6 +342,7 @@ impl ReplayInputs {
             .clone()
             .map(|store| rules::ticks::StoredTicks::new(store, &self.symbol, self.offset));
         let opts = rules::strategy::BacktestOptions {
+            decide_on: 0,
             costs: Some(costs.unwrap_or_else(|| rules::backtest_costs::default_costs(&self.spec))),
             m1: self.minutes.as_deref().ok(),
             account: money.start_balance,
@@ -624,6 +625,9 @@ pub struct Engine {
     /// When the last broker command went out (ms): the account is read at full pace for a
     /// while after, so a fill is seen by the trade rules at once even with nothing open before.
     sent_ms: std::sync::atomic::AtomicI64,
+    /// The one entry being sent that was cleared to go without a stop: placed by
+    /// hand, and past the owner's own rules. The transport asks before it sends.
+    cleared_without_stop: Mutex<Option<String>>,
     /// When a chart or a client last asked for each symbol, unix ms.
     demand: Mutex<HashMap<String, i64>>,
     transport_up: AtomicBool,
@@ -769,6 +773,7 @@ impl Engine {
             find_only: AtomicBool::new(false),
             on_demand: AtomicBool::new(false),
             sent_ms: std::sync::atomic::AtomicI64::new(0),
+            cleared_without_stop: Mutex::new(None),
             demand: Mutex::new(HashMap::new()),
             transport_up: AtomicBool::new(false),
             last_transport_error: Mutex::new(None),
@@ -1605,11 +1610,13 @@ impl Engine {
     }
 
     pub fn disarm(&self, reason: &str) -> EngineStatus {
-        self.armed.store(false, Ordering::SeqCst);
-        let _ = self.ledger.release_lease(&self.engine_id);
-        if reason == "user" || reason == "handoff" {
+        // The intent goes first: the heartbeat re-arms from it, and must not
+        // find it between the two steps.
+        if !Self::disarm_is_temporary(reason) {
             self.persist("arm_intent", "");
         }
+        self.armed.store(false, Ordering::SeqCst);
+        let _ = self.ledger.release_lease(&self.engine_id);
         let st = self.status();
         self.emit(Event::Lease {
             armed: false,
@@ -1617,6 +1624,22 @@ impl Engine {
             reason: reason.into(),
         });
         st
+    }
+
+    /// The engine stopped by itself and may arm again once the trouble is
+    /// over. Every other reason is somebody's decision ("Close everything",
+    /// a switch in an app), and stays off until they arm it again.
+    fn disarm_is_temporary(reason: &str) -> bool {
+        matches!(
+            reason,
+            "lease_lost"
+                | "lease_expired"
+                | "account_state_unavailable"
+                | "account_changed"
+                | "find_only"
+                | "shutdown"
+                | "desktop_shutdown"
+        )
     }
 
     pub fn rearm_if_intended(&self) {
@@ -2245,7 +2268,9 @@ impl Engine {
             return m;
         }
         if let Some(snap) = snapshot.as_ref() {
-            if let Some(resolved) = resolve_broker_alias(requested, snap.specs.keys()) {
+            if let Some(resolved) =
+                crate::broker_words::resolve_broker_alias(requested, snap.specs.keys())
+            {
                 return resolved;
             }
         }
@@ -2651,14 +2676,9 @@ impl Engine {
             prints: extras.prints.clone(),
             announcements_checked: extras.announcements_checked,
         };
-        // Prefer verified per-market Nexus v5 model (`data/models/markets/<SYM>.json`),
+        // Prefer verified per-market Nexus v6/v5 model (`<models_dir>/markets/<SYM>.json`),
         // falling back to global swing/scalp TradeModel with honest evidence-gate enforcement.
-        let models_dir = std::env::var("TALYON_MODELS_DIR")
-            .or_else(|_| std::env::var("GD_MODELS_DIR"))
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::PathBuf::from("data/models"));
+        let models_dir = crate::market_models::resolve_models_dir();
         let norm_sym = crate::market_models::normalize_symbol(symbol);
         let mut nexus_pick: Option<(crate::decision::ModelView, crate::decision::ModelGateMeta)> =
             None;
@@ -3033,12 +3053,7 @@ impl Engine {
         let boundary = crate::candles::bucket(now_ms() / 1000, tf);
         let bars = self.get_bars(symbol, tf, 300, Some(boundary)).await?;
         let norm_sym = crate::market_models::normalize_symbol(symbol);
-        let models_dir = std::env::var("TALYON_MODELS_DIR")
-            .or_else(|_| std::env::var("GD_MODELS_DIR"))
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::PathBuf::from("data/models"));
+        let models_dir = crate::market_models::resolve_models_dir();
 
         let router = std::fs::read_to_string(models_dir.join("nexus_router.json"))
             .ok()
@@ -3163,12 +3178,7 @@ impl Engine {
     ) -> Result<crate::nexus_exit::ExitDecision, EngineError> {
         let boundary = crate::candles::bucket(now_ms() / 1000, tf);
         let bars = self.get_bars(symbol, tf, 300, Some(boundary)).await?;
-        let models_dir = std::env::var("TALYON_MODELS_DIR")
-            .or_else(|_| std::env::var("GD_MODELS_DIR"))
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::PathBuf::from("data/models"));
+        let models_dir = crate::market_models::resolve_models_dir();
         let norm_sym = crate::market_models::normalize_symbol(symbol);
         if let Some(mm) = crate::market_models::load_per_market_model(&models_dir, &norm_sym) {
             if let Some(dec) = mm.evaluate_open_trade(&bars, None, pos) {
@@ -3195,25 +3205,22 @@ impl Engine {
         match src {
             crate::decision::Source::Calendar => {
                 let fetcher = crate::calendar_feed::HttpFetch::from_env();
+                // A failed fetch leaves the calendar unread; `decide` looks for the copy held.
                 let _ = self.news.refresh(&fetcher, now_ms(), 0.0).await;
-                extras.calendar_checked = true;
             }
             crate::decision::Source::Headlines => {
-                extras.headlines = crate::decision::fetch_headlines(symbol)
-                    .await
-                    .unwrap_or_default();
-                extras.headlines_checked = true;
+                if let Ok(titles) = crate::decision::fetch_headlines(symbol).await {
+                    extras.headlines = titles;
+                    extras.headlines_checked = true;
+                }
             }
             crate::decision::Source::Announcements => {
                 let now = now_ms() / 1000;
-                extras.prints = self
-                    .news
-                    .snapshot()
-                    .calendar
-                    .as_ref()
-                    .map(|c| crate::decision::fresh_prints(&c.events, symbol, now))
-                    .unwrap_or_default();
-                extras.announcements_checked = true;
+                if let Some(c) = self.news.snapshot().calendar.as_ref() {
+                    extras.prints = crate::decision::fresh_prints(&c.events, symbol, now);
+                    extras.announcements_checked = !extras.prints.is_empty()
+                        || crate::decision::figures_known(&c.events, symbol, now);
+                }
             }
         }
     }
@@ -3325,14 +3332,22 @@ impl Engine {
         self.mutate_inner(req, false, false).await
     }
 
-    /// Explicit one-click market submission; never used by strategies/signals.
+    pub(crate) fn cleared_without_stop(&self, id: &str) -> bool {
+        self.cleared_without_stop.lock().unwrap().as_deref() == Some(id)
+    }
+
+    /// An order the owner placed by hand, which may have no stop unless their own
+    /// rules ask for one; never used by strategies/signals.
     pub async fn one_click(&self, mut req: MutateRequest) -> Result<BrokerResult, EngineError> {
         match &mut req.command {
-            BrokerCommand::Market { comment, .. } => *comment = "oneclick".into(),
+            BrokerCommand::Market { comment, .. } | BrokerCommand::Pending { comment, .. } => {
+                // The trader's own note stays; a strategy's tag is not theirs to use.
+                if comment.trim().is_empty() || comment.starts_with("st:") {
+                    *comment = "oneclick".into()
+                }
+            }
             _ => {
-                return Err(EngineError::Invalid(
-                    "one_click_requires_market_order".into(),
-                ));
+                return Err(EngineError::Invalid("one_click_requires_new_order".into()));
             }
         }
         let _guard = self.dispatch_lock.lock().await;
@@ -3476,6 +3491,10 @@ impl Engine {
                     risk, snap.currency, settings.max_trade_risk_cash, snap.currency
                 )));
             }
+            if !unprotected {
+                preflight::trade_risk_share(&snap, risk, settings.max_trade_risk_pct)
+                    .map_err(EngineError::from)?;
+            }
             // The rulebook: every rule the owner has added, checked on the same facts.
             self.rule_check_entry(&id, &cmd, &snap, risk, unprotected)?;
             // Prop-Firm Guardian pre-trade drawdown, risk, session-hour & news gate.
@@ -3490,6 +3509,53 @@ impl Engine {
                         settings.correlated_exposure_cap_pct,
                     )
                     .map_err(EngineError::Invalid)?;
+                }
+            }
+            // Opt-in quadratic correlated portfolio heat check (`PortfolioRiskAllocator`, off by default).
+            if !ignore_cap
+                && !unprotected
+                && settings.ai_management.enforce_portfolio_heat_cap
+                && snap.equity > 0.0
+            {
+                if let Some((symbol, side, _)) = entry_side(&cmd) {
+                    let open_legs: Vec<crate::portfolio_risk::OpenRiskLeg> = snap
+                        .positions
+                        .iter()
+                        .filter_map(|p| {
+                            let cash = crate::rules::correlated_risk::position_open_risk_cash(p, &snap);
+                            let pct = (cash / snap.equity) * 100.0;
+                            (pct > 1e-6).then(|| crate::portfolio_risk::OpenRiskLeg {
+                                symbol: p.symbol.clone(),
+                                is_long: p.side == Side::Buy,
+                                risk_pct: pct,
+                            })
+                        })
+                        .collect();
+                    let mut alloc =
+                        crate::portfolio_risk::PortfolioRiskAllocator::for_account_equity(
+                            snap.equity,
+                        );
+                    if settings.ai_management.max_portfolio_heat_pct > 0.0 {
+                        alloc.max_portfolio_heat_pct =
+                            settings.ai_management.max_portfolio_heat_pct;
+                    }
+                    let proposed_pct = (risk / snap.equity) * 100.0;
+                    // Check whether the full proposed risk fits inside the correlated heat ceiling.
+                    alloc.max_single_trade_risk_pct =
+                        alloc.max_single_trade_risk_pct.max(proposed_pct);
+                    let verdict = alloc.allocate_risk_pct(
+                        &open_legs,
+                        symbol,
+                        side == Side::Buy,
+                        proposed_pct,
+                        1.0,
+                    );
+                    if !verdict.allowed || verdict.approved_risk_pct + 1e-3 < proposed_pct {
+                        return Err(EngineError::Invalid(format!(
+                            "portfolio heat guard: {}",
+                            verdict.reason
+                        )));
+                    }
                 }
             }
             // Net currency exposure cap (long EURUSD + long GBPUSD = double short USD).
@@ -3550,6 +3616,7 @@ impl Engine {
                 tracing::info!(target: "talyon_core::engine", "provider risk override: {id} reserves {risk:.2} {} ({:.2}% equity); account cap not enforced for this signal", snap.currency, risk / snap.equity * 100.0);
             }
             if unprotected {
+                *self.cleared_without_stop.lock().unwrap() = Some(id.clone());
                 self.emit(Event::Warning { message: format!("one-click {id}: no protective stop; loss is unknown; equity reserved for exposure accounting") });
             }
             Ok(Some(risk))
@@ -3596,6 +3663,7 @@ impl Engine {
             _ => None,
         };
         let result = self.dispatch(&id, &cmd).await;
+        *self.cleared_without_stop.lock().unwrap() = None;
         if let Some((broker, sym, side, vol, req_px, pip, pip_val)) = req_meta {
             let done_ms = now_ms();
             match &result {
@@ -3681,20 +3749,11 @@ impl Engine {
     /// Include broker-visible manual/other-client positions and pending orders.
     /// Unknown or unprotected exposure consumes the account equity, not zero.
     fn sync_open_risk(&self, snap: &AccountSnapshot) -> Result<(), EngineError> {
-        let exposure = |symbol: &str, side: Side, entry: f64, stop: f64, volume: f64| -> f64 {
-            if stop > 0.0 && (entry - stop) * side.sign() <= 0.0 {
-                return 0.0;
-            }
-            snap.specs
-                .get(symbol)
-                .and_then(|s| crate::execution::loss_to_stop(s, entry, stop, volume).ok())
-                .unwrap_or(snap.equity.max(0.0))
-        };
         for p in &snap.positions {
             self.ledger.reserve(
                 &format!("t:{}", p.ticket),
                 &p.symbol,
-                exposure(&p.symbol, p.side, p.price_open, p.sl, p.volume),
+                crate::rule_facts::exposure(snap, &p.symbol, p.side, p.price_open, p.sl, p.volume),
                 f64::MAX,
                 now_ms(),
             )?;
@@ -3703,7 +3762,14 @@ impl Engine {
             self.ledger.reserve(
                 &format!("t:{}", o.ticket),
                 &o.symbol,
-                exposure(&o.symbol, o.kind.side(), o.price, o.sl, o.volume),
+                crate::rule_facts::exposure(
+                    snap,
+                    &o.symbol,
+                    o.kind.side(),
+                    o.price,
+                    o.sl,
+                    o.volume,
+                ),
                 f64::MAX,
                 now_ms(),
             )?;
@@ -3951,12 +4017,7 @@ impl Engine {
             }
         }
         let closes: Vec<f64> = bars.iter().map(|b| b.close).collect();
-        if closes.len() < 60 {
-            return None;
-        }
-        let fast = crate::rules::confirm::ema(&closes, 20)?;
-        let slow = crate::rules::confirm::ema(&closes, 50)?;
-        Some(fast > slow)
+        crate::rule_facts::trend_up(&closes)
     }
 
     pub(crate) fn day_start_equity(&self, equity: f64) -> f64 {
@@ -6094,9 +6155,23 @@ impl Engine {
             symbol.to_string()
         };
         let before = now_ms() / 1000 / tf.seconds() * tf.seconds();
-        let bars = self
-            .get_bars(&symbol, tf, bars_wanted.clamp(100, 5_000), Some(before))
-            .await?;
+        let wanted = bars_wanted.clamp(100, 5_000);
+        let bars = match self.get_bars(&symbol, tf, wanted, Some(before)).await {
+            Ok(bars) => bars,
+            // The feed has no older candles right now. The ones already held are what
+            // the first test on this market ran on, and its result says from when to
+            // when. Not if they stop days ago, longer than a holiday weekend.
+            Err(e) => {
+                let held = self.bars.latest(&symbol, tf, wanted, Some(before))?;
+                let recent = held
+                    .last()
+                    .is_some_and(|b| before - b.time <= 4 * 86_400 + tf.seconds());
+                if held.len() < 200 || !recent {
+                    return Err(e);
+                }
+                held
+            }
+        };
         let spec = self.spec_for(&symbol);
         let money_currency = {
             let snap = self.snapshot.read().unwrap();
@@ -6318,6 +6393,8 @@ impl Engine {
         let snap_engine = self.clone();
         let snap_task = tokio::spawn(async move {
             let mut out_of_reach_since = std::time::Instant::now();
+            // Asked several times a second, it would fill the log with one line.
+            let mut last_said: Option<std::time::Instant> = None;
             loop {
                 // The bridge answers one request at a time: polled every 200ms
                 // its orders waited behind the polls and timed out (24 Sep).
@@ -6344,13 +6421,17 @@ impl Engine {
                 match snap_engine.refresh_snapshot().await {
                     Ok(()) => {
                         out_of_reach_since = std::time::Instant::now();
+                        last_said = None;
                         snap_engine.recovered(
                             ACCOUNT_OUT_OF_REACH,
                             "Your broker account is connected again.",
                         );
                     }
                     Err(_) => {
-                        if out_of_reach_since.elapsed() >= ACCOUNT_OUT_OF_REACH_AFTER {
+                        if out_of_reach_since.elapsed() >= ACCOUNT_OUT_OF_REACH_AFTER
+                            && last_said.is_none_or(|t| t.elapsed() >= ACCOUNT_OUT_OF_REACH_AFTER)
+                        {
+                            last_said = Some(std::time::Instant::now());
                             snap_engine.warn(ACCOUNT_OUT_OF_REACH);
                         }
                     }
@@ -6472,7 +6553,10 @@ impl Engine {
                                     tick_engine.run_rules(&tick).await;
                                     for (tf, bar, was_closed) in closed {
                                         // A bar seen only in part is no basis for a decision.
-                                        if was_closed && !tick_engine.closed_was_partial(&tick.symbol, tf) { tick_engine.run_strategies(&tick.symbol, tf, &bar).await; }
+                                        if was_closed && !tick_engine.closed_was_partial(&tick.symbol, tf) {
+                                            tick_engine.run_strategies(&tick.symbol, tf, &bar).await;
+                                            tick_engine.run_ai_dynamic_exit(&tick.symbol, tf, &bar).await;
+                                        }
                                     }
                                 }
                                 Ok(()) = symbols_rx.changed() => break true,
@@ -6510,85 +6594,6 @@ impl Engine {
             self.disarm("shutdown");
         }
     }
-}
-
-/// Canonical market-alias families across MT5 brokers (oil, metals, indices, crypto, dollar index).
-const BROKER_ALIAS_FAMILIES: &[&[&str]] = &[
-    &[
-        "USOIL", "XTIUSD", "WTI", "USOUSD", "WTIUSD", "CL", "CRUDEOIL", "USCRUDE",
-    ],
-    &[
-        "UKOIL", "XBRUSD", "BRENT", "UKOUSD", "XBR", "BRENTOIL", "UKCRUDE",
-    ],
-    &["XAUUSD", "GOLD"],
-    &["XAGUSD", "SILVER"],
-    &["NAS100", "USTEC", "US100", "NDX", "NQ100", "TECH100"],
-    &["SPX500", "US500", "SP500", "SPX"],
-    &["US30", "DJ30", "WS30", "DJI"],
-    &["GER40", "DE40", "GER30", "DE30", "DAX40", "DAX"],
-    &["UK100", "FTSE100", "FTSE"],
-    &["DXY", "USDX", "DX"],
-    &["BTCUSD", "BITCOIN"],
-    &["ETHUSD", "ETHEREUM"],
-];
-
-/// Strip common broker symbol suffixes (`EURUSDm`, `USOIL.cash`, `XTIUSD.r`, `XAUUSD+`, `US500#`)
-/// to obtain an uppercase canonical base name for fuzzy broker matching.
-fn strip_broker_suffix(symbol: &str) -> String {
-    let trimmed = symbol.trim();
-    // Strip dot/dash/underscore suffix (`.cash`, `.r`, `.raw`, `.pro`, `.i`, `-OIL`, etc.)
-    let base = trimmed
-        .split(['.', '_', '-'])
-        .next()
-        .unwrap_or(trimmed)
-        .trim_end_matches(['+', '#', '!']);
-    // Strip single lowercase broker account-type suffix (`EURUSDm`, `XAUUSDc`, `BTCUSDi`)
-    // when preceded by at least 4 uppercase/digit characters.
-    let bytes = base.as_bytes();
-    let stripped = if bytes.len() >= 5
-        && matches!(
-            bytes[bytes.len() - 1],
-            b'm' | b'c' | b'i' | b'r' | b'e' | b'p' | b's' | b'a'
-        )
-        && bytes[..bytes.len() - 1]
-            .iter()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
-    {
-        &base[..base.len() - 1]
-    } else {
-        base
-    };
-    stripped.to_ascii_uppercase()
-}
-
-/// Resolve a canonical requested symbol (e.g. `USOIL`, `NAS100`, `EURUSD`) to the broker's
-/// actual listed symbol name when an exact or case-insensitive match was not found.
-fn resolve_broker_alias<'a>(
-    requested: &str,
-    broker_specs: impl IntoIterator<Item = &'a String>,
-) -> Option<String> {
-    let req_norm = strip_broker_suffix(requested);
-    if req_norm.is_empty() {
-        return None;
-    }
-    let specs: Vec<&'a String> = broker_specs.into_iter().collect();
-    // 1. Direct suffix match (e.g. `EURUSD` -> `EURUSDm`, `USOIL` -> `USOIL.cash`).
-    if let Some(hit) = specs.iter().find(|s| strip_broker_suffix(s) == req_norm) {
-        return Some((*hit).clone());
-    }
-    // 2. Canonical market-alias family match (e.g. `USOIL` -> `USOUSD` / `XTIUSD` / `WTI`).
-    let family = BROKER_ALIAS_FAMILIES
-        .iter()
-        .find(|fam| fam.iter().any(|&a| a == req_norm))?;
-    for &alias in *family {
-        if let Some(hit) = specs.iter().find(|s| s.eq_ignore_ascii_case(alias)) {
-            return Some((*hit).clone());
-        }
-        if let Some(hit) = specs.iter().find(|s| strip_broker_suffix(s) == alias) {
-            return Some((*hit).clone());
-        }
-    }
-    None
 }
 
 fn structure_labels(bars: &[Bar], m: &Markup, price: f64) -> Vec<crate::decision::ChartLabel> {

@@ -55,6 +55,8 @@ export function PineStudioDock({
   timeframe,
   bars,
   defaultOpen = false,
+  startTab,
+  onInstalled,
   savedScripts = [],
   editingScript = null,
   onClearEditing,
@@ -69,6 +71,10 @@ export function PineStudioDock({
   timeframe: string;
   bars: CandleBar[];
   defaultOpen?: boolean;
+  /** Where to open. */
+  startTab?: "editor" | "marketplace" | undefined;
+  /** A marketplace script was installed or removed. */
+  onInstalled?: (() => void) | undefined;
   savedScripts?: SavedPineChartScript[];
   editingScript?: SavedPineChartScript | null;
   onClearEditing?: () => void;
@@ -80,7 +86,7 @@ export function PineStudioDock({
 }) {
   const api = useMemo(() => new Markup(hub), [hub]);
   const [open, setOpen] = useState(defaultOpen);
-  const [tab, setTab] = useState<"tester" | "editor" | "marketplace">("editor");
+  const [tab, setTab] = useState<"tester" | "editor" | "marketplace">(startTab ?? "editor");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [source, setSource] = useState(DEFAULT_PINE);
   const [aiPrompt, setAiPrompt] = useState("");
@@ -122,13 +128,27 @@ export function PineStudioDock({
     setPubNotice(null);
   }, [editingScript]);
 
+  const [marketTurn, setMarketTurn] = useState(0);
   useEffect(() => {
     if (!open || tab !== "marketplace") return;
     void api
       .marketplace({ q: marketQuery, verified_only: verifiedOnly, sort: "trending" })
       .then(setMarket)
       .catch(() => {});
-  }, [api, open, tab, marketQuery, verifiedOnly]);
+  }, [api, open, tab, marketQuery, verifiedOnly, marketTurn]);
+  async function installFromMarket(s: Script) {
+    setError(null);
+    setPubNotice(null);
+    try {
+      if (!s.installed && !s.entitled && s.trial_days > 0) await api.startScriptTrial(s.id);
+      await api.installScript(s.id, !s.installed);
+      setPubNotice(s.installed ? `${s.name} is off your charts.` : `${s.name} is on your charts.`);
+      setMarketTurn((n) => n + 1);
+      onInstalled?.();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
 
   function currentAiPayload() {
     if (aiProvider === "builtin") return undefined;
@@ -214,6 +234,7 @@ export function PineStudioDock({
       lines: Array.isArray(chart.lines) ? (chart.lines as PineVisualOverlay["lines"]) : [],
       boxes: Array.isArray(chart.boxes) ? (chart.boxes as PineVisualOverlay["boxes"]) : [],
       labels: Array.isArray(chart.labels) ? (chart.labels as PineVisualOverlay["labels"]) : [],
+      tables: Array.isArray(chart.tables) ? (chart.tables as PineVisualOverlay["tables"]) : [],
     };
   }
 
@@ -631,8 +652,8 @@ export function PineStudioDock({
                   </div>
                   <div className="pine-market-actions">
                     <button type="button" onClick={() => void api.boostScript(s.id, 5)}>▲ Boost</button>
-                    <button type="button" onClick={() => void api.installScript(s.id, !s.installed)}>
-                      {s.installed ? "Installed ✓" : "Install"}
+                    <button type="button" onClick={() => void installFromMarket(s)}>
+                      {s.installed ? "Remove from charts" : !s.entitled && s.trial_days > 0 ? "Start trial" : "Install"}
                     </button>
                   </div>
                 </li>

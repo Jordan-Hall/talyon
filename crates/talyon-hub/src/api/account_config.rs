@@ -87,7 +87,13 @@ pub async fn get_mine(
     let c = hub.db.lock().unwrap();
     let acct = own_account(&c, &caller, id)?;
     let cfg = account_config::get(&c, &acct)?;
-    Ok(Json(json!({ "config": cfg })))
+    Ok(Json(json!({ "config": cfg, "defaults": defaults() })))
+}
+
+/// What an account no app has opened yet runs on, so the website can show and
+/// change its settings before the first save.
+pub(super) fn defaults() -> Value {
+    serde_json::to_value(talyon_core::Settings::default()).unwrap_or(Value::Null)
 }
 
 pub async fn put_mine(
@@ -156,7 +162,9 @@ pub async fn admin_get(
     let c = hub.db.lock().unwrap();
     let acct = store::account_in(&c, &a.tenant, id)?.ok_or_else(ApiError::not_found)?;
     let cfg = account_config::get(&c, &acct)?;
-    Ok(Json(json!({ "account": acct, "config": cfg })))
+    Ok(Json(
+        json!({ "account": acct, "config": cfg, "defaults": defaults() }),
+    ))
 }
 
 pub async fn admin_put(

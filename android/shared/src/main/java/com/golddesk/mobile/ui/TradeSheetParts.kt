@@ -263,7 +263,7 @@ internal fun SendStatusLine(state: SendState, modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             if (state.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colour)
             else Text(mark, color = colour, style = MaterialTheme.typography.titleSmall)
-            Text(state.words(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(state.words(LocalOnPaper.current), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
@@ -277,7 +277,7 @@ internal fun PillChoice(options: List<Pair<String, String>>, selected: String, e
         options.forEach { (key, label) ->
             val on = key == selected
             Surface(
-                Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(Radius.control - 2.dp))
+                Modifier.weight(label.length.coerceIn(5, 16).toFloat()).heightIn(min = 40.dp).clip(RoundedCornerShape(Radius.control - 2.dp))
                     .clickable(enabled = enabled && !on) { onSelect(key) }.testTag("pill-$key")
                     .then(if (describe != null) Modifier.semantics { contentDescription = describe(label) } else Modifier),
                 shape = RoundedCornerShape(Radius.control - 2.dp),

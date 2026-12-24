@@ -1,6 +1,6 @@
 //! # `talyon-script` — TalyonScript Language & Non-Repainting Orderflow VM
 //!
-//! TalyonScript is an open-source, TypeScript-syntax scripting language designed
+//! TalyonScript is a source-available, TypeScript-syntax scripting language designed
 //! for writing custom indicators and executable trading strategies with first-class
 //! access to both OHLCV bars and order-flow microstructure (aggressive buy/sell
 //! volume, delta, CVD, order-book depth/imbalance, funding rate, open interest,

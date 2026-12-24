@@ -1,19 +1,31 @@
 import DeskKit
 import Foundation
-import GDCore
+#if os(iOS)
+import TalyonCore
+#else
+import GDDesktopFFI
+#endif
 
 /// Swift wrapper over gd-core's C FFI (`gd_pine_run`, `gd_pine_backtest`, `gd_study_catalog`, `gd_study_compute`).
 /// Runs the exact same Rust Pine v4/v5/v6 VM, dual-mode backtester, and 34+ TA studies as Android & Web.
 enum LocalPineEngine {
     private static let queue = DispatchQueue(label: "gd-core.pine-engine", qos: .userInitiated)
 
+    #if os(iOS)
     struct StudyCatalogItem: Decodable, Identifiable, Sendable {
         let id: String
         let name: String
         let category: String
         let overlay: Bool
         let default_period: Int
+        /// The numbers that can be set, at their usual values.
+        var usual: [String: Double] { ["period": Double(default_period)] }
+        var listed: Bool { true }
     }
+    #else
+    /// The desktop engine has the studies the web has, under the same names.
+    typealias StudyCatalogItem = EngineStudy
+    #endif
 
     struct PinePlotPoint: Sendable {
         let time: Int64
@@ -58,70 +70,43 @@ enum LocalPineEngine {
         }
     }
 
-    struct PineChartVisuals: Sendable {
-        let title: String
-        let overlay: Bool
-        let isStrategy: Bool
-        let plots: [PinePlot]
-        let hlines: [PineHLine]
-        let repaintWarnings: [String]
+    /// Runs a script and answers with everything it drew, or its error, as the engine wrote it.
+    static func chart(source: String, symbol: String, tf: String, bars: [CoreBar], inputs: [String: Any]) async throws -> [String: Any] {
+        let request: [String: Any] = ["source": source, "symbol": symbol, "tf": tf, "bars": bars.map(\.json), "inputs": inputs]
+        return try RawJSON.object(Data(try callFFI(request) { gd_pine_run($0) }.utf8))
     }
 
-    static func run(
-        source: String,
-        symbol: String,
-        tf: String,
-        bars: [CoreBar],
-        inputs: [String: Any] = [:]
-    ) async throws -> PineChartVisuals {
-        let barsPayload: [[String: Any]] = bars.map {
-            ["time": $0.time, "open": $0.open, "high": $0.high, "low": $0.low, "close": $0.close, "volume": $0.volume]
-        }
-        let reqObj: [String: Any] = [
-            "source": source,
-            "symbol": symbol,
-            "tf": tf,
-            "bars": barsPayload,
-            "inputs": inputs,
-        ]
-        let raw = try callFFI(reqObj) { gd_pine_run($0) }
-        guard let chart = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else {
-            throw NSError(domain: "GoldDesk.Pine", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid engine response"])
-        }
-        if let err = chart["error"] as? [String: Any], let msg = err["message"] as? String {
-            let line = (err["line"] as? NSNumber)?.intValue
-            let text = line != nil ? "Line \(line!): \(msg)" : msg
-            throw NSError(domain: "GoldDesk.Pine", code: -2, userInfo: [NSLocalizedDescriptionKey: text])
-        }
-        let overlayFlag = (chart["overlay"] as? Bool) ?? true
-        let plots: [PinePlot] = (chart["plots"] as? [[String: Any]] ?? []).map { p in
-            let pts: [PinePlotPoint] = (p["points"] as? [[Any]] ?? []).compactMap { pair in
-                guard pair.count == 2,
-                      let t = (pair[0] as? NSNumber)?.int64Value,
-                      let v = (pair[1] as? NSNumber)?.doubleValue, v.isFinite else { return nil }
-                return PinePlotPoint(time: t, value: v)
-            }
-            return PinePlot(
-                title: p["title"] as? String ?? "",
-                color: p["color"] as? String,
-                style: p["style"] as? String ?? "line",
-                overlay: (p["overlay"] as? Bool) ?? overlayFlag,
-                points: pts
-            )
-        }
-        let hlines: [PineHLine] = (chart["hlines"] as? [[String: Any]] ?? []).compactMap { h in
-            guard let price = (h["price"] as? NSNumber)?.doubleValue else { return nil }
-            return PineHLine(price: price, title: h["title"] as? String ?? "", color: h["color"] as? String)
-        }
-        return PineChartVisuals(
-            title: chart["title"] as? String ?? "Pine Script",
-            overlay: overlayFlag,
-            isStrategy: (chart["is_strategy"] as? Bool) ?? false,
-            plots: plots,
-            hlines: hlines,
-            repaintWarnings: chart["repaint_warnings"] as? [String] ?? []
-        )
+    #if os(macOS)
+    static func study(_ item: StudyCatalogItem, _ settings: StudySettings, bars: [CoreBar]) async throws -> DrawnStudy {
+        let answer = try callFFI(EngineStudies.request(item, settings, bars: bars)) { gd_desktop_compute_studies($0) }
+        return try EngineStudies.read(answer, item, bars: bars)
     }
+
+    static func studyCatalog() async -> [StudyCatalogItem] {
+        await withCheckedContinuation { cont in
+            queue.async {
+                guard let text = gd_desktop_study_catalogue() else { cont.resume(returning: []); return }
+                defer { gd_string_free(text) }
+                cont.resume(returning: EngineStudies.catalogue(String(cString: text)))
+            }
+        }
+    }
+    #else
+    /// One of the engine's own studies, ready to draw.
+    static func study(_ item: StudyCatalogItem, _ settings: StudySettings, bars: [CoreBar]) async throws -> DrawnStudy {
+        let period = settings.whole(item.id, usual: Double(item.default_period))
+        let request: [String: Any] = ["id": item.id, "period": period, "bars": bars.map(\.json)]
+        let answer = try RawJSON.object(Data(try callFFI(request) { gd_study_compute($0) }.utf8))
+        let lines: [DrawnLine] = RawJSON.list(answer["series"]).map { raw in
+            let o = RawJSON.dict(raw)
+            let values = RawJSON.list(o["values"]).map { RawJSON.number($0) ?? .nan }
+            let style = RawJSON.text(o["style"]) ?? "line"
+            let kind: DrawnLine.Kind = style == "histogram" || style == "columns" ? .bars : (style == "circles" || style == "dots" || style == "cross" ? .dots : .line)
+            return DrawnLine(RawJSON.text(o["name"]) ?? item.name, values, kind: kind)
+        }
+        return DrawnStudy(id: item.id, title: RawJSON.text(answer["name"]) ?? item.name, overlay: RawJSON.bool(answer["overlay"]) ?? item.overlay, lines: lines)
+    }
+    #endif
 
     struct BacktestSummary: Sendable {
         let title: String
@@ -142,6 +127,7 @@ enum LocalPineEngine {
         let plots: [PinePlot]
     }
 
+    #if os(iOS)
     static func studyCatalog() async -> [StudyCatalogItem] {
         await withCheckedContinuation { cont in
             queue.async {
@@ -153,21 +139,7 @@ enum LocalPineEngine {
             }
         }
     }
-
-    static func computeStudy(id: String, period: Int, param2: Double? = nil, bars: [CoreBar]) async throws -> [[Double]] {
-        let barsPayload: [[String: Any]] = bars.map {
-            ["time": $0.time, "open": $0.open, "high": $0.high, "low": $0.low, "close": $0.close, "volume": $0.volume]
-        }
-        var reqObj: [String: Any] = ["id": id, "period": period, "bars": barsPayload]
-        if let param2 { reqObj["param2"] = param2 }
-        let raw = try callFFI(reqObj) { gd_study_compute($0) }
-        guard let obj = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
-              let series = obj["series"] as? [[String: Any]] else { return [] }
-        return series.map { s in
-            let vals = s["values"] as? [Any] ?? []
-            return vals.map { ($0 as? NSNumber)?.doubleValue ?? .nan }
-        }
-    }
+    #endif
 
     static func backtest(
         source: String,

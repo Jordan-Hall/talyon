@@ -1,7 +1,7 @@
 import DeskKit
 import SwiftUI
 
-/// A signal from the brand's gd-hub, drawn like the desk's signal card
+/// A signal from the brand's gd-hub, drawn like a signal card
 /// (docs/DESIGN.md, Signal card): direction and where it came from, the
 /// sentence, the stop and targets, then the channel's own words. There is no
 /// Place trade: the hub hands signals out, it does not trade them.
@@ -37,7 +37,7 @@ struct HubSignalCard: View {
 }
 
 /// The hub's signals as a list: in the Signals inbox, and on its own for a
-/// phone signed in to the brand without a desk.
+/// phone signed in to the brand.
 struct HubSignalsSection: View {
     @EnvironmentObject private var hub: HubModel
 
@@ -52,22 +52,5 @@ struct HubSignalsSection: View {
                 HubSignalCard(signal: s, brand: hub.brandName)
             }
         }
-    }
-}
-
-struct HubSignalsPage: View {
-    @EnvironmentObject private var hub: HubModel
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
-                Text("Signals: \(hub.streamLine)").textRole(.bodyS).foregroundStyle(Theme.textMuted)
-                HubSignalsSection()
-            }
-            .padding(Theme.Space.l)
-        }
-        .background(Theme.background)
-        .navigationTitle("Signals")
-        .refreshable { await hub.catchUp() }
     }
 }

@@ -8,7 +8,7 @@ Write custom **order-flow indicators and executable strategies** in clean TypeSc
 - Non-repainting by construction: a script only sees closed bars.
 - Order-flow inputs alongside OHLCV.
 - Strategies emit `signal.buy/sell/exit`, which go through the Research Gate before anything trades.
-- MIT licensed; the same engine runs in Rust, WASM and the hub's MCP server.
+- Licensed under MIT + NO CLAUDE (MITNC-1.0); the same engine runs in Rust, WASM and the hub's MCP server.
 
 ## Editor & AI Autocomplete
 

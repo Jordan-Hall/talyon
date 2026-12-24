@@ -5,6 +5,7 @@ import com.golddesk.mobile.chart.Drawing
 import com.golddesk.mobile.chart.Pt
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -21,13 +22,33 @@ import kotlinx.serialization.json.put
  */
 object ChartWorkspaceMerge {
     private val TOKEN_KEYS = setOf("indicators", "sub_charts")
+    const val VOLUME_BOX = "chart_volume_box"
+    const val STUDY_BOXES = "chart_study_boxes"
+    const val TRADE_BAR = "chart_trade_bar"
+    const val HIDDEN = "chart_hidden"
+    const val SHOW = "chart_show"
+    const val STUDY_VALUES = "chart_study_settings"
+    const val PINE_OFF = "pine_off"
 
-    fun merge(base: JsonObject?, local: JsonObject, remote: JsonObject): JsonObject = buildJsonObject {
+    fun merge(base: JsonObject?, local: JsonObject, remote: JsonObject): JsonObject {
+        val out = settings(base, local, remote)
+        val mine = local[PINE_OFF] ?: return out
+        // Last: a script on the chart, here or elsewhere, is not on the shelf too.
+        val shelf = shelf(base?.get(PINE_OFF), mine, remote[PINE_OFF], (out["pine_scripts"] as? JsonArray).orEmpty().mapNotNull(PineShelf::id).toSet())
+        return if (shelf == null) out else JsonObject(out + (PINE_OFF to shelf))
+    }
+
+    private fun settings(base: JsonObject?, local: JsonObject, remote: JsonObject): JsonObject = buildJsonObject {
         for ((k, v) in remote) put(k, v)
         for ((k, mine) in local) {
             val theirs = remote[k]
             val was = base?.get(k)
             when {
+                k == PINE_OFF -> {}
+                k == VOLUME_BOX || k == TRADE_BAR -> place(was, mine, theirs)?.let { put(k, it) }
+                k == STUDY_BOXES || k == SHOW -> byName(was, mine, theirs)?.let { put(k, it) }
+                k == STUDY_VALUES -> values(was, mine, theirs)?.let { put(k, it) }
+                k == HIDDEN -> names(was, mine, theirs)?.let { put(k, it) }
                 theirs == null -> put(k, mine)
                 was == null || was == mine -> put(k, theirs)
                 k in TOKEN_KEYS -> put(k, tokens(was, mine, theirs))
@@ -35,6 +56,64 @@ object ChartWorkspaceMerge {
                 else -> put(k, mine)
             }
         }
+    }
+
+    /** Null and a missing key both mean the standard place, so neither may bring back a box that was put away. */
+    private fun place(was: JsonElement?, mine: JsonElement, theirs: JsonElement?): JsonElement? = when {
+        was == null -> theirs ?: mine.takeIf { it !is JsonNull }
+        was == mine -> theirs
+        mine is JsonNull && theirs == null -> null
+        else -> mine
+    }
+
+    /** Name by name: only the ones changed here since [was] are laid over theirs. */
+    private fun byName(was: JsonElement?, mine: JsonElement, theirs: JsonElement?): JsonElement? {
+        val here = (mine as? JsonObject).orEmpty()
+        val there = (theirs as? JsonObject).orEmpty()
+        val out = LinkedHashMap(there)
+        if (was == null) for ((k, v) in here) out.putIfAbsent(k, v)
+        else {
+            val before = (was as? JsonObject).orEmpty()
+            for (k in before.keys + here.keys) if (before[k] != here[k]) here[k]?.let { out[k] = it } ?: out.remove(k)
+        }
+        return if (out == there) theirs else JsonObject(out)
+    }
+
+    /** Study by study, and in each one setting by setting: two lengths changed on two devices are both kept. */
+    private fun values(was: JsonElement?, mine: JsonElement, theirs: JsonElement?): JsonElement? {
+        val here = (mine as? JsonObject).orEmpty(); val there = (theirs as? JsonObject).orEmpty(); val before = (was as? JsonObject).orEmpty()
+        val none = JsonObject(emptyMap())
+        val out = LinkedHashMap(there)
+        for (k in before.keys + here.keys) {
+            if (was == null) { here[k]?.let { out.putIfAbsent(k, it) }; continue }
+            if (before[k] == here[k]) continue
+            val parts = listOf(before[k], here[k], there[k])
+            val one = if (parts.all { it == null || it is JsonObject }) byName(before[k] ?: none, here[k] ?: none, there[k]).takeIf { (it as? JsonObject)?.isEmpty() != true } else here[k]
+            if (one == null) out.remove(k) else out[k] = one
+        }
+        return if (out == there) theirs else JsonObject(out)
+    }
+
+    /** Hidden here and hidden elsewhere are both kept; anything that is not a list counts as an empty one. */
+    private fun names(was: JsonElement?, mine: JsonElement, theirs: JsonElement?): JsonElement? {
+        val here = (mine as? JsonArray) ?: JsonArray(emptyList())
+        val there = (theirs as? JsonArray) ?: JsonArray(emptyList())
+        val out = if (was == null) JsonArray((there + here).distinct()) else list((was as? JsonArray) ?: JsonArray(emptyList()), here, there)
+        return if (out.toSet() == there.toSet()) theirs else out
+    }
+
+    /** Newest first, so what was taken off here goes on top and the oldest is the one that falls off the end. */
+    private fun shelf(was: JsonElement?, mine: JsonElement, theirs: JsonElement?, onChart: Set<String>): JsonElement? {
+        fun key(v: JsonElement): Any = PineShelf.id(v) ?: v
+        val before = (was as? JsonArray).orEmpty().associateBy(::key)
+        val here = (mine as? JsonArray).orEmpty().associateBy(::key)
+        val there = (theirs as? JsonArray).orEmpty()
+        val known = there.map(::key).toSet()
+        val added = here.filter { (k, v) -> k !in known && before[k] != v }.values
+        val kept = there.filter { key(it) !in before || key(it) in here }
+            .map { v -> here[key(v)]?.takeIf { was != null && before[key(v)] != it } ?: v }
+        val out = (added + kept).filter { PineShelf.id(it) !in onChart }.take(PineShelf.MAX)
+        return if (out == there) theirs else JsonArray(out)
     }
 
     private fun split(v: JsonElement) = JsonArray(

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Talyon
+Comment=Charts, orders and trading rules for your MT5 and paper accounts
+Exec=talyon-desktop
+Icon=com.talyon.desktop
+Categories=Office;Finance;
+Terminal=false
+StartupWMClass=com.talyon.desktop

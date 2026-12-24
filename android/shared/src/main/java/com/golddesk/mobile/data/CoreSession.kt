@@ -20,6 +20,10 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 class CoreSession(val client: CoreClient, private val scope: CoroutineScope, private val notify: (String) -> Unit) {
     var state by mutableStateOf<CoreState?>(null); private set
+    /** Set when this is a paper account: pretend money, and no broker behind it. */
+    val paper: LocalDesk? get() = client.desk
+    /** Which account this is right now, for an order to be held against; null until it has answered. */
+    val accountKey: String? get() = paper?.key ?: state?.takeIf { it.login > 0 }?.let { "mt5:${it.login}@${it.server}" }
     /**
      * Latest price per symbol. Each symbol is its own state, so a tick
      * redraws only what shows that symbol: one map for all of them redrew

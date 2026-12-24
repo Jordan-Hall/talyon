@@ -45,7 +45,9 @@ enum class IssueAction(val label: String, val busyLabel: String) {
  * it can be closed, and stays closed until the key changes (a new price, a new
  * market close); without one it goes only when it is put right.
  */
-data class DeskIssue(val tone: Tone, val title: String, val detail: String, val action: IssueAction? = null, val closeKey: String? = null)
+data class DeskIssue(val tone: Tone, val title: String, val detail: String, val action: IssueAction? = null, val closeKey: String? = null,
+    /** Tapping it opens Accounts, where it is put right (arm, or another account). */
+    val opensAccounts: Boolean = false)
 
 /**
  * Everything wrong with the desk, worst first. Pure, so every rule here is
@@ -67,13 +69,22 @@ fun deskIssues(
     val out = ArrayList<DeskIssue>()
     val engine = state.engine
     if (!connected) out += DeskIssue(Tone.ALARM, "Account not answering", "These are the last values it sent. Trade changes wait until it reconnects.")
-    if (!engine.transportUp) out += DeskIssue(Tone.ALARM, "Broker link down", "Orders cannot reach MT5. It keeps retrying; stops already at the broker still hold.")
+    if (!engine.transportUp) {
+        val reason = engine.brokerError?.let(ArmWords::cleanBrokerError)?.takeIf { it.isNotEmpty() }
+        val title = if (reason != null && reason.contains("login refused", ignoreCase = true)) "Broker login refused" else "Broker link down"
+        val detail = if (reason != null) "${reason.trimEnd('.')}. Tap to check the account or log in again."
+            else "Orders cannot reach MT5. It keeps retrying; stops already at the broker still hold."
+        out += DeskIssue(Tone.ALARM, title, detail, opensAccounts = true)
+    }
     // The desk went back to the connection it was on; that is never silent.
     engine.transportNotice?.takeIf { it.isNotBlank() }?.let { out += DeskIssue(Tone.CAUTION, "Connection change undone", it) }
     if (engine.uncertain.isNotEmpty()) {
         val n = engine.uncertain.size
         out += DeskIssue(Tone.CAUTION, "$n command${if (n == 1) "" else "s"} not confirmed", "The broker has not said whether ${if (n == 1) "it" else "they"} went through. Check the trade before sending it again.", IssueAction.CHECK_AGAIN)
     }
+    // Ahead of a trade without a stop: a stop is the trader's own choice, so that one is common and must not cover this.
+    if (!engine.armed && (state.positions.isNotEmpty() || state.orders.isNotEmpty()))
+        out += DeskIssue(Tone.CAUTION, "Disarmed with trades open", "Breakeven, trailing and take-profit steps are paused. Stops at the broker still hold. Tap to arm.", opensAccounts = true)
     for (p in state.positions.filter { it.sl <= 0.0 }) {
         out += DeskIssue(Tone.CAUTION, "No stop on ${label(p.symbol)} #${p.ticket}", "Nothing at the broker limits this loss. Open Trades and set a stop.")
     }
@@ -97,13 +108,8 @@ fun deskIssues(
             "Your broker stops still hold.", closeKey = "closed:$names:$opens",
         )
     }
-    if (!engine.armed) {
-        out += if (state.positions.isNotEmpty() || state.orders.isNotEmpty()) {
-            DeskIssue(Tone.CAUTION, "Disarmed with trades open", "Breakeven, trailing and take-profit steps are paused. Stops at the broker still hold. Tap to arm.")
-        } else {
-            DeskIssue(Tone.OK, "Disarmed · nothing trades on its own", "Tap to arm.")
-        }
-    }
+    if (!engine.armed && state.positions.isEmpty() && state.orders.isEmpty())
+        out += DeskIssue(Tone.OK, "Disarmed · nothing trades on its own", "Tap to arm.", opensAccounts = true)
     return out.sortedByDescending { it.tone.ordinal }
 }
 

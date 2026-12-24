@@ -11,7 +11,7 @@ import org.junit.Test
 class SettingsWordsTest {
     @Test fun thePagesAreNamedInOrder() {
         assertEquals(
-            listOf("Account", "Trading", "Chart", "Order flow data", "Notifications", "Appearance", "App updates", "AI and voice", "Offline voice", "Widgets", "About"),
+            listOf("Account settings", "Trading settings", "Chart defaults", "Order flow data", "Notifications", "Appearance", "Updates", "AI and voice", "Offline voice", "Widgets", "About"),
             SettingsPage.entries.drop(1).map { it.title },
         )
     }
@@ -28,10 +28,10 @@ class SettingsWordsTest {
     }
 
     @Test fun trading() {
-        assertEquals("One-click on · 0.01 lots", SettingsWords.trading(true, QuickTradeDefaults(), null))
-        assertEquals("One-click off · Risk 0.5% a trade · Risk cap 5%",
+        assertEquals("1-click on · 0.01 lots", SettingsWords.trading(true, QuickTradeDefaults(), null))
+        assertEquals("1-click off · Risk 0.5% a trade · Risk cap 5%",
             SettingsWords.trading(false, QuickTradeDefaults(mode = "percent"), Protections(accountRiskCapPct = 5.0)))
-        assertEquals("One-click on · Risk 5 a trade · No risk cap",
+        assertEquals("1-click on · Risk 5 a trade · No risk cap",
             SettingsWords.trading(true, QuickTradeDefaults(mode = "cash"), Protections(accountRiskCapPct = 0.0)))
     }
 

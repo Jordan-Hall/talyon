@@ -23,7 +23,7 @@ public enum HubTelegramConfiguration {
             guard let expected = Int64(expectedVersion), expected >= 0, String(expected) == expectedVersion,
                   version > expected else { throw HubError(status: 502, message: "The Telegram save is unconfirmed. Refresh before reviewing again.") }
         }
-        return try JSONSerialization.data(withJSONObject: ["username": value.username as Any? ?? NSNull(), "groups": groups, "version": value.version], options: [.sortedKeys])
+        return try JSONSerialization.data(withJSONObject: ["username": value.username as Any? ?? NSNull(), "groups": groups, "version": value.version] as [String: Any], options: [.sortedKeys])
     }
 
     public static func request(tokenAction: String, token: String, groups: String) throws -> Data {

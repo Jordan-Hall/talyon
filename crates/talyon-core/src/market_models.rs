@@ -550,6 +550,9 @@ pub struct AiTradeDecision {
     pub top_drivers: Vec<FeatureDriver>,
     pub discipline: DisciplineAudit,
     pub explanation: String,
+    /// How long the model or rule behind this was trained to hold a trade.
+    #[serde(default)]
+    pub hold_minutes: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1587,10 +1590,79 @@ pub fn builtin_verified_rules() -> Vec<DiscoveredRule> {
     ]
 }
 
+/// Ordered candidate directories containing Talyon's verified AI model assets
+/// (`manifest.json`, `nexus_router.json`, `trade_lm.json`, `markets/*.json`, `futures/*.json`).
+///
+/// Priority:
+/// 1. Explicit `TALYON_MODELS_DIR` or `GD_MODELS_DIR` environment variable
+/// 2. `data/models` (working directory)
+/// 3. `web/public/models` (bundled verified models in the repository/workspace)
+/// 4. Workspace-relative `../../data/models` and `../../web/public/models` (for tests/binaries run from crate subdirs)
+#[cfg(not(target_arch = "wasm32"))]
+pub fn candidate_models_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::with_capacity(6);
+    if let Ok(dir) = std::env::var("TALYON_MODELS_DIR").or_else(|_| std::env::var("GD_MODELS_DIR")) {
+        let trimmed = dir.trim();
+        if !trimmed.is_empty() {
+            dirs.push(std::path::PathBuf::from(trimmed));
+        }
+    }
+    for rel in ["data/models", "web/public/models"] {
+        let p = std::path::PathBuf::from(rel);
+        if !dirs.contains(&p) {
+            dirs.push(p);
+        }
+    }
+    let manifest_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for rel in ["data/models", "web/public/models"] {
+        let p = manifest_root.join(rel);
+        if !dirs.contains(&p) {
+            dirs.push(p);
+        }
+    }
+    dirs
+}
+
+/// Resolve the active models directory: honors explicit `TALYON_MODELS_DIR`/`GD_MODELS_DIR`
+/// first, then falls back cleanly to whichever of `data/models` or bundled `web/public/models`
+/// exists on disk.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn resolve_models_dir() -> std::path::PathBuf {
+    if let Ok(dir) = std::env::var("TALYON_MODELS_DIR").or_else(|_| std::env::var("GD_MODELS_DIR")) {
+        let trimmed = dir.trim();
+        if !trimmed.is_empty() {
+            return std::path::PathBuf::from(trimmed);
+        }
+    }
+    let candidates = candidate_models_dirs();
+    for dir in &candidates {
+        if dir.is_dir() {
+            return dir.clone();
+        }
+    }
+    std::path::PathBuf::from("web/public/models")
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_per_market_model(models_dir: &Path, symbol: &str) -> Option<Arc<PerMarketModel>> {
     let sym = normalize_symbol(symbol);
-    MARKET_MODELS.get(&models_dir.join("markets").join(format!("{sym}.json")))
+    let primary = models_dir.join("markets").join(format!("{sym}.json"));
+    if let Some(m) = MARKET_MODELS.get(&primary) {
+        return Some(m);
+    }
+    // If the caller passed a default/non-existent dir, fall back cleanly to bundled candidates
+    // only when no explicit env override was provided.
+    if std::env::var("TALYON_MODELS_DIR").is_err() && std::env::var("GD_MODELS_DIR").is_err() {
+        for dir in candidate_models_dirs() {
+            if dir == models_dir {
+                continue;
+            }
+            if let Some(m) = MARKET_MODELS.get(&dir.join("markets").join(format!("{sym}.json"))) {
+                return Some(m);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -2103,8 +2175,13 @@ pub fn compile_deterministic_strategy(rule: &DiscoveredRule) -> DeterministicStr
     }
 }
 
-/// Evaluate a symbol using per-market 7-TF models + verified discovered rules + global fallback,
-/// then pass the result through Market-Structure Exits & the Discipline Gate.
+#[cfg(not(target_arch = "wasm32"))]
+fn hold_minutes(bars: usize, candle_minutes: u32) -> u32 {
+    u32::try_from(bars)
+        .unwrap_or(u32::MAX)
+        .saturating_mul(candle_minutes)
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn no_model_gate() -> EvidenceGate {
     EvidenceGate {
@@ -2114,6 +2191,8 @@ fn no_model_gate() -> EvidenceGate {
     }
 }
 
+/// Evaluate a symbol using per-market 7-TF models + verified discovered rules + global fallback,
+/// then pass the result through Market-Structure Exits & the Discipline Gate.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn decide_trade(
     models_dir: &Path,
@@ -2158,6 +2237,7 @@ pub fn decide_trade(
             top_drivers: Vec::new(),
             discipline: audit,
             explanation: "Waiting for at least 25 closed candles to build strictly causal 7-timeframe structure.".into(),
+            hold_minutes: 0,
         };
     };
 
@@ -2185,6 +2265,7 @@ pub fn decide_trade(
         gate_p,
         gate_g,
         model_gate,
+        model_hold,
     ) = {
         let spread_in_scale = tick
             .filter(|t| t.ask > t.bid && scale_base > 0.0)
@@ -2208,6 +2289,7 @@ pub fn decide_trade(
                 mm.gate_prob,
                 mm.gate_gap,
                 mm.gate(),
+                hold_minutes(mm.horizon_bars, mm.decision_tf_min),
             )
         });
         let global_choice = || {
@@ -2243,6 +2325,8 @@ pub fn decide_trade(
                             tm.baseline_logloss,
                             tm.walk_forward.as_ref(),
                         ),
+                        // tools/train_gpu.py: 16 five-minute candles, or 16 hourly ones.
+                        hold_minutes(16, if prof == "scalp" { 5 } else { 60 }),
                     )
                 } else {
                     (
@@ -2257,6 +2341,7 @@ pub fn decide_trade(
                         0.45,
                         0.08,
                         no_model_gate(),
+                        0,
                     )
                 }
             } else {
@@ -2272,6 +2357,7 @@ pub fn decide_trade(
                     0.45,
                     0.08,
                     no_model_gate(),
+                    0,
                 )
             }
         };
@@ -2293,6 +2379,7 @@ pub fn decide_trade(
     let mut active_sl_mult = sl_mult;
     let mut active_tp_mult = tp_mult;
     let mut matched_rule_text = None;
+    let mut hold_minutes = model_hold;
 
     if let Some(ref rule) = matched_rule {
         raw_signal = if rule.side.eq_ignore_ascii_case("LONG") {
@@ -2303,6 +2390,7 @@ pub fn decide_trade(
         confidence = rule.unseen_wr.max(0.52);
         active_sl_mult = rule.sl_mult;
         active_tp_mult = rule.tp_mult;
+        hold_minutes = self::hold_minutes(rule.horizon_bars, rule.decision_tf_min);
         matched_rule_text = Some(format!(
             "[{} {} | Unseen 2026 PF {:.2}, {:+.1}R] IF {}",
             rule.horizon_tag, rule.side, rule.unseen_pf, rule.unseen_net_r, rule.rule_text
@@ -2375,6 +2463,10 @@ pub fn decide_trade(
                 discipline.checklist.len()
             )
         }
+    } else if model_used == "none" {
+        format!(
+            "WAIT on {sym}: there is no trained model for this market yet, so it gives no calls. The chart levels below are for information."
+        )
     } else if !model_gate.pass {
         format!(
             "WAIT on {sym}: the {model_used} model is research-only and may not call trades — it {}. Buy {:.1}% / Sell {:.1}% / Flat {:.1}% shown for information.",
@@ -2436,7 +2528,59 @@ pub fn decide_trade(
         top_drivers: drivers,
         discipline,
         explanation,
+        hold_minutes,
     }
+}
+
+/// The same decision with nobody's own limits in it: the AI's own call, for its track record.
+/// One person's losing run or loose limits must not change what the AI is recorded as saying.
+pub fn without_personal_limits(mut d: AiTradeDecision) -> AiTradeDecision {
+    let sl_valid = d.entry > 0.0 && d.stop_loss > 0.0 && d.take_profit > 0.0;
+    d.discipline = evaluate_discipline(
+        &DisciplineConfig::default(),
+        &d.raw_signal,
+        d.spread_r,
+        d.rr,
+        sl_valid,
+    );
+    d.action = if d.discipline.allow_execution {
+        d.raw_signal.clone()
+    } else {
+        "WAIT".into()
+    };
+    d
+}
+
+/// How close to a high-impact release the AI gives no call, the same as the engine's own review.
+pub const NEWS_HOLD_SECS: f64 = 300.0;
+
+/// Turn a call into WAIT within five minutes of a high-impact release that moves its market.
+/// With no calendar the call stands and says the news could not be checked.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn hold_for_news(
+    mut d: AiTradeDecision,
+    calendar: Option<&crate::calendar::Calendar>,
+    now_secs: f64,
+) -> AiTradeDecision {
+    if d.action != "BUY" && d.action != "SELL" {
+        return d;
+    }
+    let Some(cal) = calendar else {
+        d.explanation
+            .push_str(" The news calendar could not be read, so check for big releases yourself.");
+        return d;
+    };
+    let near = cal
+        .minutes_to(&d.symbol, true, now_secs)
+        .is_some_and(|minutes| minutes * 60.0 <= NEWS_HOLD_SECS);
+    if near {
+        let why = "High-impact news for this market is within 5 minutes.".to_string();
+        d.explanation = format!("WAIT on {}: {why} The model leaned {}.", d.symbol, d.action);
+        d.action = "WAIT".into();
+        d.discipline.allow_execution = false;
+        d.discipline.blocks.push(why);
+    }
+    d
 }
 
 /// Detect a known trading symbol mentioned in a plain-English user question.
@@ -2822,6 +2966,43 @@ mod tests {
     }
 
     #[test]
+    fn a_call_is_held_back_around_big_news_for_its_market() {
+        let call = |symbol: &str| {
+            let cfg = DisciplineConfig::default();
+            let mut d = decide_trade(Path::new("none"), symbol, "auto", &[], None, &cfg);
+            d.action = "BUY".into();
+            d.discipline.allow_execution = true;
+            d
+        };
+        let cal = crate::calendar::Calendar {
+            events: vec![crate::calendar::Event {
+                name: "CPI".into(),
+                currency: "USD".into(),
+                importance: "high".into(),
+                timestamp: 1_000.0,
+                ..Default::default()
+            }],
+            updated_ts: 0.0,
+        };
+        for now in [701.0, 1_000.0, 1_299.0] {
+            let d = hold_for_news(call("XAUUSD"), Some(&cal), now);
+            assert_eq!(d.action, "WAIT", "{now}");
+            assert!(!d.discipline.allow_execution);
+        }
+        assert_eq!(
+            hold_for_news(call("XAUUSD"), Some(&cal), 600.0).action,
+            "BUY"
+        );
+        assert_eq!(
+            hold_for_news(call("EURGBP"), Some(&cal), 1_000.0).action,
+            "BUY"
+        );
+        let blind = hold_for_news(call("XAUUSD"), None, 1_000.0);
+        assert_eq!(blind.action, "BUY");
+        assert!(blind.explanation.contains("could not be read"));
+    }
+
+    #[test]
     fn a_model_that_failed_unseen_data_only_waits() {
         let tmp = std::env::temp_dir().join(format!("mm-gate-{}", std::process::id()));
         let bars = synth_bars(240);
@@ -2835,6 +3016,36 @@ mod tests {
         write_model(&tmp, "USDCAD", 66, 1.13, 5.1);
         let d = decide_trade(&tmp, "USDCAD", "auto", &bars, None, &cfg);
         assert_eq!(d.raw_signal, "BUY");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn the_ais_own_call_ignores_the_askers_losing_run() {
+        let tmp = std::env::temp_dir().join(format!("mm-own-{}", std::process::id()));
+        write_model(&tmp, "USDCAD", 66, 1.13, 5.1);
+        let mut mine = DisciplineConfig {
+            current_consecutive_losses: 9,
+            min_rr: 0.0,
+            ..DisciplineConfig::default()
+        };
+        let bars = synth_bars(240);
+        let d = decide_trade(&tmp, "USDCAD", "auto", &bars, None, &mine);
+        let plain = decide_trade(
+            &tmp,
+            "USDCAD",
+            "auto",
+            &bars,
+            None,
+            &DisciplineConfig::default(),
+        );
+        assert_eq!((d.raw_signal.as_str(), d.action.as_str()), ("BUY", "WAIT"));
+        assert_eq!(without_personal_limits(d.clone()).action, plain.action);
+        // Nor does loosening the limits turn a held call into one.
+        mine.current_consecutive_losses = 0;
+        let mut wide = decide_trade(&tmp, "USDCAD", "auto", &bars, None, &mine);
+        wide.spread_r = 5.0;
+        assert_eq!(without_personal_limits(wide).action, "WAIT");
+        assert!(d.hold_minutes >= 15, "{}", d.hold_minutes);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

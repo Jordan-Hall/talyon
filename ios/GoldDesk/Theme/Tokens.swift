@@ -65,7 +65,7 @@ public enum Tokens {
 
     /// Never shown by colour alone: always with a sign and an arrow or a word.
     public enum Direction {
-        public static let standardDark = DirectionTokens(up: 0x3FBF7F, down: 0xE0524F)
+        public static let standardDark = DirectionTokens(up: 0x3FBF7F, down: 0xEC635E)
         public static let standardLight = DirectionTokens(up: 0x087C59, down: 0xB93838)
         public static let colourBlindDark = DirectionTokens(up: 0x4C92F2, down: 0xF0902F)
         public static let colourBlindLight = DirectionTokens(up: 0x1D5FC1, down: 0xA84B00)

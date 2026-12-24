@@ -60,6 +60,8 @@ import com.golddesk.mobile.data.Prefs
 fun StudySettingsPanel(key: String, model: ChartModel, prefs: Prefs, onBack: () -> Unit) {
     fun save(next: StudySettings) { model.studies = next; prefs.studySettings = next; model.touch() }
     fun setLevels(next: LevelChoice) { model.levels = next; prefs.chartLevels = next; model.touch() }
+    val lengths = com.golddesk.mobile.chart.StudyTarget.parse(key)
+    if (lengths != null) { LengthsPanel(lengths, model, prefs, onBack); return }
     Column(Modifier.fillMaxWidth()) {
         TextButton(onClick = onBack) { Text("‹ Back to studies") }
         Text(StudyKeys.titleOf(key), style = MaterialTheme.typography.titleMedium)
@@ -228,6 +230,65 @@ private fun ZonesPanel(model: ChartModel, prefs: Prefs, save: (StudySettings) ->
 
 private fun standardArgb(c: Color): Long =
     (0xFFL shl 24) or ((c.red * 255 + 0.5f).toInt().toLong() shl 16) or ((c.green * 255 + 0.5f).toInt().toLong() shl 8) or (c.blue * 255 + 0.5f).toInt().toLong()
+
+// ---- lengths, the same on every device ---
+
+@Composable
+private fun LengthsPanel(start: com.golddesk.mobile.chart.StudyTarget, model: ChartModel, prefs: Prefs, onBack: () -> Unit) {
+    val values = com.golddesk.mobile.chart.StudyValues
+    // Its length can be part of its name, so the name changes with it.
+    var target by remember(start) { mutableStateOf(start) }
+    val spec = values.specOf(target.key, model.studyCatalogue)
+    fun save(next: com.golddesk.mobile.chart.StudyValues.Shown) {
+        model.indicators = next.indicators; prefs.indicators = Indicator.serialise(next.indicators)
+        model.subCharts = next.subCharts; prefs.subCharts = com.golddesk.mobile.chart.SubChart.serialise(next.subCharts)
+        model.studyValues = next.values; prefs.chartStudyValues = if (next.values.isEmpty()) "" else next.values.toString()
+        model.touch()
+    }
+    fun now() = com.golddesk.mobile.chart.StudyValues.Shown(model.indicators, model.subCharts, model.studyValues)
+    Column(Modifier.fillMaxWidth()) {
+        TextButton(onClick = onBack) { Text("‹ Back to studies") }
+        Text(when (target.key) {
+            values.BOLLINGER -> "Bollinger bands"
+            else -> model.studyCatalogue.firstOrNull { it.key == target.key }?.name ?: target.key.uppercase()
+        }, style = MaterialTheme.typography.titleMedium)
+        if (spec == null) { Text("Its settings can be changed once the engine has answered.", style = MaterialTheme.typography.bodyMedium); return@Column }
+        Text("Saved with your chart, so your other devices draw it the same.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        fun set(name: String, v: kotlinx.serialization.json.JsonPrimitive): Boolean {
+            val next = values.change(now(), target, spec, name, v) ?: return false
+            save(next)
+            if (name == "period" && target.period != null) target = target.copy(period = values.plain(v).toIntOrNull())
+            return true
+        }
+        for (f in values.fields(spec, values.own(model.studyValues, target))) when {
+            f.onOff -> SettingSwitch(f.label, f.value.content == "true", { set(f.name, kotlinx.serialization.json.JsonPrimitive(it)) })
+            f.options.isNotEmpty() -> { SectionLabel(f.label); Choices(f.options.map { it to it.replaceFirstChar { c -> c.uppercase() } }, f.value.content) { set(f.name, kotlinx.serialization.json.JsonPrimitive(it)) } }
+            else -> LengthField(f, Modifier.fillMaxWidth().padding(top = 6.dp)) { set(f.name, it) }
+        }
+        ResetButton { save(values.reset(now(), target, spec)); if (target.period != null) target = target.copy(period = (spec["period"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()) }
+    }
+}
+
+/** Takes what the study can use as it is typed; anything else is marked and changes nothing. */
+@Composable
+private fun LengthField(f: com.golddesk.mobile.chart.StudyField, modifier: Modifier, onValue: (kotlinx.serialization.json.JsonPrimitive) -> Boolean) {
+    val shown = com.golddesk.mobile.chart.StudyValues.plain(f.value)
+    var text by remember(f.name) { mutableStateOf(shown) }
+    var bad by remember(f.name) { mutableStateOf(false) }
+    fun read(s: String): Number? = if (f.fraction) com.golddesk.mobile.data.TypedNumber.read(s) else s.toIntOrNull()
+    // Set from elsewhere, as by the reset or another device: that is what it is now.
+    androidx.compose.runtime.LaunchedEffect(shown) { if (read(text)?.toDouble() != shown.toDoubleOrNull()) { text = shown; bad = false } }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { v ->
+            text = v.filter { it.isDigit() || f.fraction && it in ".," }.take(6)
+            bad = read(text)?.let { !onValue(kotlinx.serialization.json.JsonPrimitive(it)) } ?: true
+        },
+        label = { Text(f.label) }, singleLine = true, isError = bad,
+        supportingText = { Text(if (f.fraction) "Above 0, up to 100" else "A whole number up to 500") },
+        keyboardOptions = KeyboardOptions(keyboardType = if (f.fraction) KeyboardType.Decimal else KeyboardType.Number), modifier = modifier,
+    )
+}
 
 // ---- averages ------------------------------------------------------------
 

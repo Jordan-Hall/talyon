@@ -94,6 +94,75 @@ pub fn history_json(body: &[u8], symbol: &str) -> Result<String> {
     project(symbol, bars.into_values())
 }
 
+/// `(utc seconds, open, high, low, close, ticks)`.
+type Framed = (i64, f64, f64, f64, f64, f64);
+
+/// Minutes, oldest first, joined into candles of `frame` seconds on the broker's clock.
+fn framed(
+    minutes: impl IntoIterator<Item = Bar>,
+    frame: i64,
+    offset_seconds: i64,
+) -> Result<Vec<Framed>> {
+    let mut bars: Vec<Framed> = Vec::new();
+    for m in minutes {
+        if ![m.open, m.high, m.low, m.close]
+            .iter()
+            .all(|v| v.is_finite())
+        {
+            return Err(ProtocolError::new("native candle prices invalid"));
+        }
+        let start = m.time.div_euclid(frame) * frame - offset_seconds;
+        let high = m.high.max(m.open).max(m.close);
+        let low = m.low.min(m.open).min(m.close);
+        let ticks = m.tick_volume as f64;
+        match bars.last_mut().filter(|b| b.0 == start) {
+            Some(b) => {
+                *b = (
+                    start,
+                    b.1,
+                    b.2.max(high),
+                    b.3.min(low),
+                    m.close,
+                    b.5 + ticks,
+                )
+            }
+            None => bars.push((start, m.open, high, low, m.close, ticks)),
+        }
+    }
+    Ok(bars)
+}
+
+/// `{"oldest":server_seconds|null,"bars":[[utc_seconds,open,high,low,close,ticks],...]}`: one
+/// history answer built into candles of `frame` seconds, cut on the broker's own clock.
+/// `oldest` is where the next, earlier request starts from.
+pub fn chart_bars_json(
+    body: &[u8],
+    symbol: &str,
+    frame: i64,
+    offset_seconds: i64,
+) -> Result<String> {
+    valid_symbol(symbol)?;
+    if body.len() > 4 * 1024 * 1024 {
+        return Err(ProtocolError::new("native history packet exceeds 4 MiB"));
+    }
+    if !(60..=31 * 86_400).contains(&frame) || offset_seconds.abs() > 50_400 {
+        return Err(ProtocolError::new("chart frame is out of range"));
+    }
+    let mut minutes = BTreeMap::new();
+    for group in crate::bars::decode_bar_history_bounded(body, 50_000)? {
+        if group.symbol != symbol {
+            return Err(ProtocolError::new(
+                "native history response symbol mismatch",
+            ));
+        }
+        minutes.extend(group.bars.into_iter().map(|bar| (bar.time, bar)));
+    }
+    let oldest = minutes.keys().next().copied();
+    let bars = framed(minutes.into_values(), frame, offset_seconds)?;
+    serde_json::to_string(&serde_json::json!({"oldest": oldest, "bars": bars}))
+        .map_err(|_| ProtocolError::new("native history serialization failed"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,6 +205,30 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn minutes_join_into_candles_on_the_broker_s_clock() {
+        let minute = |time, open, close| Bar {
+            time,
+            open,
+            high: open + 1.0,
+            low: close - 1.0,
+            close,
+            tick_volume: 2,
+            real_volume: 0,
+            spread: 0,
+        };
+        // Two hours ahead of UTC: the broker's midnight is 22:00.
+        let day = 86_400;
+        let rows = [
+            minute(day - 60, 1.0, 2.0),
+            minute(day, 3.0, 4.0),
+            minute(day + 60, 5.0, 6.0),
+        ];
+        let out = framed(rows, day, 7_200).unwrap();
+        assert_eq!(out[0], (-7_200, 1.0, 2.0, 1.0, 2.0, 2.0));
+        assert_eq!(out[1], (day - 7_200, 3.0, 6.0, 3.0, 6.0, 4.0));
     }
 
     #[test]

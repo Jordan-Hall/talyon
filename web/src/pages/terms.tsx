@@ -2,6 +2,7 @@
 // Explains how closed trade metrics are strictly anonymised, normalised by currency &
 // lot size for transparent platform statistics, and how any member can opt out in 1 click.
 
+import { siteOf } from "../api/types";
 import { useApp } from "../app/context";
 import { Link } from "../app/router";
 import { Page } from "../ui/ui";
@@ -13,14 +14,14 @@ export function TermsPage() {
   return (
     <Page title="Terms & Anonymised Statistics">
       <p className="muted">
-        Effective for all {brand.name} web, mobile, and desktop trading workspaces.
+        Effective for all {siteOf(brand).name} web, mobile, and desktop trading workspaces.
       </p>
 
-      <DisclaimerText brand={brand.name} />
+      <DisclaimerText brand={siteOf(brand).name} />
 
       <h2>1. Risk Disclosure &amp; Platform Scope</h2>
       <p>
-        {brand.name} provides charting, risk calculators, trade execution routing,
+        {siteOf(brand).name} provides charting, risk calculators, trade execution routing,
         journalling, and monitoring tools. Nothing displayed in the platform
         constitutes regulated financial or investment advice. Leveraged trading
         in CFDs, forex, metals, indices, and crypto carries a high risk of losing
@@ -31,7 +32,7 @@ export function TermsPage() {
       <h2>2. Anonymised Platform Performance Statistics (Opt-Out Anytime)</h2>
       <p>
         To monitor platform reliability and publish transparent, verified
-        aggregate performance statistics for the community, {brand.name}{" "}
+        aggregate performance statistics for the community, {siteOf(brand).name}{" "}
         aggregates closed trade outcomes from opted-in accounts in strictly
         anonymised form:
       </p>
@@ -75,6 +76,13 @@ export function TermsPage() {
         you can download a complete JSON copy of everything held for your
         account or permanently erase your account and associated journal,
         charts, and linked account numbers.
+      </p>
+      <p id="connected-accounts">
+        If you connect Google, Facebook or X to sign in, we keep that
+        account&rsquo;s id and the email address, name or handle it shows us,
+        and use them only to sign you in. We never post for you or read
+        anything else. To delete them, open Sign-in and security and press
+        Disconnect; erasing your account deletes them too.
       </p>
 
       <div className="row-actions">

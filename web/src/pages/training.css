@@ -29,7 +29,7 @@
   margin: 0 0 0.35rem;
 }
 
-.tr-hero h1 {
+.tr-hero h2 {
   margin: 0 0 0.45rem;
   font-size: clamp(1.45rem, 2.5vw, 2rem);
   line-height: 1.2;
@@ -507,6 +507,11 @@
   gap: 1.15rem;
 }
 
+.tr-tools-grid h2 {
+  font-size: 1rem;
+  margin: 20px 0 6px;
+}
+
 .tr-form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
@@ -566,4 +571,19 @@
   padding: 0.75rem 0.9rem;
   border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
   border-radius: 10px;
+}
+
+.tr-cms-lesson {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0.85rem 0;
+  padding: 0.85rem;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  border-radius: 8px;
+}
+
+.tr-cms-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }

@@ -77,7 +77,7 @@ object Palette {
     var themeMode by mutableStateOf("system")
 
     private val Green = Color(0xFF3FBF7F)
-    private val Red = Color(0xFFE0524F)
+    private val Red = Color(0xFFEC635E)
     // Blue and orange: far apart in luminance as well as hue, so they separate
     // even when the hue difference is lost.
     private val Blue = Color(0xFF4C92F2)
@@ -241,15 +241,22 @@ private val dark = darkColorScheme(
     primaryContainer = Raised,
     onPrimaryContainer = Text,
     secondary = Muted,
+    // What is picked: the brand's gold, quiet enough to sit under white words.
+    secondaryContainer = Color(0xFF3A3120),
+    onSecondaryContainer = Text,
+    surfaceTint = Color.Transparent,
     background = Ink,
     onBackground = Text,
     surface = Panel,
     onSurface = Text,
     surfaceVariant = Raised,
     onSurfaceVariant = Muted,
+    surfaceContainerLowest = Ink,
+    surfaceContainerLow = Panel,
     surfaceContainer = Panel,
     surfaceContainerHigh = Raised,
-    error = Color(0xFFE0524F),
+    surfaceContainerHighest = Raised,
+    error = Color(0xFFEC635E),
     outline = Line,
     outlineVariant = Line,
 )
@@ -260,7 +267,11 @@ private val light = lightColorScheme(
     background = Color(0xFFFAFBFC),
     surface = Color(0xFFFFFFFF),
     surfaceVariant = Color(0xFFF1F4F7),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFFFFFF),
     surfaceContainer = Color(0xFFF7F9FB),
+    surfaceContainerHighest = Color(0xFFE8EDF2),
+    outlineVariant = Color(0xFFD5DAE1),
     surfaceContainerHigh = Color(0xFFF1F4F7),
     primaryContainer = Color(0xFFF4E8CD),
     onPrimaryContainer = Color(0xFF46310A),

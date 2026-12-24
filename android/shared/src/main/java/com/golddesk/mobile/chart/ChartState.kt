@@ -134,6 +134,11 @@ class ChartState(val series: BarSeries) {
     var subChartPx = 0f
     /** The panes' share of the chart, dragged by the divider above them. */
     var subChartFraction = 0.20f
+    /** What [count] panes take of a chart [height] tall: what the divider was dragged to, never more than half. */
+    fun panesPx(height: Float, count: Int): Float {
+        val most = (height * 0.55f).coerceAtLeast(0f)
+        return if (count <= 0 || most <= 0f) 0f else (height * subChartFraction * count).coerceIn(60f.coerceAtMost(most), most)
+    }
     val plotWidth: Float get() = max(1f, widthPx - priceAxisPx)
     val plotHeight: Float get() = max(1f, heightPx - timeAxisPx - subChartPx)
     /** Where the first sub-pane starts. */

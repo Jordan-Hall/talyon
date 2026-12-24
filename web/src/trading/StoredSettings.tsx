@@ -3,15 +3,17 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { array, num, object, unknownValue } from "../api/decode";
+import { array, num, object, unknownValue, withDefault } from "../api/decode";
 import { HubError } from "../api/http";
 import { jsonObjectDecoder, type Json } from "../api/trading";
 import { accountDecoder, type Account } from "../api/types";
 import { useApp } from "../app/context";
-import { ErrorNote, Notice, useSubmit } from "../ui/ui";
+import { ErrorNote, useSubmit } from "../ui/ui";
 import { RiskControls, riskPatch, validateRiskSettings, type RiskField } from "./risk-controls";
 
-const answer = object({ config: object({ version: num, settings: jsonObjectDecoder }) });
+const answer = object({ config: object({ version: num, settings: jsonObjectDecoder }), defaults: withDefault(jsonObjectDecoder, {}) });
+/** An account never set up starts from the usual settings, as it does in the apps. */
+const startFrom = ({ config, defaults }: ReturnType<typeof answer>): Saved => (Object.keys(config.settings).length ? config : { version: config.version, settings: defaults });
 const list = object({ accounts: array(accountDecoder) });
 type Saved = { version: number; settings: { [key: string]: Json } };
 
@@ -36,7 +38,7 @@ function Editor({ account }: { account: Account }) {
     hub
       .call(path, answer)
       .then((a) => {
-        if (live) setSaved(a.config);
+        if (live) setSaved(startFrom(a));
       })
       .catch(() => {
         if (live) setFailed(true);
@@ -53,7 +55,7 @@ function Editor({ account }: { account: Account }) {
     if (!saved || edits.size === 0) return;
     // Only what was changed here goes over the newest copy: another device may have saved meanwhile.
     for (let attempt = 0; ; attempt++) {
-      const now = (await hub.call(path, answer)).config;
+      const now = startFrom(await hub.call(path, answer));
       const settings = patched(now.settings);
       validateRiskSettings(settings);
       try {
@@ -86,13 +88,6 @@ function Editor({ account }: { account: Account }) {
       <p className="trading-muted" role="status">
         Loading settings…
       </p>
-    );
-  if (saved.version === 0 || Object.keys(saved.settings).length === 0)
-    return (
-      <Notice>
-        This account has no saved settings yet. Connect it once in the app on your phone or computer; its settings then
-        appear here.
-      </Notice>
     );
   return (
     <form onSubmit={submit}>

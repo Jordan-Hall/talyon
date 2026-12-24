@@ -8,7 +8,8 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 
 /**
- * The owner's own rules for [session]'s account, at the top of Trade management:
+ * The owner's own rules for [session]'s account, at the top of Trade management.
+ * On a paper account, the ones kept with that account:
  * the rulebook, read every 15 s, shown, and changed from here.
  */
 @Composable
@@ -19,16 +20,22 @@ internal fun RulebookSection(session: com.golddesk.mobile.data.CoreSession, onEr
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var busy by remember { mutableStateOf(false) }
     var book by remember(session) { mutableStateOf<com.golddesk.mobile.data.RulebookView?>(null) }
+    var unread by remember(session) { mutableStateOf<String?>(null) }
+    val paper = session.paper != null
     androidx.compose.runtime.LaunchedEffect(session) {
         while (true) {
             // An engine without the rulebook (older than 13 Nov, the desk until it is redeployed)
             // answers 404: the card stays away rather than showing an error every 15 s.
-            try { book = session.client.rulebook() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }
+            // A paper account that can't say what its rules are says so: orders are refused meanwhile.
+            try { book = if (paper) session.client.ownRulebook() else session.client.rulebook(); unread = null }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { if (paper) unread = (e as? com.golddesk.mobile.data.CoreError)?.detail?.ifBlank { null } ?: "This paper account's own rules could not be read right now." }
             nowMs = System.currentTimeMillis()
             com.golddesk.mobile.engine.visibleDelay(15_000)
         }
     }
-    val view = book ?: return
+    unread?.let { androidx.compose.material3.Text(it, color = WarnAmber, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium) }
+    val view = book ?: run { if (paper && unread == null) Hint("Reading this account's rules…"); return }
     val lossPct = state?.today?.lossLimitPct ?: 0.0
     RulebookCard(view, LossGuard.guard(state?.let { HomeWords.todayChange(it) }, state?.equity ?: 0.0, lossPct), lossPct > 0, nowMs, busy,
         onRemove = { id -> busy = true; scope.launch {

@@ -101,6 +101,56 @@ impl Harness {
     }
 }
 
+/// "Close everything" closes the trades and cancels the waiting orders first and
+/// disarms last. It used to disarm first, so every close was refused and the
+/// trades stayed open behind an answer of "ok".
+#[tokio::test]
+async fn close_everything_closes_before_it_disarms() {
+    let h = Harness::new("flatten", Arc::new(Ledger::open_memory().unwrap())).await;
+    // The engine closes what it has seen, so wait until it has seen it.
+    async fn seen(h: &Harness, positions: usize, orders: usize) {
+        for _ in 0..200 {
+            let st = h.get("/state").await.1;
+            let n = |k: &str| st[k].as_array().map(Vec::len);
+            if n("positions") == Some(positions) && n("orders") == Some(orders) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("never saw {positions} trades and {orders} orders");
+    }
+    let everything = || json!({"kind": "emergency_flatten_and_disarm"});
+    assert_eq!(h.post("/arm", arm_ack()).await.0, 200);
+    assert_eq!(h.post("/one-click", market("f1")).await.0, 200);
+    assert_eq!(h.post("/one-click", limit_without_stop("f2")).await.0, 200);
+    seen(&h, 1, 1).await;
+    let (s, body) = h.post("/orders/batch", everything()).await;
+    assert_eq!((s, &body["ok"]), (200, &json!(true)), "{body}");
+    let left = h.sim.snapshot_sync();
+    assert!(
+        left.positions.is_empty() && left.orders.is_empty(),
+        "{body}"
+    );
+    assert_eq!(h.get("/state").await.1["engine"]["armed"], false);
+
+    // The broker refuses the close: that is said, with the trade, never "ok".
+    assert_eq!(h.post("/arm", arm_ack()).await.0, 200);
+    assert_eq!(h.post("/one-click", market("f3")).await.0, 200);
+    seen(&h, 1, 0).await;
+    h.sim.fail_next_with(Some((10018, "Market closed".into())));
+    let (s, body) = h.post("/orders/batch", everything()).await;
+    assert_eq!(
+        (s, &body["error"]),
+        (409, &json!("close_incomplete")),
+        "{body}"
+    );
+    assert!(
+        body["detail"].as_str().unwrap().contains("trade #"),
+        "{body}"
+    );
+    h.stop().await;
+}
+
 /// A channel's trading rules as the app's editor sends them: they come back
 /// exactly as sent, and a plan that makes no sense is refused with a reason
 /// that names the channel and the step, not a bare 400.
@@ -744,6 +794,10 @@ async fn old_fixed_rules_come_into_the_rulebook_and_still_stop_the_trade() {
     );
 
     assert_eq!(h.post("/arm", arm_ack()).await.0, 200);
+    // A limit order with no stop is refused by the rule too, in the rule's own words.
+    let (s, body) = h.post("/one-click", limit_without_stop("nn0")).await;
+    assert_ne!(s, 200, "{body}");
+    assert!(body.to_string().contains("has no stop"), "{body}");
     // One-click is the only way a trade with no stop gets past the risk check; the rule still refuses it.
     let mut no_stop = market("nn1");
     no_stop["command"]["sl"] = json!(0.0);
@@ -757,6 +811,58 @@ async fn old_fixed_rules_come_into_the_rulebook_and_still_stop_the_trade() {
     let (s, body) = h.post("/mutate", market("nn3")).await;
     assert_ne!(s, 200, "{body}");
     assert!(body.to_string().contains("your limit is 1"), "{body}");
+    h.stop().await;
+}
+
+fn limit_without_stop(id: &str) -> Value {
+    let mut order = market(id);
+    let symbol = order["command"]["symbol"].clone();
+    let volume = order["command"]["volume"].clone();
+    order["command"] = json!({"type": "pending", "symbol": symbol, "kind": "buy_limit", "price": 1.0,
+        "volume": volume, "sl": 0.0, "tp": 0.0, "comment": "chart"});
+    order
+}
+
+/// With no rule of the owner's asking for a stop, one is not asked for: an order placed by
+/// hand goes through without it, a stop-limit too. A stop on the wrong side still does not.
+#[tokio::test]
+async fn a_limit_order_needs_a_stop_only_when_the_owner_made_it_a_rule() {
+    let h = Harness::new("t-nostop", Arc::new(Ledger::open_memory().unwrap())).await;
+    assert_eq!(h.post("/arm", arm_ack()).await.0, 200);
+    let (s, body) = h.post("/one-click", limit_without_stop("ns1")).await;
+    assert_eq!((s, &body["ok"]), (200, &json!(true)), "{body}");
+    // It goes in with the owner's own note on it.
+    let orders = h.sim.snapshot_sync().orders;
+    assert!(
+        orders[0].comment.starts_with("chart"),
+        "{}",
+        orders[0].comment
+    );
+    assert_eq!(orders[0].sl, 0.0);
+    // So does a market order, all the way to the broker.
+    let mut now = market("ns0");
+    now["command"]["sl"] = json!(0.0);
+    let (s, body) = h.post("/one-click", now).await;
+    assert_eq!((s, &body["ok"]), (200, &json!(true)), "{body}");
+    // The ordinary route, which signals and strategies use, still wants one.
+    let (s, body) = h.post("/mutate", limit_without_stop("ns2")).await;
+    assert_ne!(s, 200, "{body}");
+    let mut wrong = limit_without_stop("ns3");
+    wrong["command"]["sl"] = json!(2.0);
+    assert_ne!(h.post("/one-click", wrong).await.0, 200);
+    let mut stop_limit = limit_without_stop("ns4");
+    stop_limit["command"]["kind"] = json!("buy_stop_limit");
+    stop_limit["command"]["price"] = json!(2100.0);
+    stop_limit["command"]["stop_limit"] = json!(2050.0);
+    let (s, body) = h.post("/one-click", stop_limit.clone()).await;
+    assert_eq!((s, &body["ok"]), (200, &json!(true)), "{body}");
+    stop_limit["client_mutation_id"] = json!("ns5");
+    stop_limit["command"]["sl"] = json!(2200.0);
+    assert_ne!(h.post("/one-click", stop_limit.clone()).await.0, 200);
+    // Signals and strategies still need one.
+    stop_limit["client_mutation_id"] = json!("ns6");
+    stop_limit["command"]["sl"] = json!(0.0);
+    assert_ne!(h.post("/mutate", stop_limit).await.0, 200);
     h.stop().await;
 }
 
@@ -864,6 +970,47 @@ async fn a_rulebook_rule_with_steps_reads_saves_and_shows_its_progress() {
             .contains("trading has already stopped for the day"),
         "{body}"
     );
+    h.stop().await;
+}
+
+/// The same rules on two devices: a rule keeps its age, and a wait already begun on the
+/// other one goes on here instead of starting again.
+#[tokio::test]
+async fn a_rule_and_its_wait_come_over_from_another_device() {
+    let h = Harness::new("t-synced-rules", Arc::new(Ledger::open_memory().unwrap())).await;
+    const HOUR: i64 = 3_600_000;
+    let (_, step) = h
+        .post(
+            "/rulebook/clarify",
+            json!({"sentence": "never risk more than 1% a trade"}),
+        )
+        .await;
+    let since = now_ms() - 60 * HOUR;
+    let mut rule = step["rule"].clone();
+    rule["id"] = json!("rabc123");
+    rule["since_ms"] = json!(since);
+    let (s, book) = h.post("/rulebook/synced/rules", rule).await;
+    assert_eq!(s, 200, "{book}");
+    assert_eq!(book["rules"][0]["rule"]["since_ms"], since, "{book}");
+
+    let asked = now_ms() - 20 * HOUR;
+    let change = json!({"id": "rabc123", "to": null, "requested_ms": asked, "effective_ms": asked + 24 * HOUR});
+    let (s, book) = h.post("/rulebook/synced/changes", change).await;
+    assert_eq!(s, 200, "{book}");
+    assert_eq!(book["rules"].as_array().map(Vec::len), Some(1), "{book}");
+    assert_eq!(
+        book["pending"][0]["effective_ms"],
+        asked + 24 * HOUR,
+        "{book}"
+    );
+
+    // One whose wait is over applies at once.
+    let asked = now_ms() - 25 * HOUR;
+    let change = json!({"id": "rabc123", "to": null, "requested_ms": asked, "effective_ms": asked + 24 * HOUR});
+    let (s, book) = h.post("/rulebook/synced/changes", change).await;
+    assert_eq!(s, 200, "{book}");
+    assert_eq!(book["rules"], json!([]), "{book}");
+    assert_eq!(book["pending"], json!([]), "{book}");
     h.stop().await;
 }
 

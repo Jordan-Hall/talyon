@@ -18,6 +18,8 @@ public struct ClosedTrade: Equatable, Identifiable {
     public var closeReason: String
     /// The opening comment: "AUTO m15_breakout_v1", a channel name, "mobile".
     public var openComment: String
+    /// The price of the stop or target that closed it, when the broker stamped it.
+    public var closeLevel: Double?
 
     public var id: Int64 { positionId }
     public var isBuy: Bool { side == "buy" }
@@ -31,6 +33,11 @@ public struct ClosedTrade: Equatable, Identifiable {
     /// The channel it came from, when its comment names one the desk knows.
     public func channel(_ channels: [ChannelRef]) -> ChannelRef? {
         TradeOrigin.channelOf(openComment, channels: channels)
+    }
+
+    /// "✓ Target", "✕ Stop" or "Closed".
+    public var closeWords: String {
+        closeReason == "tp" ? Tokens.Glyph.traded + " Target" : closeReason == "sl" ? Tokens.Glyph.failed + " Stop" : "Closed"
     }
 
     /// How it closed, as a mark and a word: "✓ target", "✕ stop" or "closed".
@@ -73,7 +80,8 @@ public func aggregateTrades(_ deals: [CoreDeal]) -> [ClosedTrade] {
             swap: rows.reduce(0) { $0 + $1.swap },
             commission: rows.reduce(0) { $0 + $1.commission },
             closeReason: reason,
-            openComment: ins.first(where: { !$0.comment.trimmingCharacters(in: .whitespaces).isEmpty })?.comment ?? ""
+            openComment: ins.first(where: { !$0.comment.trimmingCharacters(in: .whitespaces).isEmpty })?.comment ?? "",
+            closeLevel: outs.lazy.compactMap { TradeReview.stamped($0.comment)?.price }.first
         ))
     }
     return trades.sorted { ($0.closeTime, $0.positionId) > ($1.closeTime, $1.positionId) }

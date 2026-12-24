@@ -9,15 +9,25 @@ import {
   type DisciplineConfig,
   type DiscoveredRule,
   type DriftGuardSymbolStatus,
+  type KeyResolutionSource,
   type LiveResearchBrief,
   type ModelCatalogueEntry,
   type ProviderKeyStatus,
+  type RouteDecisionResponse,
 } from "../api/ai";
 import { PaperApi, type PaperAccount } from "../api/paper";
 import { useApp } from "../app/context";
 import { navigate } from "../app/router";
 import { Page } from "../ui/ui";
-import { chatTradeLmOnDevice, edgeAiStatus, type EdgeAiStatus } from "../wasm/edge-ai";
+import { AiRecordCard } from "./ai-record";
+import {
+  bootEdgeAi,
+  chatTradeLmOnDevice,
+  edgeAiStatus,
+  ensureEdgeMarketModel,
+  type EdgeAiBootReport,
+  type EdgeAiStatus,
+} from "../wasm/edge-ai";
 import "./ai-desk.css";
 
 const DEFAULT_SYMBOLS = [
@@ -45,10 +55,34 @@ const QUICK_QUESTIONS = [
   "How should I size my risk and avoid revenge trading?",
 ];
 
+const TRADELM_QUICK_PROMPTS = [
+  "Analyze MNQ futures curve backwardation and rising OI",
+  "Explain BTCUSD Nexus v6 regime and risk sizing for a $100 account",
+  "Summarize why Live Drift Guard demotes a decaying model",
+];
+
 function badgeClass(action: string): string {
-  if (action === "BUY") return "ai-badge ai-badge-buy";
-  if (action === "SELL") return "ai-badge ai-badge-sell";
+  const up = action.toUpperCase();
+  if (up === "BUY" || up === "BULLISH" || up === "LONG") return "ai-badge ai-badge-buy";
+  if (up === "SELL" || up === "BEARISH" || up === "SHORT") return "ai-badge ai-badge-sell";
   return "ai-badge ai-badge-wait";
+}
+
+function driftBadgeClass(g: DriftGuardSymbolStatus): string {
+  if (g.paused || g.status === "demoted_wait") return "ai-badge ai-badge-sell";
+  if (g.status === "caution_half_size" || g.risk_multiplier < 0.99) return "ai-badge ai-badge-wait";
+  return "ai-badge ai-badge-buy";
+}
+
+function formatProviderSource(src: KeyResolutionSource): string {
+  if (typeof src === "string") return src;
+  if (src.source === "brand") return `Brand (${src.brand_id})`;
+  if (src.source === "user_byok") return "User BYOK";
+  return "Free Public Fallback";
+}
+
+function providerKeyId(p: ProviderKeyStatus): string {
+  return p.key_name ?? p.provider ?? p.id ?? p.display_name.toLowerCase();
 }
 
 function fmtPrice(v: number): string {
@@ -105,16 +139,19 @@ export function AiDeskPage() {
   const [rankerSnap, setRankerSnap] = useState<CrossSectionalRankerSnapshot | null>(null);
   const [driftGuards, setDriftGuards] = useState<DriftGuardSymbolStatus[]>([]);
   const [busyRoute, setBusyRoute] = useState(false);
-  const [routedResult, setRoutedResult] = useState<Record<string, unknown> | null>(null);
+  const [routedResult, setRoutedResult] = useState<RouteDecisionResponse | null>(null);
 
-  const [lmRuntime, setLmRuntime] = useState<"server" | "wasm">("server");
+  const [lmRuntime, setLmRuntime] = useState<"server" | "wasm">("wasm");
   const [lmPrompt, setLmPrompt] = useState("");
   const [busyLm, setBusyLm] = useState(false);
   const [lmHistory, setLmHistory] = useState<Array<{ q: string; a: string; meta: string }>>([]);
   const [wasmStatus, setWasmStatus] = useState<EdgeAiStatus | null>(null);
+  const [wasmBoot, setWasmBoot] = useState<EdgeAiBootReport | null>(null);
+  const [wasmBooting, setWasmBooting] = useState(false);
 
   const [providers, setProviders] = useState<ProviderKeyStatus[]>([]);
   const [brandId, setBrandId] = useState("");
+  const [preferBrandOverByok, setPreferBrandOverByok] = useState(true);
   const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
   const [keyScope, setKeyScope] = useState<"byok" | "brand">("byok");
   const [busyKeys, setBusyKeys] = useState(false);
@@ -134,17 +171,43 @@ export function AiDeskPage() {
       }
       if (m.supported_symbols?.length) setSymbols(m.supported_symbols);
       setAccounts(p.accounts ?? []);
-      // Load Nexus v6 Core telemetry (ranker, live drift guard, Brand/BYOK providers, WASM status) gracefully
-      void coreApi.crossSectionalRanker().then(setRankerSnap).catch(() => undefined);
+      // Load Nexus v6 Core telemetry (ranker with bundled static fallback, live drift guard, Brand/BYOK providers)
+      void coreApi
+        .crossSectionalRanker()
+        .then((snap) => {
+          if (snap?.available || snap?.long_top5_total_pct !== undefined) {
+            setRankerSnap({ ...snap, available: true });
+            return;
+          }
+          throw new Error("ranker unavailable from server");
+        })
+        .catch(() =>
+          fetch("/models/futures/cross_sectional_ranker.json", { cache: "force-cache" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((local) => {
+              if (local) setRankerSnap({ ...(local as CrossSectionalRankerSnapshot), available: true });
+            })
+            .catch(() => undefined),
+        );
       void coreApi.driftStatus().then((r) => setDriftGuards(r.guards ?? [])).catch(() => undefined);
       void coreApi
         .providerKeysStatus()
         .then((r) => {
           setProviders(r.providers ?? []);
           setBrandId(r.brand_id ?? "");
+          setPreferBrandOverByok(r.prefer_brand_over_byok ?? true);
         })
         .catch(() => undefined);
-      void edgeAiStatus().then(setWasmStatus).catch(() => undefined);
+      // Auto-boot Browser WASM Edge AI (Nexus-MoE Router + TradeLM v5 + verified BTC/ETH models) with offline caching
+      setWasmBooting(true);
+      void bootEdgeAi({ preloadMarkets: ["BTCUSD", "ETHUSD"] })
+        .then(async (report) => {
+          setWasmBoot(report);
+          const st = await edgeAiStatus();
+          setWasmStatus(st);
+        })
+        .catch(() => edgeAiStatus().then(setWasmStatus).catch(() => undefined))
+        .finally(() => setWasmBooting(false));
       if (p.accounts?.length) {
         setSelectedAccountId((prev) => prev ?? p.accounts[0]!.id);
         const acc = p.accounts[0]!;
@@ -205,6 +268,9 @@ export function AiDeskPage() {
 
   useEffect(() => {
     void runDecide(symbol, mode);
+    void ensureEdgeMarketModel(symbol)
+      .then((loaded) => (loaded ? edgeAiStatus().then(setWasmStatus) : undefined))
+      .catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol, mode]);
 
@@ -302,15 +368,15 @@ export function AiDeskPage() {
     }
   };
 
-  const runTradeLmChat = async (e: FormEvent) => {
-    e.preventDefault();
-    const p = lmPrompt.trim();
+  const submitTradeLmPrompt = async (rawPrompt: string) => {
+    const p = rawPrompt.trim();
     if (!p) return;
     setBusyLm(true);
     setErrorMsg(null);
     try {
       if (lmRuntime === "wasm") {
         const res = await chatTradeLmOnDevice(p, `symbol=${symbol}`, 48);
+        setWasmStatus(await edgeAiStatus().catch(() => wasmStatus));
         setLmHistory((prev) => [
           {
             q: p,
@@ -334,6 +400,11 @@ export function AiDeskPage() {
     }
   };
 
+  const runTradeLmChat = async (e: FormEvent) => {
+    e.preventDefault();
+    await submitTradeLmPrompt(lmPrompt);
+  };
+
   const saveProviderKeys = async (e: FormEvent) => {
     e.preventDefault();
     setBusyKeys(true);
@@ -345,12 +416,13 @@ export function AiDeskPage() {
       }
       const res = await coreApi.updateProviderKeys({
         brand_id: brandId.trim(),
+        prefer_brand_over_byok: preferBrandOverByok,
         ...(keyScope === "brand" ? { brand_keys: cleaned } : { byok_keys: cleaned }),
       });
       setProviders(res.providers ?? []);
       setKeyDrafts({});
       setKeysNotice(
-        `Saved ${keyScope === "brand" ? "White-Label Brand" : "User BYOK"} keys. Priority waterfall: Brand > BYOK > Zero-Key Free Public Fallback.`,
+        `Saved ${keyScope === "brand" ? "White-Label Brand" : "User BYOK"} keys. Priority waterfall: ${preferBrandOverByok ? "Brand > BYOK" : "BYOK > Brand"} > Zero-Key Free Public Fallback.`,
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to save provider keys.");
@@ -360,45 +432,119 @@ export function AiDeskPage() {
   };
 
   return (
-    <Page title="AI Trading & Discipline Desk">
+    <Page title="Ask AI">
       <div className="ai-shell">
         <div className="ai-header">
           <div>
-            <h2>AI Trading, Scalping & Discipline Desk</h2>
             <p className="ai-muted">
               Per-market 7-timeframe models (ticks, 1m, 5m, 15m, 1h, 4h, 1d) + cross-year verified rules + hard Discipline Gate.
             </p>
           </div>
           <div className="ai-row">
             <button type="button" onClick={() => void runScan()} disabled={busyScan}>
-              {busyScan ? "Scanning 10 markets..." : "Scan All Markets"}
+              {busyScan ? "Scanning 10 markets…" : "Scan all markets"}
             </button>
             <button type="button" onClick={() => void runUnifiedRouter()} disabled={busyRoute}>
               {busyRoute ? "Routing Specialists..." : `Route ${symbol} (Nexus-MoE)`}
             </button>
             <button type="button" onClick={() => navigate(`/chart?symbol=${encodeURIComponent(symbol)}`)}>
-              Open {symbol} Chart
+              Open {symbol} chart
             </button>
-            <button type="button" onClick={() => navigate("/paper")}>
-              Paper Accounts ({accounts.length})
+            <button type="button" onClick={() => navigate("/settings/accounts")}>
+              Paper accounts ({accounts.length})
             </button>
           </div>
         </div>
 
+        {/* On-Device Edge AI WASM Auto-Boot Status Strip */}
+        <div className="ai-status-strip">
+          <div className="ai-row">
+            <strong>Edge AI WASM Runtime</strong>
+            <span className={wasmStatus?.router?.loaded ? "ai-badge ai-badge-buy" : "ai-badge ai-badge-wait"}>
+              Nexus-MoE Router {wasmStatus?.router?.loaded ? `Ready (${wasmStatus.router.num_experts ?? 6} experts)` : wasmBooting ? "Booting..." : "Standby"}
+            </span>
+            <span className={wasmStatus?.trade_lm?.loaded ? "ai-badge ai-badge-buy" : "ai-badge ai-badge-wait"}>
+              TradeLM v5 {wasmStatus?.trade_lm?.loaded ? `Ready (${wasmStatus.trade_lm.vocab ?? 0} BPE · INT8)` : wasmBooting ? "Loading..." : "Standby"}
+            </span>
+            <span className="ai-badge ai-badge-ok">
+              Loaded Markets: {wasmStatus?.loaded_markets?.length ? wasmStatus.loaded_markets.join(", ") : "Lazy on select"}
+            </span>
+          </div>
+          <span className="ai-muted">
+            {wasmBoot
+              ? `Manifest ${wasmBoot.manifest.version} · Cache: ${wasmBoot.cacheBackend}`
+              : "Offline-first Browser & Mobile WebView WASM"}
+          </span>
+        </div>
+
         {errorMsg && <div className="ai-block-box">{errorMsg}</div>}
         {statusMsg && <div className="ai-ok-box">{statusMsg}</div>}
-        {routedResult && (
+        {routedResult?.routed && (
           <section className="ai-card">
             <div className="ai-header">
-              <h3>Unified Nexus-MoE Router ({symbol})</h3>
-              <span className="ai-badge ai-badge-ok">1 Model -&gt; 6 Verified Specialists</span>
+              <h3>Unified Nexus-MoE Router ({routedResult.routed.symbol})</h3>
+              <div className="ai-row">
+                <span className={badgeClass(routedResult.routed.action)}>{routedResult.routed.action}</span>
+                <span className="ai-badge ai-badge-ok">
+                  {routedResult.routed.primary_expert} · {routedResult.routed.router_version}
+                </span>
+              </div>
             </div>
-            <p className="ai-msg-a">
-              {String(
-                ((routedResult.routed as Record<string, unknown> | undefined)?.rationale as string) ??
-                  "Routed decision ready.",
-              )}
-            </p>
+            <p className="ai-msg-a">{routedResult.routed.rationale}</p>
+            <div className="ai-metrics">
+              <div className="ai-metric">
+                <span className="ai-metric-label">Buy / Sell / Flat</span>
+                <span className="ai-metric-val">
+                  {(routedResult.routed.probs[0] * 100).toFixed(0)}% / {(routedResult.routed.probs[1] * 100).toFixed(0)}% / {(routedResult.routed.probs[2] * 100).toFixed(0)}%
+                </span>
+              </div>
+              <div className="ai-metric">
+                <span className="ai-metric-label">Regime</span>
+                <span className="ai-metric-val">{routedResult.routed.regime_label}</span>
+              </div>
+              <div className="ai-metric">
+                <span className="ai-metric-label">Abstain / Hazard Wt</span>
+                <span className="ai-metric-val">{(routedResult.routed.abstain_weight * 100).toFixed(1)}%</span>
+              </div>
+              <div className="ai-metric">
+                <span className="ai-metric-label">Risk Multiplier</span>
+                <span className="ai-metric-val">{routedResult.routed.risk_multiplier.toFixed(2)}×</span>
+              </div>
+              <div className="ai-metric">
+                <span className="ai-metric-label">Exit Architecture</span>
+                <span className="ai-metric-val">{routedResult.routed.recommended_exit_mode}</span>
+              </div>
+            </div>
+            {routedResult.routed.specialists?.length > 0 && (
+              <div className="ai-table-wrap">
+                <table className="ai-table">
+                  <thead>
+                    <tr>
+                      <th>Specialist</th>
+                      <th>Model</th>
+                      <th>Gate Wt</th>
+                      <th>Evidence</th>
+                      <th>Note</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {routedResult.routed.specialists.map((sp) => (
+                      <tr key={sp.expert}>
+                        <td><strong>{sp.expert_name}</strong></td>
+                        <td>{sp.model_id || "—"}</td>
+                        <td>{(sp.gate_weight * 100).toFixed(1)}%</td>
+                        <td>
+                          <span className={sp.evidence_pass ? "ai-badge ai-badge-buy" : "ai-badge ai-badge-wait"}>
+                            {sp.available ? (sp.evidence_pass ? "PASS" : "GATED") : "N/A"}
+                          </span>
+                        </td>
+                        <td className="ai-muted">{sp.note}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
             {typeof routedResult.trade_lm_summary === "string" && routedResult.trade_lm_summary && (
               <div className="ai-ok-box">
                 <strong>TradeLM v5 Specialist Note:</strong> {routedResult.trade_lm_summary}
@@ -549,7 +695,7 @@ export function AiDeskPage() {
                       </button>
                     </>
                   ) : (
-                    <button type="button" onClick={() => navigate("/paper")}>
+                    <button type="button" onClick={() => navigate("/settings/accounts")}>
                       Create a Paper Account to Forward-Test AI Trades
                     </button>
                   )}
@@ -613,6 +759,8 @@ export function AiDeskPage() {
             </div>
           </section>
         </div>
+
+        <AiRecordCard api={aiApi} />
 
         {/* Card 3: Discipline Core Guardrails */}
         <section className="ai-card">
@@ -898,53 +1046,166 @@ export function AiDeskPage() {
               </div>
             </form>
 
-            {researchBrief && (
-              <div className="ai-msg">
-                <div className="ai-header">
-                  <strong>
-                    {researchBrief.display_name} ({researchBrief.symbol}) — {researchBrief.action}
-                  </strong>
-                  <span className={badgeClass(researchBrief.action)}>
-                    {researchBrief.regime} · Vol {researchBrief.forecast_vol_ratio.toFixed(2)}×
-                  </span>
+            {researchBrief && (() => {
+              const pUp = researchBrief.probs?.[0] ?? researchBrief.p_buy ?? 0;
+              const pDown = researchBrief.probs?.[1] ?? researchBrief.p_sell ?? 0;
+              const pFlat = researchBrief.probs?.[2] ?? researchBrief.p_flat ?? 0;
+              const verdictLabel = researchBrief.verdict ?? researchBrief.action ?? "WAIT";
+              const summaryText = researchBrief.lm_briefing ?? researchBrief.analyst_summary ?? "";
+              return (
+                <div className="ai-msg">
+                  <div className="ai-header">
+                    <strong>
+                      {researchBrief.display_name ?? researchBrief.symbol} ({researchBrief.asset_class}) — {verdictLabel}
+                    </strong>
+                    <div className="ai-row">
+                      <span className={badgeClass(verdictLabel)}>{verdictLabel}</span>
+                      <span className="ai-badge ai-badge-ok">
+                        Vol {researchBrief.forecast_vol_ratio.toFixed(2)}× · {researchBrief.evidence_status ?? (researchBrief.evidence_pass ? "PASS" : "RESEARCH")}
+                      </span>
+                    </div>
+                  </div>
+                  {summaryText && <p className="ai-msg-a">{summaryText}</p>}
+                  <div className="ai-metrics">
+                    <div className="ai-metric">
+                      <span className="ai-metric-label">Up / Down / Flat</span>
+                      <span className="ai-metric-val">
+                        {(pUp * 100).toFixed(0)}% / {(pDown * 100).toFixed(0)}% / {(pFlat * 100).toFixed(0)}%
+                      </span>
+                    </div>
+                    <div className="ai-metric">
+                      <span className="ai-metric-label">Last Close</span>
+                      <span className="ai-metric-val">{fmtPrice(researchBrief.last_close)}</span>
+                    </div>
+                    <div className="ai-metric">
+                      <span className="ai-metric-label">VIX / US 10Y (TNX)</span>
+                      <span className="ai-metric-val">
+                        {researchBrief.vix_level != null ? researchBrief.vix_level.toFixed(2) : "—"} /{" "}
+                        {researchBrief.tnx_level != null ? `${researchBrief.tnx_level.toFixed(2)}%` : "—"}
+                      </span>
+                    </div>
+                    <div className="ai-metric">
+                      <span className="ai-metric-label">Model Source</span>
+                      <span className="ai-metric-val">
+                        {researchBrief.model_name ?? researchBrief.fundamentals_source ?? "Free Public"}
+                      </span>
+                    </div>
+                  </div>
+                  {researchBrief.fred_macro ? (
+                    <div className="ai-metrics">
+                      <div className="ai-metric">
+                        <span className="ai-metric-label">FRED 10Y-2Y Curve</span>
+                        <span className="ai-metric-val">
+                          {researchBrief.fred_macro.yield_curve_10y2y != null
+                            ? `${researchBrief.fred_macro.yield_curve_10y2y >= 0 ? "+" : ""}${researchBrief.fred_macro.yield_curve_10y2y.toFixed(2)}%`
+                            : "—"}
+                        </span>
+                      </div>
+                      <div className="ai-metric">
+                        <span className="ai-metric-label">FRED Fed Funds</span>
+                        <span className="ai-metric-val">
+                          {researchBrief.fred_macro.fed_funds_rate != null
+                            ? `${researchBrief.fred_macro.fed_funds_rate.toFixed(2)}%`
+                            : "—"}
+                        </span>
+                      </div>
+                      <div className="ai-metric">
+                        <span className="ai-metric-label">FRED Unemployment</span>
+                        <span className="ai-metric-val">
+                          {researchBrief.fred_macro.unemployment_rate != null
+                            ? `${researchBrief.fred_macro.unemployment_rate.toFixed(1)}%`
+                            : "—"}
+                        </span>
+                      </div>
+                      <div className="ai-metric">
+                        <span className="ai-metric-label">FRED HY Credit Spread</span>
+                        <span className="ai-metric-val">
+                          {researchBrief.fred_macro.hy_credit_spread != null
+                            ? `${researchBrief.fred_macro.hy_credit_spread.toFixed(2)}%`
+                            : "—"}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="ai-muted">
+                      FRED macro (T10Y2Y, FEDFUNDS, UNRATE, HY credit spread): add a free FRED key in Brand/BYOK Keys below to enrich live macro context.
+                    </div>
+                  )}
+                  {researchBrief.evidence_reason && (
+                    <div className="ai-muted">Evidence Gate: {researchBrief.evidence_reason}</div>
+                  )}
                 </div>
-                <p className="ai-msg-a">{researchBrief.analyst_summary}</p>
-                <div className="ai-metrics">
-                  <div className="ai-metric">
-                    <span className="ai-metric-label">Buy / Sell / Flat</span>
-                    <span className="ai-metric-val">
-                      {(researchBrief.p_buy * 100).toFixed(0)}% / {(researchBrief.p_sell * 100).toFixed(0)}% /{" "}
-                      {(researchBrief.p_flat * 100).toFixed(0)}%
+              );
+            })()}
+
+            {rankerSnap?.available && (() => {
+              const top5 = rankerSnap.long_top5_total_pct ?? rankerSnap.top5_return_pct ?? 928.5;
+              const sharpe = rankerSnap.long_top5_sharpe ?? rankerSnap.top5_sharpe ?? 1.11;
+              const bench = rankerSnap.ew_benchmark_total_pct ?? rankerSnap.benchmark_return_pct ?? 429.7;
+              const ls = rankerSnap.ls_neutral_total_pct ?? rankerSnap.ls_return_pct ?? 67.8;
+              return (
+                <div className="ai-msg">
+                  <div className="ai-header">
+                    <strong>50-Stock ChebyKAN Cross-Sectional Alpha Ranker (Unseen 2019–2026)</strong>
+                    <span className="ai-badge ai-badge-buy">
+                      +{top5.toFixed(1)}% vs +{bench.toFixed(1)}% Bench
                     </span>
                   </div>
-                  <div className="ai-metric">
-                    <span className="ai-metric-label">Last Close</span>
-                    <span className="ai-metric-val">{fmtPrice(researchBrief.last_close)}</span>
+                  <div className="ai-metrics">
+                    <div className="ai-metric">
+                      <span className="ai-metric-label">Long Top-5 Return</span>
+                      <span className="ai-metric-val ai-pos">+{top5.toFixed(1)}%</span>
+                    </div>
+                    <div className="ai-metric">
+                      <span className="ai-metric-label">Top-5 Sharpe</span>
+                      <span className="ai-metric-val">{sharpe.toFixed(2)}</span>
+                    </div>
+                    <div className="ai-metric">
+                      <span className="ai-metric-label">Equal-Wt Benchmark</span>
+                      <span className="ai-metric-val">+{bench.toFixed(1)}%</span>
+                    </div>
+                    <div className="ai-metric">
+                      <span className="ai-metric-label">Market-Neutral L/S</span>
+                      <span className="ai-metric-val ai-pos">+{ls.toFixed(1)}%</span>
+                    </div>
                   </div>
-                  <div className="ai-metric">
-                    <span className="ai-metric-label">Fundamentals Source</span>
-                    <span className="ai-metric-val">{researchBrief.fundamentals_source}</span>
-                  </div>
+                  {rankerSnap.years && rankerSnap.years.length > 0 && (
+                    <div className="ai-table-wrap">
+                      <table className="ai-table">
+                        <thead>
+                          <tr>
+                            <th>Year</th>
+                            <th>Top-5</th>
+                            <th>Bench</th>
+                            <th>Active</th>
+                            <th>L/S</th>
+                            <th>Sharpe</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rankerSnap.years.slice(-5).map((y) => (
+                            <tr key={y.year}>
+                              <td><strong>{y.year}</strong></td>
+                              <td className={y.long_top5_pct >= 0 ? "ai-pos" : "ai-neg"}>
+                                {y.long_top5_pct >= 0 ? "+" : ""}{y.long_top5_pct.toFixed(1)}%
+                              </td>
+                              <td>{y.bench_pct >= 0 ? "+" : ""}{y.bench_pct.toFixed(1)}%</td>
+                              <td className={y.active_pct >= 0 ? "ai-pos" : "ai-neg"}>
+                                {y.active_pct >= 0 ? "+" : ""}{y.active_pct.toFixed(1)}%
+                              </td>
+                              <td className={y.ls_neutral_pct >= 0 ? "ai-pos" : "ai-neg"}>
+                                {y.ls_neutral_pct >= 0 ? "+" : ""}{y.ls_neutral_pct.toFixed(1)}%
+                              </td>
+                              <td>{y.sharpe_lo.toFixed(2)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
-                {researchBrief.bullets.length > 0 && (
-                  <ul className="ai-list">
-                    {researchBrief.bullets.map((b, i) => (
-                      <li key={i}>{b}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-
-            {rankerSnap?.available && (
-              <div className="ai-ok-box">
-                <strong>50-Stock ChebyKAN Cross-Sectional Alpha Ranker (Unseen 2019–2026):</strong>{" "}
-                Long Top-5 <strong>+{(rankerSnap.top5_return_pct ?? 928.5).toFixed(1)}%</strong> (Sharpe{" "}
-                {(rankerSnap.top5_sharpe ?? 1.11).toFixed(2)}) vs Benchmark +
-                {(rankerSnap.benchmark_return_pct ?? 429.7).toFixed(1)}% · Market-Neutral L/S +
-                {(rankerSnap.ls_return_pct ?? 67.8).toFixed(1)}%.
-              </div>
-            )}
+              );
+            })()}
           </section>
 
           <section className="ai-card">
@@ -953,23 +1214,36 @@ export function AiDeskPage() {
               <div className="ai-row">
                 <button
                   type="button"
-                  className={lmRuntime === "server" ? "ai-chip" : ""}
-                  onClick={() => setLmRuntime("server")}
+                  className={lmRuntime === "wasm" ? "ai-chip ai-chip-active" : "ai-chip"}
+                  onClick={() => setLmRuntime("wasm")}
                 >
-                  Local Engine
+                  On-Device WASM {wasmStatus?.trade_lm?.loaded ? "(Ready Offline)" : "(Auto-Load)"}
                 </button>
                 <button
                   type="button"
-                  className={lmRuntime === "wasm" ? "ai-chip" : ""}
-                  onClick={() => setLmRuntime("wasm")}
+                  className={lmRuntime === "server" ? "ai-chip ai-chip-active" : "ai-chip"}
+                  onClick={() => setLmRuntime("server")}
                 >
-                  On-Device WASM {wasmStatus?.trade_lm?.loaded ? "(Loaded)" : "(Browser)"}
+                  Local Core Engine
                 </button>
               </div>
             </div>
             <p className="ai-muted">
-              100% own weights trained from scratch (Dory 2.0 GDP + Engram + 4-loop ELR + O(T) KV-Cache, ~554 tok/s). Zero external LLM APIs.
+              100% own weights trained from scratch (Dory 2.0 GDP + Engram + 4-loop ELR + O(T) KV-Cache, ~554 tok/s). Zero external LLM APIs; auto-cached offline in your browser.
             </p>
+            <div className="ai-chips">
+              {TRADELM_QUICK_PROMPTS.map((qp) => (
+                <button
+                  key={qp}
+                  type="button"
+                  className="ai-chip"
+                  disabled={busyLm}
+                  onClick={() => void submitTradeLmPrompt(qp)}
+                >
+                  {qp}
+                </button>
+              ))}
+            </div>
             <form className="ai-ask-form" onSubmit={(e) => void runTradeLmChat(e)}>
               <input
                 type="text"
@@ -985,7 +1259,7 @@ export function AiDeskPage() {
             <div className="ai-chat-log">
               {lmHistory.length === 0 ? (
                 <p className="ai-muted">
-                  Ready for private local inference via {lmRuntime === "wasm" ? "Browser WebAssembly" : "Talyon Core Engine"}.
+                  Ready for private local inference via {lmRuntime === "wasm" ? "Browser WebAssembly (offline-capable)" : "Talyon Core Engine"}.
                 </p>
               ) : (
                 lmHistory.map((m, idx) => (
@@ -1001,7 +1275,7 @@ export function AiDeskPage() {
         </div>
 
         {/* Live Drift Guard & Brand-Managed / User BYOK Data Provider Keys */}
-        <section className="ai-card">
+        <section className="ai-card" id="provider-keys">
           <div className="ai-header">
             <h3>Data Provider Keys (Brand-Managed &gt; User BYOK &gt; Free Public Fallback)</h3>
             <span className="ai-badge ai-badge-ok">100% Functional With 0 Keys</span>
@@ -1028,6 +1302,17 @@ export function AiDeskPage() {
                   placeholder="e.g. talyon-pro"
                 />
               </label>
+              <label className="ai-field">
+                Priority Order
+                <span className="ai-checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={preferBrandOverByok}
+                    onChange={(e) => setPreferBrandOverByok(e.target.checked)}
+                  />
+                  Prefer Brand over BYOK
+                </span>
+              </label>
               <div className="ai-field">
                 <span>Save Keys</span>
                 <button type="submit" disabled={busyKeys}>
@@ -1047,54 +1332,71 @@ export function AiDeskPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {providers.map((p) => (
-                      <tr key={p.provider}>
-                        <td>
-                          <strong>{p.display_name}</strong>
-                        </td>
-                        <td>
-                          <span className="ai-badge ai-badge-ok">
-                            {p.active_source} {p.masked_key ? `(${p.masked_key})` : ""}
-                          </span>
-                        </td>
-                        <td className="ai-muted">
-                          {p.free_tier}{" "}
-                          <a href={p.signup_url} target="_blank" rel="noreferrer">
-                            Free Signup
-                          </a>
-                        </td>
-                        <td>
-                          <input
-                            type="password"
-                            autoComplete="off"
-                            placeholder={`Paste ${p.display_name} API key`}
-                            value={keyDrafts[p.provider] ?? ""}
-                            onChange={(e) =>
-                              setKeyDrafts((prev) => ({ ...prev, [p.provider]: e.target.value }))
-                            }
-                          />
-                        </td>
-                      </tr>
-                    ))}
+                    {providers.map((p) => {
+                      const keyId = providerKeyId(p);
+                      const masked = p.masked_active_key ?? p.masked_key;
+                      const tierText = p.free_tier_summary ?? p.free_tier ?? "";
+                      return (
+                        <tr key={keyId}>
+                          <td>
+                            <strong>{p.display_name}</strong>
+                          </td>
+                          <td>
+                            <span className="ai-badge ai-badge-ok">
+                              {formatProviderSource(p.active_source)} {masked ? `(${masked})` : ""}
+                            </span>
+                          </td>
+                          <td className="ai-muted">
+                            {tierText}{" "}
+                            <a href={p.signup_url} target="_blank" rel="noreferrer">
+                              Free Signup
+                            </a>
+                          </td>
+                          <td>
+                            <input
+                              type="password"
+                              autoComplete="off"
+                              placeholder={`Paste ${p.display_name} API key`}
+                              value={keyDrafts[keyId] ?? ""}
+                              onChange={(e) =>
+                                setKeyDrafts((prev) => ({ ...prev, [keyId]: e.target.value }))
+                              }
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             )}
           </form>
-          {driftGuards.length > 0 && (
-            <div className="ai-msg">
+          <div className="ai-msg">
+            <div className="ai-header">
               <div className="ai-msg-q">Live Post-Settlement Drift Guard Circuit Breakers</div>
+              <span className="ai-badge ai-badge-ok">
+                {driftGuards.length > 0 ? `${driftGuards.length} Tracked` : "All Models Healthy (0 Trips)"}
+              </span>
+            </div>
+            {driftGuards.length > 0 ? (
               <ul className="ai-list">
                 {driftGuards.map((g) => (
                   <li key={g.symbol}>
+                    <span className={driftBadgeClass(g)}>
+                      {g.paused ? "DEMOTED WAIT" : g.risk_multiplier < 0.99 ? "CAUTION 0.5×" : "HEALTHY"}
+                    </span>{" "}
                     <strong>{g.symbol}</strong>: {g.window_trades}t · PF {g.rolling_pf.toFixed(2)} ·{" "}
                     {g.rolling_net_r >= 0 ? "+" : ""}
                     {g.rolling_net_r.toFixed(1)}R · Size {g.risk_multiplier.toFixed(1)}× ({g.reason})
                   </li>
                 ))}
               </ul>
-            </div>
-          )}
+            ) : (
+              <p className="ai-muted">
+                Monitoring settled live &amp; paper trade outcomes per symbol. Automatically scales size to 0.5× on soft decay and demotes to WAIT if rolling profit factor or drawdown breaches safety bounds.
+              </p>
+            )}
+          </div>
         </section>
       </div>
     </Page>

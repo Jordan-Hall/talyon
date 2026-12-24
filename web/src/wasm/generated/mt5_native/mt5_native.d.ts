@@ -28,6 +28,16 @@ export class NativeReadSession {
     account_json(): string;
     auth(challenge: Uint8Array | number[], nonce: number, otp?: string | null): Uint8Array<ArrayBuffer>;
     close(): void;
+    /**
+     * Market ids for `native_quote_subscription`: these names, every open trade, and the pairs
+     * that turn their money into the account's.
+     */
+    desk_follow(names: string[]): Int32Array<ArrayBuffer>;
+    /**
+     * The account as the engine writes it (`AccountSnapshot`). `only` names the markets whose
+     * details are wanted; empty means all. Traded markets are always there.
+     */
+    desk_snapshot_json(now_ms: number, only: string[]): string;
     hello(nonce: number, random: number): Uint8Array<ArrayBuffer>;
     initial_snapshot_json(): string;
     live_book_json(): string;
@@ -35,6 +45,10 @@ export class NativeReadSession {
     quote_prices_json(): string;
     read(command: number, body: Uint8Array | number[]): Uint8Array<ArrayBuffer>;
     sync(unix_seconds: number): Uint8Array<ArrayBuffer>;
+    /**
+     * `[{symbol, time_ms, bid, ask}]` for every price that moved since the last call, in UTC.
+     */
+    take_desk_ticks_json(): string;
     /**
      * Final trade results since the last call: `[{request_id, status, order,
      * deal, volume_units, price, comment}]`, tickets as decimal strings.
@@ -53,9 +67,27 @@ export function native_bar_history_json(body: Uint8Array | number[], symbol: str
 
 export function native_bar_month_request(symbol: string, year: number, month: number, day: number): Uint8Array<ArrayBuffer>;
 
+/**
+ * One history answer as chart candles of `frame` seconds, times in UTC.
+ */
+export function native_chart_bars_json(body: Uint8Array | number[], symbol: string, frame: number, offset_seconds: number): string;
+
+export function native_deal_history_json(body: Uint8Array | number[]): string;
+
+/**
+ * The body of a deal-history read (command 101), broker-clock seconds.
+ */
+export function native_deal_history_request(from: number, to: number): Uint8Array<ArrayBuffer>;
+
 export function native_frame(command: number, sequence: number, flags: number, payload: Uint8Array | number[]): Uint8Array<ArrayBuffer>;
 
 export function native_quote_observations_json(body: Uint8Array | number[], command: number): string;
+
+/**
+ * The body that follows exactly these markets' prices (command 105). The broker answers with
+ * quote messages, not with a reply to this command.
+ */
+export function native_quote_subscription(ids: Int32Array | number[]): Uint8Array<ArrayBuffer>;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
@@ -66,8 +98,12 @@ export interface InitOutput {
     readonly __wbg_nativereadsession_free: (a: number, b: number) => void;
     readonly native_bar_history_json: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly native_bar_month_request: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly native_chart_bars_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+    readonly native_deal_history_json: (a: number, b: number, c: number) => void;
+    readonly native_deal_history_request: (a: number, b: number, c: number) => void;
     readonly native_frame: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly native_quote_observations_json: (a: number, b: number, c: number, d: number) => void;
+    readonly native_quote_subscription: (a: number, b: number, c: number) => void;
     readonly nativeframedecoder_close: (a: number) => void;
     readonly nativeframedecoder_feed: (a: number, b: number, c: number, d: number) => void;
     readonly nativeframedecoder_finish: (a: number, b: number) => void;
@@ -81,6 +117,8 @@ export interface InitOutput {
     readonly nativereadsession_account_json: (a: number, b: number) => void;
     readonly nativereadsession_auth: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly nativereadsession_close: (a: number) => void;
+    readonly nativereadsession_desk_follow: (a: number, b: number, c: number, d: number) => void;
+    readonly nativereadsession_desk_snapshot_json: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly nativereadsession_hello: (a: number, b: number, c: number, d: number) => void;
     readonly nativereadsession_initial_snapshot_json: (a: number, b: number) => void;
     readonly nativereadsession_live_book_json: (a: number, b: number) => void;
@@ -89,14 +127,17 @@ export interface InitOutput {
     readonly nativereadsession_quote_prices_json: (a: number, b: number) => void;
     readonly nativereadsession_read: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly nativereadsession_sync: (a: number, b: number, c: number) => void;
+    readonly nativereadsession_take_desk_ticks_json: (a: number, b: number) => void;
     readonly nativereadsession_take_trade_results_json: (a: number, b: number) => void;
     readonly nativereadsession_trade: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+    readonly __wbindgen_export: (a: number, b: number) => number;
+    readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_export3: (a: number, b: number, c: number) => void;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
-    readonly __wbindgen_export: (a: number, b: number) => number;
-    readonly __wbindgen_export2: (a: number, b: number, c: number) => void;
-    readonly __wbindgen_export3: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export4: (a: number) => void;
+    readonly __wbindgen_export5: () => number;
+    readonly __wbindgen_export6: (a: number, b: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

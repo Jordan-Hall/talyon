@@ -666,7 +666,14 @@ pub fn plan_summary(plan: &Plan) -> String {
         out.push_str(&format!(" Target {}.", price(*t)));
     }
     if plan.over_budget {
-        out.push_str(" Over your risk budget.");
+        if plan.risk_pct > 0.0 {
+            out.push_str(&format!(
+                " This risks {:.2}, {:.1}% of the account: more than your setting, even at the broker's smallest size.",
+                plan.risk_cash, plan.risk_pct
+            ));
+        } else {
+            out.push_str(" Over your risk budget.");
+        }
     }
     out
 }
@@ -758,46 +765,7 @@ pub fn reason(error: &str) -> String {
     }
 }
 
-/// An MT5 trade return code in words, with the code for anyone who looks it up.
-pub fn retcode_reason(code: i32) -> String {
-    let what = match code {
-        10004 => "the price moved (requote)",
-        10006 => "the broker rejected the request",
-        10007 => "the request was cancelled",
-        10013 => "the request was invalid",
-        10014 => "the lot size is not allowed by the broker",
-        10015 => "the price is not valid",
-        10016 => "the stop or target is too close to the price",
-        10017 => "trading is disabled for this account or market",
-        10018 => "the market is closed",
-        10019 => "there is not enough free margin",
-        10020 => "prices changed",
-        10021 => "there were no quotes to trade on",
-        10022 => "the expiry is not valid",
-        10024 => "too many requests in a row",
-        10026 => "the broker's server has auto-trading disabled",
-        10027 => "auto-trading is disabled in the terminal",
-        10029 => "the order or position is frozen",
-        10030 => "the fill type is not supported",
-        10031 => "there is no connection to the trade server",
-        10032 => "this is allowed on live accounts only",
-        10033 => "the limit of pending orders is reached",
-        10034 => "the volume limit for this market is reached",
-        10035 => "the order type is not allowed",
-        10036 => "the position is already closed",
-        10038 => "the close volume is larger than the position",
-        10039 => "a close order for this position already exists",
-        10040 => "the broker's limit of open positions is reached",
-        10041 => "the pending order was refused on activation",
-        10042 => "only buys are allowed on this market",
-        10043 => "only sells are allowed on this market",
-        10044 => "only closing is allowed on this market",
-        10045 => "positions must be closed oldest first (FIFO)",
-        10046 => "hedging is not allowed on this account",
-        _ => return format!("the broker refused it (code {code})"),
-    };
-    format!("{what} (broker code {code})")
-}
+pub use crate::broker_words::retcode_reason;
 
 fn reasons(refused: &[String]) -> String {
     let mut why: Vec<String> = refused.iter().map(|r| reason(r)).collect();
@@ -934,6 +902,7 @@ mod tests {
             risk_cash: 20.0,
             dropped_legs: 0,
             over_budget: false,
+            risk_pct: 0.0,
             source: None,
             zone: None,
         }
@@ -1190,6 +1159,11 @@ mod tests {
             plan_summary(&market),
             "Buy gold at market, 0.01 lots. Stop 4175.00 (ours, the channel gave none), target 4195.00. Over your risk budget."
         );
+        market.risk_cash = 8.0;
+        market.risk_pct = 22.54;
+        assert!(plan_summary(&market).ends_with(
+            "This risks 8.00, 22.5% of the account: more than your setting, even at the broker's smallest size."
+        ));
     }
 
     #[test]

@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {beforeAll, expect, it, vi} from 'vitest';
 import {loadExecutionPolicy} from './policy';
 import {computeChartStudy} from './studies';
-beforeAll(async () => {await loadExecutionPolicy(Uint8Array.from(await readFile(new URL('./generated/gd_core/gd_core_bg.wasm', import.meta.url))));});
+beforeAll(async () => {await loadExecutionPolicy(Uint8Array.from(await readFile(new URL('./generated/talyon_core/talyon_core_bg.wasm', import.meta.url))));});
 it('runs all five native studies locally with exact warmup', async () => {
   const fetch = vi.spyOn(globalThis, 'fetch');
   try {

@@ -260,6 +260,22 @@ impl Calendar {
         }
     }
 
+    /// Minutes to or since the nearest release that moves `symbol`, or `None`
+    /// with nothing in the calendar. `high_only` counts red-folder ones alone.
+    pub fn minutes_to(&self, symbol: &str, high_only: bool, now_secs: f64) -> Option<f64> {
+        let moves = news_currencies(symbol);
+        self.events
+            .iter()
+            .filter(|e| !high_only || e.importance.eq_ignore_ascii_case("high"))
+            .filter(|e| {
+                moves
+                    .as_ref()
+                    .is_none_or(|list| list.iter().any(|c| e.currency.eq_ignore_ascii_case(c)))
+            })
+            .map(|e| (e.timestamp - now_secs).abs() / 60.0)
+            .min_by(f64::total_cmp)
+    }
+
     /// The event making now a bad moment to enter, if there is one.
     ///
     /// Returns the offending event's name so a refusal can say which release it

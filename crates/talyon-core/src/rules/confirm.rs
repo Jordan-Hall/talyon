@@ -440,17 +440,7 @@ pub fn resample(bars: &[Bar], from: Timeframe, to: Timeframe, server_offset: i64
     out
 }
 
-pub fn ema(closes: &[f64], period: usize) -> Option<f64> {
-    if period == 0 || closes.len() < period {
-        return None;
-    }
-    let k = 2.0 / (period as f64 + 1.0);
-    let mut e = closes[..period].iter().sum::<f64>() / period as f64;
-    for c in &closes[period..] {
-        e = c * k + e * (1.0 - k);
-    }
-    e.is_finite().then_some(e)
-}
+pub use crate::rule_facts::ema;
 
 /// Wilder's RSI of the last close.
 pub fn rsi(closes: &[f64], period: usize) -> Option<f64> {

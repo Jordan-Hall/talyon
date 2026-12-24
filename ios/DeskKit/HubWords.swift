@@ -155,29 +155,102 @@ public enum HubWords {
 /// The admin screens, each shown only to a role that holds its capability
 /// (`GET /v1/me/capabilities`). The hub checks again on every call.
 public enum HubAdminSection: String, CaseIterable, Identifiable {
-    case users, accounts, channels, audit, branding
+    case members, users, roles, accounts, channels, profiles, live, events, traders
+    case training, branding, telegram, audit, brands, partners, platformChannels, platformAudit
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
+        case .members: return "Members"
         case .users: return "Users"
+        case .roles: return "Roles"
         case .accounts: return "MT5 accounts"
         case .channels: return "Channel access"
-        case .audit: return "Audit log"
+        case .profiles: return "Broker profiles"
+        case .live: return "Live calls"
+        case .events: return "Hubs and events"
+        case .traders: return "Trader profiles"
+        case .training: return "Training and safeguarding"
         case .branding: return "Branding"
+        case .telegram: return "Telegram bot"
+        case .audit: return "Audit log"
+        case .brands: return "All brands"
+        case .partners: return "White label and partners"
+        case .platformChannels: return "All channels"
+        case .platformAudit: return "Platform audit"
         }
     }
 
     public var capability: String {
         switch self {
+        case .members: return "users.view"
         case .users: return "users.view"
+        case .roles: return "roles.manage"
         case .accounts: return "accounts.view"
         case .channels: return "channels.grant"
-        case .audit: return "audit.view"
+        case .profiles: return "profiles.manage"
+        case .live: return "live.manage"
+        case .events: return "events.manage"
+        case .traders: return "traders.manage"
+        case .training: return "channels.manage"
         case .branding: return "branding.manage"
+        case .telegram: return "branding.manage"
+        case .audit: return "audit.view"
+        case .brands: return "tenants.manage"
+        case .partners: return "tenants.manage"
+        case .platformChannels: return "channels.manage"
+        case .platformAudit: return "audit.view_all"
         }
     }
+
+    public var group: String {
+        switch self {
+        case .members: return "People"
+        case .users: return "People"
+        case .roles: return "People"
+        case .accounts: return "Broker"
+        case .channels: return "Broker"
+        case .profiles: return "Broker"
+        case .live: return "Community"
+        case .events: return "Community"
+        case .traders: return "Community"
+        case .training: return "Community"
+        case .branding: return "Brand"
+        case .telegram: return "Brand"
+        case .audit: return "Brand"
+        case .brands: return "Platform"
+        case .partners: return "Platform"
+        case .platformChannels: return "Platform"
+        case .platformAudit: return "Platform"
+        }
+    }
+
+    public var purpose: String {
+        switch self {
+        case .members: return "Member contacts, account links and signal access"
+        case .users: return "Who can sign in, their role and their devices"
+        case .roles: return "What each kind of team member may do"
+        case .accounts: return "The MT5 accounts members have added"
+        case .channels: return "The brand\u{2019}s channels, and who gets each"
+        case .profiles: return "The connection details for each server"
+        case .live: return "Schedule calls, join links and recordings"
+        case .events: return "Hubs, meet-ups and who has a place"
+        case .traders: return "Trader biographies, pictures and links"
+        case .training: return "Your own courses, and members on hold"
+        case .branding: return "Name, colour, logo, sign-up and switches"
+        case .telegram: return "The brand\u{2019}s bot and its signal groups"
+        case .audit: return "Every change, who made it and when"
+        case .brands: return "Every brand on the platform"
+        case .partners: return "People asking to be a brand or partner"
+        case .platformChannels: return "Every signal channel the platform reads"
+        case .platformAudit: return "Every change in every brand"
+        }
+    }
+
+    public static let groups = ["People", "Broker", "Community", "Brand", "Platform"]
+    /// Any one of these opens Admin.
+    public static let powers: [String] = Array(Set(allCases.map(\.capability))).sorted()
 
     public static func visible(_ capabilities: [String]) -> [HubAdminSection] {
         let held = Set(capabilities)
@@ -195,6 +268,7 @@ public struct HubPermissions: Equatable {
     public var changesRoles: Bool { capabilities.contains("users.promote") }
     public var grantsChannels: Bool { capabilities.contains("channels.grant") }
     public var hasAdmin: Bool { !sections.isEmpty }
+    public func can(_ capability: String) -> Bool { capabilities.contains(capability) }
 
     /// The roles this person may hand out: the hub marks them editable_by_you.
     public func assignable(_ roles: [HubRole]) -> [HubRole] {

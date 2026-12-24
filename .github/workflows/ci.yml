@@ -51,6 +51,23 @@ jobs:
       - name: Check talyon-core (all transports)
         run: cargo test -p talyon-core --features mt5-native-transport,fix-transport --lib
 
+  rust-browser:
+    name: Browser Modules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Core still builds for the browser
+        run: cargo check --locked -p talyon-core --lib --target wasm32-unknown-unknown
+      - name: MT5 wire format still builds for the browser
+        working-directory: vendor/broker-wire-codec
+        run: |
+          cargo test --locked --lib
+          cargo check --locked --lib --target wasm32-unknown-unknown
+
   rust-docs:
     name: Rust SDK Docs
     runs-on: ubuntu-latest
@@ -82,6 +99,7 @@ jobs:
         run: |
           npm ci --no-fund --no-audit
           npx tsc -b
+          npx vitest run
           npx vite build
 
   web-tests:

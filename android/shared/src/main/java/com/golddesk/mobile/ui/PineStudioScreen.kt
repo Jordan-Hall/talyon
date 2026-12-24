@@ -25,7 +25,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -356,7 +355,7 @@ fun PineStudioScreen(
                     editingId = appliedId
                     scope.launch { runCatching { com.golddesk.mobile.hub.ChartWorkspaceSync.sync(context, prefs) } }
                     onApplyToChart?.invoke(ov)
-                    onInfo("${if (wasEditing) "Updated" else "Added"} \"${ov.title}\" on chart (${if (ov.overlay) "overlay" else "pane"}) — synced across devices")
+                    onInfo("${if (wasEditing) "Updated" else "Added"} \"${ov.title}\" on the chart, ${if (ov.overlay) "on the candles" else "in its own pane"}.")
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 errorMsg = e.message ?: "Apply to chart failed"

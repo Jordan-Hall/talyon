@@ -78,8 +78,15 @@ final class DeskHealthTests: XCTestCase {
         var s = state(armed: false, positions: [CorePosition(ticket: 1, symbol: "XAUUSD"), CorePosition(ticket: 2, symbol: "BTCUSD")])
         s.engine.uncertain = ["x"]
         let titles = deskIssues(hasEngine: true, connected: true, state: s, quotes: [:], nowMs: now).map(\.title)
-        XCTAssertEqual(titles, ["1 command not confirmed", "No stop on XAUUSD #1", "No stop on BTCUSD #2",
-                                "No XAUUSD price", "No BTCUSD price", "Disarmed with trades open"])
+        XCTAssertEqual(titles, ["1 command not confirmed", "Disarmed with trades open", "No stop on XAUUSD #1", "No stop on BTCUSD #2",
+                                "No XAUUSD price", "No BTCUSD price"])
+    }
+
+    func testATradeWithoutAStopNeverCoversDisarmed() {
+        let fresh = ["XAUUSD": CoreTick(symbol: "XAUUSD", timeMs: now, bid: 1, ask: 1)]
+        let issues = deskIssues(hasEngine: true, connected: true, state: state(armed: false, positions: [gold(sl: 0)]), quotes: fresh, nowMs: now)
+        XCTAssertEqual(issues.first?.title, "Disarmed with trades open")
+        XCTAssertEqual(issues.first?.opensAccounts, true)
     }
 
     func testWordsForMarketsAgesAndTheAllClear() {

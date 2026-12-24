@@ -9,6 +9,7 @@ When this change shipped, gd-core moved any setting still at its old default to 
 | Name | What it does | Default | Where to change it |
 |---|---|---|---|
 | Risk cap (`account_risk_cap_pct`) | Refuses new trades once the cash at risk on open trades and orders would exceed this share of equity. 0 means no cap. | Off (0). Was 10% | Settings → Protections |
+| Max risk per trade (`max_trade_risk_pct`, `max_trade_risk_cash`) | Refuses a trade that would lose more than this share of equity, or this much money, at its stop. Unlike a strategy's or channel's risk, it holds at the broker's smallest lot too. A hand trade with no stop is not covered: add a rule that requires a stop for that. | Off (0) | Settings → Protections |
 | Daily loss stop (`signal_daily_loss_pct`) | Stops new signal and strategy entries once the day is down this % from its starting equity. | Off (0). Was 10% | Settings → Protections |
 | One direction per symbol (`allow_hedging` = false) | Refuses an entry against an open trade on the same symbol. A signal against one waits for you to close the open trade or skip the signal. | On: hedging refused unless you turn it on (owner's rule, 30 Sep) | Settings → Protections |
 | Forbid hedging (`forbid_hedging`) | Never holds a buy and a sell on one symbol. For broker accounts that forbid hedging, such as one with an equity bonus. | Off | Settings → Protections |

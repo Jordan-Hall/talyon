@@ -80,6 +80,20 @@ final class PendingTradeActionTests: XCTestCase {
         }
     }
 
+    func testAStopWithoutATargetIsKeptUntilItsAnswerIsKnown() throws {
+        try withStore { file, _ in
+            var body = try XCTUnwrap(JSONSerialization.jsonObject(with: action().request) as? [String: Any])
+            body["mutation_id"] = "mobile:\(id)"
+            body["operation"] = ["action": "edit", "sl": 1990, "tp": 0] as [String: Any]
+            let saved = PendingTradeAction(reviewId: id, login: "42", server: "Broker Live",
+                request: try JSONSerialization.data(withJSONObject: body), scope: scope, origin: .native)
+            let native = PendingTradeActionStore(file: file, origin: .native)
+            try native.remember(saved)
+            XCTAssertEqual(try native.pending(login: "42", server: "Broker Live", scope: scope), [saved])
+            XCTAssertEqual(try saved.metadata()["kind"], "modify")
+        }
+    }
+
     func testEarlierScopedRNReceiptWithoutOriginKeepsItsExactRequest() throws {
         try withStore { file, store in
             let saved = action()

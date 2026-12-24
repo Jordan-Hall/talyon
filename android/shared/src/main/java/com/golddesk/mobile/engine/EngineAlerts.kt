@@ -201,6 +201,16 @@ class EngineAlerts(private val context: Context) {
                                 }
                             }
                         }
+                        // An alert set on a drawing (line, zone or level) was reached.
+                        if (ev.type == "smart_alert") {
+                            val d = ev.data
+                            val symbol = d["symbol"]?.jsonPrimitive?.content.orEmpty()
+                            priceAlert(com.golddesk.mobile.data.FiredPriceAlert(
+                                id = d["id"]?.jsonPrimitive?.content.orEmpty(), version = 1, triggerId = "smart:" + d["id"]?.jsonPrimitive?.content.orEmpty(), symbol = symbol,
+                                title = com.golddesk.mobile.data.PriceAlertWords.market(symbol) + " alert", body = d["message"]?.jsonPrimitive?.content.orEmpty(),
+                                sound = "default", atMs = d["triggered_ms"]?.jsonPrimitive?.longOrNull ?: 0L, price = d["price"]?.jsonPrimitive?.doubleOrNull,
+                            ))
+                        }
                         // An Alert-mode strategy found its setup on this phone.
                         // Nothing was placed: the notification places it with one tap.
                         if (ev.type == "strategy_alert") {

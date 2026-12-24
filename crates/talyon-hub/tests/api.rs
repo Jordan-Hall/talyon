@@ -563,7 +563,7 @@ async fn signing_out_ends_that_sessions_stream_and_phone_pushes_at_once() {
     let t = start().await;
     t.channel(&[(JT, "grant")]);
     let (_, admin) = t.user(JT, "admin@x.io", "admin").await;
-    let (c_id, first) = t.user(JT, "c@x.io", "customer").await;
+    let (c_id, _) = t.user(JT, "c@x.io", "customer").await;
     assert_eq!(
         t.call(
             "PUT",
@@ -2563,6 +2563,50 @@ async fn market_info_needs_a_sign_in_and_is_off_without_a_contact() {
     );
 }
 
+/// The web page and the browser's trading rules read the week's releases here.
+/// Without a calendar the nearest one is unknown, which is not the same as none.
+#[tokio::test]
+async fn the_calendar_says_how_near_the_news_is_and_when_it_does_not_know() {
+    let t = start().await;
+    let (_, a) = t.user(JT, "a@x.io", "customer").await;
+    let path = "/v1/market/calendar?symbol=XAUUSD";
+    assert_eq!(t.call("GET", path, None, None).await.0, 401);
+    let (s, r) = t.call("GET", path, Some(&a), None).await;
+    assert_eq!(
+        (s, &r["ok"], &r["nearest"]),
+        (200, &json!(false), &Value::Null)
+    );
+
+    let now = talyon_hub::db::now_ms() / 1000;
+    let event = |name: &str, currency: &str, importance: &str, minutes: i64| json!({"name": name, "currency": currency, "importance": importance, "timestamp": now + minutes * 60});
+    let dir = std::env::temp_dir().join(format!("hub-news-{now}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("news_calendar.json"),
+        json!({"updated_ts": now, "events": [
+            event("Payrolls", "USD", "high", 40),
+            event("Sentiment", "USD", "low", 10),
+            event("Rate decision", "JPY", "high", 2),
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    t.hub.news.attach_dir(&dir);
+    std::fs::remove_dir_all(&dir).unwrap();
+    let (_, r) = t.call("GET", path, Some(&a), None).await;
+    let near = |k: &str| r["nearest"][k].as_f64().unwrap().round();
+    assert_eq!(
+        (&r["ok"], near("high"), near("any")),
+        (&json!(true), 40.0, 10.0),
+        "{r}"
+    );
+    let (_, all) = t.call("GET", "/v1/market/calendar", Some(&a), None).await;
+    assert_eq!(
+        (all["events"].as_array().unwrap().len(), &all["nearest"]),
+        (3, &Value::Null)
+    );
+}
+
 /// A broker no one has uploaded a profile for: the member finds its server in
 /// the public directory, and the hub builds the connection from that.
 #[tokio::test]
@@ -3239,6 +3283,18 @@ async fn account_config_two_way_sync_is_isolated_and_targetable() {
         .await;
     assert_eq!(st, 200);
     let a2_id = a2["account"]["id"].as_i64().unwrap();
+
+    // An account no app has opened yet says what it runs on, so the website can change it.
+    let (st, fresh) = t
+        .call(
+            "GET",
+            &format!("/v1/accounts/{a2_id}/config"),
+            Some(&tok1),
+            None,
+        )
+        .await;
+    assert_eq!((st, fresh["config"]["version"].as_i64()), (200, Some(0)));
+    assert!(fresh["defaults"]["max_quote_age_ms"].is_number());
 
     // Another user cannot read or write Alice's account config.
     assert_eq!(
@@ -8731,6 +8787,27 @@ async fn a_synced_trade_carries_its_deals_for_replay_and_older_apps_keep_them() 
         ),
         (3, &json!("VIP #123"))
     );
+    // A computer that cannot tell which channel opened it leaves what the phone said.
+    let mut unknown = trade(7, Some((30 * MIN, 26.0)));
+    unknown["origin"] = json!("");
+    unknown["comment"] = json!("");
+    let (_, b) = t
+        .call(
+            "POST",
+            "/v1/me/journal/sync",
+            Some(&me),
+            Some(json!({"account": 5001, "trades": [unknown]})),
+        )
+        .await;
+    assert_eq!(b["updated"], 1, "{b}");
+    let (_, b) = t
+        .call("GET", &format!("/v1/me/journal/{id}"), Some(&me), None)
+        .await;
+    let e = &b["entry"];
+    assert_eq!(
+        (&e["origin"], &e["comment"], &e["profit"]),
+        (&json!("Source VIP"), &json!("gd"), &json!(26.0))
+    );
     // New deals alone are a change.
     with["deals"] =
         json!([{"time_ms": J0 + 7 * MIN, "volume": 0.1, "price": 4390.0, "type": "in"}]);
@@ -11288,4 +11365,90 @@ async fn stateless_pine_endpoints_run_without_trading_core() {
             .contains("ta.ema"),
         "{generated}"
     );
+}
+
+/// The apps read a missing figure as nought, so a renamed one would show "0 of 0"
+/// instead of failing: every name they read is checked here.
+#[tokio::test]
+async fn the_ais_record_is_for_members_and_names_every_figure_the_apps_read() {
+    let t = start().await;
+    let now = t.hub.now_ms();
+    let call = talyon_hub::ai_record::Call {
+        symbol: "XAUUSD".into(),
+        mode: "auto".into(),
+        side: "buy".into(),
+        made_by: "rule".into(),
+        rule: "r".into(),
+        confidence: 0.6,
+        entry: 4200.0,
+        stop: 4190.0,
+        target: 4220.0,
+        feed: "test".into(),
+        scheduled: false,
+        state: "open".into(),
+        opened_ms: now - 60_000,
+        expires_ms: now + 3_600_000,
+        closed_ms: None,
+        exit_price: None,
+        r: None,
+    };
+    {
+        let c = t.hub.db.lock().unwrap();
+        assert!(talyon_hub::ai_record::note(&c, &call).unwrap());
+        c.execute(
+            "UPDATE ai_calls SET state = 'target', closed_ms = opened_ms + 1, exit_price = 4220.0, r = 2.0",
+            [],
+        )
+        .unwrap();
+        let next = talyon_hub::ai_record::Call {
+            opened_ms: now,
+            ..call
+        };
+        assert!(talyon_hub::ai_record::note(&c, &next).unwrap());
+    }
+    assert_eq!(t.call("GET", "/v1/ai/record", None, None).await.0, 401);
+    let (_, member) = t.user(JT, "member@talyon.io", "customer").await;
+    let (s, r) = t.call("GET", "/v1/ai/record", Some(&member), None).await;
+    assert_eq!(s, 200, "{r}");
+    let has = |v: &Value, keys: &[&str]| {
+        for k in keys {
+            assert!(v.get(k).is_some(), "{k} is missing from {v}");
+        }
+    };
+    let figures = [
+        "calls",
+        "finished",
+        "won",
+        "lost",
+        "win_rate",
+        "net_r",
+        "average_r",
+        "profit_factor",
+        "max_drawdown_r",
+        "worst_losing_run",
+        "verdict",
+    ];
+    has(&r["total"], &figures);
+    assert_eq!(
+        (
+            &r["total"]["calls"],
+            &r["total"]["finished"],
+            &r["total"]["won"]
+        ),
+        (&json!(2), &json!(1), &json!(1))
+    );
+    assert_eq!(r["total"]["net_r"], 2.0);
+    has(&r["groups"][0], &["symbol", "made_by"]);
+    has(&r["groups"][0], &figures);
+    for (list, state) in [("open", "open"), ("finished", "target")] {
+        assert_eq!(r[list].as_array().map(Vec::len), Some(1), "{r}");
+        has(
+            &r[list][0],
+            &["symbol", "side", "entry", "stop", "target", "r"],
+        );
+        assert_eq!(r[list][0]["state"], state);
+    }
+    assert!(!r["swept_markets"].as_array().unwrap().is_empty());
+    assert_eq!(r["sweep_minutes"], 15);
+    assert!(r["since_ms"].is_i64() && r["server_ms"].is_i64() && r["enough_calls"].is_u64());
 }

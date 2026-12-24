@@ -47,7 +47,13 @@ pub struct PaperAccount {
     /// Positions with no live price: equity and drawdown leave them out and no limit is judged.
     pub unpriced: usize,
     pub positions: Vec<PaperPosition>,
+    /// Orders waiting for their price.
+    pub orders: Vec<PaperOrder>,
+    /// The markets that can be valued in this account's currency now.
+    pub markets: Vec<PaperMarket>,
     pub recent_trades: Vec<PaperTrade>,
+    /// Every trade closed at or after this moment is in `recent_trades`.
+    pub trades_since_ms: i64,
     pub created_ms: i64,
     pub updated_ms: i64,
 }
@@ -69,6 +75,38 @@ pub struct PaperPosition {
     pub floating_pnl: Option<f64>,
     pub margin_used: f64,
     pub opened_ms: i64,
+    pub comment: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaperMarket {
+    pub symbol: String,
+    pub digits: u32,
+    pub contract_size: f64,
+    /// Account money one lot makes or loses for each 1.0 of price.
+    pub per_unit: f64,
+}
+
+/// A paper account's own rules and settings, kept as an MT5 account's are.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PaperConfig {
+    pub version: i64,
+    pub settings: Value,
+    pub rulebook: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaperOrder {
+    pub id: i64,
+    pub account_id: i64,
+    pub symbol: String,
+    /// `buy_limit`, `buy_stop`, `sell_limit` or `sell_stop`.
+    pub kind: String,
+    pub volume: f64,
+    pub price: f64,
+    pub sl: f64,
+    pub tp: f64,
+    pub created_ms: i64,
     pub comment: String,
 }
 
@@ -273,6 +311,16 @@ pub fn rate(from: &str, to: &str, live: &HashMap<String, LiveQuote>) -> Option<f
     Some(usd(from)? / usd(to)?)
 }
 
+/// Decimal places its price is shown with.
+fn digits(symbol: &str) -> u32 {
+    match symbol {
+        "USDJPY" | "GBPJPY" | "XAGUSD" => 3,
+        s if spec_for(s).is_some_and(|x| x.contract_size >= 100_000.0) => 5,
+        "US30" | "NAS100" | "SPX500" | "GER40" => 1,
+        _ => 2,
+    }
+}
+
 /// Account money one lot makes or loses per 1.0 of price.
 fn money_per_unit(
     sp: &InstrumentSpec,
@@ -444,7 +492,19 @@ pub fn list_accounts(
         ) = row.map_err(crate::storage::sqlite::error)?;
 
         let positions = load_positions(sq, id, &currency, leverage, live_quotes)?;
-        let recent_trades = load_recent_trades(sq, id, 40)?;
+        let orders = load_orders(sq, id)?;
+        let markets = PAPER_SPECS
+            .iter()
+            .filter_map(|s| {
+                Some(PaperMarket {
+                    symbol: s.symbol.into(),
+                    digits: digits(s.symbol),
+                    contract_size: s.contract_size,
+                    per_unit: money_per_unit(s, &currency, live_quotes)?,
+                })
+            })
+            .collect();
+        let (recent_trades, trades_since_ms) = load_recent_trades(sq, id, now_ms)?;
         let floating_pnl: f64 = positions.iter().filter_map(|p| p.floating_pnl).sum();
         let equity = ((balance + floating_pnl) * 100.0).round() / 100.0;
         let margin_used_raw: f64 = positions.iter().map(|p| p.margin_used).sum();
@@ -512,7 +572,10 @@ pub fn list_accounts(
             status,
             unpriced,
             positions,
+            orders,
+            markets,
             recent_trades,
+            trades_since_ms,
             created_ms,
             updated_ms,
         });
@@ -570,11 +633,49 @@ fn load_positions(
         .map_err(crate::storage::sqlite::error)
 }
 
+fn load_orders(sq: &rusqlite::Connection, account_id: i64) -> Result<Vec<PaperOrder>> {
+    let mut stmt = sq
+        .prepare(
+            "SELECT id, account_id, symbol, kind, volume, price, sl, tp, created_ms, comment
+             FROM paper_orders WHERE account_id = ?1 ORDER BY id DESC",
+        )
+        .map_err(crate::storage::sqlite::error)?;
+    let rows = stmt
+        .query_map([account_id], |r| {
+            Ok(PaperOrder {
+                id: r.get(0)?,
+                account_id: r.get(1)?,
+                symbol: r.get(2)?,
+                kind: r.get(3)?,
+                volume: r.get(4)?,
+                price: r.get(5)?,
+                sl: r.get(6)?,
+                tp: r.get(7)?,
+                created_ms: r.get(8)?,
+                comment: r.get(9)?,
+            })
+        })
+        .map_err(crate::storage::sqlite::error)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(crate::storage::sqlite::error)
+}
+
 fn load_recent_trades(
     sq: &rusqlite::Connection,
     account_id: i64,
-    limit: i64,
-) -> Result<Vec<PaperTrade>> {
+    now_ms: i64,
+) -> Result<(Vec<PaperTrade>, i64)> {
+    // Rules count trades over days and a week, so those are all here, and never fewer than the last 40.
+    const MOST: i64 = 1_000;
+    let since = now_ms - 8 * 86_400_000;
+    let week: i64 = sq
+        .query_row(
+            "SELECT count(*) FROM paper_trades WHERE account_id = ?1 AND closed_ms >= ?2",
+            [account_id, since],
+            |r| r.get(0),
+        )
+        .map_err(crate::storage::sqlite::error)?;
+    let limit = week.clamp(40, MOST);
     let mut stmt = sq
         .prepare(
             "SELECT id, account_id, symbol, side, volume, entry_price, exit_price, sl, tp, pnl, r_multiple, reason, opened_ms, closed_ms
@@ -601,8 +702,86 @@ fn load_recent_trades(
             })
         })
         .map_err(crate::storage::sqlite::error)?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(crate::storage::sqlite::error)
+    let trades = rows
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(crate::storage::sqlite::error)?;
+    let all_since = match trades.last() {
+        _ if (trades.len() as i64) < limit => 0,
+        // Others may have closed in the same millisecond as the oldest one here.
+        Some(oldest) if week > MOST => oldest.closed_ms + 1,
+        _ => since,
+    };
+    Ok((trades, all_since))
+}
+
+/// Rules that cannot be read are an error, never "no rules".
+fn stored_json(column: usize, raw: &str) -> rusqlite::Result<Value> {
+    serde_json::from_str(raw).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(column, rusqlite::types::Type::Text, Box::new(e))
+    })
+}
+
+/// The rules and settings of one of the member's paper accounts; none if it is not theirs.
+pub fn config(
+    c: &Connection,
+    tenant_id: &str,
+    user_id: i64,
+    account_id: i64,
+) -> std::result::Result<Option<PaperConfig>, String> {
+    use rusqlite::OptionalExtension;
+    let Some(sq) = c.sqlite() else {
+        return Err("sqlite unavailable".into());
+    };
+    sq.query_row(
+        "SELECT config_version, settings_json, rulebook_json FROM paper_accounts
+         WHERE id = ?1 AND tenant_id = ?2 AND user_id = ?3",
+        rusqlite::params![account_id, tenant_id, user_id],
+        |r| {
+            Ok(PaperConfig {
+                version: r.get(0)?,
+                settings: stored_json(1, &r.get::<_, String>(1)?)?,
+                rulebook: stored_json(2, &r.get::<_, String>(2)?)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(|e| e.to_string())
+}
+
+/// Saves them over the version the sender last read. `Ok(None)` when another device saved first.
+pub fn put_config(
+    c: &Connection,
+    tenant_id: &str,
+    user_id: i64,
+    account_id: i64,
+    base_version: i64,
+    settings: &Value,
+    rulebook: &Value,
+) -> std::result::Result<Option<PaperConfig>, String> {
+    use crate::account_config as shared;
+    let Some(sq) = c.sqlite() else {
+        return Err("sqlite unavailable".into());
+    };
+    let settings = shared::sanitize_settings(settings)?;
+    shared::engine_accepts(&settings)
+        .map_err(|e| format!("the app would refuse this setup: {e}"))?;
+    let rulebook = shared::sanitize_rulebook(rulebook)?;
+    let (s, r) = (settings.to_string(), rulebook.to_string());
+    if s.len() + r.len() > shared::MAX_PAYLOAD_BYTES {
+        return Err("These settings are too large to save.".into());
+    }
+    let saved = sq
+        .execute(
+            "UPDATE paper_accounts SET config_version = config_version + 1, settings_json = ?1, rulebook_json = ?2
+             WHERE id = ?3 AND tenant_id = ?4 AND user_id = ?5 AND config_version = ?6",
+            rusqlite::params![s, r, account_id, tenant_id, user_id, base_version],
+        )
+        .map_err(|e| e.to_string())?;
+    Ok((saved > 0).then_some(PaperConfig {
+        version: base_version + 1,
+        settings,
+        rulebook,
+    }))
 }
 
 pub fn reset_account(
@@ -632,6 +811,13 @@ pub fn reset_account(
         q(
             "DELETE FROM paper_positions WHERE account_id = ?1 AND user_id = ?2",
             "DELETE paper_positions WHERE account_id = $p1 AND user_id = $p2",
+        ),
+        params![account_id, user_id],
+    )?;
+    c.execute(
+        q(
+            "DELETE FROM paper_orders WHERE account_id = ?1 AND user_id = ?2",
+            "DELETE paper_orders WHERE account_id = $p1 AND user_id = $p2",
         ),
         params![account_id, user_id],
     )?;
@@ -858,13 +1044,121 @@ pub struct PlaceOrderInput {
     pub volume: f64,
     #[serde(default)]
     pub risk_pct: f64,
+    /// Zero or left out is no stop, and the same for the target: neither is demanded.
+    #[serde(default)]
     pub sl: f64,
+    #[serde(default)]
     pub tp: f64,
+    /// The price to wait for; without one the order fills at once.
+    #[serde(default)]
+    pub price: Option<f64>,
     #[serde(default)]
     /// Sent by older apps; a fill only ever uses the live quote.
     pub mark_price: Option<f64>,
     #[serde(default)]
     pub comment: String,
+    /// The app's own name for this order. Sent again with the same one, it is not placed twice.
+    #[serde(default)]
+    pub client_mutation_id: Option<String>,
+}
+
+impl PlaceOrderInput {
+    fn sent(&self) -> String {
+        json!([
+            self.symbol,
+            self.side,
+            self.volume,
+            self.risk_pct,
+            self.sl,
+            self.tp,
+            self.price,
+            self.comment
+        ])
+        .to_string()
+    }
+}
+
+/// How long an order's answer is kept for an app that asks again.
+const REQUESTS_KEPT_MS: i64 = 30 * 86_400_000;
+
+/// Places an order once, however many times it is sent with the same `client_mutation_id`:
+/// the first answer is given again, marked `repeated`.
+pub fn place(
+    c: &Connection,
+    tenant_id: &str,
+    user_id: i64,
+    account_id: i64,
+    input: &PlaceOrderInput,
+    live_quotes: &HashMap<String, LiveQuote>,
+    now_ms: i64,
+) -> std::result::Result<Value, String> {
+    use rusqlite::OptionalExtension;
+    let Some(request) = input.client_mutation_id.as_deref() else {
+        return open_position(
+            c,
+            tenant_id,
+            user_id,
+            account_id,
+            input,
+            live_quotes,
+            now_ms,
+        );
+    };
+    if !(8..=80).contains(&request.len())
+        || !request
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+    {
+        return Err("client_mutation_id must be 8 to 80 letters, numbers, - _ . or :".into());
+    }
+    let Some(sq) = c.sqlite() else {
+        return Err("sqlite unavailable".into());
+    };
+    let sent = input.sent();
+    let before = sq
+        .query_row(
+            "SELECT r.sent, r.answer FROM paper_requests r JOIN paper_accounts a ON a.id = r.account_id
+             WHERE r.account_id = ?1 AND r.request_id = ?2 AND a.tenant_id = ?3 AND a.user_id = ?4",
+            rusqlite::params![account_id, request, tenant_id, user_id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    if let Some((was, answer)) = before {
+        if was != sent {
+            return Err(
+                "That order number was already used for a different order. Nothing was placed."
+                    .into(),
+            );
+        }
+        let mut answer: Value = serde_json::from_str(&answer).map_err(|e| e.to_string())?;
+        answer["repeated"] = json!(true);
+        return Ok(answer);
+    }
+    // The order and its record are kept together or not at all.
+    let tx = sq.unchecked_transaction().map_err(|e| e.to_string())?;
+    let answer = open_position(
+        c,
+        tenant_id,
+        user_id,
+        account_id,
+        input,
+        live_quotes,
+        now_ms,
+    )?;
+    tx.execute(
+        "DELETE FROM paper_requests WHERE account_id = ?1 AND created_ms < ?2",
+        rusqlite::params![account_id, now_ms - REQUESTS_KEPT_MS],
+    )
+    .and_then(|_| {
+        tx.execute(
+            "INSERT INTO paper_requests (account_id, request_id, sent, answer, created_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![account_id, request, sent, answer.to_string(), now_ms],
+        )
+    })
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(answer)
 }
 
 fn no_price(symbol: &str) -> String {
@@ -876,6 +1170,22 @@ fn no_rate(sp: &InstrumentSpec, currency: &str) -> String {
         "No live {} to {currency} rate right now, so {} can't be valued.",
         sp.quoted_in, sp.symbol
     )
+}
+
+/// A stop loses and a target wins, seen from `from`. Zero is none.
+fn check_levels(side: &str, from: f64, sl: f64, tp: f64) -> std::result::Result<(), String> {
+    if !(sl.is_finite() && tp.is_finite() && sl >= 0.0 && tp >= 0.0) {
+        return Err("The stop and target must be prices.".into());
+    }
+    let (below, above) = if side == "buy" { (sl, tp) } else { (tp, sl) };
+    if (below > 0.0 && below >= from) || (above > 0.0 && above <= from) {
+        return Err(if side == "buy" {
+            "For a buy, the stop goes below the price and the target above it.".into()
+        } else {
+            "For a sell, the stop goes above the price and the target below it.".to_string()
+        });
+    }
+    Ok(())
 }
 
 pub fn open_position(
@@ -910,20 +1220,19 @@ pub fn open_position(
         return Err("An open position has no live price right now, so free margin isn't known. Try again when its market is open.".into());
     }
     // Realistic market execution: Buy fills at Ask, Sell fills at Bid.
-    let fill = if side == "buy" { rq.ask } else { rq.bid };
-    if input.sl <= 0.0 || input.tp <= 0.0 {
-        return Err("Paper practice trades require both a Stop Loss and Take Profit.".into());
+    let market = if side == "buy" { rq.ask } else { rq.bid };
+    let fill = input.price.unwrap_or(market);
+    if !(fill.is_finite() && fill > 0.0) {
+        return Err("The order needs a price.".into());
     }
-    if side == "buy" && (input.sl >= fill || input.tp <= fill) {
-        return Err("For a Buy, Stop Loss must be below entry and Take Profit above entry.".into());
+    if input.price == Some(market) {
+        return Err("That is the price now. Buy or sell at market instead.".into());
     }
-    if side == "sell" && (input.sl <= fill || input.tp >= fill) {
-        return Err(
-            "For a Sell, Stop Loss must be above entry and Take Profit below entry.".into(),
-        );
-    }
+    check_levels(side, fill, input.sl, input.tp)?;
     let volume = if input.volume > 0.0 {
         ((input.volume * 100.0).floor() / 100.0).clamp(0.01, 100.0)
+    } else if input.risk_pct > 0.0 && input.sl <= 0.0 {
+        return Err("Sizing by risk needs a stop. Add one, or choose a size in lots.".into());
     } else if input.risk_pct > 0.0 {
         let v = lots_for_risk(
             per_unit,
@@ -957,6 +1266,37 @@ pub fn open_position(
         ));
     }
 
+    let comment = input.comment.trim().chars().take(120).collect::<String>();
+    if input.price.is_some() {
+        let Some(sq) = c.sqlite() else {
+            return Err("sqlite unavailable".into());
+        };
+        let kind = match (side, fill < market) {
+            ("buy", true) => "buy_limit",
+            ("buy", false) => "buy_stop",
+            (_, true) => "sell_stop",
+            (_, false) => "sell_limit",
+        };
+        sq.execute(
+            "INSERT INTO paper_orders (account_id, tenant_id, user_id, symbol, kind, volume, price, sl, tp, created_ms, comment)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            rusqlite::params![
+                account_id, tenant_id, user_id, sp.symbol, kind, volume, fill, input.sl, input.tp, now_ms, comment
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        return Ok(json!({
+            "ok": true,
+            "order_id": sq.last_insert_rowid(),
+            "symbol": sp.symbol,
+            "side": side,
+            "kind": kind,
+            "volume": volume,
+            "price": fill,
+            "sl": input.sl,
+            "tp": input.tp,
+        }));
+    }
     c.execute(
         q(
             "INSERT INTO paper_positions (account_id, tenant_id, user_id, symbol, side, volume, entry_price, sl, tp, opened_ms, comment)
@@ -975,7 +1315,7 @@ pub fn open_position(
             input.sl,
             input.tp,
             now_ms,
-            input.comment.trim().chars().take(120).collect::<String>()
+            comment
         ],
     )
     .map_err(|e| e.to_string())?;
@@ -993,6 +1333,180 @@ pub fn open_position(
     }))
 }
 
+/// Moves a waiting order. It must still wait from its new price.
+#[allow(clippy::too_many_arguments)]
+pub fn modify_order(
+    c: &Connection,
+    tenant_id: &str,
+    user_id: i64,
+    account_id: i64,
+    order_id: i64,
+    price: Option<f64>,
+    sl: Option<f64>,
+    tp: Option<f64>,
+    live_quotes: &HashMap<String, LiveQuote>,
+) -> std::result::Result<Value, String> {
+    let Some(sq) = c.sqlite() else {
+        return Err("sqlite unavailable".into());
+    };
+    let (symbol, kind, old_price, old_sl, old_tp): (String, String, f64, f64, f64) = sq
+        .query_row(
+            "SELECT symbol, kind, price, sl, tp FROM paper_orders WHERE id = ?1 AND account_id = ?2 AND tenant_id = ?3 AND user_id = ?4",
+            rusqlite::params![order_id, account_id, tenant_id, user_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .map_err(|_| "This order is no longer waiting.".to_string())?;
+    let (price, sl, tp) = (
+        price.unwrap_or(old_price),
+        sl.unwrap_or(old_sl),
+        tp.unwrap_or(old_tp),
+    );
+    if !(price.is_finite() && price > 0.0) {
+        return Err("The order needs a price.".into());
+    }
+    let side = if kind.starts_with("buy") {
+        "buy"
+    } else {
+        "sell"
+    };
+    check_levels(side, price, sl, tp)?;
+    let rq = resolve_quote(&symbol, live_quotes).ok_or_else(|| no_price(&symbol))?;
+    if reached(&kind, price, &rq) {
+        return Err("The price is already there, so the order would fill at once. Buy or sell at market instead.".into());
+    }
+    sq.execute(
+        "UPDATE paper_orders SET price = ?1, sl = ?2, tp = ?3 WHERE id = ?4",
+        rusqlite::params![price, sl, tp, order_id],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(json!({ "ok": true, "order_id": order_id, "price": price, "sl": sl, "tp": tp }))
+}
+
+pub fn cancel_order(
+    c: &Connection,
+    tenant_id: &str,
+    user_id: i64,
+    account_id: i64,
+    order_id: i64,
+) -> std::result::Result<Value, String> {
+    let Some(sq) = c.sqlite() else {
+        return Err("sqlite unavailable".into());
+    };
+    let gone = sq
+        .execute(
+            "DELETE FROM paper_orders WHERE id = ?1 AND account_id = ?2 AND tenant_id = ?3 AND user_id = ?4",
+            rusqlite::params![order_id, account_id, tenant_id, user_id],
+        )
+        .map_err(|e| e.to_string())?;
+    if gone == 0 {
+        return Err("This order is no longer waiting.".into());
+    }
+    Ok(json!({ "ok": true, "order_id": order_id }))
+}
+
+/// Whether the market is at a waiting order's price. Buys fill at the ask, sells at the bid.
+fn reached(kind: &str, price: f64, rq: &ResolvedQuote) -> bool {
+    match kind {
+        "buy_limit" => rq.ask <= price,
+        "buy_stop" => rq.ask >= price,
+        "sell_limit" => rq.bid >= price,
+        _ => rq.bid <= price,
+    }
+}
+
+/// Fills every waiting order whose price has come, at the live price. One the
+/// account can no longer afford is dropped, as a broker would.
+fn fill_orders(
+    c: &Connection,
+    sq: &rusqlite::Connection,
+    live_quotes: &HashMap<String, LiveQuote>,
+    now_ms: i64,
+) -> Result<()> {
+    let mut stmt = sq
+        .prepare(
+            "SELECT o.id, o.account_id, o.tenant_id, o.user_id, o.symbol, o.kind, o.volume, o.price, o.sl, o.tp, o.comment
+             FROM paper_orders o JOIN paper_accounts a ON a.id = o.account_id
+             WHERE a.status <> 'breached' ORDER BY o.id",
+        )
+        .map_err(crate::storage::sqlite::error)?;
+    type Waiting = (
+        i64,
+        i64,
+        String,
+        i64,
+        String,
+        String,
+        f64,
+        f64,
+        f64,
+        f64,
+        String,
+    );
+    let waiting: Vec<Waiting> = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
+                r.get(8)?,
+                r.get(9)?,
+                r.get(10)?,
+            ))
+        })
+        .map_err(crate::storage::sqlite::error)?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(crate::storage::sqlite::error)?;
+    for (id, account, tenant, user, symbol, kind, volume, price, sl, tp, comment) in waiting {
+        let Some(rq) = resolve_quote(&symbol, live_quotes) else {
+            continue;
+        };
+        if !reached(&kind, price, &rq) {
+            continue;
+        }
+        let side = if kind.starts_with("buy") {
+            "buy"
+        } else {
+            "sell"
+        };
+        // A price that jumped past the stop or target fills without it and gets
+        // it back below, so the next look closes the trade as a broker would.
+        let input = PlaceOrderInput {
+            symbol,
+            side: side.into(),
+            volume,
+            risk_pct: 0.0,
+            sl: 0.0,
+            tp: 0.0,
+            price: None,
+            mark_price: None,
+            comment,
+            client_mutation_id: None,
+        };
+        let opened = match open_position(c, &tenant, user, account, &input, live_quotes, now_ms) {
+            Ok(opened) => opened,
+            // Not judged without every price it needs; it waits.
+            Err(e) if e.contains("live") => continue,
+            Err(_) => json!({}),
+        };
+        if let Some(position) = opened["position_id"].as_i64() {
+            sq.execute(
+                "UPDATE paper_positions SET sl = ?1, tp = ?2 WHERE id = ?3",
+                rusqlite::params![sl, tp, position],
+            )
+            .map_err(crate::storage::sqlite::error)?;
+        }
+        sq.execute("DELETE FROM paper_orders WHERE id = ?1", [id])
+            .map_err(crate::storage::sqlite::error)?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn modify_position(
     c: &Connection,
     tenant_id: &str,
@@ -1002,15 +1516,16 @@ pub fn modify_position(
     sl: Option<f64>,
     tp: Option<f64>,
     move_to_be: bool,
+    live_quotes: &HashMap<String, LiveQuote>,
 ) -> std::result::Result<Value, String> {
     let Some(sq) = c.sqlite() else {
         return Err("sqlite unavailable".into());
     };
-    let (entry, cur_sl, cur_tp): (f64, f64, f64) = sq
+    let (entry, cur_sl, cur_tp, symbol, side): (f64, f64, f64, String, String) = sq
         .query_row(
-            "SELECT entry_price, sl, tp FROM paper_positions WHERE id = ?1 AND account_id = ?2 AND tenant_id = ?3 AND user_id = ?4",
+            "SELECT entry_price, sl, tp, symbol, side FROM paper_positions WHERE id = ?1 AND account_id = ?2 AND tenant_id = ?3 AND user_id = ?4",
             rusqlite::params![pos_id, account_id, tenant_id, user_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .map_err(|_| "paper position not found".to_string())?;
 
@@ -1020,6 +1535,19 @@ pub fn modify_position(
         sl.unwrap_or(cur_sl)
     };
     let new_tp = tp.unwrap_or(cur_tp);
+    // Only what is moved is checked, against where the trade would close now.
+    let moved = |new: f64, old: f64| if new == old { 0.0 } else { new };
+    let (sl_moved, tp_moved) = (moved(new_sl, cur_sl), moved(new_tp, cur_tp));
+    if sl_moved != 0.0 || tp_moved != 0.0 {
+        let rq = resolve_quote(&symbol, live_quotes).ok_or_else(|| no_price(&symbol))?;
+        let exit = if side == "buy" { rq.bid } else { rq.ask };
+        if move_to_be && check_levels(&side, exit, sl_moved, 0.0).is_err() {
+            return Err(
+                "This trade is not in profit, so its stop can't go to breakeven yet.".into(),
+            );
+        }
+        check_levels(&side, exit, sl_moved, tp_moved)?;
+    }
     sq.execute(
         "UPDATE paper_positions SET sl = ?1, tp = ?2 WHERE id = ?3 AND user_id = ?4",
         rusqlite::params![new_sl, new_tp, pos_id, user_id],
@@ -1072,11 +1600,12 @@ pub fn close_position(
         )
         .map_err(|_| "paper position not found".to_string())?;
 
-    let pct = close_pct.clamp(1.0, 100.0);
+    let pct = close_pct.clamp(0.001, 100.0);
     let close_vol = if pct >= 99.5 {
         volume
     } else {
-        (((volume * (pct / 100.0)) * 100.0).floor() / 100.0)
+        // A hair over, so 0.29 lots is not cut to 0.28 by the way it is stored.
+        ((volume * pct + 1e-6).floor() / 100.0)
             .max(0.01)
             .min(volume)
     };
@@ -1095,7 +1624,7 @@ pub fn close_position(
     let exit_px = limit.unwrap_or(if side == "buy" { rq.bid } else { rq.ask });
     let pnl = pnl_for(per_unit, &side, close_vol, entry, exit_px);
     let risk_dist = (entry - sl).abs();
-    let r_mult = if risk_dist > 0.0 {
+    let r_mult = if sl > 0.0 && risk_dist > 0.0 {
         let sign = if side == "buy" { 1.0 } else { -1.0 };
         (((exit_px - entry) * sign / risk_dist) * 100.0).round() / 100.0
     } else {
@@ -1159,12 +1688,11 @@ pub fn evaluate_open_positions(
     let Some(sq) = c.sqlite() else {
         return Ok(0);
     };
+    fill_orders(c, sq, live_quotes, now_ms)?;
+    // Stops and targets hold on every account, also one that has reached its goal.
     let mut stmt = sq
         .prepare(
-            "SELECT p.id, p.account_id, p.tenant_id, p.user_id, p.symbol, p.side, p.sl, p.tp
-             FROM paper_positions p
-             JOIN paper_accounts a ON a.id = p.account_id
-             WHERE a.status = 'active'",
+            "SELECT id, account_id, tenant_id, user_id, symbol, side, sl, tp FROM paper_positions",
         )
         .map_err(crate::storage::sqlite::error)?;
     let open_rows: Vec<(i64, i64, String, i64, String, String, f64, f64)> = stmt
@@ -1320,6 +1848,8 @@ pub fn evaluate_open_positions(
                 );
                 closed_count += 1;
             }
+            sq.execute("DELETE FROM paper_orders WHERE account_id = ?1", [aid])
+                .map_err(crate::storage::sqlite::error)?;
             sq.execute(
                 "UPDATE paper_accounts SET status = 'breached', updated_ms = ?1 WHERE id = ?2",
                 rusqlite::params![now_ms, aid],
@@ -1395,8 +1925,10 @@ mod tests {
                 risk_pct: 1.0,
                 sl: 2640.0,
                 tp: 2670.0,
+                price: None,
                 mark_price: None,
                 comment: "London sweep".into(),
+                client_mutation_id: None,
             },
             &live,
             1_001_000,
@@ -1406,7 +1938,11 @@ mod tests {
         assert_eq!(opened["price_source"], "live_broker_feed");
         assert!(opened["volume"].as_f64().unwrap() >= 0.95);
 
-        let be = modify_position(&c, "talyon", uid, acct_id, pos_id, None, None, true).unwrap();
+        let be = modify_position(&c, "talyon", uid, acct_id, pos_id, None, None, true, &live);
+        assert!(be.unwrap_err().contains("not in profit"));
+        live.insert("XAUUSD".into(), quote(2655.0, 2655.2));
+        let be =
+            modify_position(&c, "talyon", uid, acct_id, pos_id, None, None, true, &live).unwrap();
         assert!(
             (be["sl"].as_f64().unwrap() - opened["entry_price"].as_f64().unwrap()).abs() < 1e-6
         );
@@ -1491,8 +2027,10 @@ mod tests {
                 risk_pct: 0.0,
                 sl: 1.0820,
                 tp: 1.0900,
+                price: None,
                 mark_price: None,
                 comment: "FX breakout".into(),
+                client_mutation_id: None,
             },
             &live,
             1_001_000,
@@ -1529,8 +2067,10 @@ mod tests {
             risk_pct: 0.0,
             sl: 100.0,
             tp: 200.0,
+            price: None,
             mark_price: Some(150.0),
             comment: String::new(),
+            client_mutation_id: None,
         };
         let mut live = HashMap::new();
         assert!(quotes_json(&live).is_empty());
@@ -1577,6 +2117,128 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_is_never_demanded_and_orders_wait_for_their_price() {
+        let c = crate::db::open_in_memory().unwrap();
+        let uid =
+            crate::store::create_user(&c, "talyon", "free@test.invalid", "Free", "h", "customer")
+                .unwrap();
+        let input: CreateAccountInput =
+            serde_json::from_value(json!({"name": "Free", "profit_target_pct": 1.0})).unwrap();
+        let acct = create_account(&c, "talyon", uid, &input, 1_000).unwrap();
+        let mut live = HashMap::from([("EURUSD".to_string(), quote(1.1000, 1.1002))]);
+        let order = |body: Value| serde_json::from_value::<PlaceOrderInput>(body).unwrap();
+        let place = |body: Value, live: &HashMap<String, LiveQuote>| {
+            open_position(&c, "talyon", uid, acct, &order(body), live, 1_000)
+        };
+        let see = |live: &HashMap<String, LiveQuote>| {
+            list_accounts(&c, "talyon", uid, live, 1_000)
+                .unwrap()
+                .remove(0)
+        };
+        let market = json!({"symbol": "EURUSD", "side": "buy", "volume": 0.1});
+
+        // No stop, no target: opened, and closed with no made-up R.
+        let id = place(market.clone(), &live).unwrap()["position_id"]
+            .as_i64()
+            .unwrap();
+        assert_eq!(
+            (see(&live).positions[0].sl, see(&live).positions[0].tp),
+            (0.0, 0.0)
+        );
+        let done =
+            close_position(&c, "talyon", uid, acct, id, 100.0, None, "", &live, 1_000).unwrap();
+        assert_eq!(done["r_multiple"], 0.0);
+        let by_risk = json!({"symbol": "EURUSD", "side": "buy", "risk_pct": 1.0});
+        assert!(place(by_risk, &live).unwrap_err().contains("needs a stop"));
+
+        // The kind follows from the price, and the order waits for it.
+        let at = |side: &str, price: f64| json!({"symbol": "EURUSD", "side": side, "volume": 0.1, "price": price, "sl": if side == "buy" { price - 0.01 } else { 0.0 }});
+        for (side, price, kind) in [
+            ("buy", 1.09, "buy_limit"),
+            ("buy", 1.12, "buy_stop"),
+            ("sell", 1.13, "sell_limit"),
+            ("sell", 1.08, "sell_stop"),
+        ] {
+            assert_eq!(place(at(side, price), &live).unwrap()["kind"], kind);
+        }
+        evaluate_open_positions(&c, &live, 2_000).unwrap();
+        assert_eq!(
+            (see(&live).orders.len(), see(&live).positions.len()),
+            (4, 0)
+        );
+        let limit = see(&live).orders.last().unwrap().id;
+        let shift = |price: f64, live: &HashMap<String, LiveQuote>| {
+            modify_order(
+                &c,
+                "talyon",
+                uid,
+                acct,
+                limit,
+                Some(price),
+                None,
+                None,
+                live,
+            )
+        };
+        assert!(shift(1.105, &live).unwrap_err().contains("already there"));
+        assert_eq!(shift(1.095, &live).unwrap()["price"], 1.095);
+        assert!(modify_order(&c, "talyon", uid + 1, acct, limit, None, None, None, &live).is_err());
+        assert!(cancel_order(&c, "talyon", uid + 1, acct, limit).is_err());
+
+        live.insert("EURUSD".into(), quote(1.0947, 1.0949));
+        evaluate_open_positions(&c, &live, 3_000).unwrap();
+        let now = see(&live);
+        assert_eq!(now.orders.len(), 3);
+        assert_eq!(now.positions[0].entry_price, 1.0949);
+        assert!((now.positions[0].sl - 1.08).abs() < 1e-9);
+
+        // An account that has reached its goal still keeps its stops.
+        live.insert("EURUSD".into(), quote(1.1100, 1.1102));
+        evaluate_open_positions(&c, &live, 4_000).unwrap();
+        assert_eq!(see(&live).status, "passed");
+        live.insert("EURUSD".into(), quote(1.0799, 1.0801));
+        assert_eq!(evaluate_open_positions(&c, &live, 5_000).unwrap(), 1);
+        assert!(see(&live).positions.iter().all(|p| p.side == "sell"));
+
+        let left = see(&live).orders[0].id;
+        cancel_order(&c, "talyon", uid, acct, left).unwrap();
+        reset_account(&c, "talyon", uid, acct, 6_000).unwrap();
+        assert!(see(&live).orders.is_empty() && see(&live).positions.is_empty());
+    }
+
+    #[test]
+    fn a_paper_account_keeps_its_own_rules() {
+        let c = crate::db::open_in_memory().unwrap();
+        let uid =
+            crate::store::create_user(&c, "talyon", "rules@test.invalid", "Rules", "h", "customer")
+                .unwrap();
+        let input: CreateAccountInput =
+            serde_json::from_value(json!({"name": "Rules", "currency": "GBP"})).unwrap();
+        let acct = create_account(&c, "talyon", uid, &input, 1_000).unwrap();
+        let rules = json!([{"id": "stop"}]);
+        let put = |base: i64, settings: Value| {
+            put_config(&c, "talyon", uid, acct, base, &settings, &rules)
+        };
+        assert_eq!(config(&c, "talyon", uid, acct).unwrap().unwrap().version, 0);
+        assert_eq!(
+            put(0, json!({"password": "x"})).unwrap().unwrap().settings,
+            json!({})
+        );
+        assert_eq!(put(0, json!({})).unwrap(), None);
+        assert!(put(1, json!({"signal_channels": 5})).is_err());
+        let kept = config(&c, "talyon", uid, acct).unwrap().unwrap();
+        assert_eq!((kept.version, kept.rulebook), (1, rules.clone()));
+        assert_eq!(config(&c, "talyon", uid + 1, acct).unwrap(), None);
+
+        // A yen market needs the yen and pound rates before it can be valued.
+        let live = HashMap::from([("GBPUSD".to_string(), quote(1.25, 1.25))]);
+        let markets = &list_accounts(&c, "talyon", uid, &live, 1_000).unwrap()[0].markets;
+        assert!(markets.iter().all(|m| m.symbol != "USDJPY"));
+        let pound = markets.iter().find(|m| m.symbol == "GBPUSD").unwrap();
+        assert_eq!((pound.digits, pound.per_unit), (5, 80_000.0));
+    }
+
+    #[test]
     fn a_stand_in_market_is_named() {
         assert_eq!(
             quote_note("XAUUSD", "public_market_feed"),
@@ -1591,5 +2253,107 @@ mod tests {
             "last price, no spread"
         );
         assert_eq!(quote_note("XAUUSD", "live_broker_feed"), "");
+    }
+
+    #[test]
+    fn an_order_sent_twice_is_placed_once() {
+        let (c, uid, acct, live) = rig();
+        let order = |body: Value| serde_json::from_value::<PlaceOrderInput>(body).unwrap();
+        let send =
+            |user: i64, body: Value| place(&c, "talyon", user, acct, &order(body), &live, 1_000);
+        let count = || {
+            let a = list_accounts(&c, "talyon", uid, &live, 1_000)
+                .unwrap()
+                .remove(0);
+            (a.positions.len(), a.orders.len())
+        };
+        let buy = json!({"symbol": "EURUSD", "side": "buy", "volume": 0.1, "client_mutation_id": "order-0001"});
+        let first = send(uid, buy.clone()).unwrap();
+        let again = send(uid, buy.clone()).unwrap();
+        assert_eq!(
+            (&again["position_id"], &again["repeated"]),
+            (&first["position_id"], &json!(true))
+        );
+        assert_eq!(count(), (1, 0));
+
+        // The same number for something else is a mistake, not a second order.
+        let mut other = buy.clone();
+        other["volume"] = json!(0.2);
+        assert!(
+            send(uid, other.clone())
+                .unwrap_err()
+                .contains("different order")
+        );
+        assert_eq!(count(), (1, 0));
+        // One that was refused was never placed, so its number is still free.
+        other["client_mutation_id"] = json!("order-0002");
+        other["volume"] = json!(100.0);
+        assert!(send(uid, other.clone()).is_err());
+        other["volume"] = json!(0.1);
+        other["price"] = json!(1.09);
+        send(uid, other.clone()).unwrap();
+        send(uid, other).unwrap();
+        assert_eq!(count(), (1, 1));
+        // Nobody else can read the answer, and a careless number is refused.
+        assert!(
+            send(uid + 1, buy.clone())
+                .unwrap_err()
+                .contains("not found")
+        );
+        let mut short = buy;
+        short["client_mutation_id"] = json!("x");
+        assert!(send(uid, short).is_err());
+    }
+
+    #[test]
+    fn rules_that_cannot_be_read_are_not_no_rules() {
+        let (c, uid, acct, _) = rig();
+        c.sqlite()
+            .unwrap()
+            .execute(
+                "UPDATE paper_accounts SET rulebook_json = '[{' WHERE id = ?1",
+                [acct],
+            )
+            .unwrap();
+        assert!(config(&c, "talyon", uid, acct).is_err());
+    }
+
+    #[test]
+    fn a_busy_week_of_trades_is_all_there() {
+        let (c, uid, acct, live) = rig();
+        let now = 20 * 86_400_000;
+        let add = |days_ago: i64, n: i64| {
+            for _ in 0..n {
+                c.sqlite().unwrap().execute(
+                    "INSERT INTO paper_trades (account_id, tenant_id, user_id, symbol, side, volume, entry_price, exit_price, sl, tp, pnl, r_multiple, reason, opened_ms, closed_ms)
+                     VALUES (?1, 'talyon', ?2, 'EURUSD', 'buy', 0.1, 1.1, 1.1, 0, 0, 0, 0, '', 1, ?3)",
+                    [acct, uid, now - days_ago * 86_400_000],
+                ).unwrap();
+            }
+        };
+        let see = || {
+            let a = list_accounts(&c, "talyon", uid, &live, now)
+                .unwrap()
+                .remove(0);
+            (a.recent_trades.len(), a.trades_since_ms)
+        };
+        add(10, 5);
+        assert_eq!(see(), (5, 0));
+        add(2, 60);
+        assert_eq!(see(), (60, now - 8 * 86_400_000));
+        add(1, 1_000);
+        assert_eq!(see(), (1_000, now - 86_400_000 + 1));
+    }
+
+    /// A member with one paper account and a live EURUSD price.
+    fn rig() -> (Connection, i64, i64, HashMap<String, LiveQuote>) {
+        let c = crate::db::open_in_memory().unwrap();
+        let uid =
+            crate::store::create_user(&c, "talyon", "rig@test.invalid", "Rig", "h", "customer")
+                .unwrap();
+        let input: CreateAccountInput = serde_json::from_value(json!({"name": "Rig"})).unwrap();
+        let acct = create_account(&c, "talyon", uid, &input, 1_000).unwrap();
+        let live = HashMap::from([("EURUSD".to_string(), quote(1.1000, 1.1002))]);
+        (c, uid, acct, live)
     }
 }

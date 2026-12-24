@@ -1221,6 +1221,75 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX tenant_domains_tenant ON tenant_domains(tenant_id);
     "#,
+    // 51: paper orders waiting for their price, and a paper account's own rules and settings.
+    r#"
+    CREATE TABLE paper_orders (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id  INTEGER NOT NULL REFERENCES paper_accounts(id) ON DELETE CASCADE,
+        tenant_id   TEXT NOT NULL REFERENCES tenants(id),
+        user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        symbol      TEXT NOT NULL,
+        kind        TEXT NOT NULL CHECK (kind IN ('buy_limit','buy_stop','sell_limit','sell_stop')),
+        volume      REAL NOT NULL CHECK (volume > 0),
+        price       REAL NOT NULL CHECK (price > 0),
+        sl          REAL NOT NULL DEFAULT 0.0,
+        tp          REAL NOT NULL DEFAULT 0.0,
+        created_ms  INTEGER NOT NULL,
+        comment     TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX paper_orders_account ON paper_orders(account_id);
+    -- What became of each order an app sent, so one sent again after a lost answer is not placed twice.
+    CREATE TABLE paper_requests (
+        account_id  INTEGER NOT NULL REFERENCES paper_accounts(id) ON DELETE CASCADE,
+        request_id  TEXT NOT NULL,
+        sent        TEXT NOT NULL,
+        answer      TEXT NOT NULL,
+        created_ms  INTEGER NOT NULL,
+        PRIMARY KEY (account_id, request_id)
+    );
+    ALTER TABLE paper_accounts ADD COLUMN config_version INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE paper_accounts ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE paper_accounts ADD COLUMN rulebook_json TEXT NOT NULL DEFAULT '[]';
+    "#,
+    // 52: what the AI desk called and how each call turned out (ai_record.rs). Nobody's: the
+    // calls are the AI's own, so a row names no member.
+    r#"
+    CREATE TABLE ai_calls (
+        symbol       TEXT NOT NULL,
+        mode         TEXT NOT NULL CHECK (mode IN ('auto','scalp','swing')),
+        side         TEXT NOT NULL CHECK (side IN ('buy','sell')),
+        made_by      TEXT NOT NULL,
+        rule         TEXT NOT NULL DEFAULT '',
+        confidence   REAL NOT NULL,
+        entry        REAL NOT NULL CHECK (entry > 0),
+        stop         REAL NOT NULL CHECK (stop > 0),
+        target       REAL NOT NULL CHECK (target > 0),
+        feed         TEXT NOT NULL,
+        scheduled    INTEGER NOT NULL,
+        state        TEXT NOT NULL CHECK (state IN ('open','target','stop','time','unknown')),
+        opened_ms    INTEGER NOT NULL,
+        expires_ms   INTEGER NOT NULL,
+        closed_ms    INTEGER,
+        exit_price   REAL,
+        r            REAL,
+        PRIMARY KEY (opened_ms, symbol, mode, side, made_by)
+    );
+    CREATE INDEX ai_calls_state ON ai_calls(state);
+    "#,
+    // 53: the Google, Facebook or X account a member signs in with (social.rs).
+    r#"
+    CREATE TABLE social_identities (
+        user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        tenant_id    TEXT NOT NULL REFERENCES tenants(id),
+        provider     TEXT NOT NULL CHECK (provider IN ('google','facebook','x')),
+        subject      TEXT NOT NULL,
+        label        TEXT NOT NULL DEFAULT '',
+        created_ms   INTEGER NOT NULL,
+        last_used_ms INTEGER,
+        PRIMARY KEY (user_id, provider)
+    );
+    CREATE UNIQUE INDEX social_identities_subject ON social_identities(provider, subject);
+    "#,
 ];
 
 /// The hub's SQLite file, migrated: `sqlite` mode, and SQLite's half of `dual`.
@@ -1597,8 +1666,8 @@ mod tests {
         let v: i64 = c
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(v, 50);
-        assert_eq!(super::MIGRATIONS.len(), 50);
+        assert_eq!(v, 53);
+        assert_eq!(super::MIGRATIONS.len(), 53);
         // 32: the existing meetup is in person and its RSVP holds a place.
         let kind: String = c
             .query_row("SELECT kind FROM meetups WHERE id=7", [], |r| r.get(0))

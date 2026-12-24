@@ -80,6 +80,8 @@ pub fn router_with(
         .route("/settings", get(get_settings).put(put_settings))
         .route("/rulebook", get(get_rulebook))
         .route("/rulebook/rules", post(add_rule))
+        .route("/rulebook/synced/rules", post(adopt_rule))
+        .route("/rulebook/synced/changes", post(adopt_rule_change))
         .route(
             "/rulebook/rules/:id",
             axum::routing::put(change_rule).delete(remove_rule),
@@ -1031,27 +1033,21 @@ async fn calendar(State(st): State<AppState>) -> Response {
     let snap = st.engine.news.snapshot();
     let policy = st.engine.settings().news_blackout.clone();
     let cal = snap.calendar.clone().unwrap_or_default();
-    Json(json!({
-        "ok": snap.calendar.is_some(),
-        "source": snap.source,
-        "path": snap.path,
-        "updated_ts": snap.updated_ts.unwrap_or(0.0),
-        "age_secs": snap.age_secs(now),
-        "stale": snap.age_secs(now).is_some_and(|a| a > crate::calendar_feed::STALE_AFTER_SECS),
-        "refresh_failed": snap.last_error.is_some(),
-        "error": snap.last_error,
-        "last_attempt_ts": snap.last_attempt_ts,
-        "next_attempt_ts": snap.next_attempt_ts,
-        "note": snap.note(now),
-        "blackout": cal.blackout(&policy, now),
-        // Per traded symbol: an index only counts its own currencies' releases.
-        "blackout_by_symbol": st.engine.settings().symbols.iter()
-            .map(|s| (s.clone(), json!(cal.blackout_for(&policy, now, s)))).collect::<serde_json::Map<String, serde_json::Value>>(),
-        "blackout_enabled": policy.enabled,
-        // The weekly feed publishes no actual figures; the app says so instead of "not out yet".
-        "has_actuals": cal.events.iter().any(|e| e.actual.as_deref().is_some_and(|a| !a.trim().is_empty())),
-        "events": cal.readings(now),
-    })).into_response()
+    let mut answer = snap.json(now);
+    answer["path"] = json!(snap.path);
+    answer["error"] = json!(snap.last_error);
+    answer["blackout"] = json!(cal.blackout(&policy, now));
+    // Per traded symbol: an index only counts its own currencies' releases.
+    answer["blackout_by_symbol"] = st
+        .engine
+        .settings()
+        .symbols
+        .iter()
+        .map(|s| (s.clone(), json!(cal.blackout_for(&policy, now, s))))
+        .collect::<serde_json::Map<String, serde_json::Value>>()
+        .into();
+    answer["blackout_enabled"] = json!(policy.enabled);
+    Json(answer).into_response()
 }
 
 /// Why a channel is or is not trading on its own.
@@ -1364,6 +1360,28 @@ async fn rulebook_status(
 
 async fn add_rule(State(st): State<AppState>, Json(rule): Json<crate::rulebook::Rule>) -> Response {
     match st.engine.rulebook_add(rule) {
+        Ok(b) => rulebook_view(&st.engine, b).into_response(),
+        Err(e) => err(e),
+    }
+}
+
+/// A rule the owner set on another device: it keeps the age it has there.
+async fn adopt_rule(
+    State(st): State<AppState>,
+    Json(rule): Json<crate::rulebook::Rule>,
+) -> Response {
+    match st.engine.rulebook_adopt(rule) {
+        Ok(b) => rulebook_view(&st.engine, b).into_response(),
+        Err(e) => err(e),
+    }
+}
+
+/// A change already waiting on another device: its wait goes on here, not from the start.
+async fn adopt_rule_change(
+    State(st): State<AppState>,
+    Json(change): Json<crate::rulebook::Change>,
+) -> Response {
+    match st.engine.rulebook_adopt_change(change) {
         Ok(b) => rulebook_view(&st.engine, b).into_response(),
         Err(e) => err(e),
     }
@@ -1777,14 +1795,9 @@ async fn analyze_live_research(
     }
 }
 
-/// Serve the latest 50-stock ChebyKAN cross-sectional alpha ranker report (`data/models/futures/cross_sectional_ranker.json`).
+/// Serve the latest 50-stock ChebyKAN cross-sectional alpha ranker report (`futures/cross_sectional_ranker.json`).
 async fn get_cross_sectional_ranker() -> Response {
-    let models_dir = std::env::var("TALYON_MODELS_DIR")
-        .or_else(|_| std::env::var("GD_MODELS_DIR"))
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("data/models"));
+    let models_dir = crate::market_models::resolve_models_dir();
     let path = models_dir.join("futures").join("cross_sectional_ranker.json");
     match std::fs::read_to_string(&path)
         .ok()

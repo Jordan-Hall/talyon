@@ -50,7 +50,7 @@ default-members = [
 [workspace.package]
 version = "0.1.1"
 rust-version = "1.88"
-license = "MIT"
+license-file = "LICENSE"
 repository = "https://github.com/Jordan-Hall/talyon"
 keywords = ["trading", "finance", "markets", "sdk", "orderflow"]
 categories = ["finance", "algorithms"]

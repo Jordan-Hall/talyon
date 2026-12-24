@@ -52,8 +52,11 @@ fun TradeActionSheet(session: CoreSession, account: MobileAccount, trade: Manage
     val digits = spec?.digits ?: 2
     val math = LevelMath(base.buy, base.entry, base.volume, spec?.tickSize ?: 0.0, spec?.tickValue ?: 0.0, spec?.pipSize ?: 0.0)
     // The price the trade would close at now: the bid for a buy, the ask for a sell.
-    val now = quote?.let { if (base.buy) it.bid else it.ask } ?: 0.0
-    val pnl = live?.net ?: if (now > 0) math.money(now) else trade.net
+    // Once the trade has gone, its figures stay where they were: a closed trade does not keep moving.
+    val lastNet = remember(trade.ticket) { doubleArrayOf(trade.net) }
+    if (live != null) lastNet[0] = live.net
+    val now = if (live == null) 0.0 else quote?.let { if (base.buy) it.bid else it.ask } ?: 0.0
+    val pnl = lastNet[0]
     var send by remember(trade.ticket) { mutableStateOf<SendState>(SendState.Idle) }
     // The request in flight or in doubt, kept so "Check again" resends the same one.
     var requestText by rememberSaveable(trade.ticket) { mutableStateOf<String?>(null) }
@@ -74,10 +77,11 @@ fun TradeActionSheet(session: CoreSession, account: MobileAccount, trade: Manage
         requestText = text
         send = SendState.Sending
         scope.launch {
+            var asked = false
             suspend fun once(): SendState = try {
                 val result = session.client.manageTrade(session.client.json.parseToJsonElement(text).jsonObject)
                 SendState.of(result).let { if (engineOnly && it is SendState.Confirmed) SendState.Saved("breakeven scheduled for #${base.ticket}") else it }
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { SendState.of(e) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { SendState.of(e, askedAgain = asked) } finally { asked = true }
             checking = true
             var next = once()
             try {
@@ -96,6 +100,8 @@ fun TradeActionSheet(session: CoreSession, account: MobileAccount, trade: Manage
     val pendingCheck = send is SendState.Unknown && !send.busy && requestText != null
     val draft = remember(trade.ticket) { EditDraft() }
     val writable = armed && live != null && sameAccount
+    // This sheet closed it: only the answer is left to show.
+    val finished = live == null && send.done
 
     ModalBottomSheet(
         onDismissRequest = { if (!send.busy) onDismiss() },
@@ -108,7 +114,7 @@ fun TradeActionSheet(session: CoreSession, account: MobileAccount, trade: Manage
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = Space.l),
                 verticalArrangement = Arrangement.spacedBy(Space.m)) {
                 SheetHeader(base, account, pnl, now, digits)
-                if (!trade.pending && view in listOf("edit", "breakeven", "partial", "close")) {
+                if (!trade.pending && !finished && view in listOf("edit", "breakeven", "partial", "close")) {
                     PillChoice(listOf("edit" to "Stop & target", "breakeven" to "Breakeven", "partial" to "Part close", "close" to "Close"),
                         selected = view, enabled = !send.busy && !pendingCheck, onSelect = { view = it; send = SendState.Idle; requestText = null })
                 }
@@ -164,9 +170,9 @@ fun TradeActionSheet(session: CoreSession, account: MobileAccount, trade: Manage
                         }
                     }
                 }
-                if (live == null || !sameAccount) {
+                if (!finished && (live == null || !sameAccount)) {
                     Text(if (!sameAccount) "The connected account changed. Nothing will be sent from this sheet."
-                        else "This trade is no longer open at the broker.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                        else "This trade is no longer open.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
                 if (!armed) Text("Trading is off on this phone. Turn it on in Engine to change this trade.",
                     color = WarnAmber, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
@@ -178,7 +184,7 @@ fun TradeActionSheet(session: CoreSession, account: MobileAccount, trade: Manage
                     )
                     "breakeven" -> BreakevenPanel(session, base, spec, quote, account, send, pendingCheck, armed && live != null && sameAccount, ::submit, onDismiss, confirmLabel)
                     "partial" -> PartialPanel(base, spec, account, pnl, send, pendingCheck, armed && live != null && sameAccount, ::submit, onDismiss)
-                    "close", "cancel" -> CloseFooterless(base, account, pnl, view)
+                    "close", "cancel" -> if (!finished) CloseFooterless(base, account, pnl, view)
                 }
                 Spacer(Modifier.height(Space.s))
             }
@@ -360,7 +366,10 @@ private fun BreakevenPanel(session: CoreSession, base: ManagedTrade, spec: CoreS
             rule = (settings.rules[base.symbol] ?: settings.defaultRules).breakeven
             val status = session.client.scheduledBreakeven(base.ticket)["rule"]
             scheduled = status?.takeUnless { it == JsonNull }?.let { session.client.json.decodeFromJsonElement(BreakevenRule.serializer(), it) }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = e.message }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            problem = if ((e as? com.golddesk.mobile.data.CoreError)?.error == "not_on_paper") "Breakeven at a trigger isn't on paper accounts yet. Move now works."
+                else "Scheduled breakeven unavailable: ${e.message}"
+        }
     }
     val digits = spec?.digits ?: 2
     val limits = spec?.tradeLimits()
@@ -376,7 +385,7 @@ private fun BreakevenPanel(session: CoreSession, base: ManagedTrade, spec: CoreS
     }
     if (timing == "now" && be != null && !be.available) Hint(be.explanation)
     scheduled?.let { Hint("Already scheduled at ${tradeNumber(it.trigger.value)} ${if (it.trigger.unit == "cash") account.currency else "pips"}.") }
-    problem?.let { Hint("Scheduled breakeven unavailable: $it") }
+    problem?.let { Hint(it) }
     SendStatusLine(send)
     val op = runCatching {
         buildJsonObject {

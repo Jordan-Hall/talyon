@@ -11,7 +11,7 @@ import {
   type Decoder,
 } from "./decode";
 import { accountDecoder } from "./types";
-import { riskReviewsDecoder, trackDecoder, type TrainingLesson } from "./training";
+import { lessonForHub, riskReviewsDecoder, trackDecoder, type TrainingLesson } from "./training";
 import { partnerTermsDecoder } from "../partners/plans";
 import type { Hub } from "./hub";
 import { Problem, seg } from "./http";
@@ -327,6 +327,41 @@ export const CRM_SECTIONS = [
   },
 ] as const;
 export type CrmSection = (typeof CRM_SECTIONS)[number]["key"];
+/** What a permission lets someone do, in plain words. The key itself is only for the hub. */
+const PERMISSION_WORDS: Record<string, string> = {
+  "users.view": "See members and users",
+  "users.manage": "Add and change members and users",
+  "users.promote": "Change people’s roles",
+  "roles.manage": "Make and change roles",
+  "accounts.view": "See MT5 accounts",
+  "channels.grant": "Give people channels",
+  "channels.label": "Rename channels",
+  "channels.trailing": "Allow trailing stops by channel",
+  "channels.manage": "Run every signal channel",
+  "channels.offer": "Offer channels to brands",
+  "profiles.manage": "Manage broker profiles",
+  "live.manage": "Schedule live calls",
+  "events.manage": "Run hubs and events",
+  "traders.manage": "Edit trader profiles",
+  "branding.manage": "Change branding and the bot",
+  "audit.view": "Read the audit log",
+  "audit.view_all": "Read every brand’s log",
+  "tenants.manage": "Manage every brand",
+  "sessions.revoke": "Sign people out",
+  "push.manage": "Manage devices for messages",
+  "signals.view_all": "See every signal",
+  "app.test_builds": "Get test versions of the app",
+};
+
+export function permissionWords(key: string): string {
+  const words = PERMISSION_WORDS[key] ?? key.replace(/[._]/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export function permissionList(keys: readonly string[]): string {
+  return keys.length ? keys.map(permissionWords).join(", ") : "No staff permissions";
+}
+
 export function visibleCrmSections(capabilities: readonly string[]) {
   return CRM_SECTIONS.filter((section) =>
     capabilities.includes(section.capability),
@@ -861,10 +896,11 @@ export class Admin {
     id: string;
     title: string;
     summary: string;
+    sort_order: number;
     published: boolean;
     lessons: TrainingLesson[];
   }) {
-    return this.change("/v1/admin/training/courses", body, "PUT");
+    return this.change("/v1/admin/training/courses", { ...body, lessons: body.lessons.map(lessonForHub) }, "PUT");
   }
   deleteTrainingCourse(id: string) {
     return this.change(`/v1/admin/training/courses/${seg(id)}`, {}, "DELETE");

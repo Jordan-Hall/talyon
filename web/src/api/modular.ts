@@ -1,5 +1,26 @@
 import { jsonDecoder, type Json, type Trading } from "./trading";
 
+/** Limits typed in by the trader, in money. 0 or null: no such limit. */
+export interface CustomLimits {
+  daily_loss: number;
+  total_loss: number;
+  /** The lowest the account may go moves up with the highest balance a day has ended on. */
+  trail_day_end: boolean;
+  lock_at: number | null;
+  highest_day_end: number;
+}
+
+export type DayReset = "utc" | "chicago" | "prague" | "broker";
+
+export interface BestDay {
+  best: number;
+  total: number;
+  share_pct: number | null;
+  cap_pct: number;
+  within: boolean;
+  needed: number;
+}
+
 export interface PropRuleSet {
   enabled: boolean;
   preset_name: string;
@@ -13,15 +34,22 @@ export interface PropRuleSet {
   blocked_utc_hours: number[];
   news_blackout_minutes: number;
   hard_block: boolean;
+  day_reset?: DayReset;
+  custom?: CustomLimits;
 }
 
 export interface PropGuardStatus {
   level: "off" | "clear" | "caution" | "blocked";
   daily_loss_used_pct: number;
-  daily_buffer_cash: number;
+  /** Null when that limit is off. */
+  daily_buffer_cash: number | null;
   total_dd_used_pct: number;
-  total_buffer_cash: number;
+  total_buffer_cash: number | null;
   blocked_reasons: string[];
+  /** The lowest the account may go today. */
+  floor?: number | null;
+  /** This engine keeps limits in money. Older ones would ignore them, so they are not offered there. */
+  custom_limits?: boolean;
 }
 
 export interface ScanCell {
@@ -83,17 +111,28 @@ export interface PerformanceHeatmap {
 export interface ModularCoreClient {
   getPropGuard(): Promise<{ rules: PropRuleSet; status: PropGuardStatus }>;
   getPropGuardPresets(): Promise<{ presets: PropRuleSet[] }>;
-  savePropGuard(rules: PropRuleSet): Promise<{ ok: boolean; status: PropGuardStatus }>;
+  savePropGuard(rules: PropRuleSet): Promise<{ ok: boolean; rules?: PropRuleSet; status: PropGuardStatus }>;
+  getBestDay(): Promise<BestDay | null>;
   runBatch(kind: string, symbol?: string): Promise<Json>;
   getScannerMatrix(symbols?: string[]): Promise<ScannerMatrix>;
   getExcursion(days?: number): Promise<{ excursion: ExcursionSummary }>;
   getHeatmap(days?: number): Promise<{ heatmap: PerformanceHeatmap }>;
   getExecutionQuality(): Promise<{ scorecards: BrokerScorecard[]; sample_count: number }>;
-  flipPosition(ticket: number, rrMultiple?: number): Promise<Json>;
+  flipPosition(ticket: number): Promise<Json>;
   createOco(symbol: string, legA: number, legB: number): Promise<Json>;
   getCopierRules(): Promise<{ rules: Array<Record<string, unknown>> }>;
   chartStudies(bars: Array<Record<string, number>>, specs: Array<Record<string, unknown>>): Promise<Json>;
   chartProfile(bars: Array<Record<string, number>>, includeTpo?: boolean, includeCvd?: boolean): Promise<Json>;
+}
+
+/** What came of a batch, in words: "ok: false" means the broker refused at least one part, and saying "sent" would hide it. */
+export function batchWords(label: string, reply: Json): string {
+  const r = (reply ?? {}) as { ok?: unknown; executed?: unknown };
+  const done = Array.isArray(r.executed) ? (r.executed as Array<Record<string, unknown>>) : [];
+  const failed = done.filter((x) => x?.ok !== true);
+  if (r.ok !== false && failed.length === 0) return done.length === 0 ? `${label}: nothing to do.` : `${label}: ${done.length} done.`;
+  const list = failed.map((x) => `${x.ticket != null ? `#${String(x.ticket)}` : "one"}${typeof x.error === "string" && x.error ? ` (${x.error})` : ""}`);
+  return `${label}: ${done.length - failed.length} done, ${failed.length} did not go through: ${list.join(", ")}.`;
 }
 
 /**
@@ -110,12 +149,17 @@ export function createModularClient(api: Pick<Trading, "core">): ModularCoreClie
     savePropGuard: async (rules) =>
       (await api.core("/propguard", jsonDecoder, "PUT", rules as unknown as Json)) as unknown as {
         ok: boolean;
+        rules?: PropRuleSet;
         status: PropGuardStatus;
       },
+    getBestDay: async () =>
+      ((await api.core("/propguard/best-day", jsonDecoder)) as unknown as { best_day: BestDay | null }).best_day,
     runBatch: async (kind, symbol) =>
       api.core("/orders/batch", jsonDecoder, "POST", {
         kind,
         ...(symbol ? { symbol } : {}),
+        // The engine refuses this one without a distance past the entry: none, so the stop goes to the entry itself.
+        ...(kind === "move_winners_to_be" ? { cushion_price: 0 } : {}),
       }),
     getScannerMatrix: async (symbols) => {
       const qs = symbols && symbols.length > 0 ? `?symbols=${encodeURIComponent(symbols.join(","))}` : "";
@@ -130,8 +174,8 @@ export function createModularClient(api: Pick<Trading, "core">): ModularCoreClie
         scorecards: BrokerScorecard[];
         sample_count: number;
       },
-    flipPosition: async (ticket, rrMultiple = 2.0) =>
-      api.core(`/positions/${ticket}/flip`, jsonDecoder, "POST", { rr_multiple: rrMultiple }),
+    flipPosition: async (ticket) =>
+      api.core(`/positions/${ticket}/flip`, jsonDecoder, "POST", {}),
     createOco: async (symbol, legA, legB) =>
       api.core("/orders/oco", jsonDecoder, "POST", {
         id: `oco-${Date.now()}`,

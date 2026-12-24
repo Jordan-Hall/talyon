@@ -249,7 +249,7 @@ internal fun ManageSheet(
     val profitOffered = remember { fastTakeProfit.takeIf { onFastTakeProfit != null } }
     val settled = sheet.currentValue == androidx.compose.material3.SheetValue.Expanded &&
         sheet.targetValue == androidx.compose.material3.SheetValue.Expanded
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.l).padding(bottom = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))

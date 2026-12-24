@@ -78,6 +78,12 @@ def build_brand_bundle(brand_id: str, out_dir: pathlib.Path, hub_url: str) -> di
         shutil.copy2(wordmark_src, out_dir / "brand-wordmark.png")
         wordmark_rel = "brand-wordmark.png"
 
+    # The app's own icon: .ico for Windows, a 1024 px square for Mac and Linux.
+    for name_of in ("app.ico", "app-icon.png"):
+        art = ROOT / "design" / "brands" / bid / name_of
+        if art.is_file():
+            shutil.copy2(art, out_dir / name_of)
+
     brand_doc = {
         "id": bid,
         "name": name,
@@ -108,7 +114,7 @@ def build_brand_bundle(brand_id: str, out_dir: pathlib.Path, hub_url: str) -> di
         "Type=Application\n"
         f"Name={name}\n"
         f"Comment={name} Native Trading Desktop\n"
-        "Exec=talyon-desktop-linux\n"
+        "Exec=talyon-desktop\n"
         f"Icon={desktop_slug}\n"
         "Categories=Finance;Office;\n"
         "Terminal=false\n"

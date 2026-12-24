@@ -33,7 +33,7 @@ final class SignalWordsTests: XCTestCase {
         let p = try DeskClient.decode(CorePending.self, Data(json.utf8))
         let offer = SignalWords.offer(p)
         XCTAssertEqual(offer.head, "Sell Gold at market")
-        XCTAssertEqual(offer.detail, "Stop 2370.00 (the channel gave none; this is the desk's) · TP1 2355.00, TP2 2350.00 · risks 5.20 if stopped")
+        XCTAssertEqual(offer.detail, "Stop 2370.00 (the channel gave none; this is Talyon's own) · TP1 2355.00, TP2 2350.00 · risks 5.20 if stopped")
     }
 
     func testTheChannelsPlanIsSaidInWords() {

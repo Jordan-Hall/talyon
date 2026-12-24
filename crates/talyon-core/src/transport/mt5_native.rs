@@ -96,7 +96,7 @@ impl Mt5NativeTransport {
             );
             // Prices first: chart and deal history log in once the account
             // and prices are up (see `Worker::new`).
-            let first = worker.connected.clone();
+            let first = (worker.connected.clone(), worker.refused.clone());
             Self {
                 worker,
                 history: worker::Worker::new(

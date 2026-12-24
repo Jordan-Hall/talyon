@@ -646,17 +646,8 @@ impl TradeModel {
 
     pub fn load_installed(profile: &str) -> Option<Self> {
         let name = if profile == "scalp" { "scalp" } else { "swing" };
-        let mut paths = Vec::with_capacity(2);
-        if let Ok(dir) =
-            std::env::var("TALYON_MODELS_DIR").or_else(|_| std::env::var("GD_MODELS_DIR"))
-        {
-            let trimmed = dir.trim();
-            if !trimmed.is_empty() {
-                paths.push(std::path::PathBuf::from(trimmed).join(format!("{name}.json")));
-            }
-        }
-        paths.push(std::path::PathBuf::from(format!("data/models/{name}.json")));
-        for path in paths {
+        for dir in crate::market_models::candidate_models_dirs() {
+            let path = dir.join(format!("{name}.json"));
             let Ok(raw) = std::fs::read_to_string(&path) else {
                 continue;
             };
