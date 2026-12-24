@@ -2857,25 +2857,22 @@ impl Engine {
         match src {
             crate::decision::Source::Calendar => {
                 let fetcher = crate::calendar_feed::HttpFetch::from_env();
+                // A failed fetch leaves the calendar unread; `decide` looks for the copy held.
                 let _ = self.news.refresh(&fetcher, now_ms(), 0.0).await;
-                extras.calendar_checked = true;
             }
             crate::decision::Source::Headlines => {
-                extras.headlines = crate::decision::fetch_headlines(symbol)
-                    .await
-                    .unwrap_or_default();
-                extras.headlines_checked = true;
+                if let Ok(titles) = crate::decision::fetch_headlines(symbol).await {
+                    extras.headlines = titles;
+                    extras.headlines_checked = true;
+                }
             }
             crate::decision::Source::Announcements => {
                 let now = now_ms() / 1000;
-                extras.prints = self
-                    .news
-                    .snapshot()
-                    .calendar
-                    .as_ref()
-                    .map(|c| crate::decision::fresh_prints(&c.events, symbol, now))
-                    .unwrap_or_default();
-                extras.announcements_checked = true;
+                if let Some(c) = self.news.snapshot().calendar.as_ref() {
+                    extras.prints = crate::decision::fresh_prints(&c.events, symbol, now);
+                    extras.announcements_checked = !extras.prints.is_empty()
+                        || crate::decision::figures_known(&c.events, symbol, now);
+                }
             }
         }
     }

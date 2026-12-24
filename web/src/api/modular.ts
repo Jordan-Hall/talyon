@@ -18,9 +18,10 @@ export interface PropRuleSet {
 export interface PropGuardStatus {
   level: "off" | "clear" | "caution" | "blocked";
   daily_loss_used_pct: number;
-  daily_buffer_cash: number;
+  /** Null when that limit is off. */
+  daily_buffer_cash: number | null;
   total_dd_used_pct: number;
-  total_buffer_cash: number;
+  total_buffer_cash: number | null;
   blocked_reasons: string[];
 }
 

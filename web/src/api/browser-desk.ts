@@ -546,7 +546,9 @@ export class BrowserDesk implements TradingRuntime {
         await this.change(c => ({ settings: { ...c.settings, prop_guard: b }, rulebook: c.rulebook }));
         return { ok: true, ...await this.guard() };
       case 'GET /propguard/presets': {
-        const s = this.snapshot(['']), balance = s.balance > 0 ? s.balance : s.equity;
+        const s = this.snapshot(['']), saved = (await this.guard()).rules as { enabled?: boolean; initial_balance?: number } | null;
+        // While the Guardian is on, its own starting balance counts: today's, after a loss, would move the floor down.
+        const balance = saved?.enabled && (saved.initial_balance ?? 0) > 0 ? saved.initial_balance! : s.balance > 0 ? s.balance : s.equity;
         return { presets: balance > 0 ? this.o.rules({ op: 'guard_presets', balance }) : [] };
       }
       case 'POST /orders/batch':

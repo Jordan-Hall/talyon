@@ -887,6 +887,22 @@ pub fn fresh_prints(events: &[crate::calendar::Event], symbol: &str, now_secs: i
     out
 }
 
+/// Whether the calendar can say how a recent release came out: false when a high-impact one
+/// for [symbol] is past and carries no figure. The free weekly feed never sends the figures,
+/// and "no surprise" would be a guess there.
+pub fn figures_known(events: &[crate::calendar::Event], symbol: &str, now_secs: i64) -> bool {
+    let currencies = crate::calendar::news_currencies(symbol);
+    !events.iter().any(|e| {
+        e.importance.eq_ignore_ascii_case("high")
+            && currencies
+                .as_ref()
+                .is_none_or(|list| list.iter().any(|c| e.currency.eq_ignore_ascii_case(c)))
+            && (0..=6 * 3600).contains(&(now_secs - e.timestamp as i64))
+            && e.forecast.as_deref().and_then(figure).is_some()
+            && e.actual.as_deref().and_then(figure).is_none()
+    })
+}
+
 fn currency_pair_effect(symbol: &str, currency: &str) -> i32 {
     let up: String = symbol
         .chars()
@@ -910,10 +926,19 @@ fn currency_pair_effect(symbol: &str, currency: &str) -> i32 {
     0
 }
 
+/// Releases where a higher number is bad for the currency: more people out of work.
+fn higher_is_weaker(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    ["unemployment", "jobless", "claimant count"]
+        .iter()
+        .any(|w| n.contains(w))
+}
+
 pub fn announcement_points(symbol: &str, prints: &[Print]) -> i32 {
     let mut net = 0i32;
     for p in prints.iter().take(4) {
-        let sign = if p.surprise > 0.0 { 1 } else { -1 };
+        let stronger = (p.surprise > 0.0) != higher_is_weaker(&p.name);
+        let sign = if stronger { 1 } else { -1 };
         let dir = currency_pair_effect(symbol, &p.currency);
         net += sign * dir;
     }
@@ -1000,6 +1025,8 @@ pub async fn fetch_headlines(symbol: &str) -> Result<Vec<String>, String> {
         .get(&url)
         .send()
         .await
+        .map_err(|e| e.to_string())?
+        .error_for_status()
         .map_err(|e| e.to_string())?
         .bytes()
         .await
@@ -1237,6 +1264,41 @@ mod tests {
         assert_eq!(prints.len(), 1);
         assert!(announcement_points("XAUUSD", &prints) < 0);
         assert!(announcement_points("USDJPY", &prints) > 0);
+    }
+
+    #[test]
+    fn more_people_out_of_work_is_a_weaker_currency() {
+        let claims = [Print {
+            name: "Unemployment Claims".into(),
+            currency: "USD".into(),
+            surprise: 20_000.0,
+            seconds_ago: 600,
+        }];
+        assert!(announcement_points("XAUUSD", &claims) > 0);
+        assert!(announcement_points("USDJPY", &claims) < 0);
+        let payrolls = [Print {
+            name: "Non-Farm Employment Change".into(),
+            ..claims[0].clone()
+        }];
+        assert!(announcement_points("XAUUSD", &payrolls) < 0);
+    }
+
+    #[test]
+    fn a_release_with_no_figure_is_unknown_not_quiet() {
+        let mut cpi = crate::calendar::Event {
+            name: "CPI".into(),
+            currency: "USD".into(),
+            importance: "high".into(),
+            timestamp: 1_000.0,
+            forecast: Some("0.2%".into()),
+            ..Default::default()
+        };
+        assert!(!figures_known(std::slice::from_ref(&cpi), "XAUUSD", 1_600));
+        assert!(figures_known(std::slice::from_ref(&cpi), "XAUUSD", 900));
+        assert!(figures_known(std::slice::from_ref(&cpi), "EURGBP", 1_600));
+        cpi.actual = Some("0.2%".into());
+        assert!(figures_known(std::slice::from_ref(&cpi), "XAUUSD", 1_600));
+        assert!(figures_known(&[], "XAUUSD", 1_600));
     }
 
     #[test]

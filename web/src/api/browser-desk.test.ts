@@ -197,6 +197,15 @@ describe("the guardian", () => {
     expect(presets.length).toBeGreaterThan(0);
   });
 
+  it("keeps the starting balance when another firm is picked after a loss", async () => {
+    const { desk } = setUp();
+    const { presets } = await desk.request("/propguard/presets", any, "GET");
+    const firm = presets.find((p: { enabled: boolean }) => p.enabled);
+    await desk.request("/propguard", any, "PUT", { ...firm, initial_balance: 123456 });
+    const again = await desk.request("/propguard/presets", any, "GET");
+    expect(again.presets.map((p: { initial_balance: number }) => p.initial_balance)).toEqual(again.presets.map(() => 123456));
+  });
+
   it("keeps the trader's own limits with the account's settings", async () => {
     const { desk, saved } = setUp({ settings: { account_risk_cap_pct: 2 } });
     const { presets } = await desk.request("/propguard/presets", any, "GET");

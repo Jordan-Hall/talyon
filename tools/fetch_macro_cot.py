@@ -34,6 +34,8 @@ FRED_SERIES = {
     "CHF": "IRSTCI01CHM156N",
 }
 
+# The start of the CFTC's market name, up to " - EXCHANGE". Matched whole: "GOLD" alone also
+# finds micro gold and a crypto gold token, which are different traders.
 CFTC_MARKETS = {
     "XAUUSD": "GOLD",
     "EURUSD": "EURO FX",
@@ -84,7 +86,7 @@ def fetch_cftc_cot(limit: int = 500) -> dict[str, list[dict[str, object]]]:
     for row in raw:
         name = str(row.get("market_and_exchange_names", "")).upper()
         for sym, needle in CFTC_MARKETS.items():
-            if needle in name and len(out[sym]) < 26:
+            if name.split(" - ")[0].strip() == needle and len(out[sym]) < 26:
                 longs = int(float(row.get("noncomm_positions_long_all") or 0))
                 shorts = int(float(row.get("noncomm_positions_short_all") or 0))
                 oi = int(float(row.get("open_interest_all") or 0))

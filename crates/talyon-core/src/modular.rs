@@ -217,7 +217,7 @@ impl Engine {
     pub fn account_health(
         &self,
         snap: &AccountSnapshot,
-        _symbol: Option<&str>,
+        symbol: Option<&str>,
     ) -> talyon_propguard::AccountHealth {
         let day_start = self.day_start_equity(snap.equity);
         let peak = self
@@ -228,12 +228,10 @@ impl Engine {
         let open_risk = self.ledger.reserved_total().unwrap_or(0.0);
         let now_sec = now_ms().div_euclid(1000);
         let utc_hour = ((now_sec.rem_euclid(86_400)) / 3600) as u8;
+        // Only news that moves this market. With no market named, any big release counts.
         let nearest_news_abs_secs = self.news.snapshot().calendar.and_then(|cal| {
-            cal.readings(now_sec)
-                .into_iter()
-                .filter(|r| r.importance.eq_ignore_ascii_case("high"))
-                .map(|r| r.seconds_away.abs())
-                .min()
+            cal.minutes_to(symbol.unwrap_or_default(), true, now_sec as f64)
+                .map(|minutes| (minutes * 60.0) as i64)
         });
         talyon_propguard::AccountHealth {
             balance: snap.balance,

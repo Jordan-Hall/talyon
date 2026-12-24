@@ -49,6 +49,21 @@ fn live_tick_snapshot(hub: &crate::hub::Hub, symbol: &str, now_ms: i64) -> Optio
     }
 }
 
+/// The AI's decision, held back around big news like the engine's own review.
+fn decide_now(
+    hub: &crate::hub::Hub,
+    symbol: &str,
+    mode: &str,
+    bars: &[talyon_core::model::Bar],
+    cfg: &DisciplineConfig,
+    now_ms: i64,
+) -> market_models::AiTradeDecision {
+    let tick = live_tick_snapshot(hub, symbol, now_ms);
+    let decision = decide_trade(&models_dir(hub), symbol, mode, bars, tick, cfg);
+    let news = hub.news.snapshot_at(now_ms);
+    market_models::hold_for_news(decision, news.calendar.as_ref(), now_ms as f64 / 1000.0)
+}
+
 /// `GET /v1/ai/models`: list all installed AI models, cross-year verified rules, and deterministic code lessons.
 pub async fn list_models(AxState(hub): AxState<State>, _caller: Caller) -> ApiResult<Json<Value>> {
     let dir = models_dir(&hub);
@@ -106,9 +121,8 @@ pub async fn decide(
     let tf = pick_tf_for_mode(&req.mode);
     let now_ms = hub.now_ms();
     let bars = fetch_bars_for_ai(&hub, &sym, tf, 300).await;
-    let tick = live_tick_snapshot(&hub, &sym, now_ms);
     let cfg = req.discipline.unwrap_or_default();
-    let decision = decide_trade(&models_dir(&hub), &sym, &req.mode, &bars, tick, &cfg);
+    let decision = decide_now(&hub, &sym, &req.mode, &bars, &cfg, now_ms);
     Ok(Json(json!({
         "decision": decision,
         "bars_used": bars.len(),
@@ -162,8 +176,7 @@ pub async fn ask(
         };
         let tf = pick_tf_for_mode(mode);
         let bars = fetch_bars_for_ai(&hub, s, tf, 300).await;
-        let tick = live_tick_snapshot(&hub, s, now_ms);
-        Some(decide_trade(&dir, s, mode, &bars, tick, &cfg))
+        Some(decide_now(&hub, s, mode, &bars, &cfg, now_ms))
     } else {
         None
     };
@@ -195,9 +208,8 @@ pub async fn paper_execute(
     let tf = pick_tf_for_mode(&req.mode);
     let now_ms = hub.now_ms();
     let bars = fetch_bars_for_ai(&hub, &sym, tf, 300).await;
-    let tick = live_tick_snapshot(&hub, &sym, now_ms);
     let cfg = req.discipline.unwrap_or_default();
-    let decision = decide_trade(&models_dir(&hub), &sym, &req.mode, &bars, tick, &cfg);
+    let decision = decide_now(&hub, &sym, &req.mode, &bars, &cfg, now_ms);
 
     if decision.action != "BUY" && decision.action != "SELL" {
         return Ok(Json(json!({
@@ -276,8 +288,7 @@ pub async fn scan_markets(AxState(hub): AxState<State>, _caller: Caller) -> ApiR
     let mut decisions = Vec::with_capacity(symbols.len());
     for sym in symbols {
         let bars = fetch_bars_for_ai(&hub, sym, "M15", 200).await;
-        let tick = live_tick_snapshot(&hub, sym, now_ms);
-        decisions.push(decide_trade(&dir, sym, "auto", &bars, tick, &cfg));
+        decisions.push(decide_now(&hub, sym, "auto", &bars, &cfg, now_ms));
     }
     Ok(Json(json!({
         "decisions": decisions,

@@ -84,12 +84,12 @@ fun PropGuardHudCard(
                 GuardGaugeRow(
                     label = "Daily limit (${String.format(Locale.UK, "%.1f%%", rules.maxDailyLossPct)})",
                     usedPct = status.dailyLossUsedPct,
-                    bufferText = "${Money.format(status.dailyBufferCash, currency)} left",
+                    bufferText = status.dailyBufferCash?.let { "${Money.format(it, currency)} left" } ?: "No limit set",
                 )
                 GuardGaugeRow(
                     label = "Max drawdown (${String.format(Locale.UK, "%.1f%%", rules.maxTotalDrawdownPct)})",
                     usedPct = status.totalDdUsedPct,
-                    bufferText = "${Money.format(status.totalBufferCash, currency)} left",
+                    bufferText = status.totalBufferCash?.let { "${Money.format(it, currency)} left" } ?: "No limit set",
                 )
                 if (status.blockedReasons.isNotEmpty()) {
                     Text(status.blockedReasons.joinToString(" "), style = MaterialTheme.typography.bodySmall, color = LossRed)
@@ -165,6 +165,20 @@ fun PropGuardSettingsSheet(
                 Switch(checked = draft.hardBlock, onCheckedChange = { draft = draft.copy(hardBlock = it) })
             }
             if (draft.enabled) {
+                var start by remember(draft.presetName, draft.enabled) {
+                    mutableStateOf(if (draft.initialBalance > 0.0) String.format(Locale.UK, "%.2f", draft.initialBalance) else "")
+                }
+                OutlinedTextField(
+                    value = start,
+                    onValueChange = { v ->
+                        start = v
+                        v.replace(",", "").toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }?.let { draft = draft.copy(initialBalance = it) }
+                    },
+                    label = { Text("Starting balance of the account") },
+                    supportingText = { Text("The balance the firm gave you, not today's. The limits are worked out from it.") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = String.format(Locale.UK, "%.1f", draft.maxDailyLossPct),
