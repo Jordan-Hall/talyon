@@ -19,6 +19,7 @@ pub mod history;
 pub mod hub;
 pub mod journal;
 pub mod json;
+pub mod local_ai;
 pub mod markets;
 pub mod money;
 pub mod order_draft;

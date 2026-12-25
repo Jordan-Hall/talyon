@@ -341,18 +341,31 @@ public sealed partial class MainWindow : Window
         var symBox = new TextBox { Text = symbol, Width = 120 };
         AutomationProperties.SetName(symBox, "Symbol");
         var output = new StackPanel { Spacing = 8 };
-        output.Children.Add(Make.Text("Routes through Nexus-MoE + Nexus Edge + Pre-Trade Margin Shield + 5 Non-Decision AI guards.", "KReason"));
+        output.Children.Add(Make.Text("Runs 100% locally on your PC via pure-Rust Nexus-MoE + Nexus Edge + Margin Shield + 5 Non-Decision AI guards + TradeLM.", "KReason"));
 
-        async Task RunRoute(string q)
+        async Task RunRoute(string q, bool useHub = false)
         {
             output.Children.Clear();
-            output.Children.Add(Make.Text("Routing through Nexus-MoE & Margin Shield…", "KReason"));
+            output.Children.Add(Make.Text(useHub ? "Routing via Hub server…" : "Running on-device local AI…", "KReason"));
             try
             {
                 var snap = DesktopSession.Account.Snapshot;
+                var activeSym = string.IsNullOrWhiteSpace(symBox.Text) ? symbol : symBox.Text.Trim().ToUpperInvariant();
+                if (!useHub)
+                {
+                    var local = await LocalEdgeAiService.RouteLocalAsync(activeSym, tf, q, snap);
+                    var glyph = local.Action == "BUY" ? "▲ BUY" : local.Action == "SELL" ? "▼ SELL" : "● WAIT";
+                    output.Children.Clear();
+                    output.Children.Add(Make.Text($"{glyph} · {(int)Math.Round(local.Confidence * 100)}% ({local.Symbol} {local.Timeframe} · {local.PrimaryExpert})", "KSectionTitle"));
+                    output.Children.Add(Make.Text($"{local.Source} · {local.LatencyMs} ms · Margin Shield: {local.MarginStatus} — {local.MarginNote}", "KReason"));
+                    output.Children.Add(Make.Text(local.Answer));
+                    foreach (var b in local.Bullets)
+                        output.Children.Add(Make.Text("• " + b, "KReason"));
+                    return;
+                }
                 var body = new JsonObject
                 {
-                    ["symbol"] = string.IsNullOrWhiteSpace(symBox.Text) ? symbol : symBox.Text.Trim().ToUpperInvariant(),
+                    ["symbol"] = activeSym,
                     ["timeframe"] = tf,
                 };
                 if (!string.IsNullOrWhiteSpace(q)) body["prompt"] = q.Trim();
@@ -367,11 +380,11 @@ public sealed partial class MainWindow : Window
                 var mgStatus = J.S(mg, "status");
                 var mgNote = J.S(mg, "note");
                 var answer = J.S(raw, "answer");
-                var glyph = action == "BUY" ? "▲ BUY" : action == "SELL" ? "▼ SELL" : "● WAIT";
+                var hGlyph = action == "BUY" ? "▲ BUY" : action == "SELL" ? "▼ SELL" : "● WAIT";
 
                 output.Children.Clear();
-                output.Children.Add(Make.Text($"{glyph} · {conf}% ({J.S(raw, "symbol")} {J.S(raw, "timeframe")} · {expert})", "KSectionTitle"));
-                output.Children.Add(Make.Text($"Margin Shield: {mgStatus} — {mgNote}", "KReason"));
+                output.Children.Add(Make.Text($"{hGlyph} · {conf}% ({J.S(raw, "symbol")} {J.S(raw, "timeframe")} · {expert})", "KSectionTitle"));
+                output.Children.Add(Make.Text($"Hub Route · Margin Shield: {mgStatus} — {mgNote}", "KReason"));
                 if (!string.IsNullOrWhiteSpace(answer)) output.Children.Add(Make.Text(answer));
                 foreach (var b in J.Words(raw, "bullets").Take(4))
                     output.Children.Add(Make.Text("• " + b, "KReason"));
@@ -379,15 +392,17 @@ public sealed partial class MainWindow : Window
             catch (Exception ex)
             {
                 output.Children.Clear();
-                output.Children.Add(Make.Text($"Could not reach AI router: {ex.Message}", "KReason"));
+                output.Children.Add(Make.Text($"AI router error: {ex.Message}", "KReason"));
             }
         }
 
-        var askBtn = new Button { Content = "Route", Style = (Style)Application.Current.Resources["KPrimaryButton"] };
-        askBtn.Click += async (_, _) => await RunRoute(prompt.Text);
+        var askBtn = new Button { Content = "Route Local", Style = (Style)Application.Current.Resources["KPrimaryButton"] };
+        askBtn.Click += async (_, _) => await RunRoute(prompt.Text, useHub: false);
+        var hubBtn = new Button { Content = "Hub" };
+        hubBtn.Click += async (_, _) => await RunRoute(prompt.Text, useHub: true);
         prompt.KeyDown += async (_, ev) =>
         {
-            if (ev.Key == global::Windows.System.VirtualKey.Enter) { ev.Handled = true; await RunRoute(prompt.Text); }
+            if (ev.Key == global::Windows.System.VirtualKey.Enter) { ev.Handled = true; await RunRoute(prompt.Text, useHub: false); }
         };
         var fullDesk = new Button { Content = "Open full AI Desk" };
         fullDesk.Click += (_, _) => { _flyout?.Hide(); Go("/ai"); };
@@ -396,6 +411,7 @@ public sealed partial class MainWindow : Window
         controls.Children.Add(symBox);
         controls.Children.Add(tfPick);
         controls.Children.Add(askBtn);
+        controls.Children.Add(hubBtn);
 
         Sheet(AskAiButton, Make.Stack(10, Make.Heading($"{_brand.Name} AI"), controls, prompt, output, fullDesk), left: false, width: 440);
         prompt.Loaded += (_, _) => prompt.Focus(FocusState.Programmatic);

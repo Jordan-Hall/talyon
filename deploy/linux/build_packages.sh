@@ -29,6 +29,9 @@ export NAME VERSION PKG PACKAGER SUMMARY SITE
 # --- What every package installs ---
 STAGE="$(mktemp -d)"
 install -Dm755 /in/talyon-desktop "$STAGE/usr/lib/$PKG/$PKG"
+if [ -d /in/models ]; then
+  cp -a /in/models "$STAGE/usr/lib/$PKG/models"
+fi
 python3 - "$STAGE/usr/lib/$PKG/brand.json" "$REPO_URL" <<'PY'
 import json, sys
 brand = json.load(open("/in/brand.json"))

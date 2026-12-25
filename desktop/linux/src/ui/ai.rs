@@ -35,7 +35,8 @@ pub fn page() -> gtk::Widget {
     let intro = quiet("What the AI makes of a market, how it did on data it had not seen, and answers to your questions. It can be wrong, and it never places a trade.");
     super::kit::page(&[
         &intro,
-        &signed_in("Ask AI opens once you are signed in.", || {
+        &local_router_card(),
+        &signed_in("Hub AI models and track record open once you are signed in.", || {
             let d = app_desk();
             loaded(
                 "the AI’s markets",
@@ -44,6 +45,80 @@ pub fn page() -> gtk::Widget {
             )
         }),
     ])
+}
+
+/// 100% on-device local Edge AI router (runs natively in Rust with zero server AI compute).
+fn local_router_card() -> gtk::Widget {
+    let sym = gtk::Entry::new();
+    sym.set_text("XAUUSD");
+    sym.set_width_chars(10);
+    let tf_val = Rc::new(RefCell::new("M15".to_string()));
+    let tf_ref = tf_val.clone();
+    let tf = pick(
+        "Timeframe",
+        &[("M5", "M5"), ("M15", "M15"), ("H1", "H1"), ("D1", "D1")],
+        "M15",
+        move |v| {
+            tf_ref.replace(v.to_string());
+        },
+    );
+    let ask = gtk::Entry::new();
+    ask.set_placeholder_text(Some("Ask about a market, headline, or risk…"));
+    ask.set_hexpand(true);
+    let out = column(6);
+    out.append(&quiet(
+        "Runs 100% locally on this PC (Nexus-MoE Router + Nexus v9.2 + 5 Non-Decision AI guards + Margin Shield + TradeLM).",
+    ));
+    let go = gtk::Button::with_label("Route Local");
+    go.add_css_class("suggested-action");
+    let (sym_c, tf_c, ask_c, out_c) = (sym.clone(), tf_val.clone(), ask.clone(), out.clone());
+    go.connect_clicked(move |b| {
+        let s = sym_c.text().to_string();
+        let t = tf_c.borrow().clone();
+        let q = ask_c.text().to_string();
+        let d = app_desk();
+        let site_url = d.0.brand.website_url.clone();
+        let hub_url = d.0.base.clone();
+        let now = app().desk.now();
+        let eq = now.as_ref().map(|x| x.state.equity);
+        let fm = now.as_ref().map(|x| x.state.margin_free);
+        b.set_sensitive(false);
+        b.set_label("Routing…");
+        let (b, out_c) = (b.clone(), out_c.clone());
+        work(
+            move || Ok::<_, String>(crate::core::local_ai::route_local(&site_url, &hub_url, &s, &t, &q, eq, fm)),
+            move |res| {
+                b.set_sensitive(true);
+                b.set_label("Route Local");
+                clear(&out_c);
+                match res {
+                    Ok(v) => {
+                        let glyph = match v.action.as_str() {
+                            "BUY" => "▲ BUY",
+                            "SELL" => "▼ SELL",
+                            _ => "● WAIT",
+                        };
+                        out_c.append(&strong(&format!(
+                            "{glyph} · {:.0}% ({} {} · {})",
+                            v.confidence * 100.0,
+                            v.symbol,
+                            v.timeframe,
+                            v.expert
+                        )));
+                        out_c.append(&quiet(&format!(
+                            "On-device Local · {} ms · Margin Shield: {} — {}",
+                            v.latency_ms, v.margin_status, v.margin_note
+                        )));
+                        out_c.append(&quiet(&v.guards_line));
+                        out_c.append(&text(&v.answer));
+                    }
+                    Err(e) => problem(&e),
+                }
+            },
+        );
+    });
+    let controls = line(&[&sym, &tf, &go]);
+    card(&[&strong("On-Device Edge AI (Local)"), &controls, &ask, &out]).upcast()
 }
 
 /// A button that asks the hub something and shows what came back.

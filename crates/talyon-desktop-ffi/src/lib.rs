@@ -2253,6 +2253,11 @@ pub extern "C" fn gd_desktop_apply_update(
     }
 }
 
+/// Safe Rust entrypoint to the on-device Edge AI runtime for Linux desktop.
+pub fn evaluate_edge_ai_json(req: &str) -> String {
+    talyon_core::edge_ai::evaluate_edge_ai(req)
+}
+
 /// Unified pure-Rust on-device Edge AI entrypoint for Desktop apps (Nexus-MoE Router,
 /// Nexus v9.2/v10, 5 Non-Decision AI guards, TradeLM INT8 BPE). Runs 100% locally.
 #[no_mangle]

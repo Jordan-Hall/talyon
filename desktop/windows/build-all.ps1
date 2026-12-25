@@ -102,6 +102,10 @@ if ($ExeName -ne "KedgeDesktop") {
 $exe = Join-Path $pub "$ExeName.exe"
 if (-not (Test-Path $exe)) { throw "The build reported success but there is no $exe." }
 if (-not (Test-Path (Join-Path $pub "talyon_desktop_ffi.dll"))) { throw "The engine library is missing from the app folder." }
+$modelsSrc = Join-Path $Root "web\public\models"
+if (Test-Path $modelsSrc) {
+    Copy-Item -Recurse -Force $modelsSrc (Join-Path $pub "models")
+}
 Get-ChildItem $pub -Filter *.pdb | Remove-Item -Force
 
 Step "Does it start?"
