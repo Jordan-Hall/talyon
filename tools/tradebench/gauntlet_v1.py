@@ -90,6 +90,9 @@ def _simulate_inflight_exit(
         be_px = entry_px + 0.06 * risk
 
     # Simulate FULL HOLD bar-by-bar from `bar_i + 1` to `bar_i + horizon`
+    # For TAKE_PARTIAL_50_BE when cur_r >= 0.30, 50% locks in cur_r and the 50% BE-protected runner
+    # trails UNCAPPED to horizon close (only stopped by BE), so trend extensions > 2.0R make partial
+    # profit-taking genuinely non-dominated (instead of 0/80 algebraically dominated)!
     hold_r = None
     runner_r = None
     worst_r = cur_r
@@ -101,35 +104,36 @@ def _simulate_inflight_exit(
             if hold_r is None:
                 if float(o[j]) <= sl_px: hold_r = (float(o[j]) - entry_px) / risk
                 elif float(l[j]) <= sl_px: hold_r = -1.0
+                elif float(o[j]) >= tp_px: hold_r = (float(o[j]) - entry_px) / risk
                 elif float(h[j]) >= tp_px: hold_r = 2.0
             if runner_r is None and cur_r >= 0.30:
                 if float(o[j]) <= be_px: runner_r = (float(o[j]) - entry_px) / risk
                 elif float(l[j]) <= be_px: runner_r = -0.06
-                elif float(h[j]) >= tp_px: runner_r = 2.0
         else:
             bar_worst = (entry_px - float(h[j])) / risk
             worst_r = min(worst_r, bar_worst)
             if hold_r is None:
                 if float(o[j]) >= sl_px: hold_r = (entry_px - float(o[j])) / risk
                 elif float(h[j]) >= sl_px: hold_r = -1.0
+                elif float(o[j]) <= tp_px: hold_r = (entry_px - float(o[j])) / risk
                 elif float(l[j]) <= tp_px: hold_r = 2.0
             if runner_r is None and cur_r >= 0.30:
                 if float(o[j]) >= be_px: runner_r = (entry_px - float(o[j])) / risk
                 elif float(h[j]) >= be_px: runner_r = -0.06
-                elif float(l[j]) <= tp_px: runner_r = 2.0
 
     term_r = ((float(c[end_j]) - entry_px) if side == "LONG" else (entry_px - float(c[end_j]))) / risk
     if hold_r is None:
         hold_r = term_r
+    exit_leg_cost = 0.5 * cost_r
     if cur_r >= 0.30:
         if runner_r is None:
             runner_r = term_r
-        part_total = 0.5 * (cur_r - cost_r) + 0.5 * (runner_r - cost_r)
+        part_total = 0.5 * (cur_r - exit_leg_cost) + 0.5 * (runner_r - exit_leg_cost)
     else:
-        part_total = 0.5 * (cur_r - cost_r) + 0.5 * (hold_r - cost_r)
+        part_total = 0.5 * (cur_r - exit_leg_cost) + 0.5 * (hold_r - exit_leg_cost)
 
-    exit_total = cur_r - cost_r
-    hold_total = hold_r - cost_r
+    exit_total = cur_r - exit_leg_cost
+    hold_total = hold_r - exit_leg_cost
 
     # Incremental Exit Alpha = realized value ADDED above current unrealized P&L `cur_r`
     r_map = {

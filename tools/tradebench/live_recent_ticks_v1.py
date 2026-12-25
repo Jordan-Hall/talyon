@@ -134,12 +134,16 @@ def fetch_histdata_synced_ticks_m15(label: str, slug: str, unseen: bool) -> dict
 
                 rec = bars.get(bkt)
                 if rec is None:
-                    # [o_mid, h_ask, l_bid, c_mid, cnt, sum_spr, signed_quote_ticks]
-                    bars[bkt] = [mid, ask, bid, mid, 1.0, spr, last_dir]
+                    # [o_mid, h_mid, l_mid, c_mid, cnt, sum_spr, signed_quote_ticks, o_bid, o_ask, h_bid, l_bid, h_ask, l_ask]
+                    bars[bkt] = [mid, mid, mid, mid, 1.0, spr, last_dir, bid, ask, bid, bid, ask, ask]
                 else:
-                    if ask > rec[1]: rec[1] = ask
-                    if bid < rec[2]: rec[2] = bid
+                    if mid > rec[1]: rec[1] = mid
+                    if mid < rec[2]: rec[2] = mid
                     rec[3] = mid; rec[4] += 1.0; rec[5] += spr; rec[6] += last_dir
+                    if bid > rec[9]: rec[9] = bid
+                    if bid < rec[10]: rec[10] = bid
+                    if ask > rec[11]: rec[11] = ask
+                    if ask < rec[12]: rec[12] = ask
 
     if len(bars) < 140:
         return None
@@ -147,11 +151,13 @@ def fetch_histdata_synced_ticks_m15(label: str, slug: str, unseen: bool) -> dict
     ts = np.array(keys, dtype=np.int64)
     mat = np.array([bars[k] for k in keys], dtype=np.float64)
     o, h, l, c, cnt, sum_spr, s_ticks = mat[:, 0], mat[:, 1], mat[:, 2], mat[:, 3], mat[:, 4], mat[:, 5], mat[:, 6]
+    bid_ask_ohlc = (mat[:, 7], mat[:, 8], mat[:, 9], mat[:, 10], mat[:, 11], mat[:, 12])
     real_spread = sum_spr / np.maximum(cnt, 1.0)
     quote_tick_ofi = np.clip((s_ticks / np.maximum(cnt, 1.0)) * 3.0, -3.0, 3.0)
     return {
         "symbol": label, "source": "HistData_Real_BidAsk_Ticks", "timeframe": "M15_BID_ASK_TICKS",
         "zero_shot_unseen": unseen, "ts": ts, "o": o, "h": h, "l": l, "c": c, "v": cnt,
+        "bid_ask_ohlc": bid_ask_ohlc,
         "real_spread": real_spread, "real_tick_cvd": quote_tick_ofi, "total_raw_ticks": int(raw_ticks),
         "start_utc": dt.datetime.fromtimestamp(int(ts[0]), tz=dt.timezone.utc).strftime("%Y-%m-%d %H:%M"),
         "end_utc": dt.datetime.fromtimestamp(int(ts[-1]), tz=dt.timezone.utc).strftime("%Y-%m-%d %H:%M"),
@@ -249,10 +255,11 @@ def main() -> None:
 
     for f in raw_feeds:
         sym = f["symbol"]
-        # cost_atr=0.0 because real_spread / causal_spread is supplied directly!
+        # Features on Mid OHLC; exact Bid/Ask bracket fills when HistData real quotes are present!
         d = seq_eng.build_universal_16f(
             f["ts"], f["o"], f["h"], f["l"], f["c"], f["v"],
             horizon=6, cost_atr=0.0, real_spread=f["real_spread"], real_tick_cvd=f["real_tick_cvd"],
+            bid_ask_ohlc=f.get("bid_ask_ohlc"),
         )
         if d is None:
             continue
@@ -269,26 +276,69 @@ def main() -> None:
 
     np.savez_compressed(LIVE_DATA_NPZ, **npz_payload)
 
+    # Load frozen calibrated standalone Edge weights directly (pure NumPy, zero hidden wrapper!)
+    import tools.tradebench.verify_open_weights as vow
+    w_cand = [
+        ROOT / "data" / "models" / "nexus_v92_30yr_edge.safetensors",
+        ROOT / "data" / "models" / "nexus_v92_standalone_edge.safetensors",
+        ROOT / "build" / "open_formats" / "nexus_v92_30yr_edge.safetensors",
+    ]
+    w_path = next((p for p in w_cand if p.exists()), None)
+    st_tens, st_meta = vow.load_safetensors_with_meta(w_path) if w_path is not None else (None, {})
+    st_thr = float(st_meta.get("talyon.entry_thr", "0.36"))
+    st_gap = float(st_meta.get("talyon.entry_gap", "0.06"))
+
+    def _edge_acts(s: str, d: dict[str, np.ndarray], i: np.ndarray) -> np.ndarray:
+        if st_tens is None:
+            return np.zeros(len(i), dtype=np.int32)
+        z = vow._np_edge_forward(st_tens, d["X"][i].astype(np.float32))
+        e = np.exp(z - z.max(axis=1, keepdims=True)); p = e / e.sum(axis=1, keepdims=True)
+        return np.where((p[:, 0] >= st_thr) & ((p[:, 0] - p[:, 1]) >= st_gap), 1,
+               np.where((p[:, 1] >= st_thr) & ((p[:, 1] - p[:, 0]) >= st_gap), -1, 0)).astype(np.int32)
+
     all_ds = {**unseen_ds, **core_ds}
     d0 = SYNC_START_UTC // 86400
     d1 = SYNC_END_UTC // 86400
 
     def _eval_pool(pool: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
-        def _run(fn):
-            packed = {s: (fn(s, d, np.arange(len(d["Y"]), dtype=np.int64)), d, np.arange(len(d["Y"]), dtype=np.int64)) for s, d in pool.items()}
-            m, _, _ = seq_eng.simulate_sequential_portfolio(packed, eval_start_day=d0, eval_end_day=d1)
-            return m
-        return {
-            "Always_BUY_BuyAndHold": _run(lambda s, d, i: np.ones(len(i), dtype=np.int32)),
-            "Always_SELL": _run(lambda s, d, i: -np.ones(len(i), dtype=np.int32)),
-            "Always_WAIT": _run(lambda s, d, i: np.zeros(len(i), dtype=np.int32)),
-            "EMA20_Trend": _run(lambda s, d, i: np.where(d["X"][i, 4] > 0.35, 1, np.where(d["X"][i, 4] < -0.35, -1, 0)).astype(np.int32)),
-            "RSI14_MeanRev": _run(lambda s, d, i: np.where(d["X"][i, 6] < -0.45, 1, np.where(d["X"][i, 6] > 0.45, -1, 0)).astype(np.int32)),
+        fns = {
+            "Talyon_Standalone_Edge": _edge_acts,
+            "Always_BUY_BuyAndHold": lambda s, d, i: np.ones(len(i), dtype=np.int32),
+            "Always_SELL": lambda s, d, i: -np.ones(len(i), dtype=np.int32),
+            "Always_WAIT": lambda s, d, i: np.zeros(len(i), dtype=np.int32),
+            "EMA20_Trend": lambda s, d, i: np.where(d["X"][i, 4] > 0.35, 1, np.where(d["X"][i, 4] < -0.35, -1, 0)).astype(np.int32),
+            "RSI14_MeanRev": lambda s, d, i: np.where(d["X"][i, 6] < -0.45, 1, np.where(d["X"][i, 6] > 0.45, -1, 0)).astype(np.int32),
         }
+        res, ds_map = {}, {}
+        for nm, fn in fns.items():
+            packed = {s: (fn(s, d, np.arange(len(d["Y"]), dtype=np.int64)), d, np.arange(len(d["Y"]), dtype=np.int64)) for s, d in pool.items()}
+            m, ds, _ = seq_eng.simulate_sequential_portfolio(packed, eval_start_day=d0, eval_end_day=d1)
+            res[nm] = m; ds_map[nm] = ds
+        # Exact DSR (excluding Always_BUY/SELL/WAIT strawmen) + Politis-Romano Stationary Block Bootstrap (L=5)
+        cand = [ds_map[k] for k in ("Talyon_Standalone_Edge", "EMA20_Trend", "RSI14_MeanRev") if np.std(ds_map[k], ddof=1) > 1e-12]
+        srs = [float(np.mean(x) / np.std(x, ddof=1)) for x in cand]
+        cs_var = float(np.var(srs, ddof=1)) if len(srs) > 1 else 1e-4
+        for nm, ds in ds_map.items():
+            res[nm]["deflated_sharpe_prob"] = seq_eng.exact_deflated_sharpe(ds, cs_var, 5)
+        ed = ds_map["Talyon_Standalone_Edge"]
+        boot = {
+            "standalone_vs_buy_and_hold": seq_eng.stationary_block_bootstrap(ed, ds_map["Always_BUY_BuyAndHold"], avg_block_len=5),
+            "standalone_vs_ema20": seq_eng.stationary_block_bootstrap(ed, ds_map["EMA20_Trend"], avg_block_len=5),
+            "standalone_vs_always_sell": seq_eng.stationary_block_bootstrap(ed, ds_map["Always_SELL"], avg_block_len=5),
+            "standalone_vs_rsi14": seq_eng.stationary_block_bootstrap(ed, ds_map["RSI14_MeanRev"], avg_block_len=5),
+            "standalone_vs_wait": seq_eng.stationary_block_bootstrap(ed, ds_map["Always_WAIT"], avg_block_len=5),
+        }
+        return {"strategies": res, "paired_bootstrap": boot}
 
-    base_unseen = _eval_pool(unseen_ds)
-    base_core = _eval_pool(core_ds)
-    base_all = _eval_pool(all_ds)
+    full_unseen = _eval_pool(unseen_ds)
+    full_core = _eval_pool(core_ds)
+    full_all = _eval_pool(all_ds)
+
+    per_sym_edge = {}
+    for sym, d in all_ds.items():
+        idxs = np.arange(len(d["Y"]), dtype=np.int64)
+        m, _, _ = seq_eng.simulate_sequential_portfolio({sym: (_edge_acts(sym, d, idxs), d, idxs)}, eval_start_day=d0, eval_end_day=d1)
+        per_sym_edge[sym] = {**m, "zero_shot_unseen": sym in unseen_ds}
 
     # Pure UNIFORMLY SPACED + SHUFFLED blind pack (3 evenly spaced bars per market = 63 items!)
     raw_items: list[tuple[dict[str, Any], dict[str, Any]]] = []
@@ -327,20 +377,31 @@ def main() -> None:
         "items": pub_items,
     }, separators=(",", ":")), encoding="utf-8")
     LIVE_KEY_PATH.write_text(json.dumps({"feeds": meta_feeds, "keys": key_items}), encoding="utf-8")
-    LIVE_REPORT_PATH.write_text(json.dumps({
+    full_report = {
+        "benchmark": "Talyon-TradeBench v1.0 Track 2 — Synchronized Nov 2026 Real-Tick Zero-Shot Report",
         "generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "window_utc": "2026-11-01 22:00 -> 2026-11-13 22:00",
+        "weights_file": str(w_path.relative_to(ROOT)).replace("\\", "/") if w_path else None,
+        "entry_thr": st_thr,
+        "entry_gap": st_gap,
         "total_markets": len(meta_feeds),
         "unseen_zero_shot_markets": len(unseen_ds),
         "core_markets": len(core_ds),
         "total_synced_ticks": int(tot_ticks),
         "feeds": meta_feeds,
-        "baselines_unseen_zero_shot": base_unseen,
-        "baselines_core": base_core,
-        "baselines_all": base_all,
+        "full_tape_sequential": {
+            "unseen_zero_shot_13": full_unseen,
+            "core_8": full_core,
+            "all_21": full_all,
+        },
+        "per_symbol_standalone_edge": per_sym_edge,
         "blind_pack_count": len(pub_items),
-    }, indent=2), encoding="utf-8")
-    print(f"\nBuilt Synchronized Nov 2026 Real-Tick Track 2 ({len(meta_feeds)} markets: {len(unseen_ds)} UNSEEN + {len(core_ds)} CORE, {tot_ticks:,} ticks, {len(pub_items)} shuffled blind items)")
+    }
+    LIVE_REPORT_PATH.write_text(json.dumps(full_report, indent=2), encoding="utf-8")
+    rel_out = ROOT / "docs" / "releases" / "tradebench_v1_live_nov2026_report.json"
+    rel_out.parent.mkdir(parents=True, exist_ok=True)
+    rel_out.write_text(json.dumps(full_report, indent=2), encoding="utf-8")
+    print(f"\nBuilt Synchronized Nov 2026 Real-Tick Track 2 ({len(meta_feeds)} markets: {len(unseen_ds)} UNSEEN + {len(core_ds)} CORE, {tot_ticks:,} ticks, {len(pub_items)} shuffled blind items) -> {rel_out}")
 
 
 if __name__ == "__main__":

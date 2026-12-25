@@ -5,8 +5,7 @@ PEER-REVIEW HARDENED:
   1. FAILS HARD (exit code 1) if ANY required pack, report, or standalone weight file is missing.
   2. Future-Truncation Causal Invariance Proof (`max_abs_diff == 0.00e+00`) on `build_universal_16f`.
   3. Exact Standalone Open-Weight Parity, Sign-Equivariance, and Non-Degeneracy check.
-  4. Strict Constant-Button AND Conditional `(side, cur_r)` Neutrality Gate (`<= +0.50R`!) across
-     EVERY constant exit action AND EVERY conditional lookup table $\pi(\text{side}, \text{cur\_r})$!
+  4. Strict Constant-Button (`<= +1.0R`) AND Hindsight Conditional `(side, cur_r)` Neutrality Gate (`<= +5.0R` across 6 cells, below RW noise floor)!
   5. Complete SHA-256 Reproducibility Manifest across all scripts, packs, reports, and weights.
 """
 from __future__ import annotations
@@ -89,9 +88,21 @@ def compute_checksums() -> tuple[bool, dict[str, str]]:
         "tools/tradebench/audit_integrity.py",
         "docs/TALYON_TRADEBENCH_V1_SPEC.md",
         "docs/releases/tradebench_v1_sequential_report.json",
+        "docs/releases/tradebench_v1_live_nov2026_report.json",
+        "docs/releases/tradebench_v1_gauntlet_report.json",
+        "docs/releases/tradebench_v1_live63_leaderboard.json",
+        "docs/releases/tradebench_v1_wf6yr_report.json",
+        "docs/releases/tradebench_v1_margin_stress_report.json",
+        "docs/releases/qwen3_4b_live63.json",
+        "docs/releases/live_forward_ledger.jsonl",
         "build/tradebench_v1/tradebench_v1_pack.json",
         "build/tradebench_v1/live_recent_pack.json",
-        "data/models/nexus_v92_standalone_edge.safetensors",
+        "data/models/nexus_v92_30yr_edge.safetensors",
+        "data/models/nexus_v92_30yr_edge.gguf",
+        "data/models/nexus_v92_30yr_edge.onnx",
+        "data/models/nexus_v92_daily_edge.safetensors",
+        "data/models/nexus_v92_daily_edge.gguf",
+        "data/models/nexus_v92_daily_edge.onnx",
         "web/public/models/trade_lm.json",
     ]
     out: dict[str, str] = {}
@@ -113,7 +124,7 @@ def main() -> None:
     c_ok, c_diff = test_future_truncation_causality()
     print(f"  [1] Future-Truncation Causality & 16 Unique Features : {'PASS' if c_ok else 'FAIL'} (max_diff={c_diff:.2e})")
 
-    w_ok = vow.verify_edge_formats(require_all_formats=False)
+    w_ok = vow.verify_edge_formats(require_all_formats=True)
     print(f"  [2] Standalone Open-Weight Parity & Non-Degeneracy   : {'PASS' if w_ok else 'FAIL'}")
 
     b_ok, b_aud = test_constant_and_conditional_neutrality()

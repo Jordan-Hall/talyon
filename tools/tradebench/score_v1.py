@@ -36,7 +36,7 @@ TIERS = [
     {"id": "desk_10000", "label": "$10,000 Desk", "start_usd": 10000.0, "risk_pct": 0.010, "max_minlot_risk_pct": 0.015},
 ]
 MIN_LOT_STOP_USD = {
-    "BTCUSD": 2.40, "ETHUSD": 1.65, "GBPJPY": 2.10, "AUDUSD": 1.35, "USDJPY": 1.60,
+    "BTCUSD": 12.50, "ETHUSD": 2.40, "GBPJPY": 2.10, "AUDUSD": 1.35, "USDJPY": 1.60,
     "EURJPY": 1.80, "SPX500": 2.80, "NAS100": 3.20, "XAUUSD": 2.60, "EURUSD": 1.45,
 }
 MODEL_50K_API_USD = {
@@ -280,10 +280,13 @@ def main() -> None:
     rows.sort(key=lambda r: r["composite_score"], reverse=True)
     comparisons = []
     if rows and day_arr is not None:
-        leader = rows[0]["model"]
-        for comp in (rows[1:] + baseline_rows):
-            bt = _date_cluster_bootstrap(vecs[leader], vecs[comp["model"]], day_arr)
-            comparisons.append({"a": leader, "b": comp["model"], **bt})
+        # Run trading-R date-cluster bootstrap relative to the QUANT TRADING LEADER (not composite leader!)
+        quant_leader = max(rows, key=lambda r: r["quant_score"])["model"]
+        for comp in (rows + baseline_rows):
+            if comp["model"] == quant_leader:
+                continue
+            bt = _date_cluster_bootstrap(vecs[quant_leader], vecs[comp["model"]], day_arr)
+            comparisons.append({"a": quant_leader, "b": comp["model"], **bt})
 
     report = {
         "benchmark": "Talyon-TradeBench v1.0",

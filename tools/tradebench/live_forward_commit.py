@@ -168,18 +168,24 @@ def _score_resolved_prediction(pr: dict[str, Any], horizon: int = 6) -> float | 
         return None
     fill_px = float(rows[0][1])
     risk = max(float(pr["atr14"]) * 1.25, 1e-9)
+    c_r = float(pr.get("spr_atr", 0.02)) * float(pr["atr14"]) / risk
+    gross = None
     for k_i, r in enumerate(rows):
         op, hi, lo, cl = float(r[1]), float(r[2]), float(r[3]), float(r[4])
         if act == "BUY":
-            if k_i >= 1 and op <= fill_px - risk: return (op - fill_px) / risk
-            if lo <= fill_px - risk: return -1.0
-            if hi >= fill_px + 1.8 * risk: return 1.8
+            if k_i >= 1 and op <= fill_px - risk: gross = (op - fill_px) / risk; break
+            if lo <= fill_px - risk: gross = -1.0; break
+            if k_i >= 1 and op >= fill_px + 1.8 * risk: gross = (op - fill_px) / risk; break
+            if hi >= fill_px + 1.8 * risk: gross = 1.8; break
         else:
-            if k_i >= 1 and op >= fill_px + risk: return (fill_px - op) / risk
-            if hi >= fill_px + risk: return -1.0
-            if lo <= fill_px - 1.8 * risk: return 1.8
-    last_c = float(rows[-1][4])
-    return ((last_c - fill_px) if act == "BUY" else (fill_px - last_c)) / risk
+            if k_i >= 1 and op >= fill_px + risk: gross = (fill_px - op) / risk; break
+            if hi >= fill_px + risk: gross = -1.0; break
+            if k_i >= 1 and op <= fill_px - 1.8 * risk: gross = (fill_px - op) / risk; break
+            if lo <= fill_px - 1.8 * risk: gross = 1.8; break
+    if gross is None:
+        last_c = float(rows[-1][4])
+        gross = ((last_c - fill_px) if act == "BUY" else (fill_px - last_c)) / risk
+    return gross - c_r
 
 
 def verify_ledger() -> None:
@@ -200,7 +206,7 @@ def verify_ledger() -> None:
         chain_ok = (rec.get("prev_commitment_sha256") == expected_prev)
         w_ok = (cur_w_sha is None or rec.get("weights_sha256") == cur_w_sha)
         expected_prev = claimed
-        if not (hash_ok and chain_ok):
+        if not (hash_ok and chain_ok and w_ok):
             all_ok = False
         # Score any resolved live horizons against real closed Binance candles
         res_r, res_n = 0.0, 0

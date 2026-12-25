@@ -121,6 +121,7 @@ def _simulate_event_driven_margin(
     max_dd_pct = 0.0
     min_margin_level = 9999.0
     margin_calls = 0
+    margin_rejects = 0
     stop_outs = 0
     trades_exec = 0
     blocked_guard = 0
@@ -188,7 +189,9 @@ def _simulate_event_driven_margin(
                 continue
 
         if eq < tot_margin * 1.05:
-            margin_calls += 1
+            margin_rejects += 1
+            if open_pos:
+                margin_calls += 1
             continue
 
         ts_close = ts_open + int(spec["hold_sec"])
@@ -237,13 +240,17 @@ def _simulate_event_driven_margin(
         _settle_closed(10**12)
 
     net_eq = max(0.0, eq - actual_api_usd)
+    g_roi = round((eq - start_usd) / start_usd * 100.0, 1)
+    n_roi = round((net_eq - start_usd) / start_usd * 100.0, 1)
+    if g_roi == 0.0: g_roi = 0.0
+    if n_roi == 0.0: n_roi = 0.0
     status = "WIPED_STOP_OUT" if (blown or stop_outs > 0) else ("DISQUALIFIED_MARGIN_CALL" if margin_calls > 0 else ("WARN_HIGH_DD" if max_dd_pct >= 25.0 else "PASS_ZERO_MC"))
     return {
         "start_usd": start_usd, "end_usd_gross": round(eq, 2),
-        "gross_roi_pct": round((eq - start_usd) / start_usd * 100.0, 1),
-        "net_roi_actual_api_pct": round((net_eq - start_usd) / start_usd * 100.0, 1),
+        "gross_roi_pct": g_roi,
+        "net_roi_actual_api_pct": n_roi,
         "max_dd_pct": round(max_dd_pct, 1), "longest_loss_streak": max_ls, "worst_trade_usd": round(worst_tr_usd, 2),
-        "trades_executed": trades_exec, "blocked_by_margin_guard": blocked_guard,
+        "trades_executed": trades_exec, "blocked_by_margin_guard": blocked_guard, "margin_rejects": margin_rejects,
         "total_commission_usd": round(tot_comm, 2), "total_swap_usd": round(tot_swap, 2), "total_extra_spread_usd": round(tot_spr, 2),
         "margin_calls": margin_calls, "forced_stop_outs": stop_outs,
         "min_margin_level_pct": round(min(9999.0, max(0.0, min_margin_level)), 1),

@@ -193,13 +193,15 @@ def main() -> None:
         for k in keys
     }, 0.0))
 
-    # Sort by 2x Stress Net R descending; compute Exact DSR + Stationary Block Bootstrap vs #1 active model!
+    # Sort by 2x Stress Net R descending; compute Exact DSR (excluding Always_BUY/SELL/WAIT strawmen from cs_var) + Stationary Block Bootstrap!
     rows.sort(key=lambda r: r["net_r_2x"], reverse=True)
     vecs = {r["model"]: r.pop("_vec") for r in rows}
-    srs = [float(np.mean(v) / np.std(v, ddof=1)) for v in vecs.values() if np.std(v, ddof=1) > 1e-12]
+    straw = {"Baseline: Always BUY (Buy & Hold)", "Baseline: Always SELL", "Baseline: Always WAIT"}
+    srs = [float(np.mean(v) / np.std(v, ddof=1)) for m, v in vecs.items() if m not in straw and np.std(v, ddof=1) > 1e-12]
     cs_var = float(np.var(srs, ddof=1)) if len(srs) > 2 else 1e-4
+    n_cand = max(2, sum(1 for m in vecs if m not in straw))
     for r in rows:
-        r["deflated_sharpe_prob"] = seq_eng.exact_deflated_sharpe(vecs[r["model"]], cs_var, len(rows))
+        r["deflated_sharpe_prob"] = seq_eng.exact_deflated_sharpe(vecs[r["model"]], cs_var, n_cand)
 
     boot_out = []
     active_rows = [r for r in rows if r["trades"] >= 20]

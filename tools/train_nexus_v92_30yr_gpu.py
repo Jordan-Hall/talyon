@@ -113,6 +113,7 @@ def build_universal_16f(
     cost_atr: float = 0.05,
     real_spread: np.ndarray | None = None,
     real_tick_cvd: np.ndarray | None = None,
+    bid_ask_ohlc: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None = None,
 ) -> dict[str, np.ndarray] | None:
     """Build 16 UNIQUE strictly causal features + 8-bar seq + NEXT-BAR OPEN outcomes with REAL gap-through-stop fills."""
     n = len(c)
@@ -197,45 +198,84 @@ def build_universal_16f(
 
     for i in range(60, n - horizon - 1):
         risk = max(atr14[i] * 1.25, 1e-9)
-        fill_px = float(o[i + 1])  # Strictly NEXT-BAR OPEN fill
         cost1 = float(spr_atr[i]) * atr14[i] if real_spread is not None else cost_atr * atr14[i]
+        c_r = float(cost1 / risk)
         l_out, s_out = None, None
         lh, sh = horizon, horizon
-        sl_l, tp_l = fill_px - risk, fill_px + 1.8 * risk
-        sl_s, tp_s = fill_px + risk, fill_px - 1.8 * risk
 
-        for step_k, j in enumerate(range(i + 1, i + horizon + 1), start=1):
-            # Overnight/bar-open GAP-THROUGH-STOP check (SL ALWAYS checked before TP!)
+        if bid_ask_ohlc is not None:
+            o_bid, o_ask, h_bid, l_bid, h_ask, l_ask = bid_ask_ohlc
+            # Exact retail Bid/Ask fills: LONG buys Ask & triggers SL/TP on Bid; SHORT sells Bid & triggers SL/TP on Ask!
+            fill_l = float(o_ask[i + 1])
+            fill_s = float(o_bid[i + 1])
+            sl_l, tp_l = fill_l - risk, fill_l + 1.8 * risk
+            sl_s, tp_s = fill_s + risk, fill_s - 1.8 * risk
+            for step_k, j in enumerate(range(i + 1, i + horizon + 1), start=1):
+                if l_out is None:
+                    if step_k >= 2 and o_bid[j] <= sl_l:
+                        l_out = float((o_bid[j] - fill_l) / risk); lh = step_k
+                    elif l_bid[j] <= sl_l:
+                        l_out = -1.0; lh = step_k
+                    elif step_k >= 2 and o_bid[j] >= tp_l:
+                        l_out = float((o_bid[j] - fill_l) / risk); lh = step_k
+                    elif h_bid[j] >= tp_l:
+                        l_out = 1.8; lh = step_k
+                if s_out is None:
+                    if step_k >= 2 and o_ask[j] >= sl_s:
+                        s_out = float((fill_s - o_ask[j]) / risk); sh = step_k
+                    elif h_ask[j] >= sl_s:
+                        s_out = -1.0; sh = step_k
+                    elif step_k >= 2 and o_ask[j] <= tp_s:
+                        s_out = float((fill_s - o_ask[j]) / risk); sh = step_k
+                    elif l_ask[j] <= tp_s:
+                        s_out = 1.8; sh = step_k
+                if l_out is not None and s_out is not None:
+                    break
             if l_out is None:
-                if step_k >= 2 and o[j] <= sl_l:
-                    l_out = float((o[j] - fill_px) / risk); lh = step_k  # Real gap slippage (can be < -1.0R!)
-                elif l[j] <= sl_l:
-                    l_out = -1.0; lh = step_k
-                elif step_k >= 2 and o[j] >= tp_l:
-                    l_out = float((o[j] - fill_px) / risk); lh = step_k
-                elif h[j] >= tp_l:
-                    l_out = 1.8; lh = step_k
+                l_out = float((c[i + horizon] - 0.5 * cost1 - fill_l) / risk)
             if s_out is None:
-                if step_k >= 2 and o[j] >= sl_s:
-                    s_out = float((fill_px - o[j]) / risk); sh = step_k  # Real gap slippage!
-                elif h[j] >= sl_s:
-                    s_out = -1.0; sh = step_k
-                elif step_k >= 2 and o[j] <= tp_s:
-                    s_out = float((fill_px - o[j]) / risk); sh = step_k
-                elif l[j] <= tp_s:
-                    s_out = 1.8; sh = step_k
-            if l_out is not None and s_out is not None:
-                break
-        if l_out is None:
-            l_out = float((c[i + horizon] - fill_px) / risk)
-        if s_out is None:
-            s_out = float((fill_px - c[i + horizon]) / risk)
-        c_r = float(cost1 / risk)
-        # TRUE UNCLIPPED OOS returns (preserves genuine gap-through-stop tail risk!)
-        lr1[i] = float(l_out - c_r)
-        sr1[i] = float(s_out - c_r)
-        lr2[i] = float(l_out - 2.0 * c_r)
-        sr2[i] = float(s_out - 2.0 * c_r)
+                s_out = float((fill_s - (c[i + horizon] + 0.5 * cost1)) / risk)
+            # 1x spread is exact via Bid/Ask fills (zero double-counting); 2x stress adds 1x extra spread!
+            lr1[i] = float(l_out)
+            sr1[i] = float(s_out)
+            lr2[i] = float(l_out - c_r)
+            sr2[i] = float(s_out - c_r)
+        else:
+            fill_px = float(o[i + 1])  # Strictly NEXT-BAR OPEN fill
+            sl_l, tp_l = fill_px - risk, fill_px + 1.8 * risk
+            sl_s, tp_s = fill_px + risk, fill_px - 1.8 * risk
+
+            for step_k, j in enumerate(range(i + 1, i + horizon + 1), start=1):
+                # Overnight/bar-open GAP-THROUGH-STOP check (SL ALWAYS checked before TP!)
+                if l_out is None:
+                    if step_k >= 2 and o[j] <= sl_l:
+                        l_out = float((o[j] - fill_px) / risk); lh = step_k  # Real gap slippage (can be < -1.0R!)
+                    elif l[j] <= sl_l:
+                        l_out = -1.0; lh = step_k
+                    elif step_k >= 2 and o[j] >= tp_l:
+                        l_out = float((o[j] - fill_px) / risk); lh = step_k
+                    elif h[j] >= tp_l:
+                        l_out = 1.8; lh = step_k
+                if s_out is None:
+                    if step_k >= 2 and o[j] >= sl_s:
+                        s_out = float((fill_px - o[j]) / risk); sh = step_k  # Real gap slippage!
+                    elif h[j] >= sl_s:
+                        s_out = -1.0; sh = step_k
+                    elif step_k >= 2 and o[j] <= tp_s:
+                        s_out = float((fill_px - o[j]) / risk); sh = step_k
+                    elif l[j] <= tp_s:
+                        s_out = 1.8; sh = step_k
+                if l_out is not None and s_out is not None:
+                    break
+            if l_out is None:
+                l_out = float((c[i + horizon] - fill_px) / risk)
+            if s_out is None:
+                s_out = float((fill_px - c[i + horizon]) / risk)
+            # TRUE UNCLIPPED OOS returns (preserves genuine gap-through-stop tail risk!)
+            lr1[i] = float(l_out - c_r)
+            sr1[i] = float(s_out - c_r)
+            lr2[i] = float(l_out - 2.0 * c_r)
+            sr2[i] = float(s_out - 2.0 * c_r)
         # Clipped ONLY for neural training gradient stability
         lr2_tr[i] = float(np.clip(lr2[i], -2.0, 2.2))
         sr2_tr[i] = float(np.clip(sr2[i], -2.0, 2.2))
@@ -297,38 +337,51 @@ def simulate_sequential_portfolio(
         else:
             eval_start_day, eval_end_day = 0, 0
 
-    cal_days = [
-        d_id for d_id in range(eval_start_day, eval_end_day + 1)
-        if dt.datetime.fromtimestamp(d_id * 86400, tz=dt.timezone.utc).weekday() < 5
-    ]
+    # Include Sat/Sun in cal_days whenever ANY trade opens or closes on a weekend (24/7 crypto/multi-asset);
+    # intersect every trade's accrual span strictly with cal_days_set so ZERO P&L is EVER dropped!
+    has_weekend = any(
+        dt.datetime.fromtimestamp((ts_o // 86400) * 86400, tz=dt.timezone.utc).weekday() >= 5
+        or dt.datetime.fromtimestamp((ts_e // 86400) * 86400, tz=dt.timezone.utc).weekday() >= 5
+        for ts_e, ts_o, *_ in trades
+    )
+    if has_weekend:
+        cal_days = list(range(eval_start_day, eval_end_day + 1))
+    else:
+        cal_days = [
+            d_id for d_id in range(eval_start_day, eval_end_day + 1)
+            if dt.datetime.fromtimestamp(d_id * 86400, tz=dt.timezone.utc).weekday() < 5
+        ]
     if not cal_days:
         cal_days = [eval_start_day]
+    cal_days_set = set(cal_days)
 
-    # Distribute each trade's R linearly across the calendar days it was open (mark-to-market daily accrual
-    # rather than lumping 100% of a 5-day swing trade onto a single entry day!)
     day_r1: dict[int, float] = {}
     for ts_e, ts_o, _, _, _, r1v, _ in trades:
         d0, d1 = ts_o // 86400, max(ts_o // 86400, ts_e // 86400)
-        span = [dd for dd in range(d0, d1 + 1) if eval_start_day <= dd <= eval_end_day]
+        span = [dd for dd in range(d0, d1 + 1) if dd in cal_days_set]
         if not span:
-            span = [min(max(d0, eval_start_day), eval_end_day)]
+            span = [min(cal_days, key=lambda dd: abs(dd - d0))]
         share = r1v / len(span)
         for dd in span:
             day_r1[dd] = day_r1.get(dd, 0.0) + share
 
     ds_arr = np.array([day_r1.get(d_id, 0.0) for d_id in cal_days], dtype=np.float64)
     n_t = len(trades)
+    obs_years = len(slice_years) if slice_years else max(1, int(round((eval_end_day - eval_start_day + 1) / 365.25)))
     if n_t == 0:
         return {
             "trades": 0, "win_rate_pct": 0.0, "net_r_1x": 0.0, "net_r_2x": 0.0,
-            "pf_1x": 0.0, "pf_2x": 0.0, "sharpe_ann": 0.0, "sortino_ann": 0.0,
+            "pf_1x": 0.0, "pf_2x": 0.0, "sharpe_daily": 0.0, "sharpe_ann": 0.0, "sortino_ann": 0.0,
             "max_dd_r": 0.0, "max_dd_pct": 0.0, "calmar": 0.0,
             "buy_trades": 0, "buy_r_1x": 0.0, "sell_trades": 0, "sell_r_1x": 0.0,
-            "pos_years": 0, "total_years": len(slice_years) if slice_years else 6,
+            "pos_years": 0, "total_years": obs_years,
             "yr_nets_1x": {}, "yr_nets_2x": {}, "active_pass": False,
         }, ds_arr, cal_days
 
     r1_arr = np.array([t[5] for t in trades], dtype=np.float64)
+    assert abs(float(ds_arr.sum()) - float(r1_arr.sum())) < 1e-5, (
+        f"PnL conservation violation: ds_arr.sum()={ds_arr.sum():.6f} != r1_arr.sum()={r1_arr.sum():.6f}"
+    )
     r2_arr = np.array([t[6] for t in trades], dtype=np.float64)
     sides = np.array([t[4] for t in trades], dtype=np.int32)
     yrs = np.array([t[2] for t in trades], dtype=np.int32)
@@ -338,10 +391,11 @@ def simulate_sequential_portfolio(
     pf1 = round(gw1 / gl1, 3) if gl1 > 1e-9 else None
     pf2 = round(gw2 / gl2, 3) if gl2 > 1e-9 else None
 
-    n_yrs = max((eval_end_day - eval_start_day + 1) / 365.25, 0.05)
+    n_yrs = max((eval_end_day - eval_start_day + 1) / 365.25, 1.0 / 365.25)
     dpy = len(ds_arr) / n_yrs  # Exact observed trading days per year in this fixed window!
     sd = float(np.std(ds_arr, ddof=1)) if len(ds_arr) > 2 else 0.0
-    sharpe = (float(np.mean(ds_arr)) / sd * math.sqrt(dpy)) if sd > 1e-12 else 0.0
+    sharpe_daily = (float(np.mean(ds_arr)) / sd) if sd > 1e-12 else 0.0
+    sharpe = sharpe_daily * math.sqrt(dpy)
     # Exact Sortino downside deviation over ALL calendar days (`min(0, r)^2`)!
     dn_sd = float(np.sqrt(np.mean(np.minimum(0.0, ds_arr) ** 2)))
     sortino = (float(np.mean(ds_arr)) / dn_sd * math.sqrt(dpy)) if dn_sd > 1e-12 else 0.0
@@ -372,6 +426,7 @@ def simulate_sequential_portfolio(
         "net_r_2x": round(float(r2_arr.sum()), 2),
         "pf_1x": pf1,
         "pf_2x": pf2,
+        "sharpe_daily": round(float(sharpe_daily), 4),
         "sharpe_ann": round(float(sharpe), 2),
         "sortino_ann": round(float(sortino), 2),
         "max_dd_r": round(float(max_dd_r), 2),
@@ -842,10 +897,12 @@ def run_separate_track(
         }
 
         # Exact Bailey & Lopez de Prado (2014) Deflated Sharpe Ratio using empirical cross-sectional Var[SR]
-        all_ds_list = list(stage_ds.values()) + list(base_ds.values())
-        per_day_srs = [float(np.mean(x) / np.std(x, ddof=1)) for x in all_ds_list if len(x) > 20 and np.std(x, ddof=1) > 1e-12]
+        # across actual candidate models/strategies (excluding artificial Always_BUY/Always_SELL/Always_WAIT strawmen!)
+        strawmen = {"Always_BUY_BuyAndHold", "Always_SELL", "Always_WAIT"}
+        cand_ds = list(stage_ds.values()) + [ds for bnm, ds in base_ds.items() if bnm not in strawmen]
+        per_day_srs = [float(np.mean(x) / np.std(x, ddof=1)) for x in cand_ds if len(x) > 20 and np.std(x, ddof=1) > 1e-12]
         cs_var = float(np.var(per_day_srs, ddof=1)) if len(per_day_srs) > 2 else 1e-4
-        n_trials = len(all_ds_list) + 4  # honest total tested configurations
+        n_trials = len(cand_ds) + 4  # honest total tested strategy configurations
         for st, ds in stage_ds.items():
             stage_res[st]["deflated_sharpe_prob"] = exact_deflated_sharpe(ds, cs_var, n_trials)
         for bnm, ds in base_ds.items():
@@ -930,6 +987,12 @@ def run_separate_track(
             onnx.save(om, str(OUT_FMT / f"{export_prefix}.onnx"))
         except Exception as exc:
             print(f"[warn] onnx export failed for {export_prefix}: {exc}", flush=True)
+        dm = ROOT / "data" / "models"
+        dm.mkdir(parents=True, exist_ok=True)
+        for ext in (".safetensors", ".gguf", ".onnx"):
+            src = OUT_FMT / f"{export_prefix}{ext}"
+            if src.exists():
+                (dm / f"{export_prefix}{ext}").write_bytes(src.read_bytes())
 
     return {
         "markets": len(pool),
