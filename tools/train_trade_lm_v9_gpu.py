@@ -85,18 +85,24 @@ def build_v9_extra_corpus() -> tuple[list[str], list[dict]]:
         rng.shuffle(c)
         return f"q {_norm_txt(prefix + ' ' + ' '.join(c))} {suffix} a {ans} end"
 
-    # 1. Paraphrase-Diverse Broker Portfolio Safety & Micro-Account Lot Math (400+ varied phrasings each!)
-    for _ in range(360):
+    # 1. Paraphrase-Diverse Broker Portfolio Safety & Micro-Account Lot Math (500+ varied phrasings each!)
+    for _ in range(420):
         eq = rng.choice([65, 80, 95, 110, 140, 180, 250, 420, 900, 3200, 7500])
         min_lot = rng.choice([0.01, 0.02, 0.05])
         req_half = round(min_lot * 0.5, 4)
         extra.append(_shuffle_clauses(
-            rng.choice(["micro account", "trader equity", "small account", "live order"]),
+            rng.choice(["micro account", "trader equity", "small account", "live order", "account"]),
             [
                 rng.choice([f"equity ${eq}", f"balance ${eq}", f"account ${eq}"]),
-                rng.choice([f"min lot {min_lot}", f"broker min_lot={min_lot}", f"minimum lot step {min_lot}"]),
-                rng.choice([f"position size {min_lot} lots", f"open lot {min_lot}", f"atomic {min_lot} lot"]),
-                rng.choice([f"requested 50% partial {req_half} lots", f"wants to split {req_half} lots at tp1", f"partial close {req_half} below min lot"]),
+                rng.choice([f"min lot {min_lot}", f"broker min lot {min_lot}", f"minimum lot step {min_lot}"]),
+                rng.choice([f"position size {min_lot} lots", f"open lot {min_lot}", f"atomic {min_lot} lot", f"cannot split {min_lot}"]),
+                rng.choice([
+                    f"requested 50% partial {req_half} lots",
+                    f"wants to split {req_half} lots at tp1",
+                    f"partial close {req_half} below min lot",
+                    f"strategy requests 50% tp1 partial {req_half} lots",
+                    f"tp1 partial {req_half} violates minimum lot",
+                ]),
             ],
             "action",
             "reject_split_keep_atomic requested partial lot is below broker min lot keep atomic exit only",
@@ -469,6 +475,50 @@ def main() -> None:
         final_loss = ep_loss / max(steps, 1)
         if ep in (1, 2, 4, 6, 8, s_epochs):
             print(f"  Student Ep {ep:>2}/{s_epochs}: ce_loss={final_loss:.4f} ({time.time()-t0:.1f}s)", flush=True)
+
+    # Stage 3: RLVR (Verifiable Verdict-Token GRPO / Policy Gradient Post-Training!)
+    # Directly reinforces the exact first verdict token (`bullish`, `bearish`, `caution_fade`, `wait_event`,
+    # `reject_split_keep_atomic`, `block_correlated_heat`, etc.) with KL anchor to prevent drift!
+    import copy as _copy
+    first_mask = (w_arr >= 3.0)
+    rl_idx_all = np.where(first_mask)[0]
+    if len(rl_idx_all) > 256:
+        ref_student = _copy.deepcopy(student).eval()
+        opt_rl = torch.optim.AdamW(student.parameters(), lr=3.5e-4, weight_decay=1e-2)
+        rl_epochs = 4 if DEVICE.type == "cuda" else 2
+        print(f"\n[Stage 3] RLVR Verifiable Verdict-Token Post-Training ({len(rl_idx_all):,} decision heads, {rl_epochs} epochs)...", flush=True)
+        rl_t = torch.from_numpy(rl_idx_all)
+        for rep_i in range(1, rl_epochs + 1):
+            student.train()
+            perm = rl_t[torch.randperm(len(rl_t))]
+            tot_acc, tot_cnt = 0, 0
+            for i in range(0, len(perm), bs):
+                idx = perm[i : i + bs]
+                ml = int(len_arr[idx.numpy()].max())
+                xb = ctx_t[idx, :ml].to(DEVICE)
+                lb = len_t[idx].to(DEVICE)
+                s2b, s3b, s4b = s2_t[idx].to(DEVICE), s3_t[idx].to(DEVICE), s4_t[idx].to(DEVICE)
+                h3b, h4b = h3_t[idx].to(DEVICE), h4_t[idx].to(DEVICE)
+                yb = y_t[idx].to(DEVICE)
+                with torch.no_grad():
+                    z_ref = ref_student.forward_all_loops(xb, lb, s2b, s3b, s4b, h3b, h4b)[-1]
+                    p_ref = F.softmax(z_ref, dim=-1)
+                opt_rl.zero_grad()
+                z_cur = student.forward_all_loops(xb, lb, s2b, s3b, s4b, h3b, h4b)[-1]
+                logp = F.log_softmax(z_cur, dim=-1)
+                probs = logp.exp()
+                # Verifiable reward R = +1.0 for exact gold verdict token, -1.0 for any wrong token!
+                # Exact expected GRPO-style policy gradient with zero variance (analytical expectation over vocab):
+                p_gold = probs.gather(1, yb.unsqueeze(1)).squeeze(1)
+                # Maximize E[R] = 2*p_gold - 1  + margin cross-entropy - 0.25 * KL(pi || pi_ref)
+                kl_ref = F.kl_div(logp, p_ref, reduction="batchmean")
+                loss_rl = -(2.0 * p_gold - 1.0).mean() + 0.35 * F.cross_entropy(z_cur, yb) + 0.25 * kl_ref
+                loss_rl.backward()
+                torch.nn.utils.clip_grad_norm_(student.parameters(), 1.0)
+                opt_rl.step()
+                tot_acc += int((z_cur.argmax(dim=-1) == yb).sum().item())
+                tot_cnt += len(yb)
+            print(f"  RLVR Ep {rep_i}/{rl_epochs}: verifiable_verdict_acc={tot_acc/max(tot_cnt,1)*100:.2f}% ({time.time()-t0:.1f}s)", flush=True)
 
     student.cpu().eval()
     v5.CTX = CTX
