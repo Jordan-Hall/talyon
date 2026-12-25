@@ -41,14 +41,25 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <Button x:Name="MenuButton" VerticalAlignment="Center" AutomationProperties.Name="Open menu" ToolTipService.ToolTip="Menu" Click="OnMenuClicked">
                     <FontIcon Glyph="&#xE700;" FontSize="14" />
                 </Button>
                 <TextBlock x:Name="PageTitle" Grid.Column="1" Style="{StaticResource KHeadline}" FontSize="22" VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="Level1" />
-                <Button x:Name="AskAiButton" Grid.Column="2" VerticalAlignment="Center" Style="{StaticResource KPrimaryButton}"
-                        AutomationProperties.Name="Ask AI" ToolTipService.ToolTip="Quick routed AI assistant (Alt+A)" Click="OnAskAiClicked">
+                <Button x:Name="TalkAiButton" Grid.Column="2" VerticalAlignment="Center" Style="{StaticResource KPrimaryButton}"
+                        AutomationProperties.Name="Talk to AI" ToolTipService.ToolTip="Press and talk to on-device AI right on this chart (Alt+V)" Click="OnTalkAiClicked">
+                    <Button.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="V" Modifiers="Menu" />
+                    </Button.KeyboardAccelerators>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE720;" FontSize="13" />
+                        <TextBlock Text="Talk" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="AskAiButton" Grid.Column="3" VerticalAlignment="Center"
+                        AutomationProperties.Name="Ask AI" ToolTipService.ToolTip="In-place on-device AI assistant (Alt+A)" Click="OnAskAiClicked">
                     <Button.KeyboardAccelerators>
                         <KeyboardAccelerator Key="A" Modifiers="Menu" />
                     </Button.KeyboardAccelerators>
@@ -57,7 +68,7 @@
                         <TextBlock Text="Ask AI" />
                     </StackPanel>
                 </Button>
-                <Button x:Name="SearchButton" Grid.Column="3" VerticalAlignment="Center" AutomationProperties.Name="Search"
+                <Button x:Name="SearchButton" Grid.Column="4" VerticalAlignment="Center" AutomationProperties.Name="Search"
                         ToolTipService.ToolTip="Search markets, pages and settings (Ctrl+K)" Click="OnSearchClicked">
                     <Button.KeyboardAccelerators>
                         <KeyboardAccelerator Key="K" Modifiers="Control" />
@@ -68,7 +79,7 @@
                     </StackPanel>
                 </Button>
                 <!-- One account button on every screen. -->
-                <Button x:Name="AccountButton" Grid.Column="4" VerticalAlignment="Center" Click="OnAccountButtonClicked"
+                <Button x:Name="AccountButton" Grid.Column="5" VerticalAlignment="Center" Click="OnAccountButtonClicked"
                         AutomationProperties.Name="Account: no account">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <TextBlock x:Name="AccountButtonMark" Text="○" Foreground="{ThemeResource KTextMutedBrush}" />

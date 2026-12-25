@@ -1415,10 +1415,10 @@ export function ChartPage() {
         <button
           type="button"
           className="uc-chip uc-chip-primary"
-          title="Instant on-device local AI on this chart's live candles (Alt+A)"
-          onClick={() => requestOpenFloatingAi({ autoRoute: true })}
+          title="Press & talk or ask on-device local AI directly on this chart (Alt+A)"
+          onClick={() => requestOpenFloatingAi({ startVoice: true })}
         >
-          Fast AI
+          Talk to AI
         </button>
         {user && (
           <button

@@ -2,9 +2,18 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hub } from "../api/hub";
 
-const { mockUseApp, mockAsk } = vi.hoisted(() => ({
+const { mockUseApp, mockAsk, mockStartVoice } = vi.hoisted(() => ({
   mockUseApp: vi.fn(),
   mockAsk: vi.fn(),
+  mockStartVoice: vi.fn(),
+}));
+
+vi.mock("../ai/voice", () => ({
+  voiceCaptureSupported: () => true,
+  voiceReplySupported: () => true,
+  startVoiceCapture: mockStartVoice,
+  speakVoiceReply: vi.fn(),
+  stopVoiceReply: vi.fn(),
 }));
 
 vi.mock("../app/context", () => ({ useApp: mockUseApp }));
@@ -139,5 +148,33 @@ describe("FloatingAiDock", () => {
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Talyon AI Router" })).toBeNull();
+  });
+
+  it("supports press-and-talk directly on the chart and routes spoken prompt in place", async () => {
+    mockStartVoice.mockImplementation((handlers: { onFinal: (t: string) => void; onEnd: () => void }) => {
+      queueMicrotask(() => {
+        handlers.onFinal("Should I buy gold right now?");
+        handlers.onEnd();
+      });
+      return { stop: vi.fn(), cancel: vi.fn() };
+    });
+
+    const liveBars = Array.from({ length: 65 }, (_, i) => ({
+      time: 1730000000 + i * 900,
+      open: 2600 + i,
+      high: 2602 + i,
+      low: 2599 + i,
+      close: 2601 + i,
+      volume: 100,
+    }));
+    publishActiveChartContext({ symbol: "XAUUSD", timeframe: "M15", bars: liveBars });
+    render(<FloatingAiDock route={{ page: "chart" }} />);
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Hold or tap to talk to Talyon AI" }));
+
+    await waitFor(() => expect(mockAsk).toHaveBeenCalledTimes(1));
+    expect(mockAsk.mock.calls[0]?.[0]?.prompt).toBe("Should I buy gold right now?");
+    expect(mockAsk.mock.calls[0]?.[0]?.bars).toHaveLength(65);
+    expect(screen.getByRole("dialog", { name: "Talyon AI Router" })).toBeTruthy();
   });
 });

@@ -33,6 +33,7 @@ export interface ActiveChartContext {
 export interface OpenFloatingAiRequest {
   autoRoute?: boolean;
   prompt?: string;
+  startVoice?: boolean;
 }
 
 let currentChartContext: ActiveChartContext | null = null;

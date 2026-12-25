@@ -327,9 +327,11 @@ public sealed partial class MainWindow : Window
 
     private void OnSearchClicked(object sender, RoutedEventArgs e) => ShowSearch();
 
-    private void OnAskAiClicked(object sender, RoutedEventArgs e) => ShowQuickAi();
+    private void OnAskAiClicked(object sender, RoutedEventArgs e) => ShowQuickAi(startVoice: false);
 
-    private void ShowQuickAi()
+    private void OnTalkAiClicked(object sender, RoutedEventArgs e) => ShowQuickAi(startVoice: true);
+
+    private void ShowQuickAi(bool startVoice = false)
     {
         var symbol = !string.IsNullOrWhiteSpace(Chart.Symbol)
             ? Chart.Symbol
@@ -339,15 +341,17 @@ public sealed partial class MainWindow : Window
         var tf = Timeframes.IsKnown(Chart.Timeframe) ? Chart.Timeframe : "M15";
         var tfChoices = new[] { ("M5", "M5"), ("M15", "M15"), ("H1", "H1"), ("H4", "H4"), ("D1", "D1") };
         if (!tfChoices.Any(c => c.Item1.Equals(tf, StringComparison.OrdinalIgnoreCase))) tf = "M15";
-        var prompt = new TextBox { PlaceholderText = $"Ask about {symbol}, a headline, or risk…", AcceptsReturn = false };
+        var prompt = new TextBox { PlaceholderText = $"Tap Talk or ask about {symbol}, a headline, or risk…", AcceptsReturn = false };
         AutomationProperties.SetName(prompt, "Ask AI prompt");
         var tfPick = Make.Pick("Timeframe", tfChoices, tf, v => tf = v, 110);
-        var symBox = new TextBox { Text = symbol, Width = 120 };
+        var symBox = new TextBox { Text = symbol, Width = 110 };
         AutomationProperties.SetName(symBox, "Symbol");
+        var speakReplies = true;
+        var listening = false;
         var output = new StackPanel { Spacing = 8 };
-        output.Children.Add(Make.Text("Running instant on-device local AI on your chart's live candles…", "KReason"));
+        output.Children.Add(Make.Text(startVoice ? "Listening… speak your question now." : "Running instant on-device local AI on your chart's live candles…", "KReason"));
 
-        async Task RunRoute(string q, bool useHub = false)
+        async Task RunRoute(string q, bool useHub = false, bool speakOut = false)
         {
             output.Children.Clear();
             output.Children.Add(Make.Text(useHub ? "Routing via Hub server…" : "Running on-device local AI…", "KReason"));
@@ -365,11 +369,15 @@ public sealed partial class MainWindow : Window
                     var local = await LocalEdgeAiService.RouteLocalAsync(activeSym, tf, q, snap, preloadedBars: chartBars);
                     var glyph = local.Action == "BUY" ? "▲ BUY" : local.Action == "SELL" ? "▼ SELL" : "● WAIT";
                     output.Children.Clear();
+                    if (!string.IsNullOrWhiteSpace(q))
+                        output.Children.Add(Make.Text($"“{q.Trim()}”", "KReason"));
                     output.Children.Add(Make.Text($"{glyph} · {(int)Math.Round(local.Confidence * 100)}% ({local.Symbol} {local.Timeframe} · {local.PrimaryExpert})", "KSectionTitle"));
                     output.Children.Add(Make.Text($"{local.Source} · {local.LatencyMs} ms · Margin Shield: {local.MarginStatus} — {local.MarginNote}", "KReason"));
                     output.Children.Add(Make.Text(local.Answer));
                     foreach (var b in local.Bullets)
                         output.Children.Add(Make.Text("• " + b, "KReason"));
+                    if (speakOut && speakReplies)
+                        _ = LocalVoiceService.SpeakAsync($"{local.Action} on {local.Symbol} at {(int)Math.Round(local.Confidence * 100)} percent. {local.Answer}");
                     return;
                 }
                 var body = new JsonObject
@@ -405,28 +413,74 @@ public sealed partial class MainWindow : Window
             }
         }
 
-        var askBtn = new Button { Content = "Route Local", Style = (Style)Application.Current.Resources["KPrimaryButton"] };
+        var talkBtn = new Button { Content = "Talk", Style = (Style)Application.Current.Resources["KPrimaryButton"] };
+        async Task RunVoiceAsync()
+        {
+            if (listening) return;
+            listening = true;
+            LocalVoiceService.StopSpeaking();
+            talkBtn.IsEnabled = false;
+            talkBtn.Content = "Listening…";
+            output.Children.Clear();
+            output.Children.Add(Make.Text($"Listening… ask about {symBox.Text.Trim().ToUpperInvariant()} or any market.", "KReason"));
+            try
+            {
+                var (heard, err) = await LocalVoiceService.ListenOnceAsync();
+                if (!string.IsNullOrWhiteSpace(heard))
+                {
+                    prompt.Text = heard;
+                    await RunRoute(heard, useHub: false, speakOut: true);
+                }
+                else if (!string.IsNullOrWhiteSpace(err))
+                {
+                    output.Children.Clear();
+                    output.Children.Add(Make.Text(err, "KReason"));
+                }
+            }
+            finally
+            {
+                listening = false;
+                talkBtn.IsEnabled = true;
+                talkBtn.Content = "Talk";
+            }
+        }
+        talkBtn.Click += async (_, _) => await RunVoiceAsync();
+
+        var askBtn = new Button { Content = "Route" };
         askBtn.Click += async (_, _) => await RunRoute(prompt.Text, useHub: false);
         var hubBtn = new Button { Content = "Hub" };
         hubBtn.Click += async (_, _) => await RunRoute(prompt.Text, useHub: true);
+        var voiceToggle = new Button { Content = "Voice on" };
+        voiceToggle.Click += (_, _) =>
+        {
+            speakReplies = !speakReplies;
+            voiceToggle.Content = speakReplies ? "Voice on" : "Muted";
+            if (!speakReplies) LocalVoiceService.StopSpeaking();
+        };
         prompt.KeyDown += async (_, ev) =>
         {
             if (ev.Key == global::Windows.System.VirtualKey.Enter) { ev.Handled = true; await RunRoute(prompt.Text, useHub: false); }
         };
         var fullDesk = new Button { Content = "Open full AI Desk" };
-        fullDesk.Click += (_, _) => { _flyout?.Hide(); Go("/ai"); };
+        fullDesk.Click += (_, _) => { LocalVoiceService.StopSpeaking(); _flyout?.Hide(); Go("/ai"); };
 
-        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         controls.Children.Add(symBox);
         controls.Children.Add(tfPick);
+        controls.Children.Add(talkBtn);
         controls.Children.Add(askBtn);
         controls.Children.Add(hubBtn);
 
-        Sheet(AskAiButton, Make.Stack(10, Make.Heading($"{_brand.Name} AI"), controls, prompt, output, fullDesk), left: false, width: 440);
+        var footer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        footer.Children.Add(voiceToggle);
+        footer.Children.Add(fullDesk);
+
+        Sheet(startVoice ? TalkAiButton : AskAiButton, Make.Stack(10, Make.Heading($"{_brand.Name} AI"), controls, prompt, output, footer), left: false, width: 460);
         prompt.Loaded += (_, _) =>
         {
             prompt.Focus(FocusState.Programmatic);
-            _ = RunRoute("", useHub: false);
+            if (startVoice) _ = RunVoiceAsync();
+            else _ = RunRoute("", useHub: false);
         };
     }
 

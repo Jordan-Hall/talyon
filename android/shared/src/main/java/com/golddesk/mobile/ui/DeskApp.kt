@@ -971,6 +971,7 @@ fun DeskApp(activity: FragmentActivity) {
     )
     // The assistant sits in the title bar beside the menu, as the chart's toolbar has it: a floating button
     // reserved an empty band above the tab bar on every page and sat oddly beside pages' own bottom buttons.
+    var localAiOpen by remember { mutableStateOf(false) }
     fun padFor(@Suppress("UNUSED_PARAMETER") target: Screen, p: PaddingValues): PaddingValues = p
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -1053,7 +1054,7 @@ fun DeskApp(activity: FragmentActivity) {
         floatingActionButton = {
             if (screen !is Screen.Onboarding && screen !is Screen.FirstRun && screen !is Screen.AiDesk && screen !is Screen.Chart && !chartFullScreen) {
                 ExtendedFloatingActionButton(
-                    onClick = { go(Screen.AiDesk) },
+                    onClick = { localAiOpen = true },
                     icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null) },
                     text = { Text("Ask AI") },
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -1072,6 +1073,23 @@ fun DeskApp(activity: FragmentActivity) {
         // each screen publishes its top-bar actions; cleared on navigation
         LaunchedEffect(screen) { menuActions.value = emptyList() }
         Box(Modifier.fillMaxSize()) {
+            if (localAiOpen) {
+                val activeSym = trading?.state?.positions?.firstOrNull()?.symbol
+                    ?: prefs.chartSymbol.ifBlank { "XAUUSD" }
+                ChartLocalAiSheet(
+                    symbol = activeSym,
+                    timeframe = "M15",
+                    bars = emptyList(),
+                    digits = trading?.state?.specs?.get(activeSym)?.digits ?: 2,
+                    equity = trading?.state?.equity,
+                    freeMargin = trading?.state?.marginFree,
+                    onOpenFullDesk = {
+                        localAiOpen = false
+                        go(Screen.AiDesk)
+                    },
+                    onDismiss = { localAiOpen = false },
+                )
+            }
             if (assistantOpen && trading != null) androidx.compose.runtime.key(trading) { AssistantSheet(trading, prefs, pageAssistant, initialText = assistantAsk,
                 page = AssistantPages.of(screen), onDismiss = { assistantOpen = false; assistantAsk = null }) }
             // Which screens are paged is decided by `tabs`, never by a list

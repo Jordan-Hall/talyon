@@ -13,6 +13,14 @@ import {
   subscribeOpenFloatingAi,
   type ActiveChartContext,
 } from "../ai/talyon-ai";
+import {
+  speakVoiceReply,
+  startVoiceCapture,
+  stopVoiceReply,
+  voiceCaptureSupported,
+  voiceReplySupported,
+  type VoiceSession,
+} from "../ai/voice";
 import type { RoutedAiResponse } from "../api/ai";
 import { friendlyError } from "../api/http";
 import { siteOf } from "../api/types";
@@ -99,8 +107,15 @@ export function FloatingAiDock({ route }: { route: Route }) {
   const [error, setError] = useState<string | null>(null);
   const [latest, setLatest] = useState<RoutedAiResponse | null>(null);
   const [history, setHistory] = useState<Exchange[]>([]);
+  const [listening, setListening] = useState(false);
+  const [liveTranscript, setLiveTranscript] = useState("");
+  const [speakReplies, setSpeakReplies] = useState<boolean>(true);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const autoRoutedKeyRef = useRef<string>("");
+  const voiceSessionRef = useRef<VoiceSession | null>(null);
+  const holdStartedAtRef = useRef<number>(0);
+  const voiceSupported = voiceCaptureSupported();
+  const ttsSupported = voiceReplySupported();
 
   const hidden = route.page === "ai";
 
@@ -172,7 +187,7 @@ export function FloatingAiDock({ route }: { route: Route }) {
   }, [open]);
 
   const runQuery = useCallback(
-    async (opts: { prompt?: string; symbol?: string; timeframe?: string; headline?: string; preferLocal?: boolean }) => {
+    async (opts: { prompt?: string; symbol?: string; timeframe?: string; headline?: string; preferLocal?: boolean; spoken?: boolean }) => {
       setBusy(true);
       setError(null);
       const activeSym = (opts.symbol ?? symbol).toUpperCase();
@@ -209,19 +224,108 @@ export function FloatingAiDock({ route }: { route: Route }) {
         if (opts.prompt?.trim()) {
           setHistory((prev) => [{ id: Date.now(), prompt: opts.prompt!.trim(), response: res }, ...prev].slice(0, 6));
         }
+        if (opts.spoken && speakReplies && ttsSupported) {
+          const spokenVerdict = `${res.action} on ${res.symbol} at ${Math.round(res.confidence * 100)} percent. ${res.answer || res.explanation}`;
+          speakVoiceReply(spokenVerdict);
+        }
       } catch (e) {
         setError(friendlyError(e));
       } finally {
         setBusy(false);
       }
     },
-    [hub, user, symbol, timeframe, engineMode, live, chartCtx],
+    [hub, user, symbol, timeframe, engineMode, live, chartCtx, speakReplies, ttsSupported],
   );
 
-  // Allow ChartPage's "Fast AI" button (or any screen) to open the drawer and route immediately.
+  const stopVoice = useCallback(() => {
+    voiceSessionRef.current?.stop();
+    voiceSessionRef.current = null;
+  }, []);
+
+  const beginVoice = useCallback(() => {
+    if (listening) {
+      stopVoice();
+      return;
+    }
+    stopVoiceReply();
+    setError(null);
+    setLiveTranscript("");
+    const session = startVoiceCapture({
+      onPartial: (t) => setLiveTranscript(t),
+      onFinal: (spokenText) => {
+        setListening(false);
+        setLiveTranscript("");
+        voiceSessionRef.current = null;
+        setOpen(true);
+        const ctx = getActiveChartContext();
+        const targetSym = ctx?.symbol ?? symbol;
+        const targetTf = ctx?.timeframe ?? timeframe;
+        autoRoutedKeyRef.current = `${targetSym}:${targetTf}`;
+        void runQuery({
+          prompt: spokenText,
+          symbol: targetSym,
+          timeframe: targetTf,
+          preferLocal: true,
+          spoken: true,
+        });
+      },
+      onError: (msg) => {
+        setListening(false);
+        setLiveTranscript("");
+        voiceSessionRef.current = null;
+        setOpen(true);
+        setError(msg);
+      },
+      onEnd: () => {
+        setListening(false);
+        voiceSessionRef.current = null;
+      },
+    });
+    if (session) {
+      voiceSessionRef.current = session;
+      setListening(true);
+      holdStartedAtRef.current = Date.now();
+    }
+  }, [listening, stopVoice, symbol, timeframe, runQuery]);
+
+  // Press-and-hold walkie-talkie OR quick tap-to-talk: releasing after >320 ms stops & sends right away.
+  const handleTalkPointerDown = useCallback(() => {
+    if (listening) {
+      stopVoice();
+      return;
+    }
+    beginVoice();
+  }, [listening, stopVoice, beginVoice]);
+
+  const handleTalkPointerUp = useCallback(() => {
+    if (!listening) return;
+    if (Date.now() - holdStartedAtRef.current >= 320) {
+      stopVoice();
+    }
+  }, [listening, stopVoice]);
+
+  useEffect(() => () => {
+    voiceSessionRef.current?.cancel();
+    stopVoiceReply();
+  }, []);
+
+  // Allow ChartPage's "Talk to AI" button (or any screen) to start press-and-talk or open the drawer immediately.
   useEffect(() => {
     if (hidden) return;
     return subscribeOpenFloatingAi((req) => {
+      if (req.startVoice) {
+        if (voiceSupported) {
+          beginVoice();
+        } else {
+          setOpen(true);
+          const ctx = getActiveChartContext();
+          const targetSym = ctx?.symbol ?? symbol;
+          const targetTf = ctx?.timeframe ?? timeframe;
+          autoRoutedKeyRef.current = `${targetSym}:${targetTf}`;
+          void runQuery({ symbol: targetSym, timeframe: targetTf, preferLocal: true });
+        }
+        return;
+      }
       setOpen(true);
       if (req.autoRoute || req.prompt) {
         const ctx = getActiveChartContext();
@@ -236,7 +340,7 @@ export function FloatingAiDock({ route }: { route: Route }) {
         });
       }
     });
-  }, [hidden, symbol, timeframe, runQuery]);
+  }, [hidden, symbol, timeframe, runQuery, beginVoice, voiceSupported]);
 
   // On /chart, opening the floating AI auto-routes the live chart candles immediately (<5 ms local WASM).
   useEffect(() => {
@@ -265,18 +369,51 @@ export function FloatingAiDock({ route }: { route: Route }) {
   return (
     <>
       {!open && (
-        <button
-          type="button"
-          className={`ai-fab${isChart ? " is-chart" : ""}`}
-          aria-label={`Open ${aiLabel} assistant`}
-          aria-expanded={false}
-          title={`Ask ${aiLabel} (Alt+A)`}
-          onClick={() => setOpen(true)}
-        >
-          <span className={`ai-fab-dot${edgeReady ? " is-ready" : ""}`} aria-hidden="true" />
-          <span>Ask AI</span>
-          <span className="ai-fab-kbd" aria-hidden="true">Alt+A</span>
-        </button>
+        <div className={`ai-fab-group${isChart ? " is-chart" : ""}`}>
+          {listening && (
+            <div className="ai-voice-toast" role="status" aria-live="polite">
+              <span className="ai-voice-pulse" aria-hidden="true" />
+              <span>{liveTranscript || "Listening… speak your question"}</span>
+              <button type="button" className="ai-voice-stop" onClick={stopVoice}>
+                Done
+              </button>
+            </div>
+          )}
+          <div className="ai-fab-row">
+            {voiceSupported && (
+              <button
+                type="button"
+                className={`ai-talk-fab${listening ? " is-listening" : ""}`}
+                aria-label={listening ? "Stop talking to AI" : `Hold or tap to talk to ${aiLabel}`}
+                aria-pressed={listening}
+                title="Hold to talk (or tap once to speak hands-free)"
+                onPointerDown={handleTalkPointerDown}
+                onPointerUp={handleTalkPointerUp}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    beginVoice();
+                  }
+                }}
+              >
+                <span className="ai-talk-mic" aria-hidden="true">🎙</span>
+                <span>{listening ? "Listening…" : "Talk"}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="ai-fab"
+              aria-label={`Open ${aiLabel} assistant`}
+              aria-expanded={false}
+              title={`Ask ${aiLabel} in place (Alt+A)`}
+              onClick={() => setOpen(true)}
+            >
+              <span className={`ai-fab-dot${edgeReady ? " is-ready" : ""}`} aria-hidden="true" />
+              <span>Ask AI</span>
+              <span className="ai-fab-kbd" aria-hidden="true">Alt+A</span>
+            </button>
+          </div>
+        </div>
       )}
 
       {open && (
@@ -299,8 +436,23 @@ export function FloatingAiDock({ route }: { route: Route }) {
                 </span>
               </div>
               <div className="ai-drawer-head-actions">
+                {ttsSupported && (
+                  <button
+                    type="button"
+                    className={`ai-voice-toggle${speakReplies ? " is-on" : ""}`}
+                    aria-pressed={speakReplies}
+                    title={speakReplies ? "Voice replies on (click to mute)" : "Voice replies muted"}
+                    onClick={() => {
+                      const next = !speakReplies;
+                      setSpeakReplies(next);
+                      if (!next) stopVoiceReply();
+                    }}
+                  >
+                    {speakReplies ? "Voice on" : "Muted"}
+                  </button>
+                )}
                 <Link to="/ai" className="ai-drawer-link" onClick={() => setOpen(false)}>
-                  Full AI Desk
+                  Full Desk
                 </Link>
                 <button
                   type="button"
@@ -405,6 +557,15 @@ export function FloatingAiDock({ route }: { route: Route }) {
             </div>
 
             <div className="ai-drawer-body">
+              {listening && (
+                <div className="ai-voice-banner" role="status" aria-live="polite">
+                  <span className="ai-voice-pulse" aria-hidden="true" />
+                  <span>{liveTranscript || "Listening… release or tap Done when finished"}</span>
+                  <button type="button" className="ai-voice-stop" onClick={stopVoice}>
+                    Done
+                  </button>
+                </div>
+              )}
               {error && <p className="ai-drawer-error" role="alert">{error}</p>}
 
               {!latest && !busy && (
@@ -532,12 +693,32 @@ export function FloatingAiDock({ route }: { route: Route }) {
             </div>
 
             <form className="ai-drawer-form" onSubmit={onSubmit}>
+              {voiceSupported && (
+                <button
+                  type="button"
+                  className={`ai-drawer-mic${listening ? " is-listening" : ""}`}
+                  aria-label={listening ? "Stop talking" : "Hold or tap to talk"}
+                  aria-pressed={listening}
+                  title="Hold to talk, or tap to speak"
+                  disabled={busy}
+                  onPointerDown={handleTalkPointerDown}
+                  onPointerUp={handleTalkPointerUp}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      beginVoice();
+                    }
+                  }}
+                >
+                  {listening ? "Stop" : "Talk"}
+                </button>
+              )}
               <input
                 ref={inputRef}
                 type="text"
                 className="ai-drawer-input"
                 aria-label={`Ask ${aiLabel}`}
-                placeholder="Ask about any market, headline, or risk…"
+                placeholder={listening ? "Listening…" : "Ask about any market, headline, or risk…"}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 disabled={busy}
