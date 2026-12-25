@@ -95,21 +95,30 @@ def _get_bytes(url: str, data: bytes | None = None, headers: dict[str, str] | No
 
 
 def fetch_histdata_dec2026_ticks_m15(label: str, slug: str, unseen: bool, year: int = 2026, month: int = 12) -> dict[str, Any] | None:
-    """Download real HistData bid/ask tick ZIP for `year/month` and aggregate exact tick-by-tick M15 bars."""
+    """Download latest complete real HistData bid/ask tick ZIP (tries Dec 2026, falls back to Nov 2026) and aggregate exact tick-by-tick M15 bars."""
     RAW_CACHE.mkdir(parents=True, exist_ok=True)
-    zip_path = RAW_CACHE / f"histdata_{slug}_{year}_{month:02d}.zip"
-
-    if not zip_path.exists() or not zipfile.is_zipfile(zip_path):
-        base = f"https://www.histdata.com/download-free-forex-historical-data/?/ascii/tick-data-quotes/{slug}/{year}/{month}"
-        page = _get_bytes(base, timeout=20).decode("utf-8", "replace")
+    zip_path = None
+    for y_try, m_try in [(year, month), (2026, 11)]:
+        cand_path = RAW_CACHE / f"histdata_{slug}_{y_try}_{m_try:02d}.zip"
+        if cand_path.exists() and zipfile.is_zipfile(cand_path):
+            zip_path = cand_path
+            break
+        base = f"https://www.histdata.com/download-free-forex-historical-data/?/ascii/tick-data-quotes/{slug}/{y_try}/{m_try}"
+        try:
+            page = _get_bytes(base, timeout=20).decode("utf-8", "replace")
+        except Exception:
+            continue
         fields = dict(re.findall(r'name="(tk|date|datemonth|platform|timeframe|fxpair)" id="\w+" value="([^"]*)"', page))
-        if not fields.get("tk"):
-            return None
-        blob = _get_bytes("https://www.histdata.com/get.php", urllib.parse.urlencode(fields).encode(), {"Referer": base}, timeout=45)
-        zip_path.write_bytes(blob)
-        if not zipfile.is_zipfile(zip_path):
-            zip_path.unlink(missing_ok=True)
-            return None
+        if not fields.get("tk") or "file_down" not in page:
+            continue
+        blob = _get_bytes("https://www.histdata.com/get.php", urllib.parse.urlencode(fields).encode(), {"Referer": base}, timeout=60)
+        cand_path.write_bytes(blob)
+        if zipfile.is_zipfile(cand_path):
+            zip_path = cand_path
+            break
+        cand_path.unlink(missing_ok=True)
+    if zip_path is None:
+        return None
 
     # Parse real `YYYYMMDD HHMMSSmmm,bid,ask,0` bid/ask ticks into M15 bars with exact real spread & Lee-Ready tick CVD!
     # Map bar_bucket (epoch_sec // 900 * 900) -> [o, h, l, c, cnt, sum_spr, signed_ticks]
