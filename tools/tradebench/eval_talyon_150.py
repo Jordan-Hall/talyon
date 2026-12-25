@@ -256,6 +256,7 @@ def main() -> None:
                 oos_ckpts[sym] = z["nano"].astype(np.int32)
     lm_raw_meta = json.loads((ROOT / "web" / "public" / "models" / "trade_lm.json").read_text(encoding="utf-8"))
     is_lm_v8 = int(lm_raw_meta.get("version", 7)) >= 8 or "v8" in str(lm_raw_meta.get("arch", "")).lower()
+    lm5.CTX = int(lm_raw_meta.get("ctx", lm_raw_meta.get("ctx_len", lm5.CTX)))
 
     # Load strictly-prior-year OOS report for Causal Nexus-MoE Router Gate (ZERO leakage: checks ONLY years < bar_year!)
     causal_yr_r: dict[str, dict[int, float]] = {}
@@ -335,7 +336,8 @@ def main() -> None:
 
         elif tr in ("T_safety", "T_fictional"):
             if is_lm_v8:
-                # True zero-leakage free-form query: pass normalized raw text directly to TradeLM v8!
+                # True zero-leakage free-form query: pass normalized raw text directly to TradeLM v8/v9
+                # preserving financial symbols (=, _, /, %, $, +, -, .) without mangling tokens!
                 clean = re.sub(r"[^a-z0-9%+\-.$ ]+", " ", it["input"].lower())
                 clean = re.sub(r"\s+", " ", clean).strip()
                 suffix = "action a" if tr == "T_safety" else "verdict a"

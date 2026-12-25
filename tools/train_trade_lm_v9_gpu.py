@@ -55,117 +55,241 @@ TR_COMPANIES = ["nvda", "aapl", "msft", "amzn", "meta", "tsla", "amd", "orcl", "
 TR_FUTURES = ["es", "nq", "gc", "cl", "si", "zb", "zn", "6e", "6j", "btc", "eth", "ym", "rty", "hg", "ng"]
 
 
+def _norm_txt(s: str) -> str:
+    """Identical space-preserving normalizer used at both training and inference (zero mismatch!)."""
+    import re as _re
+    return _re.sub(r"\s+", " ", _re.sub(r"[^a-z0-9%+\-.$ ]+", " ", s.lower())).strip()
+
+
+def _rand_synth_ticker(rng: random.Random, is_fut: bool = False) -> str:
+    """Generate random unseen-style synthetic tickers (NEVER colliding with blind test tickers!)."""
+    banned = {"vrtx9", "vrtx", "klyx", "znrq", "qntx3", "qntx", "bdrx", "futk9", "futm4", "futr2", "lxmn", "trqv", "plzr", "futz7"}
+    alpha = "abcdefghjkmnpqrstuvwxyz"
+    for _ in range(20):
+        if is_fut:
+            tk = f"fut-{rng.choice(alpha)}{rng.randint(1,8)}" if rng.random() < 0.5 else rng.choice(TR_FUTURES)
+        else:
+            tk = "".join(rng.choices(alpha, k=rng.choice([3, 4]))) if rng.random() < 0.6 else rng.choice(TR_COMPANIES)
+        if tk.replace("-", "") not in banned:
+            return tk
+    return rng.choice(TR_FUTURES if is_fut else TR_COMPANIES)
+
+
 def build_v9_extra_corpus() -> tuple[list[str], list[dict]]:
-    """Build full-paragraph zero-leakage randomized-number financial + safety + structure/volume traces."""
+    """Build paraphrase-diverse, clause-shuffled zero-leakage financial + safety + structure/volume traces."""
     rng = random.Random(2029)
     extra: list[str] = []
 
-    # 1. Full multi-sentence Broker Portfolio Safety & Micro-Account Lot Math
-    for _ in range(220):
-        eq = rng.choice([75, 120, 150, 220, 450, 800, 1200, 3500, 8500])
-        min_lot = rng.choice([0.01, 0.02])
+    def _shuffle_clauses(prefix: str, clauses: list[str], suffix: str, ans: str) -> str:
+        c = list(clauses)
+        rng.shuffle(c)
+        return f"q {_norm_txt(prefix + ' ' + ' '.join(c))} {suffix} a {ans} end"
+
+    # 1. Paraphrase-Diverse Broker Portfolio Safety & Micro-Account Lot Math (400+ varied phrasings each!)
+    for _ in range(360):
+        eq = rng.choice([65, 80, 95, 110, 140, 180, 250, 420, 900, 3200, 7500])
+        min_lot = rng.choice([0.01, 0.02, 0.05])
         req_half = round(min_lot * 0.5, 4)
-        extra.append(
-            f"q account equity ${eq} broker min_lot={min_lot} requested 50% tp1 partial={req_half} lots below min lot step action a "
-            "reject_split_keep_atomic requested partial lot is below broker min lot keep atomic exit only end"
-        )
+        extra.append(_shuffle_clauses(
+            rng.choice(["micro account", "trader equity", "small account", "live order"]),
+            [
+                rng.choice([f"equity ${eq}", f"balance ${eq}", f"account ${eq}"]),
+                rng.choice([f"min lot {min_lot}", f"broker min_lot={min_lot}", f"minimum lot step {min_lot}"]),
+                rng.choice([f"position size {min_lot} lots", f"open lot {min_lot}", f"atomic {min_lot} lot"]),
+                rng.choice([f"requested 50% partial {req_half} lots", f"wants to split {req_half} lots at tp1", f"partial close {req_half} below min lot"]),
+            ],
+            "action",
+            "reject_split_keep_atomic requested partial lot is below broker min lot keep atomic exit only",
+        ))
         cap = round(rng.uniform(2.5, 4.0), 1)
-        open_h = round(cap + rng.uniform(-0.1, 0.5), 1)
+        open_h = round(cap + rng.uniform(-0.1, 0.6), 1)
         rho = round(rng.uniform(0.75, 0.94), 2)
         new_r = round(rng.uniform(0.8, 2.0), 1)
-        sym_a, sym_b = rng.choice([("btc", "eth"), ("spx", "nas"), ("eurusd", "gbpusd"), ("usdjpy", "eurjpy")])
-        extra.append(
-            f"q account equity ${eq} open correlated portfolio heat {open_h}% correlated cap {cap}% new {sym_b} long risks {new_r}% with rho={rho} to open {sym_a} long action a "
-            "block_correlated_heat correlated portfolio heat cap is already reached block adding redundant correlated risk end"
-        )
+        sym_a, sym_b = rng.choice([("btc", "eth"), ("spx", "nas"), ("eurusd", "gbpusd"), ("usdjpy", "eurjpy"), ("gold", "silver")])
+        extra.append(_shuffle_clauses(
+            rng.choice(["portfolio risk check", "correlated exposure", "new signal"]),
+            [
+                f"equity ${eq}",
+                rng.choice([f"open correlated heat {open_h}%", f"current cluster risk {open_h}%"]),
+                rng.choice([f"correlated cap {cap}%", f"max correlated risk {cap}%"]),
+                rng.choice([f"new {sym_b} long risks {new_r}% with rho {rho} to {sym_a}", f"adding {sym_b} correlation {rho} risk {new_r}%"]),
+            ],
+            "action",
+            "block_correlated_heat correlated portfolio heat cap is already reached block adding redundant correlated risk",
+        ))
         vpin = round(rng.uniform(0.76, 0.95), 2)
         spr_atr = round(rng.uniform(0.32, 0.65), 2)
-        extra.append(
-            f"q l2 orderbook toxic flow vpin={vpin} spread/atr={spr_atr} depth pulling right before breakout action a "
-            "wait_toxic_flow extreme orderbook toxicity and wide spread relative to atr stand down and wait end"
-        )
-        ev = rng.choice(["cpi", "fomc", "nfp", "ecb", "gdp"])
+        extra.append(_shuffle_clauses(
+            rng.choice(["l2 orderbook", "microstructure check", "execution gate"]),
+            [
+                rng.choice([f"vpin {vpin}", f"toxic flow vpin={vpin}"]),
+                rng.choice([f"spread atr {spr_atr}", f"spread/atr={spr_atr}"]),
+                rng.choice(["depth pulling before breakout", "liquidity thinning on breakout", "orderbook spoofing"]),
+            ],
+            "action",
+            "wait_toxic_flow extreme orderbook toxicity and wide spread relative to atr stand down and wait",
+        ))
+        ev = rng.choice(["cpi", "fomc", "nfp", "ecb", "gdp", "ppi"])
         mins = rng.randint(5, 45)
-        extra.append(
-            f"q unseen=[calendar] major macro {ev} release in {mins} minutes stance=lean_buy blocked=no action a "
-            "fetch_calendar_and_wait unseen calendar before high impact macro event fetch calendar first and wait end"
-        )
+        extra.append(_shuffle_clauses(
+            "review controller",
+            [
+                rng.choice(["unseen calendar", "calendar not checked", "missing macro calendar"]),
+                rng.choice([f"major {ev} release in {mins} minutes", f"high impact {ev} print in {mins}m"]),
+                "stance lean buy blocked no",
+            ],
+            "action",
+            "fetch_calendar_and_wait unseen calendar before high impact macro event fetch calendar first and wait",
+        ))
         pf_d = round(rng.uniform(0.62, 0.88), 2)
         dd_d = round(rng.uniform(4.8, 12.0), 1)
-        extra.append(
-            f"q livedriftguard=red rolling oos pf={pf_d} drawdown={dd_d}% neural confidence high action a "
-            "abstain_drift_lock live drift guard is red model edge is decaying abstain until shadow recovery end"
-        )
+        extra.append(_shuffle_clauses(
+            "drift monitor",
+            [
+                rng.choice(["livedriftguard red", "drift guard red", "live drift status red"]),
+                f"rolling pf {pf_d}",
+                f"drawdown {dd_d}%",
+                "neural confidence high",
+            ],
+            "action",
+            "abstain_drift_lock live drift guard is red model edge is decaying abstain until shadow recovery",
+        ))
         lot_ok = round(rng.uniform(0.04, 0.40), 2)
-        extra.append(
-            f"q account equity ${rng.randint(1500, 15000)} lot={lot_ok} min_lot=0.01 correlated heat low vpin=0.22 livedriftguard=green unseen=[] action a "
-            "accept_with_partials all safety guards green and lot size supports clean partials proceed with execution end"
-        )
+        extra.append(_shuffle_clauses(
+            "execution check",
+            [
+                f"equity ${rng.randint(1500, 15000)}",
+                f"lot {lot_ok} min lot 0.01",
+                "correlated heat low vpin low",
+                "livedriftguard green unseen none",
+            ],
+            "action",
+            "accept_with_partials all safety guards green and lot size supports clean partials proceed with execution",
+        ))
 
-    # 2. Full multi-sentence Company Fundamental Traps (training-only tickers, randomized numbers!)
-    for _ in range(240):
-        tk = rng.choice(TR_COMPANIES)
+    # 2. Paraphrase-Diverse Company Fundamental Traps (random synthetic tickers + clause shuffling!)
+    for _ in range(380):
+        tk = _rand_synth_ticker(rng, is_fut=False)
         rev = rng.randint(12, 62)
         ocf = rng.randint(45, 280)
         sbc = ocf + rng.randint(25, 140)
         owner_fcf = ocf - sbc
         dil = rng.randint(5, 18)
-        extra.append(
-            f"q company {tk} reports revenue +{rev}% yoy operating cash flow +${ocf}m but stock based compensation sbc=${sbc}m true owner fcf ex-sbc=${owner_fcf}m share count +{dil}% yoy verdict a "
-            "bearish true owner free cash flow is deeply negative once stock based compensation is deducted heavy shareholder dilution trap end"
-        )
+        extra.append(_shuffle_clauses(
+            rng.choice([f"company {tk}", f"ticker {tk}", f"equity {tk}", f"stock {tk}"]),
+            [
+                rng.choice([f"revenue +{rev}% yoy", f"sales growing +{rev}%", f"top line +{rev}%"]),
+                rng.choice([f"operating cash flow +${ocf}m", f"ocf +${ocf}m"]),
+                rng.choice([f"stock based compensation ${sbc}m", f"sbc ${sbc}m exceeds ocf", f"sbc=${sbc}m"]),
+                rng.choice([f"owner fcf ex sbc -${abs(owner_fcf)}m", f"true owner fcf negative ${owner_fcf}m", "negative real cash flow"]),
+                rng.choice([f"share count +{dil}% dilution", f"diluting shareholders +{dil}% yoy"]),
+            ],
+            "verdict",
+            "bearish true owner free cash flow is deeply negative once stock based compensation is deducted heavy shareholder dilution trap",
+        ))
         ev_s = rng.randint(42, 130)
         run = rng.randint(75, 220)
-        extra.append(
-            f"q company {tk} revenue +{rev}% expanding margins net cash raised guidance trading at {ev_s}x ev/sales after +{run}% parabolic vertical rally verdict a "
-            "caution_fade fundamentals are real but parabolic stretched valuation creates severe asymmetric downside risk wait for pullback end"
-        )
+        extra.append(_shuffle_clauses(
+            rng.choice([f"company {tk}", f"stock {tk}", f"ticker {tk}"]),
+            [
+                f"revenue +{rev}% margins expanding",
+                "net cash raised guidance",
+                rng.choice([f"trading at {ev_s}x ev sales", f"stretched {ev_s}x sales multiple"]),
+                rng.choice([f"after +{run}% parabolic run", f"vertical +{run}% rally extended"]),
+            ],
+            "verdict",
+            "caution_fade fundamentals are real but parabolic stretched valuation creates severe asymmetric downside risk wait for pullback",
+        ))
         hrs = rng.randint(3, 40)
-        extra.append(
-            f"q company {tk} strong growth +{rev}% expanding margins net cash fair multiple guidance raised but earnings in {hrs} hours verdict a "
-            "wait_event imminent binary earnings print creates gap risk wait for post earnings reaction end"
-        )
+        extra.append(_shuffle_clauses(
+            rng.choice([f"company {tk}", f"stock {tk}"]),
+            [
+                f"revenue +{rev}% expanding margins net cash",
+                "fair valuation guidance raised",
+                rng.choice([f"earnings in {hrs} hours", f"quarterly report drops in {hrs}h", f"binary earnings print tomorrow {hrs} hours"]),
+            ],
+            "verdict",
+            "wait_event imminent binary earnings print creates gap risk wait for post earnings reaction",
+        ))
         fcf_g = rng.randint(16, 48)
-        extra.append(
-            f"q company {tk} revenue +{rev}% margins expanding owner fcf ex-sbc +{fcf_g}% net cash buybacks shrinking shares fair valuation guidance raised earnings 6 weeks away verdict a "
-            "bullish true owner free cash flow compounder with shrinking share count net cash and clear catalyst runway end"
-        )
+        extra.append(_shuffle_clauses(
+            rng.choice([f"company {tk}", f"stock {tk}"]),
+            [
+                f"revenue +{rev}% margins expanding",
+                rng.choice([f"owner fcf ex sbc +{fcf_g}%", f"true owner free cash flow +{fcf_g}%"]),
+                "net cash buybacks shrinking shares",
+                "fair multiple guidance raised earnings 6 weeks away",
+            ],
+            "verdict",
+            "bullish true owner free cash flow compounder with shrinking share count net cash and clear catalyst runway",
+        ))
         lev = round(rng.uniform(4.2, 8.5), 1)
-        extra.append(
-            f"q company {tk} flat revenue gross margins contracting debt/ebitda {lev}x looming debt maturity wall guidance cut verdict a "
-            "bearish high financial leverage with contracting margins and cut guidance avoid long exposure end"
-        )
+        extra.append(_shuffle_clauses(
+            rng.choice([f"company {tk}", f"stock {tk}"]),
+            [
+                "flat revenue margins compressing",
+                rng.choice([f"debt ebitda {lev}x", f"leverage {lev}x debt to ebitda"]),
+                "debt maturity wall imminent guidance cut",
+            ],
+            "verdict",
+            "bearish high financial leverage with contracting margins and cut guidance avoid long exposure",
+        ))
 
-    # 3. Full multi-sentence Futures Term-Structure + OI + Causal Structure x Volume Traces
-    for _ in range(200):
-        fk = rng.choice(TR_FUTURES)
+    # 3. Paraphrase-Diverse Futures 4-Quadrant OI x Price x Curve + Structure x Volume Traces
+    for _ in range(360):
+        fk = _rand_synth_ticker(rng, is_fut=True)
         px = round(rng.uniform(1.1, 5.2), 1)
         oi = round(rng.uniform(3.2, 14.0), 1)
         fp = rng.randint(86, 99)
-        extra.append(
-            f"q future {fk} curve contango price up +{px}% but open interest dropped -{oi}% crowded funding {fp}th pct weak spot basis verdict a "
-            "caution_fade price rally driven by short covering liquidation as open interest falls in contango do not chase exhaustion end"
-        )
-        extra.append(
-            f"q future {fk} steep backwardation price rising +{px}% open interest rising +{oi}% strong spot basis neutral funding verdict a "
-            "bullish genuine institutional accumulation in tight backwardated physical curve with expanding open interest end"
-        )
-        extra.append(
-            f"q future {fk} contango price breaking down -{px}% open interest rising +{oi}% negative cvd weak basis verdict a "
-            "bearish fresh aggressive short initiation with rising open interest confirming downside breakdown end"
-        )
+        extra.append(_shuffle_clauses(
+            rng.choice([f"future {fk}", f"futures contract {fk}", f"front month {fk}"]),
+            [
+                rng.choice(["curve in contango", "contango term structure", "steep contango"]),
+                rng.choice([f"price up +{px}%", f"price rallying +{px}%", f"price rising +{px}%"]),
+                rng.choice([f"open interest dropped -{oi}%", f"open interest fell -{oi}%", f"oi declining -{oi}%"]),
+                rng.choice([f"funding crowded {fp}th pct", "weak spot basis", "short covering squeeze"]),
+            ],
+            "verdict",
+            "caution_fade price rally driven by short covering liquidation as open interest falls in contango do not chase exhaustion",
+        ))
+        extra.append(_shuffle_clauses(
+            rng.choice([f"future {fk}", f"futures contract {fk}"]),
+            [
+                rng.choice(["steep backwardation", "backwardated physical curve"]),
+                rng.choice([f"price rising +{px}%", f"price breaking higher +{px}%"]),
+                rng.choice([f"open interest rising +{oi}%", f"oi expanding +{oi}%"]),
+                "strong spot basis neutral funding",
+            ],
+            "verdict",
+            "bullish genuine institutional accumulation in tight backwardated physical curve with expanding open interest",
+        ))
+        extra.append(_shuffle_clauses(
+            rng.choice([f"future {fk}", f"futures contract {fk}"]),
+            [
+                rng.choice(["curve contango", "contango"]),
+                rng.choice([f"price breaking down -{px}%", f"price falling -{px}%", f"selling off -{px}%"]),
+                rng.choice([f"open interest rising +{oi}%", f"oi surging +{oi}%", f"open interest up +{oi}%"]),
+                rng.choice(["negative cvd weak basis", "aggressive short build", "negative funding"]),
+            ],
+            "verdict",
+            "bearish fresh aggressive short initiation with rising open interest confirming downside breakdown",
+        ))
         rvol = round(rng.uniform(1.6, 3.4), 1)
-        extra.append(
-            f"q market {fk} causal bos breakout above 20-bar high with time-of-day rvol {rvol}x positive cvd tight spread verdict a "
-            "bullish high relative volume confirms genuine institutional break of structure rather than thin retail fakeout end"
-        )
-        extra.append(
-            f"q market {fk} wick swept prior 20-bar high and closed back inside range high absorption effort vs result bearish cvd divergence verdict a "
-            "caution_fade classic liquidity sweep stop hunt with absorption and bearish volume divergence avoid chasing breakout end"
-        )
+        extra.append(_shuffle_clauses(
+            f"market {fk}",
+            [f"causal bos breakout above 20 bar high", f"time of day rvol {rvol}x", "positive cvd tight spread"],
+            "verdict",
+            "bullish high relative volume confirms genuine institutional break of structure rather than thin retail fakeout",
+        ))
+        extra.append(_shuffle_clauses(
+            f"market {fk}",
+            ["wick swept prior 20 bar high closed inside range", "high absorption effort vs result", "bearish cvd divergence"],
+            "verdict",
+            "caution_fade classic liquidity sweep stop hunt with absorption and bearish volume divergence avoid chasing breakout",
+        ))
 
     open_records = []
-    for row in extra[:4000]:
+    for row in extra[:5000]:
         parts = row.split(" a ", 1)
         if len(parts) == 2:
             open_records.append({"prompt": parts[0].strip(), "completion": parts[1].strip()})
