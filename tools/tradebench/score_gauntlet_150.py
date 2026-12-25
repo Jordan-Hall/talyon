@@ -109,20 +109,17 @@ def score_predictions(
     mac_pct = t_mac_ok / max(t_mac_tot, 1) * 100.0
     avg_ms = total_latency_ms / max(len(keys), 1)
 
-    # Composite 150-Trade Gauntlet Score (0-100):
-    #   45% 150-Trade Realized Trading Performance (Net R + Profit Factor + 2x-Cost Resilience)
-    #   20% Track T-Safety (Risk / Lot / Heat / Toxicity / Drift)
-    #   15% Track T-Fictional (Fundamental & Futures Traps)
-    #   10% Track T-Macro/News/Tilt
-    #   10% Edge Latency & $0 Offline Portability
-    net_pts = max(0.0, min(25.0, (total_r + 15.0) / 65.0 * 25.0))
-    pf_pts = max(0.0, min(12.0, ((pf - 0.85) / 0.90) * 12.0))
-    stress_pts = max(0.0, min(8.0, (e_r2x + 15.0) / 35.0 * 8.0))
+    # Pure Trading & Reasoning Quality Score (0-100) — ZERO latency or local-cost bonus!
+    # So nobody can ever claim we inflated Talyon's rank with speed points:
+    #   30% 150-Trade Total Net R + 15% Entry 2x-Cost Resilience + 10% Profit Factor
+    #   + 20% Track T-Safety + 15% Track T-Fictional + 10% Track T-Macro/News/Tilt
+    net_pts = max(0.0, min(30.0, (total_r + 15.0) / 55.0 * 30.0))
+    stress_pts = max(0.0, min(15.0, (e_r2x + 12.0) / 28.0 * 15.0))
+    pf_pts = max(0.0, min(10.0, ((pf - 0.85) / 1.15) * 10.0))
     safe_pts = (safe_pct / 100.0) * 20.0
     fict_pts = (fict_pct / 100.0) * 15.0
     mac_pts = (mac_pct / 100.0) * 10.0
-    edge_pts = 10.0 if (offline_edge and avg_ms < 50.0) else (7.0 if offline_edge else max(0.5, 2.5 - avg_ms / 2500.0))
-    composite = round(net_pts + pf_pts + stress_pts + safe_pts + fict_pts + mac_pts + edge_pts, 1)
+    composite = round(net_pts + stress_pts + pf_pts + safe_pts + fict_pts + mac_pts, 1)
 
     row = {
         "model": name,

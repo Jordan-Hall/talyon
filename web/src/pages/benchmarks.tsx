@@ -71,6 +71,59 @@ interface AccountTierSolver {
   tiers: AccountTierResult[];
 }
 
+interface PerfRow {
+  model: string;
+  kind: string;
+  params: number;
+  mean_us: number;
+  p50_us: number;
+  p95_us: number;
+  p99_us: number;
+  throughput_per_sec: number;
+  heap_allocs_hot_path: number;
+}
+
+interface CloudCostRow {
+  provider_model: string;
+  hosting: string;
+  in_per_1m_usd: number;
+  out_per_1m_usd: number;
+  cost_per_1m_decisions_usd: number;
+  p50_latency_ms: number;
+  gross_margin_note: string;
+}
+
+interface AccountTier150Model {
+  model: string;
+  offline_edge: boolean;
+  api_cost_50k_scans_usd: number;
+  tiers: {
+    tier_id: string;
+    tier_label: string;
+    trading_roi_pct: number;
+    net_roi_after_api_pct: number;
+    max_dd_pct: number;
+  }[];
+}
+
+interface Wf6YrLlmRow {
+  model: string;
+  trades: number;
+  net_r_1x: number;
+  net_r_2x: number;
+  pf: number;
+  pos_years: number;
+  yr_nets: Record<string, number>;
+  tiers: {
+    tier_id: string;
+    tier_label: string;
+    gross_roi_pct: number;
+    net_roi_after_6yr_api_pct: number;
+    max_dd_pct: number;
+    survived_gross: boolean;
+  }[];
+}
+
 interface PublicBenchmarkData {
   generated_utc: string;
   version: string;
@@ -86,6 +139,24 @@ interface PublicBenchmarkData {
   walk_forward_v1: WalkForwardRow[];
   gauntlet_150: Gauntlet150Row[];
   account_tiers?: AccountTierSolver[];
+  account_tiers_150_llms?: AccountTier150Model[];
+  wf_6yr_llms?: Wf6YrLlmRow[];
+  rust_perf_detail?: {
+    decision_models?: PerfRow[];
+    trade_lm?: {
+      version?: number;
+      vocab?: number;
+      ttft_ms?: number;
+      controller_p50_ms?: number;
+      controller_p99_ms?: number;
+      ms_per_token?: number;
+      tokens_per_sec_1cpu?: number;
+    };
+  };
+  cloud_costing?: {
+    comparison_table?: CloudCostRow[];
+    saas_fleet_sizing?: { scale: string; vcpus_needed: number; est_monthly_infra_usd: number; est_api_revenue_usd: number }[];
+  };
   dummy_exit_baseline_r?: number;
   distillation_sweep: DistillationMarket[];
   open_formats: {
@@ -110,7 +181,8 @@ const FALLBACK_DATA: PublicBenchmarkData = {
     tradelm_gguf_mb: 1.46,
   },
   walk_forward_v1: [
-    { solver: "Talyon_NexusNano_Distilled", family: "talyon_distilled", composite_score: 46.0, net_r_1x: 18.6, net_r_2x: 12.0, pf: 1.095, sharpe: 0.65, latency_us: 6.8, params: 3898, trades: 2652 },
+    { solver: "Talyon_NexusMoE_Router", family: "talyon_router", composite_score: 52.3, net_r_1x: 73.7, net_r_2x: 24.9, pf: 1.067, sharpe: 0.46, latency_us: 11.4, params: 15592, trades: 2630 },
+    { solver: "Talyon_NexusNano_Distilled", family: "talyon_distilled", composite_score: 51.0, net_r_1x: 65.5, net_r_2x: 16.9, pf: 1.060, sharpe: 0.41, latency_us: 6.8, params: 3898, trades: 2640 },
     { solver: "Classical_RSI_MeanRev", family: "ta_baseline", composite_score: 43.8, net_r_1x: 40.8, net_r_2x: -105.5, pf: 1.017, sharpe: 0.12, latency_us: 1.2, params: 4, trades: 3910 },
     { solver: "Talyon_NexusV6_Hybrid", family: "talyon_specialist", composite_score: 43.7, net_r_1x: 66.8, net_r_2x: -16.8, pf: 1.033, sharpe: 0.24, latency_us: 29.8, params: 14468, trades: 3076 },
     { solver: "Logistic50f_Linear", family: "ml_baseline", composite_score: 28.9, net_r_1x: -19.8, net_r_2x: -147.2, pf: 0.991, sharpe: -0.06, latency_us: 2.0, params: 153, trades: 2920 },
@@ -134,7 +206,7 @@ const FALLBACK_DATA: PublicBenchmarkData = {
   ],
 };
 
-type TabId = "wf" | "tiers" | "gauntlet" | "distill" | "open";
+type TabId = "wf" | "tiers" | "gauntlet" | "perf" | "distill" | "open";
 
 const fmtR = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}R`;
 const fmtR2 = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}R`;
@@ -220,11 +292,14 @@ export function BenchmarksPage() {
             <button type="button" role="tab" className="tb-tab" aria-selected={tab === "gauntlet"} onClick={() => setTab("gauntlet")}>
               3. 150-Trade Blind Gauntlet vs LLMs
             </button>
+            <button type="button" role="tab" className="tb-tab" aria-selected={tab === "perf"} onClick={() => setTab("perf")}>
+              4. LLM/Decision Perf &amp; Cloud $/1M
+            </button>
             <button type="button" role="tab" className="tb-tab" aria-selected={tab === "distill"} onClick={() => setTab("distill")}>
-              4. Distillation &amp; Rust Speed
+              5. Distillation Sweep
             </button>
             <button type="button" role="tab" className="tb-tab" aria-selected={tab === "open"} onClick={() => setTab("open")}>
-              5. Model Card &amp; Open Weights
+              6. Model Card &amp; Open Weights
             </button>
           </div>
 
@@ -281,6 +356,7 @@ export function BenchmarksPage() {
           )}
 
           {tab === "tiers" && (
+            <>
             <div className="tb-card">
               <h2>Account-Tier Capital Survival &amp; Real-Dollar ROI ($100 &ndash; $10,000)</h2>
               <p className="tb-card-sub">
@@ -320,6 +396,101 @@ export function BenchmarksPage() {
                 atomic min-lot guarding on small tiers to multi-step partials and correlated heat caps on larger tiers.
               </div>
             </div>
+
+            {(data.account_tiers_150_llms ?? []).length > 0 && (
+              <div className="tb-card">
+                <h2>150-Trade Blind Gauntlet by Account Size: Talyon ($0 Local) vs 6 Google Models &amp; Claude Opus 5.5</h2>
+                <p className="tb-card-sub">
+                  Shows <strong>Net-of-API-Cost ROI</strong> assuming 50,000 live bar scans/yr (with gross trading ROI shown below). On a $100 micro account, cloud reasoning API fees wipe out &minus;60% to &minus;100% of equity!
+                </p>
+                <div className="tb-table-wrap">
+                  <table className="tb-table">
+                    <thead>
+                      <tr>
+                        <th>Model</th>
+                        <th>Est. API / 50k Scans</th>
+                        <th>$100 Micro (Net)</th>
+                        <th>$500 Small (Net)</th>
+                        <th>$5,000 Std (Net)</th>
+                        <th>$10,000 Desk (Net)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(data.account_tiers_150_llms ?? []).map((m) => (
+                        <tr key={m.model}>
+                          <td>
+                            <strong>{m.model}</strong>
+                            <span className={`tb-pill ${m.offline_edge ? "tb-pill-own" : "tb-pill-cloud"}`}>
+                              {m.offline_edge ? "$0 Local" : "Cloud"}
+                            </span>
+                          </td>
+                          <td>${m.api_cost_50k_scans_usd.toFixed(2)}</td>
+                          {m.tiers.map((t) => (
+                            <td key={t.tier_id} className={t.net_roi_after_api_pct > 0 ? "tb-pos" : "tb-neg"}>
+                              {t.net_roi_after_api_pct >= 0 ? "+" : ""}{t.net_roi_after_api_pct.toFixed(1)}%
+                              <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontWeight: 400 }}>
+                                Gross {t.trading_roi_pct >= 0 ? "+" : ""}{t.trading_roi_pct.toFixed(1)}%
+                              </div>
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {(data.wf_6yr_llms ?? []).length > 0 && (
+              <div className="tb-card">
+                <h2>6-Year Bar-by-Bar Blind Walk-Forward (2021&ndash;2026, 300 Unseen Bars): Talyon vs Gemini 4 Neon &amp; Helium</h2>
+                <p className="tb-card-sub">
+                  50 strictly unseen anonymized bars per year &times; 6 years (2021&ndash;2026), scored with a quarantined private key across 1&times;/2&times; spreads and 6-year cumulative API fees ($585 Neon / $70.50 Helium / $0 Talyon Local).
+                </p>
+                <div className="tb-table-wrap">
+                  <table className="tb-table">
+                    <thead>
+                      <tr>
+                        <th>Model</th>
+                        <th>Trades</th>
+                        <th>1&times; Net R</th>
+                        <th>2&times; Stress R</th>
+                        <th>PF</th>
+                        <th>Pos Yrs</th>
+                        <th>$100 Micro (Net)</th>
+                        <th>$500 Small (Net)</th>
+                        <th>$5,000 Std (Net)</th>
+                        <th>$10,000 Desk (Net)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(data.wf_6yr_llms ?? []).map((row) => (
+                        <tr key={row.model}>
+                          <td><strong>{row.model}</strong></td>
+                          <td>{row.trades}</td>
+                          <td className={row.net_r_1x >= 0 ? "tb-pos" : "tb-neg"}>{fmtR2(row.net_r_1x)}</td>
+                          <td className={row.net_r_2x >= 0 ? "tb-pos" : "tb-neg"}>{fmtR2(row.net_r_2x)}</td>
+                          <td>{row.pf.toFixed(2)}</td>
+                          <td>{row.pos_years} / 6</td>
+                          {row.tiers.map((t) => (
+                            <td key={t.tier_id} className={t.net_roi_after_6yr_api_pct > 0 ? "tb-pos" : "tb-neg"}>
+                              {t.net_roi_after_6yr_api_pct >= 0 ? "+" : ""}{t.net_roi_after_6yr_api_pct.toFixed(1)}%
+                              <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontWeight: 400 }}>
+                                Gross {t.gross_roi_pct >= 0 ? "+" : ""}{t.gross_roi_pct.toFixed(1)}%
+                              </div>
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="tb-note">
+                  <strong>Honest takeaway:</strong> On this 300-bar blind slice, <strong>Google Gemini 4 Neon</strong> beat v7 Nano on raw directional R (+5.84R, 5/6 positive years, PF 1.125), proving that multi-bar temporal context + tighter selectivity drives strong directional alpha &mdash; yet 6 years of cloud API bills ($585) still wiped out &minus;100% on $100 and $500 accounts and left even $10,000 negative (&minus;0.5%). Talyon v8 brings multi-family 10-market distillation to combine that selectivity with $0 local / $0.10/1M compute.
+                </div>
+              </div>
+            )}
+          </>
           )}
 
           {tab === "gauntlet" && (
@@ -405,6 +576,99 @@ export function BenchmarksPage() {
                 distilling frontier reasoning patterns into our compact on-device TradeLM.
               </div>
             </div>
+          )}
+
+          {tab === "perf" && (
+            <>
+              <div className="tb-card">
+                <h2>Decision Model &amp; Local LLM Systems Performance (Pure-Rust --release, 1 CPU Core)</h2>
+                <p className="tb-card-sub">
+                  Real measured P50 / P95 / P99 tail latencies, throughput, and zero-heap-allocation execution — no GPU required.
+                </p>
+                <div className="tb-table-wrap">
+                  <table className="tb-table">
+                    <thead>
+                      <tr>
+                        <th>Engine</th>
+                        <th>Params</th>
+                        <th>Mean</th>
+                        <th>P50</th>
+                        <th>P95</th>
+                        <th>P99</th>
+                        <th>Throughput (1 CPU)</th>
+                        <th>Hot-Path Allocs</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(data.rust_perf_detail?.decision_models ?? []).map((p) => (
+                        <tr key={p.model}>
+                          <td><strong>{p.model}</strong></td>
+                          <td>{p.params.toLocaleString()}</td>
+                          <td className="tb-pos">{p.mean_us.toFixed(2)} &mu;s</td>
+                          <td>{p.p50_us.toFixed(2)} &mu;s</td>
+                          <td>{p.p95_us.toFixed(2)} &mu;s</td>
+                          <td>{p.p99_us.toFixed(2)} &mu;s</td>
+                          <td className="tb-pos">{p.throughput_per_sec.toLocaleString()} / s</td>
+                          <td className="tb-pos">{p.heap_allocs_hot_path}</td>
+                        </tr>
+                      ))}
+                      {data.rust_perf_detail?.trade_lm && (
+                        <tr>
+                          <td><strong>TradeLM v{data.rust_perf_detail.trade_lm.version ?? 8} INT8 BPE</strong></td>
+                          <td>~1.9M</td>
+                          <td className="tb-pos">{(data.rust_perf_detail.trade_lm.ms_per_token ?? 1.4).toFixed(2)} ms/tok</td>
+                          <td>TTFT {(data.rust_perf_detail.trade_lm.ttft_ms ?? 2.5).toFixed(2)} ms</td>
+                          <td>Ctrl P50 {(data.rust_perf_detail.trade_lm.controller_p50_ms ?? 4.0).toFixed(2)} ms</td>
+                          <td>Ctrl P99 {(data.rust_perf_detail.trade_lm.controller_p99_ms ?? 7.0).toFixed(2)} ms</td>
+                          <td className="tb-pos">{(data.rust_perf_detail.trade_lm.tokens_per_sec_1cpu ?? 700).toLocaleString()} tok/s</td>
+                          <td className="tb-pos">KV-cached</td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="tb-card">
+                <h2>Cloud Hosting Unit Economics &amp; Pricing per 1M Tokens / 1M Decisions</h2>
+                <p className="tb-card-sub">
+                  If hosted as a public cloud API on standard CPU instances (~$0.035/vCPU-hr, 65% util, 1.45&times; LB/TLS overhead) vs. frontier GPU LLM APIs.
+                </p>
+                <div className="tb-table-wrap">
+                  <table className="tb-table">
+                    <thead>
+                      <tr>
+                        <th>Tier / Provider</th>
+                        <th>Hosting</th>
+                        <th>$/1M In</th>
+                        <th>$/1M Out</th>
+                        <th>$/1M Decisions</th>
+                        <th>P50 Latency</th>
+                        <th>Unit Economics</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(data.cloud_costing?.comparison_table ?? []).map((c) => (
+                        <tr key={c.provider_model}>
+                          <td><strong>{c.provider_model}</strong></td>
+                          <td style={{ textAlign: "left" }}>{c.hosting}</td>
+                          <td>${c.in_per_1m_usd.toFixed(2)}</td>
+                          <td>${c.out_per_1m_usd.toFixed(2)}</td>
+                          <td className={c.cost_per_1m_decisions_usd <= 1 ? "tb-pos" : "tb-neg"}>
+                            ${c.cost_per_1m_decisions_usd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                          <td className={c.p50_latency_ms < 20 ? "tb-pos" : ""}>{c.p50_latency_ms < 1 ? `${(c.p50_latency_ms * 1000).toFixed(0)} µs` : `${c.p50_latency_ms.toFixed(0)} ms`}</td>
+                          <td style={{ textAlign: "left", whiteSpace: "normal", fontSize: "0.78rem", color: "var(--muted)" }}>{c.gross_margin_note}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="tb-note">
+                  <strong>Risk &amp; AI Honesty Notice:</strong> Simulated, backtested, or out-of-sample benchmark results never guarantee future trading profit. Any AI model can make mistakes or fail during market regime shifts. Use strictly at your own risk and always verify all code, weights, and results yourself.
+                </div>
+              </div>
+            </>
           )}
 
           {tab === "distill" && (

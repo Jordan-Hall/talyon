@@ -98,7 +98,8 @@ export function AiDeskPage() {
   const coreApi = useMemo(() => new NexusCoreApi(hub), [hub]);
   const paperApi = useMemo(() => new PaperApi(hub), [hub]);
 
-  const [symbol, setSymbol] = useState("GER40");
+  const [symbol, setSymbol] = useState("ETHUSD");
+  const [deskTab, setDeskTab] = useState<"decide" | "chat" | "models" | "keys">("decide");
   const [mode, setMode] = useState<"auto" | "scalp" | "swing">("auto");
   const [symbols, setSymbols] = useState<string[]>(DEFAULT_SYMBOLS);
   const [models, setModels] = useState<ModelCatalogueEntry[]>([]);
@@ -437,7 +438,7 @@ export function AiDeskPage() {
         <div className="ai-header">
           <div>
             <p className="ai-muted">
-              Per-market 7-timeframe models (ticks, 1m, 5m, 15m, 1h, 4h, 1d) + cross-year verified rules + hard Discipline Gate.
+              Talyon Owned AI v8 — Pure-Rust edge System 1 (Nexus-Nano + Causal MoE Router + Live NexusExit) &amp; local INT8 TradeLM v8, 100% zero-leakage and $0 offline on web &amp; mobile.
             </p>
           </div>
           <div className="ai-row">
@@ -450,21 +451,47 @@ export function AiDeskPage() {
             <button type="button" onClick={() => navigate(`/chart?symbol=${encodeURIComponent(symbol)}`)}>
               Open {symbol} chart
             </button>
-            <button type="button" onClick={() => navigate("/settings/accounts")}>
-              Paper accounts ({accounts.length})
+            <button type="button" onClick={() => navigate("/benchmarks")}>
+              Live Benchmarks
             </button>
+            <a className="ai-link-btn" href="https://huggingface.co/talyon" target="_blank" rel="noreferrer">
+              Open Weights (HF)
+            </a>
           </div>
+        </div>
+
+        {/* Clean Tabbed AI Desk Workspace (Desktop + Mobile Responsive) */}
+        <div className="ai-tabs" role="tablist" aria-label="AI Desk sections">
+          {(
+            [
+              ["decide", "Trade & Decision"],
+              ["chat", "TradeLM v8 & Research"],
+              ["models", `Models & Rules (${models.length})`],
+              ["keys", "Data Keys & Drift Guard"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={deskTab === id}
+              className={deskTab === id ? "ai-tab ai-tab-active" : "ai-tab"}
+              onClick={() => setDeskTab(id)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
         {/* On-Device Edge AI WASM Auto-Boot Status Strip */}
         <div className="ai-status-strip">
           <div className="ai-row">
-            <strong>Edge AI WASM Runtime</strong>
+            <strong>Talyon Edge AI WASM</strong>
             <span className={wasmStatus?.router?.loaded ? "ai-badge ai-badge-buy" : "ai-badge ai-badge-wait"}>
-              Nexus-MoE Router {wasmStatus?.router?.loaded ? `Ready (${wasmStatus.router.num_experts ?? 6} experts)` : wasmBooting ? "Booting..." : "Standby"}
+              Nexus-MoE v8 {wasmStatus?.router?.loaded ? `Ready (${wasmStatus.router.num_experts ?? 6} experts)` : wasmBooting ? "Booting..." : "Standby"}
             </span>
             <span className={wasmStatus?.trade_lm?.loaded ? "ai-badge ai-badge-buy" : "ai-badge ai-badge-wait"}>
-              TradeLM v5 {wasmStatus?.trade_lm?.loaded ? `Ready (${wasmStatus.trade_lm.vocab ?? 0} BPE · INT8)` : wasmBooting ? "Loading..." : "Standby"}
+              TradeLM v8 INT8 {wasmStatus?.trade_lm?.loaded ? `Ready (${wasmStatus.trade_lm.vocab ?? 0} BPE · 2 MB)` : wasmBooting ? "Loading..." : "Standby"}
             </span>
             <span className="ai-badge ai-badge-ok">
               Loaded Markets: {wasmStatus?.loaded_markets?.length ? wasmStatus.loaded_markets.join(", ") : "Lazy on select"}
@@ -473,7 +500,7 @@ export function AiDeskPage() {
           <span className="ai-muted">
             {wasmBoot
               ? `Manifest ${wasmBoot.manifest.version} · Cache: ${wasmBoot.cacheBackend}`
-              : "Offline-first Browser & Mobile WebView WASM"}
+              : "Offline-first Browser & Mobile WebView WASM · $0 API"}
           </span>
         </div>
 
@@ -547,12 +574,14 @@ export function AiDeskPage() {
             )}
             {typeof routedResult.trade_lm_summary === "string" && routedResult.trade_lm_summary && (
               <div className="ai-ok-box">
-                <strong>TradeLM v5 Specialist Note:</strong> {routedResult.trade_lm_summary}
+                <strong>TradeLM v8 Specialist Note:</strong> {routedResult.trade_lm_summary}
               </div>
             )}
           </section>
         )}
 
+        {deskTab === "decide" && (
+        <>
         <div className="ai-grid">
           {/* Card 1: Live AI Trade / Scalp Decision + Discipline Gate */}
           <section className="ai-card">
@@ -908,8 +937,12 @@ export function AiDeskPage() {
             </div>
           </section>
         )}
+        </>
+        )}
 
         {/* Verified Discovered Strategies & Installed Per-Market Models */}
+        {deskTab === "models" && (
+        <>
         <div className="ai-grid">
           <section className="ai-card">
             <h3>Cross-Year Verified Strategies (Unseen 2025 + 2026)</h3>
@@ -1008,12 +1041,15 @@ export function AiDeskPage() {
             </div>
           </section>
         )}
+        </>
+        )}
 
-        {/* Nexus v6 Live Stock/Futures Research + Local TradeLM v5 Chat (Server & On-Device WASM) */}
+        {/* Nexus v8 Live Stock/Futures Research + Local TradeLM v8 Chat (Server & On-Device WASM) */}
+        {deskTab === "chat" && (
         <div className="ai-grid">
           <section className="ai-card">
             <div className="ai-header">
-              <h3>Live Stock &amp; Futures Research (Nexus v6 + TradeLM v5)</h3>
+              <h3>Live Stock &amp; Futures Research (Nexus v8 + TradeLM v8)</h3>
               <span className="ai-badge ai-badge-ok">Zero-Key Free Data Ready</span>
             </div>
             <p className="ai-muted">
@@ -1210,7 +1246,7 @@ export function AiDeskPage() {
 
           <section className="ai-card">
             <div className="ai-header">
-              <h3>TradeLM v5 Local Chat LLM (1.54 MB INT8 BPE)</h3>
+              <h3>TradeLM v8 Local Chat LLM (2.0 MB INT8 BPE · 1.87M params)</h3>
               <div className="ai-row">
                 <button
                   type="button"
@@ -1229,7 +1265,7 @@ export function AiDeskPage() {
               </div>
             </div>
             <p className="ai-muted">
-              100% own weights trained from scratch (Dory 2.0 GDP + Engram + 4-loop ELR + O(T) KV-Cache, ~554 tok/s). Zero external LLM APIs; auto-cached offline in your browser.
+              100% own weights trained from scratch (Dory 2.0 GDP + Engram + 4-loop ELR + O(T) KV-Cache, 272&ndash;720 tok/s, 68.7k zero-leakage traces). Zero external LLM APIs; auto-cached offline in your browser &amp; phone.
             </p>
             <div className="ai-chips">
               {TRADELM_QUICK_PROMPTS.map((qp) => (
@@ -1249,7 +1285,7 @@ export function AiDeskPage() {
                 type="text"
                 value={lmPrompt}
                 onChange={(e) => setLmPrompt(e.target.value)}
-                placeholder="Ask TradeLM v5 e.g. 'Explain BTCUSD Nexus v6 regime and risk sizing for $100 account'"
+                placeholder="Ask TradeLM v8 e.g. 'Explain BTCUSD Nexus v8 regime and risk sizing for $100 account'"
                 disabled={busyLm}
               />
               <button type="submit" disabled={busyLm || !lmPrompt.trim()}>
@@ -1273,8 +1309,10 @@ export function AiDeskPage() {
             </div>
           </section>
         </div>
+        )}
 
         {/* Live Drift Guard & Brand-Managed / User BYOK Data Provider Keys */}
+        {deskTab === "keys" && (
         <section className="ai-card" id="provider-keys">
           <div className="ai-header">
             <h3>Data Provider Keys (Brand-Managed &gt; User BYOK &gt; Free Public Fallback)</h3>
@@ -1398,6 +1436,7 @@ export function AiDeskPage() {
             )}
           </div>
         </section>
+        )}
       </div>
     </Page>
   );

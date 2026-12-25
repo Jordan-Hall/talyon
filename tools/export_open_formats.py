@@ -180,8 +180,9 @@ def export_tradelm(src_path: pathlib.Path, out_dir: pathlib.Path) -> dict[str, A
         "tokenizer.ggml.tokens": raw.get("vocab", []),
         "tokenizer.ggml.merges": merges,
     }
-    st_path = out_dir / "tradelm_v6.safetensors"
-    gguf_path = out_dir / "tradelm_v6_q8.gguf"
+    ver = int(raw.get("version", 8))
+    st_path = out_dir / f"tradelm_v{ver}.safetensors"
+    gguf_path = out_dir / f"tradelm_v{ver}_q8.gguf"
     st_sz = write_safetensors(st_path, tensors, {k: v for k, v in meta.items() if not isinstance(v, list)})
     gguf_sz = write_gguf_v3(gguf_path, meta, tensors)
     # Round-trip header verification
@@ -191,10 +192,10 @@ def export_tradelm(src_path: pathlib.Path, out_dir: pathlib.Path) -> dict[str, A
         assert len(st_hdr) - 1 == len(tensors), "Safetensors tensor count mismatch"
     with open(gguf_path, "rb") as f:
         assert f.read(4) == b"GGUF", "GGUF magic mismatch"
-        ver, n_t, _ = struct.unpack("<IQQ", f.read(20))
-        assert ver == 3 and n_t == len(tensors), "GGUF v3 header mismatch"
+        ver_g, n_t, _ = struct.unpack("<IQQ", f.read(20))
+        assert ver_g == 3 and n_t == len(tensors), "GGUF v3 header mismatch"
     return {
-        "model": "TradeLM v6",
+        "model": f"TradeLM v{ver}",
         "tensors": len(tensors),
         "safetensors": str(st_path),
         "safetensors_kb": round(st_sz / 1024.0, 1),
@@ -269,19 +270,144 @@ def main() -> None:
         for np_file in sorted(nano_dir.glob("*_nano.json")):
             exported.append(export_nexus_model(np_file, OUT_DIR, np_file.stem))
 
-    # Optional ONNX check
+    # Export real ONNX graphs for Nexus-Nano & Compact MLP models when `onnx` is installed!
+    onnx_exported = []
     onnx_available = False
     try:
         import onnx  # noqa: F401
+        from onnx import TensorProto, helper, numpy_helper  # noqa: F401
         onnx_available = True
     except Exception:
         onnx_available = False
 
+    if onnx_available:
+        import onnx
+        from onnx import TensorProto, helper, numpy_helper
+
+        def _export_mlp_onnx(src: pathlib.Path, dst: pathlib.Path) -> int:
+            raw = json.loads(src.read_text(encoding="utf-8"))
+            if "w1" not in raw or "w2" not in raw:
+                return 0
+            fdim = int(raw["feat_dim"])
+            hdim = int(raw["hidden_dim"])
+            odim = int(raw["out_dim"])
+            mu = np.asarray(raw.get("mean", np.zeros(fdim)), dtype=np.float32)
+            sd = np.maximum(np.asarray(raw.get("std", np.ones(fdim)), dtype=np.float32), 1e-6)
+            w1 = np.asarray(raw["w1"], dtype=np.float32).reshape(hdim, fdim).T
+            b1 = np.asarray(raw["b1"], dtype=np.float32)
+            w2 = np.asarray(raw["w2"], dtype=np.float32).reshape(odim, hdim).T
+            b2 = np.asarray(raw["b2"], dtype=np.float32)
+            inits = [
+                numpy_helper.from_array(mu, "mean"),
+                numpy_helper.from_array(sd, "std"),
+                numpy_helper.from_array(w1, "w1"),
+                numpy_helper.from_array(b1, "b1"),
+                numpy_helper.from_array(w2, "w2"),
+                numpy_helper.from_array(b2, "b2"),
+            ]
+            nodes = [
+                helper.make_node("Sub", ["x", "mean"], ["xc"]),
+                helper.make_node("Div", ["xc", "std"], ["z"]),
+                helper.make_node("MatMul", ["z", "w1"], ["h1m"]),
+                helper.make_node("Add", ["h1m", "b1"], ["h1b"]),
+                helper.make_node("Relu", ["h1b"], ["h1r"]),
+                helper.make_node("MatMul", ["h1r", "w2"], ["om"]),
+                helper.make_node("Add", ["om", "b2"], ["logits"]),
+            ]
+            g = helper.make_graph(
+                nodes,
+                dst.stem,
+                [helper.make_tensor_value_info("x", TensorProto.FLOAT, ["batch", fdim])],
+                [helper.make_tensor_value_info("logits", TensorProto.FLOAT, ["batch", odim])],
+                initializer=inits,
+            )
+            m = helper.make_model(g, opset_imports=[helper.make_opsetid("", 17)])
+            onnx.checker.check_model(m)
+            onnx.save(m, str(dst))
+            return dst.stat().st_size
+
+        def _export_nexus_onnx(src: pathlib.Path, dst: pathlib.Path) -> int:
+            raw = json.loads(src.read_text(encoding="utf-8"))
+            nx = raw.get("nexus")
+            if not isinstance(nx, dict):
+                return 0
+            fdim = int(nx["feat_dim"])
+            dm = int(nx["d_model"])
+            ffn = int(nx["ffn_dim"])
+            mu = np.asarray(raw["mean"], dtype=np.float32)[:fdim]
+            sd = np.maximum(np.asarray(raw["std"], dtype=np.float32)[:fdim], 1e-6)
+            w_in = np.asarray(nx["w_in"], dtype=np.float32).reshape(dm, fdim).T
+            b_in = np.asarray(nx["b_in"], dtype=np.float32)
+            w_ff1 = np.asarray(nx["w_ff1"], dtype=np.float32).reshape(ffn, dm).T
+            b_ff1 = np.asarray(nx["b_ff1"], dtype=np.float32)
+            w_ff2 = np.asarray(nx["w_ff2"], dtype=np.float32).reshape(dm, ffn).T
+            b_ff2 = np.asarray(nx["b_ff2"], dtype=np.float32)
+            w_out = np.asarray(nx["w_out"], dtype=np.float32).reshape(3, dm).T
+            b_out = np.asarray(nx["b_out"], dtype=np.float32)
+            w_skip = np.asarray(nx["w_skip"], dtype=np.float32).reshape(3, fdim).T
+            b_skip = np.asarray(nx["b_skip"], dtype=np.float32)
+            inits = [
+                numpy_helper.from_array(mu, "mean"), numpy_helper.from_array(sd, "std"),
+                numpy_helper.from_array(w_in, "w_in"), numpy_helper.from_array(b_in, "b_in"),
+                numpy_helper.from_array(w_ff1, "w_ff1"), numpy_helper.from_array(b_ff1, "b_ff1"),
+                numpy_helper.from_array(w_ff2, "w_ff2"), numpy_helper.from_array(b_ff2, "b_ff2"),
+                numpy_helper.from_array(w_out, "w_out"), numpy_helper.from_array(b_out, "b_out"),
+                numpy_helper.from_array(w_skip, "w_skip"), numpy_helper.from_array(b_skip, "b_skip"),
+            ]
+            nodes = [
+                helper.make_node("Sub", ["x", "mean"], ["xc"]),
+                helper.make_node("Div", ["xc", "std"], ["z"]),
+                helper.make_node("MatMul", ["z", "w_in"], ["h0m"]),
+                helper.make_node("Add", ["h0m", "b_in"], ["h0"]),
+                helper.make_node("MatMul", ["h0", "w_ff1"], ["f1m"]),
+                helper.make_node("Add", ["f1m", "b_ff1"], ["f1b"]),
+                helper.make_node("Relu", ["f1b"], ["f1r"]),
+                helper.make_node("Mul", ["f1r", "f1r"], ["f1sq"]),
+                helper.make_node("MatMul", ["f1sq", "w_ff2"], ["f2m"]),
+                helper.make_node("Add", ["f2m", "b_ff2"], ["f2b"]),
+                helper.make_node("Add", ["h0", "f2b"], ["h1"]),
+                helper.make_node("MatMul", ["h1", "w_out"], ["om"]),
+                helper.make_node("Add", ["om", "b_out"], ["ob"]),
+                helper.make_node("MatMul", ["z", "w_skip"], ["sm"]),
+                helper.make_node("Add", ["sm", "b_skip"], ["sb"]),
+                helper.make_node("Add", ["ob", "sb"], ["logits"]),
+            ]
+            g = helper.make_graph(
+                nodes,
+                dst.stem,
+                [helper.make_tensor_value_info("x", TensorProto.FLOAT, ["batch", fdim])],
+                [helper.make_tensor_value_info("logits", TensorProto.FLOAT, ["batch", 3])],
+                initializer=inits,
+            )
+            m = helper.make_model(g, opset_imports=[helper.make_opsetid("", 17)])
+            onnx.checker.check_model(m)
+            onnx.save(m, str(dst))
+            return dst.stat().st_size
+
+        for stem_n, rel_p in [
+            ("macro_regime_fred", "web/public/models/macro_regime.json"),
+            ("tilt_guard", "web/public/models/tilt_guard.json"),
+            ("tail_risk", "web/public/models/tail_risk.json"),
+            ("exec_cost", "web/public/models/exec_cost.json"),
+            ("news_pulse", "web/public/models/news_pulse.json"),
+        ]:
+            sp = ROOT / rel_p
+            if sp.exists():
+                sz = _export_mlp_onnx(sp, OUT_DIR / f"{stem_n}.onnx")
+                if sz:
+                    onnx_exported.append({"model": stem_n, "onnx": str(OUT_DIR / f"{stem_n}.onnx"), "onnx_kb": round(sz / 1024.0, 1)})
+        if nano_dir.exists():
+            for np_file in sorted(nano_dir.glob("*_nano.json")):
+                sz = _export_nexus_onnx(np_file, OUT_DIR / f"{np_file.stem}.onnx")
+                if sz:
+                    onnx_exported.append({"model": np_file.stem, "onnx": str(OUT_DIR / f"{np_file.stem}.onnx"), "onnx_kb": round(sz / 1024.0, 1)})
+
     summary = {
         "generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "elapsed_s": round(time.time() - t0, 2),
-        "formats": ["safetensors", "gguf_v3"] + (["onnx"] if onnx_available else []),
+        "formats": ["safetensors", "gguf_v3"] + (["onnx"] if onnx_exported else []),
         "onnx_installed": onnx_available,
+        "onnx_exported": onnx_exported,
         "exported": exported,
     }
     (OUT_DIR / "open_formats_manifest.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")

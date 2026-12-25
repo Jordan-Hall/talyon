@@ -1,9 +1,11 @@
 ﻿{
-  "version": "nexus-v6-full-suite-2026-12",
+  "version": "talyon-ai-v8-open-2026-12",
   "router": "/models/nexus_router.json",
   "trade_lm": "/models/trade_lm.json",
   "l2_hft": "/models/l2_btc_hft.json",
   "ranker": "/models/futures/cross_sectional_ranker.json",
+  "benchmarks": "/benchmarks/tradebench_public.json",
+  "huggingface_org": "https://huggingface.co/talyon",
   "non_decision_ai": {
     "macro_regime": "/models/macro_regime.json",
     "tilt_guard": "/models/tilt_guard.json",
@@ -11,8 +13,8 @@
     "exec_cost": "/models/exec_cost.json",
     "news_pulse": "/models/news_pulse.json"
   },
-  "verified_markets": ["BTCUSD", "ETHUSD", "GBPJPY", "AUDUSD", "SPX500"],
-  "verified_nano_markets": ["BTCUSD", "ETHUSD", "SPX500"],
+  "verified_markets": ["BTCUSD", "ETHUSD", "GBPJPY", "AUDUSD", "SPX500", "XAUUSD"],
+  "verified_nano_markets": ["BTCUSD", "ETHUSD", "SPX500", "XAUUSD"],
   "verified_futures_equities": ["YM_F", "RTY_F", "MSFT"],
   "open_format_exporter": "tools/export_open_formats.py"
 }

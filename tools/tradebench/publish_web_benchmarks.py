@@ -12,6 +12,12 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 WF_PATH = ROOT / "build" / "tradebench" / "tradebench_leaderboard.json"
 G150_PATH = ROOT / "build" / "tradebench_150" / "gauntlet_150_report.json"
 TIER_PATH = ROOT / "build" / "tradebench" / "account_tier_report.json"
+TIER_150_PATH = ROOT / "build" / "tradebench_150" / "account_tier_150_llms.json"
+PERF_PATH = ROOT / "build" / "tradebench" / "rust_perf_bench.json"
+COST_PATH = ROOT / "build" / "tradebench" / "cloud_costing_report.json"
+WF6YR_PATH = ROOT / "build" / "tradebench_wf6yr" / "wf6yr_report.json"
+V8_10M_PATH = ROOT / "build" / "nexus_v8_10market_report.json"
+LM8_PATH = ROOT / "build" / "trade_lm_v8_report.json"
 NANO_PATH = ROOT / "build" / "nexus_nano_distillation.json"
 OPEN_FMT_PATH = ROOT / "build" / "open_formats" / "open_formats_manifest.json"
 OUT_PATH = ROOT / "web" / "public" / "benchmarks" / "tradebench_public.json"
@@ -55,6 +61,32 @@ def main() -> None:
         td = json.loads(TIER_PATH.read_text(encoding="utf-8"))
         account_tiers = td.get("solvers", [])
 
+    account_tiers_150_llms: list[dict[str, Any]] = []
+    if TIER_150_PATH.exists():
+        t150 = json.loads(TIER_150_PATH.read_text(encoding="utf-8"))
+        account_tiers_150_llms = t150.get("models", [])
+
+    rust_perf: dict[str, Any] = {}
+    if PERF_PATH.exists():
+        rust_perf = json.loads(PERF_PATH.read_text(encoding="utf-8"))
+
+    cloud_costing: dict[str, Any] = {}
+    if COST_PATH.exists():
+        cloud_costing = json.loads(COST_PATH.read_text(encoding="utf-8"))
+
+    wf6yr_llms: list[dict[str, Any]] = []
+    if WF6YR_PATH.exists():
+        w6 = json.loads(WF6YR_PATH.read_text(encoding="utf-8"))
+        wf6yr_llms = w6.get("rows", [])
+
+    v8_10m: dict[str, Any] = {}
+    if V8_10M_PATH.exists():
+        v8_10m = json.loads(V8_10M_PATH.read_text(encoding="utf-8"))
+
+    lm8_info: dict[str, Any] = {}
+    if LM8_PATH.exists():
+        lm8_info = json.loads(LM8_PATH.read_text(encoding="utf-8"))
+
     distill = [
         {"symbol": "ETHUSD", "timeframe": "H1", "teacher_r": 38.6, "teacher_pf": 1.053, "nano_r": 64.7, "nano_pf": 1.137, "nano_pos_years": "5 / 6", "compression": "3.71x", "gguf_kb": 18.9, "promoted": True},
         {"symbol": "SPX500", "timeframe": "H4", "teacher_r": 4.6, "teacher_pf": 1.074, "nano_r": 14.4, "nano_pf": 1.181, "nano_pos_years": "4 / 6", "compression": "3.71x", "gguf_kb": 18.9, "promoted": True},
@@ -86,6 +118,12 @@ def main() -> None:
         "walk_forward_v1": wf_rows,
         "gauntlet_150": g150_rows,
         "account_tiers": account_tiers,
+        "account_tiers_150_llms": account_tiers_150_llms,
+        "wf_6yr_llms": wf6yr_llms,
+        "rust_perf_detail": rust_perf,
+        "cloud_costing": cloud_costing,
+        "v8_10markets": v8_10m,
+        "trade_lm_v8": lm8_info,
         "dummy_exit_baseline_r": 21.87,
         "distillation_sweep": distill,
         "open_formats": [

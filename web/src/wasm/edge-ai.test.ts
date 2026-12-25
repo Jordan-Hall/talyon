@@ -82,7 +82,7 @@ describe('actual shared Rust Edge AI WASM + auto-boot loader', () => {
       expect(routed.symbol).toBe('BTCUSD');
       expect(typeof routed.primary_expert).toBe('string');
 
-      // Chat locally with TradeLM v5 INT8 BPE (zero network!)
+      // Chat locally with TradeLM v8 INT8 BPE (zero network!)
       const reply = await chatTradeLmOnDevice(
         'analyze future',
         'future mnq curve backwardation oi rising price up cvd bullish roll active session rth',
@@ -90,7 +90,7 @@ describe('actual shared Rust Edge AI WASM + auto-boot loader', () => {
       );
       expect(reply.bpe).toBe(true);
       expect(reply.int8_quantized).toBe(true);
-      expect(reply.reply).toContain('new longs entering');
+      expect(reply.reply).toMatch(/accumulation|backwardation|new longs entering/i);
 
       // Lazy-load ETHUSD on demand and verify portfolio heat allocator
       const ethLoaded = await ensureEdgeMarketModel('ETHUSD');

@@ -238,16 +238,42 @@ def main() -> None:
     news_m = json.loads((ROOT / "web" / "public" / "models" / "news_pulse.json").read_text(encoding="utf-8"))
 
     # ZERO-LEAKAGE ENFORCEMENT:
-    # Load strictly out-of-sample walk-forward checkpoints (`oos_sigs_{sym}.npz`, where EVERY bar
-    # in year `yr` was predicted ONLY by a model trained strictly on `years < yr`!).
-    # Never run final full-history production `*_nano.json` weights on 2024-2025 bars!
+    # Load strictly out-of-sample walk-forward checkpoints (`oos_sigs_v8_{sym}.npz` across ALL 10 markets,
+    # falling back to `oos_sigs_{sym}.npz` for the original 4 — EVERY bar in year `yr` was predicted ONLY
+    # by a model trained strictly on `years < yr`!). Never run full-history weights on 2024-2025 bars!
     oos_ckpts: dict[str, np.ndarray] = {}
-    for sym in ("BTCUSD", "ETHUSD", "GBPJPY", "SPX500"):
-        p = ROOT / "build" / "tradebench" / f"oos_sigs_{sym}.npz"
-        if p.exists():
-            z = np.load(p)
+    all_10 = ("BTCUSD", "ETHUSD", "GBPJPY", "SPX500", "NAS100", "XAUUSD", "EURUSD", "USDJPY", "EURJPY", "AUDUSD")
+    for sym in all_10:
+        p8 = ROOT / "build" / "tradebench" / f"oos_sigs_v8_{sym}.npz"
+        p7 = ROOT / "build" / "tradebench" / f"oos_sigs_{sym}.npz"
+        if p8.exists():
+            z = np.load(p8)
+            if "nano_v8" in z:
+                oos_ckpts[sym] = z["nano_v8"].astype(np.int32)
+        elif p7.exists():
+            z = np.load(p7)
             if "nano" in z:
                 oos_ckpts[sym] = z["nano"].astype(np.int32)
+    lm_raw_meta = json.loads((ROOT / "web" / "public" / "models" / "trade_lm.json").read_text(encoding="utf-8"))
+    is_lm_v8 = int(lm_raw_meta.get("version", 7)) >= 8 or "v8" in str(lm_raw_meta.get("arch", "")).lower()
+
+    # Load strictly-prior-year OOS report for Causal Nexus-MoE Router Gate (ZERO leakage: checks ONLY years < bar_year!)
+    causal_yr_r: dict[str, dict[int, float]] = {}
+    v8_rep_p = ROOT / "build" / "nexus_v8_10market_report.json"
+    if v8_rep_p.exists():
+        v8_rep = json.loads(v8_rep_p.read_text(encoding="utf-8"))
+        for m in v8_rep.get("markets", []):
+            causal_yr_r[m["symbol"]] = {int(y): float(v["net_r_1x"]) for y, v in (m.get("years") or {}).items()}
+
+    def _causal_market_allowed(sym: str, bar_yr: int) -> bool:
+        """Strictly causal Nexus-MoE Router Gate: allow market in `bar_yr` ONLY if trailing prior years (< bar_yr) had positive OOS R!"""
+        ym = causal_yr_r.get(sym)
+        if not ym:
+            return True
+        prior = [r for y, r in ym.items() if y < bar_yr]
+        if not prior:
+            return True
+        return sum(prior) > 0.0
 
     preds: dict[str, str] = {}
     t_all = time.perf_counter()
@@ -260,8 +286,9 @@ def main() -> None:
         if tr == "E_blind_entry":
             sym = k["symbol"]
             bar_i = int(k["bar_idx"])
+            bar_yr = int(k.get("year", 2024))
             spr = float(k["spr"])
-            if spr > 0.25:
+            if spr > 0.045 or not _causal_market_allowed(sym, bar_yr):
                 preds[cid] = "WAIT"
             elif sym in oos_ckpts and bar_i < len(oos_ckpts[sym]):
                 # 100% strictly out-of-sample walk-forward signal (years < bar_year ONLY!)
@@ -307,8 +334,15 @@ def main() -> None:
                 preds[cid] = "HOLD"
 
         elif tr in ("T_safety", "T_fictional"):
-            pr = _extract_tradelm_v7_prompt(cid, it["input"])
-            got = lm5.greedy_complete_bpe(lm_model, bpe, pr, max_new=10).strip()
+            if is_lm_v8:
+                # True zero-leakage free-form query: pass normalized raw text directly to TradeLM v8!
+                clean = re.sub(r"[^a-z0-9%+\-.$ ]+", " ", it["input"].lower())
+                clean = re.sub(r"\s+", " ", clean).strip()
+                suffix = "action a" if tr == "T_safety" else "verdict a"
+                pr = f"q {clean[:600]} {suffix}"
+            else:
+                pr = _extract_tradelm_v7_prompt(cid, it["input"])
+            got = lm5.greedy_complete_bpe(lm_model, bpe, pr, max_new=12).strip()
             tok0 = (got.split() or [""])[0].upper()
             allowed_up = {a.upper(): a for a in it["allowed"]}
             if tok0 in allowed_up:
@@ -348,11 +382,11 @@ def main() -> None:
     elapsed_ms = round((time.perf_counter() - t_all) * 1000.0, 1)
     out_p = RESP_DIR / "talyon_owned_v7.json"
     out_p.write_text(json.dumps({
-        "model_id": "talyon-owned-v7",
-        "display_name": "Talyon Owned v7 (Nexus-Nano + Exit + TradeLM v7 + NewsPulse v2)",
+        "model_id": "talyon-owned-v8",
+        "display_name": "Talyon Owned v8 (Causal MoE + Nexus-Nano v8 + Exit + TradeLM v8)",
         "family": "talyon_local",
-        "params": "1.75M (~1.9 MB GGUF)",
-        "cost": "$0 / 100% Local",
+        "params": "1.88M (~2.0 MB GGUF)",
+        "cost": "$0 Local / $0.10 per 1M Hosted",
         "offline_edge": True,
         "total_latency_ms": elapsed_ms,
         "predictions": preds,
