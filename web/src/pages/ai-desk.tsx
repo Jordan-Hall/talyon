@@ -438,7 +438,7 @@ export function AiDeskPage() {
         <div className="ai-header">
           <div>
             <p className="ai-muted">
-              Talyon Owned AI v8 — Pure-Rust edge System 1 (Nexus-Nano + Causal MoE Router + Live NexusExit) &amp; local INT8 TradeLM v8, 100% zero-leakage and $0 offline on web &amp; mobile.
+              Talyon Owned AI v9.2 — Pure-Rust edge System 1 (Nexus v9.2 + Causal MoE Router + Live NexusExit) &amp; local INT8 TradeLM v9.2 RLVR (CTX=256), 100% zero-leakage and $0 offline on web &amp; mobile.
             </p>
           </div>
           <div className="ai-row">
@@ -465,7 +465,7 @@ export function AiDeskPage() {
           {(
             [
               ["decide", "Trade & Decision"],
-              ["chat", "TradeLM v8 & Research"],
+              ["chat", "TradeLM v9.2 & Research"],
               ["models", `Models & Rules (${models.length})`],
               ["keys", "Data Keys & Drift Guard"],
             ] as const
@@ -488,10 +488,10 @@ export function AiDeskPage() {
           <div className="ai-row">
             <strong>Talyon Edge AI WASM</strong>
             <span className={wasmStatus?.router?.loaded ? "ai-badge ai-badge-buy" : "ai-badge ai-badge-wait"}>
-              Nexus-MoE v8 {wasmStatus?.router?.loaded ? `Ready (${wasmStatus.router.num_experts ?? 6} experts)` : wasmBooting ? "Booting..." : "Standby"}
+              Nexus-MoE v9.2 {wasmStatus?.router?.loaded ? `Ready (${wasmStatus.router.num_experts ?? 6} experts)` : wasmBooting ? "Booting..." : "Standby"}
             </span>
             <span className={wasmStatus?.trade_lm?.loaded ? "ai-badge ai-badge-buy" : "ai-badge ai-badge-wait"}>
-              TradeLM v8 INT8 {wasmStatus?.trade_lm?.loaded ? `Ready (${wasmStatus.trade_lm.vocab ?? 0} BPE · 2 MB)` : wasmBooting ? "Loading..." : "Standby"}
+              TradeLM v9.2 INT8 {wasmStatus?.trade_lm?.loaded ? `Ready (${wasmStatus.trade_lm.vocab ?? 0} BPE · 2.3 MB)` : wasmBooting ? "Loading..." : "Standby"}
             </span>
             <span className="ai-badge ai-badge-ok">
               Loaded Markets: {wasmStatus?.loaded_markets?.length ? wasmStatus.loaded_markets.join(", ") : "Lazy on select"}
@@ -574,7 +574,7 @@ export function AiDeskPage() {
             )}
             {typeof routedResult.trade_lm_summary === "string" && routedResult.trade_lm_summary && (
               <div className="ai-ok-box">
-                <strong>TradeLM v8 Specialist Note:</strong> {routedResult.trade_lm_summary}
+                <strong>TradeLM v9.2 Specialist Note:</strong> {routedResult.trade_lm_summary}
               </div>
             )}
           </section>
@@ -1044,12 +1044,12 @@ export function AiDeskPage() {
         </>
         )}
 
-        {/* Nexus v8 Live Stock/Futures Research + Local TradeLM v8 Chat (Server & On-Device WASM) */}
+        {/* Nexus v9.2 Live Stock/Futures Research + Local TradeLM v9.2 Chat (Server & On-Device WASM) */}
         {deskTab === "chat" && (
         <div className="ai-grid">
           <section className="ai-card">
             <div className="ai-header">
-              <h3>Live Stock &amp; Futures Research (Nexus v8 + TradeLM v8)</h3>
+              <h3>Live Stock &amp; Futures Research (Nexus v9.2 + TradeLM v9.2)</h3>
               <span className="ai-badge ai-badge-ok">Zero-Key Free Data Ready</span>
             </div>
             <p className="ai-muted">
@@ -1246,7 +1246,7 @@ export function AiDeskPage() {
 
           <section className="ai-card">
             <div className="ai-header">
-              <h3>TradeLM v8 Local Chat LLM (2.0 MB INT8 BPE · 1.87M params)</h3>
+              <h3>TradeLM v9.2 Local Chat LLM (2.3 MB GGUF INT8 · 2.06M params · RLVR)</h3>
               <div className="ai-row">
                 <button
                   type="button"
@@ -1265,7 +1265,7 @@ export function AiDeskPage() {
               </div>
             </div>
             <p className="ai-muted">
-              100% own weights trained from scratch (Dory 2.0 GDP + Engram + 4-loop ELR + O(T) KV-Cache, 272&ndash;720 tok/s, 68.7k zero-leakage traces). Zero external LLM APIs; auto-cached offline in your browser &amp; phone.
+              100% own weights trained from scratch on GPU (Dory 2.0 GDP + Engram + 4-loop ELR + Stage-3 RLVR + O(T) KV-Cache, CTX=256, 262k zero-leakage traces). Zero external LLM APIs; auto-cached offline in your browser &amp; phone.
             </p>
             <div className="ai-chips">
               {TRADELM_QUICK_PROMPTS.map((qp) => (
@@ -1285,7 +1285,7 @@ export function AiDeskPage() {
                 type="text"
                 value={lmPrompt}
                 onChange={(e) => setLmPrompt(e.target.value)}
-                placeholder="Ask TradeLM v8 e.g. 'Explain BTCUSD Nexus v8 regime and risk sizing for $100 account'"
+                placeholder="Ask TradeLM v9.2 e.g. 'Explain BTCUSD Nexus v9.2 regime and risk sizing for $100 account'"
                 disabled={busyLm}
               />
               <button type="submit" disabled={busyLm || !lmPrompt.trim()}>

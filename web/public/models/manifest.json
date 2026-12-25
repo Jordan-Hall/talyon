@@ -1,5 +1,5 @@
 {
-  "version": "talyon-ai-v8-open-2026-12",
+  "version": "talyon-ai-v9.2-open-2026-12",
   "router": "/models/nexus_router.json",
   "trade_lm": "/models/trade_lm.json",
   "l2_hft": "/models/l2_btc_hft.json",

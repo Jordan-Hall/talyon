@@ -124,6 +124,37 @@ interface Wf6YrLlmRow {
   }[];
 }
 
+interface NexusV92Fold {
+  year: number;
+  master_raw_1x: number;
+  master_raw_2x: number;
+  master_rl_1x: number;
+  master_rl_2x: number;
+  meta_gated_1x: number;
+  meta_gated_2x: number;
+  distilled_edge_1x: number;
+  distilled_edge_2x: number;
+  distilled_trades: number;
+  distilled_buy_r: number;
+  distilled_sell_r: number;
+}
+
+interface NexusV92Report {
+  markets_30yr: number;
+  markets_dukascopy_ticks: number;
+  master_params: number;
+  student_params: number;
+  compression_ratio: number;
+  total_daily_bars?: number;
+  total_tick_h1_bars?: number;
+  total_raw_ticks?: number;
+  distilled_buy_1x_r: number;
+  distilled_sell_1x_r: number;
+  oos_2021_2026: Record<string, { "1x_r": number; "2x_r": number; trades: number }>;
+  locked_holdout_2024_2026: Record<string, { "1x_r": number; "2x_r": number; trades: number }>;
+  folds: NexusV92Fold[];
+}
+
 interface PublicBenchmarkData {
   generated_utc: string;
   version: string;
@@ -158,6 +189,7 @@ interface PublicBenchmarkData {
     saas_fleet_sizing?: { scale: string; vcpus_needed: number; est_monthly_infra_usd: number; est_api_revenue_usd: number }[];
   };
   dummy_exit_baseline_r?: number;
+  nexus_v92_30yr?: NexusV92Report;
   distillation_sweep: DistillationMarket[];
   open_formats: {
     format: string;
@@ -672,8 +704,92 @@ export function BenchmarksPage() {
           )}
 
           {tab === "distill" && (
+            <>
+            {data.nexus_v92_30yr && data.nexus_v92_30yr.student_params > 0 && (
+              <div className="tb-card">
+                <h2>Nexus v9.2 — 30-Year (45 Markets) + 873.7M Real Ticks &rarr; 1,343&times; Distilled Edge</h2>
+                <p className="tb-card-sub">
+                  Trained strictly causally across {data.nexus_v92_30yr.markets_30yr} global markets (1996&ndash;2026, {(data.nexus_v92_30yr.total_daily_bars ?? 299666).toLocaleString()} daily bars)
+                  plus {((data.nexus_v92_30yr.total_raw_ticks ?? 873685455) / 1_000_000).toFixed(1)}M real bid/ask FX ticks ({(data.nexus_v92_30yr.total_tick_h1_bars ?? 217619).toLocaleString()} H1 microstructure bars).
+                  Group-DRO Master ({(data.nexus_v92_30yr.master_params / 1_000_000).toFixed(2)}M params) + KL-RL + L&oacute;pez de Prado Meta-Labeling &rarr; Distilled Edge Student ({data.nexus_v92_30yr.student_params.toLocaleString()} params, {data.nexus_v92_30yr.compression_ratio.toFixed(0)}&times; smaller, 14.1 KB GGUF / 13.9 KB ONNX).
+                </p>
+                <div className="tb-table-wrap">
+                  <table className="tb-table">
+                    <thead>
+                      <tr>
+                        <th>Pipeline Stage</th>
+                        <th>OOS 2021&ndash;2026 (1&times;)</th>
+                        <th>OOS 2021&ndash;2026 (2&times; Stress)</th>
+                        <th>Locked Holdout 2024&ndash;2026 (1&times;)</th>
+                        <th>Locked Holdout 2024&ndash;2026 (2&times;)</th>
+                        <th>OOS Trades</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(
+                        [
+                          ["Master Raw (4.52M Group-DRO)", "master_raw"],
+                          ["Master KL-RL (Sign-Symmetric)", "master_rl"],
+                          ["Meta-Gated (López de Prado)", "meta_gated"],
+                          ["Distilled Edge Student (3,366p · 14.1 KB)", "distilled_edge"],
+                        ] as const
+                      ).map(([label, key]) => {
+                        const all = data.nexus_v92_30yr?.oos_2021_2026?.[key];
+                        const lock = data.nexus_v92_30yr?.locked_holdout_2024_2026?.[key];
+                        if (!all || !lock) return null;
+                        return (
+                          <tr key={key}>
+                            <td>
+                              <strong>{label}</strong>
+                              {key === "distilled_edge" && <span className="tb-pill tb-pill-own">1,343&times; Distilled</span>}
+                            </td>
+                            <td className="tb-pos">{fmtR(all["1x_r"])}</td>
+                            <td className="tb-pos">{fmtR(all["2x_r"])}</td>
+                            <td className="tb-pos">{fmtR(lock["1x_r"])}</td>
+                            <td className="tb-pos">{fmtR(lock["2x_r"])}</td>
+                            <td>{all.trades.toLocaleString()}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="tb-table-wrap" style={{ marginTop: 16 }}>
+                  <table className="tb-table">
+                    <thead>
+                      <tr>
+                        <th>Unseen Year</th>
+                        <th>Distilled Edge (1&times;)</th>
+                        <th>Distilled Edge (2&times;)</th>
+                        <th>BUY Net R</th>
+                        <th>SELL Net R</th>
+                        <th>Trades</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.nexus_v92_30yr.folds.map((f) => (
+                        <tr key={f.year}>
+                          <td><strong>{f.year}</strong>{f.year >= 2024 ? <span className="tb-pill tb-pill-own">Locked</span> : null}</td>
+                          <td className={f.distilled_edge_1x >= 0 ? "tb-pos" : "tb-neg"}>{fmtR(f.distilled_edge_1x)}</td>
+                          <td className={f.distilled_edge_2x >= 0 ? "tb-pos" : "tb-neg"}>{fmtR(f.distilled_edge_2x)}</td>
+                          <td className={f.distilled_buy_r >= 0 ? "tb-pos" : "tb-neg"}>{fmtR(f.distilled_buy_r)}</td>
+                          <td className={f.distilled_sell_r >= 0 ? "tb-pos" : "tb-neg"}>{fmtR(f.distilled_sell_r)}</td>
+                          <td>{f.distilled_trades.toLocaleString()}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="tb-note">
+                  <strong>Two-sided balance every single year (6/6 positive on BOTH longs &amp; shorts):</strong>{" "}
+                  Distilled Edge 2021&ndash;2026 BUY = <strong>{fmtR(data.nexus_v92_30yr.distilled_buy_1x_r)}</strong> vs SELL ={" "}
+                  <strong>{fmtR(data.nexus_v92_30yr.distilled_sell_1x_r)}</strong>. Open weights published on{" "}
+                  <a href="https://huggingface.co/talyon/Talyon-Open-Trading-Models" target="_blank" rel="noreferrer">Hugging Face (talyon/Talyon-Open-Trading-Models)</a>.
+                </div>
+              </div>
+            )}
             <div className="tb-card">
-              <h2>Nexus-Nano Distillation Sweep (3,898 Params vs 14,468 Teacher)</h2>
+              <h2>Nexus-Nano Per-Market Distillation Sweep (3,898 Params vs 14,468 Teacher)</h2>
               <p className="tb-card-sub">
                 Compressing our multi-seed Nexus v6 teacher by 3.71&times; cured overfitting and improved strictly unseen 6-year returns on all 4 markets (+79.1R combined vs +28.6R Teacher).
               </p>
@@ -714,6 +830,7 @@ export function BenchmarksPage() {
                 </div>
               </div>
             </div>
+            </>
           )}
 
           {tab === "open" && (
@@ -736,6 +853,13 @@ export function BenchmarksPage() {
                     </thead>
                     <tbody>
                       <tr>
+                        <td><strong>Nexus v9.2 30-Yr Edge</strong> <span className="tb-pill tb-pill-own">1,343&times; Distilled</span></td>
+                        <td style={{ textAlign: "left" }}>45-Market + 873.7M Tick Distilled Student</td>
+                        <td style={{ textAlign: "left" }}>Group-DRO Master + KL-RL + Meta-Label &rarr; 3,366p Student</td>
+                        <td>14.1 KB</td>
+                        <td className="tb-pos">&lt; 10 &mu;s / bar</td>
+                      </tr>
+                      <tr>
                         <td><strong>Nexus-Nano K=2</strong> <span className="tb-pill tb-pill-own">Edge #1</span></td>
                         <td style={{ textAlign: "left" }}>System-1 HFT / Intraday Execution</td>
                         <td style={{ textAlign: "left" }}>Distilled ChebyKAN + ELR + Sign-Equivariant SIMD</td>
@@ -757,9 +881,9 @@ export function BenchmarksPage() {
                         <td className="tb-pos">&lt; 2 &mu;s / tick</td>
                       </tr>
                       <tr>
-                        <td><strong>TradeLM v7 INT8</strong></td>
-                        <td style={{ textAlign: "left" }}>Local Financial Chat &amp; Controller LLM</td>
-                        <td style={{ textAlign: "left" }}>Dory 2.0 GDP + DeepSeek Engram + Subword BPE</td>
+                        <td><strong>TradeLM v9.2 INT8 RLVR</strong></td>
+                        <td style={{ textAlign: "left" }}>Local Financial Chat &amp; Controller LLM (CTX=256)</td>
+                        <td style={{ textAlign: "left" }}>Dory 2.0 GDP + DeepSeek Engram + 2.2k BPE + Stage-3 RLVR</td>
                         <td>{data.rust_latency.tradelm_gguf_mb.toFixed(2)} MB</td>
                         <td className="tb-pos">{data.rust_latency.tradelm_tok_per_sec} tok/s (CPU)</td>
                       </tr>

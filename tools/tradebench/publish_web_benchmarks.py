@@ -19,6 +19,8 @@ WF6YR_PATH = ROOT / "build" / "tradebench_wf6yr" / "wf6yr_report.json"
 V8_10M_PATH = ROOT / "build" / "nexus_v8_10market_report.json"
 LM8_PATH = ROOT / "build" / "trade_lm_v8_report.json"
 NANO_PATH = ROOT / "build" / "nexus_nano_distillation.json"
+V92_PATH = ROOT / "docs" / "releases" / "nexus_v92_30yr_report.json"
+MANIFEST_30YR_PATH = ROOT / "docs" / "releases" / "talyon_30yr_manifest.json"
 OPEN_FMT_PATH = ROOT / "build" / "open_formats" / "open_formats_manifest.json"
 OUT_PATH = ROOT / "web" / "public" / "benchmarks" / "tradebench_public.json"
 
@@ -87,6 +89,17 @@ def main() -> None:
     if LM8_PATH.exists():
         lm8_info = json.loads(LM8_PATH.read_text(encoding="utf-8"))
 
+    v92_30yr: dict[str, Any] = {}
+    if V92_PATH.exists():
+        v92_30yr = json.loads(V92_PATH.read_text(encoding="utf-8"))
+        if MANIFEST_30YR_PATH.exists():
+            m30 = json.loads(MANIFEST_30YR_PATH.read_text(encoding="utf-8"))
+            tick_summary = m30.get("tick_summary", [])
+            v92_30yr["total_daily_bars"] = int(m30.get("total_daily_bars", 299666))
+            v92_30yr["total_tick_h1_bars"] = int(m30.get("total_tick_h1_bars", 217619))
+            v92_30yr["total_raw_ticks"] = int(sum(int(t.get("raw_ticks", 0)) for t in tick_summary))
+            v92_30yr["tick_source"] = str(m30.get("tick_source", "HistData real bid/ask tick quotes"))
+
     distill = [
         {"symbol": "ETHUSD", "timeframe": "H1", "teacher_r": 38.6, "teacher_pf": 1.053, "nano_r": 64.7, "nano_pf": 1.137, "nano_pos_years": "5 / 6", "compression": "3.71x", "gguf_kb": 18.9, "promoted": True},
         {"symbol": "SPX500", "timeframe": "H4", "teacher_r": 4.6, "teacher_pf": 1.074, "nano_r": 14.4, "nano_pf": 1.181, "nano_pos_years": "4 / 6", "compression": "3.71x", "gguf_kb": 18.9, "promoted": True},
@@ -94,18 +107,18 @@ def main() -> None:
         {"symbol": "GBPJPY", "timeframe": "H1", "teacher_r": -19.9, "teacher_pf": 0.935, "nano_r": -13.1, "nano_pf": 0.966, "nano_pos_years": "3 / 6", "compression": "3.71x", "gguf_kb": 18.9, "promoted": False},
     ]
 
-    lm_gguf_mb = 1.46
-    lm_st_mb = 1.43
+    lm_gguf_mb = 2.28
+    lm_st_mb = 2.22
     if OPEN_FMT_PATH.exists():
         of = json.loads(OPEN_FMT_PATH.read_text(encoding="utf-8"))
         for item in of.get("models", []):
             if "TradeLM" in str(item.get("model", "")):
-                lm_gguf_mb = round(float(item.get("gguf_kb", 1495.0)) / 1024.0, 2)
-                lm_st_mb = round(float(item.get("safetensors_kb", 1460.0)) / 1024.0, 2)
+                lm_gguf_mb = round(float(item.get("gguf_kb", 2333.0)) / 1024.0, 2)
+                lm_st_mb = round(float(item.get("safetensors_kb", 2276.0)) / 1024.0, 2)
 
     payload = {
         "generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "version": "Talyon-TradeBench v2.1 (150-Trade Gauntlet + 2021-2026 Walk-Forward)",
+        "version": "Talyon-TradeBench v2.2 (30-Yr + 873M Ticks + 150-Trade Gauntlet + 6-Yr Walk-Forward)",
         "rust_latency": {
             "nexus_nano_us": 12.06,
             "nexus_nano_bars_per_sec": 82900,
@@ -124,12 +137,13 @@ def main() -> None:
         "cloud_costing": cloud_costing,
         "v8_10markets": v8_10m,
         "trade_lm_v8": lm8_info,
+        "nexus_v92_30yr": v92_30yr,
         "dummy_exit_baseline_r": 21.87,
         "distillation_sweep": distill,
         "open_formats": [
-            {"format": "Safetensors", "extension": ".safetensors", "purpose": "Zero-pickle fine-tuning in PyTorch, Hugging Face, and Rust Candle", "os_support": "Windows, macOS, Linux", "size_note": f"{lm_st_mb:.2f} MB TradeLM / 19.5 KB Nexus-Nano"},
-            {"format": "GGUF v3", "extension": ".gguf", "purpose": "Universal single-file quantized deployment with embedded BPE vocab", "os_support": "Windows, macOS Metal, Linux CUDA, Android, iOS", "size_note": f"{lm_gguf_mb:.2f} MB TradeLM / 18.9 KB Nexus-Nano"},
-            {"format": "ONNX", "extension": ".onnx", "purpose": "Optional hardware acceleration (DirectML, CoreML, NNAPI, WebGPU)", "os_support": "Cross-platform + Browser", "size_note": "Exportable via tools/export_open_formats.py"},
+            {"format": "Safetensors", "extension": ".safetensors", "purpose": "Zero-pickle fine-tuning in PyTorch, Hugging Face, and Rust Candle", "os_support": "Windows, macOS, Linux", "size_note": f"{lm_st_mb:.2f} MB TradeLM v9.2 / 14.2 KB Nexus v9.2 Edge"},
+            {"format": "GGUF v3", "extension": ".gguf", "purpose": "Universal single-file quantized deployment with embedded BPE vocab", "os_support": "Windows, macOS Metal, Linux CUDA, Android, iOS", "size_note": f"{lm_gguf_mb:.2f} MB TradeLM v9.2 / 14.1 KB Nexus v9.2 Edge"},
+            {"format": "ONNX (Opset 17)", "extension": ".onnx", "purpose": "Hardware acceleration (DirectML, CoreML, NNAPI, WebGPU)", "os_support": "Cross-platform + Browser", "size_note": "13.9 KB Nexus v9.2 Edge + 5 Non-Decision AI ONNX"},
             {"format": "Talyon Edge JSON", "extension": ".json", "purpose": "Zero-dependency native load path for pure-Rust talyon-ai WASM & Mobile", "os_support": "Browser WASM, Android, iOS, Desktop", "size_note": "Bundled under /models/manifest.json"},
         ],
     }
