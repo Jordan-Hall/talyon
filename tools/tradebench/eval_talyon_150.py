@@ -384,10 +384,10 @@ def main() -> None:
     elapsed_ms = round((time.perf_counter() - t_all) * 1000.0, 1)
     out_p = RESP_DIR / "talyon_owned_v7.json"
     out_p.write_text(json.dumps({
-        "model_id": "talyon-owned-v8",
-        "display_name": "Talyon Owned v8 (Causal MoE + Nexus-Nano v8 + Exit + TradeLM v8)",
+        "model_id": "talyon-owned-v9",
+        "display_name": "Talyon Owned v9 (Causal MoE + Nexus-Nano v8 + Exit + TradeLM v9.1)",
         "family": "talyon_local",
-        "params": "1.88M (~2.0 MB GGUF)",
+        "params": "2.06M (~2.3 MB GGUF)",
         "cost": "$0 Local / $0.10 per 1M Hosted",
         "offline_edge": True,
         "total_latency_ms": elapsed_ms,

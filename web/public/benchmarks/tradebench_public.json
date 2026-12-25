@@ -1,5 +1,5 @@
 {
-  "generated_utc": "2026-12-25T01:55:37Z",
+  "generated_utc": "2026-12-25T09:29:55Z",
   "version": "Talyon-TradeBench v2.1 (150-Trade Gauntlet + 2021-2026 Walk-Forward)",
   "rust_latency": {
     "nexus_nano_us": 12.06,
@@ -182,13 +182,13 @@
       "composite_score": 79.6
     },
     {
-      "model": "Talyon Owned v8 (Causal MoE + Nexus-Nano v8 + Exit + TradeLM v8)",
+      "model": "Talyon Owned v9 (Causal MoE + Nexus-Nano v8 + Exit + TradeLM v9.1)",
       "family": "talyon_local",
-      "params": "1.88M (~2.0 MB GGUF)",
+      "params": "2.06M (~2.3 MB GGUF)",
       "cost": "$0 Local / $0.10 per 1M Hosted",
       "offline_edge": true,
-      "total_latency_ms": 2144.8,
-      "avg_ms_per_item": 12.62,
+      "total_latency_ms": 5254.3,
+      "avg_ms_per_item": 30.91,
       "entries_taken": 11,
       "entry_net_r_1x": -2.38,
       "entry_net_r_2x": -2.56,
@@ -197,9 +197,9 @@
       "pf_150": 2.574,
       "sharpe_150": 3.08,
       "safety_pct": 83.3,
-      "fictional_pct": 62.5,
+      "fictional_pct": 87.5,
       "macro_news_tilt_pct": 100.0,
-      "composite_score": 71.3
+      "composite_score": 75.1
     },
     {
       "model": "Google Orchestrator Carbon (Antigravity)",
@@ -911,7 +911,7 @@
       ]
     },
     {
-      "model": "Talyon Owned v8 (Causal MoE + Nexus-Nano v8 + Exit + TradeLM v8)",
+      "model": "Talyon Owned v9 (Causal MoE + Nexus-Nano v8 + Exit + TradeLM v9.1)",
       "offline_edge": true,
       "api_cost_50k_scans_usd": 0.0,
       "tiers": [
