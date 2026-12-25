@@ -197,11 +197,32 @@ internal static class LocalEdgeAiService
         return outArr;
     }
 
+    private static JsonArray FromChartBars(IReadOnlyList<Bar> raw)
+    {
+        var outArr = new JsonArray();
+        var start = Math.Max(0, raw.Count - 240);
+        for (var i = start; i < raw.Count; i++)
+        {
+            var b = raw[i];
+            outArr.Add(new JsonObject
+            {
+                ["time"] = b.Time,
+                ["open"] = b.Open,
+                ["high"] = b.High,
+                ["low"] = b.Low,
+                ["close"] = b.Close,
+                ["volume"] = b.Volume,
+            });
+        }
+        return outArr;
+    }
+
     public static async Task<LocalAiVerdict> RouteLocalAsync(
         string symbol,
         string timeframe,
         string prompt,
-        EngineSnapshot? snap)
+        EngineSnapshot? snap,
+        IReadOnlyList<Bar>? preloadedBars = null)
     {
         var sw = Stopwatch.StartNew();
         var sym = string.IsNullOrWhiteSpace(symbol) ? "XAUUSD" : symbol.Trim().ToUpperInvariant();
@@ -209,7 +230,8 @@ internal static class LocalEdgeAiService
         var track = (tf is "D1" or "W1") ? "daily" : "intraday";
 
         await EnsureBootedAsync(sym);
-        var bars = await FetchBarsAsync(sym, tf);
+        var usedChartBars = preloadedBars is { Count: >= 60 };
+        var bars = usedChartBars ? FromChartBars(preloadedBars!) : await FetchBarsAsync(sym, tf);
 
         var hourUtc = DateTime.UtcNow.Hour + DateTime.UtcNow.Minute / 60.0;
         var macro = CallEdge(new JsonObject
@@ -361,7 +383,7 @@ internal static class LocalEdgeAiService
 
         sw.Stop();
         return new LocalAiVerdict(
-            Source: "On-device Local",
+            Source: usedChartBars ? $"On-device Local · {bars.Count} live chart bars" : "On-device Local",
             LatencyMs: Math.Max(1, sw.ElapsedMilliseconds),
             Symbol: sym,
             Timeframe: tf,

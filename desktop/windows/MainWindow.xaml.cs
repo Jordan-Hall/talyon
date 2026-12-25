@@ -331,17 +331,21 @@ public sealed partial class MainWindow : Window
 
     private void ShowQuickAi()
     {
-        var symbol = DesktopSession.Account.Snapshot?.Positions.FirstOrDefault()?.Symbol
-            ?? _marketRows.FirstOrDefault().Symbol
-            ?? "XAUUSD";
-        var tf = "M15";
+        var symbol = !string.IsNullOrWhiteSpace(Chart.Symbol)
+            ? Chart.Symbol
+            : DesktopSession.Account.Snapshot?.Positions.FirstOrDefault()?.Symbol
+              ?? _marketRows.FirstOrDefault().Symbol
+              ?? "XAUUSD";
+        var tf = Timeframes.IsKnown(Chart.Timeframe) ? Chart.Timeframe : "M15";
+        var tfChoices = new[] { ("M5", "M5"), ("M15", "M15"), ("H1", "H1"), ("H4", "H4"), ("D1", "D1") };
+        if (!tfChoices.Any(c => c.Item1.Equals(tf, StringComparison.OrdinalIgnoreCase))) tf = "M15";
         var prompt = new TextBox { PlaceholderText = $"Ask about {symbol}, a headline, or risk…", AcceptsReturn = false };
         AutomationProperties.SetName(prompt, "Ask AI prompt");
-        var tfPick = Make.Pick("Timeframe", new[] { ("M5", "M5"), ("M15", "M15"), ("H1", "H1"), ("D1", "D1") }, tf, v => tf = v, 110);
+        var tfPick = Make.Pick("Timeframe", tfChoices, tf, v => tf = v, 110);
         var symBox = new TextBox { Text = symbol, Width = 120 };
         AutomationProperties.SetName(symBox, "Symbol");
         var output = new StackPanel { Spacing = 8 };
-        output.Children.Add(Make.Text("Runs 100% locally on your PC via pure-Rust Nexus-MoE + Nexus Edge + Margin Shield + 5 Non-Decision AI guards + TradeLM.", "KReason"));
+        output.Children.Add(Make.Text("Running instant on-device local AI on your chart's live candles…", "KReason"));
 
         async Task RunRoute(string q, bool useHub = false)
         {
@@ -353,7 +357,12 @@ public sealed partial class MainWindow : Window
                 var activeSym = string.IsNullOrWhiteSpace(symBox.Text) ? symbol : symBox.Text.Trim().ToUpperInvariant();
                 if (!useHub)
                 {
-                    var local = await LocalEdgeAiService.RouteLocalAsync(activeSym, tf, q, snap);
+                    var chartBars = activeSym.Equals(Chart.Symbol, StringComparison.OrdinalIgnoreCase)
+                        && tf.Equals(Chart.Timeframe, StringComparison.OrdinalIgnoreCase)
+                        && Chart.LoadedBars.Count >= 60
+                        ? Chart.LoadedBars
+                        : null;
+                    var local = await LocalEdgeAiService.RouteLocalAsync(activeSym, tf, q, snap, preloadedBars: chartBars);
                     var glyph = local.Action == "BUY" ? "▲ BUY" : local.Action == "SELL" ? "▼ SELL" : "● WAIT";
                     output.Children.Clear();
                     output.Children.Add(Make.Text($"{glyph} · {(int)Math.Round(local.Confidence * 100)}% ({local.Symbol} {local.Timeframe} · {local.PrimaryExpert})", "KSectionTitle"));
@@ -414,7 +423,11 @@ public sealed partial class MainWindow : Window
         controls.Children.Add(hubBtn);
 
         Sheet(AskAiButton, Make.Stack(10, Make.Heading($"{_brand.Name} AI"), controls, prompt, output, fullDesk), left: false, width: 440);
-        prompt.Loaded += (_, _) => prompt.Focus(FocusState.Programmatic);
+        prompt.Loaded += (_, _) =>
+        {
+            prompt.Focus(FocusState.Programmatic);
+            _ = RunRoute("", useHub: false);
+        };
     }
 
     private void ShowSearch()

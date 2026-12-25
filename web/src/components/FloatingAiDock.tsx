@@ -4,7 +4,15 @@
 // or news calendar holds are needed.
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { askTalyonAi, prewarmTalyonAi, AI_DISCLAIMER } from "../ai/talyon-ai";
+import {
+  AI_DISCLAIMER,
+  askTalyonAi,
+  getActiveChartContext,
+  prewarmTalyonAi,
+  subscribeActiveChartContext,
+  subscribeOpenFloatingAi,
+  type ActiveChartContext,
+} from "../ai/talyon-ai";
 import type { RoutedAiResponse } from "../api/ai";
 import { friendlyError } from "../api/http";
 import { siteOf } from "../api/types";
@@ -82,8 +90,9 @@ export function FloatingAiDock({ route }: { route: Route }) {
   const [open, setOpen] = useState(false);
   const [edgeReady, setEdgeReady] = useState(false);
   const [edgeVersion, setEdgeVersion] = useState<string>("v9.2");
-  const [symbol, setSymbol] = useState<string>(readInitialSymbol);
-  const [timeframe, setTimeframe] = useState<string>("M15");
+  const [chartCtx, setChartCtx] = useState<ActiveChartContext | null>(() => getActiveChartContext());
+  const [symbol, setSymbol] = useState<string>(() => getActiveChartContext()?.symbol || readInitialSymbol());
+  const [timeframe, setTimeframe] = useState<string>(() => getActiveChartContext()?.timeframe || "M15");
   const [engineMode, setEngineMode] = useState<"local" | "hub">("local");
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -91,8 +100,20 @@ export function FloatingAiDock({ route }: { route: Route }) {
   const [latest, setLatest] = useState<RoutedAiResponse | null>(null);
   const [history, setHistory] = useState<Exchange[]>([]);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const autoRoutedKeyRef = useRef<string>("");
 
   const hidden = route.page === "ai";
+
+  // Follow the Chart page's live symbol, timeframe, and in-memory candles for zero-fetch local inference.
+  useEffect(() => {
+    return subscribeActiveChartContext((ctx) => {
+      setChartCtx(ctx);
+      if (ctx) {
+        setSymbol(ctx.symbol);
+        setTimeframe(ctx.timeframe);
+      }
+    });
+  }, []);
 
   // Pre-warm on-device WASM models in the background once mounted so first click is fast.
   useEffect(() => {
@@ -112,8 +133,13 @@ export function FloatingAiDock({ route }: { route: Route }) {
     };
   }, []);
 
-  // Sync active symbol from open positions or URL when navigating.
+  // Sync active symbol from open positions or URL when navigating outside Chart.
   useEffect(() => {
+    if (route.page === "chart" && chartCtx) {
+      setSymbol(chartCtx.symbol);
+      setTimeframe(chartCtx.timeframe);
+      return;
+    }
     const q = new URLSearchParams(window.location.search).get("symbol")?.trim().toUpperCase();
     if (q) {
       setSymbol(q);
@@ -121,7 +147,7 @@ export function FloatingAiDock({ route }: { route: Route }) {
     }
     const firstPos = live?.positions?.[0]?.symbol;
     if (firstPos) setSymbol(firstPos.toUpperCase());
-  }, [route, live?.positions]);
+  }, [route, live?.positions, chartCtx]);
 
   // Global Alt+A toggle and Escape close.
   useEffect(() => {
@@ -150,13 +176,21 @@ export function FloatingAiDock({ route }: { route: Route }) {
       setBusy(true);
       setError(null);
       const activeSym = (opts.symbol ?? symbol).toUpperCase();
-      const activeTf = opts.timeframe ?? timeframe;
+      const activeTf = (opts.timeframe ?? timeframe).toUpperCase();
+      const liveBarsForPair =
+        chartCtx &&
+        chartCtx.symbol === activeSym &&
+        chartCtx.timeframe === activeTf &&
+        chartCtx.bars.length >= 60
+          ? chartCtx.bars
+          : undefined;
       try {
         const res = await askTalyonAi({
           hub,
           signedIn: Boolean(user),
           symbol: activeSym,
           timeframe: activeTf,
+          ...(liveBarsForPair ? { bars: liveBarsForPair } : {}),
           ...(opts.prompt ? { prompt: opts.prompt } : {}),
           ...(opts.headline ? { headline: opts.headline } : {}),
           preferLocal: opts.preferLocal ?? engineMode === "local",
@@ -181,8 +215,39 @@ export function FloatingAiDock({ route }: { route: Route }) {
         setBusy(false);
       }
     },
-    [hub, user, symbol, timeframe, engineMode, live],
+    [hub, user, symbol, timeframe, engineMode, live, chartCtx],
   );
+
+  // Allow ChartPage's "Fast AI" button (or any screen) to open the drawer and route immediately.
+  useEffect(() => {
+    if (hidden) return;
+    return subscribeOpenFloatingAi((req) => {
+      setOpen(true);
+      if (req.autoRoute || req.prompt) {
+        const ctx = getActiveChartContext();
+        const targetSym = ctx?.symbol ?? symbol;
+        const targetTf = ctx?.timeframe ?? timeframe;
+        autoRoutedKeyRef.current = `${targetSym}:${targetTf}`;
+        void runQuery({
+          symbol: targetSym,
+          timeframe: targetTf,
+          ...(req.prompt ? { prompt: req.prompt } : {}),
+          preferLocal: true,
+        });
+      }
+    });
+  }, [hidden, symbol, timeframe, runQuery]);
+
+  // On /chart, opening the floating AI auto-routes the live chart candles immediately (<5 ms local WASM).
+  useEffect(() => {
+    if (!open || route.page !== "chart" || busy) return;
+    const key = `${symbol}:${timeframe}`;
+    if (autoRoutedKeyRef.current === key && latest?.symbol === symbol && latest?.timeframe === timeframe) return;
+    if (chartCtx && chartCtx.symbol === symbol && chartCtx.timeframe === timeframe && chartCtx.bars.length >= 60) {
+      autoRoutedKeyRef.current = key;
+      void runQuery({ symbol, timeframe, preferLocal: engineMode === "local" });
+    }
+  }, [open, route.page, symbol, timeframe, chartCtx, busy, latest, engineMode, runQuery]);
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -226,7 +291,11 @@ export function FloatingAiDock({ route }: { route: Route }) {
               <div className="ai-drawer-title-group">
                 <h2 className="ai-drawer-title">{aiLabel}</h2>
                 <span className={`ai-drawer-pill${edgeReady ? " is-live" : ""}`}>
-                  {edgeReady ? `${edgeVersion} · Edge ready` : `${edgeVersion} · Router`}
+                  {chartCtx && chartCtx.symbol === symbol && chartCtx.timeframe === timeframe && chartCtx.bars.length >= 60
+                    ? `Live chart · ${chartCtx.bars.length} bars`
+                    : edgeReady
+                      ? `${edgeVersion} · Edge ready`
+                      : `${edgeVersion} · Router`}
                 </span>
               </div>
               <div className="ai-drawer-head-actions">

@@ -169,6 +169,19 @@ pub fn route_local(
     equity: Option<f64>,
     free_margin: Option<f64>,
 ) -> LocalVerdict {
+    route_local_with_bars(site_url, hub_url, symbol, timeframe, prompt, equity, free_margin, None)
+}
+
+pub fn route_local_with_bars(
+    site_url: &str,
+    hub_url: &str,
+    symbol: &str,
+    timeframe: &str,
+    prompt: &str,
+    equity: Option<f64>,
+    free_margin: Option<f64>,
+    preloaded_bars: Option<&[super::markets::Bar]>,
+) -> LocalVerdict {
     let started = Instant::now();
     let sym = if symbol.trim().is_empty() {
         "XAUUSD".to_string()
@@ -184,7 +197,25 @@ pub fn route_local(
 
     ensure_booted(site_url, Some(&sym));
 
-    let bars = fetch_public_bars(hub_url, &sym, &tf);
+    let bars: Vec<Value> = match preloaded_bars {
+        Some(slice) if slice.len() >= 60 => {
+            let start = slice.len().saturating_sub(240);
+            slice[start..]
+                .iter()
+                .map(|b| {
+                    json!({
+                        "time": b.time,
+                        "open": b.open,
+                        "high": b.high,
+                        "low": b.low,
+                        "close": b.close,
+                        "volume": b.volume,
+                    })
+                })
+                .collect()
+        }
+        _ => fetch_public_bars(hub_url, &sym, &tf),
+    };
     let macro_out = call_edge(json!({
         "op": "evaluate_macro_regime",
         "input": {

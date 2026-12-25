@@ -19,10 +19,19 @@ struct RootView: View {
     var body: some View {
         VStack(spacing: 0) {
             if let offer = updater.offer { UpdateBanner(offer: offer) }
-            ZStack(alignment: .bottomTrailing) {
+            ZStack(alignment: tall == .compact ? .topTrailing : .bottomTrailing) {
                 tabs.id(colourBlind)
-                if tall != .compact {
-                    Button { quickAiOpen = true } label: {
+                Button { quickAiOpen = true } label: {
+                    if tall == .compact {
+                        Label("AI", systemImage: "sparkles")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Theme.accent)
+                            .foregroundStyle(Theme.onAccent)
+                            .clipShape(Capsule())
+                            .shadow(color: .black.opacity(0.28), radius: 6, y: 2)
+                    } else {
                         Label("Ask AI", systemImage: "sparkles")
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 14)
@@ -32,10 +41,11 @@ struct RootView: View {
                             .clipShape(Capsule())
                             .shadow(color: .black.opacity(0.28), radius: 8, y: 4)
                     }
-                    .padding(.trailing, 14)
-                    .padding(.bottom, 64)
-                    .accessibilityLabel("Open AI assistant")
                 }
+                .padding(.trailing, tall == .compact ? 64 : 14)
+                .padding(.top, tall == .compact ? 8 : 0)
+                .padding(.bottom, tall == .compact ? 0 : 64)
+                .accessibilityLabel("Open AI assistant")
             }
         }
         .background(Theme.background.ignoresSafeArea())

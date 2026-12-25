@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.DropdownMenuItem
@@ -476,6 +477,7 @@ fun ChartScreen(
     var showTradeSettings by remember { mutableStateOf(false) }
     var infoOpen by remember { mutableStateOf(false) }
     var readOpen by remember { mutableStateOf(false) }
+    var localAiOpen by remember { mutableStateOf(false) }
     val oneClick = parts.oneClick
     var attachProtection by remember { mutableStateOf(prefs.quickTradeProtection) }
     var quickChangeUnread by remember { mutableStateOf(prefs.quickTradeChangeUnread) }
@@ -1224,6 +1226,7 @@ fun ChartScreen(
                         },
                         ToolbarAction("Market data") { infoOpen = true },
                         ToolbarAction("What the chart is showing") { readOpen = true },
+                        ToolbarAction("Fast AI (on-device)") { localAiOpen = true },
                         ToolbarAction("Pine Studio") { onOpenPineStudio?.invoke(null) },
                         ToolbarAction("Ask your computer's AI") {
                             val hub = alertHub()
@@ -1410,6 +1413,32 @@ fun ChartScreen(
                             }
                             TextButton(onClick = { model.crosshair = null }) { Text("Done") }
                         }
+                    }
+                }
+                // Fast on-device AI trigger anchored top-right clear of the price axis and bottom trade bar.
+                Surface(
+                    onClick = { localAiOpen = true },
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+                    shadowElevation = 3.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = axisInset)
+                        .testTag("chart-fast-ai-button"),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.AutoAwesome,
+                            contentDescription = "Ask on-device AI",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text("AI", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
                 // Sell and Buy over the chart, bottom left, clear of the price
@@ -2476,6 +2505,32 @@ fun ChartScreen(
             }
         }
     }
+    if (localAiOpen) {
+        val chartBars = remember(model.symbol, model.timeframe, model.series.version) {
+            val n = model.series.size
+            val start = (n - 240).coerceAtLeast(0)
+            (start until n).map { i ->
+                val b = model.series.bar(i)
+                com.golddesk.mobile.engine.EdgeAiEngine.BarInput(
+                    time = b.time,
+                    open = b.open,
+                    high = b.high,
+                    low = b.low,
+                    close = b.close,
+                    volume = b.volume.toDouble(),
+                )
+            }
+        }
+        ChartLocalAiSheet(
+            symbol = model.symbol,
+            timeframe = model.timeframe,
+            bars = chartBars,
+            digits = model.spec.digits,
+            equity = session.state?.equity,
+            freeMargin = session.state?.marginFree,
+            onDismiss = { localAiOpen = false },
+        )
+    }
     if (footprintOpen) com.golddesk.mobile.orderflow.BarInspectorSheet(model, orderFlow, onDismiss = { footprintOpen = false })
     if (assistantOpen && assistantNav != null) AssistantSheet(
         session, prefs,
@@ -2488,6 +2543,127 @@ fun ChartScreen(
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 TicketSheet(session = session, symbol = model.symbol, prefill = t, defaults = tradeDefaults, presetStops = attachProtection, onRiskPctChanged = { prefs.riskPct = it }, onDone = { ticket = null }, onError = onError, onInfo = onInfo)
             }
+        }
+    }
+}
+
+/** Fast 100% on-device local AI bottom sheet launched directly over the Chart without leaving it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChartLocalAiSheet(
+    symbol: String,
+    timeframe: String,
+    bars: List<com.golddesk.mobile.engine.EdgeAiEngine.BarInput>,
+    digits: Int,
+    equity: Double?,
+    freeMargin: Double?,
+    onDismiss: () -> Unit,
+) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var prompt by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var verdict by remember { mutableStateOf<com.golddesk.mobile.engine.EdgeAiEngine.LocalRoutedVerdict?>(null) }
+
+    fun runLocal(q: String) {
+        scope.launch {
+            busy = true
+            error = null
+            runCatching {
+                com.golddesk.mobile.engine.EdgeAiEngine.routeOnDevice(
+                    context = ctx,
+                    symbol = symbol,
+                    timeframe = timeframe,
+                    bars = bars,
+                    prompt = q,
+                    equity = equity,
+                    freeMargin = freeMargin,
+                )
+            }.onSuccess { verdict = it }
+                .onFailure { error = it.message ?: "Local AI could not run on this device." }
+            busy = false
+        }
+    }
+
+    LaunchedEffect(symbol, timeframe, bars.size) {
+        runLocal("")
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("On-Device AI · $symbol $timeframe", style = MaterialTheme.typography.titleMedium)
+                Text("${bars.size} live bars", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (busy && verdict == null) {
+                Text("Running local Nexus-MoE & Margin Shield…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            error?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            verdict?.let { v ->
+                val glyph = when (v.action.uppercase()) {
+                    "BUY" -> "▲ BUY"
+                    "SELL" -> "▼ SELL"
+                    else -> "● WAIT"
+                }
+                val actionColor = when (v.action.uppercase()) {
+                    "BUY" -> ProfitGreen
+                    "SELL" -> LossRed
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+                Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("$glyph · ${(v.confidence * 100).toInt()}%", style = MaterialTheme.typography.titleMedium, color = actionColor)
+                            Text("On-device · ${v.latencyMs} ms", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text("Expert: ${v.primaryExpert} · Track: ${v.track}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Margin Shield: ${v.marginStatus} — ${v.marginNote}", style = MaterialTheme.typography.bodySmall)
+                        Text("Macro ${v.macroLabel} · Tilt ${v.tiltLabel} · Tail ${v.tailLabel} · Exec ${v.execLabel}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        v.newsLabel?.let {
+                            Text("NewsPulse v2: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        if (v.entry != null && v.stopLoss != null && v.takeProfit != null) {
+                            Text(
+                                String.format(Locale.US, "Entry %,.${digits}f · SL %,.${digits}f · TP %,.${digits}f (1.75R)", v.entry, v.stopLoss, v.takeProfit),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                        Text(v.answer, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = prompt,
+                    onValueChange = { prompt = it },
+                    placeholder = { Text("Ask about $symbol, a headline, or risk…") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    onClick = {
+                        val q = prompt.trim()
+                        prompt = ""
+                        runLocal(q)
+                    },
+                    enabled = !busy,
+                ) { Text("Ask") }
+            }
+            Text(
+                "AI analysis is educational and probabilistic, not financial advice. Always verify stops, sizing, and broker margin before trading.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

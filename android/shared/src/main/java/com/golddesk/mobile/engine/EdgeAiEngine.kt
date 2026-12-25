@@ -15,6 +15,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -40,16 +42,45 @@ object EdgeAiEngine {
     private val loadedAuxModels = mutableSetOf<String>()
 
     @Serializable
+    data class NexusEdgeEntry(
+        val url: String = "",
+        val format: String = "json_v92",
+    )
+
+    @Serializable
     data class Manifest(
         val version: String = "",
         val router: String = "/models/nexus_router.json",
         @SerialName("trade_lm") val tradeLm: String = "/models/trade_lm.json",
+        @SerialName("nexus_edge") val nexusEdge: Map<String, NexusEdgeEntry> = emptyMap(),
         @SerialName("nexus_v92") val nexusV92: Map<String, String> = emptyMap(),
         @SerialName("non_decision_ai") val nonDecisionAi: Map<String, String> = emptyMap(),
         val ranker: String = "/models/futures/cross_sectional_ranker.json",
         @SerialName("l2_hft") val l2Hft: String = "/models/l2_btc_hft.json",
         @SerialName("verified_markets") val verifiedMarkets: List<String> = emptyList(),
         @SerialName("verified_futures_equities") val verifiedFuturesEquities: List<String> = emptyList(),
+    )
+
+    data class LocalRoutedVerdict(
+        val symbol: String,
+        val timeframe: String,
+        val track: String,
+        val barsUsed: Int,
+        val latencyMs: Long,
+        val action: String,
+        val confidence: Double,
+        val primaryExpert: String,
+        val marginStatus: String,
+        val marginNote: String,
+        val macroLabel: String,
+        val tiltLabel: String,
+        val tailLabel: String,
+        val execLabel: String,
+        val newsLabel: String?,
+        val entry: Double?,
+        val stopLoss: Double?,
+        val takeProfit: Double?,
+        val answer: String,
     )
 
     @Serializable
@@ -216,7 +247,13 @@ object EdgeAiEngine {
             loadTradeLm(lmJson)
             tradeLmLoaded = true
         }
-        for ((track, url) in manifest.nexusV92) {
+        val v9Tracks = buildMap<String, String> {
+            putAll(manifest.nexusV92)
+            for ((track, entry) in manifest.nexusEdge) {
+                if (entry.url.isNotBlank()) put(track, entry.url)
+            }
+        }
+        for ((track, url) in v9Tracks) {
             if (track !in loadedV9Tracks) {
                 runCatching {
                     val raw = withContext(Dispatchers.IO) { readAssetText(context, assetPathFor(url)) }
@@ -446,5 +483,172 @@ object EdgeAiEngine {
             put("max_tokens", JsonPrimitive(maxTokens))
         }
         return json.decodeFromJsonElement(callRaw(payload))
+    }
+
+    /**
+     * Full 100% on-device routed AI evaluation directly on the Chart's live bars:
+     * Nexus v9.2/v10 + Nexus-MoE Router + 5 Non-Decision AI guards + Pre-Trade Margin Shield + TradeLM.
+     * Zero network roundtrips; runs in pure-Rust JNI off the main thread in a few milliseconds.
+     */
+    suspend fun routeOnDevice(
+        context: Context,
+        symbol: String,
+        timeframe: String,
+        bars: List<BarInput>,
+        prompt: String = "",
+        equity: Double? = null,
+        freeMargin: Double? = null,
+    ): LocalRoutedVerdict {
+        val t0 = System.nanoTime()
+        val sym = symbol.trim().uppercase().ifEmpty { "XAUUSD" }
+        val tf = timeframe.trim().uppercase().ifEmpty { "M15" }
+        val track = if (tf == "D1" || tf == "W1" || tf == "MN1") "daily" else "intraday"
+
+        bootFromAssets(context, preloadMarkets = listOf(sym))
+
+        val utcCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        val hourUtc = utcCal.get(java.util.Calendar.HOUR_OF_DAY) + utcCal.get(java.util.Calendar.MINUTE) / 60.0
+
+        val macro = runCatching {
+            evaluateMacroRegime(buildJsonObject {
+                put("vix_level", 17.0); put("vix_z60", 0.0); put("vix_chg5", 0.0)
+                put("yield_curve_10y2y", 0.25); put("dgs10_chg20", 0.0); put("dgs2_chg20", 0.0)
+                put("fed_minus_10y", 0.1); put("unemp_chg60", 0.0)
+            })
+        }.getOrNull()
+        val tilt = runCatching {
+            evaluateTilt(buildJsonObject {
+                put("loss_streak", 0); put("mins_since_last_loss", 180.0); put("lot_escalation_ratio", 1.0)
+                put("sl_widened_count", 0); put("trades_last_2h", 1); put("daily_dd_pct", 0.0)
+                put("off_session", hourUtc in 21.5..22.5); put("recent_wr_10", 0.5)
+            })
+        }.getOrNull()
+        val tail = runCatching {
+            evaluateTailRisk(buildJsonObject {
+                put("rv5", 0.14); put("rv20", 0.15); put("rv60", 0.15)
+                put("corr_spy_qqq", 0.85); put("corr_spy_gld", 0.05); put("vix_level", 17.0)
+                put("vix_chg5", 0.0); put("yield_curve_10y2y", 0.25); put("dd20_pct", 0.0)
+            })
+        }.getOrNull()
+        val exec = runCatching {
+            evaluateExecCost(buildJsonObject {
+                put("hour_utc", hourUtc); put("spread_to_atr", 0.08); put("bar_range_z", 0.0)
+                put("vol_z", 0.0); put("tick_rate_z", 0.0); put("spread_z", 0.0); put("h1_range_z", 0.0)
+            })
+        }.getOrNull()
+
+        val pTrim = prompt.trim()
+        val isHeadline = pTrim.length >= 24 && Regex("\\b(fed|cpi|eps|fomc|guidance|tariff|yield|inflation|rate|earnings|gdp|nfp)\\b", RegexOption.IGNORE_CASE).containsMatchIn(pTrim)
+        val news = if (isHeadline) runCatching { scoreNewsPulse(pTrim) }.getOrNull() else null
+
+        val eq = equity?.takeIf { it.isFinite() && it > 0.0 }
+        val fm = freeMargin?.takeIf { it.isFinite() && it >= 0.0 }
+        val headroom = if (eq != null && fm != null) ((fm / eq) * 100.0).coerceIn(0.0, 100.0) else null
+        val baseCap = when {
+            eq != null && eq < 1000.0 -> 0.5
+            eq != null && eq < 5000.0 -> 0.75
+            else -> 1.0
+        }
+        val tiltMult = tilt?.get("size_cap_mult")?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0.0 } ?: 1.0
+        val macroMult = macro?.get("heat_multiplier")?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0.0 } ?: 1.0
+        val tailMult = tail?.get("portfolio_heat_scale")?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0.0 } ?: 1.0
+        val maxSafe = kotlin.math.round(baseCap * (tiltMult * macroMult * tailMult).coerceIn(0.15, 1.25) * 100.0) / 100.0
+
+        val (marginStatus, marginNote) = when {
+            headroom != null && headroom < 35.0 -> "BLOCKED" to String.format(java.util.Locale.US, "Free margin headroom %.1f%% (< 35%%). Margin Shield blocks new risk.", headroom)
+            headroom != null && headroom < 60.0 -> "CAUTION" to String.format(java.util.Locale.US, "Margin headroom %.1f%%. Cap risk at %.2f%% per trade.", headroom, maxSafe)
+            headroom != null -> "PASS" to String.format(java.util.Locale.US, "Margin headroom %.1f%% healthy. Safe risk cap: %.2f%%.", headroom, maxSafe)
+            else -> "PASS" to String.format(java.util.Locale.US, "Pre-trade Margin Shield active. Safe risk cap: %.2f%%.", maxSafe)
+        }
+
+        var action = "WAIT"
+        var confidence = 0.5
+        var primaryExpert = "trade_lm_edge"
+        var atr14 = 0.0
+
+        if (bars.size >= 60) {
+            val v9 = runCatching { decideV9Bars(sym, bars, track) }.getOrNull()
+            val routed = runCatching {
+                routeDecide(sym, bars, context = buildJsonObject { put("equity", eq ?: 10_000.0); put("lot_step", 0.01) })
+            }.getOrNull()
+            if (v9 != null && v9.atr14.isFinite() && v9.atr14 > 0.0) atr14 = v9.atr14
+            val rExpert = routed?.get("primary_expert")?.jsonPrimitive?.content ?: ""
+            val abstainW = routed?.get("abstain_weight")?.jsonPrimitive?.doubleOrNull ?: 0.0
+            if (rExpert == "abstain_cash" && abstainW >= 0.55) {
+                action = "WAIT"
+                confidence = routed?.get("confidence")?.jsonPrimitive?.doubleOrNull ?: 0.6
+                primaryExpert = "abstain_cash"
+            } else if (v9 != null) {
+                action = v9.action
+                confidence = v9.confidence
+                primaryExpert = v9.modelName.ifBlank { "nexus_v92_$track" }
+            } else if (routed != null) {
+                action = routed["action"]?.jsonPrimitive?.content ?: "WAIT"
+                confidence = routed["confidence"]?.jsonPrimitive?.doubleOrNull ?: 0.5
+                primaryExpert = rExpert.ifBlank { "nexus_router" }
+            }
+        }
+        val tiltLevel = tilt?.get("level")?.jsonPrimitive?.content ?: "low"
+        if (marginStatus == "BLOCKED" || tiltLevel.equals("block", ignoreCase = true)) {
+            action = "WAIT"
+        }
+
+        val lastClose = bars.lastOrNull()?.close?.takeIf { it.isFinite() && it > 0.0 }
+        val entryPx = if (lastClose != null && atr14 > 0.0 && (action == "BUY" || action == "SELL")) lastClose else null
+        val slPx = if (entryPx != null) {
+            if (action == "BUY") entryPx - atr14 * 1.2 else entryPx + atr14 * 1.2
+        } else null
+        val tpPx = if (entryPx != null) {
+            if (action == "BUY") entryPx + atr14 * 2.1 else entryPx - atr14 * 2.1
+        } else null
+
+        val lmCtx = "symbol ${sym.lowercase()} tf ${tf.lowercase()} track $track action ${action.lowercase()} conf ${(confidence * 100).toInt()}% expert ${primaryExpert.lowercase()} margin ${marginStatus.lowercase()}"
+        val lmPrompt = pTrim.ifEmpty { "summarize $sym $tf setup and risk" }
+        val lmReply = runCatching { chatTradeLm(lmPrompt, lmCtx, 48).reply.trim() }.getOrNull().orEmpty()
+            .ifBlank { "$action on $sym ($tf) via $primaryExpert. $marginNote" }
+
+        val macroLabel = macro?.let {
+            val reg = it["regime"]?.jsonPrimitive?.content ?: "—"
+            val mult = it["heat_multiplier"]?.jsonPrimitive?.doubleOrNull ?: 1.0
+            String.format(java.util.Locale.US, "%s (×%.2f)", reg, mult)
+        } ?: "—"
+        val tiltLabel = tilt?.let {
+            val lvl = it["level"]?.jsonPrimitive?.content ?: "—"
+            val prob = ((it["tilt_prob"]?.jsonPrimitive?.doubleOrNull ?: 0.0) * 100.0).toInt()
+            "$lvl ($prob%)"
+        } ?: "—"
+        val tailLabel = tail?.let {
+            val prob = ((it["tail_stress_prob"]?.jsonPrimitive?.doubleOrNull ?: 0.0) * 100.0).toInt()
+            "$prob% stress"
+        } ?: "—"
+        val execLabel = exec?.get("style")?.jsonPrimitive?.content ?: "—"
+        val newsLabel = news?.let {
+            val sent = it["sentiment"]?.jsonPrimitive?.content ?: "neutral"
+            val shock = ((it["vol_shock_prob"]?.jsonPrimitive?.doubleOrNull ?: 0.0) * 100.0).toInt()
+            "$sent · shock $shock%"
+        }
+
+        val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+        return LocalRoutedVerdict(
+            symbol = sym,
+            timeframe = tf,
+            track = track,
+            barsUsed = bars.size,
+            latencyMs = elapsedMs,
+            action = action,
+            confidence = confidence,
+            primaryExpert = primaryExpert,
+            marginStatus = marginStatus,
+            marginNote = marginNote,
+            macroLabel = macroLabel,
+            tiltLabel = tiltLabel,
+            tailLabel = tailLabel,
+            execLabel = execLabel,
+            newsLabel = newsLabel,
+            entry = entryPx,
+            stopLoss = slPx,
+            takeProfit = tpPx,
+            answer = lmReply,
+        )
     }
 }

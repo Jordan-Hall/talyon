@@ -7,6 +7,7 @@ import { groupResultWords, runGroup } from "../trading/groups";
 import { MergedTrades } from "../trading/MergedTrades";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
+import { publishActiveChartContext, requestOpenFloatingAi } from "../ai/talyon-ai";
 import type { Hub } from "../api/hub";
 import { liveQuote as livePublicQuote } from "../api/anonPaper";
 import { subscribePublicTicks, type PaperSymbolQuote } from "../api/paper";
@@ -677,6 +678,23 @@ export function ChartPage() {
     [source],
   );
   const bars = liveBars ?? (chartBars.state === "ready" ? chartBars.value : []);
+
+  // Publish live chart candles to the on-device AI facade so opening Fast AI on /chart runs in <5 ms with zero HTTP fetch.
+  useEffect(() => {
+    publishActiveChartContext({
+      symbol,
+      timeframe,
+      bars: bars.map((b) => ({
+        time: b.time,
+        open: b.open,
+        high: b.high,
+        low: b.low,
+        close: b.close,
+        volume: 0,
+      })),
+    });
+  }, [symbol, timeframe, bars]);
+  useEffect(() => () => publishActiveChartContext(null), []);
 
   // Phase 2: Multi-Chart Linked Workspace, Cmd/Ctrl+K Palette & Brand-Scoped Shareable Views
   const [layout, setLayout] = useState<ChartLayoutId>(() => keptCharts()?.layout ?? "1");
@@ -1393,6 +1411,14 @@ export function ChartPage() {
           onClick={() => setRightDock((d) => (d === "scanner" ? "none" : "scanner"))}
         >
           Scanner
+        </button>
+        <button
+          type="button"
+          className="uc-chip uc-chip-primary"
+          title="Instant on-device local AI on this chart's live candles (Alt+A)"
+          onClick={() => requestOpenFloatingAi({ autoRoute: true })}
+        >
+          Fast AI
         </button>
         {user && (
           <button

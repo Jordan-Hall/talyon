@@ -24,6 +24,56 @@ import {
 export const AI_DISCLAIMER =
   "AI analysis is educational and probabilistic, not financial advice. Always verify stops, sizing, and broker margin before trading.";
 
+export interface ActiveChartContext {
+  symbol: string;
+  timeframe: string;
+  bars: EdgeAiBar[];
+}
+
+export interface OpenFloatingAiRequest {
+  autoRoute?: boolean;
+  prompt?: string;
+}
+
+let currentChartContext: ActiveChartContext | null = null;
+const chartContextListeners = new Set<(ctx: ActiveChartContext | null) => void>();
+const openFloatingAiListeners = new Set<(req: OpenFloatingAiRequest) => void>();
+
+/** Published by ChartPage so FloatingAiDock can run <5 ms zero-fetch local WASM inference on live candles. */
+export function publishActiveChartContext(ctx: ActiveChartContext | null): void {
+  currentChartContext = ctx
+    ? {
+        symbol: ctx.symbol.trim().toUpperCase(),
+        timeframe: ctx.timeframe.trim().toUpperCase(),
+        bars: ctx.bars,
+      }
+    : null;
+  for (const fn of chartContextListeners) fn(currentChartContext);
+}
+
+export function getActiveChartContext(): ActiveChartContext | null {
+  return currentChartContext;
+}
+
+export function subscribeActiveChartContext(fn: (ctx: ActiveChartContext | null) => void): () => void {
+  chartContextListeners.add(fn);
+  return () => {
+    chartContextListeners.delete(fn);
+  };
+}
+
+/** Open the always-available FloatingAiDock from any toolbar (e.g., Chart page "Fast AI" button). */
+export function requestOpenFloatingAi(req: OpenFloatingAiRequest = {}): void {
+  for (const fn of openFloatingAiListeners) fn(req);
+}
+
+export function subscribeOpenFloatingAi(fn: (req: OpenFloatingAiRequest) => void): () => void {
+  openFloatingAiListeners.add(fn);
+  return () => {
+    openFloatingAiListeners.delete(fn);
+  };
+}
+
 export interface AiAccountSnapshot {
   equity?: number | null;
   freeMargin?: number | null;
@@ -445,10 +495,17 @@ export async function askTalyonAi(input: AskTalyonAiInput): Promise<RoutedAiResp
 
   if (useLocal) {
     try {
+      const liveChartBars =
+        currentChartContext &&
+        currentChartContext.symbol === symbol &&
+        currentChartContext.timeframe === tf &&
+        currentChartContext.bars.length >= 60
+          ? currentChartContext.bars
+          : null;
       const bars =
         input.bars && input.bars.length >= 60
           ? input.bars
-          : await fetchBarsForLocalAi(input.hub, input.signedIn, symbol, tf);
+          : liveChartBars ?? (await fetchBarsForLocalAi(input.hub, input.signedIn, symbol, tf));
       return await runOnDeviceRoute({
         symbol,
         tf,

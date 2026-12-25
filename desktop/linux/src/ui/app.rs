@@ -240,10 +240,11 @@ fn open(gtk_app: &adw::Application, root: PathBuf) {
     top.pack_end(&find);
     let ask_ai = named(
         gtk::Button::with_label("Ask AI"),
-        "Open Ask AI router (Alt+A)",
+        "Open instant on-device AI over the current chart (Alt+A)",
     );
     ask_ai.add_css_class("suggested-action");
-    ask_ai.connect_clicked(|_| app().go("/ai"));
+    let ask_ai_btn = ask_ai.clone();
+    ask_ai.connect_clicked(move |btn| show_quick_ai_popover(btn));
     top.pack_end(&ask_ai);
     let right = adw::ToolbarView::new();
     right.add_top_bar(&top);
@@ -310,6 +311,14 @@ fn open(gtk_app: &adw::Application, root: PathBuf) {
             })),
         ));
     }
+    let ask_shortcut_btn = ask_ai_btn.clone();
+    keys.add_shortcut(gtk::Shortcut::new(
+        gtk::ShortcutTrigger::parse_string("<Alt>a"),
+        Some(gtk::CallbackAction::new(move |_, _| {
+            show_quick_ai_popover(&ask_shortcut_btn);
+            glib::Propagation::Stop
+        })),
+    ));
     window.add_controller(keys);
     chart_window::keys(&window);
     window.connect_close_request(|_| {
@@ -738,6 +747,165 @@ impl App {
             .status()
             .is_some_and(|s| s.link == Link::Connected)
     }
+}
+
+/// Fast non-navigating on-device local AI popover right over the Chart (and every other page).
+fn show_quick_ai_popover(anchor: &gtk::Button) {
+    let pop = gtk::Popover::new();
+    pop.set_parent(anchor);
+    pop.set_has_arrow(true);
+
+    let chart_ctx = super::chart_page::active_chart_context();
+    let initial_sym = chart_ctx
+        .as_ref()
+        .map(|(s, _, _)| s.clone())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "XAUUSD".to_string());
+    let initial_tf = chart_ctx
+        .as_ref()
+        .map(|(_, t, _)| t.clone())
+        .filter(|t| matches!(t.as_str(), "M5" | "M15" | "H1" | "H4" | "D1"))
+        .unwrap_or_else(|| "M15".to_string());
+    let live_bars_rc = Rc::new(chart_ctx);
+
+    let sym = gtk::Entry::new();
+    sym.set_text(&initial_sym);
+    sym.set_width_chars(10);
+    let tf_val = Rc::new(RefCell::new(initial_tf.clone()));
+    let tf_ref = tf_val.clone();
+    let tf = pick(
+        "Timeframe",
+        &[("M5", "M5"), ("M15", "M15"), ("H1", "H1"), ("H4", "H4"), ("D1", "D1")],
+        &initial_tf,
+        move |v| {
+            tf_ref.replace(v.to_string());
+        },
+    );
+    let ask = gtk::Entry::new();
+    ask.set_placeholder_text(Some("Ask about this chart, a headline, or risk…"));
+    ask.set_hexpand(true);
+
+    let out = column(6);
+    out.append(&quiet("Running instant on-device local AI…"));
+
+    let go = gtk::Button::with_label("Route Local");
+    go.add_css_class("suggested-action");
+
+    let run_query: Rc<dyn Fn(String)> = {
+        let (sym_c, tf_c, out_c, go_c, bars_c) = (
+            sym.clone(),
+            tf_val.clone(),
+            out.clone(),
+            go.clone(),
+            live_bars_rc.clone(),
+        );
+        Rc::new(move |q: String| {
+            let s = sym_c.text().to_string();
+            let t = tf_c.borrow().clone();
+            let d = super::accounts::app_desk();
+            let site_url = d.0.brand.website_url.clone();
+            let hub_url = d.0.base.clone();
+            let now = app().desk.now();
+            let eq = now.as_ref().map(|x| x.state.equity);
+            let fm = now.as_ref().map(|x| x.state.margin_free);
+            let preloaded = bars_c.as_ref().as_ref().and_then(|(cs, ct, cb)| {
+                if cs.eq_ignore_ascii_case(s.trim()) && ct.eq_ignore_ascii_case(t.trim()) && cb.len() >= 60 {
+                    Some(cb.clone())
+                } else {
+                    None
+                }
+            });
+            let bar_count = preloaded.as_ref().map_or(0, Vec::len);
+            go_c.set_sensitive(false);
+            go_c.set_label("Routing…");
+            let (go_d, out_d) = (go_c.clone(), out_c.clone());
+            work(
+                move || {
+                    Ok::<_, String>(crate::core::local_ai::route_local_with_bars(
+                        &site_url,
+                        &hub_url,
+                        &s,
+                        &t,
+                        &q,
+                        eq,
+                        fm,
+                        preloaded.as_deref(),
+                    ))
+                },
+                move |res| {
+                    go_d.set_sensitive(true);
+                    go_d.set_label("Route Local");
+                    clear(&out_d);
+                    match res {
+                        Ok(v) => {
+                            let glyph = match v.action.as_str() {
+                                "BUY" => "▲ BUY",
+                                "SELL" => "▼ SELL",
+                                _ => "● WAIT",
+                            };
+                            let src = if bar_count >= 60 {
+                                format!("On-device Local · {bar_count} live chart bars")
+                            } else {
+                                "On-device Local".to_string()
+                            };
+                            out_d.append(&strong(&format!(
+                                "{glyph} · {:.0}% ({} {} · {})",
+                                v.confidence * 100.0,
+                                v.symbol,
+                                v.timeframe,
+                                v.expert
+                            )));
+                            out_d.append(&quiet(&format!(
+                                "{src} · {} ms · Margin Shield: {} — {}",
+                                v.latency_ms, v.margin_status, v.margin_note
+                            )));
+                            out_d.append(&quiet(&v.guards_line));
+                            out_d.append(&text(&v.answer));
+                        }
+                        Err(e) => problem(&e),
+                    }
+                },
+            );
+        })
+    };
+
+    let run_click = run_query.clone();
+    let ask_click = ask.clone();
+    go.connect_clicked(move |_| {
+        let q = ask_click.text().to_string();
+        ask_click.set_text("");
+        run_click(q);
+    });
+    let run_enter = run_query.clone();
+    ask.connect_activate(move |e| {
+        let q = e.text().to_string();
+        e.set_text("");
+        run_enter(q);
+    });
+
+    let full = gtk::Button::with_label("Open full AI Desk");
+    let pop_close = pop.clone();
+    full.connect_clicked(move |_| {
+        pop_close.popdown();
+        app().go("/ai");
+    });
+
+    let header = strong(&format!("{} AI (On-Device)", app().desk.brand.name));
+    let controls = line(&[&sym, &tf, &go]);
+    let body = stack(8, &[&header, &controls, &ask, &out, &full]);
+    body.set_margin_top(10);
+    body.set_margin_bottom(10);
+    body.set_margin_start(12);
+    body.set_margin_end(12);
+    body.set_width_request(400);
+    pop.set_child(Some(&body));
+
+    let pop_unparent = pop.clone();
+    pop.connect_closed(move |_| {
+        pop_unparent.unparent();
+    });
+    pop.popup();
+    run_query(String::new());
 }
 
 /// Icon themes have no chart, so that one is drawn: two candles.

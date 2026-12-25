@@ -18,16 +18,38 @@ vi.mock("../trading/desk", () => ({
     },
   }),
 }));
-vi.mock("../ai/talyon-ai", () => ({
-  AI_DISCLAIMER: "Educational only.",
-  prewarmTalyonAi: vi.fn(async () => ({
-    manifest: { version: "talyon-ai-v9.2-open-2026-12" },
-    routerLoaded: true,
-    tradeLmLoaded: true,
-  })),
-  askTalyonAi: mockAsk,
-}));
+vi.mock("../ai/talyon-ai", () => {
+  let ctx: { symbol: string; timeframe: string; bars: Array<{ time: number; open: number; high: number; low: number; close: number; volume: number }> } | null = null;
+  const ctxListeners = new Set<(c: typeof ctx) => void>();
+  const openListeners = new Set<(req: { autoRoute?: boolean; prompt?: string }) => void>();
+  return {
+    AI_DISCLAIMER: "Educational only.",
+    prewarmTalyonAi: vi.fn(async () => ({
+      manifest: { version: "talyon-ai-v9.2-open-2026-12" },
+      routerLoaded: true,
+      tradeLmLoaded: true,
+    })),
+    askTalyonAi: mockAsk,
+    getActiveChartContext: () => ctx,
+    publishActiveChartContext: (next: typeof ctx) => {
+      ctx = next;
+      for (const fn of ctxListeners) fn(ctx);
+    },
+    subscribeActiveChartContext: (fn: (c: typeof ctx) => void) => {
+      ctxListeners.add(fn);
+      return () => ctxListeners.delete(fn);
+    },
+    requestOpenFloatingAi: (req: { autoRoute?: boolean; prompt?: string } = {}) => {
+      for (const fn of openListeners) fn(req);
+    },
+    subscribeOpenFloatingAi: (fn: (req: { autoRoute?: boolean; prompt?: string }) => void) => {
+      openListeners.add(fn);
+      return () => openListeners.delete(fn);
+    },
+  };
+});
 
+import { publishActiveChartContext, requestOpenFloatingAi } from "../ai/talyon-ai";
 import { FloatingAiDock } from "./FloatingAiDock";
 
 describe("FloatingAiDock", () => {
@@ -73,7 +95,27 @@ describe("FloatingAiDock", () => {
   });
 
   afterEach(() => {
+    publishActiveChartContext(null);
     cleanup();
+  });
+
+  it("auto-routes live chart candles immediately when opened from the Chart page Fast AI trigger", async () => {
+    const liveBars = Array.from({ length: 65 }, (_, i) => ({
+      time: 1730000000 + i * 900,
+      open: 100 + i,
+      high: 102 + i,
+      low: 99 + i,
+      close: 101 + i,
+      volume: 100,
+    }));
+    publishActiveChartContext({ symbol: "XAUUSD", timeframe: "M15", bars: liveBars });
+    render(<FloatingAiDock route={{ page: "chart" }} />);
+
+    requestOpenFloatingAi({ autoRoute: true });
+
+    await waitFor(() => expect(mockAsk).toHaveBeenCalledTimes(1));
+    expect(mockAsk.mock.calls[0]?.[0]?.bars).toHaveLength(65);
+    expect(screen.getByText(/Live chart · 65 bars/)).toBeTruthy();
   });
 
   it("is hidden on the full /ai page and visible on other screens", () => {

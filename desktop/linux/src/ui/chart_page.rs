@@ -113,6 +113,14 @@ pub fn all_open() -> Vec<Rc<Pane>> {
     })
 }
 
+/// Active chart's symbol, timeframe, and already-loaded live candles for zero-fetch on-device AI.
+pub fn active_chart_context() -> Option<(String, String, Vec<Bar>)> {
+    let first = all_open().into_iter().next()?;
+    let saved = first.saved();
+    let bars = first.s.borrow().all.clone();
+    Some((saved.symbol, saved.timeframe, bars))
+}
+
 /// Has the account send prices for every chart there is.
 pub fn watch_all() {
     let a = app();

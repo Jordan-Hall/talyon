@@ -62,6 +62,9 @@ public sealed partial class ChartPane : UserControl
     public string Symbol { get; private set; } = DesktopState.DefaultSymbol;
     public string Timeframe { get; private set; } = Timeframes.Default;
 
+    /// <summary>Live candles currently loaded on this chart, for zero-fetch on-device AI.</summary>
+    public IReadOnlyList<Bar> LoadedBars => _bars;
+
     /// <summary>The live price of this chart's market, when one has arrived.</summary>
     public Quote? LatestQuote => _quote;
     public int Digits => _digits;

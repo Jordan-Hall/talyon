@@ -6,6 +6,7 @@ import {
   detectSymbolInText,
   looksLikeHeadline,
   normalizeTfAndTrack,
+  publishActiveChartContext,
 } from "./talyon-ai";
 
 vi.mock("../wasm/edge-ai", () => ({
@@ -94,6 +95,34 @@ vi.mock("../wasm/edge-ai", () => ({
 describe("talyon-ai unified facade", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    publishActiveChartContext(null);
+  });
+
+  it("reuses published active chart candles with zero network fetch on the Chart page", async () => {
+    const hub = new Hub("tfg");
+    const barsSpy = vi.spyOn(hub, "bars");
+    const pubSpy = vi.spyOn(hub, "publicBars");
+    const chartBars = Array.from({ length: 70 }, (_, i) => ({
+      time: 1730000000 + i * 900,
+      open: 2600 + i * 0.5,
+      high: 2602 + i * 0.5,
+      low: 2599 + i * 0.5,
+      close: 2601 + i * 0.5,
+      volume: 500,
+    }));
+    publishActiveChartContext({ symbol: "XAUUSD", timeframe: "M15", bars: chartBars });
+
+    const res = await askTalyonAi({
+      hub,
+      signedIn: true,
+      symbol: "XAUUSD",
+      timeframe: "M15",
+    });
+
+    expect(res.source).toBe("on-device-wasm");
+    expect(res.bars_used).toBe(70);
+    expect(barsSpy).not.toHaveBeenCalled();
+    expect(pubSpy).not.toHaveBeenCalled();
   });
 
   it("detects symbols and maps M1-H4 to intraday and D1/W1 to daily", () => {
