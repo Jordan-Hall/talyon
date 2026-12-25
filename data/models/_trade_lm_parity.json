@@ -1,0 +1,113 @@
+{
+  "version": 9,
+  "cases": [
+    {
+      "prompt": "state sym xauusd stance leanbuy blocked no unseen calendar announcements headlines act",
+      "token_ids": [
+        413,
+        412,
+        1621,
+        327,
+        762,
+        328,
+        479,
+        234,
+        197,
+        725,
+        739,
+        488
+      ],
+      "expected_id": 309,
+      "expected_piece": "~fetch",
+      "expected_prob": 0.999978
+    },
+    {
+      "prompt": "q lxmn revenue +41% ocf +$95m but sbc $138m owner fcf negative dilution +9% debt wall $1.7b earnings 5w verdict a",
+      "token_ids": [
+        76,
+        94,
+        24,
+        13,
+        14,
+        199,
+        1396,
+        1030,
+        1318,
+        1212,
+        172,
+        1028,
+        1305,
+        1247,
+        212,
+        297,
+        315,
+        446,
+        1649,
+        276,
+        456,
+        1355,
+        1798,
+        178,
+        1031,
+        112,
+        46
+      ],
+      "expected_id": 204,
+      "expected_piece": "~bearish",
+      "expected_prob": 0.99999
+    },
+    {
+      "prompt": "q future futz7 contango price +3.1% open interest dropped -8.2% funding crowded 94th pct weak basis verdict a",
+      "token_ids": [
+        76,
+        261,
+        260,
+        26,
+        34,
+        259,
+        209,
+        1411,
+        128,
+        169,
+        712,
+        1470,
+        429,
+        334,
+        498,
+        1802,
+        713,
+        400,
+        266,
+        112,
+        46
+      ],
+      "expected_id": 312,
+      "expected_piece": "~caution_fade",
+      "expected_prob": 0.999964
+    },
+    {
+      "prompt": "q equity $85 min lot 0.01 atomic 0.01 requested 50% partial 0.005 lots action a",
+      "token_ids": [
+        76,
+        310,
+        1218,
+        32,
+        222,
+        145,
+        536,
+        501,
+        536,
+        395,
+        607,
+        283,
+        1087,
+        641,
+        162,
+        46
+      ],
+      "expected_id": 669,
+      "expected_piece": "~reject_split_keep_atomic",
+      "expected_prob": 0.999982
+    }
+  ]
+}
