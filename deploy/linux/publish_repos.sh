@@ -28,7 +28,9 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 echo "==> Publishing self-hosted Linux repositories (APT, RPM/DNF, Pacman, Universal) v${VERSION} -> ${SERVER}"
 
 sed "s|https://api.talyon.example/pkg|$REPO_URL|g; s|https://talyon.example|$WEB_URL|g; s/\r\$//" "$ROOT/deploy/linux/install.sh" | ssh "$SERVER" "cat > /tmp/tfg-install.sh"
-tar -C "$APP_DIR" -czf - talyon-desktop brand.json brand-logo.png app-icon.png \
+EXTRA_FILES=()
+[[ -d "$APP_DIR/models" ]] && EXTRA_FILES+=(models)
+tar -C "$APP_DIR" -czf - talyon-desktop brand.json brand-logo.png app-icon.png "${EXTRA_FILES[@]}" \
   | ssh "$SERVER" "rm -rf /tmp/tfg-app && mkdir -p /tmp/tfg-app && tar -C /tmp/tfg-app -xzf -"
 
 ssh -o ConnectTimeout=30 "$SERVER" "bash -s -- '$VERSION' '$REPO_URL' '$WEB_URL' '$DRY_RUN' '$PKG_MAIL'" <<'REMOTE'
@@ -100,6 +102,7 @@ mkdir -p "$STAGE/usr/bin" "$STAGE/usr/share/applications" "$STAGE/usr/share/icon
 install -m 755 /app/talyon-desktop "$LIB/tfg-desktop"
 strip "$LIB/tfg-desktop"
 install -m 644 /app/brand.json /app/brand-logo.png "$LIB/"
+if [ -d /app/models ]; then cp -a /app/models "$LIB/models"; fi
 install -m 644 /app/app-icon.png "$STAGE/usr/share/icons/hicolor/1024x1024/apps/$APP_ID.png"
 
 cat > "$STAGE/usr/bin/trading-field-guide" <<EOF
