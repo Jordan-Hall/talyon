@@ -277,6 +277,8 @@ def main() -> None:
     np.savez_compressed(LIVE_DATA_NPZ, **npz_payload)
 
     # Load frozen calibrated standalone Edge weights directly (pure NumPy, zero hidden wrapper!)
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
     import tools.tradebench.verify_open_weights as vow
     w_cand = [
         ROOT / "data" / "models" / "nexus_v92_30yr_edge.safetensors",

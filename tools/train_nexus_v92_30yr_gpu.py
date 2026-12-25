@@ -337,20 +337,9 @@ def simulate_sequential_portfolio(
         else:
             eval_start_day, eval_end_day = 0, 0
 
-    # Include Sat/Sun in cal_days whenever ANY trade opens or closes on a weekend (24/7 crypto/multi-asset);
-    # intersect every trade's accrual span strictly with cal_days_set so ZERO P&L is EVER dropped!
-    has_weekend = any(
-        dt.datetime.fromtimestamp((ts_o // 86400) * 86400, tz=dt.timezone.utc).weekday() >= 5
-        or dt.datetime.fromtimestamp((ts_e // 86400) * 86400, tz=dt.timezone.utc).weekday() >= 5
-        for ts_e, ts_o, *_ in trades
-    )
-    if has_weekend:
-        cal_days = list(range(eval_start_day, eval_end_day + 1))
-    else:
-        cal_days = [
-            d_id for d_id in range(eval_start_day, eval_end_day + 1)
-            if dt.datetime.fromtimestamp(d_id * 86400, tz=dt.timezone.utc).weekday() < 5
-        ]
+    # Always use the full calendar day grid across [eval_start_day, eval_end_day] so ALL strategies in a pool
+    # (including Always_WAIT with 0 trades!) share identical aligned daily array lengths for paired bootstrap!
+    cal_days = list(range(eval_start_day, eval_end_day + 1))
     if not cal_days:
         cal_days = [eval_start_day]
     cal_days_set = set(cal_days)
@@ -446,10 +435,11 @@ def simulate_sequential_portfolio(
 
 def stationary_block_bootstrap(ds_a: np.ndarray, ds_b: np.ndarray, avg_block_len: int = 20, n_boot: int = 2000, seed: int = 42) -> dict[str, Any]:
     """Politis & Romano (1994) Stationary Block Bootstrap on aligned daily mark-to-market R series."""
-    n = min(len(ds_a), len(ds_b))
-    if n < 20:
-        return {"diff_r": 0.0, "ci_lo": 0.0, "ci_hi": 0.0, "p_value": 1.0, "method": "stationary_block_L20"}
-    diff = ds_a[:n] - ds_b[:n]
+    assert len(ds_a) == len(ds_b), f"Unaligned bootstrap arrays: len(a)={len(ds_a)} != len(b)={len(ds_b)}"
+    n = len(ds_a)
+    if n < max(2, avg_block_len):
+        return {"diff_r": round(float((ds_a - ds_b).sum()), 2), "ci_lo": 0.0, "ci_hi": 0.0, "p_value": 1.0, "method": f"stationary_block_L{avg_block_len}"}
+    diff = ds_a - ds_b
     p_new = 1.0 / max(1, avg_block_len)
     rng = np.random.default_rng(seed)
     sums = np.empty(n_boot, dtype=np.float64)

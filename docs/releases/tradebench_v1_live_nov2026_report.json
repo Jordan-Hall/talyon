@@ -1,6 +1,6 @@
 {
   "benchmark": "Talyon-TradeBench v1.0 Track 2 \u2014 Synchronized Nov 2026 Real-Tick Zero-Shot Report",
-  "generated_utc": "2026-12-25T15:32:13Z",
+  "generated_utc": "2026-12-25T15:36:54Z",
   "window_utc": "2026-11-01 22:00 -> 2026-11-13 22:00",
   "weights_file": "data/models/nexus_v92_30yr_edge.safetensors",
   "entry_thr": 0.3563,
@@ -412,39 +412,39 @@
       },
       "paired_bootstrap": {
         "standalone_vs_buy_and_hold": {
-          "diff_r": 0.0,
-          "ci_lo": 0.0,
-          "ci_hi": 0.0,
-          "p_value": 1.0,
-          "method": "stationary_block_L20"
+          "diff_r": 416.76,
+          "ci_lo": 295.93,
+          "ci_hi": 520.71,
+          "p_value": 0.0,
+          "method": "stationary_block_L5"
         },
         "standalone_vs_ema20": {
-          "diff_r": 0.0,
-          "ci_lo": 0.0,
-          "ci_hi": 0.0,
-          "p_value": 1.0,
-          "method": "stationary_block_L20"
+          "diff_r": 258.98,
+          "ci_lo": 175.17,
+          "ci_hi": 339.73,
+          "p_value": 0.0,
+          "method": "stationary_block_L5"
         },
         "standalone_vs_always_sell": {
-          "diff_r": 0.0,
-          "ci_lo": 0.0,
-          "ci_hi": 0.0,
-          "p_value": 1.0,
-          "method": "stationary_block_L20"
+          "diff_r": 308.57,
+          "ci_lo": 152.55,
+          "ci_hi": 464.48,
+          "p_value": 0.0005,
+          "method": "stationary_block_L5"
         },
         "standalone_vs_rsi14": {
-          "diff_r": 0.0,
-          "ci_lo": 0.0,
-          "ci_hi": 0.0,
-          "p_value": 1.0,
-          "method": "stationary_block_L20"
+          "diff_r": 122.63,
+          "ci_lo": -6.18,
+          "ci_hi": 258.71,
+          "p_value": 0.0295,
+          "method": "stationary_block_L5"
         },
         "standalone_vs_wait": {
-          "diff_r": 0.0,
-          "ci_lo": 0.0,
-          "ci_hi": 0.0,
-          "p_value": 1.0,
-          "method": "stationary_block_L20"
+          "diff_r": -18.71,
+          "ci_lo": -69.08,
+          "ci_hi": 33.67,
+          "p_value": 0.793,
+          "method": "stationary_block_L5"
         }
       }
     },
@@ -617,39 +617,39 @@
       },
       "paired_bootstrap": {
         "standalone_vs_buy_and_hold": {
-          "diff_r": 0.0,
-          "ci_lo": 0.0,
-          "ci_hi": 0.0,
-          "p_value": 1.0,
-          "method": "stationary_block_L20"
+          "diff_r": 175.85,
+          "ci_lo": 108.57,
+          "ci_hi": 243.78,
+          "p_value": 0.0,
+          "method": "stationary_block_L5"
         },
         "standalone_vs_ema20": {
-          "diff_r": 0.0,
-          "ci_lo": 0.0,
-          "ci_hi": 0.0,
-          "p_value": 1.0,
-          "method": "stationary_block_L20"
+          "diff_r": 54.77,
+          "ci_lo": 11.46,
+          "ci_hi": 97.03,
+          "p_value": 0.008,
+          "method": "stationary_block_L5"
         },
         "standalone_vs_always_sell": {
-          "diff_r": 0.0,
-          "ci_lo": 0.0,
-          "ci_hi": 0.0,
-          "p_value": 1.0,
-          "method": "stationary_block_L20"
+          "diff_r": 49.91,
+          "ci_lo": -76.27,
+          "ci_hi": 197.17,
+          "p_value": 0.2105,
+          "method": "stationary_block_L5"
         },
         "standalone_vs_rsi14": {
-          "diff_r": 0.0,
-          "ci_lo": 0.0,
-          "ci_hi": 0.0,
-          "p_value": 1.0,
-          "method": "stationary_block_L20"
+          "diff_r": 111.87,
+          "ci_lo": 27.51,
+          "ci_hi": 203.43,
+          "p_value": 0.006,
+          "method": "stationary_block_L5"
         },
         "standalone_vs_wait": {
-          "diff_r": 0.0,
-          "ci_lo": 0.0,
-          "ci_hi": 0.0,
-          "p_value": 1.0,
-          "method": "stationary_block_L20"
+          "diff_r": 23.15,
+          "ci_lo": -17.41,
+          "ci_hi": 70.87,
+          "p_value": 0.132,
+          "method": "stationary_block_L5"
         }
       }
     },
@@ -822,39 +822,39 @@
       },
       "paired_bootstrap": {
         "standalone_vs_buy_and_hold": {
-          "diff_r": 0.0,
-          "ci_lo": 0.0,
-          "ci_hi": 0.0,
-          "p_value": 1.0,
-          "method": "stationary_block_L20"
+          "diff_r": 592.6,
+          "ci_lo": 428.55,
+          "ci_hi": 742.46,
+          "p_value": 0.0,
+          "method": "stationary_block_L5"
         },
         "standalone_vs_ema20": {
-          "diff_r": 0.0,
-          "ci_lo": 0.0,
-          "ci_hi": 0.0,
-          "p_value": 1.0,
-          "method": "stationary_block_L20"
+          "diff_r": 313.75,
+          "ci_lo": 197.26,
+          "ci_hi": 425.05,
+          "p_value": 0.0,
+          "method": "stationary_block_L5"
         },
         "standalone_vs_always_sell": {
-          "diff_r": 0.0,
-          "ci_lo": 0.0,
-          "ci_hi": 0.0,
-          "p_value": 1.0,
-          "method": "stationary_block_L20"
+          "diff_r": 358.48,
+          "ci_lo": 96.47,
+          "ci_hi": 634.86,
+          "p_value": 0.0035,
+          "method": "stationary_block_L5"
         },
         "standalone_vs_rsi14": {
-          "diff_r": 0.0,
-          "ci_lo": 0.0,
-          "ci_hi": 0.0,
-          "p_value": 1.0,
-          "method": "stationary_block_L20"
+          "diff_r": 234.5,
+          "ci_lo": 47.51,
+          "ci_hi": 459.02,
+          "p_value": 0.0065,
+          "method": "stationary_block_L5"
         },
         "standalone_vs_wait": {
-          "diff_r": 0.0,
-          "ci_lo": 0.0,
-          "ci_hi": 0.0,
-          "p_value": 1.0,
-          "method": "stationary_block_L20"
+          "diff_r": 4.44,
+          "ci_lo": -72.41,
+          "ci_hi": 91.28,
+          "p_value": 0.433,
+          "method": "stationary_block_L5"
         }
       }
     }
@@ -867,8 +867,8 @@
       "net_r_2x": -3.36,
       "pf_1x": 0.0,
       "pf_2x": 0.0,
-      "sharpe_daily": -0.4445,
-      "sharpe_ann": -7.45,
+      "sharpe_daily": -0.3852,
+      "sharpe_ann": -7.36,
       "sortino_ann": -7.11,
       "max_dd_r": 3.0,
       "max_dd_pct": 1.5,
@@ -923,8 +923,8 @@
       "net_r_2x": -5.07,
       "pf_1x": 0.0,
       "pf_2x": 0.0,
-      "sharpe_daily": -0.7746,
-      "sharpe_ann": -12.98,
+      "sharpe_daily": -0.6405,
+      "sharpe_ann": -12.24,
       "sortino_ann": -10.6,
       "max_dd_r": 4.0,
       "max_dd_pct": 1.99,
@@ -951,7 +951,7 @@
       "net_r_2x": 1.84,
       "pf_1x": null,
       "pf_2x": null,
-      "sharpe_daily": 0.3162,
+      "sharpe_daily": 0.2774,
       "sharpe_ann": 5.3,
       "sortino_ann": 0.0,
       "max_dd_r": 0.0,
@@ -979,8 +979,8 @@
       "net_r_2x": 7.12,
       "pf_1x": 1.934,
       "pf_2x": 1.744,
-      "sharpe_daily": 0.4782,
-      "sharpe_ann": 8.01,
+      "sharpe_daily": 0.4128,
+      "sharpe_ann": 7.89,
       "sortino_ann": 23.77,
       "max_dd_r": 2.3,
       "max_dd_pct": 1.15,
@@ -1007,7 +1007,7 @@
       "net_r_2x": -0.5,
       "pf_1x": 0.988,
       "pf_2x": 0.77,
-      "sharpe_daily": -0.0029,
+      "sharpe_daily": -0.0026,
       "sharpe_ann": -0.05,
       "sortino_ann": -0.09,
       "max_dd_r": 2.0,
@@ -1035,8 +1035,8 @@
       "net_r_2x": -1.41,
       "pf_1x": 0.0,
       "pf_2x": 0.0,
-      "sharpe_daily": -0.3338,
-      "sharpe_ann": -5.6,
+      "sharpe_daily": -0.2924,
+      "sharpe_ann": -5.59,
       "sortino_ann": -5.56,
       "max_dd_r": 1.05,
       "max_dd_pct": 0.53,
@@ -1063,7 +1063,7 @@
       "net_r_2x": 5.81,
       "pf_1x": 2.343,
       "pf_2x": 1.961,
-      "sharpe_daily": 0.3182,
+      "sharpe_daily": 0.2791,
       "sharpe_ann": 5.33,
       "sortino_ann": 12.38,
       "max_dd_r": 3.13,
@@ -1119,8 +1119,8 @@
       "net_r_2x": 3.0,
       "pf_1x": 1.585,
       "pf_2x": 1.401,
-      "sharpe_daily": 0.2497,
-      "sharpe_ann": 4.19,
+      "sharpe_daily": 0.22,
+      "sharpe_ann": 4.21,
       "sortino_ann": 8.41,
       "max_dd_r": 3.0,
       "max_dd_pct": 1.49,
@@ -1231,8 +1231,8 @@
       "net_r_2x": 6.1,
       "pf_1x": 1.435,
       "pf_2x": 1.329,
-      "sharpe_daily": 0.2926,
-      "sharpe_ann": 4.9,
+      "sharpe_daily": 0.2571,
+      "sharpe_ann": 4.91,
       "sortino_ann": 11.11,
       "max_dd_r": 3.56,
       "max_dd_pct": 1.78,
@@ -1287,8 +1287,8 @@
       "net_r_2x": -4.35,
       "pf_1x": 0.659,
       "pf_2x": 0.563,
-      "sharpe_daily": -0.1955,
-      "sharpe_ann": -3.28,
+      "sharpe_daily": -0.1728,
+      "sharpe_ann": -3.3,
       "sortino_ann": -3.91,
       "max_dd_r": 6.17,
       "max_dd_pct": 3.06,
@@ -1315,8 +1315,8 @@
       "net_r_2x": 6.48,
       "pf_1x": 1.595,
       "pf_2x": 1.429,
-      "sharpe_daily": 0.2781,
-      "sharpe_ann": 4.66,
+      "sharpe_daily": 0.2446,
+      "sharpe_ann": 4.67,
       "sortino_ann": 11.19,
       "max_dd_r": 3.72,
       "max_dd_pct": 1.85,
@@ -1343,8 +1343,8 @@
       "net_r_2x": -1.98,
       "pf_1x": 0.929,
       "pf_2x": 0.812,
-      "sharpe_daily": -0.0489,
-      "sharpe_ann": -0.82,
+      "sharpe_daily": -0.0434,
+      "sharpe_ann": -0.83,
       "sortino_ann": -1.25,
       "max_dd_r": 3.06,
       "max_dd_pct": 1.52,
