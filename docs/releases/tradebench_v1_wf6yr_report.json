@@ -1,0 +1,2083 @@
+{
+  "rows": [
+    {
+      "model": "Talyon v9 Pooled Master RL (Strict OOS)",
+      "trades": 127,
+      "win_rate_pct": 47.2,
+      "buy_trades": 83,
+      "buy_1x_r": 19.18,
+      "sell_trades": 44,
+      "sell_1x_r": -4.63,
+      "net_r_1x": 14.55,
+      "net_r_2x": 11.95,
+      "pf": 1.235,
+      "pf_2x": 1.189,
+      "sharpe_ann": 0.44,
+      "sortino_ann": 0.76,
+      "max_dd_r": 9.65,
+      "pos_years": 3,
+      "yr_nets": {
+        "2021": -0.85,
+        "2022": -1.77,
+        "2023": 2.66,
+        "2024": 3.14,
+        "2025": 11.55,
+        "2026": -0.17
+      },
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 118.5,
+          "net_roi_actual_calls_pct": 118.5,
+          "net_roi_after_6yr_api_pct": 118.5,
+          "max_dd_pct": 49.2,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": 24.2,
+          "net_roi_actual_calls_pct": 24.2,
+          "net_roi_after_6yr_api_pct": 24.2,
+          "max_dd_pct": 14.5,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 14.1,
+          "net_roi_actual_calls_pct": 14.1,
+          "net_roi_after_6yr_api_pct": 14.1,
+          "max_dd_pct": 8.5,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 13.9,
+          "net_roi_actual_calls_pct": 13.9,
+          "net_roi_after_6yr_api_pct": 13.9,
+          "max_dd_pct": 9.0,
+          "survived_gross": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 18.7,
+          "net_roi_actual_calls_pct": 18.7,
+          "net_roi_after_6yr_api_pct": 18.6,
+          "max_dd_pct": 17.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -1.9,
+          "net_roi_actual_calls_pct": -1.9,
+          "net_roi_after_6yr_api_pct": -1.9,
+          "max_dd_pct": 6.7,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 14.1,
+          "net_roi_actual_calls_pct": 14.1,
+          "net_roi_after_6yr_api_pct": 14.1,
+          "max_dd_pct": 8.5,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 13.9,
+          "net_roi_actual_calls_pct": 13.9,
+          "net_roi_after_6yr_api_pct": 13.9,
+          "max_dd_pct": 9.0,
+          "survived_gross": true
+        }
+      ],
+      "tiers": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 18.7,
+          "net_roi_actual_calls_pct": 18.7,
+          "net_roi_after_6yr_api_pct": 18.6,
+          "max_dd_pct": 17.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -1.9,
+          "net_roi_actual_calls_pct": -1.9,
+          "net_roi_after_6yr_api_pct": -1.9,
+          "max_dd_pct": 6.7,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 14.1,
+          "net_roi_actual_calls_pct": 14.1,
+          "net_roi_after_6yr_api_pct": 14.1,
+          "max_dd_pct": 8.5,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 13.9,
+          "net_roi_actual_calls_pct": 13.9,
+          "net_roi_after_6yr_api_pct": 13.9,
+          "max_dd_pct": 9.0,
+          "survived_gross": true
+        }
+      ],
+      "deflated_sharpe_prob": 0.34
+    },
+    {
+      "model": "Google Gemini 4 Carbon (6-Yr Blind)",
+      "trades": 34,
+      "win_rate_pct": 52.9,
+      "buy_trades": 16,
+      "buy_1x_r": 4.98,
+      "sell_trades": 18,
+      "sell_1x_r": 5.03,
+      "net_r_1x": 10.01,
+      "net_r_2x": 9.46,
+      "pf": 1.675,
+      "pf_2x": 1.629,
+      "sharpe_ann": 0.55,
+      "sortino_ann": 1.08,
+      "max_dd_r": 4.09,
+      "pos_years": 5,
+      "yr_nets": {
+        "2021": 1.71,
+        "2022": 1.31,
+        "2023": -3.07,
+        "2024": 1.14,
+        "2025": 7.59,
+        "2026": 1.33
+      },
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 85.7,
+          "net_roi_actual_calls_pct": 85.1,
+          "net_roi_after_6yr_api_pct": -100.0,
+          "max_dd_pct": 27.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": 16.7,
+          "net_roi_actual_calls_pct": 16.6,
+          "net_roi_after_6yr_api_pct": -100.0,
+          "max_dd_pct": 6.9,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 9.5,
+          "net_roi_actual_calls_pct": 9.5,
+          "net_roi_after_6yr_api_pct": -2.2,
+          "max_dd_pct": 3.8,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 9.6,
+          "net_roi_actual_calls_pct": 9.6,
+          "net_roi_after_6yr_api_pct": 3.8,
+          "max_dd_pct": 3.9,
+          "survived_gross": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 21.8,
+          "net_roi_actual_calls_pct": 21.3,
+          "net_roi_after_6yr_api_pct": -100.0,
+          "max_dd_pct": 4.2,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": 8.6,
+          "net_roi_actual_calls_pct": 8.5,
+          "net_roi_after_6yr_api_pct": -100.0,
+          "max_dd_pct": 5.3,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 9.5,
+          "net_roi_actual_calls_pct": 9.5,
+          "net_roi_after_6yr_api_pct": -2.2,
+          "max_dd_pct": 3.8,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 9.6,
+          "net_roi_actual_calls_pct": 9.6,
+          "net_roi_after_6yr_api_pct": 3.8,
+          "max_dd_pct": 3.9,
+          "survived_gross": true
+        }
+      ],
+      "tiers": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 21.8,
+          "net_roi_actual_calls_pct": 21.3,
+          "net_roi_after_6yr_api_pct": -100.0,
+          "max_dd_pct": 4.2,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": 8.6,
+          "net_roi_actual_calls_pct": 8.5,
+          "net_roi_after_6yr_api_pct": -100.0,
+          "max_dd_pct": 5.3,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 9.5,
+          "net_roi_actual_calls_pct": 9.5,
+          "net_roi_after_6yr_api_pct": -2.2,
+          "max_dd_pct": 3.8,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 9.6,
+          "net_roi_actual_calls_pct": 9.6,
+          "net_roi_after_6yr_api_pct": 3.8,
+          "max_dd_pct": 3.9,
+          "survived_gross": true
+        }
+      ],
+      "deflated_sharpe_prob": 0.4412
+    },
+    {
+      "model": "Google Gemini 4 Neon (6-Yr Blind)",
+      "trades": 93,
+      "win_rate_pct": 46.2,
+      "buy_trades": 58,
+      "buy_1x_r": 1.09,
+      "sell_trades": 35,
+      "sell_1x_r": 4.75,
+      "net_r_1x": 5.84,
+      "net_r_2x": 4.04,
+      "pf": 1.125,
+      "pf_2x": 1.085,
+      "sharpe_ann": 0.21,
+      "sortino_ann": 0.35,
+      "max_dd_r": 15.46,
+      "pos_years": 5,
+      "yr_nets": {
+        "2021": 5.36,
+        "2022": 1.16,
+        "2023": -14.44,
+        "2024": 7.68,
+        "2025": 3.11,
+        "2026": 2.98
+      },
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 98.8,
+          "net_roi_actual_calls_pct": 98.2,
+          "net_roi_after_6yr_api_pct": -100.0,
+          "max_dd_pct": 63.4,
+          "survived_gross": false
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": 18.8,
+          "net_roi_actual_calls_pct": 18.6,
+          "net_roi_after_6yr_api_pct": -98.2,
+          "max_dd_pct": 18.6,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 3.6,
+          "net_roi_actual_calls_pct": 3.6,
+          "net_roi_after_6yr_api_pct": -8.1,
+          "max_dd_pct": 13.7,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 4.7,
+          "net_roi_actual_calls_pct": 4.7,
+          "net_roi_after_6yr_api_pct": -1.1,
+          "max_dd_pct": 14.0,
+          "survived_gross": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -9.0,
+          "net_roi_actual_calls_pct": -9.6,
+          "net_roi_after_6yr_api_pct": -100.0,
+          "max_dd_pct": 18.2,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -5.9,
+          "net_roi_actual_calls_pct": -6.0,
+          "net_roi_after_6yr_api_pct": -100.0,
+          "max_dd_pct": 8.5,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 3.6,
+          "net_roi_actual_calls_pct": 3.6,
+          "net_roi_after_6yr_api_pct": -8.1,
+          "max_dd_pct": 13.7,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 4.7,
+          "net_roi_actual_calls_pct": 4.7,
+          "net_roi_after_6yr_api_pct": -1.1,
+          "max_dd_pct": 14.0,
+          "survived_gross": true
+        }
+      ],
+      "tiers": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -9.0,
+          "net_roi_actual_calls_pct": -9.6,
+          "net_roi_after_6yr_api_pct": -100.0,
+          "max_dd_pct": 18.2,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -5.9,
+          "net_roi_actual_calls_pct": -6.0,
+          "net_roi_after_6yr_api_pct": -100.0,
+          "max_dd_pct": 8.5,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 3.6,
+          "net_roi_actual_calls_pct": 3.6,
+          "net_roi_after_6yr_api_pct": -8.1,
+          "max_dd_pct": 13.7,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 4.7,
+          "net_roi_actual_calls_pct": 4.7,
+          "net_roi_after_6yr_api_pct": -1.1,
+          "max_dd_pct": 14.0,
+          "survived_gross": true
+        }
+      ],
+      "deflated_sharpe_prob": 0.1627
+    },
+    {
+      "model": "Baseline: Always BUY (Buy & Hold)",
+      "trades": 300,
+      "win_rate_pct": 44.3,
+      "buy_trades": 300,
+      "buy_1x_r": 13.23,
+      "sell_trades": 0,
+      "sell_1x_r": 0.0,
+      "net_r_1x": 13.23,
+      "net_r_2x": 4.0,
+      "pf": 1.084,
+      "pf_2x": 1.024,
+      "sharpe_ann": 0.26,
+      "sortino_ann": 0.43,
+      "max_dd_r": 22.43,
+      "pos_years": 4,
+      "yr_nets": {
+        "2021": 3.77,
+        "2022": -2.86,
+        "2023": -2.62,
+        "2024": 0.5,
+        "2025": 7.19,
+        "2026": 7.24
+      },
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 253.6,
+          "net_roi_actual_calls_pct": 253.6,
+          "net_roi_after_6yr_api_pct": 253.6,
+          "max_dd_pct": 47.2,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": 36.5,
+          "net_roi_actual_calls_pct": 36.5,
+          "net_roi_after_6yr_api_pct": 36.5,
+          "max_dd_pct": 22.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 9.3,
+          "net_roi_actual_calls_pct": 9.3,
+          "net_roi_after_6yr_api_pct": 9.3,
+          "max_dd_pct": 20.8,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 11.0,
+          "net_roi_actual_calls_pct": 11.0,
+          "net_roi_after_6yr_api_pct": 11.0,
+          "max_dd_pct": 20.2,
+          "survived_gross": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -9.9,
+          "net_roi_actual_calls_pct": -9.9,
+          "net_roi_after_6yr_api_pct": -9.9,
+          "max_dd_pct": 23.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -5.1,
+          "net_roi_actual_calls_pct": -5.1,
+          "net_roi_after_6yr_api_pct": -5.1,
+          "max_dd_pct": 20.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 9.3,
+          "net_roi_actual_calls_pct": 9.3,
+          "net_roi_after_6yr_api_pct": 9.3,
+          "max_dd_pct": 20.8,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 11.0,
+          "net_roi_actual_calls_pct": 11.0,
+          "net_roi_after_6yr_api_pct": 11.0,
+          "max_dd_pct": 20.2,
+          "survived_gross": true
+        }
+      ],
+      "tiers": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -9.9,
+          "net_roi_actual_calls_pct": -9.9,
+          "net_roi_after_6yr_api_pct": -9.9,
+          "max_dd_pct": 23.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -5.1,
+          "net_roi_actual_calls_pct": -5.1,
+          "net_roi_after_6yr_api_pct": -5.1,
+          "max_dd_pct": 20.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 9.3,
+          "net_roi_actual_calls_pct": 9.3,
+          "net_roi_after_6yr_api_pct": 9.3,
+          "max_dd_pct": 20.8,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 11.0,
+          "net_roi_actual_calls_pct": 11.0,
+          "net_roi_after_6yr_api_pct": 11.0,
+          "max_dd_pct": 20.2,
+          "survived_gross": true
+        }
+      ],
+      "deflated_sharpe_prob": 0.1974
+    },
+    {
+      "model": "Google Orchestrator Neon (6-Yr Blind)",
+      "trades": 58,
+      "win_rate_pct": 44.8,
+      "buy_trades": 24,
+      "buy_1x_r": -0.44,
+      "sell_trades": 34,
+      "sell_1x_r": 5.31,
+      "net_r_1x": 4.87,
+      "net_r_2x": 3.94,
+      "pf": 1.163,
+      "pf_2x": 1.13,
+      "sharpe_ann": 0.21,
+      "sortino_ann": 0.37,
+      "max_dd_r": 7.16,
+      "pos_years": 3,
+      "yr_nets": {
+        "2021": -0.22,
+        "2022": 6.59,
+        "2023": -6.14,
+        "2024": 2.45,
+        "2025": 3.16,
+        "2026": -0.97
+      },
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 57.8,
+          "net_roi_actual_calls_pct": 57.7,
+          "net_roi_after_6yr_api_pct": -32.2,
+          "max_dd_pct": 38.8,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": 9.0,
+          "net_roi_actual_calls_pct": 9.0,
+          "net_roi_after_6yr_api_pct": -9.0,
+          "max_dd_pct": 11.4,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 3.6,
+          "net_roi_actual_calls_pct": 3.6,
+          "net_roi_after_6yr_api_pct": 1.8,
+          "max_dd_pct": 6.7,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 4.1,
+          "net_roi_actual_calls_pct": 4.1,
+          "net_roi_after_6yr_api_pct": 3.2,
+          "max_dd_pct": 6.8,
+          "survived_gross": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 3.3,
+          "net_roi_actual_calls_pct": 3.3,
+          "net_roi_after_6yr_api_pct": -86.7,
+          "max_dd_pct": 8.9,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -5.9,
+          "net_roi_actual_calls_pct": -5.9,
+          "net_roi_after_6yr_api_pct": -23.9,
+          "max_dd_pct": 7.3,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 3.6,
+          "net_roi_actual_calls_pct": 3.6,
+          "net_roi_after_6yr_api_pct": 1.8,
+          "max_dd_pct": 6.7,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 4.1,
+          "net_roi_actual_calls_pct": 4.1,
+          "net_roi_after_6yr_api_pct": 3.2,
+          "max_dd_pct": 6.8,
+          "survived_gross": true
+        }
+      ],
+      "tiers": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 3.3,
+          "net_roi_actual_calls_pct": 3.3,
+          "net_roi_after_6yr_api_pct": -86.7,
+          "max_dd_pct": 8.9,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -5.9,
+          "net_roi_actual_calls_pct": -5.9,
+          "net_roi_after_6yr_api_pct": -23.9,
+          "max_dd_pct": 7.3,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 3.6,
+          "net_roi_actual_calls_pct": 3.6,
+          "net_roi_after_6yr_api_pct": 1.8,
+          "max_dd_pct": 6.7,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 4.1,
+          "net_roi_actual_calls_pct": 4.1,
+          "net_roi_after_6yr_api_pct": 3.2,
+          "max_dd_pct": 6.8,
+          "survived_gross": true
+        }
+      ],
+      "deflated_sharpe_prob": 0.1629
+    },
+    {
+      "model": "Google Gemini 4 Hydrogen (6-Yr Blind)",
+      "trades": 35,
+      "win_rate_pct": 45.7,
+      "buy_trades": 21,
+      "buy_1x_r": 2.0,
+      "sell_trades": 14,
+      "sell_1x_r": -1.01,
+      "net_r_1x": 0.99,
+      "net_r_2x": 0.41,
+      "pf": 1.056,
+      "pf_2x": 1.023,
+      "sharpe_ann": 0.06,
+      "sortino_ann": 0.1,
+      "max_dd_r": 5.75,
+      "pos_years": 4,
+      "yr_nets": {
+        "2021": -2.97,
+        "2022": 1.31,
+        "2023": -4.09,
+        "2024": 2.51,
+        "2025": 1.83,
+        "2026": 2.41
+      },
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 50.4,
+          "net_roi_actual_calls_pct": 50.3,
+          "net_roi_after_6yr_api_pct": -20.1,
+          "max_dd_pct": 46.8,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": 10.2,
+          "net_roi_actual_calls_pct": 10.2,
+          "net_roi_after_6yr_api_pct": -3.9,
+          "max_dd_pct": 9.4,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -0.6,
+          "net_roi_actual_calls_pct": -0.6,
+          "net_roi_after_6yr_api_pct": -2.0,
+          "max_dd_pct": 5.4,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 0.4,
+          "net_roi_actual_calls_pct": 0.3,
+          "net_roi_after_6yr_api_pct": -0.4,
+          "max_dd_pct": 5.5,
+          "survived_gross": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -3.7,
+          "net_roi_actual_calls_pct": -3.8,
+          "net_roi_after_6yr_api_pct": -74.2,
+          "max_dd_pct": 9.2,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -7.0,
+          "net_roi_actual_calls_pct": -7.0,
+          "net_roi_after_6yr_api_pct": -21.1,
+          "max_dd_pct": 7.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -0.6,
+          "net_roi_actual_calls_pct": -0.6,
+          "net_roi_after_6yr_api_pct": -2.0,
+          "max_dd_pct": 5.4,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 0.4,
+          "net_roi_actual_calls_pct": 0.3,
+          "net_roi_after_6yr_api_pct": -0.4,
+          "max_dd_pct": 5.5,
+          "survived_gross": true
+        }
+      ],
+      "tiers": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -3.7,
+          "net_roi_actual_calls_pct": -3.8,
+          "net_roi_after_6yr_api_pct": -74.2,
+          "max_dd_pct": 9.2,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -7.0,
+          "net_roi_actual_calls_pct": -7.0,
+          "net_roi_after_6yr_api_pct": -21.1,
+          "max_dd_pct": 7.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -0.6,
+          "net_roi_actual_calls_pct": -0.6,
+          "net_roi_after_6yr_api_pct": -2.0,
+          "max_dd_pct": 5.4,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 0.4,
+          "net_roi_actual_calls_pct": 0.3,
+          "net_roi_after_6yr_api_pct": -0.4,
+          "max_dd_pct": 5.5,
+          "survived_gross": true
+        }
+      ],
+      "deflated_sharpe_prob": 0.0885
+    },
+    {
+      "model": "Google Gemini Helium (6-Yr Blind)",
+      "trades": 78,
+      "win_rate_pct": 46.2,
+      "buy_trades": 45,
+      "buy_1x_r": 5.57,
+      "sell_trades": 33,
+      "sell_1x_r": -4.16,
+      "net_r_1x": 1.41,
+      "net_r_2x": 0.02,
+      "pf": 1.037,
+      "pf_2x": 1.001,
+      "sharpe_ann": 0.06,
+      "sortino_ann": 0.09,
+      "max_dd_r": 12.48,
+      "pos_years": 4,
+      "yr_nets": {
+        "2021": -0.47,
+        "2022": 1.82,
+        "2023": -11.46,
+        "2024": 3.43,
+        "2025": 6.08,
+        "2026": 2.01
+      },
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 47.2,
+          "net_roi_actual_calls_pct": 47.1,
+          "net_roi_after_6yr_api_pct": -23.3,
+          "max_dd_pct": 84.8,
+          "survived_gross": false
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": 8.9,
+          "net_roi_actual_calls_pct": 8.9,
+          "net_roi_after_6yr_api_pct": -5.2,
+          "max_dd_pct": 17.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 0.2,
+          "net_roi_actual_calls_pct": 0.2,
+          "net_roi_after_6yr_api_pct": -1.2,
+          "max_dd_pct": 11.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 0.8,
+          "net_roi_actual_calls_pct": 0.8,
+          "net_roi_after_6yr_api_pct": 0.1,
+          "max_dd_pct": 11.4,
+          "survived_gross": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 3.8,
+          "net_roi_actual_calls_pct": 3.7,
+          "net_roi_after_6yr_api_pct": -66.7,
+          "max_dd_pct": 18.1,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -7.7,
+          "net_roi_actual_calls_pct": -7.7,
+          "net_roi_after_6yr_api_pct": -21.8,
+          "max_dd_pct": 8.1,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 0.2,
+          "net_roi_actual_calls_pct": 0.2,
+          "net_roi_after_6yr_api_pct": -1.2,
+          "max_dd_pct": 11.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 0.8,
+          "net_roi_actual_calls_pct": 0.8,
+          "net_roi_after_6yr_api_pct": 0.1,
+          "max_dd_pct": 11.4,
+          "survived_gross": true
+        }
+      ],
+      "tiers": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 3.8,
+          "net_roi_actual_calls_pct": 3.7,
+          "net_roi_after_6yr_api_pct": -66.7,
+          "max_dd_pct": 18.1,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -7.7,
+          "net_roi_actual_calls_pct": -7.7,
+          "net_roi_after_6yr_api_pct": -21.8,
+          "max_dd_pct": 8.1,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 0.2,
+          "net_roi_actual_calls_pct": 0.2,
+          "net_roi_after_6yr_api_pct": -1.2,
+          "max_dd_pct": 11.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 0.8,
+          "net_roi_actual_calls_pct": 0.8,
+          "net_roi_after_6yr_api_pct": 0.1,
+          "max_dd_pct": 11.4,
+          "survived_gross": true
+        }
+      ],
+      "deflated_sharpe_prob": 0.0889
+    },
+    {
+      "model": "Baseline: Always WAIT",
+      "trades": 0,
+      "win_rate_pct": 0.0,
+      "buy_trades": 0,
+      "buy_1x_r": 0.0,
+      "sell_trades": 0,
+      "sell_1x_r": 0.0,
+      "net_r_1x": 0.0,
+      "net_r_2x": 0.0,
+      "pf": null,
+      "pf_2x": null,
+      "sharpe_ann": 0.0,
+      "sortino_ann": 0.0,
+      "max_dd_r": 0.0,
+      "pos_years": 0,
+      "yr_nets": {
+        "2021": 0.0,
+        "2022": 0.0,
+        "2023": 0.0,
+        "2024": 0.0,
+        "2025": 0.0,
+        "2026": 0.0
+      },
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 0.0,
+          "net_roi_actual_calls_pct": 0.0,
+          "net_roi_after_6yr_api_pct": 0.0,
+          "max_dd_pct": 0.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": 0.0,
+          "net_roi_actual_calls_pct": 0.0,
+          "net_roi_after_6yr_api_pct": 0.0,
+          "max_dd_pct": 0.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 0.0,
+          "net_roi_actual_calls_pct": 0.0,
+          "net_roi_after_6yr_api_pct": 0.0,
+          "max_dd_pct": 0.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 0.0,
+          "net_roi_actual_calls_pct": 0.0,
+          "net_roi_after_6yr_api_pct": 0.0,
+          "max_dd_pct": 0.0,
+          "survived_gross": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 0.0,
+          "net_roi_actual_calls_pct": 0.0,
+          "net_roi_after_6yr_api_pct": 0.0,
+          "max_dd_pct": 0.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": 0.0,
+          "net_roi_actual_calls_pct": 0.0,
+          "net_roi_after_6yr_api_pct": 0.0,
+          "max_dd_pct": 0.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 0.0,
+          "net_roi_actual_calls_pct": 0.0,
+          "net_roi_after_6yr_api_pct": 0.0,
+          "max_dd_pct": 0.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 0.0,
+          "net_roi_actual_calls_pct": 0.0,
+          "net_roi_after_6yr_api_pct": 0.0,
+          "max_dd_pct": 0.0,
+          "survived_gross": true
+        }
+      ],
+      "tiers": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 0.0,
+          "net_roi_actual_calls_pct": 0.0,
+          "net_roi_after_6yr_api_pct": 0.0,
+          "max_dd_pct": 0.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": 0.0,
+          "net_roi_actual_calls_pct": 0.0,
+          "net_roi_after_6yr_api_pct": 0.0,
+          "max_dd_pct": 0.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 0.0,
+          "net_roi_actual_calls_pct": 0.0,
+          "net_roi_after_6yr_api_pct": 0.0,
+          "max_dd_pct": 0.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 0.0,
+          "net_roi_actual_calls_pct": 0.0,
+          "net_roi_after_6yr_api_pct": 0.0,
+          "max_dd_pct": 0.0,
+          "survived_gross": true
+        }
+      ],
+      "deflated_sharpe_prob": 0.0
+    },
+    {
+      "model": "Google Orchestrator Carbon (6-Yr Blind)",
+      "trades": 26,
+      "win_rate_pct": 38.5,
+      "buy_trades": 10,
+      "buy_1x_r": -2.57,
+      "sell_trades": 16,
+      "sell_1x_r": 2.72,
+      "net_r_1x": 0.15,
+      "net_r_2x": -0.18,
+      "pf": 1.01,
+      "pf_2x": 0.988,
+      "sharpe_ann": 0.01,
+      "sortino_ann": 0.02,
+      "max_dd_r": 4.09,
+      "pos_years": 4,
+      "yr_nets": {
+        "2021": -1.93,
+        "2022": 1.31,
+        "2023": -2.04,
+        "2024": 0.12,
+        "2025": 1.99,
+        "2026": 0.7
+      },
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 1.0,
+          "net_roi_actual_calls_pct": 0.9,
+          "net_roi_after_6yr_api_pct": -89.0,
+          "max_dd_pct": 42.1,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": 0.2,
+          "net_roi_actual_calls_pct": 0.2,
+          "net_roi_after_6yr_api_pct": -17.8,
+          "max_dd_pct": 8.4,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 0.5,
+          "net_roi_actual_calls_pct": 0.5,
+          "net_roi_after_6yr_api_pct": -1.3,
+          "max_dd_pct": 3.6,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 0.3,
+          "net_roi_actual_calls_pct": 0.3,
+          "net_roi_after_6yr_api_pct": -0.6,
+          "max_dd_pct": 3.8,
+          "survived_gross": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 9.7,
+          "net_roi_actual_calls_pct": 9.6,
+          "net_roi_after_6yr_api_pct": -80.3,
+          "max_dd_pct": 4.6,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": 1.7,
+          "net_roi_actual_calls_pct": 1.7,
+          "net_roi_after_6yr_api_pct": -16.3,
+          "max_dd_pct": 3.7,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 0.5,
+          "net_roi_actual_calls_pct": 0.5,
+          "net_roi_after_6yr_api_pct": -1.3,
+          "max_dd_pct": 3.6,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 0.3,
+          "net_roi_actual_calls_pct": 0.3,
+          "net_roi_after_6yr_api_pct": -0.6,
+          "max_dd_pct": 3.8,
+          "survived_gross": true
+        }
+      ],
+      "tiers": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": 9.7,
+          "net_roi_actual_calls_pct": 9.6,
+          "net_roi_after_6yr_api_pct": -80.3,
+          "max_dd_pct": 4.6,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": 1.7,
+          "net_roi_actual_calls_pct": 1.7,
+          "net_roi_after_6yr_api_pct": -16.3,
+          "max_dd_pct": 3.7,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": 0.5,
+          "net_roi_actual_calls_pct": 0.5,
+          "net_roi_after_6yr_api_pct": -1.3,
+          "max_dd_pct": 3.6,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": 0.3,
+          "net_roi_actual_calls_pct": 0.3,
+          "net_roi_after_6yr_api_pct": -0.6,
+          "max_dd_pct": 3.8,
+          "survived_gross": true
+        }
+      ],
+      "deflated_sharpe_prob": 0.0716
+    },
+    {
+      "model": "Talyon v9 Distilled Nano (Strict OOS)",
+      "trades": 38,
+      "win_rate_pct": 31.6,
+      "buy_trades": 26,
+      "buy_1x_r": -1.77,
+      "sell_trades": 12,
+      "sell_1x_r": -5.81,
+      "net_r_1x": -7.58,
+      "net_r_2x": -8.38,
+      "pf": 0.688,
+      "pf_2x": 0.663,
+      "sharpe_ann": -0.44,
+      "sortino_ann": -0.63,
+      "max_dd_r": 10.86,
+      "pos_years": 4,
+      "yr_nets": {
+        "2021": -8.25,
+        "2022": 0.41,
+        "2023": -1.04,
+        "2024": 0.38,
+        "2025": 0.63,
+        "2026": 0.3
+      },
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -47.3,
+          "net_roi_actual_calls_pct": -47.3,
+          "net_roi_after_6yr_api_pct": -47.4,
+          "max_dd_pct": 88.4,
+          "survived_gross": false
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -9.5,
+          "net_roi_actual_calls_pct": -9.5,
+          "net_roi_after_6yr_api_pct": -9.5,
+          "max_dd_pct": 17.7,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -7.0,
+          "net_roi_actual_calls_pct": -7.0,
+          "net_roi_after_6yr_api_pct": -7.0,
+          "max_dd_pct": 9.5,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": -7.2,
+          "net_roi_actual_calls_pct": -7.2,
+          "net_roi_after_6yr_api_pct": -7.2,
+          "max_dd_pct": 10.1,
+          "survived_gross": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -9.8,
+          "net_roi_actual_calls_pct": -9.8,
+          "net_roi_after_6yr_api_pct": -9.8,
+          "max_dd_pct": 9.8,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -5.5,
+          "net_roi_actual_calls_pct": -5.5,
+          "net_roi_after_6yr_api_pct": -5.5,
+          "max_dd_pct": 6.4,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -7.0,
+          "net_roi_actual_calls_pct": -7.0,
+          "net_roi_after_6yr_api_pct": -7.0,
+          "max_dd_pct": 9.5,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": -7.2,
+          "net_roi_actual_calls_pct": -7.2,
+          "net_roi_after_6yr_api_pct": -7.2,
+          "max_dd_pct": 10.1,
+          "survived_gross": true
+        }
+      ],
+      "tiers": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -9.8,
+          "net_roi_actual_calls_pct": -9.8,
+          "net_roi_after_6yr_api_pct": -9.8,
+          "max_dd_pct": 9.8,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -5.5,
+          "net_roi_actual_calls_pct": -5.5,
+          "net_roi_after_6yr_api_pct": -5.5,
+          "max_dd_pct": 6.4,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -7.0,
+          "net_roi_actual_calls_pct": -7.0,
+          "net_roi_after_6yr_api_pct": -7.0,
+          "max_dd_pct": 9.5,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": -7.2,
+          "net_roi_actual_calls_pct": -7.2,
+          "net_roi_after_6yr_api_pct": -7.2,
+          "max_dd_pct": 10.1,
+          "survived_gross": true
+        }
+      ],
+      "deflated_sharpe_prob": 0.007
+    },
+    {
+      "model": "Talyon Nexus-Nano v8 (Strict OOS)",
+      "trades": 36,
+      "win_rate_pct": 30.6,
+      "buy_trades": 27,
+      "buy_1x_r": -3.36,
+      "sell_trades": 9,
+      "sell_1x_r": -6.21,
+      "net_r_1x": -9.57,
+      "net_r_2x": -10.42,
+      "pf": 0.587,
+      "pf_2x": 0.562,
+      "sharpe_ann": -0.6,
+      "sortino_ann": -0.82,
+      "max_dd_r": 14.04,
+      "pos_years": 1,
+      "yr_nets": {
+        "2021": -5.52,
+        "2022": -0.7,
+        "2023": -3.04,
+        "2024": -2.39,
+        "2025": -1.36,
+        "2026": 3.46
+      },
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -33.0,
+          "net_roi_actual_calls_pct": -33.0,
+          "net_roi_after_6yr_api_pct": -33.0,
+          "max_dd_pct": 54.1,
+          "survived_gross": false
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -6.6,
+          "net_roi_actual_calls_pct": -6.6,
+          "net_roi_after_6yr_api_pct": -6.6,
+          "max_dd_pct": 10.8,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -9.3,
+          "net_roi_actual_calls_pct": -9.3,
+          "net_roi_after_6yr_api_pct": -9.3,
+          "max_dd_pct": 13.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": -9.2,
+          "net_roi_actual_calls_pct": -9.2,
+          "net_roi_after_6yr_api_pct": -9.2,
+          "max_dd_pct": 13.0,
+          "survived_gross": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -10.3,
+          "net_roi_actual_calls_pct": -10.3,
+          "net_roi_after_6yr_api_pct": -10.3,
+          "max_dd_pct": 10.3,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -10.0,
+          "net_roi_actual_calls_pct": -10.0,
+          "net_roi_after_6yr_api_pct": -10.0,
+          "max_dd_pct": 14.2,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -9.3,
+          "net_roi_actual_calls_pct": -9.3,
+          "net_roi_after_6yr_api_pct": -9.3,
+          "max_dd_pct": 13.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": -9.2,
+          "net_roi_actual_calls_pct": -9.2,
+          "net_roi_after_6yr_api_pct": -9.2,
+          "max_dd_pct": 13.0,
+          "survived_gross": true
+        }
+      ],
+      "tiers": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -10.3,
+          "net_roi_actual_calls_pct": -10.3,
+          "net_roi_after_6yr_api_pct": -10.3,
+          "max_dd_pct": 10.3,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -10.0,
+          "net_roi_actual_calls_pct": -10.0,
+          "net_roi_after_6yr_api_pct": -10.0,
+          "max_dd_pct": 14.2,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -9.3,
+          "net_roi_actual_calls_pct": -9.3,
+          "net_roi_after_6yr_api_pct": -9.3,
+          "max_dd_pct": 13.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": -9.2,
+          "net_roi_actual_calls_pct": -9.2,
+          "net_roi_after_6yr_api_pct": -9.2,
+          "max_dd_pct": 13.0,
+          "survived_gross": true
+        }
+      ],
+      "deflated_sharpe_prob": 0.0023
+    },
+    {
+      "model": "Baseline: Classical RSI-14 MeanRev",
+      "trades": 116,
+      "win_rate_pct": 35.3,
+      "buy_trades": 66,
+      "buy_1x_r": -2.03,
+      "sell_trades": 50,
+      "sell_1x_r": -8.81,
+      "net_r_1x": -10.83,
+      "net_r_2x": -14.28,
+      "pf": 0.837,
+      "pf_2x": 0.791,
+      "sharpe_ann": -0.36,
+      "sortino_ann": -0.55,
+      "max_dd_r": 17.43,
+      "pos_years": 2,
+      "yr_nets": {
+        "2021": -5.59,
+        "2022": -8.91,
+        "2023": 3.57,
+        "2024": -1.31,
+        "2025": 4.45,
+        "2026": -3.04
+      },
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -65.5,
+          "net_roi_actual_calls_pct": -65.5,
+          "net_roi_after_6yr_api_pct": -65.5,
+          "max_dd_pct": 100.0,
+          "survived_gross": false
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -14.2,
+          "net_roi_actual_calls_pct": -14.2,
+          "net_roi_after_6yr_api_pct": -14.2,
+          "max_dd_pct": 23.4,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -9.8,
+          "net_roi_actual_calls_pct": -9.8,
+          "net_roi_after_6yr_api_pct": -9.8,
+          "max_dd_pct": 15.9,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": -10.9,
+          "net_roi_actual_calls_pct": -10.9,
+          "net_roi_after_6yr_api_pct": -10.9,
+          "max_dd_pct": 16.2,
+          "survived_gross": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -10.1,
+          "net_roi_actual_calls_pct": -10.1,
+          "net_roi_after_6yr_api_pct": -10.1,
+          "max_dd_pct": 10.1,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -5.9,
+          "net_roi_actual_calls_pct": -5.9,
+          "net_roi_after_6yr_api_pct": -5.9,
+          "max_dd_pct": 17.2,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -9.8,
+          "net_roi_actual_calls_pct": -9.8,
+          "net_roi_after_6yr_api_pct": -9.8,
+          "max_dd_pct": 15.9,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": -10.9,
+          "net_roi_actual_calls_pct": -10.9,
+          "net_roi_after_6yr_api_pct": -10.9,
+          "max_dd_pct": 16.2,
+          "survived_gross": true
+        }
+      ],
+      "tiers": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -10.1,
+          "net_roi_actual_calls_pct": -10.1,
+          "net_roi_after_6yr_api_pct": -10.1,
+          "max_dd_pct": 10.1,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -5.9,
+          "net_roi_actual_calls_pct": -5.9,
+          "net_roi_after_6yr_api_pct": -5.9,
+          "max_dd_pct": 17.2,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -9.8,
+          "net_roi_actual_calls_pct": -9.8,
+          "net_roi_after_6yr_api_pct": -9.8,
+          "max_dd_pct": 15.9,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": -10.9,
+          "net_roi_actual_calls_pct": -10.9,
+          "net_roi_after_6yr_api_pct": -10.9,
+          "max_dd_pct": 16.2,
+          "survived_gross": true
+        }
+      ],
+      "deflated_sharpe_prob": 0.0104
+    },
+    {
+      "model": "Baseline: Classical EMA-20 Trend",
+      "trades": 196,
+      "win_rate_pct": 39.3,
+      "buy_trades": 95,
+      "buy_1x_r": 4.6,
+      "sell_trades": 101,
+      "sell_1x_r": -19.22,
+      "net_r_1x": -14.62,
+      "net_r_2x": -20.75,
+      "pf": 0.873,
+      "pf_2x": 0.825,
+      "sharpe_ann": -0.36,
+      "sortino_ann": -0.55,
+      "max_dd_r": 29.51,
+      "pos_years": 3,
+      "yr_nets": {
+        "2021": 3.36,
+        "2022": 9.93,
+        "2023": -10.97,
+        "2024": 0.34,
+        "2025": -9.02,
+        "2026": -8.26
+      },
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -14.3,
+          "net_roi_actual_calls_pct": -14.3,
+          "net_roi_after_6yr_api_pct": -14.3,
+          "max_dd_pct": 62.1,
+          "survived_gross": false
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -9.1,
+          "net_roi_actual_calls_pct": -9.1,
+          "net_roi_after_6yr_api_pct": -9.1,
+          "max_dd_pct": 27.7,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -14.6,
+          "net_roi_actual_calls_pct": -14.6,
+          "net_roi_after_6yr_api_pct": -14.6,
+          "max_dd_pct": 25.4,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": -14.5,
+          "net_roi_actual_calls_pct": -14.5,
+          "net_roi_after_6yr_api_pct": -14.5,
+          "max_dd_pct": 25.7,
+          "survived_gross": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -10.9,
+          "net_roi_actual_calls_pct": -10.9,
+          "net_roi_after_6yr_api_pct": -10.9,
+          "max_dd_pct": 17.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -20.6,
+          "net_roi_actual_calls_pct": -20.6,
+          "net_roi_after_6yr_api_pct": -20.6,
+          "max_dd_pct": 27.3,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -14.6,
+          "net_roi_actual_calls_pct": -14.6,
+          "net_roi_after_6yr_api_pct": -14.6,
+          "max_dd_pct": 25.4,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": -14.5,
+          "net_roi_actual_calls_pct": -14.5,
+          "net_roi_after_6yr_api_pct": -14.5,
+          "max_dd_pct": 25.7,
+          "survived_gross": true
+        }
+      ],
+      "tiers": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -10.9,
+          "net_roi_actual_calls_pct": -10.9,
+          "net_roi_after_6yr_api_pct": -10.9,
+          "max_dd_pct": 17.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -20.6,
+          "net_roi_actual_calls_pct": -20.6,
+          "net_roi_after_6yr_api_pct": -20.6,
+          "max_dd_pct": 27.3,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -14.6,
+          "net_roi_actual_calls_pct": -14.6,
+          "net_roi_after_6yr_api_pct": -14.6,
+          "max_dd_pct": 25.4,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": -14.5,
+          "net_roi_actual_calls_pct": -14.5,
+          "net_roi_after_6yr_api_pct": -14.5,
+          "max_dd_pct": 25.7,
+          "survived_gross": true
+        }
+      ],
+      "deflated_sharpe_prob": 0.0101
+    },
+    {
+      "model": "Baseline: Always SELL",
+      "trades": 300,
+      "win_rate_pct": 32.0,
+      "buy_trades": 0,
+      "buy_1x_r": 0.0,
+      "sell_trades": 300,
+      "sell_1x_r": -70.15,
+      "net_r_1x": -70.15,
+      "net_r_2x": -79.38,
+      "pf": 0.632,
+      "pf_2x": 0.596,
+      "sharpe_ann": -1.5,
+      "sortino_ann": -2.08,
+      "max_dd_r": 73.91,
+      "pos_years": 0,
+      "yr_nets": {
+        "2021": -12.33,
+        "2022": -2.02,
+        "2023": -18.79,
+        "2024": -6.88,
+        "2025": -11.74,
+        "2026": -18.39
+      },
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -84.2,
+          "net_roi_actual_calls_pct": -84.2,
+          "net_roi_after_6yr_api_pct": -84.2,
+          "max_dd_pct": 100.0,
+          "survived_gross": false
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -96.8,
+          "net_roi_actual_calls_pct": -96.8,
+          "net_roi_after_6yr_api_pct": -96.8,
+          "max_dd_pct": 100.0,
+          "survived_gross": false
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -48.0,
+          "net_roi_actual_calls_pct": -48.0,
+          "net_roi_after_6yr_api_pct": -48.0,
+          "max_dd_pct": 49.6,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": -49.5,
+          "net_roi_actual_calls_pct": -49.5,
+          "net_roi_after_6yr_api_pct": -49.5,
+          "max_dd_pct": 51.1,
+          "survived_gross": false
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -8.9,
+          "net_roi_actual_calls_pct": -8.9,
+          "net_roi_after_6yr_api_pct": -8.9,
+          "max_dd_pct": 10.4,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -41.4,
+          "net_roi_actual_calls_pct": -41.4,
+          "net_roi_after_6yr_api_pct": -41.4,
+          "max_dd_pct": 43.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -48.0,
+          "net_roi_actual_calls_pct": -48.0,
+          "net_roi_after_6yr_api_pct": -48.0,
+          "max_dd_pct": 49.6,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": -49.5,
+          "net_roi_actual_calls_pct": -49.5,
+          "net_roi_after_6yr_api_pct": -49.5,
+          "max_dd_pct": 51.1,
+          "survived_gross": false
+        }
+      ],
+      "tiers": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "gross_roi_pct": -8.9,
+          "net_roi_actual_calls_pct": -8.9,
+          "net_roi_after_6yr_api_pct": -8.9,
+          "max_dd_pct": 10.4,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "gross_roi_pct": -41.4,
+          "net_roi_actual_calls_pct": -41.4,
+          "net_roi_after_6yr_api_pct": -41.4,
+          "max_dd_pct": 43.0,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "gross_roi_pct": -48.0,
+          "net_roi_actual_calls_pct": -48.0,
+          "net_roi_after_6yr_api_pct": -48.0,
+          "max_dd_pct": 49.6,
+          "survived_gross": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "gross_roi_pct": -49.5,
+          "net_roi_actual_calls_pct": -49.5,
+          "net_roi_after_6yr_api_pct": -49.5,
+          "max_dd_pct": 51.1,
+          "survived_gross": false
+        }
+      ],
+      "deflated_sharpe_prob": 0.0
+    }
+  ],
+  "stationary_block_bootstrap": [
+    {
+      "a": "Talyon v9 Pooled Master RL (Strict OOS)",
+      "b": "Google Gemini 4 Carbon (6-Yr Blind)",
+      "diff_r": 4.54,
+      "ci_lo": -20.54,
+      "ci_hi": 30.7,
+      "p_value": 0.344,
+      "method": "stationary_block_L10"
+    },
+    {
+      "a": "Talyon v9 Pooled Master RL (Strict OOS)",
+      "b": "Google Gemini 4 Neon (6-Yr Blind)",
+      "diff_r": 8.71,
+      "ci_lo": -23.42,
+      "ci_hi": 42.75,
+      "p_value": 0.305,
+      "method": "stationary_block_L10"
+    },
+    {
+      "a": "Talyon v9 Pooled Master RL (Strict OOS)",
+      "b": "Baseline: Always BUY (Buy & Hold)",
+      "diff_r": 1.32,
+      "ci_lo": -48.38,
+      "ci_hi": 50.46,
+      "p_value": 0.4615,
+      "method": "stationary_block_L10"
+    },
+    {
+      "a": "Talyon v9 Pooled Master RL (Strict OOS)",
+      "b": "Google Orchestrator Neon (6-Yr Blind)",
+      "diff_r": 9.68,
+      "ci_lo": -20.56,
+      "ci_hi": 39.78,
+      "p_value": 0.265,
+      "method": "stationary_block_L10"
+    },
+    {
+      "a": "Talyon v9 Pooled Master RL (Strict OOS)",
+      "b": "Google Gemini 4 Hydrogen (6-Yr Blind)",
+      "diff_r": 13.56,
+      "ci_lo": -11.84,
+      "ci_hi": 39.95,
+      "p_value": 0.154,
+      "method": "stationary_block_L10"
+    },
+    {
+      "a": "Talyon v9 Pooled Master RL (Strict OOS)",
+      "b": "Google Gemini Helium (6-Yr Blind)",
+      "diff_r": 13.14,
+      "ci_lo": -13.81,
+      "ci_hi": 41.17,
+      "p_value": 0.1785,
+      "method": "stationary_block_L10"
+    },
+    {
+      "a": "Talyon v9 Pooled Master RL (Strict OOS)",
+      "b": "Baseline: Always WAIT",
+      "diff_r": 14.55,
+      "ci_lo": -10.57,
+      "ci_hi": 39.63,
+      "p_value": 0.1255,
+      "method": "stationary_block_L10"
+    },
+    {
+      "a": "Talyon v9 Pooled Master RL (Strict OOS)",
+      "b": "Google Orchestrator Carbon (6-Yr Blind)",
+      "diff_r": 14.4,
+      "ci_lo": -9.81,
+      "ci_hi": 38.84,
+      "p_value": 0.1305,
+      "method": "stationary_block_L10"
+    },
+    {
+      "a": "Talyon v9 Pooled Master RL (Strict OOS)",
+      "b": "Talyon v9 Distilled Nano (Strict OOS)",
+      "diff_r": 22.13,
+      "ci_lo": -2.81,
+      "ci_hi": 47.56,
+      "p_value": 0.04,
+      "method": "stationary_block_L10"
+    },
+    {
+      "a": "Talyon v9 Pooled Master RL (Strict OOS)",
+      "b": "Talyon Nexus-Nano v8 (Strict OOS)",
+      "diff_r": 24.12,
+      "ci_lo": -3.29,
+      "ci_hi": 54.36,
+      "p_value": 0.0445,
+      "method": "stationary_block_L10"
+    },
+    {
+      "a": "Talyon v9 Pooled Master RL (Strict OOS)",
+      "b": "Baseline: Classical RSI-14 MeanRev",
+      "diff_r": 25.39,
+      "ci_lo": -5.49,
+      "ci_hi": 59.9,
+      "p_value": 0.062,
+      "method": "stationary_block_L10"
+    },
+    {
+      "a": "Talyon v9 Pooled Master RL (Strict OOS)",
+      "b": "Baseline: Classical EMA-20 Trend",
+      "diff_r": 29.17,
+      "ci_lo": -15.15,
+      "ci_hi": 72.66,
+      "p_value": 0.0915,
+      "method": "stationary_block_L10"
+    },
+    {
+      "a": "Talyon v9 Pooled Master RL (Strict OOS)",
+      "b": "Baseline: Always SELL",
+      "diff_r": 84.7,
+      "ci_lo": 40.13,
+      "ci_hi": 127.08,
+      "p_value": 0.0,
+      "method": "stationary_block_L10"
+    }
+  ]
+}

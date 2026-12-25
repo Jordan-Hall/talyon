@@ -972,7 +972,7 @@ def run_separate_track(
                 helper.make_node("Mul", ["z_sum", "half"], ["logits"]),
             ]
             g = helper.make_graph(nodes, export_prefix, [helper.make_tensor_value_info("x", TensorProto.FLOAT, ["batch", FEAT_DIM])], [helper.make_tensor_value_info("logits", TensorProto.FLOAT, ["batch", 3])], initializer=inits)
-            om = helper.make_model(g, opset_imports=[helper.make_opsetid("", 17)])
+            om = helper.make_model(g, opset_imports=[helper.make_opsetid("", 17)], ir_version=9)
             onnx.checker.check_model(om)
             onnx.save(om, str(OUT_FMT / f"{export_prefix}.onnx"))
         except Exception as exc:

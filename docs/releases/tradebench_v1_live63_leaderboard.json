@@ -1,0 +1,485 @@
+{
+  "rows": [
+    {
+      "model": "Baseline: Always SELL",
+      "family": "naive_baseline",
+      "all_21": {
+        "trades": 63,
+        "buy_n": 0,
+        "sell_n": 63,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 19.94,
+        "net_r_1x": 19.94,
+        "net_r_2x": 14.75,
+        "pf": 2.26,
+        "active_pass": true
+      },
+      "unseen_13": {
+        "trades": 39,
+        "buy_n": 0,
+        "sell_n": 39,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 10.54,
+        "net_r_1x": 10.54,
+        "net_r_2x": 6.34,
+        "pf": 1.98,
+        "active_pass": true
+      },
+      "core_8": {
+        "trades": 24,
+        "buy_n": 0,
+        "sell_n": 24,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 9.4,
+        "net_r_1x": 9.4,
+        "net_r_2x": 8.41,
+        "pf": 2.87,
+        "active_pass": true
+      }
+    },
+    {
+      "model": "Google Gemini Helium",
+      "family": "cloud_llm",
+      "all_21": {
+        "trades": 20,
+        "buy_n": 8,
+        "sell_n": 12,
+        "buy_r_1x": -1.5,
+        "sell_r_1x": 3.82,
+        "net_r_1x": 2.32,
+        "net_r_2x": 1.29,
+        "pf": 1.33,
+        "active_pass": true
+      },
+      "unseen_13": {
+        "trades": 10,
+        "buy_n": 6,
+        "sell_n": 4,
+        "buy_r_1x": -1.54,
+        "sell_r_1x": 0.56,
+        "net_r_1x": -0.98,
+        "net_r_2x": -1.78,
+        "pf": 0.78,
+        "active_pass": true
+      },
+      "core_8": {
+        "trades": 10,
+        "buy_n": 2,
+        "sell_n": 8,
+        "buy_r_1x": 0.04,
+        "sell_r_1x": 3.27,
+        "net_r_1x": 3.31,
+        "net_r_2x": 3.07,
+        "pf": 2.3,
+        "active_pass": true
+      }
+    },
+    {
+      "model": "Baseline: Classical RSI-14 MeanRev",
+      "family": "ta_baseline",
+      "all_21": {
+        "trades": 8,
+        "buy_n": 5,
+        "sell_n": 3,
+        "buy_r_1x": 1.36,
+        "sell_r_1x": -0.1,
+        "net_r_1x": 1.26,
+        "net_r_2x": 0.61,
+        "pf": 1.58,
+        "active_pass": true
+      },
+      "unseen_13": {
+        "trades": 6,
+        "buy_n": 3,
+        "sell_n": 3,
+        "buy_r_1x": 0.37,
+        "sell_r_1x": -0.1,
+        "net_r_1x": 0.27,
+        "net_r_2x": -0.35,
+        "pf": 1.12,
+        "active_pass": true
+      },
+      "core_8": {
+        "trades": 2,
+        "buy_n": 2,
+        "sell_n": 0,
+        "buy_r_1x": 0.98,
+        "sell_r_1x": 0.0,
+        "net_r_1x": 0.98,
+        "net_r_2x": 0.96,
+        "pf": null,
+        "active_pass": false
+      }
+    },
+    {
+      "model": "Baseline: Classical EMA-20 Trend",
+      "family": "ta_baseline",
+      "all_21": {
+        "trades": 34,
+        "buy_n": 12,
+        "sell_n": 22,
+        "buy_r_1x": -2.87,
+        "sell_r_1x": 5.44,
+        "net_r_1x": 2.57,
+        "net_r_2x": -0.36,
+        "pf": 1.18,
+        "active_pass": true
+      },
+      "unseen_13": {
+        "trades": 21,
+        "buy_n": 8,
+        "sell_n": 13,
+        "buy_r_1x": -4.17,
+        "sell_r_1x": 2.48,
+        "net_r_1x": -1.68,
+        "net_r_2x": -4.06,
+        "pf": 0.83,
+        "active_pass": true
+      },
+      "core_8": {
+        "trades": 13,
+        "buy_n": 4,
+        "sell_n": 9,
+        "buy_r_1x": 1.29,
+        "sell_r_1x": 2.96,
+        "net_r_1x": 4.25,
+        "net_r_2x": 3.69,
+        "pf": 1.97,
+        "active_pass": true
+      }
+    },
+    {
+      "model": "Google Orchestrator Neon",
+      "family": "cloud_llm",
+      "all_21": {
+        "trades": 20,
+        "buy_n": 9,
+        "sell_n": 11,
+        "buy_r_1x": -1.14,
+        "sell_r_1x": 1.58,
+        "net_r_1x": 0.43,
+        "net_r_2x": -0.43,
+        "pf": 1.07,
+        "active_pass": true
+      },
+      "unseen_13": {
+        "trades": 11,
+        "buy_n": 7,
+        "sell_n": 4,
+        "buy_r_1x": -1.18,
+        "sell_r_1x": 0.56,
+        "net_r_1x": -0.62,
+        "net_r_2x": -1.25,
+        "pf": 0.85,
+        "active_pass": true
+      },
+      "core_8": {
+        "trades": 9,
+        "buy_n": 2,
+        "sell_n": 7,
+        "buy_r_1x": 0.04,
+        "sell_r_1x": 1.02,
+        "net_r_1x": 1.06,
+        "net_r_2x": 0.83,
+        "pf": 1.42,
+        "active_pass": true
+      }
+    },
+    {
+      "model": "Google Gemini 4 Carbon",
+      "family": "cloud_llm",
+      "all_21": {
+        "trades": 12,
+        "buy_n": 5,
+        "sell_n": 7,
+        "buy_r_1x": -0.54,
+        "sell_r_1x": 0.59,
+        "net_r_1x": 0.05,
+        "net_r_2x": -0.62,
+        "pf": 1.01,
+        "active_pass": true
+      },
+      "unseen_13": {
+        "trades": 8,
+        "buy_n": 5,
+        "sell_n": 3,
+        "buy_r_1x": -0.54,
+        "sell_r_1x": -1.24,
+        "net_r_1x": -1.78,
+        "net_r_2x": -2.3,
+        "pf": 0.48,
+        "active_pass": true
+      },
+      "core_8": {
+        "trades": 4,
+        "buy_n": 0,
+        "sell_n": 4,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 1.83,
+        "net_r_1x": 1.83,
+        "net_r_2x": 1.68,
+        "pf": 2.35,
+        "active_pass": false
+      }
+    },
+    {
+      "model": "Google Gemini 4 Hydrogen",
+      "family": "cloud_llm",
+      "all_21": {
+        "trades": 14,
+        "buy_n": 3,
+        "sell_n": 11,
+        "buy_r_1x": -1.79,
+        "sell_r_1x": 1.58,
+        "net_r_1x": -0.21,
+        "net_r_2x": -0.89,
+        "pf": 0.96,
+        "active_pass": true
+      },
+      "unseen_13": {
+        "trades": 7,
+        "buy_n": 3,
+        "sell_n": 4,
+        "buy_r_1x": -1.79,
+        "sell_r_1x": 0.56,
+        "net_r_1x": -1.23,
+        "net_r_2x": -1.71,
+        "pf": 0.64,
+        "active_pass": true
+      },
+      "core_8": {
+        "trades": 7,
+        "buy_n": 0,
+        "sell_n": 7,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 1.02,
+        "net_r_1x": 1.02,
+        "net_r_2x": 0.82,
+        "pf": 1.43,
+        "active_pass": true
+      }
+    },
+    {
+      "model": "Google Orchestrator Carbon",
+      "family": "cloud_llm",
+      "all_21": {
+        "trades": 11,
+        "buy_n": 4,
+        "sell_n": 7,
+        "buy_r_1x": -1.12,
+        "sell_r_1x": 0.59,
+        "net_r_1x": -0.53,
+        "net_r_2x": -1.18,
+        "pf": 0.89,
+        "active_pass": true
+      },
+      "unseen_13": {
+        "trades": 7,
+        "buy_n": 4,
+        "sell_n": 3,
+        "buy_r_1x": -1.12,
+        "sell_r_1x": -1.24,
+        "net_r_1x": -2.36,
+        "net_r_2x": -2.87,
+        "pf": 0.31,
+        "active_pass": true
+      },
+      "core_8": {
+        "trades": 4,
+        "buy_n": 0,
+        "sell_n": 4,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 1.83,
+        "net_r_1x": 1.83,
+        "net_r_2x": 1.68,
+        "pf": 2.35,
+        "active_pass": false
+      }
+    },
+    {
+      "model": "Talyon Standalone Edge (thr=0.36)",
+      "family": "talyon_owned",
+      "all_21": {
+        "trades": 7,
+        "buy_n": 5,
+        "sell_n": 2,
+        "buy_r_1x": -0.19,
+        "sell_r_1x": -2.07,
+        "net_r_1x": -2.26,
+        "net_r_2x": -2.56,
+        "pf": 0.48,
+        "active_pass": true
+      },
+      "unseen_13": {
+        "trades": 4,
+        "buy_n": 2,
+        "sell_n": 2,
+        "buy_r_1x": -0.44,
+        "sell_r_1x": -2.07,
+        "net_r_1x": -2.5,
+        "net_r_2x": -2.61,
+        "pf": 0.19,
+        "active_pass": false
+      },
+      "core_8": {
+        "trades": 3,
+        "buy_n": 3,
+        "sell_n": 0,
+        "buy_r_1x": 0.24,
+        "sell_r_1x": 0.0,
+        "net_r_1x": 0.24,
+        "net_r_2x": 0.04,
+        "pf": 1.2,
+        "active_pass": false
+      }
+    },
+    {
+      "model": "Google Gemini 4 Neon",
+      "family": "cloud_llm",
+      "all_21": {
+        "trades": 12,
+        "buy_n": 5,
+        "sell_n": 7,
+        "buy_r_1x": -2.12,
+        "sell_r_1x": -0.83,
+        "net_r_1x": -2.95,
+        "net_r_2x": -3.6,
+        "pf": 0.49,
+        "active_pass": true
+      },
+      "unseen_13": {
+        "trades": 7,
+        "buy_n": 4,
+        "sell_n": 3,
+        "buy_r_1x": -1.12,
+        "sell_r_1x": 1.56,
+        "net_r_1x": 0.44,
+        "net_r_2x": -0.07,
+        "pf": 1.18,
+        "active_pass": true
+      },
+      "core_8": {
+        "trades": 5,
+        "buy_n": 1,
+        "sell_n": 4,
+        "buy_r_1x": -1.0,
+        "sell_r_1x": -2.39,
+        "net_r_1x": -3.39,
+        "net_r_2x": -3.53,
+        "pf": 0.0,
+        "active_pass": true
+      }
+    },
+    {
+      "model": "Qwen3 4B (Local Open-Weight)",
+      "family": "open_local_llm",
+      "all_21": {
+        "trades": 15,
+        "buy_n": 15,
+        "sell_n": 0,
+        "buy_r_1x": -4.65,
+        "sell_r_1x": 0.0,
+        "net_r_1x": -4.65,
+        "net_r_2x": -5.64,
+        "pf": 0.4,
+        "active_pass": true
+      },
+      "unseen_13": {
+        "trades": 11,
+        "buy_n": 11,
+        "sell_n": 0,
+        "buy_r_1x": -5.18,
+        "sell_r_1x": 0.0,
+        "net_r_1x": -5.18,
+        "net_r_2x": -6.02,
+        "pf": 0.22,
+        "active_pass": true
+      },
+      "core_8": {
+        "trades": 4,
+        "buy_n": 4,
+        "sell_n": 0,
+        "buy_r_1x": 0.53,
+        "sell_r_1x": 0.0,
+        "net_r_1x": 0.53,
+        "net_r_2x": 0.38,
+        "pf": 1.47,
+        "active_pass": false
+      }
+    },
+    {
+      "model": "Baseline: Always BUY",
+      "family": "naive_baseline",
+      "all_21": {
+        "trades": 63,
+        "buy_n": 63,
+        "sell_n": 0,
+        "buy_r_1x": -19.06,
+        "sell_r_1x": 0.0,
+        "net_r_1x": -19.06,
+        "net_r_2x": -24.25,
+        "pf": 0.42,
+        "active_pass": true
+      },
+      "unseen_13": {
+        "trades": 39,
+        "buy_n": 39,
+        "sell_n": 0,
+        "buy_r_1x": -12.71,
+        "sell_r_1x": 0.0,
+        "net_r_1x": -12.71,
+        "net_r_2x": -16.9,
+        "pf": 0.39,
+        "active_pass": true
+      },
+      "core_8": {
+        "trades": 24,
+        "buy_n": 24,
+        "sell_n": 0,
+        "buy_r_1x": -6.35,
+        "sell_r_1x": 0.0,
+        "net_r_1x": -6.35,
+        "net_r_2x": -7.35,
+        "pf": 0.47,
+        "active_pass": true
+      }
+    },
+    {
+      "model": "Baseline: Always WAIT",
+      "family": "naive_baseline",
+      "all_21": {
+        "trades": 0,
+        "buy_n": 0,
+        "sell_n": 0,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 0.0,
+        "net_r_1x": 0.0,
+        "net_r_2x": 0.0,
+        "pf": null,
+        "active_pass": false
+      },
+      "unseen_13": {
+        "trades": 0,
+        "buy_n": 0,
+        "sell_n": 0,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 0.0,
+        "net_r_1x": 0.0,
+        "net_r_2x": 0.0,
+        "pf": null,
+        "active_pass": false
+      },
+      "core_8": {
+        "trades": 0,
+        "buy_n": 0,
+        "sell_n": 0,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 0.0,
+        "net_r_1x": 0.0,
+        "net_r_2x": 0.0,
+        "pf": null,
+        "active_pass": false
+      }
+    }
+  ]
+}
