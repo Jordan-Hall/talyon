@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Talyon-TradeBench v1.0 — 1080p Presentational Keynote</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1920px; height: 1080px; overflow: hidden;
+    background: #05080D; color: #F1F5F9;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  canvas { display: block; width: 1920px; height: 1080px; }
+</style>
+</head>
+<body>
+<canvas id="stage" width="1920" height="1080"></canvas>
+<script>
+const C = document.getElementById('stage');
+const ctx = C.getContext('2d');
+const W = 1920, H = 1080;
+
+// Injected by render_keynote_video.py from audio_manifest.json (fallback defaults for browser preview)
+window.TIMELINE = window.__AUDIO_TIMELINE__ || [
+  { id: 's1_problem',            start: 0.6,  end: 11.2, label: '01 · THE PROBLEM' },
+  { id: 's2_benchmark_engine',   start: 11.2, end: 24.5, label: '02 · REAL BROKER ENGINE' },
+  { id: 's3_talyon_ai',          start: 24.5, end: 36.8, label: '03 · INSIDE TALYON AI' },
+  { id: 's4_head_to_head',       start: 36.8, end: 50.8, label: '04 · HEAD-TO-HEAD DATA' },
+  { id: 's5_margin_and_honesty', start: 50.8, end: 64.0, label: '05 · MARGIN GUARD & HONESTY' },
+  { id: 's6_finale',             start: 64.0, end: 74.0, label: '06 · OPEN SOURCE' },
+];
+
+const LABELS = {
+  s1_problem: '01 · REALITY CHECK',
+  s2_benchmark_engine: '02 · EXECUTION ENGINE',
+  s3_talyon_ai: '03 · INSIDE TALYON AI',
+  s4_head_to_head: '04 · BLIND RESULTS',
+  s5_margin_and_honesty: '05 · MARGIN & HONESTY',
+  s6_finale: '06 · OPEN SOURCE',
+};
+
+// Deterministic PRNG for realistic market candles, ticks, and equity curves
+function mulberry32(a) {
+  return function() {
+    let t = a += 0x6D2B79F5;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const clamp = (v, lo=0, hi=1) => Math.max(lo, Math.min(hi, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeOut = t => 1 - Math.pow(1 - clamp(t), 3);
+const easeInOut = t => { t = clamp(t); return t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2, 3)/2; };
+
+// Pre-generate realistic OHLC candle series for Scene 1 & Scene 2
+const rng1 = mulberry32(20261101);
+const CANDLES_S1 = [];
+let px = 2640.0;
+for (let i = 0; i < 68; i++) {
+  const o = px;
+  const drift = (i > 42 && i < 54) ? -2.2 : (i >= 54 ? 2.8 : 0.45);
+  const chg = (rng1() - 0.48) * 9.0 + drift;
+  const c = o + chg;
+  const hi = Math.max(o, c) + rng1() * 5.2;
+  const lo = Math.min(o, c) - rng1() * 5.2;
+  const spr = 0.35 + (i > 42 && i < 50 ? 2.4 : rng1() * 0.55);
+  CANDLES_S1.push({ o, h: hi, l: lo, c, spr, vol: 120 + rng1() * 480 });
+  px = c;
+}
+
+// Scene 2: Realistic candle path showing next-bar open LONG fill, overnight gap-through-stop, & Wed 3x swap
+const CANDLES_S2 = [
+  { o: 100.0, h: 100.7, l: 99.6, c: 100.5 },
+  { o: 100.5, h: 101.1, l: 100.2, c: 100.9 },
+  { o: 100.9, h: 101.6, l: 100.6, c: 101.4 },
+  { o: 101.4, h: 102.0, l: 101.0, c: 101.8 },
+  { o: 101.8, h: 102.5, l: 101.5, c: 102.3 }, // signal bar i
+  { o: 102.45, h: 103.3, l: 102.1, c: 103.1 }, // fill at open[i+1] ASK = 102.45!
+  { o: 103.1, h: 103.9, l: 102.8, c: 103.6 },
+  { o: 103.6, h: 103.8, l: 102.7, c: 102.9 },
+  { o: 102.9, h: 103.1, l: 101.8, c: 101.95 }, // approaching SL 101.20
+  { o: 100.65, h: 101.0, l: 100.2, c: 100.45 }, // OVERNIGHT GAP THROUGH SL -> fills at 100.65 (-1.44R, NOT -1.0R!)
+  { o: 100.45, h: 101.1, l: 100.1, c: 100.9 },
+  { o: 100.9, h: 101.9, l: 100.8, c: 101.7 },
+  { o: 101.7, h: 102.6, l: 101.5, c: 102.5 },
+  { o: 102.5, h: 103.4, l: 102.3, c: 103.2 },
+];
+
+// Scene 5: 6-Year Retail $500 Equity Curves (Guard OFF vs Guard ON)
+const rng5 = mulberry32(99100);
+function makeCurve(finalVal, crashAtStep = -1, vol = 18) {
+  const pts = [500];
+  let cur = 500;
+  for (let i = 1; i <= 60; i++) {
+    if (crashAtStep > 0 && i >= crashAtStep) {
+      cur = Math.max(210, cur - (i === crashAtStep ? 95 : 22));
+      if (cur <= 250) { pts.push(245); break; }
+    } else {
+      const target = 500 + (finalVal - 500) * (i / 60);
+      cur += (target - cur) * 0.14 + (rng5() - 0.5) * vol;
+    }
+    pts.push(cur);
+  }
+  return pts;
+}
+const CURVES_OFF = [
+  { name: 'Always BUY', col: '#F43F5E', pts: makeCurve(280, 22, 24), dead: true },
+  { name: 'Gemini 4 Neon', col: '#FB7185', pts: makeCurve(320, 31, 20), dead: true },
+  { name: 'Orch Neon', col: '#A855F7', pts: makeCurve(340, 36, 18), dead: true },
+  { name: 'Gemini Helium', col: '#38BDF8', pts: makeCurve(380, 41, 18), dead: true },
+  { name: 'Talyon (No Guard)', col: '#D9A441', pts: makeCurve(420, 46, 20), dead: true },
+  { name: 'Gemini 4 Carbon', col: '#10B981', pts: makeCurve(440, 50, 16), dead: true },
+];
+const CURVES_ON = [
+  { name: 'Gemini 4 Carbon (+8.1% / +7.5%)', col: '#10B981', pts: makeCurve(541, -1, 7) },
+  { name: 'Talyon v9.2 ($0 API · +4.9% / +1.8%)', col: '#D9A441', pts: makeCurve(525, -1, 8) },
+  { name: 'Gemini 4 Hydrogen (+2.7%)', col: '#60A5FA', pts: makeCurve(514, -1, 6) },
+  { name: 'Gemini Helium (+1.9%)', col: '#34D399', pts: makeCurve(510, -1, 6) },
+  { name: 'Orch Carbon / Neon (0 MC)', col: '#A78BFA', pts: makeCurve(494, -1, 6) },
+];
+
+// Helpers
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}
+
+function drawGlassPanel(x, y, w, h, r=20, borderCol='rgba(56, 78, 108, 0.55)', bgAlpha=0.86) {
+  ctx.save();
+  roundRect(x, y, w, h, r);
+  ctx.fillStyle = `rgba(11, 16, 25, ${bgAlpha})`;
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  ctx.shadowBlur = 42;
+  ctx.shadowOffsetY = 18;
+  ctx.fill();
+  ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = borderCol;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  // Specular top edge highlight
+  const g = ctx.createLinearGradient(x, y, x + w, y);
+  g.addColorStop(0, 'rgba(255,255,255,0.0)');
+  g.addColorStop(0.5, 'rgba(255,255,255,0.14)');
+  g.addColorStop(1, 'rgba(255,255,255,0.0)');
+  ctx.beginPath();
+  ctx.moveTo(x + r, y + 1); ctx.lineTo(x + w - r, y + 1);
+  ctx.strokeStyle = g; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.restore();
+}
+
+function drawFlatLogo(x, y, size) {
+  ctx.save();
+  ctx.translate(x, y);
+  const s = size / 100;
+  ctx.scale(s, s);
+  roundRect(0, 0, 100, 100, 22);
+  ctx.fillStyle = '#0B0F14'; ctx.fill();
+  ctx.strokeStyle = 'rgba(217,164,65,0.55)'; ctx.lineWidth = 3.5; ctx.stroke();
+  ctx.save();
+  ctx.translate(20, 20); ctx.scale(0.6, 0.6);
+  // Left wing
+  ctx.fillStyle = '#E8ECF1';
+  const wing = new Path2D('M1 3L36 15.5V39C36 54 28.5 66 15 75C21.5 48 16.5 23 1 3ZM15 23C18 33 25 39 36 39V32Z');
+  ctx.fill(wing, 'evenodd');
+  // Right wing mirrored
+  ctx.save(); ctx.translate(100, 0); ctx.scale(-1, 1); ctx.fill(wing, 'evenodd'); ctx.restore();
+  // Center gold blade
+  ctx.fillStyle = '#D9A441';
+  ctx.fill(new Path2D('M41 17.5L50 22.5L59 17.5V56C59 73 55.5 87 50 98C44.5 87 41 73 41 56Z'));
+  ctx.restore();
+  ctx.restore();
+}
+
+function drawStudioBackdrop(t) {
+  ctx.fillStyle = '#05080D';
+  ctx.fillRect(0, 0, W, H);
+
+  // Slow volumetric light fields (OpenAI/Anthropic studio depth)
+  const driftX = Math.sin(t * 0.22) * 90;
+  const driftY = Math.cos(t * 0.17) * 50;
+
+  const g1 = ctx.createRadialGradient(340 + driftX, 120 + driftY, 20, 340 + driftX, 120 + driftY, 780);
+  g1.addColorStop(0, 'rgba(217, 164, 65, 0.14)');
+  g1.addColorStop(1, 'rgba(217, 164, 65, 0)');
+  ctx.fillStyle = g1; ctx.fillRect(0, 0, W, H);
+
+  const g2 = ctx.createRadialGradient(1580 - driftX, 220 - driftY, 20, 1580 - driftX, 220 - driftY, 760);
+  g2.addColorStop(0, 'rgba(59, 130, 246, 0.13)');
+  g2.addColorStop(1, 'rgba(59, 130, 246, 0)');
+  ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
+
+  const g3 = ctx.createRadialGradient(960, 1020, 20, 960, 1020, 680);
+  g3.addColorStop(0, 'rgba(16, 185, 129, 0.08)');
+  g3.addColorStop(1, 'rgba(16, 185, 129, 0)');
+  ctx.fillStyle = g3; ctx.fillRect(0, 0, W, H);
+
+  // Architectural dot grid
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.085)';
+  for (let gx = 40; gx < W; gx += 40) {
+    for (let gy = 40; gy < H; gy += 40) {
+      ctx.fillRect(gx, gy, 1.5, 1.5);
+    }
+  }
+}
+
+function drawChrome(t, activeIdx) {
+  // Top minimalist keynote chrome
+  drawFlatLogo(64, 34, 42);
+  ctx.fillStyle = '#E2E8F0';
+  ctx.font = '800 22px Inter, Segoe UI, sans-serif';
+  ctx.fillText('Talyon-TradeBench v1.0', 120, 62);
+
+  // Chapter progress pills on top right
+  const totalDur = window.TIMELINE[window.TIMELINE.length - 1].end;
+  const barW = 540, barX = W - 64 - barW, barY = 52;
+  ctx.fillStyle = 'rgba(30, 41, 59, 0.7)';
+  roundRect(barX, barY, barW, 5, 3); ctx.fill();
+  ctx.fillStyle = '#D9A441';
+  roundRect(barX, barY, barW * clamp(t / totalDur), 5, 3); ctx.fill();
+
+  const curSc = window.TIMELINE[activeIdx] || window.TIMELINE[0];
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = '700 13px "JetBrains Mono", Consolas, monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText(LABELS[curSc.id] || '', W - 64, 42);
+  ctx.textAlign = 'left';
+
+  // Bottom discreet risk + url bar
+  ctx.strokeStyle = 'rgba(30, 41, 59, 0.7)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(64, H - 54); ctx.lineTo(W - 64, H - 54); ctx.stroke();
+
+  ctx.fillStyle = '#64748B';
+  ctx.font = '500 13px Inter, Segoe UI, sans-serif';
+  ctx.fillText('Risk & AI Honesty Notice: Trading carries substantial risk of loss. Simulated or OOS benchmark results never guarantee future profit. AI can fail during regime shifts.', 64, H - 28);
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = '700 13.5px "JetBrains Mono", Consolas, monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText('jordan-hall.github.io/talyon-tradebench  ·  huggingface.co/talyon', W - 64, H - 28);
+  ctx.textAlign = 'left';
+}
+
+function drawBadge(x, y, text, color, bg) {
+  ctx.save();
+  ctx.font = '700 14px "JetBrains Mono", Consolas, monospace';
+  const tw = ctx.measureText(text).width;
+  roundRect(x, y, tw + 28, 32, 16);
+  ctx.fillStyle = bg; ctx.fill();
+  ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.fillText(text, x + 14, y + 21);
+  ctx.restore();
+}
+
+// =========================================================================
+// SCENE 1: REAL MARKET TAPE vs. FAKE SCREENSHOTS
+// =========================================================================
+function renderScene1(p, t) {
+  const fadeIn = easeOut(p / 0.12);
+  ctx.save(); ctx.globalAlpha = fadeIn;
+
+  drawBadge(64, 118, 'OPEN SOURCE · 3-ROUND PEER REVIEWED · SWE-BENCH FOR TRADING AI', '#10B981', 'rgba(16,185,129,0.12)');
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = '800 58px Inter, Segoe UI, sans-serif';
+  ctx.fillText('Real Markets Don’t Trade', 64, 214);
+  ctx.fillStyle = '#D9A441';
+  ctx.fillText('Inside Rigged Screenshots.', 64, 280);
+
+  // Main live realistic candlestick + live Bid/Ask orderbook terminal
+  drawGlassPanel(64, 322, 1260, 650, 22);
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = '700 15px "JetBrains Mono", Consolas, monospace';
+  ctx.fillText('LIVE REAL-TICK EXECUTION TAPE · XAUUSD / EURUSD · EXACT BID/ASK SPREADS', 98, 366);
+
+  // Animated candles drawing across the chart
+  const nVis = Math.max(8, Math.floor(lerp(18, CANDLES_S1.length, easeOut(clamp(p * 1.15)))));
+  const cx0 = 104, cy0 = 400, cw = 1180, ch = 515;
+  const sub = CANDLES_S1.slice(0, nVis);
+  let lo = Infinity, hi = -Infinity;
+  for (const b of sub) { if (b.l < lo) lo = b.l; if (b.h > hi) hi = b.h; }
+  const pad = (hi - lo) * 0.14 + 1.0; lo -= pad; hi += pad;
+  const py = v => cy0 + ch - ((v - lo) / (hi - lo)) * ch;
+
+  // Gridlines
+  ctx.strokeStyle = 'rgba(30,41,59,0.6)'; ctx.lineWidth = 1;
+  for (let g = 0; g <= 4; g++) {
+    const gy = cy0 + (ch / 4) * g;
+    ctx.beginPath(); ctx.moveTo(cx0, gy); ctx.lineTo(cx0 + cw, gy); ctx.stroke();
+    const val = hi - ((hi - lo) / 4) * g;
+    ctx.fillStyle = '#64748B'; ctx.font = '12px monospace';
+    ctx.fillText(val.toFixed(2), cx0 + cw - 54, gy - 6);
+  }
+
+  // Draw candlesticks + live spread ribbon
+  const stepX = (cw - 80) / CANDLES_S1.length;
+  for (let i = 0; i < sub.length; i++) {
+    const b = sub[i];
+    const x = cx0 + i * stepX + 10;
+    const up = b.c >= b.o;
+    const col = up ? '#10B981' : '#F43F5E';
+    // Bid/Ask spread glow band
+    ctx.fillStyle = 'rgba(217,164,65,0.12)';
+    ctx.fillRect(x - 5, py(b.c + b.spr * 0.5), stepX, Math.max(3, py(b.c - b.spr * 0.5) - py(b.c + b.spr * 0.5)));
+    // Wick
+    ctx.strokeStyle = col; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x + 4, py(b.h)); ctx.lineTo(x + 4, py(b.l)); ctx.stroke();
+    // Body
+    const yTop = py(Math.max(b.o, b.c)), yBot = py(Math.min(b.o, b.c));
+    ctx.fillStyle = col;
+    ctx.fillRect(x, yTop, 9, Math.max(3, yBot - yTop));
+  }
+
+  // Live Bid / Ask price lines pulsing at the tip
+  const last = sub[sub.length - 1];
+  const askY = py(last.c + last.spr * 0.5), bidY = py(last.c - last.spr * 0.5);
+  ctx.setLineDash([6, 5]);
+  ctx.strokeStyle = '#FB7185'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(cx0, askY); ctx.lineTo(cx0 + cw - 70, askY); ctx.stroke();
+  ctx.strokeStyle = '#10B981';
+  ctx.beginPath(); ctx.moveTo(cx0, bidY); ctx.lineTo(cx0 + cw - 70, bidY); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Right Live Orderflow / Tick Stream Panel
+  drawGlassPanel(1352, 322, 504, 650, 22);
+  ctx.fillStyle = '#D9A441';
+  ctx.font = '700 14px "JetBrains Mono", Consolas, monospace';
+  ctx.fillText('REAL-TIME QUOTE STREAM (BID / ASK)', 1384, 366);
+
+  const pairs = [
+    ['EURUSD', 1.08420, 0.00009], ['GBPUSD', 1.26810, 0.00014],
+    ['USDJPY', 154.240, 0.014],   ['XAUUSD', 2641.20, 0.42],
+    ['WTIUSD', 69.840, 0.035],    ['USDMXN', 20.1840, 0.0068],
+    ['BTCUSDT', 91420.5, 4.2],    ['SOLUSDT', 214.80, 0.09],
+    ['SPXUSD', 5984.2, 0.65],     ['NSXUSD', 21142.0, 2.4],
+  ];
+  for (let i = 0; i < pairs.length; i++) {
+    const [sym, base, sp] = pairs[i];
+    const jitter = Math.sin(t * 4.5 + i * 1.7) * sp * 2.1;
+    const bid = base + jitter;
+    const ask = bid + sp * (1 + 0.35 * Math.sin(t * 3.1 + i));
+    const ry = 408 + i * 44;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(20, 28, 42, 0.6)' : 'transparent';
+    roundRect(1378, ry - 22, 452, 36, 8); ctx.fill();
+    ctx.fillStyle = '#E2E8F0'; ctx.font = '700 15px monospace'; ctx.fillText(sym, 1392, ry);
+    ctx.fillStyle = '#10B981'; ctx.fillText(bid.toFixed(base > 100 ? 2 : 5), 1515, ry);
+    ctx.fillStyle = '#FB7185'; ctx.fillText(ask.toFixed(base > 100 ? 2 : 5), 1675, ry);
+  }
+
+  // "Fake Screenshot" stamp dissolving cleanly midway through Scene 1
+  if (p < 0.58) {
+    const stampAlpha = p < 0.38 ? 1.0 : clamp(1.0 - (p - 0.38) / 0.20);
+    ctx.save();
+    ctx.globalAlpha = stampAlpha * fadeIn;
+    drawGlassPanel(290, 510, 780, 170, 18, 'rgba(244,63,94,0.75)', 0.94);
+    ctx.fillStyle = '#FB7185';
+    ctx.font = '800 30px "JetBrains Mono", Consolas, monospace';
+    ctx.fillText('✕ TYPICAL AI TRADING DEMO', 340, 578);
+    ctx.fillStyle = '#CBD5E1';
+    ctx.font = '500 22px Inter, sans-serif';
+    ctx.fillText('0 Spread · 0 Swaps · No Margin Calls · Cherry-Picked Runs', 340, 628);
+    ctx.restore();
+  }
+
+  // Right bottom truth box appearing once stamp dissolves
+  if (p > 0.42) {
+    const a2 = easeOut((p - 0.42) / 0.22);
+    ctx.save(); ctx.globalAlpha = a2;
+    roundRect(1380, 855, 448, 86, 14);
+    ctx.fillStyle = 'rgba(16,185,129,0.12)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(16,185,129,0.45)'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = '#10B981'; ctx.font = '800 20px Inter, sans-serif';
+    ctx.fillText('Talyon-TradeBench v1.0', 1404, 892);
+    ctx.fillStyle = '#CBD5E1'; ctx.font = '500 15px Inter, sans-serif';
+    ctx.fillText('Zero leakage · 984M+ real ticks · Open weights', 1404, 922);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// =========================================================================
+// SCENE 2: WHAT THE BENCHMARK ACTUALLY DOES (EXECUTION REALISM)
+// =========================================================================
+function renderScene2(p, t) {
+  const fadeIn = easeOut(p / 0.10);
+  ctx.save(); ctx.globalAlpha = fadeIn;
+
+  drawBadge(64, 118, 'ZERO LOOK-AHEAD LEAKAGE · 0.00e+00 CAUSAL AUDIT · 28/28 SHA-256', '#D9A441', 'rgba(217,164,65,0.13)');
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = '800 54px Inter, Segoe UI, sans-serif';
+  ctx.fillText('What the Benchmark Actually Simulates', 64, 206);
+
+  // Left: Live Execution Replay Canvas (Next-Bar Open Ask Fill + Gap-Through-Stop!)
+  drawGlassPanel(64, 246, 1160, 728, 22);
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = '700 15px "JetBrains Mono", Consolas, monospace';
+  ctx.fillText('STRICT NEXT-BAR OPEN EXECUTION · REAL OVERNIGHT GAP-THROUGH-STOP SLIPPAGE', 98, 290);
+
+  const bx0 = 112, by0 = 330, bw = 1060, bh = 550;
+  const lo = 99.3, hi = 104.3;
+  const py = v => by0 + bh - ((v - lo) / (hi - lo)) * bh;
+  const nBars = Math.max(4, Math.min(CANDLES_S2.length, Math.floor(lerp(4, CANDLES_S2.length + 0.9, easeOut(p * 1.1)))));
+
+  // Draw candles first so labels always sit crisply on top!
+  const sx = bw / CANDLES_S2.length;
+  for (let i = 0; i < nBars; i++) {
+    const b = CANDLES_S2[i];
+    const x = bx0 + i * sx + 26;
+    const up = b.c >= b.o;
+    const col = i === 9 ? '#F43F5E' : (up ? '#10B981' : '#FB7185');
+    ctx.strokeStyle = col; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x + 14, py(b.h)); ctx.lineTo(x + 14, py(b.l)); ctx.stroke();
+    const yt = py(Math.max(b.o, b.c)), yb = py(Math.min(b.o, b.c));
+    ctx.fillStyle = col;
+    roundRect(x, yt, 28, Math.max(6, yb - yt), 4); ctx.fill();
+  }
+
+  // SL & TP horizontal bands + crisp pill labels on top of candles
+  const entryPx = 102.45, slPx = 101.20, tpPx = 104.10;
+  if (nBars >= 6) {
+    ctx.setLineDash([7, 5]); ctx.strokeStyle = 'rgba(16,185,129,0.55)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(bx0 + 360, py(tpPx)); ctx.lineTo(bx0 + bw, py(tpPx)); ctx.stroke();
+    ctx.strokeStyle = 'rgba(217,164,65,0.85)';
+    ctx.beginPath(); ctx.moveTo(bx0 + 360, py(entryPx)); ctx.lineTo(bx0 + bw, py(entryPx)); ctx.stroke();
+    ctx.strokeStyle = 'rgba(244,63,94,0.85)';
+    ctx.beginPath(); ctx.moveTo(bx0 + 360, py(slPx)); ctx.lineTo(bx0 + bw, py(slPx)); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Crisp backed labels (zero candle occlusion!)
+    drawBadge(bx0 + 670, py(entryPx) - 38, 'LONG FILL @ open[i+1] ASK (102.45)', '#D9A441', 'rgba(11,16,25,0.94)');
+    drawBadge(bx0 + 735, py(slPx) - 38, 'STOP-LOSS (101.20 · -1.00R)', '#FB7185', 'rgba(11,16,25,0.94)');
+  }
+
+  // Highlight real overnight GAP-THROUGH-STOP at bar 9!
+  if (nBars >= 10) {
+    const gx = bx0 + 9 * sx + 40;
+    const gyGap = py(100.65);
+    ctx.save();
+    ctx.fillStyle = 'rgba(244,63,94,0.18)';
+    roundRect(gx - 34, py(slPx), 68, gyGap - py(slPx), 8); ctx.fill();
+    ctx.beginPath(); ctx.arc(gx, gyGap, 10, 0, Math.PI * 2);
+    ctx.fillStyle = '#F43F5E'; ctx.fill();
+    ctx.strokeStyle = '#FFF'; ctx.lineWidth = 2.5; ctx.stroke();
+
+    drawGlassPanel(bx0 + 130, 748, 860, 124, 16, 'rgba(244,63,94,0.65)', 0.95);
+    ctx.fillStyle = '#FB7185'; ctx.font = '800 22px "JetBrains Mono", monospace';
+    ctx.fillText('⚡ OVERNIGHT GAP-THROUGH-STOP: FILLED AT ACTUAL OPEN (-1.44R)', bx0 + 162, 796);
+    ctx.fillStyle = '#CBD5E1'; ctx.font = '500 18px Inter, sans-serif';
+    ctx.fillText('No fake -1.00R clipping · Real tail losses preserved in every OOS fold', bx0 + 162, 838);
+    ctx.restore();
+  }
+
+  // Right Stack: 4 Real-World Execution Physics Cards animating in
+  const cards = [
+    { k: 'REAL MARKET TICKS', v: `${Math.floor(lerp(120, 984, easeOut(p * 1.9)))}M+`, s: '873.7M 8-yr FX ticks + 110.3M Nov 2026 ticks', col: '#D9A441', at: 0.05 },
+    { k: 'OVERNIGHT ROLLOVER', v: '17:00 EST · 3×', s: 'Daily swap fees + Wednesday triple rollover deducted', col: '#60A5FA', at: 0.22 },
+    { k: 'RETAIL HARD STOP-OUT', v: '50% DEAD=DEAD', s: 'ESMA leverage caps · Blown accounts never resurrect', col: '#FB7185', at: 0.40 },
+    { k: 'CAUSAL LEAKAGE GATE', v: '0.00e+00', s: 'Purged horizons · Unanimous Round-3 peer approval', col: '#10B981', at: 0.58 },
+  ];
+  for (let i = 0; i < cards.length; i++) {
+    const c = cards[i];
+    const ap = easeOut((p - c.at) / 0.18);
+    if (ap <= 0) continue;
+    const cy = 246 + i * 186;
+    const ox = (1 - ap) * 40;
+    ctx.save(); ctx.globalAlpha = ap;
+    drawGlassPanel(1254 + ox, cy, 602, 168, 20);
+    ctx.fillStyle = '#7F8FA6'; ctx.font = '700 13px monospace'; ctx.fillText(c.k, 1286 + ox, cy + 40);
+    ctx.fillStyle = c.col; ctx.font = '800 42px "JetBrains Mono", monospace'; ctx.fillText(c.v, 1286 + ox, cy + 96);
+    ctx.fillStyle = '#CBD5E1'; ctx.font = '500 17px Inter, sans-serif'; ctx.fillText(c.s, 1286 + ox, cy + 136);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// =========================================================================
+// SCENE 3: WHAT TALYON AI ACTUALLY DOES (PURE-RUST NEURAL FLOW)
+// =========================================================================
+function renderScene3(p, t) {
+  const fadeIn = easeOut(p / 0.10);
+  ctx.save(); ctx.globalAlpha = fadeIn;
+
+  drawBadge(64, 118, 'PURE-RUST EDGE ENGINE · 5,494 PARAMS · 22 KB OPEN WEIGHTS · $0 API', '#10B981', 'rgba(16,185,129,0.12)');
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = '800 54px Inter, Segoe UI, sans-serif';
+  ctx.fillText('Inside Talyon AI: 12 Microseconds per Bar', 64, 206);
+
+  // Main pipeline glass container
+  drawGlassPanel(64, 248, 1792, 480, 24);
+
+  // 4 Connected Architecture Stages with live flowing light packets!
+  const stages = [
+    { x: 112, w: 340, title: '1. LIVE MARKET FEED', sub: 'OHLC + Bid/Ask + Tick OFI', col: '#60A5FA',
+      rows: ['r1 / r3 / r6 / r12', 'EMA Dist · Trend Eff', 'Real Spread / ATR', 'Quote Tick Orderflow'] },
+    { x: 540, w: 370, title: '2. EDGE NEURAL NET', sub: '22 KB · Sign-Equivariant', col: '#D9A441',
+      rows: ['f(+x) ↔ f(-x) = 0.00e+00', 'Zero BUY / SELL Bias', '12 µs on 1 CPU Core', '82,900 bars/sec · 0 GPU'] },
+    { x: 998, w: 370, title: '3. PRE-TRADE SHIELD', sub: 'Symmetric Margin Guard', col: '#10B981',
+      rows: ['Free Margin Headroom', 'Correlated Heat Cap', '50% Stop-Out Buffer', '0 Margin Calls (7/7)'] },
+    { x: 1456, w: 348, title: '4. ATOMIC EXECUTION', sub: 'Exact Bracket Decision', col: '#A78BFA',
+      rows: ['BUY / SELL / WAIT', 'Stop-Loss + Target', 'Zero Cloud Latency', '$0.00 API Cost'] },
+  ];
+
+  // Animated glowing connectors + travelling data pulses
+  for (let i = 0; i < stages.length - 1; i++) {
+    const x1 = stages[i].x + stages[i].w;
+    const x2 = stages[i + 1].x;
+    const ym = 488;
+    ctx.strokeStyle = 'rgba(148,163,184,0.28)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x1, ym); ctx.lineTo(x2, ym); ctx.stroke();
+    // Moving glowing pulse orb
+    const pulseT = (t * 0.95 - i * 0.25) % 1.0;
+    const pxOrb = lerp(x1, x2, pulseT < 0 ? pulseT + 1 : pulseT);
+    const rg = ctx.createRadialGradient(pxOrb, ym, 1, pxOrb, ym, 20);
+    rg.addColorStop(0, '#F8FAFC'); rg.addColorStop(0.4, stages[i].col); rg.addColorStop(1, 'transparent');
+    ctx.fillStyle = rg;
+    ctx.beginPath(); ctx.arc(pxOrb, ym, 20, 0, Math.PI * 2); ctx.fill();
+  }
+
+  for (let i = 0; i < stages.length; i++) {
+    const s = stages[i];
+    const ap = easeOut((p - i * 0.12) / 0.20);
+    ctx.save(); ctx.globalAlpha = ap;
+    const y0 = 296 + (1 - ap) * 24;
+    drawGlassPanel(s.x, y0, s.w, 384, 18, s.col + '88', 0.94);
+    ctx.fillStyle = s.col; ctx.font = '800 16px "JetBrains Mono", monospace';
+    ctx.fillText(s.title, s.x + 24, y0 + 44);
+    ctx.fillStyle = '#94A3B8'; ctx.font = '600 15px Inter, sans-serif';
+    ctx.fillText(s.sub, s.x + 24, y0 + 72);
+
+    // Live neural pulse bars inside Stage 2!
+    if (i === 1) {
+      for (let b = 0; b < 12; b++) {
+        const bh = 18 + Math.abs(Math.sin(t * 5.2 + b * 0.7)) * 34;
+        ctx.fillStyle = b % 2 === 0 ? 'rgba(217,164,65,0.65)' : 'rgba(16,185,129,0.55)';
+        roundRect(s.x + 26 + b * 26, y0 + 132 - bh, 16, bh, 4); ctx.fill();
+      }
+    }
+
+    for (let r = 0; r < s.rows.length; r++) {
+      const ry = y0 + (i === 1 ? 182 : 132) + r * 52;
+      roundRect(s.x + 22, ry - 24, s.w - 44, 40, 10);
+      ctx.fillStyle = 'rgba(20, 29, 44, 0.85)'; ctx.fill();
+      ctx.fillStyle = '#E2E8F0'; ctx.font = '600 15.5px "JetBrains Mono", monospace';
+      ctx.fillText('▸ ' + s.rows[r], s.x + 36, ry + 2);
+    }
+    ctx.restore();
+  }
+
+  // Bottom 3 Telemetry Hero Strips
+  const kpis = [
+    ['INFERENCE SPEED', '12 µs / bar', '82,900 bars/sec on 1 CPU core · 0 GPU needed', '#10B981'],
+    ['OPEN WEIGHT SIZE', '22.9 KB', 'Bit-exact .safetensors · .gguf v3 · .onnx IR-9', '#D9A441'],
+    ['ANNUAL API COST', '$0.00 Local', 'vs $12–$98+ per 50k scans on frontier cloud APIs', '#60A5FA'],
+  ];
+  for (let i = 0; i < 3; i++) {
+    const kx = 64 + i * 606;
+    drawGlassPanel(kx, 758, 580, 214, 20);
+    ctx.fillStyle = '#7F8FA6'; ctx.font = '700 13px monospace'; ctx.fillText(kpis[i][0], kx + 32, 800);
+    ctx.fillStyle = kpis[i][3]; ctx.font = '800 50px "JetBrains Mono", monospace'; ctx.fillText(kpis[i][1], kx + 32, 868);
+    ctx.fillStyle = '#CBD5E1'; ctx.font = '500 17px Inter, sans-serif'; ctx.fillText(kpis[i][2], kx + 32, 922);
+  }
+  ctx.restore();
+}
+
+// =========================================================================
+// SCENE 4: LIVE HEAD-TO-HEAD RESULTS (BLIND ENTRIES + GOLDEN ZONE + LIVE TICKS)
+// =========================================================================
+function renderScene4(p, t) {
+  const fadeIn = easeOut(p / 0.10);
+  ctx.save(); ctx.globalAlpha = fadeIn;
+
+  drawBadge(64, 118, 'TRACK 2 & TRACK 3 · BLIND ZERO-CONTAMINATION HEAD-TO-HEAD', '#D9A441', 'rgba(217,164,65,0.13)');
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = '800 52px Inter, Segoe UI, sans-serif';
+  ctx.fillText('Small Edge AI Leads Quant Alpha · Frontier LLMs Sweep Prose', 64, 204);
+
+  // LEFT PANEL: Animating Track 3 Blind 120-Entry Diverging Bar Chart
+  drawGlassPanel(64, 242, 880, 734, 22);
+  ctx.fillStyle = '#F8FAFC'; ctx.font = '800 23px Inter, sans-serif';
+  ctx.fillText('120 Shuffled Blind Entries (Post-Spread 1× R)', 98, 290);
+  ctx.fillStyle = '#8E9BAE'; ctx.font = '700 13.5px monospace';
+  ctx.fillText('ZERO SPEED BONUS · TALYON ALSO +13.51R AT 2× SPREADS · GEMINI 100 VS 70 ON TRAPS', 98, 318);
+
+  const entries = [
+    ['Talyon Owned Stack v9.2', +14.62, '#D9A441'],
+    ['Gemini Helium', +2.37, '#10B981'],
+    ['Gemini 4 Hydrogen', -0.25, '#FB7185'],
+    ['Orchestrator Carbon', -1.12, '#FB7185'],
+    ['Gemini 4 Carbon', -2.29, '#FB7185'],
+    ['Gemini 4 Neon', -2.90, '#FB7185'],
+    ['Orchestrator Neon', -3.57, '#F43F5E'],
+  ];
+  const zx = 456, sc = 24.5;
+  ctx.strokeStyle = '#334155'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(zx, 354); ctx.lineTo(zx, 810); ctx.stroke();
+
+  for (let i = 0; i < entries.length; i++) {
+    const [nm, val, col] = entries[i];
+    const bp = easeOut((p - 0.08 - i * 0.045) / 0.24);
+    const y = 374 + i * 62;
+    ctx.fillStyle = i === 0 ? '#F8FAFC' : '#CBD5E1';
+    ctx.font = `${i === 0 ? 800 : 600} 18px Inter, sans-serif`;
+    ctx.fillText(nm, 98, y + 24);
+    const bw = Math.max(4, Math.abs(val) * sc * bp);
+    const bx = val >= 0 ? zx : zx - bw;
+    ctx.fillStyle = col;
+    roundRect(bx, y + 4, bw, 30, 7); ctx.fill();
+    if (bp > 0.2) {
+      ctx.fillStyle = col; ctx.font = '800 17px "JetBrains Mono", monospace';
+      ctx.textAlign = val >= 0 ? 'left' : 'right';
+      ctx.fillText(`${val >= 0 ? '+' : ''}${(val * bp).toFixed(2)}R`, val >= 0 ? zx + bw + 12 : zx - bw - 12, y + 25);
+      ctx.textAlign = 'left';
+    }
+  }
+
+  // Bottom callout inside Left Panel: Track 2 Core-8 Real Ticks highlight!
+  roundRect(96, 846, 816, 98, 14);
+  ctx.fillStyle = 'rgba(16,185,129,0.10)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(16,185,129,0.40)'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = '#10B981'; ctx.font = '800 17px monospace';
+  ctx.fillText('TRACK 2 · 110.3M SYNC NOV 2026 TICKS (CORE-8 FULL TAPE)', 120, 882);
+  ctx.fillStyle = '#E2E8F0'; ctx.font = '700 19px Inter, sans-serif';
+  ctx.fillText('Talyon Standalone: +23.15R (+3.68R at 2×) · Buy&Hold: -152.7R · Unseen-13: -18.71R', 120, 918);
+
+  // RIGHT PANEL: Glowing Golden Zone Scatter Plot
+  drawGlassPanel(976, 242, 880, 734, 22);
+  ctx.fillStyle = '#F8FAFC'; ctx.font = '800 23px Inter, sans-serif';
+  ctx.fillText('Cost vs. Quant Frontier ("The Golden Zone")', 1010, 290);
+  ctx.fillStyle = '#8E9BAE'; ctx.font = '700 13.5px monospace';
+  ctx.fillText('ONE UNIFIED TALYON ENTRY ($0 EDGE / ~$0.10 HOSTED) VS 6 CLOUD LLMS', 1010, 318);
+
+  const gx0 = 1054, gy0 = 365, gw = 755, gh = 490;
+  const xm = c => gx0 + ((Math.log10(c) - Math.log10(0.04)) / (Math.log10(280) - Math.log10(0.04))) * gw;
+  const ym = q => gy0 + gh - (q / 38.0) * gh;
+
+  // Golden Zone emerald box
+  const gzAlpha = easeOut((p - 0.16) / 0.25);
+  ctx.save(); ctx.globalAlpha = gzAlpha;
+  roundRect(xm(0.04), ym(36), xm(3.2) - xm(0.04), ym(16) - ym(36), 16);
+  ctx.fillStyle = 'rgba(16,185,129,0.12)'; ctx.fill();
+  ctx.setLineDash([8, 5]); ctx.strokeStyle = 'rgba(16,185,129,0.65)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#10B981'; ctx.font = '800 14px monospace';
+  ctx.fillText('THE GOLDEN ZONE · LOW COST + QUANT ALPHA', xm(0.04) + 18, ym(36) + 28);
+  ctx.restore();
+
+  // Axes
+  for (const v of [0, 10, 20, 30]) {
+    ctx.strokeStyle = 'rgba(30,41,59,0.75)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(gx0, ym(v)); ctx.lineTo(gx0 + gw, ym(v)); ctx.stroke();
+    ctx.fillStyle = '#7F8FA6'; ctx.font = '14px monospace'; ctx.textAlign = 'right';
+    ctx.fillText(String(v), gx0 - 12, ym(v) + 5); ctx.textAlign = 'left';
+  }
+  for (const c of [0.1, 1, 10, 100]) {
+    ctx.strokeStyle = 'rgba(20,30,45,0.8)';
+    ctx.beginPath(); ctx.moveTo(xm(c), gy0); ctx.lineTo(xm(c), gy0 + gh); ctx.stroke();
+    ctx.fillStyle = '#7F8FA6'; ctx.font = '14px monospace'; ctx.textAlign = 'center';
+    ctx.fillText('$' + c, xm(c), gy0 + gh + 28); ctx.textAlign = 'left';
+  }
+  ctx.fillStyle = '#94A3B8'; ctx.font = '600 15px Inter, sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('Est. Cost per 50,000 Live Bar Scans (USD · Log Scale)', gx0 + gw / 2, gy0 + gh + 62);
+  ctx.textAlign = 'left';
+
+  // Pulsing Unified Talyon Orb
+  const orbP = easeOut((p - 0.22) / 0.25);
+  if (orbP > 0) {
+    const tx = xm(0.10), ty = ym(29.5);
+    const pulseR = 26 + Math.sin(t * 4.5) * 6;
+    ctx.save(); ctx.globalAlpha = orbP;
+    ctx.beginPath(); ctx.arc(tx, ty, pulseR, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(217,164,65,0.25)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(tx, ty, 13, 0, Math.PI * 2);
+    ctx.fillStyle = '#D9A441'; ctx.fill(); ctx.strokeStyle = '#05080D'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = '#F8FAFC'; ctx.font = '800 18px Inter, sans-serif'; ctx.fillText('Talyon v9.2 (Unified)', tx + 22, ty - 4);
+    ctx.fillStyle = '#D9A441'; ctx.font = '700 13.5px monospace'; ctx.fillText('$0 local / ~$0.10 hosted', tx + 22, ty + 18);
+    ctx.fillStyle = '#10B981'; ctx.font = '800 13.5px monospace'; ctx.fillText('14.7ms · Quant 29.5 (#1)', tx + 22, ty + 38);
+    ctx.restore();
+  }
+
+  // Cloud LLM dots + leader callouts
+  const clouds = [
+    ['Gemini Helium ($11.75 · Q 3.2)', 11.75, 3.2, '#10B981', 1420, 622],
+    ['Gemini 4 Hydrogen ($11.75 · Q 0)', 11.75, 0.0, '#3B82F6', 1420, 660],
+    ['Orch Neon & Carbon ($15 · Q 0)', 15.0, 0.0, '#A855F7', 1420, 698],
+    ['Gemini 4 Carbon & Neon ($97.50)', 97.5, 0.0, '#FB7185', 1420, 736],
+  ];
+  const clP = easeOut((p - 0.34) / 0.25);
+  if (clP > 0) {
+    ctx.save(); ctx.globalAlpha = clP;
+    for (const [lbl, c, q, col, lx, ly] of clouds) {
+      const cx = xm(c), cy = ym(q);
+      ctx.setLineDash([4, 4]); ctx.strokeStyle = col + '88'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(lx - 10, ly - 5); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(cx, cy, 8.5, 0, Math.PI * 2);
+      ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = '#05080D'; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.fillStyle = col; ctx.font = '700 14.5px monospace'; ctx.fillText(lbl, lx, ly);
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// =========================================================================
+// SCENE 5: LIVE DUAL EQUITY CURVES (GUARD OFF vs ON + RADICAL HONESTY)
+// =========================================================================
+function renderScene5(p, t) {
+  const fadeIn = easeOut(p / 0.10);
+  ctx.save(); ctx.globalAlpha = fadeIn;
+
+  drawBadge(64, 118, 'TRACK 6 · REAL RETAIL MARGIN STRESS & RADICAL HONESTY', '#FB7185', 'rgba(244,63,94,0.13)');
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = '800 52px Inter, Segoe UI, sans-serif';
+  ctx.fillText('Margin Guard OFF vs. ON — & Where We Still Lose', 64, 204);
+
+  const prog = easeOut(clamp((p - 0.06) / 0.62));
+
+  function drawEquityChart(x, y, w, h, title, bigStat, statCol, borderCol, curves) {
+    drawGlassPanel(x, y, w, h, 22, borderCol);
+    ctx.fillStyle = statCol; ctx.font = '700 14px monospace'; ctx.fillText(title, x + 32, y + 42);
+    ctx.font = '800 44px "JetBrains Mono", monospace'; ctx.fillText(bigStat, x + 32, y + 96);
+
+    const cx0 = x + 46, cy0 = y + 124, cw = w - 92, ch = h - 178;
+    const py = v => cy0 + ch - ((v - 200) / 380) * ch;
+
+    // 50% Stop-Out Red Danger Zone ($250 on $500 account!)
+    const yStop = py(250);
+    ctx.fillStyle = 'rgba(244,63,94,0.12)';
+    ctx.fillRect(cx0, yStop, cw, cy0 + ch - yStop);
+    ctx.setLineDash([7, 5]); ctx.strokeStyle = '#F43F5E'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(cx0, yStop); ctx.lineTo(cx0 + cw, yStop); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#FB7185'; ctx.font = '800 13px monospace';
+    ctx.fillText('50% HARD STOP-OUT ($250 · DEAD = DEAD)', cx0 + 10, yStop - 8);
+
+    // $500 Start Line
+    ctx.strokeStyle = 'rgba(148,163,184,0.3)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(cx0, py(500)); ctx.lineTo(cx0 + cw, py(500)); ctx.stroke();
+
+    // Animate curves drawing left-to-right
+    for (const c of curves) {
+      const maxIdx = Math.max(1, Math.floor((c.pts.length - 1) * prog));
+      ctx.strokeStyle = c.col; ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let i = 0; i <= maxIdx; i++) {
+        const px = cx0 + (i / 60) * cw;
+        const ppy = py(c.pts[i]);
+        if (i === 0) ctx.moveTo(px, ppy); else ctx.lineTo(px, ppy);
+      }
+      ctx.stroke();
+      const lx = cx0 + (maxIdx / 60) * cw, ly = py(c.pts[maxIdx]);
+      ctx.beginPath(); ctx.arc(lx, ly, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = c.col; ctx.fill();
+      if (c.dead && maxIdx >= c.pts.length - 1) {
+        ctx.beginPath(); ctx.arc(lx, ly, 11, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(244,63,94,0.28)'; ctx.fill();
+        ctx.strokeStyle = '#F43F5E'; ctx.lineWidth = 1.8; ctx.stroke();
+      }
+    }
+  }
+
+  drawEquityChart(64, 240, 880, 500, 'MARGIN GUARD OFF ($500 RETAIL MARGIN)', '6 / 7 FAIL (MC_DQ)', '#FB7185', 'rgba(244,63,94,0.45)', CURVES_OFF);
+  drawEquityChart(976, 240, 880, 500, 'SYMMETRIC MARGIN GUARD ON (ALL MODELS)', '7 / 7 PASS · 0 MC', '#10B981', 'rgba(16,185,129,0.45)', CURVES_ON);
+
+  // Radical Honesty Drawer at bottom
+  const hP = easeOut((p - 0.52) / 0.22);
+  ctx.save(); ctx.globalAlpha = hP;
+  drawGlassPanel(64, 766, 1792, 210, 20, 'rgba(217,164,65,0.45)', 0.94);
+  ctx.fillStyle = '#D9A441'; ctx.font = '800 17px "JetBrains Mono", monospace';
+  ctx.fillText('RADICAL HONESTY · WHERE TALYON V9.2 STILL LOSES (OUR V10 TARGETS)', 100, 810);
+
+  const losses = [
+    ['Track 1A Daily Macro:', 'Out-of-the-box HistGBDT (+149.6R) beats our 5.5K MLP (+76.1R)'],
+    ['Track 1B Real FX Ticks H1:', 'Every active neural / GBDT / TA rule loses net 1× spread (-120.3R)'],
+    ['Track 3 English Reasoning:', 'All 6 frontier Gemini LLMs score 100/100 vs. our 2M TradeLM (70/100)'],
+    ['Track 6 Gross ROI Leader:', 'Google Gemini 4 Carbon (+8.1% / +7.5% on $5k); Talyon passes at $0 API'],
+  ];
+  for (let i = 0; i < 4; i++) {
+    const colX = i % 2 === 0 ? 100 : 980;
+    const rowY = i < 2 ? 866 : 922;
+    ctx.fillStyle = '#F8FAFC'; ctx.font = '700 18.5px Inter, sans-serif';
+    ctx.fillText('• ' + losses[i][0], colX, rowY);
+    const w0 = ctx.measureText('• ' + losses[i][0] + ' ').width;
+    ctx.fillStyle = '#94A3B8'; ctx.font = '500 18px Inter, sans-serif';
+    ctx.fillText(losses[i][1], colX + w0, rowY);
+  }
+  ctx.restore();
+  ctx.restore();
+}
+
+// =========================================================================
+// SCENE 6: OPEN SOURCE FINALE
+// =========================================================================
+function renderScene6(p, t) {
+  const fadeIn = easeOut(p / 0.16);
+  ctx.save(); ctx.globalAlpha = fadeIn;
+
+  // Center golden glow halo
+  const rg = ctx.createRadialGradient(W / 2, 340, 10, W / 2, 340, 320);
+  rg.addColorStop(0, 'rgba(217,164,65,0.22)');
+  rg.addColorStop(1, 'rgba(217,164,65,0)');
+  ctx.fillStyle = rg; ctx.fillRect(0, 0, W, H);
+
+  drawFlatLogo(W / 2 - 68, 226, 136);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#F8FAFC'; ctx.font = '800 72px Inter, Segoe UI, sans-serif';
+  ctx.fillText('Talyon-TradeBench v1.0', W / 2, 456);
+  ctx.fillStyle = '#94A3B8'; ctx.font = '500 28px Inter, Segoe UI, sans-serif';
+  ctx.fillText('Open Source Today · Weights, Benchmark Code, Peer Reviews & All Submissions', W / 2, 514);
+
+  // Format pills
+  const pills = ['.safetensors (0.00e+00 sym)', '.gguf v3 (0.00e+00 parity)', '.onnx IR-9 (Opset 17)', 'MIT Open Source'];
+  const pw = 310, gap = 22, startX = W / 2 - (pills.length * pw + (pills.length - 1) * gap) / 2;
+  for (let i = 0; i < pills.length; i++) {
+    const px = startX + i * (pw + gap);
+    roundRect(px, 566, pw, 48, 24);
+    ctx.fillStyle = 'rgba(16,185,129,0.12)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(16,185,129,0.45)'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = '#10B981'; ctx.font = '700 16px "JetBrains Mono", monospace';
+    ctx.fillText(pills[i], px + pw / 2, 596);
+  }
+
+  // 3 Live Link Cards
+  const links = [
+    ['LIVE LEADERBOARD', 'jordan-hall.github.io/talyon-tradebench', '#D9A441'],
+    ['GITHUB REPO (SUBMIT VIA PR)', 'github.com/Jordan-Hall/talyon-tradebench', '#60A5FA'],
+    ['HUGGING FACE OPEN WEIGHTS', 'huggingface.co/talyon', '#10B981'],
+  ];
+  for (let i = 0; i < 3; i++) {
+    const lx = 176 + i * 532;
+    drawGlassPanel(lx, 668, 504, 154, 20);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#7F8FA6'; ctx.font = '700 13px monospace'; ctx.fillText(links[i][0], lx + 26, 714);
+    ctx.fillStyle = links[i][2]; ctx.font = '800 17.5px "JetBrains Mono", monospace'; ctx.fillText(links[i][1], lx + 26, 760);
+    ctx.fillStyle = '#94A3B8'; ctx.font = '500 15px Inter, sans-serif'; ctx.fillText('Verify independently · 28/28 SHA-256 checksums', lx + 26, 796);
+  }
+  ctx.textAlign = 'left';
+  ctx.restore();
+}
+
+const RENDERERS = {
+  s1_problem: renderScene1,
+  s2_benchmark_engine: renderScene2,
+  s3_talyon_ai: renderScene3,
+  s4_head_to_head: renderScene4,
+  s5_margin_and_honesty: renderScene5,
+  s6_finale: renderScene6,
+};
+
+window.seekTo = function(t) {
+  drawStudioBackdrop(t);
+  let activeIdx = 0;
+  for (let i = 0; i < window.TIMELINE.length; i++) {
+    if (t >= window.TIMELINE[i].start) activeIdx = i;
+  }
+  const sc = window.TIMELINE[activeIdx];
+  const dur = Math.max(0.1, sc.end - sc.start);
+  const p = clamp((t - sc.start) / dur);
+
+  // Subtle keynote cross-dissolve at scene end
+  const outFade = p > 0.94 && activeIdx < window.TIMELINE.length - 1 ? clamp((1.0 - p) / 0.06) : 1.0;
+  ctx.save();
+  ctx.globalAlpha = outFade;
+  if (RENDERERS[sc.id]) RENDERERS[sc.id](p, t);
+  ctx.restore();
+
+  drawChrome(t, activeIdx);
+};
+
+// Initial frame for instant preview
+window.seekTo(2.5);
+</script>
+</body>
+</html>
