@@ -1,0 +1,1484 @@
+{
+  "benchmark": "Talyon-TradeBench v1.0 (Track 1: Strict Non-Overlapping Next-Bar-Open Sequential Portfolio)",
+  "generated_utc": "2026-12-25T13:22:29Z",
+  "device": "cuda",
+  "elapsed_s": 2011.8,
+  "execution_protocol": {
+    "fill_price": "next_bar_open (open[i+1])",
+    "position_accounting": "strict non-overlapping (max 1 open trade per symbol until SL/TP/horizon exit)",
+    "intraday_tie_break": "conservative (SL -1.0R checked before TP +1.8R)",
+    "standalone_edge_wrapper": "NONE (meta-labeler distilled directly into EdgeStudentV92 weights)",
+    "export_parity_max_abs_err": 3.6e-07
+  },
+  "master_params": 4521014,
+  "student_params": 5494,
+  "compression_ratio": 822.9,
+  "track_1a_daily_45markets": {
+    "markets": 45,
+    "oos_2021_2026": {
+      "talyon_stages": {
+        "master_raw": {
+          "trades": 802,
+          "win_rate_pct": 45.9,
+          "net_r_1x": 15.94,
+          "net_r_2x": -16.14,
+          "pf_1x": 1.043,
+          "pf_2x": 0.958,
+          "sharpe_ann": 0.17,
+          "sortino_ann": 0.1,
+          "max_dd_r": 27.21,
+          "max_dd_pct": 13.32,
+          "calmar": 0.1,
+          "buy_trades": 476,
+          "buy_r_1x": 27.09,
+          "sell_trades": 326,
+          "sell_r_1x": -11.15,
+          "pos_years": 4,
+          "total_years": 6,
+          "yr_nets_1x": {
+            "2021": -0.66,
+            "2022": 3.82,
+            "2023": 2.72,
+            "2024": 8.04,
+            "2025": 5.25,
+            "2026": -3.23
+          },
+          "yr_nets_2x": {
+            "2021": -2.7,
+            "2022": 2.58,
+            "2023": 2.56,
+            "2024": 3.64,
+            "2025": 1.61,
+            "2026": -23.83
+          }
+        },
+        "master_rl": {
+          "trades": 2439,
+          "win_rate_pct": 45.2,
+          "net_r_1x": -49.82,
+          "net_r_2x": -147.38,
+          "pf_1x": 0.956,
+          "pf_2x": 0.875,
+          "sharpe_ann": -0.3,
+          "sortino_ann": -0.25,
+          "max_dd_r": 82.35,
+          "max_dd_pct": 36.26,
+          "calmar": -0.1,
+          "buy_trades": 1396,
+          "buy_r_1x": 10.81,
+          "sell_trades": 1043,
+          "sell_r_1x": -60.63,
+          "pos_years": 3,
+          "total_years": 6,
+          "yr_nets_1x": {
+            "2021": 5.65,
+            "2022": -14.02,
+            "2023": 20.72,
+            "2024": -15.62,
+            "2025": 9.74,
+            "2026": -56.28
+          },
+          "yr_nets_2x": {
+            "2021": -2.51,
+            "2022": -27.62,
+            "2023": 19.08,
+            "2024": -37.82,
+            "2025": -5.98,
+            "2026": -92.52
+          }
+        },
+        "meta_gated": {
+          "trades": 379,
+          "win_rate_pct": 49.9,
+          "net_r_1x": 37.67,
+          "net_r_2x": 22.51,
+          "pf_1x": 1.234,
+          "pf_2x": 1.134,
+          "sharpe_ann": 0.57,
+          "sortino_ann": 0.32,
+          "max_dd_r": 19.45,
+          "max_dd_pct": 9.36,
+          "calmar": 0.33,
+          "buy_trades": 221,
+          "buy_r_1x": 39.83,
+          "sell_trades": 158,
+          "sell_r_1x": -2.16,
+          "pos_years": 5,
+          "total_years": 6,
+          "yr_nets_1x": {
+            "2021": 6.92,
+            "2022": 5.98,
+            "2023": 18.44,
+            "2024": -12.58,
+            "2025": 12.8,
+            "2026": 6.11
+          },
+          "yr_nets_2x": {
+            "2021": 2.48,
+            "2022": 5.46,
+            "2023": 16.6,
+            "2024": -15.34,
+            "2025": 9.92,
+            "2026": 3.39
+          }
+        },
+        "distilled_standalone": {
+          "trades": 1,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -1.04,
+          "net_r_2x": -1.08,
+          "pf_1x": 0.0,
+          "pf_2x": 0.0,
+          "sharpe_ann": 0.0,
+          "sortino_ann": 0.0,
+          "max_dd_r": 1.04,
+          "max_dd_pct": 0.52,
+          "calmar": -2.0,
+          "buy_trades": 0,
+          "buy_r_1x": 0.0,
+          "sell_trades": 1,
+          "sell_r_1x": -1.04,
+          "pos_years": 0,
+          "total_years": 1,
+          "yr_nets_1x": {
+            "2025": -1.04
+          },
+          "yr_nets_2x": {
+            "2025": -1.08
+          }
+        }
+      },
+      "baselines": {
+        "Always_BUY_BuyAndHold": {
+          "trades": 13969,
+          "win_rate_pct": 47.7,
+          "net_r_1x": 419.93,
+          "net_r_2x": -138.83,
+          "pf_1x": 1.069,
+          "pf_2x": 0.978,
+          "sharpe_ann": 0.79,
+          "sortino_ann": 0.86,
+          "max_dd_r": 281.52,
+          "max_dd_pct": 77.57,
+          "calmar": 0.25,
+          "buy_trades": 13969,
+          "buy_r_1x": 419.93,
+          "sell_trades": 0,
+          "sell_r_1x": 0.0,
+          "pos_years": 4,
+          "total_years": 6,
+          "yr_nets_1x": {
+            "2021": 144.33,
+            "2022": -203.99,
+            "2023": 237.1,
+            "2024": 191.53,
+            "2025": 190.26,
+            "2026": -139.31
+          },
+          "yr_nets_2x": {
+            "2021": 49.77,
+            "2022": -297.79,
+            "2023": 144.94,
+            "2024": 97.73,
+            "2025": 97.14,
+            "2026": -230.63
+          }
+        },
+        "Always_SELL": {
+          "trades": 14055,
+          "win_rate_pct": 41.7,
+          "net_r_1x": -1111.31,
+          "net_r_2x": -1673.51,
+          "pf_1x": 0.835,
+          "pf_2x": 0.764,
+          "sharpe_ann": -2.17,
+          "sortino_ann": -2.27,
+          "max_dd_r": 1194.28,
+          "max_dd_pct": 99.0,
+          "calmar": -0.16,
+          "buy_trades": 0,
+          "buy_r_1x": 0.0,
+          "sell_trades": 14055,
+          "sell_r_1x": -1111.31,
+          "pos_years": 1,
+          "total_years": 6,
+          "yr_nets_1x": {
+            "2021": -293.11,
+            "2022": 97.85,
+            "2023": -262.0,
+            "2024": -296.02,
+            "2025": -291.99,
+            "2026": -66.05
+          },
+          "yr_nets_2x": {
+            "2021": -388.99,
+            "2022": 4.17,
+            "2023": -355.04,
+            "2024": -391.42,
+            "2025": -386.11,
+            "2026": -156.13
+          }
+        },
+        "EMA20_Trend": {
+          "trades": 11383,
+          "win_rate_pct": 45.1,
+          "net_r_1x": -139.36,
+          "net_r_2x": -594.68,
+          "pf_1x": 0.973,
+          "pf_2x": 0.891,
+          "sharpe_ann": -0.32,
+          "sortino_ann": -0.34,
+          "max_dd_r": 307.94,
+          "max_dd_pct": 81.14,
+          "calmar": -0.08,
+          "buy_trades": 6395,
+          "buy_r_1x": 265.6,
+          "sell_trades": 4988,
+          "sell_r_1x": -404.96,
+          "pos_years": 2,
+          "total_years": 6,
+          "yr_nets_1x": {
+            "2021": -3.8,
+            "2022": 58.01,
+            "2023": 52.64,
+            "2024": -68.39,
+            "2025": -136.84,
+            "2026": -40.98
+          },
+          "yr_nets_2x": {
+            "2021": -79.84,
+            "2022": -19.11,
+            "2023": -23.56,
+            "2024": -146.59,
+            "2025": -212.0,
+            "2026": -113.58
+          }
+        },
+        "RSI14_MeanRev": {
+          "trades": 4438,
+          "win_rate_pct": 44.3,
+          "net_r_1x": -116.82,
+          "net_r_2x": -294.34,
+          "pf_1x": 0.944,
+          "pf_2x": 0.864,
+          "sharpe_ann": -0.44,
+          "sortino_ann": -0.48,
+          "max_dd_r": 135.0,
+          "max_dd_pct": 55.11,
+          "calmar": -0.15,
+          "buy_trades": 1730,
+          "buy_r_1x": 164.25,
+          "sell_trades": 2708,
+          "sell_r_1x": -281.07,
+          "pos_years": 2,
+          "total_years": 6,
+          "yr_nets_1x": {
+            "2021": -48.51,
+            "2022": 3.12,
+            "2023": -27.81,
+            "2024": -20.9,
+            "2025": 6.93,
+            "2026": -29.63
+          },
+          "yr_nets_2x": {
+            "2021": -77.59,
+            "2022": -27.8,
+            "2023": -58.85,
+            "2024": -51.94,
+            "2025": -20.43,
+            "2026": -57.71
+          }
+        },
+        "Logistic_16f_OOS": {
+          "trades": 187,
+          "win_rate_pct": 42.8,
+          "net_r_1x": -12.47,
+          "net_r_2x": -19.95,
+          "pf_1x": 0.874,
+          "pf_2x": 0.808,
+          "sharpe_ann": -0.31,
+          "sortino_ann": -0.11,
+          "max_dd_r": 28.35,
+          "max_dd_pct": 13.38,
+          "calmar": -0.08,
+          "buy_trades": 184,
+          "buy_r_1x": -13.5,
+          "sell_trades": 3,
+          "sell_r_1x": 1.03,
+          "pos_years": 1,
+          "total_years": 6,
+          "yr_nets_1x": {
+            "2021": -11.32,
+            "2022": -4.13,
+            "2023": -3.52,
+            "2024": -7.26,
+            "2025": 18.22,
+            "2026": -4.47
+          },
+          "yr_nets_2x": {
+            "2021": -12.72,
+            "2022": -5.25,
+            "2023": -4.52,
+            "2024": -8.86,
+            "2025": 16.74,
+            "2026": -5.35
+          }
+        },
+        "HistGBDT_LightGBM_16f_OOS": {
+          "trades": 3897,
+          "win_rate_pct": 47.9,
+          "net_r_1x": 212.55,
+          "net_r_2x": 56.67,
+          "pf_1x": 1.124,
+          "pf_2x": 1.032,
+          "sharpe_ann": 0.87,
+          "sortino_ann": 0.91,
+          "max_dd_r": 130.06,
+          "max_dd_pct": 49.49,
+          "calmar": 0.27,
+          "buy_trades": 3727,
+          "buy_r_1x": 210.72,
+          "sell_trades": 170,
+          "sell_r_1x": 1.83,
+          "pos_years": 5,
+          "total_years": 6,
+          "yr_nets_1x": {
+            "2021": 46.19,
+            "2022": -69.04,
+            "2023": 63.08,
+            "2024": 49.24,
+            "2025": 77.22,
+            "2026": 45.86
+          },
+          "yr_nets_2x": {
+            "2021": 15.79,
+            "2022": -106.6,
+            "2023": 39.44,
+            "2024": 34.32,
+            "2025": 53.7,
+            "2026": 20.02
+          }
+        },
+        "Random_50_50_Mean20": {
+          "trades": 6544,
+          "win_rate_pct": 38.0,
+          "net_r_1x": -186.57,
+          "net_r_2x": -448.34,
+          "pf_1x": 0.96,
+          "pf_2x": 0.9,
+          "sharpe_ann": -0.85,
+          "sortino_ann": 0.0,
+          "max_dd_r": 0.0,
+          "max_dd_pct": 0.0,
+          "calmar": 0.0,
+          "buy_trades": 0,
+          "buy_r_1x": 0.0,
+          "sell_trades": 0,
+          "sell_r_1x": 0.0,
+          "pos_years": 0,
+          "total_years": 6,
+          "yr_nets_1x": {},
+          "yr_nets_2x": {}
+        }
+      },
+      "paired_bootstrap": {
+        "standalone_vs_buy_and_hold": {
+          "diff_r": -420.97,
+          "ci_lo": -809.78,
+          "ci_hi": -30.1,
+          "p_value": 0.9835
+        },
+        "standalone_vs_histgbdt": {
+          "diff_r": -213.59,
+          "ci_lo": -400.67,
+          "ci_hi": -27.51,
+          "p_value": 0.985
+        },
+        "standalone_vs_ema20": {
+          "diff_r": 138.32,
+          "ci_lo": -177.31,
+          "ci_hi": 447.0,
+          "p_value": 0.1925
+        },
+        "meta_gated_vs_histgbdt": {
+          "diff_r": -174.88,
+          "ci_lo": -354.18,
+          "ci_hi": 9.96,
+          "p_value": 0.968
+        }
+      }
+    },
+    "locked_holdout_2024_2026": {
+      "talyon_stages": {
+        "master_raw": {
+          "trades": 716,
+          "win_rate_pct": 45.7,
+          "net_r_1x": 10.06,
+          "net_r_2x": -18.58,
+          "pf_1x": 1.03,
+          "pf_2x": 0.946,
+          "sharpe_ann": 0.15,
+          "sortino_ann": 0.12,
+          "max_dd_r": 27.21,
+          "max_dd_pct": 13.32,
+          "calmar": 0.13,
+          "buy_trades": 427,
+          "buy_r_1x": 24.71,
+          "sell_trades": 289,
+          "sell_r_1x": -14.65,
+          "pos_years": 2,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": 8.04,
+            "2025": 5.25,
+            "2026": -3.23
+          },
+          "yr_nets_2x": {
+            "2024": 3.64,
+            "2025": 1.61,
+            "2026": -23.83
+          }
+        },
+        "master_rl": {
+          "trades": 1854,
+          "win_rate_pct": 44.3,
+          "net_r_1x": -62.17,
+          "net_r_2x": -136.33,
+          "pf_1x": 0.928,
+          "pf_2x": 0.85,
+          "sharpe_ann": -0.61,
+          "sortino_ann": -0.57,
+          "max_dd_r": 82.35,
+          "max_dd_pct": 36.26,
+          "calmar": -0.26,
+          "buy_trades": 1075,
+          "buy_r_1x": -7.41,
+          "sell_trades": 779,
+          "sell_r_1x": -54.76,
+          "pos_years": 1,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": -15.62,
+            "2025": 9.74,
+            "2026": -56.28
+          },
+          "yr_nets_2x": {
+            "2024": -37.82,
+            "2025": -5.98,
+            "2026": -92.52
+          }
+        },
+        "meta_gated": {
+          "trades": 209,
+          "win_rate_pct": 45.5,
+          "net_r_1x": 6.32,
+          "net_r_2x": -2.04,
+          "pf_1x": 1.07,
+          "pf_2x": 0.979,
+          "sharpe_ann": 0.21,
+          "sortino_ann": 0.12,
+          "max_dd_r": 19.45,
+          "max_dd_pct": 9.36,
+          "calmar": 0.11,
+          "buy_trades": 119,
+          "buy_r_1x": 16.73,
+          "sell_trades": 90,
+          "sell_r_1x": -10.41,
+          "pos_years": 2,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": -12.58,
+            "2025": 12.8,
+            "2026": 6.11
+          },
+          "yr_nets_2x": {
+            "2024": -15.34,
+            "2025": 9.92,
+            "2026": 3.39
+          }
+        },
+        "distilled_standalone": {
+          "trades": 1,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -1.04,
+          "net_r_2x": -1.08,
+          "pf_1x": 0.0,
+          "pf_2x": 0.0,
+          "sharpe_ann": 0.0,
+          "sortino_ann": 0.0,
+          "max_dd_r": 1.04,
+          "max_dd_pct": 0.52,
+          "calmar": -2.0,
+          "buy_trades": 0,
+          "buy_r_1x": 0.0,
+          "sell_trades": 1,
+          "sell_r_1x": -1.04,
+          "pos_years": 0,
+          "total_years": 1,
+          "yr_nets_1x": {
+            "2025": -1.04
+          },
+          "yr_nets_2x": {
+            "2025": -1.08
+          }
+        }
+      },
+      "baselines": {
+        "Always_BUY_BuyAndHold": {
+          "trades": 6970,
+          "win_rate_pct": 48.0,
+          "net_r_1x": 244.28,
+          "net_r_2x": -34.52,
+          "pf_1x": 1.081,
+          "pf_2x": 0.989,
+          "sharpe_ann": 0.95,
+          "sortino_ann": 1.02,
+          "max_dd_r": 187.72,
+          "max_dd_pct": 62.87,
+          "calmar": 0.44,
+          "buy_trades": 6970,
+          "buy_r_1x": 244.28,
+          "sell_trades": 0,
+          "sell_r_1x": 0.0,
+          "pos_years": 2,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": 193.34,
+            "2025": 190.26,
+            "2026": -139.31
+          },
+          "yr_nets_2x": {
+            "2024": 98.98,
+            "2025": 97.14,
+            "2026": -230.63
+          }
+        },
+        "Always_SELL": {
+          "trades": 6999,
+          "win_rate_pct": 40.4,
+          "net_r_1x": -666.68,
+          "net_r_2x": -946.64,
+          "pf_1x": 0.805,
+          "pf_2x": 0.736,
+          "sharpe_ann": -2.71,
+          "sortino_ann": -2.73,
+          "max_dd_r": 749.65,
+          "max_dd_pct": 98.04,
+          "calmar": -0.3,
+          "buy_trades": 0,
+          "buy_r_1x": 0.0,
+          "sell_trades": 6999,
+          "sell_r_1x": -666.68,
+          "pos_years": 0,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": -308.64,
+            "2025": -291.99,
+            "2026": -66.05
+          },
+          "yr_nets_2x": {
+            "2024": -404.4,
+            "2025": -386.11,
+            "2026": -156.13
+          }
+        },
+        "EMA20_Trend": {
+          "trades": 5663,
+          "win_rate_pct": 43.4,
+          "net_r_1x": -255.99,
+          "net_r_2x": -482.51,
+          "pf_1x": 0.904,
+          "pf_2x": 0.828,
+          "sharpe_ann": -1.26,
+          "sortino_ann": -1.24,
+          "max_dd_r": 301.99,
+          "max_dd_pct": 80.28,
+          "calmar": -0.29,
+          "buy_trades": 3265,
+          "buy_r_1x": 46.82,
+          "sell_trades": 2398,
+          "sell_r_1x": -302.81,
+          "pos_years": 0,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": -78.18,
+            "2025": -136.84,
+            "2026": -40.98
+          },
+          "yr_nets_2x": {
+            "2024": -156.94,
+            "2025": -212.0,
+            "2026": -113.58
+          }
+        },
+        "RSI14_MeanRev": {
+          "trades": 2166,
+          "win_rate_pct": 44.4,
+          "net_r_1x": -40.75,
+          "net_r_2x": -127.39,
+          "pf_1x": 0.96,
+          "pf_2x": 0.88,
+          "sharpe_ann": -0.32,
+          "sortino_ann": -0.36,
+          "max_dd_r": 63.34,
+          "max_dd_pct": 29.92,
+          "calmar": -0.22,
+          "buy_trades": 817,
+          "buy_r_1x": 81.63,
+          "sell_trades": 1349,
+          "sell_r_1x": -122.38,
+          "pos_years": 1,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": -18.04,
+            "2025": 6.93,
+            "2026": -29.63
+          },
+          "yr_nets_2x": {
+            "2024": -49.24,
+            "2025": -20.43,
+            "2026": -57.71
+          }
+        },
+        "Logistic_16f_OOS": {
+          "trades": 99,
+          "win_rate_pct": 47.5,
+          "net_r_1x": 4.92,
+          "net_r_2x": 0.96,
+          "pf_1x": 1.103,
+          "pf_2x": 1.019,
+          "sharpe_ann": 0.23,
+          "sortino_ann": 0.09,
+          "max_dd_r": 13.08,
+          "max_dd_pct": 6.36,
+          "calmar": 0.13,
+          "buy_trades": 96,
+          "buy_r_1x": 3.89,
+          "sell_trades": 3,
+          "sell_r_1x": 1.03,
+          "pos_years": 1,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": -8.83,
+            "2025": 18.22,
+            "2026": -4.47
+          },
+          "yr_nets_2x": {
+            "2024": -10.43,
+            "2025": 16.74,
+            "2026": -5.35
+          }
+        },
+        "HistGBDT_LightGBM_16f_OOS": {
+          "trades": 1608,
+          "win_rate_pct": 49.8,
+          "net_r_1x": 174.09,
+          "net_r_2x": 109.77,
+          "pf_1x": 1.257,
+          "pf_2x": 1.155,
+          "sharpe_ann": 1.75,
+          "sortino_ann": 2.0,
+          "max_dd_r": 32.77,
+          "max_dd_pct": 15.3,
+          "calmar": 1.8,
+          "buy_trades": 1529,
+          "buy_r_1x": 166.73,
+          "sell_trades": 79,
+          "sell_r_1x": 7.36,
+          "pos_years": 3,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": 51.0,
+            "2025": 77.22,
+            "2026": 45.86
+          },
+          "yr_nets_2x": {
+            "2024": 36.04,
+            "2025": 53.7,
+            "2026": 20.02
+          }
+        },
+        "Random_50_50_Mean20": {
+          "trades": 3256,
+          "win_rate_pct": 38.0,
+          "net_r_1x": -76.67,
+          "net_r_2x": -206.93,
+          "pf_1x": 0.96,
+          "pf_2x": 0.9,
+          "sharpe_ann": -0.72,
+          "sortino_ann": 0.0,
+          "max_dd_r": 0.0,
+          "max_dd_pct": 0.0,
+          "calmar": 0.0,
+          "buy_trades": 0,
+          "buy_r_1x": 0.0,
+          "sell_trades": 0,
+          "sell_r_1x": 0.0,
+          "pos_years": 0,
+          "total_years": 3,
+          "yr_nets_1x": {},
+          "yr_nets_2x": {}
+        }
+      },
+      "paired_bootstrap": {
+        "standalone_vs_buy_and_hold": {
+          "diff_r": -245.32,
+          "ci_lo": -505.78,
+          "ci_hi": 35.04,
+          "p_value": 0.9615
+        },
+        "standalone_vs_histgbdt": {
+          "diff_r": -175.13,
+          "ci_lo": -281.59,
+          "ci_hi": -74.73,
+          "p_value": 0.9985
+        },
+        "standalone_vs_ema20": {
+          "diff_r": 254.95,
+          "ci_lo": 51.98,
+          "ci_hi": 468.63,
+          "p_value": 0.0085
+        },
+        "meta_gated_vs_histgbdt": {
+          "diff_r": -167.77,
+          "ci_lo": -280.79,
+          "ci_hi": -60.53,
+          "p_value": 0.9985
+        }
+      }
+    }
+  },
+  "track_1b_tick_fx_h1": {
+    "markets": 4,
+    "oos_2021_2026": {
+      "talyon_stages": {
+        "master_raw": {
+          "trades": 382,
+          "win_rate_pct": 44.8,
+          "net_r_1x": 4.95,
+          "net_r_2x": -12.0,
+          "pf_1x": 1.025,
+          "pf_2x": 0.941,
+          "sharpe_ann": 0.08,
+          "sortino_ann": 0.03,
+          "max_dd_r": 27.96,
+          "max_dd_pct": 13.42,
+          "calmar": 0.03,
+          "buy_trades": 210,
+          "buy_r_1x": -2.28,
+          "sell_trades": 172,
+          "sell_r_1x": 7.23,
+          "pos_years": 3,
+          "total_years": 5,
+          "yr_nets_1x": {
+            "2021": 1.47,
+            "2022": 25.6,
+            "2024": 1.65,
+            "2025": -4.27,
+            "2026": -19.5
+          },
+          "yr_nets_2x": {
+            "2021": 1.34,
+            "2022": 20.84,
+            "2024": 0.29,
+            "2025": -5.4,
+            "2026": -29.08
+          }
+        },
+        "master_rl": {
+          "trades": 1252,
+          "win_rate_pct": 45.9,
+          "net_r_1x": 24.62,
+          "net_r_2x": -26.84,
+          "pf_1x": 1.04,
+          "pf_2x": 0.958,
+          "sharpe_ann": 0.22,
+          "sortino_ann": 0.16,
+          "max_dd_r": 51.62,
+          "max_dd_pct": 23.14,
+          "calmar": 0.08,
+          "buy_trades": 647,
+          "buy_r_1x": -2.99,
+          "sell_trades": 605,
+          "sell_r_1x": 27.61,
+          "pos_years": 4,
+          "total_years": 5,
+          "yr_nets_1x": {
+            "2021": 10.54,
+            "2022": 7.2,
+            "2024": 17.65,
+            "2025": 5.44,
+            "2026": -16.2
+          },
+          "yr_nets_2x": {
+            "2021": 8.51,
+            "2022": -3.11,
+            "2024": 9.24,
+            "2025": -6.84,
+            "2026": -34.63
+          }
+        },
+        "meta_gated": {
+          "trades": 129,
+          "win_rate_pct": 41.9,
+          "net_r_1x": -10.93,
+          "net_r_2x": -16.03,
+          "pf_1x": 0.83,
+          "pf_2x": 0.762,
+          "sharpe_ann": -0.34,
+          "sortino_ann": -0.1,
+          "max_dd_r": 21.76,
+          "max_dd_pct": 10.43,
+          "calmar": -0.09,
+          "buy_trades": 61,
+          "buy_r_1x": -15.3,
+          "sell_trades": 68,
+          "sell_r_1x": 4.37,
+          "pos_years": 1,
+          "total_years": 5,
+          "yr_nets_1x": {
+            "2021": -0.93,
+            "2022": -2.19,
+            "2024": -5.97,
+            "2025": 0.99,
+            "2026": -2.82
+          },
+          "yr_nets_2x": {
+            "2021": -1.13,
+            "2022": -2.65,
+            "2024": -7.86,
+            "2025": -0.85,
+            "2026": -3.55
+          }
+        },
+        "distilled_standalone": {
+          "trades": 4,
+          "win_rate_pct": 50.0,
+          "net_r_1x": 1.61,
+          "net_r_2x": 1.48,
+          "pf_1x": 3.925,
+          "pf_2x": 3.411,
+          "sharpe_ann": 0.71,
+          "sortino_ann": 0.0,
+          "max_dd_r": 0.55,
+          "max_dd_pct": 0.27,
+          "calmar": 2.14,
+          "buy_trades": 1,
+          "buy_r_1x": -0.38,
+          "sell_trades": 3,
+          "sell_r_1x": 1.98,
+          "pos_years": 1,
+          "total_years": 2,
+          "yr_nets_1x": {
+            "2024": 2.16,
+            "2025": -0.55
+          },
+          "yr_nets_2x": {
+            "2024": 2.09,
+            "2025": -0.61
+          }
+        }
+      },
+      "baselines": {
+        "Always_BUY_BuyAndHold": {
+          "trades": 27314,
+          "win_rate_pct": 42.6,
+          "net_r_1x": -1552.65,
+          "net_r_2x": -2967.05,
+          "pf_1x": 0.886,
+          "pf_2x": 0.794,
+          "sharpe_ann": -2.93,
+          "sortino_ann": -2.69,
+          "max_dd_r": 1576.01,
+          "max_dd_pct": 99.1,
+          "calmar": -0.17,
+          "buy_trades": 27314,
+          "buy_r_1x": -1552.65,
+          "sell_trades": 0,
+          "sell_r_1x": 0.0,
+          "pos_years": 0,
+          "total_years": 6,
+          "yr_nets_1x": {
+            "2021": -243.79,
+            "2022": -262.96,
+            "2023": -241.47,
+            "2024": -274.31,
+            "2025": -243.35,
+            "2026": -286.79
+          },
+          "yr_nets_2x": {
+            "2021": -490.91,
+            "2022": -492.29,
+            "2023": -446.7,
+            "2024": -539.25,
+            "2025": -496.99,
+            "2026": -500.9
+          }
+        },
+        "Always_SELL": {
+          "trades": 27250,
+          "win_rate_pct": 41.2,
+          "net_r_1x": -1701.06,
+          "net_r_2x": -3115.15,
+          "pf_1x": 0.875,
+          "pf_2x": 0.785,
+          "sharpe_ann": -3.12,
+          "sortino_ann": -2.92,
+          "max_dd_r": 1728.91,
+          "max_dd_pct": 99.01,
+          "calmar": -0.17,
+          "buy_trades": 0,
+          "buy_r_1x": 0.0,
+          "sell_trades": 27250,
+          "sell_r_1x": -1701.06,
+          "pos_years": 0,
+          "total_years": 6,
+          "yr_nets_1x": {
+            "2021": -293.96,
+            "2022": -215.51,
+            "2023": -336.46,
+            "2024": -276.83,
+            "2025": -318.08,
+            "2026": -260.22
+          },
+          "yr_nets_2x": {
+            "2021": -538.2,
+            "2022": -447.45,
+            "2023": -541.14,
+            "2024": -540.09,
+            "2025": -571.79,
+            "2026": -476.49
+          }
+        },
+        "EMA20_Trend": {
+          "trades": 21744,
+          "win_rate_pct": 40.9,
+          "net_r_1x": -1435.54,
+          "net_r_2x": -2535.93,
+          "pf_1x": 0.871,
+          "pf_2x": 0.785,
+          "sharpe_ann": -2.78,
+          "sortino_ann": -2.76,
+          "max_dd_r": 1485.21,
+          "max_dd_pct": 99.03,
+          "calmar": -0.16,
+          "buy_trades": 11134,
+          "buy_r_1x": -712.66,
+          "sell_trades": 10610,
+          "sell_r_1x": -722.89,
+          "pos_years": 0,
+          "total_years": 6,
+          "yr_nets_1x": {
+            "2021": -212.56,
+            "2022": -244.07,
+            "2023": -282.82,
+            "2024": -294.52,
+            "2025": -220.39,
+            "2026": -181.19
+          },
+          "yr_nets_2x": {
+            "2021": -403.78,
+            "2022": -424.97,
+            "2023": -444.35,
+            "2024": -495.89,
+            "2025": -417.65,
+            "2026": -349.29
+          }
+        },
+        "RSI14_MeanRev": {
+          "trades": 9941,
+          "win_rate_pct": 43.0,
+          "net_r_1x": -557.85,
+          "net_r_2x": -1058.53,
+          "pf_1x": 0.886,
+          "pf_2x": 0.797,
+          "sharpe_ann": -1.68,
+          "sortino_ann": -1.47,
+          "max_dd_r": 565.15,
+          "max_dd_pct": 95.23,
+          "calmar": -0.17,
+          "buy_trades": 4774,
+          "buy_r_1x": -216.67,
+          "sell_trades": 5167,
+          "sell_r_1x": -341.19,
+          "pos_years": 0,
+          "total_years": 6,
+          "yr_nets_1x": {
+            "2021": -112.02,
+            "2022": -102.51,
+            "2023": -80.25,
+            "2024": -65.52,
+            "2025": -121.39,
+            "2026": -76.17
+          },
+          "yr_nets_2x": {
+            "2021": -195.49,
+            "2022": -184.78,
+            "2023": -156.59,
+            "2024": -160.03,
+            "2025": -212.62,
+            "2026": -149.03
+          }
+        },
+        "Logistic_16f_OOS": {
+          "trades": 392,
+          "win_rate_pct": 37.8,
+          "net_r_1x": -14.08,
+          "net_r_2x": -31.88,
+          "pf_1x": 0.942,
+          "pf_2x": 0.874,
+          "sharpe_ann": -0.21,
+          "sortino_ann": -0.11,
+          "max_dd_r": 35.72,
+          "max_dd_pct": 16.7,
+          "calmar": -0.07,
+          "buy_trades": 9,
+          "buy_r_1x": 6.27,
+          "sell_trades": 383,
+          "sell_r_1x": -20.35,
+          "pos_years": 2,
+          "total_years": 6,
+          "yr_nets_1x": {
+            "2021": -24.6,
+            "2022": -0.04,
+            "2023": -0.52,
+            "2024": 11.65,
+            "2025": 0.79,
+            "2026": -1.36
+          },
+          "yr_nets_2x": {
+            "2021": -32.02,
+            "2022": -3.92,
+            "2023": -4.2,
+            "2024": 9.41,
+            "2025": 0.37,
+            "2026": -1.52
+          }
+        },
+        "HistGBDT_LightGBM_16f_OOS": {
+          "trades": 1802,
+          "win_rate_pct": 40.2,
+          "net_r_1x": -82.73,
+          "net_r_2x": -165.04,
+          "pf_1x": 0.916,
+          "pf_2x": 0.841,
+          "sharpe_ann": -0.63,
+          "sortino_ann": -0.53,
+          "max_dd_r": 95.41,
+          "max_dd_pct": 39.52,
+          "calmar": -0.15,
+          "buy_trades": 552,
+          "buy_r_1x": -22.89,
+          "sell_trades": 1250,
+          "sell_r_1x": -59.84,
+          "pos_years": 3,
+          "total_years": 6,
+          "yr_nets_1x": {
+            "2021": -67.02,
+            "2022": 24.32,
+            "2023": -41.33,
+            "2024": 13.45,
+            "2025": -16.81,
+            "2026": 4.67
+          },
+          "yr_nets_2x": {
+            "2021": -95.44,
+            "2022": 4.82,
+            "2023": -56.07,
+            "2024": 8.25,
+            "2025": -26.06,
+            "2026": -0.55
+          }
+        },
+        "Random_50_50_Mean20": {
+          "trades": 12939,
+          "win_rate_pct": 38.0,
+          "net_r_1x": -724.62,
+          "net_r_2x": -1390.31,
+          "pf_1x": 0.96,
+          "pf_2x": 0.9,
+          "sharpe_ann": -2.34,
+          "sortino_ann": 0.0,
+          "max_dd_r": 0.0,
+          "max_dd_pct": 0.0,
+          "calmar": 0.0,
+          "buy_trades": 0,
+          "buy_r_1x": 0.0,
+          "sell_trades": 0,
+          "sell_r_1x": 0.0,
+          "pos_years": 0,
+          "total_years": 6,
+          "yr_nets_1x": {},
+          "yr_nets_2x": {}
+        }
+      },
+      "paired_bootstrap": {
+        "standalone_vs_buy_and_hold": {
+          "diff_r": 1554.26,
+          "ci_lo": 1178.74,
+          "ci_hi": 1930.1,
+          "p_value": 0.0
+        },
+        "standalone_vs_histgbdt": {
+          "diff_r": 84.33,
+          "ci_lo": -13.9,
+          "ci_hi": 189.3,
+          "p_value": 0.0505
+        },
+        "standalone_vs_ema20": {
+          "diff_r": 1437.15,
+          "ci_lo": 1042.55,
+          "ci_hi": 1834.71,
+          "p_value": 0.0
+        },
+        "meta_gated_vs_histgbdt": {
+          "diff_r": 71.79,
+          "ci_lo": -28.42,
+          "ci_hi": 172.73,
+          "p_value": 0.08
+        }
+      }
+    },
+    "locked_holdout_2024_2026": {
+      "talyon_stages": {
+        "master_raw": {
+          "trades": 280,
+          "win_rate_pct": 42.9,
+          "net_r_1x": -22.12,
+          "net_r_2x": -34.18,
+          "pf_1x": 0.852,
+          "pf_2x": 0.782,
+          "sharpe_ann": -0.65,
+          "sortino_ann": -0.31,
+          "max_dd_r": 27.96,
+          "max_dd_pct": 13.42,
+          "calmar": -0.28,
+          "buy_trades": 156,
+          "buy_r_1x": -11.69,
+          "sell_trades": 124,
+          "sell_r_1x": -10.43,
+          "pos_years": 1,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": 1.65,
+            "2025": -4.27,
+            "2026": -19.5
+          },
+          "yr_nets_2x": {
+            "2024": 0.29,
+            "2025": -5.4,
+            "2026": -29.08
+          }
+        },
+        "master_rl": {
+          "trades": 959,
+          "win_rate_pct": 46.2,
+          "net_r_1x": 6.88,
+          "net_r_2x": -32.23,
+          "pf_1x": 1.015,
+          "pf_2x": 0.933,
+          "sharpe_ann": 0.11,
+          "sortino_ann": 0.09,
+          "max_dd_r": 51.62,
+          "max_dd_pct": 23.14,
+          "calmar": 0.05,
+          "buy_trades": 491,
+          "buy_r_1x": -2.97,
+          "sell_trades": 468,
+          "sell_r_1x": 9.85,
+          "pos_years": 2,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": 17.65,
+            "2025": 5.44,
+            "2026": -16.2
+          },
+          "yr_nets_2x": {
+            "2024": 9.24,
+            "2025": -6.84,
+            "2026": -34.63
+          }
+        },
+        "meta_gated": {
+          "trades": 114,
+          "win_rate_pct": 42.1,
+          "net_r_1x": -7.81,
+          "net_r_2x": -12.26,
+          "pf_1x": 0.861,
+          "pf_2x": 0.792,
+          "sharpe_ann": -0.36,
+          "sortino_ann": -0.14,
+          "max_dd_r": 21.76,
+          "max_dd_pct": 10.43,
+          "calmar": -0.13,
+          "buy_trades": 55,
+          "buy_r_1x": -14.65,
+          "sell_trades": 59,
+          "sell_r_1x": 6.85,
+          "pos_years": 1,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": -5.97,
+            "2025": 0.99,
+            "2026": -2.82
+          },
+          "yr_nets_2x": {
+            "2024": -7.86,
+            "2025": -0.85,
+            "2026": -3.55
+          }
+        },
+        "distilled_standalone": {
+          "trades": 4,
+          "win_rate_pct": 50.0,
+          "net_r_1x": 1.61,
+          "net_r_2x": 1.48,
+          "pf_1x": 3.925,
+          "pf_2x": 3.411,
+          "sharpe_ann": 0.71,
+          "sortino_ann": 0.0,
+          "max_dd_r": 0.55,
+          "max_dd_pct": 0.27,
+          "calmar": 2.14,
+          "buy_trades": 1,
+          "buy_r_1x": -0.38,
+          "sell_trades": 3,
+          "sell_r_1x": 1.98,
+          "pos_years": 1,
+          "total_years": 2,
+          "yr_nets_1x": {
+            "2024": 2.16,
+            "2025": -0.55
+          },
+          "yr_nets_2x": {
+            "2024": 2.09,
+            "2025": -0.61
+          }
+        }
+      },
+      "baselines": {
+        "Always_BUY_BuyAndHold": {
+          "trades": 13604,
+          "win_rate_pct": 42.8,
+          "net_r_1x": -805.44,
+          "net_r_2x": -1538.59,
+          "pf_1x": 0.881,
+          "pf_2x": 0.787,
+          "sharpe_ann": -3.06,
+          "sortino_ann": -2.86,
+          "max_dd_r": 805.63,
+          "max_dd_pct": 98.63,
+          "calmar": -0.35,
+          "buy_trades": 13604,
+          "buy_r_1x": -805.44,
+          "sell_trades": 0,
+          "sell_r_1x": 0.0,
+          "pos_years": 0,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": -275.3,
+            "2025": -243.35,
+            "2026": -286.79
+          },
+          "yr_nets_2x": {
+            "2024": -540.69,
+            "2025": -496.99,
+            "2026": -500.9
+          }
+        },
+        "Always_SELL": {
+          "trades": 13558,
+          "win_rate_pct": 41.2,
+          "net_r_1x": -853.24,
+          "net_r_2x": -1586.99,
+          "pf_1x": 0.874,
+          "pf_2x": 0.781,
+          "sharpe_ann": -3.14,
+          "sortino_ann": -2.93,
+          "max_dd_r": 887.45,
+          "max_dd_pct": 99.04,
+          "calmar": -0.34,
+          "buy_trades": 0,
+          "buy_r_1x": 0.0,
+          "sell_trades": 13558,
+          "sell_r_1x": -853.24,
+          "pos_years": 0,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": -274.94,
+            "2025": -318.08,
+            "2026": -260.22
+          },
+          "yr_nets_2x": {
+            "2024": -538.71,
+            "2025": -571.79,
+            "2026": -476.49
+          }
+        },
+        "EMA20_Trend": {
+          "trades": 10739,
+          "win_rate_pct": 41.1,
+          "net_r_1x": -696.09,
+          "net_r_2x": -1262.83,
+          "pf_1x": 0.873,
+          "pf_2x": 0.783,
+          "sharpe_ann": -2.7,
+          "sortino_ann": -2.68,
+          "max_dd_r": 749.4,
+          "max_dd_pct": 98.15,
+          "calmar": -0.32,
+          "buy_trades": 5545,
+          "buy_r_1x": -318.17,
+          "sell_trades": 5194,
+          "sell_r_1x": -377.92,
+          "pos_years": 0,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": -294.52,
+            "2025": -220.39,
+            "2026": -181.19
+          },
+          "yr_nets_2x": {
+            "2024": -495.89,
+            "2025": -417.65,
+            "2026": -349.29
+          }
+        },
+        "RSI14_MeanRev": {
+          "trades": 4925,
+          "win_rate_pct": 43.1,
+          "net_r_1x": -263.08,
+          "net_r_2x": -521.67,
+          "pf_1x": 0.892,
+          "pf_2x": 0.799,
+          "sharpe_ann": -1.6,
+          "sortino_ann": -1.41,
+          "max_dd_r": 280.59,
+          "max_dd_pct": 77.48,
+          "calmar": -0.33,
+          "buy_trades": 2370,
+          "buy_r_1x": -58.55,
+          "sell_trades": 2555,
+          "sell_r_1x": -204.52,
+          "pos_years": 0,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": -65.52,
+            "2025": -121.39,
+            "2026": -76.17
+          },
+          "yr_nets_2x": {
+            "2024": -160.03,
+            "2025": -212.62,
+            "2026": -149.03
+          }
+        },
+        "Logistic_16f_OOS": {
+          "trades": 62,
+          "win_rate_pct": 45.2,
+          "net_r_1x": 11.08,
+          "net_r_2x": 8.26,
+          "pf_1x": 1.323,
+          "pf_2x": 1.23,
+          "sharpe_ann": 0.54,
+          "sortino_ann": 0.2,
+          "max_dd_r": 10.16,
+          "max_dd_pct": 5.01,
+          "calmar": 0.42,
+          "buy_trades": 1,
+          "buy_r_1x": 1.77,
+          "sell_trades": 61,
+          "sell_r_1x": 9.31,
+          "pos_years": 2,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": 11.65,
+            "2025": 0.79,
+            "2026": -1.36
+          },
+          "yr_nets_2x": {
+            "2024": 9.41,
+            "2025": 0.37,
+            "2026": -1.52
+          }
+        },
+        "HistGBDT_LightGBM_16f_OOS": {
+          "trades": 427,
+          "win_rate_pct": 42.9,
+          "net_r_1x": 1.31,
+          "net_r_2x": -18.35,
+          "pf_1x": 1.006,
+          "pf_2x": 0.923,
+          "sharpe_ann": 0.03,
+          "sortino_ann": 0.02,
+          "max_dd_r": 29.03,
+          "max_dd_pct": 13.69,
+          "calmar": 0.02,
+          "buy_trades": 136,
+          "buy_r_1x": -9.36,
+          "sell_trades": 291,
+          "sell_r_1x": 10.66,
+          "pos_years": 2,
+          "total_years": 3,
+          "yr_nets_1x": {
+            "2024": 13.45,
+            "2025": -16.81,
+            "2026": 4.67
+          },
+          "yr_nets_2x": {
+            "2024": 8.25,
+            "2025": -26.06,
+            "2026": -0.55
+          }
+        },
+        "Random_50_50_Mean20": {
+          "trades": 6468,
+          "win_rate_pct": 38.0,
+          "net_r_1x": -358.02,
+          "net_r_2x": -705.76,
+          "pf_1x": 0.96,
+          "pf_2x": 0.9,
+          "sharpe_ann": -2.34,
+          "sortino_ann": 0.0,
+          "max_dd_r": 0.0,
+          "max_dd_pct": 0.0,
+          "calmar": 0.0,
+          "buy_trades": 0,
+          "buy_r_1x": 0.0,
+          "sell_trades": 0,
+          "sell_r_1x": 0.0,
+          "pos_years": 0,
+          "total_years": 3,
+          "yr_nets_1x": {},
+          "yr_nets_2x": {}
+        }
+      },
+      "paired_bootstrap": {
+        "standalone_vs_buy_and_hold": {
+          "diff_r": 807.04,
+          "ci_lo": 543.76,
+          "ci_hi": 1085.61,
+          "p_value": 0.0
+        },
+        "standalone_vs_histgbdt": {
+          "diff_r": 0.3,
+          "ci_lo": -51.1,
+          "ci_hi": 52.25,
+          "p_value": 0.497
+        },
+        "standalone_vs_ema20": {
+          "diff_r": 697.7,
+          "ci_lo": 431.82,
+          "ci_hi": 976.7,
+          "p_value": 0.0
+        },
+        "meta_gated_vs_histgbdt": {
+          "diff_r": -9.11,
+          "ci_lo": -59.85,
+          "ci_hi": 40.09,
+          "p_value": 0.6355
+        }
+      }
+    }
+  }
+}
