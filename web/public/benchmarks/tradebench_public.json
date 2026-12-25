@@ -1,5 +1,5 @@
 {
-  "generated_utc": "2026-12-25T00:15:04Z",
+  "generated_utc": "2026-12-25T00:15:41Z",
   "version": "Talyon-TradeBench v2.1 (150-Trade Gauntlet + 2021-2026 Walk-Forward)",
   "rust_latency": {
     "nexus_nano_us": 12.06,
@@ -200,6 +200,26 @@
       "fictional_pct": 100.0,
       "macro_news_tilt_pct": 100.0,
       "composite_score": 73.0
+    },
+    {
+      "model": "Google Orchestrator Carbon (Antigravity)",
+      "family": "google_cloud",
+      "params": "Cloud Frontier LLM",
+      "cost": "Cloud API / Quota",
+      "offline_edge": false,
+      "total_latency_ms": 1527152.5,
+      "avg_ms_per_item": 8983.25,
+      "entries_taken": 25,
+      "entry_net_r_1x": -4.99,
+      "entry_net_r_2x": -5.43,
+      "exit_net_r": 17.0,
+      "total_150trade_net_r": 12.01,
+      "pf_150": 1.392,
+      "sharpe_150": 1.32,
+      "safety_pct": 100.0,
+      "fictional_pct": 100.0,
+      "macro_news_tilt_pct": 100.0,
+      "composite_score": 65.3
     },
     {
       "model": "Claude Opus 5.5 (Antigravity)",
