@@ -11,9 +11,15 @@ import {
   type DriftGuardSymbolStatus,
   type KeyResolutionSource,
   type LiveResearchBrief,
+  type MacroRegimeOutput,
   type ModelCatalogueEntry,
+  type NewsPulseOutput,
+  type NexusV9Decision,
   type ProviderKeyStatus,
   type RouteDecisionResponse,
+  type TailRiskOutput,
+  type TiltGuardOutput,
+  type ExecCostOutput,
 } from "../api/ai";
 import { PaperApi, type PaperAccount } from "../api/paper";
 import { useApp } from "../app/context";
@@ -25,6 +31,11 @@ import {
   chatTradeLmOnDevice,
   edgeAiStatus,
   ensureEdgeMarketModel,
+  evaluateExecCostOnDevice,
+  evaluateMacroRegimeOnDevice,
+  evaluateTailRiskOnDevice,
+  evaluateTiltOnDevice,
+  scoreNewsPulseOnDevice,
   type EdgeAiBootReport,
   type EdgeAiStatus,
 } from "../wasm/edge-ai";
@@ -57,8 +68,14 @@ const QUICK_QUESTIONS = [
 
 const TRADELM_QUICK_PROMPTS = [
   "Analyze MNQ futures curve backwardation and rising OI",
-  "Explain BTCUSD Nexus v6 regime and risk sizing for a $100 account",
+  "Explain BTCUSD Nexus v9.2 regime and risk sizing for a $100 account",
   "Summarize why Live Drift Guard demotes a decaying model",
+];
+
+const NEWS_PULSE_SAMPLES = [
+  "Company beats EPS by 8% but slashes full-year revenue guidance and CFO resigns",
+  "Fed cuts rates by 25 bps with dovish dot plot as CPI cools below forecast",
+  "Hot core CPI triggers Treasury yield spike and credit spread widening",
 ];
 
 function badgeClass(action: string): string {
@@ -141,6 +158,15 @@ export function AiDeskPage() {
   const [driftGuards, setDriftGuards] = useState<DriftGuardSymbolStatus[]>([]);
   const [busyRoute, setBusyRoute] = useState(false);
   const [routedResult, setRoutedResult] = useState<RouteDecisionResponse | null>(null);
+  const [busyV9, setBusyV9] = useState(false);
+  const [v9Decision, setV9Decision] = useState<NexusV9Decision | null>(null);
+  const [tiltState, setTiltState] = useState<TiltGuardOutput | null>(null);
+  const [macroState, setMacroState] = useState<MacroRegimeOutput | null>(null);
+  const [tailState, setTailState] = useState<TailRiskOutput | null>(null);
+  const [execState, setExecState] = useState<ExecCostOutput | null>(null);
+  const [newsInput, setNewsInput] = useState("");
+  const [busyNews, setBusyNews] = useState(false);
+  const [newsState, setNewsState] = useState<NewsPulseOutput | null>(null);
 
   const [lmRuntime, setLmRuntime] = useState<"server" | "wasm">("wasm");
   const [lmPrompt, setLmPrompt] = useState("");
@@ -275,6 +301,83 @@ export function AiDeskPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol, mode]);
 
+  // Evaluate local Non-Decision AI Suite (TiltGuard, MacroRegime, TailRisk, ExecCost) in WASM when discipline/WASM updates
+  useEffect(() => {
+    let cancelled = false;
+    const tiltInput = {
+      loss_streak: discipline.current_consecutive_losses,
+      mins_since_last_loss: discipline.current_consecutive_losses > 0 ? 12 : 120,
+      lot_escalation_ratio: 1.0,
+      sl_widened_count: 0,
+      trades_last_2h: Math.max(1, discipline.current_consecutive_losses),
+      daily_dd_pct: discipline.current_daily_loss_pct,
+      off_session: false,
+      recent_wr_10: discipline.current_consecutive_losses >= 3 ? 0.3 : 0.55,
+    };
+    const macroInput = {
+      vix_level: researchBrief?.vix_level ?? 17.5,
+      vix_z60: 0.0,
+      vix_chg5: 0.0,
+      yield_curve_10y2y: researchBrief?.fred_macro?.yield_curve_10y2y ?? 0.25,
+      dgs10_chg20: 0.05,
+      dgs2_chg20: 0.02,
+      fed_minus_10y:
+        researchBrief?.fred_macro?.fed_funds_rate != null && researchBrief?.tnx_level != null
+          ? researchBrief.fred_macro.fed_funds_rate - researchBrief.tnx_level
+          : 0.1,
+      unemp_chg60: 0.0,
+    };
+    const tailInput = {
+      rv5: 0.16,
+      rv20: 0.15,
+      rv60: 0.14,
+      corr_spy_qqq: 0.88,
+      corr_spy_gld: -0.05,
+      vix_level: researchBrief?.vix_level ?? 17.5,
+      vix_chg5: 0.0,
+      yield_curve_10y2y: researchBrief?.fred_macro?.yield_curve_10y2y ?? 0.25,
+      dd20_pct: -0.01 * Math.max(0, discipline.current_daily_loss_pct),
+    };
+    const execInput = {
+      hour_utc: new Date().getUTCHours(),
+      spread_to_atr: decision?.spread_r ?? 0.08,
+      bar_range_z: 0.0,
+      vol_z: 0.0,
+      tick_rate_z: 0.0,
+      spread_z: 0.0,
+      h1_range_z: 0.0,
+    };
+
+    void Promise.all([
+      evaluateTiltOnDevice(tiltInput).catch(() => coreApi.evaluateTilt(tiltInput)),
+      evaluateMacroRegimeOnDevice(macroInput).catch(() => null),
+      evaluateTailRiskOnDevice(tailInput).catch(() => null),
+      evaluateExecCostOnDevice(execInput).catch(() => null),
+    ])
+      .then(([tilt, macro, tail, exec]) => {
+        if (cancelled) return;
+        if (tilt) setTiltState(tilt);
+        if (macro) setMacroState(macro);
+        if (tail) setTailState(tail);
+        if (exec) setExecState(exec);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    coreApi,
+    decision?.spread_r,
+    discipline.current_consecutive_losses,
+    discipline.current_daily_loss_pct,
+    researchBrief?.fred_macro?.fed_funds_rate,
+    researchBrief?.fred_macro?.yield_curve_10y2y,
+    researchBrief?.tnx_level,
+    researchBrief?.vix_level,
+    wasmStatus?.aux_models?.length,
+  ]);
+
   const submitQuestion = async (qText: string) => {
     const trimmed = qText.trim();
     if (!trimmed) return;
@@ -347,6 +450,39 @@ export function AiDeskPage() {
       setErrorMsg(err instanceof Error ? err.message : "Nexus-MoE Router request failed.");
     } finally {
       setBusyRoute(false);
+    }
+  };
+
+  const runNexusV9 = async (track: "intraday" | "daily" = mode === "swing" ? "daily" : "intraday") => {
+    setBusyV9(true);
+    setErrorMsg(null);
+    try {
+      const res = await coreApi.decideV9({
+        symbol,
+        tf: track === "daily" ? "D1" : mode === "scalp" ? "M15" : "H1",
+        track,
+      });
+      setV9Decision(res);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Nexus v9.2 Standalone Edge request failed.");
+    } finally {
+      setBusyV9(false);
+    }
+  };
+
+  const runNewsPulse = async (headlineRaw: string) => {
+    const text = headlineRaw.trim();
+    if (!text) return;
+    setBusyNews(true);
+    setErrorMsg(null);
+    try {
+      const out = await scoreNewsPulseOnDevice(text).catch(() => coreApi.scoreNews(text));
+      setNewsState(out);
+      setNewsInput(text);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "NewsPulse v2 scoring failed.");
+    } finally {
+      setBusyNews(false);
     }
   };
 
@@ -448,6 +584,9 @@ export function AiDeskPage() {
             <button type="button" onClick={() => void runUnifiedRouter()} disabled={busyRoute}>
               {busyRoute ? "Routing Specialists..." : `Route ${symbol} (Nexus-MoE)`}
             </button>
+            <button type="button" onClick={() => void runNexusV9()} disabled={busyV9}>
+              {busyV9 ? "Scoring v9.2..." : `Score ${symbol} (Nexus v9.2)`}
+            </button>
             <button type="button" onClick={() => navigate(`/chart?symbol=${encodeURIComponent(symbol)}`)}>
               Open {symbol} chart
             </button>
@@ -487,14 +626,20 @@ export function AiDeskPage() {
         <div className="ai-status-strip">
           <div className="ai-row">
             <strong>Talyon Edge AI WASM</strong>
+            <span className={wasmStatus?.v9_tracks?.length ? "ai-badge ai-badge-buy" : "ai-badge ai-badge-wait"}>
+              Nexus v9.2 Edge {wasmStatus?.v9_tracks?.length ? `Ready (${wasmStatus.v9_tracks.join(" + ")})` : wasmBooting ? "Booting..." : "Standby"}
+            </span>
             <span className={wasmStatus?.router?.loaded ? "ai-badge ai-badge-buy" : "ai-badge ai-badge-wait"}>
-              Nexus-MoE v9.2 {wasmStatus?.router?.loaded ? `Ready (${wasmStatus.router.num_experts ?? 6} experts)` : wasmBooting ? "Booting..." : "Standby"}
+              Nexus-MoE {wasmStatus?.router?.loaded ? `Ready (${wasmStatus.router.num_experts ?? 6} experts)` : wasmBooting ? "Booting..." : "Standby"}
             </span>
             <span className={wasmStatus?.trade_lm?.loaded ? "ai-badge ai-badge-buy" : "ai-badge ai-badge-wait"}>
-              TradeLM v9.2 INT8 {wasmStatus?.trade_lm?.loaded ? `Ready (${wasmStatus.trade_lm.vocab ?? 0} BPE · 2.3 MB)` : wasmBooting ? "Loading..." : "Standby"}
+              TradeLM v{wasmStatus?.trade_lm?.version ?? 9} INT8 {wasmStatus?.trade_lm?.loaded ? `Ready (${wasmStatus.trade_lm.vocab ?? 0} BPE)` : wasmBooting ? "Loading..." : "Standby"}
+            </span>
+            <span className={wasmStatus?.aux_models?.length ? "ai-badge ai-badge-buy" : "ai-badge ai-badge-wait"}>
+              Non-Decision AI {wasmStatus?.aux_models?.length ? `Ready (${wasmStatus.aux_models.length}/5)` : wasmBooting ? "Loading..." : "Standby"}
             </span>
             <span className="ai-badge ai-badge-ok">
-              Loaded Markets: {wasmStatus?.loaded_markets?.length ? wasmStatus.loaded_markets.join(", ") : "Lazy on select"}
+              Markets: {wasmStatus?.loaded_markets?.length ? wasmStatus.loaded_markets.join(", ") : "Lazy on select"}
             </span>
           </div>
           <span className="ai-muted">
@@ -506,6 +651,52 @@ export function AiDeskPage() {
 
         {errorMsg && <div className="ai-block-box">{errorMsg}</div>}
         {statusMsg && <div className="ai-ok-box">{statusMsg}</div>}
+        {v9Decision && (
+          <section className="ai-card">
+            <div className="ai-header">
+              <h3>Nexus v9.2 Standalone Edge ({v9Decision.symbol})</h3>
+              <div className="ai-row">
+                <span className={badgeClass(v9Decision.action)}>{v9Decision.action}</span>
+                <span className="ai-badge ai-badge-ok">
+                  {v9Decision.model_name} · Track {v9Decision.track === "daily" ? "1A Daily" : "1B Intraday"}
+                </span>
+                <button
+                  type="button"
+                  className="ai-chip"
+                  disabled={busyV9}
+                  onClick={() => void runNexusV9(v9Decision.track === "daily" ? "intraday" : "daily")}
+                >
+                  Switch to {v9Decision.track === "daily" ? "Track 1B Intraday" : "Track 1A Daily"}
+                </button>
+              </div>
+            </div>
+            <div className="ai-metrics">
+              <div className="ai-metric">
+                <span className="ai-metric-label">Buy / Sell / Wait</span>
+                <span className="ai-metric-val">
+                  {(v9Decision.probs[0] * 100).toFixed(1)}% / {(v9Decision.probs[1] * 100).toFixed(1)}% /{" "}
+                  {(v9Decision.probs[2] * 100).toFixed(1)}%
+                </span>
+              </div>
+              <div className="ai-metric">
+                <span className="ai-metric-label">Confidence</span>
+                <span className="ai-metric-val">{(v9Decision.confidence * 100).toFixed(1)}%</span>
+              </div>
+              <div className="ai-metric">
+                <span className="ai-metric-label">Entry Gate (Thr / Gap)</span>
+                <span className="ai-metric-val">
+                  {(v9Decision.entry_thr * 100).toFixed(1)}% / {(v9Decision.entry_gap * 100).toFixed(1)}%
+                </span>
+              </div>
+              <div className="ai-metric">
+                <span className="ai-metric-label">ATR(14) / Spread Ratio</span>
+                <span className="ai-metric-val">
+                  {fmtPrice(v9Decision.atr14)} / {(v9Decision.spr_atr * 100).toFixed(1)}%
+                </span>
+              </div>
+            </div>
+          </section>
+        )}
         {routedResult?.routed && (
           <section className="ai-card">
             <div className="ai-header">
@@ -887,6 +1078,97 @@ export function AiDeskPage() {
                 }
               />
             </label>
+          </div>
+        </section>
+
+        {/* Card 4: Non-Decision AI Suite (On-Device WASM: TiltGuard, MacroRegime, TailRisk, ExecCost, NewsPulse v2) */}
+        <section className="ai-card">
+          <div className="ai-header">
+            <h3>Non-Decision AI Suite (5 On-Device WASM Models · &lt; 15 µs)</h3>
+            <span className="ai-badge ai-badge-ok">
+              {wasmStatus?.aux_models?.length ? `${wasmStatus.aux_models.length}/5 Loaded Locally` : "Zero-Key Local Fallback"}
+            </span>
+          </div>
+          <div className="ai-metrics">
+            <div className="ai-metric">
+              <span className="ai-metric-label">TiltGuard AI</span>
+              <span className="ai-metric-val">
+                {tiltState ? `${tiltState.level} (${(tiltState.tilt_prob * 100).toFixed(0)}%)` : "—"}
+              </span>
+            </div>
+            <div className="ai-metric">
+              <span className="ai-metric-label">Tilt Size Cap / Cooldown</span>
+              <span className="ai-metric-val">
+                {tiltState ? `${tiltState.size_cap_mult.toFixed(1)}× · ${tiltState.recommended_cooldown_mins}m` : "—"}
+              </span>
+            </div>
+            <div className="ai-metric">
+              <span className="ai-metric-label">MacroRegime (FRED)</span>
+              <span className="ai-metric-val">
+                {macroState ? `${macroState.regime} (${macroState.heat_multiplier.toFixed(2)}×)` : "—"}
+              </span>
+            </div>
+            <div className="ai-metric">
+              <span className="ai-metric-label">Dynamic TailRisk</span>
+              <span className="ai-metric-val">
+                {tailState
+                  ? `${(tailState.tail_stress_prob * 100).toFixed(0)}% stress · ${tailState.portfolio_heat_scale.toFixed(2)}× heat`
+                  : "—"}
+              </span>
+            </div>
+            <div className="ai-metric">
+              <span className="ai-metric-label">ExecCost Forecaster</span>
+              <span className="ai-metric-val">{execState ? execState.style : "—"}</span>
+            </div>
+          </div>
+          {tiltState && (
+            <div className={tiltState.size_cap_mult < 1 ? "ai-block-box" : "ai-ok-box"}>
+              <strong>TiltGuard Behavioral Readout:</strong> {tiltState.reason}
+            </div>
+          )}
+          <div className="ai-msg">
+            <div className="ai-msg-q">NewsPulse v2 — Financial Headline Impact &amp; Vol-Shock Scorer</div>
+            <div className="ai-chips">
+              {NEWS_PULSE_SAMPLES.map((sample) => (
+                <button
+                  key={sample}
+                  type="button"
+                  className="ai-chip"
+                  disabled={busyNews}
+                  onClick={() => void runNewsPulse(sample)}
+                >
+                  {sample}
+                </button>
+              ))}
+            </div>
+            <form
+              className="ai-ask-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runNewsPulse(newsInput);
+              }}
+            >
+              <input
+                type="text"
+                value={newsInput}
+                onChange={(e) => setNewsInput(e.target.value)}
+                placeholder="Paste any CPI, FOMC, earnings, or SEC 8-K headline..."
+                disabled={busyNews}
+              />
+              <button type="submit" disabled={busyNews || !newsInput.trim()}>
+                {busyNews ? "Scoring..." : "Score Headline"}
+              </button>
+            </form>
+            {newsState && (
+              <div className="ai-row">
+                <span className={badgeClass(newsState.sentiment)}>{newsState.sentiment.toUpperCase()}</span>
+                <span className="ai-muted">
+                  Bull {(newsState.p_bullish * 100).toFixed(0)}% · Bear {(newsState.p_bearish * 100).toFixed(0)}% · Neutral{" "}
+                  {(newsState.p_neutral * 100).toFixed(0)}% · Vol Shock {(newsState.vol_shock_prob * 100).toFixed(0)}% ·
+                  Half-life {newsState.half_life_hours.toFixed(1)}h
+                </span>
+              </div>
+            )}
           </div>
         </section>
 

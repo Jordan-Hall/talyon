@@ -36,12 +36,16 @@ object EdgeAiEngine {
     @Volatile private var routerLoaded = false
     @Volatile private var tradeLmLoaded = false
     private val loadedMarkets = mutableSetOf<String>()
+    private val loadedV9Tracks = mutableSetOf<String>()
+    private val loadedAuxModels = mutableSetOf<String>()
 
     @Serializable
     data class Manifest(
         val version: String = "",
         val router: String = "/models/nexus_router.json",
         @SerialName("trade_lm") val tradeLm: String = "/models/trade_lm.json",
+        @SerialName("nexus_v92") val nexusV92: Map<String, String> = emptyMap(),
+        @SerialName("non_decision_ai") val nonDecisionAi: Map<String, String> = emptyMap(),
         val ranker: String = "/models/futures/cross_sectional_ranker.json",
         @SerialName("l2_hft") val l2Hft: String = "/models/l2_btc_hft.json",
         @SerialName("verified_markets") val verifiedMarkets: List<String> = emptyList(),
@@ -73,6 +77,24 @@ object EdgeAiEngine {
         @SerialName("loaded_markets") val loadedMarkets: List<String> = emptyList(),
         @SerialName("trade_lm") val tradeLm: TradeLmStatus = TradeLmStatus(),
         val router: RouterStatus = RouterStatus(),
+        @SerialName("v9_tracks") val v9Tracks: List<String> = emptyList(),
+        @SerialName("aux_models") val auxModels: List<String> = emptyList(),
+    )
+
+    @Serializable
+    data class V9Decision(
+        val symbol: String = "",
+        val track: String = "intraday",
+        val version: String = "",
+        @SerialName("model_name") val modelName: String = "",
+        val action: String = "WAIT",
+        val probs: List<Double> = emptyList(),
+        val logits: List<Double> = emptyList(),
+        val confidence: Double = 0.0,
+        @SerialName("entry_thr") val entryThr: Double = 0.36,
+        @SerialName("entry_gap") val entryGap: Double = 0.07,
+        val atr14: Double = 0.0,
+        @SerialName("spr_atr") val sprAtr: Double = 0.0,
     )
 
     @Serializable
@@ -142,6 +164,8 @@ object EdgeAiEngine {
         val routerLoaded: Boolean,
         val tradeLmLoaded: Boolean,
         val loadedMarkets: List<String>,
+        val loadedV9Tracks: List<String> = emptyList(),
+        val loadedAuxModels: List<String> = emptyList(),
     )
 
     @Serializable
@@ -192,6 +216,24 @@ object EdgeAiEngine {
             loadTradeLm(lmJson)
             tradeLmLoaded = true
         }
+        for ((track, url) in manifest.nexusV92) {
+            if (track !in loadedV9Tracks) {
+                runCatching {
+                    val raw = withContext(Dispatchers.IO) { readAssetText(context, assetPathFor(url)) }
+                    loadV9Model(track, raw)
+                    loadedV9Tracks.add(track)
+                }
+            }
+        }
+        for ((kind, url) in manifest.nonDecisionAi) {
+            if (kind !in loadedAuxModels) {
+                runCatching {
+                    val raw = withContext(Dispatchers.IO) { readAssetText(context, assetPathFor(url)) }
+                    loadAuxModel(kind, raw)
+                    loadedAuxModels.add(kind)
+                }
+            }
+        }
         for (sym in preloadMarkets) {
             loadMarketAssetLocked(context, manifest, sym)
         }
@@ -200,6 +242,8 @@ object EdgeAiEngine {
             routerLoaded = routerLoaded,
             tradeLmLoaded = tradeLmLoaded,
             loadedMarkets = loadedMarkets.sorted(),
+            loadedV9Tracks = loadedV9Tracks.sorted(),
+            loadedAuxModels = loadedAuxModels.sorted(),
         )
     }
 
@@ -246,6 +290,68 @@ object EdgeAiEngine {
         callRaw(buildJsonObject {
             put("op", "load_router")
             put("router_json", routerJson)
+        }) as JsonObject
+
+    suspend fun loadV9Model(track: String, modelJson: String): JsonObject =
+        callRaw(buildJsonObject {
+            put("op", "load_v9_model")
+            put("track", track)
+            put("model_json", modelJson)
+        }) as JsonObject
+
+    suspend fun decideV9Bars(
+        symbol: String,
+        bars: List<BarInput>,
+        track: String = "intraday",
+        costAtr: Double? = null,
+        spread: Double? = null,
+    ): V9Decision {
+        val payload = buildJsonObject {
+            put("op", "decide_v9_bars")
+            put("symbol", symbol)
+            put("track", track)
+            put("bars", json.parseToJsonElement(json.encodeToString(bars)))
+            if (costAtr != null) put("cost_atr", costAtr)
+            if (spread != null) put("spread", spread)
+        }
+        return json.decodeFromJsonElement(callRaw(payload))
+    }
+
+    suspend fun loadAuxModel(kind: String, modelJson: String): JsonObject =
+        callRaw(buildJsonObject {
+            put("op", "load_aux_model")
+            put("kind", kind)
+            put("model_json", modelJson)
+        }) as JsonObject
+
+    suspend fun evaluateMacroRegime(input: JsonObject): JsonObject =
+        callRaw(buildJsonObject {
+            put("op", "evaluate_macro_regime")
+            put("input", input)
+        }) as JsonObject
+
+    suspend fun evaluateTilt(input: JsonObject): JsonObject =
+        callRaw(buildJsonObject {
+            put("op", "evaluate_tilt")
+            put("input", input)
+        }) as JsonObject
+
+    suspend fun evaluateTailRisk(input: JsonObject): JsonObject =
+        callRaw(buildJsonObject {
+            put("op", "evaluate_tail_risk")
+            put("input", input)
+        }) as JsonObject
+
+    suspend fun evaluateExecCost(input: JsonObject): JsonObject =
+        callRaw(buildJsonObject {
+            put("op", "evaluate_exec_cost")
+            put("input", input)
+        }) as JsonObject
+
+    suspend fun scoreNewsPulse(headline: String): JsonObject =
+        callRaw(buildJsonObject {
+            put("op", "score_news_pulse")
+            put("headline", headline)
         }) as JsonObject
 
     suspend fun decideBars(

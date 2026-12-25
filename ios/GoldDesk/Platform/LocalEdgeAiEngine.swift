@@ -12,11 +12,15 @@ enum LocalEdgeAiEngine {
     private static var routerLoaded = false
     private static var tradeLmLoaded = false
     private static var loadedMarkets = Set<String>()
+    private static var loadedV9Tracks = Set<String>()
+    private static var loadedAuxModels = Set<String>()
 
     struct Manifest: Decodable, Sendable {
         let version: String
         let router: String
         let trade_lm: String
+        let nexus_v92: [String: String]?
+        let non_decision_ai: [String: String]?
         let ranker: String
         let l2_hft: String
         let verified_markets: [String]
@@ -45,6 +49,23 @@ enum LocalEdgeAiEngine {
         let loaded_markets: [String]
         let trade_lm: TradeLmStatus
         let router: RouterStatus?
+        let v9_tracks: [String]?
+        let aux_models: [String]?
+    }
+
+    struct V9Decision: Decodable, Sendable {
+        let symbol: String
+        let track: String
+        let version: String
+        let model_name: String
+        let action: String
+        let probs: [Double]
+        let logits: [Double]
+        let confidence: Double
+        let entry_thr: Double
+        let entry_gap: Double
+        let atr14: Double
+        let spr_atr: Double
     }
 
     struct Decision: Decodable, Sendable {
@@ -73,6 +94,8 @@ enum LocalEdgeAiEngine {
         let routerLoaded: Bool
         let tradeLmLoaded: Bool
         let loadedMarkets: [String]
+        let loadedV9Tracks: [String]
+        let loadedAuxModels: [String]
     }
 
     struct OpenPositionInput: Encodable, Sendable {
@@ -162,6 +185,22 @@ enum LocalEdgeAiEngine {
                         _ = try callFFIRawSync(["op": "load_trade_lm", "model_json": raw])
                         tradeLmLoaded = true
                     }
+                    if let v9Map = manifest.nexus_v92 {
+                        for (track, path) in v9Map where !loadedV9Tracks.contains(track) {
+                            if let raw = try? readBundledText(path, root: root) {
+                                _ = try? callFFIRawSync(["op": "load_v9_model", "track": track, "model_json": raw])
+                                loadedV9Tracks.insert(track)
+                            }
+                        }
+                    }
+                    if let auxMap = manifest.non_decision_ai {
+                        for (kind, path) in auxMap where !loadedAuxModels.contains(kind) {
+                            if let raw = try? readBundledText(path, root: root) {
+                                _ = try? callFFIRawSync(["op": "load_aux_model", "kind": kind, "model_json": raw])
+                                loadedAuxModels.insert(kind)
+                            }
+                        }
+                    }
                     for sym in preloadMarkets {
                         _ = try loadMarketAssetSync(symbol: sym, manifest: manifest, root: root)
                     }
@@ -169,7 +208,9 @@ enum LocalEdgeAiEngine {
                         manifest: manifest,
                         routerLoaded: routerLoaded,
                         tradeLmLoaded: tradeLmLoaded,
-                        loadedMarkets: loadedMarkets.sorted()
+                        loadedMarkets: loadedMarkets.sorted(),
+                        loadedV9Tracks: loadedV9Tracks.sorted(),
+                        loadedAuxModels: loadedAuxModels.sorted()
                     ))
                 } catch {
                     cont.resume(throwing: error)
@@ -234,6 +275,52 @@ enum LocalEdgeAiEngine {
 
     static func loadRouter(routerJson: String) async throws -> [String: Any] {
         try await callJSONObject(["op": "load_router", "router_json": routerJson])
+    }
+
+    static func loadV9Model(track: String, modelJson: String) async throws -> [String: Any] {
+        try await callJSONObject(["op": "load_v9_model", "track": track, "model_json": modelJson])
+    }
+
+    static func decideV9Bars(
+        symbol: String,
+        bars: [CoreBar],
+        track: String = "intraday",
+        costAtr: Double? = nil,
+        spread: Double? = nil
+    ) async throws -> V9Decision {
+        var payload: [String: Any] = [
+            "op": "decide_v9_bars",
+            "symbol": symbol,
+            "track": track,
+            "bars": encodeBars(bars),
+        ]
+        if let costAtr { payload["cost_atr"] = costAtr }
+        if let spread { payload["spread"] = spread }
+        return try await callDecoded(payload, as: V9Decision.self)
+    }
+
+    static func loadAuxModel(kind: String, modelJson: String) async throws -> [String: Any] {
+        try await callJSONObject(["op": "load_aux_model", "kind": kind, "model_json": modelJson])
+    }
+
+    static func evaluateMacroRegime(input: [String: Any]) async throws -> [String: Any] {
+        try await callJSONObject(["op": "evaluate_macro_regime", "input": input])
+    }
+
+    static func evaluateTilt(input: [String: Any]) async throws -> [String: Any] {
+        try await callJSONObject(["op": "evaluate_tilt", "input": input])
+    }
+
+    static func evaluateTailRisk(input: [String: Any]) async throws -> [String: Any] {
+        try await callJSONObject(["op": "evaluate_tail_risk", "input": input])
+    }
+
+    static func evaluateExecCost(input: [String: Any]) async throws -> [String: Any] {
+        try await callJSONObject(["op": "evaluate_exec_cost", "input": input])
+    }
+
+    static func scoreNewsPulse(headline: String) async throws -> [String: Any] {
+        try await callJSONObject(["op": "score_news_pulse", "headline": headline])
     }
 
     static func decideBars(

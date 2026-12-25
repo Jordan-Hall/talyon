@@ -4,6 +4,7 @@
 //! (`wasm32-unknown-unknown`) with ONLY `serde` + `serde_json` dependencies:
 //! - [`nexus_kernel`]: Dory 2.0 Gated DeltaProduct, DeepSeek Engram, ChebyKAN, Oblivious GBDT,
 //!   Titans Online Surprise Memory, Rough-Path Depth-2 Lévy Area, and FracDiff (`d=0.40`).
+//! - [`nexus_v9`]: Nexus v9.2 Standalone Edge (`16 -> 64 -> 64 -> 3` exact sign-equivariant SiLU student, `< 3 µs/bar`).
 //! - [`nexus_fast`]: Zero-allocation cache-packed `f32` SIMD inference kernel (`~30 µs/bar` v6, `<10 µs/bar` Nano).
 //! - [`nexus_exit`]: Post-entry dynamic AI exit policy & micro-account lot-step sizer.
 //! - [`portfolio_risk`]: Quadratic correlated portfolio heat solver, inverse-vol targeting, & `LiveDriftGuard`.
@@ -63,6 +64,7 @@ impl OhlcvBar for AiBar {
 pub mod nexus_exit;
 pub mod nexus_fast;
 pub mod nexus_kernel;
+pub mod nexus_v9;
 pub mod non_decision_ai;
 pub mod portfolio_risk;
 pub mod trade_lm;
@@ -90,10 +92,16 @@ pub fn candidate_models_dirs() -> Vec<std::path::PathBuf> {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn resolve_models_dir() -> std::path::PathBuf {
-    for d in candidate_models_dirs() {
-        if d.exists() {
-            return d;
+    let candidates = candidate_models_dirs();
+    for d in &candidates {
+        if d.join("manifest.json").is_file() {
+            return d.clone();
         }
     }
-    std::path::PathBuf::from("data/models")
+    for d in &candidates {
+        if d.exists() {
+            return d.clone();
+        }
+    }
+    std::path::PathBuf::from("web/public/models")
 }
