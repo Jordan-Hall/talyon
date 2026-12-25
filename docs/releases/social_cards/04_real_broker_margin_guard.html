@@ -4,86 +4,123 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
   width: 1600px; height: 900px; overflow: hidden;
-  background: #070A0F; color: #EDF2F7;
+  background: #06090E; color: #F1F5F9;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 .canvas {
-  width: 1600px; height: 900px; padding: 40px 52px 30px;
+  width: 1600px; height: 900px; padding: 42px 56px 32px;
   display: flex; flex-direction: column; justify-content: space-between;
   background:
-    radial-gradient(900px 420px at 14% -5%, rgba(217,164,65,0.11), transparent 65%),
-    radial-gradient(800px 420px at 88% 8%, rgba(59,130,246,0.09), transparent 65%),
-    #070A0F;
+    radial-gradient(880px 460px at 14% -6%, rgba(217,164,65,0.13), transparent 65%),
+    radial-gradient(820px 460px at 88% 8%, rgba(59,130,246,0.12), transparent 65%),
+    radial-gradient(720px 360px at 50% 104%, rgba(16,185,129,0.08), transparent 65%),
+    radial-gradient(rgba(148,163,184,0.10) 1px, transparent 1px),
+    #06090E;
+  background-size: 100% 100%, 100% 100%, 100% 100%, 28px 28px, 100% 100%;
 }
 .topbar { display: flex; align-items: center; justify-content: space-between; }
-.brand { display: flex; align-items: center; gap: 14px; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+.brand { display: flex; align-items: center; gap: 14px; font-size: 21px; font-weight: 800; letter-spacing: -0.02em; color: #E2E8F0; }
 .tag {
   font-family: ui-monospace, 'Cascadia Code', 'JetBrains Mono', monospace;
-  font-size: 13px; font-weight: 700; padding: 5px 14px; border-radius: 999px;
-  color: #10B981; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.34);
+  font-size: 13.5px; font-weight: 700; padding: 7px 16px; border-radius: 999px;
+  color: #10B981; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.36);
 }
-.tag-gold { color: #D9A441; background: rgba(217,164,65,0.13); border-color: rgba(217,164,65,0.35); }
-h1 { font-size: 44px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.08; margin-top: 14px; }
-.lead { font-size: 18.5px; color: #94A3B8; margin-top: 8px; max-width: 1360px; line-height: 1.38; }
-.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 20px; flex: 1; min-height: 0; }
-.grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 18px; flex: 1; min-height: 0; }
+.tag-gold { color: #D9A441; background: rgba(217,164,65,0.13); border-color: rgba(217,164,65,0.38); }
+.tag-red { color: #FB7185; background: rgba(244,63,94,0.13); border-color: rgba(244,63,94,0.38); }
+h1 { font-size: 46px; font-weight: 800; letter-spacing: -0.032em; line-height: 1.07; margin-top: 14px; }
+.lead { font-size: 19.5px; color: #94A3B8; margin-top: 8px; max-width: 1420px; line-height: 1.38; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 22px; flex: 1; min-height: 0; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 22px; flex: 1; min-height: 0; }
 .panel {
-  background: #0D121A; border: 1px solid #1E293B; border-radius: 16px; padding: 20px 24px;
-  display: flex; flex-direction: column; overflow: hidden;
+  background: rgba(13, 18, 28, 0.92); border: 1px solid #1F2B3E; border-radius: 20px;
+  padding: 24px 28px; display: flex; flex-direction: column; overflow: hidden;
+  box-shadow: 0 22px 54px rgba(0,0,0,0.42);
 }
-.panel-h { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; margin-bottom: 3px; }
-.panel-s { font-size: 13px; color: #8E9BAE; margin-bottom: 12px; }
+.panel-h { font-size: 19px; font-weight: 800; letter-spacing: -0.015em; margin-bottom: 4px; color: #F8FAFC; }
+.panel-s { font-size: 13.5px; color: #8E9BAE; margin-bottom: 14px; font-family: ui-monospace, monospace; }
 .mono { font-family: ui-monospace, 'Cascadia Code', 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
-.pos { color: #10B981; font-weight: 700; }
-.neg { color: #F43F5E; font-weight: 700; }
-.gold { color: #D9A441; font-weight: 700; }
-.blue { color: #60A5FA; font-weight: 700; }
+.pos { color: #10B981; font-weight: 800; }
+.neg { color: #FB7185; font-weight: 800; }
+.gold { color: #D9A441; font-weight: 800; }
+.blue { color: #60A5FA; font-weight: 800; }
 .pill {
-  display: inline-block; font-family: ui-monospace, monospace; font-size: 10.5px; font-weight: 700;
-  padding: 2px 7px; border-radius: 5px; margin-right: 5px; vertical-align: middle;
+  display: inline-block; font-family: ui-monospace, monospace; font-size: 11px; font-weight: 800;
+  padding: 4px 10px; border-radius: 999px; vertical-align: middle; letter-spacing: 0.03em;
 }
-.p-pass { background: rgba(16,185,129,0.14); color: #10B981; border: 1px solid rgba(16,185,129,0.3); }
-.p-fail { background: rgba(244,63,94,0.14); color: #F43F5E; border: 1px solid rgba(244,63,94,0.3); }
-.p-gold { background: rgba(217,164,65,0.14); color: #D9A441; border: 1px solid rgba(217,164,65,0.3); }
-.p-blue { background: rgba(59,130,246,0.14); color: #60A5FA; border: 1px solid rgba(59,130,246,0.3); }
-table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
-th, td { padding: 7.5px 8px; border-bottom: 1px solid #1A2332; text-align: right; white-space: nowrap; }
-th:first-child, td:first-child { text-align: left; }
-th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #7C8CA3; font-family: ui-monospace, monospace; }
-tr:last-child td { border-bottom: none; }
+.p-pass { background: rgba(16,185,129,0.14); color: #10B981; border: 1px solid rgba(16,185,129,0.34); }
+.p-fail { background: rgba(244,63,94,0.14); color: #FB7185; border: 1px solid rgba(244,63,94,0.34); }
+.p-gold { background: rgba(217,164,65,0.14); color: #D9A441; border: 1px solid rgba(217,164,65,0.36); }
+.p-blue { background: rgba(59,130,246,0.14); color: #60A5FA; border: 1px solid rgba(59,130,246,0.34); }
+.callout {
+  margin-top: auto; padding: 15px 18px; border-radius: 14px;
+  background: rgba(18, 25, 39, 0.96); border: 1px solid #26354D; border-left: 4px solid #D9A441;
+  font-size: 14.5px; color: #CBD5E1; line-height: 1.45;
+}
+.callout strong { color: #F8FAFC; }
 .foot {
   display: flex; align-items: center; justify-content: space-between; gap: 28px;
-  border-top: 1px solid #1A2332; padding-top: 12px; margin-top: 14px;
-  font-size: 11.5px; color: #6E7F97;
+  border-top: 1px solid #1B2536; padding-top: 13px; margin-top: 16px;
+  font-size: 12px; color: #64748B;
 }
-.foot-url { font-family: ui-monospace, monospace; color: #94A3B8; font-weight: 600; white-space: nowrap; }
+.foot-url { font-family: ui-monospace, monospace; color: #94A3B8; font-weight: 700; white-space: nowrap; }
 </style></head>
 <body><div class="canvas">
   <div>
     <div class="topbar">
-      <div class="brand"><svg width="34" height="34" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="22" fill="#0B0F14" stroke="#2A364B" stroke-width="4"/><g transform="translate(20 20) scale(0.6)"><path fill="#E8ECF1" fill-rule="evenodd" d="M1 3L36 15.5V39C36 54 28.5 66 15 75C21.5 48 16.5 23 1 3ZM15 23C18 33 25 39 36 39V32Z"/><path fill="#E8ECF1" fill-rule="evenodd" transform="matrix(-1 0 0 1 100 0)" d="M1 3L36 15.5V39C36 54 28.5 66 15 75C21.5 48 16.5 23 1 3ZM15 23C18 33 25 39 36 39V32Z"/><path fill="#D9A441" d="M41 17.5L50 22.5L59 17.5V56C59 73 55.5 87 50 98C44.5 87 41 73 41 56Z"/></g></svg><span>Talyon-TradeBench v1.0</span></div>
-      <div class="tag tag-gold">TRACK 6 · RAW ECN vs RETAIL MARGIN · HARD 50% STOP-OUT (DEAD=DEAD)</div>
+      <div class="brand"><svg width="38" height="38" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="22" fill="#0B0F14" stroke="#D9A441" stroke-opacity="0.45" stroke-width="3.5"/><g transform="translate(20 20) scale(0.6)"><path fill="#E8ECF1" fill-rule="evenodd" d="M1 3L36 15.5V39C36 54 28.5 66 15 75C21.5 48 16.5 23 1 3ZM15 23C18 33 25 39 36 39V32Z"/><path fill="#E8ECF1" fill-rule="evenodd" transform="matrix(-1 0 0 1 100 0)" d="M1 3L36 15.5V39C36 54 28.5 66 15 75C21.5 48 16.5 23 1 3ZM15 23C18 33 25 39 36 39V32Z"/><path fill="#D9A441" d="M41 17.5L50 22.5L59 17.5V56C59 73 55.5 87 50 98C44.5 87 41 73 41 56Z"/></g></svg><span>Talyon-TradeBench v1.0</span></div>
+      <div class="tag tag-red">TRACK 6 · RAW ECN vs RETAIL MARGIN · HARD 50% STOP-OUT (DEAD=DEAD)</div>
     </div>
-    <h1>Without Margin Guard, Almost Every Model Fails Retail Margin</h1>
-    <div class="lead">Tested symmetrically (Guard OFF vs Guard ON) with empirical live broker spreads, Bid/Ask fills, and overnight swaps: symmetric Margin Guard drops all 7 AI models to 0 margin calls; Gemini 4 Carbon leads gross ROI.</div>
+    <h1>Without Margin Guard, 6 of 7 AI Models Fail Retail Margin</h1>
+    <div class="lead">Replayed with empirical live broker spreads, 17:00 EST overnight swaps (Wed 3×), ESMA leverage, and permanent 50% stop-out — symmetrically tested on every model.</div>
   </div>
   <div class="grid-2">
-      <div class="panel">
-        <div class="panel-h">Mode B · Standard Retail Margin ($0 Comm, P90 + Markup + Swap + ESMA)</div>
-        <div class="panel-s">Empirical live broker spreads · Exact 17:00 EST Swaps (Wed 3×) · Hard 50% Stop-Out (DEAD=DEAD)</div>
-        <table><thead><tr><th>Model</th><th>$500 Guard OFF</th><th>$500 Guard ON</th><th>$5k Guard ON</th></tr></thead>
-        <tbody><tr><td><strong>Talyon v9 Pooled Master RL</strong></td><td class="mono"><span class="pill p-fail">MC_DQ</span> MC=1 · <span class="neg">-4.3%</span></td><td class="mono"><span class="pill p-pass">PASS</span> MC=0 · <span class="pos">+1.3%</span></td><td class="mono"><span class="pos">+1.8%</span></td></tr><tr><td><strong>Gemini 4 Neon</strong></td><td class="mono"><span class="pill p-fail">MC_DQ</span> MC=1 · <span class="neg">-9.7%</span></td><td class="mono"><span class="pill p-pass">PASS</span> MC=0 · <span class="neg">-1.9%</span></td><td class="mono"><span class="pos">+0.3%</span></td></tr><tr><td><strong>Gemini Helium</strong></td><td class="mono"><span class="pill p-fail">MC_DQ</span> MC=1 · <span class="neg">-10.6%</span></td><td class="mono"><span class="pill p-pass">PASS</span> MC=0 · <span class="neg">-1.0%</span></td><td class="mono"><span class="pos">+1.9%</span></td></tr><tr><td><strong>Gemini 4 Carbon</strong></td><td class="mono"><span class="pill p-fail">MC_DQ</span> MC=4 · <span class="pos">+7.4%</span></td><td class="mono"><span class="pill p-pass">PASS</span> MC=0 · <span class="pos">+3.5%</span></td><td class="mono"><span class="pos">+7.5%</span></td></tr><tr><td><strong>Gemini 4 Hydrogen</strong></td><td class="mono"><span class="pill p-fail">MC_DQ</span> MC=1 · <span class="neg">-8.1%</span></td><td class="mono"><span class="pill p-pass">PASS</span> MC=0 · <span class="neg">-1.3%</span></td><td class="mono"><span class="pos">+0.7%</span></td></tr><tr><td><strong>Orchestrator Neon</strong></td><td class="mono"><span class="pill p-fail">MC_DQ</span> MC=2 · <span class="neg">-7.0%</span></td><td class="mono"><span class="pill p-pass">PASS</span> MC=0 · <span class="neg">-0.3%</span></td><td class="mono"><span class="pos">+1.1%</span></td></tr><tr><td><strong>Orchestrator Carbon</strong></td><td class="mono"><span class="pill p-pass">PASS</span> MC=0 · <span class="neg">-3.5%</span></td><td class="mono"><span class="pill p-pass">PASS</span> MC=0 · <span class="pos">+1.3%</span></td><td class="mono"><span class="pos">+3.1%</span></td></tr><tr><td><strong>Always BUY</strong></td><td class="mono"><span class="pill p-fail">MC_DQ</span> MC=6 · <span class="neg">-17.9%</span></td><td class="mono"><span class="pill p-pass">PASS</span> MC=0 · <span class="neg">-18.4%</span></td><td class="mono"><span class="neg">-25.0%</span></td></tr></tbody></table>
+      <div style="display:flex;flex-direction:column;gap:20px;">
+        <div class="panel" style="flex:1;border-color:rgba(244,63,94,0.45);background:linear-gradient(180deg, rgba(244,63,94,0.11), rgba(13,18,28,0.95));">
+          <div class="mono neg" style="font-size:13px;letter-spacing:0.08em;">MARGIN GUARD OFF ($500 STANDARD RETAIL)</div>
+          <div class="mono neg" style="font-size:60px;letter-spacing:-0.04em;margin:8px 0 6px;line-height:1;">6 / 7 FAIL</div>
+          <div style="font-size:17px;color:#E2E8F0;line-height:1.48;margin-top:6px;">
+            Without pre-trade margin gating, <strong>Talyon, Gemini Neon, Helium, Carbon, Hydrogen &amp; Orch Neon</strong> all trigger Margin Calls (<code>MC_DQ</code>). Always BUY suffers 6 MCs (&minus;17.9% to &minus;42.1%).
+          </div>
+        </div>
+        <div class="panel" style="flex:1;border-color:rgba(16,185,129,0.45);background:linear-gradient(180deg, rgba(16,185,129,0.11), rgba(13,18,28,0.95));">
+          <div class="mono pos" style="font-size:13px;letter-spacing:0.08em;">SYMMETRIC MARGIN GUARD ON (IDENTICAL FOR EVERY MODEL)</div>
+          <div class="mono pos" style="font-size:60px;letter-spacing:-0.04em;margin:8px 0 6px;line-height:1;">7 / 7 PASS</div>
+          <div style="font-size:17px;color:#E2E8F0;line-height:1.48;margin-top:6px;">
+            With identical Margin Guard rules applied to every model, <strong>all 7 AI models drop to 0 Margin Calls</strong> across Mode A (Raw ECN), Mode B (Retail Margin) &amp; Mode C (3× Flash-Crash Stress).
+          </div>
+        </div>
       </div>
-      <div class="panel">
-        <div class="panel-h">Mode C · Flash-Crash Stress (3× P90 Spread + 2× Swap + Macro Gap Shock)</div>
-        <div class="panel-s">Same symmetric Margin Guard tested identically on EVERY model — zero special rules for Talyon</div>
-        <table><thead><tr><th>Model</th><th>$500 Guard OFF</th><th>$500 Guard ON</th><th>$5k Guard ON</th></tr></thead>
-        <tbody><tr><td><strong>Talyon v9 Pooled Master RL</strong></td><td class="mono"><span class="pill p-fail">MC_DQ</span> MC=1 · <span class="neg">-17.1%</span></td><td class="mono"><span class="pill p-pass">PASS</span> MC=0 · <span class="neg">-3.1%</span></td><td class="mono"><span class="neg">-7.2%</span></td></tr><tr><td><strong>Gemini 4 Neon</strong></td><td class="mono"><span class="pill p-fail">MC_DQ</span> MC=1 · <span class="neg">-17.8%</span></td><td class="mono"><span class="pill p-pass">PASS</span> MC=0 · <span class="neg">-4.9%</span></td><td class="mono"><span class="neg">-2.0%</span></td></tr><tr><td><strong>Gemini Helium</strong></td><td class="mono"><span class="pill p-fail">MC_DQ</span> MC=1 · <span class="neg">-17.5%</span></td><td class="mono"><span class="pill p-pass">PASS</span> MC=0 · <span class="neg">-2.9%</span></td><td class="mono"><span class="neg">-10.9%</span></td></tr><tr><td><strong>Gemini 4 Carbon</strong></td><td class="mono"><span class="pill p-fail">MC_DQ</span> MC=2 · <span class="pos">+4.0%</span></td><td class="mono"><span class="pill p-pass">PASS</span> MC=0 · <span class="pos">+3.5%</span></td><td class="mono"><span class="pos">+3.8%</span></td></tr><tr><td><strong>Gemini 4 Hydrogen</strong></td><td class="mono"><span class="pill p-fail">MC_DQ</span> MC=1 · <span class="neg">-11.5%</span></td><td class="mono"><span class="pill p-pass">PASS</span> MC=0 · <span class="neg">-1.9%</span></td><td class="mono"><span class="pos">+0.2%</span></td></tr><tr><td><strong>Orchestrator Neon</strong></td><td class="mono"><span class="pill p-fail">MC_DQ</span> MC=1 · <span class="neg">-10.0%</span></td><td class="mono"><span class="pill p-pass">PASS</span> MC=0 · <span class="neg">-0.7%</span></td><td class="mono"><span class="pos">+0.5%</span></td></tr><tr><td><strong>Orchestrator Carbon</strong></td><td class="mono"><span class="pill p-pass">PASS</span> MC=0 · <span class="neg">-5.6%</span></td><td class="mono"><span class="pill p-pass">PASS</span> MC=0 · <span class="pos">+0.8%</span></td><td class="mono"><span class="pos">+3.1%</span></td></tr><tr><td><strong>Always BUY</strong></td><td class="mono"><span class="pill p-fail">MC_DQ</span> MC=5 · <span class="neg">-42.1%</span></td><td class="mono"><span class="pill p-fail">DD25</span> MC=0 · <span class="neg">-29.4%</span></td><td class="mono"><span class="neg">-38.8%</span></td></tr></tbody></table>
+      <div class="panel" style="justify-content:space-between;">
+        <div>
+          <div class="panel-h">Mode A / B / C Gross ROI ($5,000 Retail · Guard ON)</div>
+          <div class="panel-s">EMPIRICAL BROKER SPREADS · 17:00 EST SWAPS (WED 3×) · PERMANENT 50% STOP-OUT</div>
+          <div style="display:flex;flex-direction:column;gap:14px;margin-top:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-radius:14px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.3);">
+              <div><strong style="font-size:18px;color:#F8FAFC;">#1 Gemini 4 Carbon</strong><div style="font-size:13px;color:#94A3B8;margin-top:2px;">Leads gross ROI across all 3 broker modes</div></div>
+              <div class="mono pos" style="font-size:18px;text-align:right;">+8.1% / +7.5% / +3.8%</div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-radius:14px;background:rgba(217,164,65,0.08);border:1px solid rgba(217,164,65,0.3);">
+              <div><strong style="font-size:18px;color:#F8FAFC;">Talyon v9 Master RL</strong><div style="font-size:13px;color:#94A3B8;margin-top:2px;">$0 API cost · Passes Raw ECN &amp; Retail Margin (0 MC)</div></div>
+              <div class="mono gold" style="font-size:18px;text-align:right;">+4.9% / +1.8% / -2.8%</div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-radius:14px;background:rgba(15,23,42,0.75);border:1px solid #1F2B3E;">
+              <div><strong style="font-size:17px;color:#CBD5E1;">Gemini 4 Hydrogen / Helium</strong><div style="font-size:13px;color:#94A3B8;margin-top:2px;">0 Margin Calls with symmetric guard</div></div>
+              <div class="mono blue" style="font-size:16px;text-align:right;">+2.7% / +1.8% &middot; +1.9% / +0.5%</div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-radius:14px;background:rgba(244,63,94,0.08);border:1px solid rgba(244,63,94,0.3);">
+              <div><strong style="font-size:17px;color:#FDA4AF;">Baseline: Always BUY</strong><div style="font-size:13px;color:#94A3B8;margin-top:2px;">Fails on every broker mode (2–6 Margin Calls)</div></div>
+              <div class="mono neg" style="font-size:17px;text-align:right;">-17.9% to -42.1% (MC_DQ)</div>
+            </div>
+          </div>
+        </div>
+        <div class="callout" style="margin-top:16px;">
+          <strong>Open v10 Targets:</strong> Beat <code>HistGBDT</code> on Track 1A Daily Macro (+149.6R vs +76.1R), turn Track 1B FX Ticks positive with session/rollover awareness, and close the Agentic gap against Gemini (100 vs 70).
+        </div>
       </div>
     </div>
   <div class="foot">
-    <div><strong>Risk &amp; AI Honesty Notice:</strong> Trading carries substantial risk of loss. Past, simulated, or OOS benchmark results never guarantee future profit. AI can fail during regime shifts. Use at your own risk &amp; verify independently.</div>
-    <div class="foot-url">github.com/Jordan-Hall/talyon-tradebench &middot; huggingface.co/talyon</div>
+    <div><strong>Risk &amp; AI Honesty Notice:</strong> Trading carries substantial risk of loss. Past, simulated, or OOS benchmark results never guarantee future profit. AI can fail during regime shifts. Use at your own risk &amp; verify all code/weights independently.</div>
+    <div class="foot-url">jordan-hall.github.io/talyon-tradebench &middot; huggingface.co/talyon</div>
   </div>
 </div></body></html>

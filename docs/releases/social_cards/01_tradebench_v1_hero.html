@@ -4,73 +4,79 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
   width: 1600px; height: 900px; overflow: hidden;
-  background: #070A0F; color: #EDF2F7;
+  background: #06090E; color: #F1F5F9;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 .canvas {
-  width: 1600px; height: 900px; padding: 40px 52px 30px;
+  width: 1600px; height: 900px; padding: 42px 56px 32px;
   display: flex; flex-direction: column; justify-content: space-between;
   background:
-    radial-gradient(900px 420px at 14% -5%, rgba(217,164,65,0.11), transparent 65%),
-    radial-gradient(800px 420px at 88% 8%, rgba(59,130,246,0.09), transparent 65%),
-    #070A0F;
+    radial-gradient(880px 460px at 14% -6%, rgba(217,164,65,0.13), transparent 65%),
+    radial-gradient(820px 460px at 88% 8%, rgba(59,130,246,0.12), transparent 65%),
+    radial-gradient(720px 360px at 50% 104%, rgba(16,185,129,0.08), transparent 65%),
+    radial-gradient(rgba(148,163,184,0.10) 1px, transparent 1px),
+    #06090E;
+  background-size: 100% 100%, 100% 100%, 100% 100%, 28px 28px, 100% 100%;
 }
 .topbar { display: flex; align-items: center; justify-content: space-between; }
-.brand { display: flex; align-items: center; gap: 14px; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+.brand { display: flex; align-items: center; gap: 14px; font-size: 21px; font-weight: 800; letter-spacing: -0.02em; color: #E2E8F0; }
 .tag {
   font-family: ui-monospace, 'Cascadia Code', 'JetBrains Mono', monospace;
-  font-size: 13px; font-weight: 700; padding: 5px 14px; border-radius: 999px;
-  color: #10B981; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.34);
+  font-size: 13.5px; font-weight: 700; padding: 7px 16px; border-radius: 999px;
+  color: #10B981; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.36);
 }
-.tag-gold { color: #D9A441; background: rgba(217,164,65,0.13); border-color: rgba(217,164,65,0.35); }
-h1 { font-size: 44px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.08; margin-top: 14px; }
-.lead { font-size: 18.5px; color: #94A3B8; margin-top: 8px; max-width: 1360px; line-height: 1.38; }
-.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 20px; flex: 1; min-height: 0; }
-.grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 18px; flex: 1; min-height: 0; }
+.tag-gold { color: #D9A441; background: rgba(217,164,65,0.13); border-color: rgba(217,164,65,0.38); }
+.tag-red { color: #FB7185; background: rgba(244,63,94,0.13); border-color: rgba(244,63,94,0.38); }
+h1 { font-size: 46px; font-weight: 800; letter-spacing: -0.032em; line-height: 1.07; margin-top: 14px; }
+.lead { font-size: 19.5px; color: #94A3B8; margin-top: 8px; max-width: 1420px; line-height: 1.38; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 22px; flex: 1; min-height: 0; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 22px; flex: 1; min-height: 0; }
 .panel {
-  background: #0D121A; border: 1px solid #1E293B; border-radius: 16px; padding: 20px 24px;
-  display: flex; flex-direction: column; overflow: hidden;
+  background: rgba(13, 18, 28, 0.92); border: 1px solid #1F2B3E; border-radius: 20px;
+  padding: 24px 28px; display: flex; flex-direction: column; overflow: hidden;
+  box-shadow: 0 22px 54px rgba(0,0,0,0.42);
 }
-.panel-h { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; margin-bottom: 3px; }
-.panel-s { font-size: 13px; color: #8E9BAE; margin-bottom: 12px; }
+.panel-h { font-size: 19px; font-weight: 800; letter-spacing: -0.015em; margin-bottom: 4px; color: #F8FAFC; }
+.panel-s { font-size: 13.5px; color: #8E9BAE; margin-bottom: 14px; font-family: ui-monospace, monospace; }
 .mono { font-family: ui-monospace, 'Cascadia Code', 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
-.pos { color: #10B981; font-weight: 700; }
-.neg { color: #F43F5E; font-weight: 700; }
-.gold { color: #D9A441; font-weight: 700; }
-.blue { color: #60A5FA; font-weight: 700; }
+.pos { color: #10B981; font-weight: 800; }
+.neg { color: #FB7185; font-weight: 800; }
+.gold { color: #D9A441; font-weight: 800; }
+.blue { color: #60A5FA; font-weight: 800; }
 .pill {
-  display: inline-block; font-family: ui-monospace, monospace; font-size: 10.5px; font-weight: 700;
-  padding: 2px 7px; border-radius: 5px; margin-right: 5px; vertical-align: middle;
+  display: inline-block; font-family: ui-monospace, monospace; font-size: 11px; font-weight: 800;
+  padding: 4px 10px; border-radius: 999px; vertical-align: middle; letter-spacing: 0.03em;
 }
-.p-pass { background: rgba(16,185,129,0.14); color: #10B981; border: 1px solid rgba(16,185,129,0.3); }
-.p-fail { background: rgba(244,63,94,0.14); color: #F43F5E; border: 1px solid rgba(244,63,94,0.3); }
-.p-gold { background: rgba(217,164,65,0.14); color: #D9A441; border: 1px solid rgba(217,164,65,0.3); }
-.p-blue { background: rgba(59,130,246,0.14); color: #60A5FA; border: 1px solid rgba(59,130,246,0.3); }
-table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
-th, td { padding: 7.5px 8px; border-bottom: 1px solid #1A2332; text-align: right; white-space: nowrap; }
-th:first-child, td:first-child { text-align: left; }
-th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #7C8CA3; font-family: ui-monospace, monospace; }
-tr:last-child td { border-bottom: none; }
+.p-pass { background: rgba(16,185,129,0.14); color: #10B981; border: 1px solid rgba(16,185,129,0.34); }
+.p-fail { background: rgba(244,63,94,0.14); color: #FB7185; border: 1px solid rgba(244,63,94,0.34); }
+.p-gold { background: rgba(217,164,65,0.14); color: #D9A441; border: 1px solid rgba(217,164,65,0.36); }
+.p-blue { background: rgba(59,130,246,0.14); color: #60A5FA; border: 1px solid rgba(59,130,246,0.34); }
+.callout {
+  margin-top: auto; padding: 15px 18px; border-radius: 14px;
+  background: rgba(18, 25, 39, 0.96); border: 1px solid #26354D; border-left: 4px solid #D9A441;
+  font-size: 14.5px; color: #CBD5E1; line-height: 1.45;
+}
+.callout strong { color: #F8FAFC; }
 .foot {
   display: flex; align-items: center; justify-content: space-between; gap: 28px;
-  border-top: 1px solid #1A2332; padding-top: 12px; margin-top: 14px;
-  font-size: 11.5px; color: #6E7F97;
+  border-top: 1px solid #1B2536; padding-top: 13px; margin-top: 16px;
+  font-size: 12px; color: #64748B;
 }
-.foot-url { font-family: ui-monospace, monospace; color: #94A3B8; font-weight: 600; white-space: nowrap; }
+.foot-url { font-family: ui-monospace, monospace; color: #94A3B8; font-weight: 700; white-space: nowrap; }
 </style></head>
 <body><div class="canvas">
   <div>
     <div class="topbar">
-      <div class="brand"><svg width="34" height="34" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="22" fill="#0B0F14" stroke="#2A364B" stroke-width="4"/><g transform="translate(20 20) scale(0.6)"><path fill="#E8ECF1" fill-rule="evenodd" d="M1 3L36 15.5V39C36 54 28.5 66 15 75C21.5 48 16.5 23 1 3ZM15 23C18 33 25 39 36 39V32Z"/><path fill="#E8ECF1" fill-rule="evenodd" transform="matrix(-1 0 0 1 100 0)" d="M1 3L36 15.5V39C36 54 28.5 66 15 75C21.5 48 16.5 23 1 3ZM15 23C18 33 25 39 36 39V32Z"/><path fill="#D9A441" d="M41 17.5L50 22.5L59 17.5V56C59 73 55.5 87 50 98C44.5 87 41 73 41 56Z"/></g></svg><span>Talyon-TradeBench v1.0</span></div>
-      <div class="tag">ROUND-3 PEER-REVIEW APPROVED · 28/28 SHA-256 · 0.00e+00 LEAKAGE</div>
+      <div class="brand"><svg width="38" height="38" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="22" fill="#0B0F14" stroke="#D9A441" stroke-opacity="0.45" stroke-width="3.5"/><g transform="translate(20 20) scale(0.6)"><path fill="#E8ECF1" fill-rule="evenodd" d="M1 3L36 15.5V39C36 54 28.5 66 15 75C21.5 48 16.5 23 1 3ZM15 23C18 33 25 39 36 39V32Z"/><path fill="#E8ECF1" fill-rule="evenodd" transform="matrix(-1 0 0 1 100 0)" d="M1 3L36 15.5V39C36 54 28.5 66 15 75C21.5 48 16.5 23 1 3ZM15 23C18 33 25 39 36 39V32Z"/><path fill="#D9A441" d="M41 17.5L50 22.5L59 17.5V56C59 73 55.5 87 50 98C44.5 87 41 73 41 56Z"/></g></svg><span>Talyon-TradeBench v1.0</span></div>
+      <div class="tag">OPEN SOURCE · 3-ROUND PEER REVIEWED · 28/28 SHA-256 · 0.00e+00 LEAKAGE</div>
     </div>
-    <h1>Introducing Talyon-TradeBench v1.0</h1>
-    <div class="lead">An open, SWE-bench-style, zero-leakage trading AI benchmark across 6 tracks — reporting every win AND every track where our own model loses.</div>
+    <h1>Introducing <span class="gold">Talyon-TradeBench v1.0</span></h1>
+    <div class="lead">An open, SWE-bench-style, zero-leakage trading AI benchmark across 984M+ real market ticks — publishing every track where our own model wins AND where it loses.</div>
   </div>
-  <div class="grid-3"><div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span class="mono" style="font-size:12px;color:#8E9BAE;font-weight:700">Track 1A · Daily Macro (45 Markets)</span><span class="pill p-blue">GBDT Leads</span></div><div style="font-size:22px;font-weight:800;letter-spacing:-0.02em;margin-bottom:8px">Leader: HistGBDT (+149.6R)</div><div class="mono" style="font-size:13px;color:#CBD5E1;margin-bottom:12px">Talyon 5.5K Edge: +76.1R (Sh +0.67)</div><div style="font-size:13.5px;color:#8E9BAE;margin-top:auto;line-height:1.45">Trees beat our 5.5K MLP on daily tabular bars — published openly.</div></div><div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span class="mono" style="font-size:12px;color:#8E9BAE;font-weight:700">Track 1B · 873.7M Real FX Ticks H1</span><span class="pill p-fail">All Active Negative</span></div><div style="font-size:22px;font-weight:800;letter-spacing:-0.02em;margin-bottom:8px">Locked Leader: Logistic 16f (+6.8R)</div><div class="mono" style="font-size:13px;color:#CBD5E1;margin-bottom:12px">Talyon Standalone: -120.3R (vs B&H -1,447R)</div><div style="font-size:13.5px;color:#8E9BAE;margin-top:auto;line-height:1.45">Every active neural/GBDT/TA rule loses net 1× FX spread without session gating.</div></div><div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span class="mono" style="font-size:12px;color:#8E9BAE;font-weight:700">Track 2 · 110.3M Sync Nov 2026 Ticks</span><span class="pill p-gold">Split Leadership</span></div><div style="font-size:22px;font-weight:800;letter-spacing:-0.02em;margin-bottom:8px">Full Tape: Talyon Core-8 (+23.15R)</div><div class="mono" style="font-size:13px;color:#CBD5E1;margin-bottom:12px">Unseen-13: -18.71R · 63-Pack #1 AI: Gemini Helium (+2.32R)</div><div style="font-size:13.5px;color:#8E9BAE;margin-top:auto;line-height:1.45">Only positive model on full 21-market tape (+4.44R); loses on unseen exotics.</div></div><div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span class="mono" style="font-size:12px;color:#8E9BAE;font-weight:700">Track 3 · 224-Item Blind Gauntlet</span><span class="pill p-pass">Talyon Quant #1</span></div><div style="font-size:22px;font-weight:800;letter-spacing:-0.02em;margin-bottom:8px">Quant #1: Talyon v9.2 (29.5 pts)</div><div class="mono" style="font-size:13px;color:#CBD5E1;margin-bottom:12px">+14.62R entries ($0, 14.7ms) · Agentic #1: 6 Gemini Models (100 vs 70)</div><div style="font-size:13.5px;color:#8E9BAE;margin-top:auto;line-height:1.45">Only positive model on 200-trade total R (+3.36R); frontier LLMs sweep English traps.</div></div><div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span class="mono" style="font-size:12px;color:#8E9BAE;font-weight:700">Track 4 · 6-Yr Blind Walk-Forward</span><span class="pill p-pass">Talyon Net R #1</span></div><div style="font-size:22px;font-weight:800;letter-spacing:-0.02em;margin-bottom:8px">#1 Net R: Talyon Master RL (+14.55R)</div><div class="mono" style="font-size:13px;color:#CBD5E1;margin-bottom:12px">2× Stress: +11.95R · #2 Gemini 4 Carbon (+10.01R, PF 1.68)</div><div style="font-size:13.5px;color:#8E9BAE;margin-top:auto;line-height:1.45">300 strictly unseen bars (2021–2026) across all 6 Antigravity Google models.</div></div><div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span class="mono" style="font-size:12px;color:#8E9BAE;font-weight:700">Track 6 · Real Retail Broker Stress</span><span class="pill p-blue">Carbon Gross #1</span></div><div style="font-size:22px;font-weight:800;letter-spacing:-0.02em;margin-bottom:8px">Margin Guard ON: 7/7 AI Models PASS (0 MC)</div><div class="mono" style="font-size:13px;color:#CBD5E1;margin-bottom:12px">#1 Gross ROI: Gemini 4 Carbon (+8.1% / +7.5% / +3.8% on $5k)</div><div style="font-size:13.5px;color:#8E9BAE;margin-top:auto;line-height:1.45">Raw ECN vs Retail Margin vs 3× Flash-Crash + Swaps (Wed 3×) + Hard 50% DEAD=DEAD.</div></div></div>
+  <div class="grid-3"><div class="panel" style="padding:22px 24px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;"><span class="mono" style="font-size:11.5px;color:#7F8FA6;font-weight:700">TRACK 1A · DAILY MACRO (45 MKTS)</span><span class="pill p-blue">GBDT LEADS</span></div><div class="mono blue" style="font-size:31px;letter-spacing:-0.03em;margin-bottom:8px">HistGBDT +149.6R</div><div class="mono" style="font-size:13px;color:#E2E8F0;margin-bottom:10px;line-height:1.38">Talyon 5.5K Edge: +76.1R (Sharpe +0.67)</div><div style="font-size:14px;color:#94A3B8;margin-top:auto;line-height:1.42">Trees beat our 5.5K MLP on daily tabular bars — published openly.</div></div><div class="panel" style="padding:22px 24px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;"><span class="mono" style="font-size:11.5px;color:#7F8FA6;font-weight:700">TRACK 1B · 873.7M REAL FX TICKS</span><span class="pill p-fail">ALL ACTIVE NEGATIVE</span></div><div class="mono neg" style="font-size:31px;letter-spacing:-0.03em;margin-bottom:8px">Logistic +6.8R</div><div class="mono" style="font-size:13px;color:#E2E8F0;margin-bottom:10px;line-height:1.38">Talyon Edge: -120.3R (vs Buy&Hold -1,447R)</div><div style="font-size:14px;color:#94A3B8;margin-top:auto;line-height:1.42">Every active neural/GBDT/TA rule loses 1× FX spread without session gating.</div></div><div class="panel" style="padding:22px 24px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;"><span class="mono" style="font-size:11.5px;color:#7F8FA6;font-weight:700">TRACK 2 · 110.3M NOV 2026 TICKS</span><span class="pill p-gold">SPLIT LEAD</span></div><div class="mono gold" style="font-size:31px;letter-spacing:-0.03em;margin-bottom:8px">Core-8 +23.15R</div><div class="mono" style="font-size:13px;color:#E2E8F0;margin-bottom:10px;line-height:1.38">Unseen-13: -18.71R · 63-Pack: Gemini Helium +2.32R</div><div style="font-size:14px;color:#94A3B8;margin-top:auto;line-height:1.42">Talyon only positive model on full 21-mkt tape (+4.44R); loses on exotics.</div></div><div class="panel" style="padding:22px 24px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;"><span class="mono" style="font-size:11.5px;color:#7F8FA6;font-weight:700">TRACK 3 · 224-ITEM BLIND GAUNTLET</span><span class="pill p-pass">TALYON QUANT #1</span></div><div class="mono pos" style="font-size:31px;letter-spacing:-0.03em;margin-bottom:8px">Talyon 29.5 Quant</div><div class="mono" style="font-size:13px;color:#E2E8F0;margin-bottom:10px;line-height:1.38">+14.62R entries ($0, 14.7ms) · 6 Gemini LLMs tie 100 vs 70 Agentic</div><div style="font-size:14px;color:#94A3B8;margin-top:auto;line-height:1.42">Only positive model on 200T total R (+3.36R); LLMs sweep English traps.</div></div><div class="panel" style="padding:22px 24px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;"><span class="mono" style="font-size:11.5px;color:#7F8FA6;font-weight:700">TRACK 4 · 6-YR WALK-FORWARD</span><span class="pill p-pass">TALYON NET R #1</span></div><div class="mono pos" style="font-size:31px;letter-spacing:-0.03em;margin-bottom:8px">Master RL +14.55R</div><div class="mono" style="font-size:13px;color:#E2E8F0;margin-bottom:10px;line-height:1.38">2× Stress: +11.95R · #2 Gemini 4 Carbon +10.01R (PF 1.68)</div><div style="font-size:14px;color:#94A3B8;margin-top:auto;line-height:1.42">300 strictly unseen bars (2021–2026) across all 6 Google Gemini models.</div></div><div class="panel" style="padding:22px 24px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;"><span class="mono" style="font-size:11.5px;color:#7F8FA6;font-weight:700">TRACK 6 · REAL RETAIL BROKER</span><span class="pill p-blue">CARBON GROSS #1</span></div><div class="mono blue" style="font-size:31px;letter-spacing:-0.03em;margin-bottom:8px">7 / 7 PASS (0 MC)</div><div class="mono" style="font-size:13px;color:#E2E8F0;margin-bottom:10px;line-height:1.38">Guard OFF: 6/7 FAIL · #1 Gross ROI: Gemini 4 Carbon (+8.1% / +7.5%)</div><div style="font-size:14px;color:#94A3B8;margin-top:auto;line-height:1.42">Empirical spreads, 17:00 EST swaps (Wed 3×) & permanent 50% stop-out.</div></div></div>
   <div class="foot">
-    <div><strong>Risk &amp; AI Honesty Notice:</strong> Trading carries substantial risk of loss. Past, simulated, or OOS benchmark results never guarantee future profit. AI can fail during regime shifts. Use at your own risk &amp; verify independently.</div>
-    <div class="foot-url">github.com/Jordan-Hall/talyon-tradebench &middot; huggingface.co/talyon</div>
+    <div><strong>Risk &amp; AI Honesty Notice:</strong> Trading carries substantial risk of loss. Past, simulated, or OOS benchmark results never guarantee future profit. AI can fail during regime shifts. Use at your own risk &amp; verify all code/weights independently.</div>
+    <div class="foot-url">jordan-hall.github.io/talyon-tradebench &middot; huggingface.co/talyon</div>
   </div>
 </div></body></html>

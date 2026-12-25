@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8" /><title>Slide 2 Quant vs LLMs</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  width: 1200px; height: 1200px; overflow: hidden;
+  background: #06090E; color: #F1F5F9;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.frame {
+  width: 1200px; height: 1200px; padding: 56px 60px 42px;
+  display: flex; flex-direction: column; justify-content: space-between;
+  position: relative;
+  background:
+    radial-gradient(760px 520px at 18% 0%, rgba(217,164,65,0.13), transparent 65%),
+    radial-gradient(720px 520px at 88% 12%, rgba(59,130,246,0.12), transparent 65%),
+    radial-gradient(640px 420px at 50% 100%, rgba(16,185,129,0.08), transparent 65%),
+    radial-gradient(rgba(148,163,184,0.10) 1px, transparent 1px),
+    #06090E;
+  background-size: 100% 100%, 100% 100%, 100% 100%, 28px 28px, 100% 100%;
+}
+.top { display: flex; align-items: center; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: 14px; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; color: #E2E8F0; }
+.slide-num {
+  font-family: ui-monospace, 'JetBrains Mono', monospace;
+  font-size: 14px; font-weight: 700; color: #94A3B8;
+  background: rgba(15,23,42,0.85); border: 1px solid #243247;
+  padding: 6px 14px; border-radius: 999px;
+}
+.eyebrow {
+  display: inline-flex; align-items: center; gap: 10px;
+  font-family: ui-monospace, 'JetBrains Mono', monospace;
+  font-size: 14px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+  padding: 7px 16px; border-radius: 999px;
+  color: #10B981; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.35);
+}
+.eyebrow-gold { color: #D9A441; background: rgba(217,164,65,0.13); border-color: rgba(217,164,65,0.38); }
+.eyebrow-red { color: #FB7185; background: rgba(244,63,94,0.13); border-color: rgba(244,63,94,0.38); }
+h1 { font-size: 56px; font-weight: 800; letter-spacing: -0.035em; line-height: 1.06; margin-top: 20px; }
+h2 { font-size: 46px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.08; margin-top: 16px; }
+.lead { font-size: 23px; color: #94A3B8; margin-top: 14px; line-height: 1.42; max-width: 1040px; }
+.card {
+  background: rgba(13, 18, 28, 0.90); border: 1px solid #1F2B3E; border-radius: 22px;
+  padding: 30px 32px; box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+}
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 28px; }
+.stat {
+  background: rgba(13, 18, 28, 0.92); border: 1px solid #1F2B3E; border-radius: 20px;
+  padding: 26px 28px;
+}
+.stat-k { font-family: ui-monospace, monospace; font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: #7F8FA6; }
+.stat-v { font-family: ui-monospace, monospace; font-size: 44px; font-weight: 800; letter-spacing: -0.03em; margin: 8px 0 6px; }
+.stat-s { font-size: 16px; color: #94A3B8; line-height: 1.38; }
+.gold { color: #D9A441; }
+.pos { color: #10B981; }
+.neg { color: #FB7185; }
+.blue { color: #60A5FA; }
+.mono { font-family: ui-monospace, 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+.callout {
+  padding: 20px 24px; border-radius: 16px;
+  background: rgba(18, 25, 39, 0.95); border: 1px solid #26354D; border-left: 4px solid #D9A441;
+  font-size: 17.5px; color: #CBD5E1; line-height: 1.45;
+}
+.callout strong { color: #F8FAFC; }
+.foot {
+  border-top: 1px solid #1B2536; padding-top: 16px;
+  display: flex; justify-content: space-between; align-items: flex-end; gap: 24px;
+}
+.disc { font-size: 12px; color: #64748B; line-height: 1.38; max-width: 780px; }
+.url { font-family: ui-monospace, monospace; font-size: 13px; color: #94A3B8; font-weight: 700; text-align: right; white-space: nowrap; }
+</style></head>
+<body><div class="frame">
+  <div class="top">
+    <div class="brand"><svg width="36" height="36" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="22" fill="#0B0F14" stroke="#2D3A4F" stroke-width="4"/><g transform="translate(20 20) scale(0.6)"><path fill="#E8ECF1" fill-rule="evenodd" d="M1 3L36 15.5V39C36 54 28.5 66 15 75C21.5 48 16.5 23 1 3ZM15 23C18 33 25 39 36 39V32Z"/><path fill="#E8ECF1" fill-rule="evenodd" transform="matrix(-1 0 0 1 100 0)" d="M1 3L36 15.5V39C36 54 28.5 66 15 75C21.5 48 16.5 23 1 3ZM15 23C18 33 25 39 36 39V32Z"/><path fill="#D9A441" d="M41 17.5L50 22.5L59 17.5V56C59 73 55.5 87 50 98C44.5 87 41 73 41 56Z"/></g></svg><span>Talyon-TradeBench v1.0</span></div>
+    <div class="slide-num">02 / 05</div>
+  </div>
+  
+    <div>
+      <div class="eyebrow eyebrow-gold">TRACK 3 · 120 SHUFFLED BLIND ENTRIES · ZERO SPEED BONUS</div>
+      <h2>Small Trading AI vs.<br/>6 Frontier Cloud LLMs</h2>
+      <div class="lead">Every model got the exact same anonymized market snapshots (tickers &amp; dates stripped, answer key quarantined). Here is post-spread entry return:</div>
+    </div>
+    <div class="card">
+      <div style="font-size:15px;color:#94A3B8;margin-bottom:14px;font-family:ui-monospace,monospace;">BLIND ENTRY NET R (1× SPREAD) · TALYON ALSO +13.51R AT 2× STRESSED SPREADS</div>
+      <svg viewBox="0 0 1016 480" style="width:100%;height:auto;display:block"><line x1="408" y1="12" x2="408" y2="456" stroke="#334155" stroke-width="2"/><text x="408" y="476" fill="#64748B" font-size="13" font-family="monospace" text-anchor="middle">0.0R</text><text x="0" y="50" fill="#F8FAFC" font-size="17" font-weight="800">Talyon Owned Stack v9.2</text><rect x="408.0" y="30" width="497.1" height="30" rx="7" fill="#D9A441"/><text x="917.1" y="51" fill="#D9A441" font-size="16" font-family="monospace" font-weight="800" text-anchor="start">+14.62R</text><text x="0" y="112" fill="#CBD5E1" font-size="17" font-weight="600">Gemini Helium</text><rect x="408.0" y="92" width="80.6" height="30" rx="7" fill="#10B981"/><text x="500.6" y="113" fill="#10B981" font-size="16" font-family="monospace" font-weight="800" text-anchor="start">+2.37R</text><text x="0" y="174" fill="#CBD5E1" font-size="17" font-weight="600">Gemini 4 Hydrogen</text><rect x="399.5" y="154" width="8.5" height="30" rx="7" fill="#F43F5E"/><text x="387.5" y="175" fill="#F43F5E" font-size="16" font-family="monospace" font-weight="800" text-anchor="end">-0.25R</text><text x="0" y="236" fill="#CBD5E1" font-size="17" font-weight="600">Orchestrator Carbon</text><rect x="369.9" y="216" width="38.1" height="30" rx="7" fill="#F43F5E"/><text x="357.9" y="237" fill="#F43F5E" font-size="16" font-family="monospace" font-weight="800" text-anchor="end">-1.12R</text><text x="0" y="298" fill="#CBD5E1" font-size="17" font-weight="600">Gemini 4 Carbon</text><rect x="330.1" y="278" width="77.9" height="30" rx="7" fill="#F43F5E"/><text x="318.1" y="299" fill="#F43F5E" font-size="16" font-family="monospace" font-weight="800" text-anchor="end">-2.29R</text><text x="0" y="360" fill="#CBD5E1" font-size="17" font-weight="600">Gemini 4 Neon</text><rect x="309.4" y="340" width="98.6" height="30" rx="7" fill="#F43F5E"/><text x="297.4" y="361" fill="#F43F5E" font-size="16" font-family="monospace" font-weight="800" text-anchor="end">-2.90R</text><text x="0" y="422" fill="#CBD5E1" font-size="17" font-weight="600">Orchestrator Neon</text><rect x="286.6" y="402" width="121.4" height="30" rx="7" fill="#F43F5E"/><text x="274.6" y="423" fill="#F43F5E" font-size="16" font-family="monospace" font-weight="800" text-anchor="end">-3.57R</text></svg>
+    </div>
+    <div class="callout">
+      <strong>Both sides of the truth:</strong> Talyon v9.2 is the <strong>only positive model on 200-trade total R (+3.36R)</strong> at <strong>$0 &amp; 14.7ms/item</strong> — while all 6 Google Gemini models crush English risk/earnings reasoning traps (<strong>100/100</strong> vs. our 2M edge TradeLM at <strong>70/100</strong>).
+    </div>
+    
+  <div class="foot">
+    <div class="disc"><strong>Risk &amp; AI Honesty Notice:</strong> Trading carries substantial risk of loss. Past, simulated, or OOS benchmark results never guarantee future profit. AI can fail during regime shifts. Use at your own risk &amp; verify all code/weights independently.</div>
+    <div class="url">jordan-hall.github.io/talyon-tradebench<br/>huggingface.co/talyon</div>
+  </div>
+</div></body></html>

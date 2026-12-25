@@ -15,10 +15,44 @@
 
 ## Launch Visual Assets (`docs/releases/social_cards/`)
 
+### Widescreen `1600×900` Cards (X / Twitter, Blog, LinkedIn Banner)
 1. **`01_tradebench_v1_hero.png`** — Introducing Talyon-TradeBench v1.0 (6-Track Cross-Model Leadership Matrix, including where Talyon loses)
 2. **`02_quant_vs_agentic_golden_zone.png`** — Track 3 Split: Quant Alpha vs Agentic English Reasoning + The Golden Zone (ONE unified Talyon entry)
 3. **`03_live_nov2026_all_tick.png`** — Track 2: 110.3M Synchronized Nov 2026 Real Ticks (21 Markets, 13 Unseen, Exact Bid/Ask Execution)
 4. **`04_real_broker_margin_guard.png`** — Track 6: Real Retail Broker Stress (Raw ECN vs Standard Retail Margin vs 3× Flash-Crash, Guard OFF vs ON)
+
+### Square `1200×1200` Keynote Carousel Cards (`facebook_carousel/` — Best for Facebook, Instagram, LinkedIn & X Mobile!)
+1. **`facebook_carousel/fb_01_cover.png`** — Keynote Cover (*984M+ Real Ticks · 13+ Models · DEAD=DEAD · 0.00e+00 Leakage*)
+2. **`facebook_carousel/fb_02_quant_vs_llm.png`** — Big Visual Bar Chart: Talyon v9.2 (`+14.62R` blind entries at `$0`) vs. 6 Frontier Google Gemini LLMs
+3. **`facebook_carousel/fb_03_golden_zone.png`** — Large-Format Glowing "Golden Zone" Cost vs. Quant Quality Frontier (ONE unified Talyon orb)
+4. **`facebook_carousel/fb_04_live_ticks.png`** — 110.3M Synchronized Nov 2026 Real Ticks (Core-8 `+23.15R` vs. Buy&Hold/EMA-20/RSI-14 + honest Unseen-13 disclosure)
+5. **`facebook_carousel/fb_05_margin_guard_and_honesty.png`** — Real Retail Broker Margin Guard OFF (`6/7 FAIL`) vs. ON (`7/7 PASS`) + "Where Talyon v9.2 Still Loses"
+
+---
+
+## 0. Facebook Launch Post (Attach All 5 Square `1200×1200` Cards in `facebook_carousel/`!)
+
+**We just open-sourced Talyon-TradeBench v1.0 — and we're showing the exact spots where our own trading AI wins AND where it still loses.**
+
+Almost every "AI trading result" you see online is a cherry-picked screenshot with fake spreads, zero overnight swaps, and zero margin-call protection.
+
+So we built a completely open, peer-reviewed trading AI benchmark — modeled on SWE-bench and BIG-bench — tested across **984+ million real market ticks**, **real broker Bid/Ask spreads**, **overnight swaps (including Wednesday 3× rollover)**, and **permanent 50% hard stop-outs (`DEAD = DEAD`)**.
+
+Before publishing, two independent AI reviewers audited every script and weight file across **3 rounds** — rejecting Rounds 1 and 2 until every single flaw was fixed.
+
+Swipe through the 5 graphics above to see the real numbers:
+✅ **Slide 2 (Blind Trading Entries):** On 120 shuffled unseen markets (tickers & dates stripped), our tiny `$0` local Talyon v9.2 model scored **`+14.62R`** (`+13.51R` even at 2× spreads, `14.7ms/item`), beating all 6 Google Gemini models on blind quant entries — while frontier Gemini models swept English reasoning traps (`100/100` vs. our 2M edge TradeLM at `70/100`).
+✅ **Slide 3 (The Golden Zone):** Running a frontier cloud LLM 50,000 times/year costs `$12–$98+` per trader — enough to wipe out a `$100–$500` retail account in API bills alone. Talyon runs locally in pure Rust at **`12 µs/bar` (`$0` API)**.
+✅ **Slide 4 (110.3M Synchronized Live Ticks, Nov 2026):** On real post-cutoff Bid/Ask ticks across 21 global markets, our 22 KB standalone model was the only positive strategy on Core-8 (**`+23.15R` 1× / `+3.68R` 2×**) and All-21 (`+4.44R`) — while openly losing `-18.71R` on strictly unseen FX exotics & altcoins.
+✅ **Slide 5 (Real Retail Margin Stress + Full Honesty):** Without a pre-trade Margin Guard, **6 out of 7 AI models hit Margin Calls** on a `$500` retail account. With symmetric Margin Guard turned ON, **all 7 AI models passed with 0 Margin Calls** (`Google Gemini 4 Carbon` led gross ROI before API fees; Talyon passed at `$0` API). And on 30-year Daily Macro, out-of-the-box `HistGBDT` (`+149.6R`) still beats our 5.5K MLP (`+76.1R`) — which is exactly what we're fixing next in v10!
+
+Everything — benchmark code, all model submissions, open weights (`.safetensors`, `.gguf` v3, `.onnx`), and peer-review logs — is 100% free & MIT open source:
+🌐 Live Benchmark Leaderboard: https://jordan-hall.github.io/talyon-tradebench/
+💻 GitHub (submit your own model via PR): https://github.com/Jordan-Hall/talyon-tradebench
+🤗 Hugging Face Benchmark & Open Weights: https://huggingface.co/talyon
+📊 Talyon Benchmarks Portal: https://talyontrading.com/benchmarks
+
+*(Mandatory Risk & AI Disclaimer: Trading financial markets carries substantial risk of loss. Simulated, backtested, or out-of-sample benchmark results never guarantee future trading profit. Any AI model can make mistakes or fail during market regime shifts, flash crashes, or rollover liquidity gaps. Use strictly at your own risk and always verify all code, weights, and metrics yourself.)*
 
 ---
 
