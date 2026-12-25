@@ -72,7 +72,7 @@
     {
       "path": "/benchmarks",
       "title": "Open AI trading benchmarks (Talyon-TradeBench) | {name}",
-      "description": "Strictly unseen 2021-2026 walk-forward benchmarks under 1x and 2x stressed spreads, 150-trade multi-asset blind gauntlet vs frontier LLMs, and open GGUF/Safetensors weights.",
+      "description": "Unseen 2021-2026 walk-forward benchmarks under 1x and 2x spreads, a 150-trade blind gauntlet vs cloud LLMs, and open GGUF/Safetensors weights.",
       "heading": "Every {name} AI model, tested blindly on unseen markets.",
       "text": [
         "Strictly causal walk-forward folds with zero lookahead, 1x and 2x stressed spreads, and a 150-trade blind multi-asset gauntlet against cloud LLMs.",

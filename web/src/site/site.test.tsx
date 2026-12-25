@@ -95,7 +95,7 @@ describe("each brand's pages", () => {
   it("offer training, white label and the code only where the brand has them", async () => {
     at("/", { ...plain, registration: "open", site });
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Training", "Download", "For communities", "Sign in"]);
+    expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Training", "AI Benchmarks", "Download", "For communities", "Sign in"]);
     expect(screen.getByText("Do you sell signals?")).toBeTruthy();
   });
 
