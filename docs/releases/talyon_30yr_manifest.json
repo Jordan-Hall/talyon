@@ -1,0 +1,313 @@
+{
+  "generated_utc": "2026-12-25T10:10:27Z",
+  "elapsed_s": 1167.5,
+  "daily_markets": 45,
+  "total_daily_bars": 299666,
+  "daily_summary": [
+    {
+      "symbol": "AAPL",
+      "bars": 7797,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "AMZN",
+      "bars": 7450,
+      "start_year": 1997,
+      "end_year": 2026
+    },
+    {
+      "symbol": "AUDUSD",
+      "bars": 5362,
+      "start_year": 2006,
+      "end_year": 2026
+    },
+    {
+      "symbol": "BTCUSD",
+      "bars": 4483,
+      "start_year": 2014,
+      "end_year": 2026
+    },
+    {
+      "symbol": "CAT",
+      "bars": 7797,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "COPPER",
+      "bars": 6610,
+      "start_year": 2000,
+      "end_year": 2026
+    },
+    {
+      "symbol": "COST",
+      "bars": 7797,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "DAX",
+      "bars": 7856,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "DJI",
+      "bars": 7797,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "DXY",
+      "bars": 7858,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "EEM",
+      "bars": 5964,
+      "start_year": 2003,
+      "end_year": 2026
+    },
+    {
+      "symbol": "ETHUSD",
+      "bars": 3334,
+      "start_year": 2017,
+      "end_year": 2026
+    },
+    {
+      "symbol": "EURJPY",
+      "bars": 6211,
+      "start_year": 2003,
+      "end_year": 2026
+    },
+    {
+      "symbol": "EURUSD",
+      "bars": 5986,
+      "start_year": 2003,
+      "end_year": 2026
+    },
+    {
+      "symbol": "FTSE",
+      "bars": 7828,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "GBPJPY",
+      "bars": 6002,
+      "start_year": 2003,
+      "end_year": 2026
+    },
+    {
+      "symbol": "GBPUSD",
+      "bars": 5998,
+      "start_year": 2003,
+      "end_year": 2026
+    },
+    {
+      "symbol": "GLD",
+      "bars": 5560,
+      "start_year": 2004,
+      "end_year": 2026
+    },
+    {
+      "symbol": "GOLD",
+      "bars": 6606,
+      "start_year": 2000,
+      "end_year": 2026
+    },
+    {
+      "symbol": "GOOGL",
+      "bars": 5624,
+      "start_year": 2004,
+      "end_year": 2026
+    },
+    {
+      "symbol": "HYG",
+      "bars": 4960,
+      "start_year": 2007,
+      "end_year": 2026
+    },
+    {
+      "symbol": "JPM",
+      "bars": 7797,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "META",
+      "bars": 3672,
+      "start_year": 2012,
+      "end_year": 2026
+    },
+    {
+      "symbol": "MSFT",
+      "bars": 7797,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "N225",
+      "bars": 7593,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "NATGAS",
+      "bars": 6611,
+      "start_year": 2000,
+      "end_year": 2026
+    },
+    {
+      "symbol": "NDX",
+      "bars": 7797,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "NVDA",
+      "bars": 7025,
+      "start_year": 1999,
+      "end_year": 2026
+    },
+    {
+      "symbol": "OIL",
+      "bars": 6613,
+      "start_year": 2000,
+      "end_year": 2026
+    },
+    {
+      "symbol": "QQQ",
+      "bars": 6993,
+      "start_year": 1999,
+      "end_year": 2026
+    },
+    {
+      "symbol": "RUT",
+      "bars": 7797,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "SILVER",
+      "bars": 6607,
+      "start_year": 2000,
+      "end_year": 2026
+    },
+    {
+      "symbol": "SOLUSD",
+      "bars": 2451,
+      "start_year": 2020,
+      "end_year": 2026
+    },
+    {
+      "symbol": "SPX",
+      "bars": 7797,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "SPY",
+      "bars": 7797,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "TLT",
+      "bars": 6142,
+      "start_year": 2002,
+      "end_year": 2026
+    },
+    {
+      "symbol": "TNX",
+      "bars": 7781,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "UNH",
+      "bars": 7797,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "US10Y_F",
+      "bars": 6595,
+      "start_year": 2000,
+      "end_year": 2026
+    },
+    {
+      "symbol": "US30Y_F",
+      "bars": 6601,
+      "start_year": 2000,
+      "end_year": 2026
+    },
+    {
+      "symbol": "USDCAD",
+      "bars": 6054,
+      "start_year": 2003,
+      "end_year": 2026
+    },
+    {
+      "symbol": "USDCHF",
+      "bars": 6052,
+      "start_year": 2003,
+      "end_year": 2026
+    },
+    {
+      "symbol": "USDJPY",
+      "bars": 7820,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "VIX",
+      "bars": 7800,
+      "start_year": 1996,
+      "end_year": 2026
+    },
+    {
+      "symbol": "XOM",
+      "bars": 7797,
+      "start_year": 1996,
+      "end_year": 2026
+    }
+  ],
+  "tick_source_note": "Dukascopy datafeed.dukascopy.com returned HTTP 429 (migrated to AWS S3 Requester-Pays); fetched full real tick-by-tick bid/ask quotes from HistData (2018-2026).",
+  "dukascopy_tick_summary": [
+    {
+      "symbol": "EURUSD",
+      "source": "HistData real tick-by-tick bid/ask (fallback after Dukascopy HTTP 429 S3 Requester-Pays)",
+      "start_yr": 2018,
+      "end_yr": 2026,
+      "tick_hours_fetched": 54419,
+      "raw_ticks_aggregated": 218553523
+    },
+    {
+      "symbol": "GBPUSD",
+      "source": "HistData real tick-by-tick bid/ask (fallback after Dukascopy HTTP 429 S3 Requester-Pays)",
+      "start_yr": 2018,
+      "end_yr": 2026,
+      "tick_hours_fetched": 54398,
+      "raw_ticks_aggregated": 237229797
+    },
+    {
+      "symbol": "USDJPY",
+      "source": "HistData real tick-by-tick bid/ask (fallback after Dukascopy HTTP 429 S3 Requester-Pays)",
+      "start_yr": 2018,
+      "end_yr": 2026,
+      "tick_hours_fetched": 54403,
+      "raw_ticks_aggregated": 254073985
+    },
+    {
+      "symbol": "AUDUSD",
+      "source": "HistData real tick-by-tick bid/ask (fallback after Dukascopy HTTP 429 S3 Requester-Pays)",
+      "start_yr": 2018,
+      "end_yr": 2026,
+      "tick_hours_fetched": 54399,
+      "raw_ticks_aggregated": 163828150
+    }
+  ]
+}
