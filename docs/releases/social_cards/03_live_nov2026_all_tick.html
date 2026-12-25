@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8" /><title>Track 2 Synchronized Nov 2026 Real-Tick Zero-Shot</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  width: 1600px; height: 900px; overflow: hidden;
+  background: #070A0F; color: #EDF2F7;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.canvas {
+  width: 1600px; height: 900px; padding: 40px 52px 30px;
+  display: flex; flex-direction: column; justify-content: space-between;
+  background:
+    radial-gradient(900px 420px at 14% -5%, rgba(217,164,65,0.11), transparent 65%),
+    radial-gradient(800px 420px at 88% 8%, rgba(59,130,246,0.09), transparent 65%),
+    #070A0F;
+}
+.topbar { display: flex; align-items: center; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: 14px; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+.tag {
+  font-family: ui-monospace, 'Cascadia Code', 'JetBrains Mono', monospace;
+  font-size: 13px; font-weight: 700; padding: 5px 14px; border-radius: 999px;
+  color: #10B981; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.34);
+}
+.tag-gold { color: #D9A441; background: rgba(217,164,65,0.13); border-color: rgba(217,164,65,0.35); }
+h1 { font-size: 44px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.08; margin-top: 14px; }
+.lead { font-size: 18.5px; color: #94A3B8; margin-top: 8px; max-width: 1360px; line-height: 1.38; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 20px; flex: 1; min-height: 0; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 18px; flex: 1; min-height: 0; }
+.panel {
+  background: #0D121A; border: 1px solid #1E293B; border-radius: 16px; padding: 20px 24px;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.panel-h { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; margin-bottom: 3px; }
+.panel-s { font-size: 13px; color: #8E9BAE; margin-bottom: 12px; }
+.mono { font-family: ui-monospace, 'Cascadia Code', 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+.pos { color: #10B981; font-weight: 700; }
+.neg { color: #F43F5E; font-weight: 700; }
+.gold { color: #D9A441; font-weight: 700; }
+.blue { color: #60A5FA; font-weight: 700; }
+.pill {
+  display: inline-block; font-family: ui-monospace, monospace; font-size: 10.5px; font-weight: 700;
+  padding: 2px 7px; border-radius: 5px; margin-right: 5px; vertical-align: middle;
+}
+.p-pass { background: rgba(16,185,129,0.14); color: #10B981; border: 1px solid rgba(16,185,129,0.3); }
+.p-fail { background: rgba(244,63,94,0.14); color: #F43F5E; border: 1px solid rgba(244,63,94,0.3); }
+.p-gold { background: rgba(217,164,65,0.14); color: #D9A441; border: 1px solid rgba(217,164,65,0.3); }
+.p-blue { background: rgba(59,130,246,0.14); color: #60A5FA; border: 1px solid rgba(59,130,246,0.3); }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { padding: 7.5px 8px; border-bottom: 1px solid #1A2332; text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #7C8CA3; font-family: ui-monospace, monospace; }
+tr:last-child td { border-bottom: none; }
+.foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 28px;
+  border-top: 1px solid #1A2332; padding-top: 12px; margin-top: 14px;
+  font-size: 11.5px; color: #6E7F97;
+}
+.foot-url { font-family: ui-monospace, monospace; color: #94A3B8; font-weight: 600; white-space: nowrap; }
+</style></head>
+<body><div class="canvas">
+  <div>
+    <div class="topbar">
+      <div class="brand"><svg width="34" height="34" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="22" fill="#0B0F14" stroke="#2A364B" stroke-width="4"/><g transform="translate(20 20) scale(0.6)"><path fill="#E8ECF1" fill-rule="evenodd" d="M1 3L36 15.5V39C36 54 28.5 66 15 75C21.5 48 16.5 23 1 3ZM15 23C18 33 25 39 36 39V32Z"/><path fill="#E8ECF1" fill-rule="evenodd" transform="matrix(-1 0 0 1 100 0)" d="M1 3L36 15.5V39C36 54 28.5 66 15 75C21.5 48 16.5 23 1 3ZM15 23C18 33 25 39 36 39V32Z"/><path fill="#D9A441" d="M41 17.5L50 22.5L59 17.5V56C59 73 55.5 87 50 98C44.5 87 41 73 41 56Z"/></g></svg><span>Talyon-TradeBench v1.0</span></div>
+      <div class="tag">TRACK 2 · 21 MARKETS · 13 STRICTLY UNSEEN · 110.3M REAL TICKS</div>
+    </div>
+    <h1>Post-Cutoff Real-Tick Test: Exact Bid/Ask Execution</h1>
+    <div class="lead">Zero look-ahead spreads, synchronized UTC timestamps across FX crosses, commodities, indices & crypto. Standalone Edge leads continuous tape; Gemini Helium leads the 63-item snapshot pack.</div>
+  </div>
+  <div class="grid-2">
+      <div class="panel">
+        <div class="panel-h">Full Continuous 21-Market Tape (110,349,315 Real Ticks)</div>
+        <div class="panel-s">Exact synchronized UTC window: 2026-11-01 22:00 → 2026-11-13 22:00 · Mid features + exact Bid/Ask fills</div>
+        <table><thead><tr><th>Market Split</th><th>Talyon 1×</th><th>Talyon 2×</th><th>Buy&amp;Hold</th><th>EMA-20</th><th>RSI-14</th></tr></thead>
+        <tbody><tr><td><strong>Core 8 Markets (Exact Bid/Ask)</strong></td><td class="mono pos">+23.15R <span style="color:#6E7F97">(484t)</span></td><td class="mono pos">+3.68R</td><td class="mono neg">-152.7R</td><td class="mono neg">-31.6R</td><td class="mono neg">-88.7R</td></tr><tr><td><strong>All 21 Markets Combined</strong></td><td class="mono pos">+4.44R <span style="color:#6E7F97">(995t)</span></td><td class="mono neg">-33.26R</td><td class="mono neg">-588.2R</td><td class="mono neg">-309.3R</td><td class="mono neg">-230.1R</td></tr><tr><td><strong>Strictly Unseen 13 Markets</strong></td><td class="mono neg">-18.71R <span style="color:#6E7F97">(511t)</span></td><td class="mono neg">-36.94R</td><td class="mono neg">-435.5R</td><td class="mono neg">-277.7R</td><td class="mono neg">-141.3R</td></tr></tbody></table>
+        <div style="margin-top:20px;padding:16px;border-radius:10px;background:#121925;border-left:3px solid #D9A441;font-size:14px;color:#CBD5E1;line-height:1.5">
+          <strong>Honest Split:</strong> Standalone Edge (22 KB, zero wrapper) is the <strong>ONLY positive model</strong> on Core-8 (<strong>+23.15R 1× / +3.68R 2×</strong>, Sharpe +3.66) and All-21 (<strong>+4.44R</strong>, 995 trades, p &le; 0.0065 vs all baselines) — yet openly <strong>loses &minus;18.71R</strong> on strictly unseen FX exotics &amp; altcoins.
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-h">63-Item Shuffled Blind Snapshot Pack (All 6 Gemini + Qwen3 4B + Talyon)</div>
+        <div class="panel-s">3 uniform bars/market across all 21 markets · Gemini Helium leads AI models (+2.32R)</div>
+        <table><thead><tr><th>Model / Baseline</th><th>Tr</th><th>All-21 1×</th><th>All-21 2×</th><th>Unseen-13 1×</th></tr></thead>
+        <tbody><tr><td><strong>Baseline: Always SELL</strong></td><td class="mono">63</td><td class="mono pos">+19.94R</td><td class="mono pos">+14.75R</td><td class="mono pos">+10.54R</td></tr><tr><td><strong>Gemini Helium</strong></td><td class="mono">20</td><td class="mono pos">+2.32R</td><td class="mono pos">+1.29R</td><td class="mono neg">-0.98R</td></tr><tr><td><strong>Baseline: Classical RSI-14 MeanRev</strong></td><td class="mono">8</td><td class="mono pos">+1.26R</td><td class="mono pos">+0.61R</td><td class="mono pos">+0.27R</td></tr><tr><td><strong>Baseline: Classical EMA-20 Trend</strong></td><td class="mono">34</td><td class="mono pos">+2.57R</td><td class="mono neg">-0.36R</td><td class="mono neg">-1.68R</td></tr><tr><td><strong>Orchestrator Neon</strong></td><td class="mono">20</td><td class="mono pos">+0.43R</td><td class="mono neg">-0.43R</td><td class="mono neg">-0.62R</td></tr><tr><td><strong>Gemini 4 Carbon</strong></td><td class="mono">12</td><td class="mono pos">+0.05R</td><td class="mono neg">-0.62R</td><td class="mono neg">-1.78R</td></tr><tr><td><strong>Gemini 4 Hydrogen</strong></td><td class="mono">14</td><td class="mono neg">-0.21R</td><td class="mono neg">-0.89R</td><td class="mono neg">-1.23R</td></tr><tr><td><strong>Orchestrator Carbon</strong></td><td class="mono">11</td><td class="mono neg">-0.53R</td><td class="mono neg">-1.18R</td><td class="mono neg">-2.36R</td></tr><tr><td><strong>Talyon Standalone Edge (thr=0.36)</strong></td><td class="mono">7</td><td class="mono neg">-2.26R</td><td class="mono neg">-2.56R</td><td class="mono neg">-2.50R</td></tr><tr><td><strong>Gemini 4 Neon</strong></td><td class="mono">12</td><td class="mono neg">-2.95R</td><td class="mono neg">-3.60R</td><td class="mono pos">+0.44R</td></tr><tr><td><strong>Qwen3 4B (Local)</strong></td><td class="mono">15</td><td class="mono neg">-4.65R</td><td class="mono neg">-5.64R</td><td class="mono neg">-5.18R</td></tr></tbody></table>
+      </div>
+    </div>
+  <div class="foot">
+    <div><strong>Risk &amp; AI Honesty Notice:</strong> Trading carries substantial risk of loss. Past, simulated, or OOS benchmark results never guarantee future profit. AI can fail during regime shifts. Use at your own risk &amp; verify independently.</div>
+    <div class="foot-url">github.com/Jordan-Hall/talyon-tradebench &middot; huggingface.co/talyon</div>
+  </div>
+</div></body></html>

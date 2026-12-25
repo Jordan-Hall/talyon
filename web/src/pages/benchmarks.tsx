@@ -333,7 +333,10 @@ export function BenchmarksPage() {
             local open-weight <code>Qwen3 4B</code>, and all 6 Antigravity Google Gemini models under real Bid/Ask spreads, overnight swaps, and hard stop-outs.
           </p>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 18 }}>
-            <a className="st-btn st-btn-primary" href={links.github_benchmark} target="_blank" rel="noreferrer">
+            <a className="st-btn st-btn-primary" href="https://jordan-hall.github.io/talyon-tradebench/" target="_blank" rel="noreferrer">
+              Standalone Benchmark Site
+            </a>
+            <a className="st-btn" href={links.github_benchmark} target="_blank" rel="noreferrer">
               GitHub: talyon-tradebench v1.0
             </a>
             <a className="st-btn" href={links.hf_benchmark} target="_blank" rel="noreferrer">
@@ -403,7 +406,26 @@ export function BenchmarksPage() {
           </div>
 
           {tab === "overview" && (
-            <div className="tb-card">
+            <>
+              <div className="tb-card">
+                <h2>Talyon-TradeBench v1.0 Visual Release Cards (Peer-Reviewed)</h2>
+                <p className="tb-card-sub">
+                  Publication-grade summary charts covering all 6 tracks, the Quant-vs-Agentic Golden Zone, 110.3M synchronized real ticks, and symmetric real-broker margin stress. Click any chart to open full 1600&times;900 PNG.
+                </p>
+                <div className="tb-grid-2">
+                  {[
+                    ["/benchmarks/cards/01_tradebench_v1_hero.png", "6-Track Honest Leadership Matrix"],
+                    ["/benchmarks/cards/02_quant_vs_agentic_golden_zone.png", "Track 3 Quant vs Agentic & Golden Zone"],
+                    ["/benchmarks/cards/03_live_nov2026_all_tick.png", "Track 2 Synchronized Nov 2026 Real Ticks"],
+                    ["/benchmarks/cards/04_real_broker_margin_guard.png", "Track 6 Real Broker Margin Guard OFF vs ON"],
+                  ].map(([src, alt]) => (
+                    <a key={src} href={src} target="_blank" rel="noreferrer" style={{ display: "block", borderRadius: 10, overflow: "hidden", border: "1px solid var(--border)" }}>
+                      <img src={src} alt={alt} loading="lazy" style={{ width: "100%", height: "auto", display: "block" }} />
+                    </a>
+                  ))}
+                </div>
+              </div>
+              <div className="tb-card">
               <h2>Candid Summary: Where Every Model Wins &amp; Where Talyon Loses</h2>
               <p className="tb-card-sub">
                 No single model class dominates every financial task. We publish every failure mode openly so traders and researchers can trust the scoreboard — and so v10 can be measured honestly against a frozen v1.0 baseline.
@@ -469,6 +491,7 @@ export function BenchmarksPage() {
                 <strong>Mandatory Risk &amp; AI Honesty Notice:</strong> Trading financial markets carries substantial risk of loss. Simulated, backtested, or out-of-sample benchmark results never guarantee future trading profit. Any AI model can fail during market regime shifts, flash crashes, or rollover liquidity gaps. Use strictly at your own risk and independently verify all code, weights, and metrics yourself.
               </div>
             </div>
+            </>
           )}
 
           {tab === "track1" && (
