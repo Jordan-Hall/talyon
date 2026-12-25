@@ -467,26 +467,40 @@ def train_news_pulse() -> dict:
 
     def featurize(text: str) -> np.ndarray:
         toks = re.findall(r"[a-z0-9%+-]+", text.lower())
+        # Contrast-clause weighting (NewsPulse v2, bit-exact with Rust non_decision_ai.rs)
+        pivot_words = {
+            "but", "however", "yet", "although", "slashes", "slashed", "cuts", "cut",
+            "warns", "warning", "resigns", "resigned", "dilutive", "convertible", "misses", "missed",
+        }
         v = np.zeros(BUCKETS, dtype=np.float32)
+        after_pivot = False
         for t in toks:
+            if t in pivot_words:
+                after_pivot = True
+            w = 2.2 if after_pivot else 1.0
             h = 2166136261
             for ch in t.encode("utf-8"):
                 h = ((h ^ ch) * 16777619) & 0xFFFFFFFF
-            v[h % BUCKETS] += 1.0
+            v[h % BUCKETS] += w
+        after_pivot = False
         for a, b in zip(toks, toks[1:]):
+            if a in pivot_words or b in pivot_words:
+                after_pivot = True
+            w = 2.5 if after_pivot else 1.25
             bg = f"{a}_{b}"
             h = 2166136261
             for ch in bg.encode("utf-8"):
                 h = ((h ^ ch) * 16777619) & 0xFFFFFFFF
-            v[h % BUCKETS] += 1.25
+            v[h % BUCKETS] += w
         norm = math.sqrt(float(np.dot(v, v))) + 1e-6
         return v / norm
 
-    # Structured real-world financial event templates (train & strictly held-out unseen tickers/phrasing!)
+    # Structured real-world financial event templates (incl. deceptive positive-opener reversals!)
     bull_tr = [
         ("beat revenue estimates raised full year guidance strong cloud margin expansion", 0, 1.0, 24.0),
         ("eps topped consensus buyback authorized free cash flow surged", 0, 0.8, 18.0),
         ("cpi inflation cooled faster than expected fed rate cut odds jump", 0, 1.0, 36.0),
+        ("core cpi prints below consensus treasury yields plunge as fed signals disinflation rate cuts", 0, 1.0, 36.0),
         ("nonfarm payrolls steady goldilocks soft landing yields ease stocks rally", 0, 0.9, 24.0),
         ("spot etf net inflows hit record high institutional accumulation accelerates", 0, 0.8, 24.0),
         ("gross margins expanded order backlog doubled data center demand booming", 0, 0.8, 30.0),
@@ -494,9 +508,13 @@ def train_news_pulse() -> dict:
         ("fda approval granted flagship product launch ahead of schedule", 0, 0.9, 24.0),
         ("upgrade to overweight price target hiked on accelerating earnings growth", 0, 0.6, 12.0),
         ("dividend raised debt reduced strong balance sheet net cash position", 0, 0.4, 16.0),
+        ("missed minor unit metric but raised full year guidance as free cash flow surged", 0, 0.8, 24.0),
     ]
     bear_tr = [
         ("missed revenue guidance slashed margin compression warns of weaker demand", 1, 1.0, 30.0),
+        ("beats quarterly eps on tax credit slashes full year gross margin outlook cfo resigns dilutive convertible notes", 1, 1.0, 48.0),
+        ("topped revenue estimate but cuts annual margin forecast warns of slowing demand and raises dilutive debt", 1, 1.0, 36.0),
+        ("strong headline sales growth however operating margins fall and management slashes guidance", 1, 0.9, 30.0),
         ("hotter than expected cpi inflation spike hawkish fed rate hike fears yields surge", 1, 1.0, 48.0),
         ("sec investigation launched accounting restatement cfo resigns immediately", 1, 1.0, 72.0),
         ("credit rating downgraded debt covenant breach liquidity crunch bankruptcy risk", 1, 1.0, 72.0),

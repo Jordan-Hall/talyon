@@ -11,7 +11,7 @@ import { isHouse, TalyonMark } from "../brand/house";
 import { DisclaimerGate } from "../legal/DisclaimerGate";
 
 /** Pages that lay themselves out edge to edge; the rest get a margin. */
-const FULL = new Set<Route["page"]>(["home", "app", "partners", "affiliates", "sign-in", "create-account", "reset-password"]);
+const FULL = new Set<Route["page"]>(["home", "app", "benchmarks", "partners", "affiliates", "sign-in", "create-account", "reset-password"]);
 
 export function PublicFrame({ route, children }: { route: Route; children: ReactNode }) {
   const { brand } = useApp();
@@ -61,6 +61,7 @@ export function PublicFrame({ route, children }: { route: Route; children: React
             </Link>
             <nav className="st-nav" id="site-nav" aria-label="Main" data-open={open}>
               {site.training && link("/training", "training", "Training")}
+              {link("/benchmarks", "benchmarks", "AI Benchmarks")}
               {link("/app", "app", "Download")}
               {site.partners && link("/partners", "partners", "For communities")}
               {link("/sign-in", "sign-in", "Sign in")}
@@ -86,6 +87,7 @@ export function PublicFrame({ route, children }: { route: Route; children: React
                 <h2>Product</h2>
                 <Link to="/chart">Charts</Link>
                 <Link to="/paper">Practice account</Link>
+                <Link to="/benchmarks">AI Benchmarks</Link>
                 <Link to="/app">Download</Link>
               </div>
               {site.training && (

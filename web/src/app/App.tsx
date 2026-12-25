@@ -53,6 +53,9 @@ const ChartPopoutPage = lazy(() =>
 const MarketsPage = lazy(() =>
   import("../pages/markets").then((m) => ({ default: m.MarketsPage })),
 );
+const BenchmarksPage = lazy(() =>
+  import("../pages/benchmarks").then((m) => ({ default: m.BenchmarksPage })),
+);
 const TradingPage = lazy(() =>
   import("../pages/trading").then((m) => ({ default: m.TradingPage })),
 );
@@ -212,6 +215,12 @@ function MemberContent({ route, appearance }: { route: Route; appearance: ReactN
       return (
         <Suspense fallback={<Loading what="markets" />}>
           <MarketsPage />
+        </Suspense>
+      );
+    case "benchmarks":
+      return (
+        <Suspense fallback={<Loading what="AI benchmarks" />}>
+          <BenchmarksPage />
         </Suspense>
       );
     case "app":

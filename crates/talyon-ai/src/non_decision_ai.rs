@@ -434,15 +434,31 @@ pub fn score_news_pulse(model: Option<&CompactMlpModel>, headline: &str) -> News
         .filter(|t| !t.is_empty())
         .map(ToString::to_string)
         .collect();
+    // Contrast-clause weighting (NewsPulse v2): financial headlines often bury guidance cuts,
+    // CFO exits, or dilutive offerings AFTER a positive opener ("beats EPS... but slashes outlook").
+    let pivot_words = [
+        "but", "however", "yet", "although", "slashes", "slashed", "cuts", "cut",
+        "warns", "warning", "resigns", "resigned", "dilutive", "convertible", "misses", "missed",
+    ];
+    let mut after_pivot = false;
     let mut v = vec![0.0f64; buckets];
     for t in &toks {
+        if pivot_words.contains(&t.as_str()) {
+            after_pivot = true;
+        }
+        let w = if after_pivot { 2.2 } else { 1.0 };
         let idx = (fnv1a_32(t) as usize) % buckets;
-        v[idx] += 1.0;
+        v[idx] += w;
     }
-    for w in toks.windows(2) {
-        let bg = format!("{}_{}", w[0], w[1]);
+    after_pivot = false;
+    for win in toks.windows(2) {
+        if pivot_words.contains(&win[0].as_str()) || pivot_words.contains(&win[1].as_str()) {
+            after_pivot = true;
+        }
+        let w = if after_pivot { 2.5 } else { 1.25 };
+        let bg = format!("{}_{}", win[0], win[1]);
         let idx = (fnv1a_32(&bg) as usize) % buckets;
-        v[idx] += 1.25;
+        v[idx] += w;
     }
     let norm = v.iter().map(|x| x * x).sum::<f64>().sqrt() + 1e-6;
     for x in &mut v {

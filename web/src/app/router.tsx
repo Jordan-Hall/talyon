@@ -19,6 +19,7 @@ export type Route =
   | { page: "channel"; id: number }
   | { page: "chart" }
   | { page: "markets" }
+  | { page: "benchmarks" }
   | { page: "app" }
   | { page: "security" }
   | { page: "profile" }
@@ -86,6 +87,7 @@ export const FIXED: Record<string, Route> = {
   "/channels": { page: "redirect", to: "/signals/performance" },
   "/chart": { page: "chart" },
   "/markets": { page: "markets" },
+  "/benchmarks": { page: "benchmarks" },
   "/app": { page: "app" },
   "/account": { page: "redirect", to: "/settings/accounts" },
   "/account/security": { page: "security" },

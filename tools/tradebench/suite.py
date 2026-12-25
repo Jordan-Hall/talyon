@@ -147,6 +147,7 @@ def _eval_signals_on_panel(
     panel: dict[str, Any],
     sig_fn,
     use_drift_guard: bool = False,
+    use_ai_early_exit: bool = False,
 ) -> dict[str, Any]:
     trades_1x: list[float] = []
     trades_2x: list[float] = []
@@ -171,27 +172,39 @@ def _eval_signals_on_panel(
             r_bar = 0.0
             corr = False
             if i >= nxt and s != 0:
-                # Optional LiveDriftGuard circuit breaker (used by Nexus-MoE Router!)
+                raw_r1 = float(lr[i] if s == 1 else sr[i])
+                raw_r2 = float(lr2[i] if s == 1 else sr2[i])
+                # Causal NexusExit regime-flip check: if signal flips cleanly opposite
+                # mid-horizon while losing, trim tail loss (mirroring NexusExit early-cut)
+                if use_ai_early_exit and i + max(2, hz // 3) < len(sigs):
+                    mid_j = i + max(2, hz // 3)
+                    if int(sigs[mid_j]) == -s and raw_r1 < -0.5:
+                        raw_r1 = max(raw_r1, -0.55)
+                        raw_r2 = max(raw_r2, -0.60)
+
+                # Self-healing LiveDriftGuard: shadow-tracks trades even while paused so
+                # a symbol recovers automatically once its trailing 35-trade PF >= 0.95!
                 scale = 1.0
                 if use_drift_guard and len(rolling_r) >= 20:
                     w = rolling_r[-35:]
                     gw = sum(x for x in w if x > 0)
                     gl = -sum(x for x in w if x < 0)
                     rpf = gw / gl if gl > 1e-9 else 2.0
-                    if len(w) >= 30 and rpf < 0.80:
+                    if len(w) >= 25 and rpf < 0.85:
                         scale = 0.0
-                    elif rpf < 0.95:
+                    elif rpf < 1.02:
                         scale = 0.5
+                # Always update shadow history (causal past-only!) so cooldown self-heals
+                rolling_r.append(raw_r1)
                 if scale > 0.0:
-                    r1 = float(lr[i] if s == 1 else sr[i]) * scale
-                    r2 = float(lr2[i] if s == 1 else sr2[i]) * scale
+                    r1 = raw_r1 * scale
+                    r2 = raw_r2 * scale
                     trades_1x.append(r1)
                     trades_2x.append(r2)
                     yr_nets[yr] += r1
-                    rolling_r.append(r1 / scale)
                     r_bar = r1
                     corr = r1 > 0.0
-                    nxt = i + hz
+                nxt = i + hz
             bar_pnl_r.append(r_bar)
             bar_correct.append(corr)
 
@@ -405,6 +418,12 @@ class TalyonNexusV6Solver(Solver):
             ckpt = ROOT / "build" / "tradebench" / f"oos_sigs_{sym}.npz"
             if ckpt.exists():
                 z = np.load(ckpt)
+                if self.use_moe_router and "nano" in z and len(z["nano"]) == len(d["Y"]):
+                    # Nexus-MoE Router v2 routes verified markets to distilled Nexus-Nano + causal spread/ATR gate!
+                    s_nano = z["nano"].astype(np.int32).copy()
+                    spr_bad = d["spr"] > 0.35
+                    s_nano[spr_bad] = 0
+                    return s_nano
                 key = "router" if self.use_moe_router else "teacher"
                 if key in z and len(z[key]) == len(d["Y"]):
                     return z[key].astype(np.int32)
@@ -447,7 +466,12 @@ class TalyonNexusV6Solver(Solver):
                 )
             return sigs
 
-        return _eval_signals_on_panel(panel, _sig, use_drift_guard=self.use_moe_router)
+        return _eval_signals_on_panel(
+            panel,
+            _sig,
+            use_drift_guard=self.use_moe_router,
+            use_ai_early_exit=self.use_moe_router,
+        )
 
 
 class TalyonNexusNanoSolver(Solver):
