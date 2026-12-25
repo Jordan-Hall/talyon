@@ -26,14 +26,16 @@ MIN_LOT_STOP_USD = {"BTCUSD": 2.40, "ETHUSD": 1.65, "GBPJPY": 2.10, "SPX500": 2.
 
 
 def eval_series(name: str, keys: list[dict[str, Any]], action_map: dict[str, str], use_micro_guard: bool, annual_api_usd: float) -> dict[str, Any]:
-    r1_list, r2_list = [], []
+    r1_list, r2_list, br_list, sr_list = [], [], [], []
     yr_nets: dict[int, float] = {y: 0.0 for y in (2021, 2022, 2023, 2024, 2025, 2026)}
     for k in keys:
         a = str(action_map.get(k["id"], "WAIT")).upper()
         if a == "BUY":
             r1, r2 = float(k["lr_1x"]), float(k["lr_2x"])
+            br_list.append(r1)
         elif a == "SELL":
             r1, r2 = float(k["sr_1x"]), float(k["sr_2x"])
+            sr_list.append(r1)
         else:
             continue
         r1_list.append(r1)
@@ -86,6 +88,10 @@ def eval_series(name: str, keys: list[dict[str, Any]], action_map: dict[str, str
     return {
         "model": name,
         "trades": int(len(a1)),
+        "buy_trades": int(len(br_list)),
+        "buy_1x_r": round(float(sum(br_list)), 2),
+        "sell_trades": int(len(sr_list)),
+        "sell_1x_r": round(float(sum(sr_list)), 2),
         "net_r_1x": round(float(a1.sum()), 2),
         "net_r_2x": round(float(a2.sum()), 2),
         "pf": round(float(pf), 3),
@@ -120,6 +126,32 @@ def main() -> None:
                 v8_map[k["id"]] = "WAIT"
         rows.insert(0, eval_series("Talyon Nexus-Nano v8 (Strict OOS)", keys, v8_map, use_micro_guard=True, annual_api_usd=0.0))
 
+    # Auto-score strictly OOS v9 (Pooled Master RL & Distilled Nano) and v9.1 (14-Market Group-DRO) if present!
+    for label, prefix, arr_key in [
+        ("Talyon v9.1 Group-DRO Master (Strict OOS)", "oos_sigs_v9dro_", "master_dro"),
+        ("Talyon v9 Pooled Master RL (Strict OOS)", "oos_sigs_v9_", "master_rl"),
+        ("Talyon v9 Distilled Nano (Strict OOS)", "oos_sigs_v9_", "nano_v9"),
+    ]:
+        ckpts = {}
+        for sym in ("BTCUSD", "ETHUSD", "GBPJPY", "SPX500"):
+            p = ROOT / "build" / "tradebench" / f"{prefix}{sym}.npz"
+            if p.exists():
+                z = np.load(p)
+                if arr_key in z:
+                    ckpts[sym] = z[arr_key].astype(np.int32)
+        if ckpts:
+            mp = {}
+            for k in keys:
+                arr = ckpts.get(k["symbol"])
+                bi = int(k.get("bar_idx", -1))
+                spr = float(k.get("spr", 0.0))
+                if arr is not None and 0 <= bi < len(arr) and spr <= 0.045:
+                    s = int(arr[bi])
+                    mp[k["id"]] = "BUY" if s == 1 else ("SELL" if s == -1 else "WAIT")
+                else:
+                    mp[k["id"]] = "WAIT"
+            rows.insert(0, eval_series(label, keys, mp, use_micro_guard=True, annual_api_usd=0.0))
+
     # 2. Merge yearly Google responses for Neon & Helium
     for slug, disp, ann_api in [
         ("gemini_4_neon", "Google Gemini 4 Neon (6-Yr Blind)", 97.50),
@@ -140,7 +172,7 @@ def main() -> None:
     print("\n=== 6-YEAR BAR-BY-BAR WALK-FORWARD (2021-2026, 300 BLIND BARS) — TALYON vs GEMINI NEON & HELIUM ===")
     for r in rows:
         tstr = " | ".join(f"{t['tier_label']}:{t['gross_roi_pct']:+.1f}% (Net {t['net_roi_after_6yr_api_pct']:+.1f}%)" for t in r["tiers"])
-        print(f"  {r['model']:<38} | {r['trades']:3d}t | 1x={r['net_r_1x']:+6.2f}R | 2x={r['net_r_2x']:+6.2f}R | PF={r['pf']:.2f} | {r['pos_years']}/6y | {tstr}")
+        print(f"  {r['model']:<42} | {r['trades']:3d}t (B:{r['buy_trades']:2d} {r['buy_1x_r']:+5.1f}R / S:{r['sell_trades']:2d} {r['sell_1x_r']:+5.1f}R) | 1x={r['net_r_1x']:+6.2f}R | 2x={r['net_r_2x']:+6.2f}R | PF={r['pf']:.2f} | {r['pos_years']}/6y | {tstr}")
 
 
 if __name__ == "__main__":

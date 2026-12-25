@@ -1,4 +1,4 @@
-﻿{
+{
   "version": "talyon-ai-v8-open-2026-12",
   "router": "/models/nexus_router.json",
   "trade_lm": "/models/trade_lm.json",
