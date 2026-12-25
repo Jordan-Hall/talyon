@@ -211,10 +211,10 @@ def main() -> None:
         <section class="post-card" id="{p['id']}">
           <div class="post-head">
             <div>
-              <div class="post-title" style="color:{p['color']}">{html.escape(p['platform'])}</div>
+              <div class="post-title pt-{p['id']}">{html.escape(p['platform'])}</div>
               <div class="post-sub">{html.escape(p['badge'])} · <span class="mono">{html.escape(p['assets'])}</span></div>
             </div>
-            <button class="copy-btn" onclick="copyText('{p['id']}', this)">Copy Post</button>
+            <button class="copy-btn" type="button" data-copy-target="copy_{p['id']}">Copy Post</button>
           </div>
           <pre class="post-body" id="copy_{p['id']}">{escaped}</pre>
         </section>""")
@@ -233,7 +233,69 @@ def main() -> None:
         ("04_real_broker_margin_guard.png", "X Card 4 · Margin Guard OFF vs ON"),
     ]
 
-    def _build_html(asset_prefix: str) -> str:
+    css_text = """
+:root { --bg:#06090E; --card:#0D121C; --bdr:#1E2A3D; --txt:#F1F5F9; --mut:#94A3B8; --gold:#D9A441; --pos:#10B981; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { background:var(--bg); color:var(--txt); font-family:'Inter',-apple-system,Segoe UI,Roboto,sans-serif; line-height:1.55; padding:32px 24px 80px; }
+.wrap { max-width:1240px; margin:0 auto; }
+header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:20px; border-bottom:1px solid var(--bdr); padding-bottom:24px; margin-bottom:32px; }
+.hdr-actions { display:flex; gap:10px; flex-wrap:wrap; }
+.gold { color:var(--gold); }
+.pos { color:var(--pos); font-weight:700; }
+h1 { font-size:34px; font-weight:800; letter-spacing:-0.03em; }
+h2 { font-size:22px; font-weight:800; margin:38px 0 14px; letter-spacing:-0.02em; }
+.lead { color:var(--mut); font-size:16px; margin-top:6px; max-width:780px; }
+.mono { font-family:ui-monospace,'JetBrains Mono',Consolas,monospace; font-size:12.5px; }
+.video-box { background:var(--card); border:1px solid var(--bdr); border-radius:20px; padding:24px; margin-bottom:32px; }
+.video-head { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; }
+.video-title { font-size:20px; font-weight:800; }
+.video-sub { font-size:13.5px; color:var(--mut); }
+video { width:100%; max-height:620px; border-radius:14px; background:#000; display:block; margin-top:14px; border:1px solid #26354D; }
+.btn { display:inline-flex; align-items:center; gap:8px; background:var(--gold); color:#06090E; font-weight:800; padding:10px 18px; border-radius:10px; text-decoration:none; font-size:14px; }
+.btn-ghost { background:transparent; color:var(--txt); border:1px solid var(--bdr); }
+.nav-pills { display:flex; flex-wrap:wrap; gap:8px; margin:18px 0 26px; }
+.nav-pills a { color:#CBD5E1; background:#0F172A; border:1px solid var(--bdr); padding:7px 14px; border-radius:999px; text-decoration:none; font-size:13px; font-weight:700; }
+.nav-pills a:hover { border-color:var(--gold); color:var(--gold); }
+.gal { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:16px; margin-bottom:24px; }
+.gal.wide-grid { grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); }
+.img-tile { display:block; background:var(--card); border:1px solid var(--bdr); border-radius:14px; overflow:hidden; text-decoration:none; color:var(--txt); transition:transform .15s, border-color .15s; }
+.img-tile:hover { transform:translateY(-2px); border-color:var(--gold); }
+.img-tile img { width:100%; display:block; aspect-ratio:1/1; object-fit:cover; }
+.img-tile.wide img { aspect-ratio:16/9; }
+.img-cap { padding:10px 12px; font-size:13px; font-weight:700; display:flex; justify-content:space-between; align-items:center; }
+.img-cap span { color:var(--gold); font-family:monospace; font-size:12px; }
+.post-card { background:var(--card); border:1px solid var(--bdr); border-radius:18px; padding:22px 24px; margin-bottom:18px; }
+.post-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:14px; }
+.post-title { font-size:18px; font-weight:800; color:var(--gold); }
+.pt-facebook { color:#60A5FA; }
+.pt-linkedin { color:#38BDF8; }
+.pt-short_video_caption { color:#10B981; }
+.pt-hn_reddit { color:#F59E0B; }
+.post-sub { font-size:13px; color:var(--mut); margin-top:3px; }
+.copy-btn { background:#162235; color:#F8FAFC; border:1px solid #334155; padding:8px 16px; border-radius:10px; font-weight:700; cursor:pointer; font-size:13.5px; }
+.copy-btn:hover { border-color:var(--gold); color:var(--gold); }
+.copy-btn.ok { background:rgba(16,185,129,0.2); border-color:var(--pos); color:var(--pos); }
+.post-body { white-space:pre-wrap; word-wrap:break-word; font-family:inherit; font-size:14.5px; color:#E2E8F0; background:#080C14; border:1px solid #182234; border-radius:12px; padding:16px 18px; line-height:1.58; }
+footer { margin-top:40px; border-top:1px solid var(--bdr); padding-top:18px; font-size:12.5px; color:#64748B; }
+""".strip()
+
+    js_text = """
+document.addEventListener('click', function (ev) {
+  const btn = ev.target.closest('.copy-btn');
+  if (!btn) return;
+  const targetId = btn.getAttribute('data-copy-target');
+  const el = targetId ? document.getElementById(targetId) : null;
+  if (!el) return;
+  navigator.clipboard.writeText(el.innerText).then(function () {
+    const orig = btn.innerText;
+    btn.innerText = 'Copied ✓';
+    btn.classList.add('ok');
+    setTimeout(function () { btn.innerText = orig; btn.classList.remove('ok'); }, 1800);
+  });
+});
+""".strip()
+
+    def _build_html(asset_prefix: str, external_csp: bool) -> str:
         fb_gal = "".join(
             f'<a class="img-tile" href="{asset_prefix}cards/facebook_carousel/{fn}" download="{fn}" target="_blank">'
             f'<img src="{asset_prefix}cards/facebook_carousel/{fn}" alt="{lbl}" loading="lazy"/>'
@@ -246,63 +308,38 @@ def main() -> None:
             f'<div class="img-cap">{lbl} <span>↓ PNG</span></div></a>'
             for fn, lbl in x_imgs
         )
+        head_assets = (
+            '<link rel="stylesheet" href="/benchmarks/social-hub.css"/>'
+            if external_csp else f"<style>{css_text}</style>"
+        )
+        foot_script = (
+            '<script src="/benchmarks/social-hub.js" defer></script>'
+            if external_csp else f"<script>{js_text}</script>"
+        )
         return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>Talyon-TradeBench v1.0 — All-in-One Social Launch Hub</title>
-<style>
-  :root {{ --bg:#06090E; --card:#0D121C; --bdr:#1E2A3D; --txt:#F1F5F9; --mut:#94A3B8; --gold:#D9A441; --pos:#10B981; }}
-  * {{ box-sizing:border-box; margin:0; padding:0; }}
-  body {{ background:var(--bg); color:var(--txt); font-family:'Inter',-apple-system,Segoe UI,Roboto,sans-serif; line-height:1.55; padding:32px 24px 80px; }}
-  .wrap {{ max-width:1240px; margin:0 auto; }}
-  header {{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:20px; border-bottom:1px solid var(--bdr); padding-bottom:24px; margin-bottom:32px; }}
-  h1 {{ font-size:34px; font-weight:800; letter-spacing:-0.03em; }}
-  h2 {{ font-size:22px; font-weight:800; margin:38px 0 14px; letter-spacing:-0.02em; }}
-  .lead {{ color:var(--mut); font-size:16px; margin-top:6px; max-width:780px; }}
-  .mono {{ font-family:ui-monospace,'JetBrains Mono',Consolas,monospace; font-size:12.5px; }}
-  .video-box {{ background:var(--card); border:1px solid var(--bdr); border-radius:20px; padding:24px; margin-bottom:32px; }}
-  video {{ width:100%; max-height:620px; border-radius:14px; background:#000; display:block; margin-top:14px; border:1px solid #26354D; }}
-  .btn {{ display:inline-flex; align-items:center; gap:8px; background:var(--gold); color:#06090E; font-weight:800; padding:10px 18px; border-radius:10px; text-decoration:none; font-size:14px; }}
-  .btn-ghost {{ background:transparent; color:var(--txt); border:1px solid var(--bdr); }}
-  .nav-pills {{ display:flex; flex-wrap:wrap; gap:8px; margin:18px 0 26px; }}
-  .nav-pills a {{ color:#CBD5E1; background:#0F172A; border:1px solid var(--bdr); padding:7px 14px; border-radius:999px; text-decoration:none; font-size:13px; font-weight:700; }}
-  .nav-pills a:hover {{ border-color:var(--gold); color:var(--gold); }}
-  .gal {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:16px; margin-bottom:24px; }}
-  .gal.wide-grid {{ grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); }}
-  .img-tile {{ display:block; background:var(--card); border:1px solid var(--bdr); border-radius:14px; overflow:hidden; text-decoration:none; color:var(--txt); transition:transform .15s, border-color .15s; }}
-  .img-tile:hover {{ transform:translateY(-2px); border-color:var(--gold); }}
-  .img-tile img {{ width:100%; display:block; aspect-ratio:1/1; object-fit:cover; }}
-  .img-tile.wide img {{ aspect-ratio:16/9; }}
-  .img-cap {{ padding:10px 12px; font-size:13px; font-weight:700; display:flex; justify-content:space-between; align-items:center; }}
-  .img-cap span {{ color:var(--gold); font-family:monospace; font-size:12px; }}
-  .post-card {{ background:var(--card); border:1px solid var(--bdr); border-radius:18px; padding:22px 24px; margin-bottom:18px; }}
-  .post-head {{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:14px; }}
-  .post-title {{ font-size:18px; font-weight:800; }}
-  .post-sub {{ font-size:13px; color:var(--mut); margin-top:3px; }}
-  .copy-btn {{ background:#162235; color:#F8FAFC; border:1px solid #334155; padding:8px 16px; border-radius:10px; font-weight:700; cursor:pointer; font-size:13.5px; }}
-  .copy-btn:hover {{ border-color:var(--gold); color:var(--gold); }}
-  .copy-btn.ok {{ background:rgba(16,185,129,0.2); border-color:var(--pos); color:var(--pos); }}
-  .post-body {{ white-space:pre-wrap; word-wrap:break-word; font-family:inherit; font-size:14.5px; color:#E2E8F0; background:#080C14; border:1px solid #182234; border-radius:12px; padding:16px 18px; line-height:1.58; }}
-  footer {{ margin-top:40px; border-top:1px solid var(--bdr); padding-top:18px; font-size:12.5px; color:#64748B; }}
-</style></head>
+{head_assets}
+</head>
 <body><div class="wrap">
   <header>
     <div>
-      <h1>Talyon-TradeBench v1.0 · <span style="color:var(--gold)">Social Launch Hub</span></h1>
+      <h1>Talyon-TradeBench v1.0 · <span class="gold">Social Launch Hub</span></h1>
       <div class="lead">Every social post (Facebook, X/Twitter 6-post thread, LinkedIn, Reels/Shorts, HN/Reddit), all 9 verified launch graphics, and the 1080p Announcement Video in one place.</div>
     </div>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+    <div class="hdr-actions">
       <a class="btn" href="{asset_prefix}talyon_tradebench_v1_announcement.mp4" download="talyon_tradebench_v1_announcement.mp4">↓ Download 1080p Video (MP4)</a>
       <a class="btn btn-ghost" href="https://jordan-hall.github.io/talyon-tradebench/" target="_blank">Live Leaderboard ↗</a>
     </div>
   </header>
 
   <section class="video-box">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+    <div class="video-head">
       <div>
-        <div style="font-size:20px;font-weight:800;">Official 1080p Keynote Announcement Video</div>
-        <div style="font-size:13.5px;color:var(--mut);">1920×1080 · 30fps H.264 (+faststart) · Studio Neural Voiceover + Ambient Soundtrack · Ready for X, Facebook, LinkedIn &amp; YouTube</div>
+        <div class="video-title">Official 1080p Keynote Announcement Video</div>
+        <div class="video-sub">1920×1080 · 30fps H.264 (+faststart) · Studio Neural Voiceover + Ambient Soundtrack · Ready for X, Facebook, LinkedIn &amp; YouTube</div>
       </div>
-      <span class="mono" style="color:var(--pos);font-weight:700;">talyon_tradebench_v1_announcement.mp4</span>
+      <span class="mono pos">talyon_tradebench_v1_announcement.mp4</span>
     </div>
     <video controls preload="metadata" poster="{asset_prefix}cards/01_tradebench_v1_hero.png">
       <source src="{asset_prefix}talyon_tradebench_v1_announcement.mp4" type="video/mp4"/>
@@ -332,26 +369,16 @@ def main() -> None:
     <strong>Mandatory Risk &amp; AI Honesty Notice:</strong> Trading financial markets carries substantial risk of loss. Simulated, backtested, or out-of-sample benchmark results never guarantee future trading profit. Any AI model can make mistakes or fail during regime shifts, flash crashes, or rollover liquidity gaps. Use strictly at your own risk and verify all code, weights, and metrics independently.
   </footer>
 </div>
-<script>
-function copyText(id, btn) {{
-  const txt = document.getElementById('copy_' + id).innerText;
-  navigator.clipboard.writeText(txt).then(() => {{
-    const orig = btn.innerText;
-    btn.innerText = 'Copied ✓';
-    btn.classList.add('ok');
-    setTimeout(() => {{ btn.innerText = orig; btn.classList.remove('ok'); }}, 1800);
-  }});
-}}
-</script>
+{foot_script}
 </body></html>"""
 
     OUT_DOC.parent.mkdir(parents=True, exist_ok=True)
     OUT_WEB.parent.mkdir(parents=True, exist_ok=True)
-    # Local docs/releases/social_launch_hub.html references relative social_cards/
-    OUT_DOC.write_text(_build_html("social_cards/").replace("social_cards/cards/", "social_cards/"), encoding="utf-8")
-    # Web public/benchmarks/social-hub.html references /benchmarks/
-    OUT_WEB.write_text(_build_html("/benchmarks/"), encoding="utf-8")
-    print(f"SOCIAL_HUB_OK -> {OUT_DOC} & {OUT_WEB}")
+    OUT_DOC.write_text(_build_html("social_cards/", external_csp=False).replace("social_cards/cards/", "social_cards/"), encoding="utf-8")
+    (OUT_WEB.parent / "social-hub.css").write_text(css_text, encoding="utf-8")
+    (OUT_WEB.parent / "social-hub.js").write_text(js_text, encoding="utf-8")
+    OUT_WEB.write_text(_build_html("/benchmarks/", external_csp=True), encoding="utf-8")
+    print(f"SOCIAL_HUB_OK (CSP-clean) -> {OUT_DOC} & {OUT_WEB}")
 
 
 if __name__ == "__main__":
