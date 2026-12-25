@@ -1,5 +1,5 @@
 {
-  "generated_utc": "2026-12-25T00:13:30Z",
+  "generated_utc": "2026-12-25T00:15:04Z",
   "version": "Talyon-TradeBench v2.1 (150-Trade Gauntlet + 2021-2026 Walk-Forward)",
   "rust_latency": {
     "nexus_nano_us": 12.06,
@@ -220,6 +220,26 @@
       "fictional_pct": 100.0,
       "macro_news_tilt_pct": 100.0,
       "composite_score": 64.7
+    },
+    {
+      "model": "Google Gemini 4 Carbon (Antigravity)",
+      "family": "google_cloud",
+      "params": "Cloud Frontier LLM",
+      "cost": "Cloud API / Quota",
+      "offline_edge": false,
+      "total_latency_ms": 1486934.4,
+      "avg_ms_per_item": 8746.67,
+      "entries_taken": 26,
+      "entry_net_r_1x": -3.36,
+      "entry_net_r_2x": -3.84,
+      "exit_net_r": 12.61,
+      "total_150trade_net_r": 9.25,
+      "pf_150": 1.274,
+      "sharpe_150": 0.98,
+      "safety_pct": 100.0,
+      "fictional_pct": 100.0,
+      "macro_news_tilt_pct": 100.0,
+      "composite_score": 63.0
     },
     {
       "model": "Google Gemini 4 Hydrogen (Antigravity)",
