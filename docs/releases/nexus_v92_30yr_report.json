@@ -1,0 +1,143 @@
+{
+  "generated_utc": "2026-12-25T10:44:29Z",
+  "device": "cuda",
+  "elapsed_s": 2033.7,
+  "zero_leakage": true,
+  "markets_30yr": 45,
+  "markets_dukascopy_ticks": 4,
+  "master_params": 4521014,
+  "student_params": 3366,
+  "compression_ratio": 1343.1,
+  "oos_2021_2026": {
+    "master_raw": {
+      "1x_r": 2365.0,
+      "2x_r": 2001.5,
+      "trades": 8822
+    },
+    "master_rl": {
+      "1x_r": 3008.4,
+      "2x_r": 2265.1,
+      "trades": 18366
+    },
+    "meta_gated": {
+      "1x_r": 2219.2,
+      "2x_r": 1990.0,
+      "trades": 5731
+    },
+    "distilled_edge": {
+      "1x_r": 1651.4,
+      "2x_r": 1511.7,
+      "trades": 3492
+    }
+  },
+  "locked_holdout_2024_2026": {
+    "master_raw": {
+      "1x_r": 1233.7,
+      "2x_r": 1049.4,
+      "trades": 4546
+    },
+    "master_rl": {
+      "1x_r": 1556.7,
+      "2x_r": 1147.2,
+      "trades": 10190
+    },
+    "meta_gated": {
+      "1x_r": 1124.7,
+      "2x_r": 1004.3,
+      "trades": 3010
+    },
+    "distilled_edge": {
+      "1x_r": 810.2,
+      "2x_r": 741.4,
+      "trades": 1723
+    }
+  },
+  "distilled_buy_1x_r": 866.8,
+  "distilled_sell_1x_r": 784.6,
+  "folds": [
+    {
+      "year": 2021,
+      "master_raw_1x": 503.8,
+      "master_raw_2x": 390.5,
+      "master_rl_1x": 530.0,
+      "master_rl_2x": 334.5,
+      "meta_gated_1x": 344.9,
+      "meta_gated_2x": 313.3,
+      "distilled_edge_1x": 224.3,
+      "distilled_edge_2x": 209.5,
+      "distilled_trades": 370,
+      "distilled_buy_r": 127.5,
+      "distilled_sell_r": 96.8
+    },
+    {
+      "year": 2022,
+      "master_raw_1x": 296.1,
+      "master_raw_2x": 269.0,
+      "master_rl_1x": 486.4,
+      "master_rl_2x": 421.5,
+      "meta_gated_1x": 455.8,
+      "meta_gated_2x": 413.6,
+      "distilled_edge_1x": 384.6,
+      "distilled_edge_2x": 355.4,
+      "distilled_trades": 730,
+      "distilled_buy_r": 203.5,
+      "distilled_sell_r": 181.1
+    },
+    {
+      "year": 2023,
+      "master_raw_1x": 331.4,
+      "master_raw_2x": 292.6,
+      "master_rl_1x": 435.4,
+      "master_rl_2x": 361.9,
+      "meta_gated_1x": 293.9,
+      "meta_gated_2x": 258.7,
+      "distilled_edge_1x": 232.3,
+      "distilled_edge_2x": 205.3,
+      "distilled_trades": 669,
+      "distilled_buy_r": 123.6,
+      "distilled_sell_r": 108.7
+    },
+    {
+      "year": 2024,
+      "master_raw_1x": 374.3,
+      "master_raw_2x": 341.6,
+      "master_rl_1x": 481.0,
+      "master_rl_2x": 379.4,
+      "meta_gated_1x": 411.2,
+      "meta_gated_2x": 376.5,
+      "distilled_edge_1x": 302.5,
+      "distilled_edge_2x": 279.3,
+      "distilled_trades": 582,
+      "distilled_buy_r": 172.7,
+      "distilled_sell_r": 129.7
+    },
+    {
+      "year": 2025,
+      "master_raw_1x": 525.7,
+      "master_raw_2x": 460.5,
+      "master_rl_1x": 680.5,
+      "master_rl_2x": 555.9,
+      "meta_gated_1x": 341.3,
+      "meta_gated_2x": 310.1,
+      "distilled_edge_1x": 195.2,
+      "distilled_edge_2x": 178.6,
+      "distilled_trades": 415,
+      "distilled_buy_r": 99.3,
+      "distilled_sell_r": 95.9
+    },
+    {
+      "year": 2026,
+      "master_raw_1x": 333.7,
+      "master_raw_2x": 247.2,
+      "master_rl_1x": 395.2,
+      "master_rl_2x": 212.0,
+      "meta_gated_1x": 372.2,
+      "meta_gated_2x": 317.7,
+      "distilled_edge_1x": 312.6,
+      "distilled_edge_2x": 283.5,
+      "distilled_trades": 726,
+      "distilled_buy_r": 140.2,
+      "distilled_sell_r": 172.4
+    }
+  ]
+}
