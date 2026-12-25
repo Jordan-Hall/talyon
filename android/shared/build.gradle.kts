@@ -222,7 +222,7 @@ android {
 val edgeModelsAssetsDir = layout.buildDirectory.dir("generated/edgeModelsAssets")
 val stageEdgeAiModels = tasks.register<Sync>("stageEdgeAiModels") {
     group = "build"
-    description = "Bundle verified Nexus-MoE + TradeLM v5 models from web/public/models into Android assets/models"
+    description = "Bundle verified Nexus v9.2, Nexus-MoE, Non-Decision AI, and TradeLM v9.2 models from web/public/models into Android assets/models"
     from(rootProject.file("../web/public/models"))
     into(edgeModelsAssetsDir.map { it.dir("models") })
 }
