@@ -155,8 +155,28 @@ describe("talyon-ai unified facade", () => {
     expect(blocked.action).toBe("WAIT");
   });
 
-  it("calls read-only Hub POST /v1/ai/route when signed in without local bars", async () => {
+  it("defaults to 100% on-device local WASM by hydrating OHLCV bars and calls Hub /v1/ai/route only when preferLocal is false", async () => {
     const hub = new Hub("tfg");
+    const sampleBars = Array.from({ length: 65 }, (_, i) => ({
+      time: 1730000000 + i * 900,
+      open: 2600 + i,
+      high: 2605 + i,
+      low: 2595 + i,
+      close: 2602 + i,
+      volume: 100,
+    }));
+    const barsSpy = vi.spyOn(hub, "bars").mockResolvedValue(sampleBars as never);
+    const localRes = await askTalyonAi({
+      hub,
+      signedIn: true,
+      prompt: "Check gold setup",
+      account: { equity: 10000, freeMargin: 9200 },
+    });
+    expect(barsSpy).toHaveBeenCalledWith("XAUUSD", "M15", 240);
+    expect(localRes.source).toBe("on-device-wasm");
+    expect(localRes.symbol).toBe("XAUUSD");
+    expect(localRes.levels?.entry).toBeGreaterThan(2600);
+
     const stubResponse = {
       source: "hub-route" as const,
       latency_ms: 28,
@@ -189,6 +209,7 @@ describe("talyon-ai unified facade", () => {
     const res = await askTalyonAi({
       hub,
       signedIn: true,
+      preferLocal: false,
       prompt: "Check gold setup",
       account: { equity: 10000, freeMargin: 9200 },
     });

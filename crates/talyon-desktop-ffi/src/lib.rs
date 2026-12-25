@@ -2252,3 +2252,25 @@ pub extern "C" fn gd_desktop_apply_update(
         }
     }
 }
+
+/// Unified pure-Rust on-device Edge AI entrypoint for Desktop apps (Nexus-MoE Router,
+/// Nexus v9.2/v10, 5 Non-Decision AI guards, TradeLM INT8 BPE). Runs 100% locally.
+#[no_mangle]
+pub extern "C" fn gd_edge_ai(input_json: *const c_char) -> *mut c_char {
+    clear_error();
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        let req = read_c(input_json)?;
+        Ok(talyon_core::edge_ai::evaluate_edge_ai(&req))
+    }));
+    match res {
+        Ok(Ok(s)) => into_c(s),
+        Ok(Err(e)) => {
+            set_error(e);
+            std::ptr::null_mut()
+        }
+        Err(_) => {
+            set_error("panic in gd_edge_ai");
+            std::ptr::null_mut()
+        }
+    }
+}

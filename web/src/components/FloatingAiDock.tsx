@@ -84,6 +84,7 @@ export function FloatingAiDock({ route }: { route: Route }) {
   const [edgeVersion, setEdgeVersion] = useState<string>("v9.2");
   const [symbol, setSymbol] = useState<string>(readInitialSymbol);
   const [timeframe, setTimeframe] = useState<string>("M15");
+  const [engineMode, setEngineMode] = useState<"local" | "hub">("local");
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -158,7 +159,7 @@ export function FloatingAiDock({ route }: { route: Route }) {
           timeframe: activeTf,
           ...(opts.prompt ? { prompt: opts.prompt } : {}),
           ...(opts.headline ? { headline: opts.headline } : {}),
-          ...(opts.preferLocal ? { preferLocal: true } : {}),
+          preferLocal: opts.preferLocal ?? engineMode === "local",
           account: {
             equity: live?.equity ?? null,
             freeMargin:
@@ -180,7 +181,7 @@ export function FloatingAiDock({ route }: { route: Route }) {
         setBusy(false);
       }
     },
-    [hub, user, symbol, timeframe, live],
+    [hub, user, symbol, timeframe, engineMode, live],
   );
 
   const onSubmit = (e: FormEvent) => {
@@ -269,6 +270,28 @@ export function FloatingAiDock({ route }: { route: Route }) {
                   </button>
                 ))}
               </div>
+              <div className="ai-tf-group" role="group" aria-label="AI execution mode">
+                <button
+                  type="button"
+                  className={`ai-tf-btn${engineMode === "local" ? " is-active" : ""}`}
+                  aria-pressed={engineMode === "local"}
+                  title="Run all AI models 100% locally on your device in WebAssembly"
+                  onClick={() => setEngineMode("local")}
+                >
+                  Local
+                </button>
+                {user && (
+                  <button
+                    type="button"
+                    className={`ai-tf-btn${engineMode === "hub" ? " is-active" : ""}`}
+                    aria-pressed={engineMode === "hub"}
+                    title="Route via Hub server with live news calendar hold"
+                    onClick={() => setEngineMode("hub")}
+                  >
+                    Hub
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="ai-quick-row" role="group" aria-label="Quick AI actions">
@@ -337,7 +360,7 @@ export function FloatingAiDock({ route }: { route: Route }) {
                       {actionGlyph(latest.action)} · {Math.round(latest.confidence * 100)}%
                     </span>
                     <span className="ai-meta-line">
-                      {latest.source === "on-device-wasm" ? "On-device WASM" : "Hub Route"} · {latest.latency_ms} ms
+                      {latest.source === "on-device-wasm" ? "On-device Local" : "Hub Route"} · {latest.latency_ms} ms
                     </span>
                   </div>
 

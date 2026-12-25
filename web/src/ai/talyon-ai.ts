@@ -175,6 +175,44 @@ export function computeLocalMarginGuard(params: {
 let prewarmTask: Promise<EdgeAiBootReport | null> | null = null;
 let cachedVersion = "talyon-ai-v9.2";
 
+const BAR_CACHE_TTL_MS = 15_000;
+const barCache = new Map<string, { at: number; bars: EdgeAiBar[] }>();
+
+/** Hydrate closed OHLCV bars for local on-device WASM inference (short 15s memory cache). */
+async function fetchBarsForLocalAi(hub: Hub, signedIn: boolean, symbol: string, tf: string): Promise<EdgeAiBar[]> {
+  const key = `${symbol}:${tf}`;
+  const hit = barCache.get(key);
+  if (hit && Date.now() - hit.at < BAR_CACHE_TTL_MS && hit.bars.length >= 60) {
+    return hit.bars;
+  }
+  const mapBars = (rows: Array<{ time: number; open: number; high: number; low: number; close: number; volume?: number }>): EdgeAiBar[] =>
+    rows.map((b) => ({
+      time: b.time,
+      open: b.open,
+      high: b.high,
+      low: b.low,
+      close: b.close,
+      volume: typeof b.volume === "number" && Number.isFinite(b.volume) ? b.volume : 0,
+    }));
+
+  const tryList = signedIn
+    ? [() => hub.bars(symbol, tf, 240), () => hub.publicBars(symbol, tf, 240)]
+    : [() => hub.publicBars(symbol, tf, 240)];
+  for (const load of tryList) {
+    try {
+      const raw = await load();
+      if (Array.isArray(raw) && raw.length >= 60) {
+        const bars = mapBars(raw);
+        barCache.set(key, { at: Date.now(), bars });
+        return bars;
+      }
+    } catch {
+      // Try next bar source or proceed without bars (TradeLM + 5 Non-Decision guards still run locally).
+    }
+  }
+  return [];
+}
+
 /** Pre-warm WASM Edge AI models in the background so opening the floating AI is instant. */
 export function prewarmTalyonAi(): Promise<EdgeAiBootReport | null> {
   if (!prewarmTask) {
@@ -268,6 +306,7 @@ export async function runOnDeviceRoute(input: {
   let exitMode = "hybrid_structure";
   let riskMult = macro?.heat_multiplier ?? 1.0;
   let abstainWeight = 0.0;
+  let localAtr = 0.0;
   const specialists: RoutedAiResponse["specialists"] = [];
 
   if (input.bars && input.bars.length >= 60) {
@@ -296,6 +335,7 @@ export async function runOnDeviceRoute(input: {
     if (routed?.recommended_exit_mode) exitMode = routed.recommended_exit_mode;
     if (typeof routed?.risk_multiplier === "number") riskMult = routed.risk_multiplier;
     if (typeof routed?.abstain_weight === "number") abstainWeight = routed.abstain_weight;
+    if (v9 && Number.isFinite(v9.atr14) && v9.atr14 > 0) localAtr = v9.atr14;
 
     if (routed?.primary_expert === "abstain_cash" && (routed.abstain_weight ?? 0) >= 0.55) {
       action = "WAIT";
@@ -318,6 +358,17 @@ export async function runOnDeviceRoute(input: {
   if (marginGuard.status === "BLOCKED" || tilt?.level?.toLowerCase() === "block") {
     action = "WAIT";
   }
+
+  const lastBar = input.bars && input.bars.length > 0 ? input.bars[input.bars.length - 1] : null;
+  const levels =
+    lastBar && localAtr > 0 && (action === "BUY" || action === "SELL")
+      ? {
+          entry: lastBar.close,
+          stop_loss: action === "BUY" ? lastBar.close - localAtr * 1.2 : lastBar.close + localAtr * 1.2,
+          take_profit: action === "BUY" ? lastBar.close + localAtr * 2.1 : lastBar.close - localAtr * 2.1,
+          rr: 1.75,
+        }
+      : null;
 
   const lmCtx = `symbol ${input.symbol.toLowerCase()} tf ${input.tf.toLowerCase()} track ${input.track} action ${action.toLowerCase()} conf ${Math.round(confidence * 100)}% expert ${primaryExpert.toLowerCase()} regime ${regimeLabel.toLowerCase()} margin ${marginGuard.status.toLowerCase()} tilt ${(tilt?.level ?? "low").toLowerCase()} exec ${(exec?.style ?? "normal").toLowerCase()}`;
   const lmPrompt = input.prompt.trim() || `summarize ${input.symbol} ${input.tf} setup and risk`;
@@ -371,34 +422,46 @@ export async function runOnDeviceRoute(input: {
     explanation,
     answer: explanation,
     bullets,
-    levels: null,
+    levels,
     disclaimer: AI_DISCLAIMER,
   };
 }
 
 /**
  * Single unified entry point for the floating AI drawer and quick actions:
- * - On-device WASM first when >= 60 bars are already loaded or for pure headline/offline queries.
- * - Read-only Hub `POST /v1/ai/route` when signed in and live server-hydrated bars / news hold are needed.
- * - Automatic offline fallback to local WASM `TradeLM` + 5 Non-Decision AI guards.
+ * - **Local On-Device WASM by default (`preferLocal !== false`):** hydrates OHLCV bars locally
+ *   (from chart or `/v1/market/bars` with 15s cache) and runs ALL AI models 100% locally on the
+ *   user's device (`Nexus-MoE Router`, `Nexus v9.2/v10`, 5 Non-Decision AI guards, Margin Shield,
+ *   and `TradeLM` INT8 BPE) with zero server AI compute.
+ * - **Optional Hub `POST /v1/ai/route`:** used when `preferLocal === false` (server news-hold /
+ *   hub route mode) or as an automatic fallback if WASM cannot run.
  */
 export async function askTalyonAi(input: AskTalyonAiInput): Promise<RoutedAiResponse> {
   const prompt = (input.prompt ?? "").trim();
   const symbol = detectSymbolInText(prompt, input.symbol || "XAUUSD");
   const { tf, track } = normalizeTfAndTrack(input.timeframe, prompt);
   const headline = input.headline?.trim() || (looksLikeHeadline(prompt) ? prompt : undefined);
-  const hasLocalBars = Boolean(input.bars && input.bars.length >= 60);
+  const useLocal = input.preferLocal !== false || !input.signedIn || Boolean(input.headline);
 
-  if (input.preferLocal || hasLocalBars || !input.signedIn || Boolean(input.headline)) {
-    return runOnDeviceRoute({
-      symbol,
-      tf,
-      track,
-      prompt,
-      ...(headline ? { headline } : {}),
-      ...(input.bars ? { bars: input.bars } : {}),
-      ...(input.account ? { account: input.account } : {}),
-    });
+  if (useLocal) {
+    try {
+      const bars =
+        input.bars && input.bars.length >= 60
+          ? input.bars
+          : await fetchBarsForLocalAi(input.hub, input.signedIn, symbol, tf);
+      return await runOnDeviceRoute({
+        symbol,
+        tf,
+        track,
+        prompt,
+        ...(headline ? { headline } : {}),
+        ...(bars.length ? { bars } : {}),
+        ...(input.account ? { account: input.account } : {}),
+      });
+    } catch {
+      if (!input.signedIn) throw new Error("Local Edge AI could not run in this browser context.");
+      // Fall through to read-only hub route if WASM fails while signed in.
+    }
   }
 
   const aiApi = new AiDeskApi(input.hub);
@@ -414,7 +477,6 @@ export async function askTalyonAi(input: AskTalyonAiInput): Promise<RoutedAiResp
       ...(typeof input.account?.riskPct === "number" ? { risk_pct: input.account.riskPct } : {}),
     });
   } catch {
-    // Graceful fallback: run on-device WASM guards + TradeLM even if hub is unreachable or pre-route.
     return runOnDeviceRoute({
       symbol,
       tf,

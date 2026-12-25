@@ -28,7 +28,7 @@ const mime = new Map([
   ['.html','text/html'], ['.js','text/javascript'], ['.mjs','text/javascript'], ['.css','text/css'], ['.wasm','application/wasm'],
   ['.svg','image/svg+xml'], ['.png','image/png'], ['.jpg','image/jpeg'], ['.jpeg','image/jpeg'],
   ['.webp','image/webp'], ['.ico','image/x-icon'], ['.woff2','font/woff2'], ['.woff','font/woff'],
-  ['.json','application/json'], ['.webmanifest','application/manifest+json'], ['.txt','text/plain'],
+  ['.json','application/json'], ['.webmanifest','application/manifest+json'], ['.txt','text/plain'], ['.mp4','video/mp4'],
 ]);
 const resources = [];
 async function collect(directory) {
@@ -38,7 +38,12 @@ async function collect(directory) {
     const stat = await lstat(path);
     const canonical = await realpath(path);
     if (stat.isSymbolicLink() || !insideRoot(canonical) || canonical !== path) throw new Error('Links and escaped resources cannot be packaged.');
-    if (stat.isDirectory()) {await collect(path); continue;}
+    if (stat.isDirectory()) {
+      // Skip large public marketing media folders when packaging the installed trading app.
+      if (directory === root && entry.name === 'benchmarks') continue;
+      await collect(path);
+      continue;
+    }
     if (!stat.isFile() || stat.size > 64 * 1024 * 1024) throw new Error('Invalid public resource.');
     const contentType = mime.get(extname(entry.name).toLowerCase());
     if (!contentType) throw new Error('Unsupported public file type: ' + extname(entry.name));
