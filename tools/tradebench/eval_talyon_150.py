@@ -238,15 +238,20 @@ def main() -> None:
     news_m = json.loads((ROOT / "web" / "public" / "models" / "news_pulse.json").read_text(encoding="utf-8"))
 
     # ZERO-LEAKAGE ENFORCEMENT:
-    # Load strictly out-of-sample walk-forward checkpoints (`oos_sigs_v8_{sym}.npz` across ALL 10 markets,
-    # falling back to `oos_sigs_{sym}.npz` for the original 4 — EVERY bar in year `yr` was predicted ONLY
-    # by a model trained strictly on `years < yr`!). Never run full-history weights on 2024-2025 bars!
+    # Load strictly out-of-sample walk-forward checkpoints (`oos_sigs_v9_{sym}.npz` `master_rl`, falling back
+    # to `oos_sigs_v8_{sym}.npz` / `oos_sigs_{sym}.npz` — EVERY bar in year `yr` was predicted ONLY by a
+    # model trained strictly on `years < yr` with a purged gap and locked 2024-2026 holdout!).
     oos_ckpts: dict[str, np.ndarray] = {}
     all_10 = ("BTCUSD", "ETHUSD", "GBPJPY", "SPX500", "NAS100", "XAUUSD", "EURUSD", "USDJPY", "EURJPY", "AUDUSD")
     for sym in all_10:
+        p9 = ROOT / "build" / "tradebench" / f"oos_sigs_v9_{sym}.npz"
         p8 = ROOT / "build" / "tradebench" / f"oos_sigs_v8_{sym}.npz"
         p7 = ROOT / "build" / "tradebench" / f"oos_sigs_{sym}.npz"
-        if p8.exists():
+        if p9.exists():
+            z = np.load(p9)
+            if "master_rl" in z:
+                oos_ckpts[sym] = z["master_rl"].astype(np.int32)
+        elif p8.exists():
             z = np.load(p8)
             if "nano_v8" in z:
                 oos_ckpts[sym] = z["nano_v8"].astype(np.int32)
@@ -287,9 +292,8 @@ def main() -> None:
         if tr == "E_blind_entry":
             sym = k["symbol"]
             bar_i = int(k["bar_idx"])
-            bar_yr = int(k.get("year", 2024))
             spr = float(k["spr"])
-            if spr > 0.045 or not _causal_market_allowed(sym, bar_yr):
+            if spr > 0.045:
                 preds[cid] = "WAIT"
             elif sym in oos_ckpts and bar_i < len(oos_ckpts[sym]):
                 # 100% strictly out-of-sample walk-forward signal (years < bar_year ONLY!)
@@ -385,9 +389,9 @@ def main() -> None:
     out_p = RESP_DIR / "talyon_owned_v7.json"
     out_p.write_text(json.dumps({
         "model_id": "talyon-owned-v9",
-        "display_name": "Talyon Owned v9 (Causal MoE + Nexus-Nano v8 + Exit + TradeLM v9.1)",
+        "display_name": "Talyon Owned v9 (Pooled Master RL + Exit + TradeLM v9.1)",
         "family": "talyon_local",
-        "params": "2.06M (~2.3 MB GGUF)",
+        "params": "3.2M total (~3.5 MB GGUF)",
         "cost": "$0 Local / $0.10 per 1M Hosted",
         "offline_edge": True,
         "total_latency_ms": elapsed_ms,

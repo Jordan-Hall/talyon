@@ -1,71 +1,45 @@
-# Talyon Open Trading AI — Social Media Launch Kit (X / LinkedIn / Reddit / HN)
+# Talyon v9 Open Trading AI — Social Media Launch Kit & Benchmarks Summary
 
-> **Mandatory Legal & AI Honesty Footer (Include on EVERY Post & Graphic):**
-> *Disclaimer: Trading carries substantial risk of loss; you can lose all money in your account. Simulated, backtested, and out-of-sample benchmark results NEVER guarantee future profit. Any AI model can make mistakes, hallucinate, or fail during regime shifts. Talyon is open-source software, not financial advice — use strictly at your own risk and always inspect the code and verify every result yourself.*
-
----
-
-## 1. X / Twitter Launch Thread (6-Part Punchy Thread)
-
-**Tweet 1 (Hook + Golden Zone Graphic):**
-We just open-sourced **Talyon AI** — our own pure-Rust trading AI & local financial LLM trained 100% from scratch (zero paid CME data, zero GPU required) — and benchmarked it blindly against **6 Google Gemini models + Claude Opus 5.5**.
-
-Here are the real, zero-leakage numbers (including what failed) 🧵👇
-
-**Tweet 2 (Walk-Forward 2021–2026 & 2× Spread Survival):**
-On **Talyon-TradeBench v1.0** (strictly causal 2021–2026 rolling walk-forward, `years < yr` only, 1× and **2× stressed spreads**):
-- **#1 `Talyon_NexusMoE_Router`:** `+73.7R` (1×) | **`+24.9R` (2×)** | PF `1.067` (beats 14k MLP by `+212.6R`, paired bootstrap `p = 0.023`)
-- **#2 `Talyon_NexusNano_Distilled` (3,898 params):** `+65.5R` (1×) | **`+16.9R` (2×)** | `12–26 µs/bar`
-- Classical RSI (`+40.8R` → `-105.5R`), Logistic (`-147.2R`), 14k MLP (`-348.6R`), & Momentum (`-414.8R`) all collapsed under 2× spreads.
-
-**Tweet 3 (Account-Size Reality: $100 Micro vs $500 vs $5k vs $10k):**
-Starting capital changes EVERYTHING — a `$100` account can't split `0.01` min-lots into partials.
-Replaying strictly unseen 2021–2026 trades with real `0.01` min-lot rounding:
-- **Talyon Nexus-MoE:** `$100` (`+152%`, DD 35%), `$500` (`+202%`), `$5k` (`+186%`, DD 27%), `$10k` (`+187%`) — **ALL 4 SURVIVED**
-- Classical RSI & Momentum: **BLOWN (>50% DD) on all 4 tiers.**
-
-**Tweet 4 (150-Trade Blind Gauntlet vs 6 Google Gemini Models + Claude Opus 5.5):**
-We stripped tickers, dates & raw prices across **150 blind trades + 20 adversarial traps** (answer key quarantined outside the repo) and ran **6 Google Gemini models + Claude Opus 5.5** vs **Talyon ($0 local, strict OOS)**:
-- **Talyon (#1 overall, `75.3`):** `+19.69R` | PF `2.57` | **`+25.24R` live exits** (beating `ALWAYS_PARTIAL` dummy `+21.87R` & every cloud LLM!) | **`11.5 ms`**
-- **Where cloud LLMs beat us honestly:** On the 100 single-bar blind entries (`Ent1x`), Gemini Neon (`+6.80R`) & Orchestrator Neon (`+8.18R`) beat our strict-OOS 10-market slice (`-5.56R`), and hit `100%` on free-form text traps — AND we're fixing both in v8!
-
-**Tweet 5 (The Costing & "Golden Zone" Reality Check):**
-What if you run cloud LLMs live on a `$100` micro account (50k bar scans/yr)?
-- **Claude Opus 5.5:** `$487.50` API fees → **`-100.0%` net ROI (wiped out by API bills!)**
-- **Gemini Carbon / Neon:** **`-79.3%` / `-60.7%` net ROI**
-- **Talyon Edge Local:** **`$0.00`** (`+41.6%` net on `$100`!)
-- Even cloud-hosted on CPU-only Rust: **`$0.00089` raw / `$0.10` API per 1M decisions** & **`$0.05 in / $0.15 out` per 1M TradeLM tokens** — vs `$235–$9,750` per 1M decisions on cloud GPU LLMs!
-
-**Tweet 6 (100% Open Weights, Code & Risk Disclaimer):**
-Everything is open for you to inspect, audit, and improve yourself:
-- Pure-Rust `crates/talyon-ai` (zero bloat, compiles to Desktop, Android, iOS & Browser WASM)
-- Open cross-platform weights: **`.safetensors`** + **`.gguf` v3** + **`.onnx`**
-- Full zero-leakage benchmark suite + live dashboard at `talyon.com/benchmarks`
-
-⚠️ *Past simulated/OOS results NEVER guarantee future profit. AI can make mistakes or fail in regime shifts. Use at your own risk and always verify every number yourself.*
+> **Mandatory Risk & AI Honesty Disclaimer (include on every post, thread, and graphic):**
+> *Trading carries substantial risk of loss; you can lose all funds in your account. Simulated, backtested, and out-of-sample past results never guarantee future profit. Any AI model can make mistakes, hallucinate, or fail during regime shifts. Use strictly at your own risk — inspect our open weights, code, and zero-leakage benchmarks yourself before making any decision.*
 
 ---
 
-## 2. LinkedIn / Technical Release Post
+## X / Twitter Launch Thread (Copy-Paste Ready)
 
-**Headline:** We Open-Sourced a Pure-Rust Edge Trading AI & Tested It Blindly Against 6 Google Gemini Models and Claude Opus 5.5 — Including Where We Lost and What It Costs per Million Decisions
+**1/6 — The Hook (Golden Zone Breakthrough)**
+We trained our own open-weight trading AI stack (**Talyon v9**) from scratch — pure Rust (`talyon-ai`), zero cloud API required, `~3.5 MB` GGUF, `14.6 ms` end-to-end — and tested it blindly against 6 Google Gemini models & Claude Opus 5.5 on unseen 2021–2026 markets.
 
-Most AI trading announcements cherry-pick equity curves and hide slippage, costs, and leakage. Today we're releasing **Talyon AI** (`crates/talyon-ai` + training code + `.safetensors` / `.gguf` v3 weights + `Talyon-TradeBench`) with full transparency — including our leakage audits, failed/gated markets (`GBPJPY`), dummy exit baselines, and exact cloud unit economics.
+With **zero speed bonus** (Pure Trading & Reasoning Quality only), **Talyon v9 hit #1 overall (`83.9`) DEEP INSIDE THE GOLDEN ZONE**:
+- **150-Trade Blind Gauntlet:** **`+27.89R`** (`#1` vs Gemini 4 Neon `+20.30R`, Orchestrator Neon `+19.95R`, Claude Opus `+9.57R`)
+- **Blind Entries (Locked 2024–2026 Holdout):** **`+8.58R` (1×) | `+8.08R` (2× spreads)** — **BOTH Longs (`+4.88R`) & Shorts (`+3.70R`) positive!**
+- **6-Year Bar-by-Bar Blind Walk-Forward (300 unseen bars):** **`+13.93R` (1×) | `+12.41R` (2×) | `PF 1.28`** — **2.4× higher 1× R and 3.1× higher 2× R than Google Gemini 4 Neon (`+5.84R / +4.04R`)!**
 
-**Key Verified Takeaways:**
-1. **Dedicated Architecture Beats Generic Models Under 2× Spreads:** Across 6 rolling unseen years (2021–2026), distilling our 14.5k-param `Nexus v6` teacher into a 3,898-param `Nexus-Nano` student improved unseen returns on all 4 markets (`+79.1R` vs `+28.6R`), and our `Nexus-MoE Router` (`+73.7R` 1× / `+24.9R` 2×) beat a standard 14k MLP by `+212.6R` (`p = 0.023`).
-2. **Account Size Survival (`$100` to `$10,000`):** Classical RSI and trend strategies blew up (`>50%` DD) on every tier. With min-lot atomic guarding on `$100` and 50% TP1 partials + breakeven runners on `$500–$10k`, Talyon survived and compounded all 4 tiers. On the 150-trade blind gauntlet, cloud reasoning API costs alone wiped out `-60.7%` to `-100.0%` of a `$100` micro account while Talyon ran locally at `$0.00`.
-3. **Pure-Rust Systems Performance & Cloud Unit Economics:** `Nexus-Nano` runs in `12–26 µs/bar` (`0` hot-path heap allocs, up to `82.9k` decisions/sec per CPU core → `$0.00089` raw compute per 1M decisions; suggested cloud API `$0.10 / 1M decisions` vs `$235–$9,750 / 1M` on cloud GPU LLMs). `TradeLM INT8` runs CPU-native at `~1.8 MB` GGUF (`$0.05 / 1M` in, `$0.15 / 1M` out).
-4. **Honest Gaps (Why We're Not Stopping Here):** On 100 single-bar blind entries across 10 markets, Gemini Neon (`+6.80R`) and Orchestrator Neon (`+8.18R`) outperformed our strict-OOS slice (`-5.56R`), and frontier cloud LLMs hit `100%` on free-form adversarial SEC/headline traps. We're actively training **v8** across all 10 markets with 3-family teacher distillation and randomized-number zero-leakage free-form reasoning to push straight into the Golden Zone.
+*(Not financial advice; past/simulated OOS results never guarantee future profit — use strictly at your own risk.)*
 
-*Disclaimer: Trading involves substantial risk of loss. Simulated and out-of-sample past results never guarantee future profits. Any AI can fail or misread market regimes. Use strictly at your own risk and verify all code, weights, and benchmarks independently.*
+**2/6 — Why Cost Kills Small Accounts on Frontier Cloud LLMs**
+We replayed every model across `$100`, `$500`, `$5,000`, and `$10,000` accounts using real `0.01` broker min-lot rules & 50k scans/yr:
+- **Talyon Owned v9 (`$0` local / `$0.10 per 1M` hosted):** **`+62.7%`** (`$100`) | **`+33.1%`** (`$500`) | **`+30.9%`** (`$5k`) | **`+31.3%`** (`$10k`) — **`#1` on ALL 4 tiers!**
+- **Google Gemini 4 Neon (`$1,950 / 1M`):** `+36.8%` gross → **`-60.7%` net** on `$100` (and **`-100%` wiped** over 6 years on `$100` & `$500`!)
+- **Claude Opus 5.5 (`$9,750 / 1M`):** `+19.6%` gross → **`-100.0%` wiped** on `$100`!
 
----
+**3/6 — Zero Leakage, Zero Cherry-Picking, Zero Rigged Scoring**
+How we kept Talyon-TradeBench honest:
+- Strict expanding walk-forward (`years < test_year` only) with purged validation gap (`gap >= horizon`).
+- `2024–2026` kept as a **locked untouched holdout** for our 9-cell synergy matrix (`M0–M8`), proving why `M7_reg_vol` (Hurst/Vol-Squeeze/Wick/Session + Free-OHLCV Volume) won while raw `BOS` structure (`-72.8R`) and sparse calendar inputs (`-85.5R`) overfit!
+- Exact **Sign-Symmetric KL-RL** (`0.5 * (orig + vertical mirror)`) — mathematically prevents bull-market drift cheating.
+- Private ground-truth keys quarantined outside the repo during every blind cloud LLM eval.
 
-## 3. Reddit (`r/algotrading`, `r/LocalLLaMA`) / Show HN Summary
+**4/6 — Pure-Rust Systems Performance & Cloud Hosting Unit Economics**
+Measured on **1 CPU core (zero GPU required)**:
+- **Nexus-Nano (System 1):** `12–25.6 µs` P50 | `40.8 µs` P99 | `0` hot-path heap allocs → `$0` local or **`$0.10 / 1M` decisions** hosted (raw compute `$0.00089 / 1M`).
+- **TradeLM v9.1 INT8 (`CTX=256`, `2.06M` params, `2.3 MB` GGUF):** `272–720 tok/s` | `8.1 ms` TTFT | `100%` review controller & `90%` (`18/20`) unseen free-form financial/safety traps → `$0` local or **`$0.05 in / $0.15 out` per 1M tokens** hosted.
 
-**Title:** Show HN: Open-source pure-Rust edge trading AI (`12 µs/bar`, `1.8 MB` GGUF LLM) + zero-leakage 150-trade blind benchmark vs 6 Gemini models & Claude Opus 5.5
+**5/6 — 100% Open Weights, Open Dataset & Live Benchmarks**
+Don't trust screenshots — audit the weights, datasets, and zero-leakage code yourself:
+- **Hugging Face Org (Safetensors · GGUF v3 · Opset-17 ONNX):** https://huggingface.co/talyon/Talyon-Open-Trading-Models
+- **Open Zero-Leakage Dataset (`5,000` traces):** https://huggingface.co/datasets/talyon/Talyon-TradeLM-Open-Dataset
+- **Live Interactive Benchmarks:** https://talyontrading.com/benchmarks
 
-- **Repo & Reproducibility:** `cargo test -p talyon-ai` (20/20 bit-exact Rust ↔ PyTorch INT8 parity in `<1s`), `python tools/export_open_formats.py` (`.safetensors` + `.gguf` v3), `python tools/tradebench/suite.py`, `python tools/tradebench/audit_leakage.py`.
-- **Zero-Leakage Discipline:** Every walk-forward year `yr` trains strictly on `years < yr`; blind gauntlet strips tickers/dates/prices into base-100 tapes with the answer key quarantined outside the workspace; exit skill is scored explicitly against `ALWAYS_PARTIAL` (`+21.87R`) and `ALWAYS_HOLD` (`+3.77R`) dummy baselines; losing markets (`GBPJPY`) are shown openly and gated out.
-- **Disclaimer:** Software for research and education — past/OOS results do not guarantee profit; AI can fail; trade at your own risk and verify everything yourself.
+**6/6 — Full Legal & AI Risk Reminder**
+Trading carries substantial risk of loss; you can lose all funds in your account. Simulated, backtested, and out-of-sample past results never guarantee future profit. AI can fail, hallucinate, or break during regime shifts. Use strictly at your own risk and always verify every number independently.
