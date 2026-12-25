@@ -73,6 +73,7 @@ import androidx.compose.material.icons.filled.Videocam
 import kotlinx.coroutines.flow.first
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.TextButton
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -1047,6 +1048,18 @@ fun DeskApp(activity: FragmentActivity) {
                         icon = { Icon(t.icon, t.label) }, label = { Text(t.label) },
                     )
                 }
+            }
+        },
+        floatingActionButton = {
+            if (screen !is Screen.Onboarding && screen !is Screen.FirstRun && screen !is Screen.AiDesk && screen !is Screen.Chart && !chartFullScreen) {
+                ExtendedFloatingActionButton(
+                    onClick = { go(Screen.AiDesk) },
+                    icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null) },
+                    text = { Text("Ask AI") },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.testTag("floating-ai-button"),
+                )
             }
         },
         // enableEdgeToEdge() means the window no longer resizes for the

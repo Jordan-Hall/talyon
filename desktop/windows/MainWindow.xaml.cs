@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Kedge.Desktop.Windows.Controls;
 using Kedge.Desktop.Windows.Core;
@@ -324,6 +326,80 @@ public sealed partial class MainWindow : Window
     }
 
     private void OnSearchClicked(object sender, RoutedEventArgs e) => ShowSearch();
+
+    private void OnAskAiClicked(object sender, RoutedEventArgs e) => ShowQuickAi();
+
+    private void ShowQuickAi()
+    {
+        var symbol = DesktopSession.Account.Snapshot?.Positions.FirstOrDefault()?.Symbol
+            ?? _marketRows.FirstOrDefault().Symbol
+            ?? "XAUUSD";
+        var tf = "M15";
+        var prompt = new TextBox { PlaceholderText = $"Ask about {symbol}, a headline, or risk…", AcceptsReturn = false };
+        AutomationProperties.SetName(prompt, "Ask AI prompt");
+        var tfPick = Make.Pick("Timeframe", new[] { ("M5", "M5"), ("M15", "M15"), ("H1", "H1"), ("D1", "D1") }, tf, v => tf = v, 110);
+        var symBox = new TextBox { Text = symbol, Width = 120 };
+        AutomationProperties.SetName(symBox, "Symbol");
+        var output = new StackPanel { Spacing = 8 };
+        output.Children.Add(Make.Text("Routes through Nexus-MoE + Nexus Edge + Pre-Trade Margin Shield + 5 Non-Decision AI guards.", "KReason"));
+
+        async Task RunRoute(string q)
+        {
+            output.Children.Clear();
+            output.Children.Add(Make.Text("Routing through Nexus-MoE & Margin Shield…", "KReason"));
+            try
+            {
+                var snap = DesktopSession.Account.Snapshot;
+                var body = new JsonObject
+                {
+                    ["symbol"] = string.IsNullOrWhiteSpace(symBox.Text) ? symbol : symBox.Text.Trim().ToUpperInvariant(),
+                    ["timeframe"] = tf,
+                };
+                if (!string.IsNullOrWhiteSpace(q)) body["prompt"] = q.Trim();
+                if (snap?.Equity is > 0) body["account_equity"] = snap.Equity;
+                if (snap?.MarginFree is >= 0) body["free_margin"] = snap.MarginFree;
+                if (snap?.Margin is >= 0) body["used_margin"] = snap.Margin;
+                var raw = await DesktopSession.Account.Hub.AskAsync(HttpMethod.Post, "/v1/ai/route", body);
+                var action = J.S(raw, "action");
+                var conf = (int)Math.Round(J.D(raw, "confidence") * 100);
+                var expert = J.S(raw, "primary_expert");
+                var mg = J.O(raw, "margin_guard");
+                var mgStatus = J.S(mg, "status");
+                var mgNote = J.S(mg, "note");
+                var answer = J.S(raw, "answer");
+                var glyph = action == "BUY" ? "▲ BUY" : action == "SELL" ? "▼ SELL" : "● WAIT";
+
+                output.Children.Clear();
+                output.Children.Add(Make.Text($"{glyph} · {conf}% ({J.S(raw, "symbol")} {J.S(raw, "timeframe")} · {expert})", "KSectionTitle"));
+                output.Children.Add(Make.Text($"Margin Shield: {mgStatus} — {mgNote}", "KReason"));
+                if (!string.IsNullOrWhiteSpace(answer)) output.Children.Add(Make.Text(answer));
+                foreach (var b in J.Words(raw, "bullets").Take(4))
+                    output.Children.Add(Make.Text("• " + b, "KReason"));
+            }
+            catch (Exception ex)
+            {
+                output.Children.Clear();
+                output.Children.Add(Make.Text($"Could not reach AI router: {ex.Message}", "KReason"));
+            }
+        }
+
+        var askBtn = new Button { Content = "Route", Style = (Style)Application.Current.Resources["KPrimaryButton"] };
+        askBtn.Click += async (_, _) => await RunRoute(prompt.Text);
+        prompt.KeyDown += async (_, ev) =>
+        {
+            if (ev.Key == global::Windows.System.VirtualKey.Enter) { ev.Handled = true; await RunRoute(prompt.Text); }
+        };
+        var fullDesk = new Button { Content = "Open full AI Desk" };
+        fullDesk.Click += (_, _) => { _flyout?.Hide(); Go("/ai"); };
+
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        controls.Children.Add(symBox);
+        controls.Children.Add(tfPick);
+        controls.Children.Add(askBtn);
+
+        Sheet(AskAiButton, Make.Stack(10, Make.Heading($"{_brand.Name} AI"), controls, prompt, output, fullDesk), left: false, width: 440);
+        prompt.Loaded += (_, _) => prompt.Focus(FocusState.Programmatic);
+    }
 
     private void ShowSearch()
     {

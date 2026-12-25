@@ -21,6 +21,13 @@ export type EdgeAuxModelKind =
   | 'exec_cost'
   | 'news_pulse';
 
+export interface EdgeModelDescriptor {
+  url: string;
+  format?: string;
+  feat_dim?: number;
+  seq_len?: number;
+}
+
 export interface EdgeAiManifest {
   version: string;
   router: string;
@@ -28,6 +35,10 @@ export interface EdgeAiManifest {
   nexus_v92?: {
     intraday?: string;
     daily?: string;
+  };
+  nexus_edge?: {
+    intraday?: EdgeModelDescriptor;
+    daily?: EdgeModelDescriptor;
   };
   non_decision_ai?: Partial<Record<EdgeAuxModelKind, string>> & Record<string, string | undefined>;
   ranker?: string;
@@ -536,6 +547,7 @@ export async function ensureEdgeV9Model(track: EdgeV9Track = 'intraday', basePat
   const task = (async () => {
     const manifest = await fetchEdgeManifest(basePath);
     const relPath =
+      manifest.nexus_edge?.[key]?.url ??
       manifest.nexus_v92?.[key] ??
       (key === 'daily' ? '/models/nexus_v92_daily.json' : '/models/nexus_v92_intraday.json');
     const raw = await fetchModelAsset(manifest.version, `${basePath}${relPath}`);

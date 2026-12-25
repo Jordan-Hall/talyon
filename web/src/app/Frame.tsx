@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { siteOf } from "../api/types";
 import { BrandMark } from "../brand/house";
 import { AccountChip, AccountsSheet, DeskStrip } from "../components/AccountsSheet";
+import { FloatingAiDock } from "../components/FloatingAiDock";
 import { DEFAULT_MARKETS } from "../trading/markets";
 import { deskFor } from "../trading/desk";
 import { Icon, type IconName } from "../ui/sections";
@@ -215,6 +216,7 @@ export function MemberFrame({ route, footer, children }: { route: Route; footer:
         {footer}
       </div>
       <AccountsSheet />
+      <FloatingAiDock route={route} />
       {open === "menu" && <Menu places={places} tabs={tabs} here={here} onClose={() => setOpen(null)} onSearch={() => setOpen("search")} />}
       {open === "search" && <Search places={places} onClose={() => setOpen(null)} />}
     </>

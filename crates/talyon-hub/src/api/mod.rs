@@ -241,6 +241,7 @@ pub fn routes(hub: Arc<Hub>) -> Routes {
         .add(g.clone(), "/v1/ai/record", SelfUser, ai_desk::record)
         .add(p.clone(), "/v1/ai/decide", SelfUser, ai_desk::decide)
         .add(p.clone(), "/v1/ai/ask", SelfUser, ai_desk::ask)
+        .add(p.clone(), "/v1/ai/route", SelfUser, ai_desk::route)
         .add(
             p.clone(),
             "/v1/ai/paper-execute",
@@ -2077,6 +2078,7 @@ pub const OPEN_ROUTES: &[(&str, &str)] = &[
     ("GET", "/v1/ai/record"),
     ("POST", "/v1/ai/decide"),
     ("POST", "/v1/ai/ask"),
+    ("POST", "/v1/ai/route"),
     ("POST", "/v1/ai/paper-execute"),
     ("GET", "/v1/public/market/bars"),
     ("GET", "/v1/public/market/quotes"),

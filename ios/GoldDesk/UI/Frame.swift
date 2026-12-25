@@ -9,6 +9,7 @@ struct RootView: View {
     @EnvironmentObject private var updater: IOSUpdaterModel
     @StateObject private var router = Router()
     @StateObject private var chart = ChartDesk()
+    @State private var quickAiOpen = false
     /// Colours read the colour-blind setting when they are drawn; a new
     /// identity redraws every screen the moment it changes.
     @AppStorage(Theme.colourBlindKey) private var colourBlind = false
@@ -18,9 +19,38 @@ struct RootView: View {
     var body: some View {
         VStack(spacing: 0) {
             if let offer = updater.offer { UpdateBanner(offer: offer) }
-            tabs.id(colourBlind)
+            ZStack(alignment: .bottomTrailing) {
+                tabs.id(colourBlind)
+                if tall != .compact {
+                    Button { quickAiOpen = true } label: {
+                        Label("Ask AI", systemImage: "sparkles")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(Theme.accent)
+                            .foregroundStyle(Theme.onAccent)
+                            .clipShape(Capsule())
+                            .shadow(color: .black.opacity(0.28), radius: 8, y: 4)
+                    }
+                    .padding(.trailing, 14)
+                    .padding(.bottom, 64)
+                    .accessibilityLabel("Open AI assistant")
+                }
+            }
         }
         .background(Theme.background.ignoresSafeArea())
+        .sheet(isPresented: $quickAiOpen) {
+            NavigationStack {
+                AskAIView()
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { quickAiOpen = false }
+                        }
+                    }
+            }
+            .environmentObject(model).environmentObject(hub).environmentObject(router).environmentObject(chart)
+            .tint(Theme.accent)
+        }
         .fullScreenCover(isPresented: $router.menuOpen) {
             MenuSheet()
                 .environmentObject(model).environmentObject(hub).environmentObject(updater).environmentObject(router).environmentObject(chart)

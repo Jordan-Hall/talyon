@@ -238,6 +238,13 @@ fn open(gtk_app: &adw::Application, root: PathBuf) {
     );
     find.connect_clicked(|_| super::settings::finder());
     top.pack_end(&find);
+    let ask_ai = named(
+        gtk::Button::with_label("Ask AI"),
+        "Open Ask AI router (Alt+A)",
+    );
+    ask_ai.add_css_class("suggested-action");
+    ask_ai.connect_clicked(|_| app().go("/ai"));
+    top.pack_end(&ask_ai);
     let right = adw::ToolbarView::new();
     right.add_top_bar(&top);
     let strip = gtk::ScrolledWindow::builder()

@@ -6,6 +6,10 @@
     "intraday": "/models/nexus_v92_intraday.json",
     "daily": "/models/nexus_v92_daily.json"
   },
+  "nexus_edge": {
+    "intraday": { "url": "/models/nexus_v92_intraday.json", "format": "json_v92", "feat_dim": 16, "seq_len": 0 },
+    "daily": { "url": "/models/nexus_v92_daily.json", "format": "json_v92", "feat_dim": 16, "seq_len": 0 }
+  },
   "l2_hft": "/models/l2_btc_hft.json",
   "ranker": "/models/futures/cross_sectional_ranker.json",
   "benchmarks": "/benchmarks/tradebench_public.json",

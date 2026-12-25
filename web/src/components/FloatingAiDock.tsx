@@ -1,0 +1,464 @@
+// Always-available floating Talyon AI button + fast slide-over routed AI drawer.
+// Pre-warms on-device WASM Edge AI (Nexus-MoE Router, Nexus v9.2/v10, 5 Non-Decision AI
+// guards, TradeLM) and routes seamlessly to Hub POST /v1/ai/route when live server bars
+// or news calendar holds are needed.
+
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { askTalyonAi, prewarmTalyonAi, AI_DISCLAIMER } from "../ai/talyon-ai";
+import type { RoutedAiResponse } from "../api/ai";
+import { friendlyError } from "../api/http";
+import { siteOf } from "../api/types";
+import { useApp } from "../app/context";
+import { Link, type Route } from "../app/router";
+import { useDeskLive } from "../trading/desk";
+import "./FloatingAiDock.css";
+
+const QUICK_SYMBOLS = [
+  "XAUUSD",
+  "BTCUSD",
+  "ETHUSD",
+  "EURUSD",
+  "GBPUSD",
+  "USDJPY",
+  "GBPJPY",
+  "AUDUSD",
+  "NAS100",
+  "SPX500",
+  "GER40",
+];
+
+const TIMEFRAMES = ["M5", "M15", "H1", "D1"] as const;
+
+function readInitialSymbol(): string {
+  try {
+    const q = new URLSearchParams(window.location.search).get("symbol")?.trim().toUpperCase();
+    if (q) return q;
+    const saved = window.localStorage.getItem("gd.chart.symbol")?.trim().toUpperCase();
+    if (saved) return saved;
+  } catch {
+    // Ignore storage access errors.
+  }
+  return "XAUUSD";
+}
+
+function formatNum(v: number): string {
+  if (!Number.isFinite(v) || v === 0) return "—";
+  if (v >= 500) return v.toFixed(2);
+  if (v >= 20) return v.toFixed(3);
+  return v.toFixed(5);
+}
+
+function actionGlyph(action: string): string {
+  const up = action.toUpperCase();
+  if (up === "BUY") return "▲ BUY";
+  if (up === "SELL") return "▼ SELL";
+  return "● WAIT";
+}
+
+function actionClass(action: string): string {
+  const up = action.toUpperCase();
+  if (up === "BUY") return "ai-action-badge is-buy";
+  if (up === "SELL") return "ai-action-badge is-sell";
+  return "ai-action-badge is-wait";
+}
+
+function marginClass(status: string): string {
+  if (status === "BLOCKED") return "ai-margin-pill is-blocked";
+  if (status === "CAUTION") return "ai-margin-pill is-caution";
+  return "ai-margin-pill";
+}
+
+interface Exchange {
+  id: number;
+  prompt: string;
+  response: RoutedAiResponse;
+}
+
+export function FloatingAiDock({ route }: { route: Route }) {
+  const { hub, user, brand } = useApp();
+  const { state: live } = useDeskLive();
+  const aiLabel = `${siteOf(brand).name} AI`;
+
+  const [open, setOpen] = useState(false);
+  const [edgeReady, setEdgeReady] = useState(false);
+  const [edgeVersion, setEdgeVersion] = useState<string>("v9.2");
+  const [symbol, setSymbol] = useState<string>(readInitialSymbol);
+  const [timeframe, setTimeframe] = useState<string>("M15");
+  const [prompt, setPrompt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [latest, setLatest] = useState<RoutedAiResponse | null>(null);
+  const [history, setHistory] = useState<Exchange[]>([]);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const hidden = route.page === "ai";
+
+  // Pre-warm on-device WASM models in the background once mounted so first click is fast.
+  useEffect(() => {
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      void prewarmTalyonAi().then((report) => {
+        if (!alive || !report) return;
+        setEdgeReady(report.routerLoaded || report.tradeLmLoaded);
+        if (report.manifest?.version) {
+          setEdgeVersion(report.manifest.version.replace(/^talyon-ai-/, "").split("-open")[0] || "v9.2");
+        }
+      });
+    }, 600);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  // Sync active symbol from open positions or URL when navigating.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("symbol")?.trim().toUpperCase();
+    if (q) {
+      setSymbol(q);
+      return;
+    }
+    const firstPos = live?.positions?.[0]?.symbol;
+    if (firstPos) setSymbol(firstPos.toUpperCase());
+  }, [route, live?.positions]);
+
+  // Global Alt+A toggle and Escape close.
+  useEffect(() => {
+    if (hidden) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        setOpen((v) => !v);
+      } else if (e.key === "Escape" && open) {
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [hidden, open]);
+
+  useEffect(() => {
+    if (open) {
+      window.setTimeout(() => inputRef.current?.focus(), 40);
+    }
+  }, [open]);
+
+  const runQuery = useCallback(
+    async (opts: { prompt?: string; symbol?: string; timeframe?: string; headline?: string; preferLocal?: boolean }) => {
+      setBusy(true);
+      setError(null);
+      const activeSym = (opts.symbol ?? symbol).toUpperCase();
+      const activeTf = opts.timeframe ?? timeframe;
+      try {
+        const res = await askTalyonAi({
+          hub,
+          signedIn: Boolean(user),
+          symbol: activeSym,
+          timeframe: activeTf,
+          ...(opts.prompt ? { prompt: opts.prompt } : {}),
+          ...(opts.headline ? { headline: opts.headline } : {}),
+          ...(opts.preferLocal ? { preferLocal: true } : {}),
+          account: {
+            equity: live?.equity ?? null,
+            freeMargin:
+              live && Number.isFinite(live.equity) && Number.isFinite(live.margin)
+                ? Math.max(0, live.equity - live.margin)
+                : null,
+            usedMargin: live?.margin ?? null,
+            riskPct: 0.5,
+          },
+        });
+        setLatest(res);
+        setSymbol(res.symbol);
+        if (opts.prompt?.trim()) {
+          setHistory((prev) => [{ id: Date.now(), prompt: opts.prompt!.trim(), response: res }, ...prev].slice(0, 6));
+        }
+      } catch (e) {
+        setError(friendlyError(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [hub, user, symbol, timeframe, live],
+  );
+
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const q = prompt.trim();
+    if (!q || busy) return;
+    setPrompt("");
+    void runQuery({ prompt: q });
+  };
+
+  if (hidden) return null;
+
+  const isChart = route.page === "chart";
+  const allSymbols = QUICK_SYMBOLS.includes(symbol) ? QUICK_SYMBOLS : [symbol, ...QUICK_SYMBOLS];
+
+  return (
+    <>
+      {!open && (
+        <button
+          type="button"
+          className={`ai-fab${isChart ? " is-chart" : ""}`}
+          aria-label={`Open ${aiLabel} assistant`}
+          aria-expanded={false}
+          title={`Ask ${aiLabel} (Alt+A)`}
+          onClick={() => setOpen(true)}
+        >
+          <span className={`ai-fab-dot${edgeReady ? " is-ready" : ""}`} aria-hidden="true" />
+          <span>Ask AI</span>
+          <span className="ai-fab-kbd" aria-hidden="true">Alt+A</span>
+        </button>
+      )}
+
+      {open && (
+        <div
+          className="ai-drawer-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setOpen(false);
+          }}
+        >
+          <aside className="ai-drawer" role="dialog" aria-modal="true" aria-label={`${aiLabel} Router`}>
+            <header className="ai-drawer-head">
+              <div className="ai-drawer-title-group">
+                <h2 className="ai-drawer-title">{aiLabel}</h2>
+                <span className={`ai-drawer-pill${edgeReady ? " is-live" : ""}`}>
+                  {edgeReady ? `${edgeVersion} · Edge ready` : `${edgeVersion} · Router`}
+                </span>
+              </div>
+              <div className="ai-drawer-head-actions">
+                <Link to="/ai" className="ai-drawer-link" onClick={() => setOpen(false)}>
+                  Full AI Desk
+                </Link>
+                <button
+                  type="button"
+                  className="ai-drawer-close"
+                  aria-label={`Close ${aiLabel}`}
+                  onClick={() => setOpen(false)}
+                >
+                  ×
+                </button>
+              </div>
+            </header>
+
+            <div className="ai-drawer-controls">
+              <select
+                className="ai-drawer-select"
+                aria-label="Market symbol"
+                value={symbol}
+                onChange={(e) => setSymbol(e.target.value)}
+              >
+                {allSymbols.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              <div className="ai-tf-group" role="group" aria-label="Timeframe">
+                {TIMEFRAMES.map((tf) => (
+                  <button
+                    key={tf}
+                    type="button"
+                    className={`ai-tf-btn${timeframe === tf ? " is-active" : ""}`}
+                    aria-pressed={timeframe === tf}
+                    onClick={() => setTimeframe(tf)}
+                  >
+                    {tf}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="ai-quick-row" role="group" aria-label="Quick AI actions">
+              <button
+                type="button"
+                className="ai-quick-chip"
+                disabled={busy}
+                onClick={() => void runQuery({ prompt: `Route ${symbol} ${timeframe} setup` })}
+              >
+                Route {symbol}
+              </button>
+              <button
+                type="button"
+                className="ai-quick-chip"
+                disabled={busy}
+                onClick={() => void runQuery({ prompt: `Check margin headroom and tilt risk for ${symbol}`, preferLocal: true })}
+              >
+                Tilt &amp; Margin
+              </button>
+              <button
+                type="button"
+                className="ai-quick-chip"
+                disabled={busy}
+                onClick={() =>
+                  void runQuery({
+                    prompt: "Fed cuts rates by 25 bps with dovish dot plot as CPI cools below forecast",
+                    headline: "Fed cuts rates by 25 bps with dovish dot plot as CPI cools below forecast",
+                    preferLocal: true,
+                  })
+                }
+              >
+                NewsPulse test
+              </button>
+              <button
+                type="button"
+                className="ai-quick-chip"
+                disabled={busy}
+                onClick={() => void runQuery({ prompt: `Macro regime and tail risk check for ${symbol}`, timeframe: "D1" })}
+              >
+                Daily Macro
+              </button>
+            </div>
+
+            <div className="ai-drawer-body">
+              {error && <p className="ai-drawer-error" role="alert">{error}</p>}
+
+              {!latest && !busy && (
+                <div className="ai-verdict-card">
+                  <p className="ai-answer-text">
+                    Tap <strong>Route {symbol}</strong> for an instant Nexus-MoE + Nexus {edgeVersion} verdict with Pre-Trade
+                    Margin Shield and all 5 Non-Decision AI guards, or ask any market, headline, or risk question below.
+                  </p>
+                </div>
+              )}
+
+              {busy && (
+                <div className="ai-verdict-card" role="status">
+                  <p className="ai-answer-text">Routing {symbol} ({timeframe}) through Nexus-MoE &amp; Margin Shield…</p>
+                </div>
+              )}
+
+              {latest && (
+                <section className="ai-verdict-card" aria-label="Routed AI verdict">
+                  <div className="ai-verdict-top">
+                    <span className={actionClass(latest.action)}>
+                      {actionGlyph(latest.action)} · {Math.round(latest.confidence * 100)}%
+                    </span>
+                    <span className="ai-meta-line">
+                      {latest.source === "on-device-wasm" ? "On-device WASM" : "Hub Route"} · {latest.latency_ms} ms
+                    </span>
+                  </div>
+
+                  <div className="ai-meta-line">
+                    {latest.symbol} · {latest.timeframe} ({latest.track}) · Expert: <strong>{latest.primary_expert}</strong> · Exit:{" "}
+                    {latest.recommended_exit_mode}
+                  </div>
+
+                  <div className={marginClass(latest.margin_guard.status)}>
+                    <span>
+                      <strong>Margin Shield: {latest.margin_guard.status}</strong> — {latest.margin_guard.note}
+                    </span>
+                  </div>
+
+                  <div className="ai-guard-grid">
+                    <div className="ai-guard-chip">
+                      <span className="ai-guard-label">Macro Regime</span>
+                      <span className="ai-guard-value">
+                        {latest.non_decision.macro_regime
+                          ? `${latest.non_decision.macro_regime.regime} (×${latest.non_decision.macro_regime.heat_multiplier.toFixed(2)})`
+                          : "—"}
+                      </span>
+                    </div>
+                    <div className="ai-guard-chip">
+                      <span className="ai-guard-label">TiltGuard</span>
+                      <span className="ai-guard-value">
+                        {latest.non_decision.tilt_guard
+                          ? `${latest.non_decision.tilt_guard.level} (${Math.round(latest.non_decision.tilt_guard.tilt_prob * 100)}%)`
+                          : "—"}
+                      </span>
+                    </div>
+                    <div className="ai-guard-chip">
+                      <span className="ai-guard-label">TailRisk 5d</span>
+                      <span className="ai-guard-value">
+                        {latest.non_decision.tail_risk
+                          ? `${Math.round(latest.non_decision.tail_risk.tail_stress_prob * 100)}% stress`
+                          : "—"}
+                      </span>
+                    </div>
+                    <div className="ai-guard-chip">
+                      <span className="ai-guard-label">ExecCost</span>
+                      <span className="ai-guard-value">{latest.non_decision.exec_cost?.style ?? "—"}</span>
+                    </div>
+                    {latest.non_decision.news_pulse && (
+                      <div className="ai-guard-chip">
+                        <span className="ai-guard-label">NewsPulse v2</span>
+                        <span className="ai-guard-value">
+                          {latest.non_decision.news_pulse.sentiment} · shock{" "}
+                          {Math.round(latest.non_decision.news_pulse.vol_shock_prob * 100)}%
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {latest.levels && (
+                    <div className="ai-levels-row">
+                      <span>
+                        <em className="ai-guard-label">Entry</em>
+                        <strong>{formatNum(latest.levels.entry)}</strong>
+                      </span>
+                      <span>
+                        <em className="ai-guard-label">Stop</em>
+                        <strong>{formatNum(latest.levels.stop_loss)}</strong>
+                      </span>
+                      <span>
+                        <em className="ai-guard-label">Target</em>
+                        <strong>{formatNum(latest.levels.take_profit)}</strong>
+                      </span>
+                      <span>
+                        <em className="ai-guard-label">R:R</em>
+                        <strong>{latest.levels.rr.toFixed(2)}</strong>
+                      </span>
+                    </div>
+                  )}
+
+                  <p className="ai-answer-text">{latest.answer || latest.explanation}</p>
+                  {latest.bullets.length > 0 && (
+                    <ul className="ai-bullets">
+                      {latest.bullets.map((b) => (
+                        <li key={b}>{b}</li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              )}
+
+              {history.length > 1 && (
+                <div className="stack">
+                  {history.slice(1).map((item) => (
+                    <div key={item.id} className="ai-history-item">
+                      <p className="ai-history-q">{item.prompt}</p>
+                      <p className="ai-answer-text">
+                        <strong>{actionGlyph(item.response.action)}</strong> ({item.response.symbol} {item.response.timeframe}) —{" "}
+                        {item.response.answer}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <form className="ai-drawer-form" onSubmit={onSubmit}>
+              <input
+                ref={inputRef}
+                type="text"
+                className="ai-drawer-input"
+                aria-label={`Ask ${aiLabel}`}
+                placeholder="Ask about any market, headline, or risk…"
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                disabled={busy}
+              />
+              <button type="submit" className="ai-drawer-send" disabled={busy || !prompt.trim()}>
+                Ask
+              </button>
+            </form>
+
+            <footer className="ai-drawer-foot">{latest?.disclaimer ?? AI_DISCLAIMER}</footer>
+          </aside>
+        </div>
+      )}
+    </>
+  );
+}

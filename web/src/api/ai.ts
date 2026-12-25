@@ -212,6 +212,65 @@ export interface AiRecord {
   swept_markets: string[];
 }
 
+export interface MarginGuardStatus {
+  status: "PASS" | "CAUTION" | "BLOCKED";
+  headroom_pct: number | null;
+  max_safe_risk_pct: number;
+  note: string;
+}
+
+export interface AiRouteRequest {
+  symbol?: string;
+  timeframe?: string;
+  prompt?: string;
+  headline?: string;
+  account_equity?: number;
+  free_margin?: number;
+  used_margin?: number;
+  risk_pct?: number;
+  discipline?: DisciplineConfig;
+}
+
+export interface RoutedAiResponse {
+  source: "on-device-wasm" | "hub-route" | "hybrid";
+  latency_ms: number;
+  model_version: string;
+  symbol: string;
+  timeframe: string;
+  track: "intraday" | "daily";
+  bars_used: number;
+  action: "BUY" | "SELL" | "WAIT" | string;
+  confidence: number;
+  probs: [number, number, number];
+  primary_expert: string;
+  regime_label: string;
+  recommended_exit_mode: string;
+  risk_multiplier: number;
+  abstain_weight: number;
+  news_held: boolean;
+  news_note: string | null;
+  margin_guard: MarginGuardStatus;
+  non_decision: {
+    macro_regime?: MacroRegimeOutput | null;
+    tilt_guard?: TiltGuardOutput | null;
+    tail_risk?: TailRiskOutput | null;
+    exec_cost?: ExecCostOutput | null;
+    news_pulse?: NewsPulseOutput | null;
+  };
+  specialists: RoutedSpecialistVote[];
+  explanation: string;
+  answer: string;
+  bullets: string[];
+  levels?: {
+    entry: number;
+    stop_loss: number;
+    take_profit: number;
+    rr: number;
+  } | null;
+  disclaimer: string;
+  server_ms?: number;
+}
+
 const passthrough = <T,>(v: unknown): T => v as T;
 
 export class AiDeskApi {
@@ -248,6 +307,14 @@ export class AiDeskApi {
     discipline?: DisciplineConfig;
   }): Promise<AiAskResponse> {
     return this.hub.call("/v1/ai/ask", passthrough<AiAskResponse>, {
+      method: "POST",
+      body,
+    });
+  }
+
+  /** Unified read-only router: NexusRouter + Nexus v9.2 + 5 Non-Decision AI + Margin Shield + TradeLM. */
+  route(body: AiRouteRequest): Promise<RoutedAiResponse> {
+    return this.hub.call("/v1/ai/route", passthrough<RoutedAiResponse>, {
       method: "POST",
       body,
     });

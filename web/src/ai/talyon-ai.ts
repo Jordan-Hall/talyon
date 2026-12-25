@@ -1,0 +1,427 @@
+// Unified Talyon AI Facade (`askTalyonAi`):
+// Routes transparently across On-Device WASM (`Nexus-MoE Router`, `Nexus v9.2/v10`,
+// 5 Non-Decision AI guards, `TradeLM`) and the read-only Hub `POST /v1/ai/route` endpoint.
+// Keeps UI decoupled from raw feature vectors so v9.2 -> v10 upgrades drop in seamlessly.
+
+import { AiDeskApi, type MarginGuardStatus, type RoutedAiResponse } from "../api/ai";
+import type { Hub } from "../api/hub";
+import {
+  bootEdgeAi,
+  chatTradeLmOnDevice,
+  decideV9BarsOnDevice,
+  edgeAiStatus,
+  evaluateExecCostOnDevice,
+  evaluateMacroRegimeOnDevice,
+  evaluateTailRiskOnDevice,
+  evaluateTiltOnDevice,
+  routeDecideOnDevice,
+  scoreNewsPulseOnDevice,
+  type EdgeAiBar,
+  type EdgeAiBootReport,
+  type EdgeV9Track,
+} from "../wasm/edge-ai";
+
+export const AI_DISCLAIMER =
+  "AI analysis is educational and probabilistic, not financial advice. Always verify stops, sizing, and broker margin before trading.";
+
+export interface AiAccountSnapshot {
+  equity?: number | null;
+  freeMargin?: number | null;
+  usedMargin?: number | null;
+  riskPct?: number | null;
+  consecutiveLosses?: number | null;
+  dailyDdPct?: number | null;
+}
+
+export interface AskTalyonAiInput {
+  hub: Hub;
+  signedIn: boolean;
+  prompt?: string;
+  symbol?: string;
+  timeframe?: string;
+  bars?: EdgeAiBar[];
+  headline?: string;
+  account?: AiAccountSnapshot;
+  preferLocal?: boolean;
+}
+
+const SYMBOL_ALIASES: [RegExp, string][] = [
+  [/\b(xauusd|xau|gold)\b/i, "XAUUSD"],
+  [/\b(btcusd|btc|bitcoin)\b/i, "BTCUSD"],
+  [/\b(ethusd|eth|ethereum)\b/i, "ETHUSD"],
+  [/\b(nas100|nq|nasdaq|us100)\b/i, "NAS100"],
+  [/\b(spx500|sp500|spx|us500|spy)\b/i, "SPX500"],
+  [/\b(ger40|dax|de40)\b/i, "GER40"],
+  [/\b(uk100|ftse)\b/i, "UK100"],
+  [/\b(eurusd|euro)\b/i, "EURUSD"],
+  [/\b(gbpusd|cable)\b/i, "GBPUSD"],
+  [/\b(usdjpy|yen)\b/i, "USDJPY"],
+  [/\b(gbpjpy)\b/i, "GBPJPY"],
+  [/\b(eurjpy)\b/i, "EURJPY"],
+  [/\b(audusd|aussie)\b/i, "AUDUSD"],
+  [/\b(usdcad|loonie)\b/i, "USDCAD"],
+  [/\b(solusd|sol)\b/i, "SOLUSD"],
+  [/\b(ym_f|ym=f|dow|us30)\b/i, "YM_F"],
+  [/\b(rty_f|rty=f|russell)\b/i, "RTY_F"],
+  [/\b(msft|microsoft)\b/i, "MSFT"],
+];
+
+export function detectSymbolInText(text: string, fallback = "XAUUSD"): string {
+  const clean = text.trim();
+  if (clean) {
+    for (const [re, sym] of SYMBOL_ALIASES) {
+      if (re.test(clean)) return sym;
+    }
+  }
+  return (fallback || "XAUUSD").toUpperCase();
+}
+
+export function normalizeTfAndTrack(timeframe?: string, prompt = ""): { tf: string; track: EdgeV9Track } {
+  const raw = (timeframe ?? "").trim().toUpperCase();
+  const pick =
+    raw ||
+    (/\b(d1|daily|w1|weekly)\b/i.test(prompt)
+      ? "D1"
+      : /\b(h4|4h)\b/i.test(prompt)
+        ? "H4"
+        : /\b(h1|1h|swing)\b/i.test(prompt)
+          ? "H1"
+          : /\b(m5|5m|scalp)\b/i.test(prompt)
+            ? "M5"
+            : "M15");
+  if (pick === "D1" || pick === "DAILY") return { tf: "D1", track: "daily" };
+  if (pick === "W1" || pick === "WEEKLY") return { tf: "W1", track: "daily" };
+  if (pick === "H4" || pick === "4H") return { tf: "H4", track: "intraday" };
+  if (pick === "H1" || pick === "1H") return { tf: "H1", track: "intraday" };
+  if (pick === "M5" || pick === "5M") return { tf: "M5", track: "intraday" };
+  if (pick === "M1" || pick === "1M") return { tf: "M1", track: "intraday" };
+  return { tf: "M15", track: "intraday" };
+}
+
+export function looksLikeHeadline(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length < 24) return false;
+  return /\b(fed|cpi|eps|fomc|guidance|tariff|yield|inflation|rate|cfo|earnings|gdp|payroll|nfp|sec)\b/i.test(trimmed);
+}
+
+/** Symmetric pre-trade Margin Shield (mirrors hub `compute_margin_guard`). */
+export function computeLocalMarginGuard(params: {
+  equity?: number | null;
+  freeMargin?: number | null;
+  usedMargin?: number | null;
+  requestedRiskPct?: number | null;
+  tiltSizeMult?: number;
+  macroHeatMult?: number;
+  tailHeatScale?: number;
+}): MarginGuardStatus {
+  const eq = typeof params.equity === "number" && Number.isFinite(params.equity) && params.equity > 0 ? params.equity : null;
+  const fm = typeof params.freeMargin === "number" && Number.isFinite(params.freeMargin) && params.freeMargin >= 0 ? params.freeMargin : null;
+  const um = typeof params.usedMargin === "number" && Number.isFinite(params.usedMargin) && params.usedMargin >= 0 ? params.usedMargin : null;
+  const reqRisk = typeof params.requestedRiskPct === "number" && Number.isFinite(params.requestedRiskPct) ? params.requestedRiskPct : 0.5;
+
+  const headroom =
+    eq !== null && fm !== null
+      ? Math.max(0, Math.min(100, (fm / eq) * 100))
+      : eq !== null && um !== null
+        ? Math.max(0, Math.min(100, (Math.max(0, eq - um) / eq) * 100))
+        : null;
+
+  const baseCap = eq !== null && eq < 1000 ? 0.5 : eq !== null && eq < 5000 ? 0.75 : 1.0;
+  const mult = Math.max(0.15, Math.min(1.25, (params.tiltSizeMult ?? 1) * (params.macroHeatMult ?? 1) * (params.tailHeatScale ?? 1)));
+  const maxSafe = Math.round(baseCap * mult * 100) / 100;
+
+  if (headroom !== null) {
+    const hrRounded = Math.round(headroom * 10) / 10;
+    if (headroom < 35) {
+      return {
+        status: "BLOCKED",
+        headroom_pct: hrRounded,
+        max_safe_risk_pct: 0,
+        note: `Free margin headroom is ${hrRounded.toFixed(1)}% (< 35%). Pre-trade Margin Shield blocks new risk to prevent margin calls.`,
+      };
+    }
+    if (headroom < 60 || reqRisk > maxSafe * 1.25) {
+      return {
+        status: "CAUTION",
+        headroom_pct: hrRounded,
+        max_safe_risk_pct: maxSafe,
+        note: `Margin headroom ${hrRounded.toFixed(1)}%. Cap risk at ${maxSafe.toFixed(2)}% per trade under current regime.`,
+      };
+    }
+    return {
+      status: "PASS",
+      headroom_pct: hrRounded,
+      max_safe_risk_pct: maxSafe,
+      note: `Margin headroom ${hrRounded.toFixed(1)}% healthy. Safe per-trade risk cap: ${maxSafe.toFixed(2)}%.`,
+    };
+  }
+
+  if (reqRisk > maxSafe * 1.5) {
+    return {
+      status: "CAUTION",
+      headroom_pct: null,
+      max_safe_risk_pct: maxSafe,
+      note: `Requested ${reqRisk.toFixed(2)}% exceeds regime-adjusted safe cap (${maxSafe.toFixed(2)}%).`,
+    };
+  }
+  return {
+    status: "PASS",
+    headroom_pct: null,
+    max_safe_risk_pct: maxSafe,
+    note: `Pre-trade Margin Shield active. Safe risk cap: ${maxSafe.toFixed(2)}%.`,
+  };
+}
+
+let prewarmTask: Promise<EdgeAiBootReport | null> | null = null;
+let cachedVersion = "talyon-ai-v9.2";
+
+/** Pre-warm WASM Edge AI models in the background so opening the floating AI is instant. */
+export function prewarmTalyonAi(): Promise<EdgeAiBootReport | null> {
+  if (!prewarmTask) {
+    prewarmTask = bootEdgeAi()
+      .then((report) => {
+        if (report?.manifest?.version) cachedVersion = report.manifest.version;
+        return report;
+      })
+      .catch(() => {
+        prewarmTask = null;
+        return null;
+      });
+  }
+  return prewarmTask;
+}
+
+export async function runOnDeviceRoute(input: {
+  symbol: string;
+  tf: string;
+  track: EdgeV9Track;
+  prompt: string;
+  headline?: string;
+  bars?: EdgeAiBar[];
+  account?: AiAccountSnapshot;
+}): Promise<RoutedAiResponse> {
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  await prewarmTalyonAi();
+  const st = await edgeAiStatus().catch(() => null);
+  const hourUtc = new Date().getUTCHours() + new Date().getUTCMinutes() / 60;
+  const headline = input.headline?.trim() || (looksLikeHeadline(input.prompt) ? input.prompt.trim() : undefined);
+
+  const [macro, tilt, tail, exec, news] = await Promise.all([
+    evaluateMacroRegimeOnDevice({
+      vix_level: 17,
+      vix_z60: 0,
+      vix_chg5: 0,
+      yield_curve_10y2y: 0.25,
+      dgs10_chg20: 0,
+      dgs2_chg20: 0,
+      fed_minus_10y: 0.1,
+      unemp_chg60: 0,
+    }).catch(() => null),
+    evaluateTiltOnDevice({
+      loss_streak: Math.max(0, input.account?.consecutiveLosses ?? 0),
+      mins_since_last_loss: (input.account?.consecutiveLosses ?? 0) > 0 ? 15 : 180,
+      lot_escalation_ratio: 1,
+      sl_widened_count: 0,
+      trades_last_2h: 1,
+      daily_dd_pct: Math.max(0, input.account?.dailyDdPct ?? 0),
+      off_session: hourUtc >= 21.5 && hourUtc <= 22.5,
+      recent_wr_10: 0.5,
+    }).catch(() => null),
+    evaluateTailRiskOnDevice({
+      rv5: 0.14,
+      rv20: 0.15,
+      rv60: 0.15,
+      corr_spy_qqq: 0.85,
+      corr_spy_gld: 0.05,
+      vix_level: 17,
+      vix_chg5: 0,
+      yield_curve_10y2y: 0.25,
+      dd20_pct: Math.max(0, input.account?.dailyDdPct ?? 0),
+    }).catch(() => null),
+    evaluateExecCostOnDevice({
+      hour_utc: hourUtc,
+      spread_to_atr: 0.08,
+      bar_range_z: 0,
+      vol_z: 0,
+      tick_rate_z: 0,
+      spread_z: 0,
+      h1_range_z: 0,
+    }).catch(() => null),
+    headline ? scoreNewsPulseOnDevice(headline).catch(() => null) : Promise.resolve(null),
+  ]);
+
+  const marginGuard = computeLocalMarginGuard({
+    equity: input.account?.equity ?? null,
+    freeMargin: input.account?.freeMargin ?? null,
+    usedMargin: input.account?.usedMargin ?? null,
+    requestedRiskPct: input.account?.riskPct ?? 0.5,
+    tiltSizeMult: tilt?.size_cap_mult ?? 1,
+    macroHeatMult: macro?.heat_multiplier ?? 1,
+    tailHeatScale: tail?.portfolio_heat_scale ?? 1,
+  });
+
+  let action: "BUY" | "SELL" | "WAIT" = "WAIT";
+  let probs: [number, number, number] = [0.25, 0.25, 0.5];
+  let confidence = 0.5;
+  let primaryExpert = st?.router?.loaded ? "nexus_router_on_device" : "trade_lm_edge";
+  let regimeLabel = macro?.regime ?? "balanced";
+  let exitMode = "hybrid_structure";
+  let riskMult = macro?.heat_multiplier ?? 1.0;
+  let abstainWeight = 0.0;
+  const specialists: RoutedAiResponse["specialists"] = [];
+
+  if (input.bars && input.bars.length >= 60) {
+    const [v9, routedRaw] = await Promise.all([
+      decideV9BarsOnDevice({ symbol: input.symbol, bars: input.bars, track: input.track }).catch(() => null),
+      routeDecideOnDevice({
+        symbol: input.symbol,
+        bars: input.bars,
+        context: { equity: input.account?.equity ?? 10_000, lot_step: 0.01 },
+      }).catch(() => null),
+    ]);
+    const routed = routedRaw as {
+      action?: string;
+      probs?: [number, number, number];
+      confidence?: number;
+      abstain_weight?: number;
+      primary_expert?: string;
+      regime_label?: string;
+      recommended_exit_mode?: string;
+      risk_multiplier?: number;
+      specialists?: RoutedAiResponse["specialists"];
+    } | null;
+
+    if (routed?.specialists) specialists.push(...routed.specialists);
+    if (routed?.regime_label) regimeLabel = routed.regime_label;
+    if (routed?.recommended_exit_mode) exitMode = routed.recommended_exit_mode;
+    if (typeof routed?.risk_multiplier === "number") riskMult = routed.risk_multiplier;
+    if (typeof routed?.abstain_weight === "number") abstainWeight = routed.abstain_weight;
+
+    if (routed?.primary_expert === "abstain_cash" && (routed.abstain_weight ?? 0) >= 0.55) {
+      action = "WAIT";
+      probs = routed.probs ?? probs;
+      confidence = routed.confidence ?? 0.6;
+      primaryExpert = "abstain_cash";
+    } else if (v9) {
+      action = v9.action;
+      probs = v9.probs;
+      confidence = v9.confidence;
+      primaryExpert = v9.model_name;
+    } else if (routed?.action) {
+      action = (routed.action === "BUY" || routed.action === "SELL" ? routed.action : "WAIT");
+      probs = routed.probs ?? probs;
+      confidence = routed.confidence ?? 0.5;
+      primaryExpert = routed.primary_expert ?? primaryExpert;
+    }
+  }
+
+  if (marginGuard.status === "BLOCKED" || tilt?.level?.toLowerCase() === "block") {
+    action = "WAIT";
+  }
+
+  const lmCtx = `symbol ${input.symbol.toLowerCase()} tf ${input.tf.toLowerCase()} track ${input.track} action ${action.toLowerCase()} conf ${Math.round(confidence * 100)}% expert ${primaryExpert.toLowerCase()} regime ${regimeLabel.toLowerCase()} margin ${marginGuard.status.toLowerCase()} tilt ${(tilt?.level ?? "low").toLowerCase()} exec ${(exec?.style ?? "normal").toLowerCase()}`;
+  const lmPrompt = input.prompt.trim() || `summarize ${input.symbol} ${input.tf} setup and risk`;
+  const lmReply = await chatTradeLmOnDevice(lmPrompt, lmCtx, 48).catch(() => null);
+
+  const bullets: string[] = [
+    `On-device verdict: ${action} on ${input.symbol} (${input.tf} · ${input.track}) at ${Math.round(confidence * 100)}% confidence via ${primaryExpert}.`,
+    `Margin Shield: ${marginGuard.status} — ${marginGuard.note}`,
+  ];
+  if (macro || tilt || exec || tail) {
+    bullets.push(
+      `Guards: Macro ${macro?.regime ?? "—"} (×${(macro?.heat_multiplier ?? 1).toFixed(2)}) · Tilt ${tilt?.level ?? "—"} · Exec ${exec?.style ?? "—"} · Tail ${Math.round((tail?.tail_stress_prob ?? 0) * 100)}%`,
+    );
+  }
+  if (news) {
+    bullets.push(`NewsPulse: ${news.sentiment} (vol shock ${Math.round(news.vol_shock_prob * 100)}%, half-life ${news.half_life_hours.toFixed(1)}h)`);
+  }
+
+  const explanation =
+    lmReply?.reply?.trim() ||
+    `${action} on ${input.symbol} (${input.tf}) via ${primaryExpert}. ${marginGuard.note}`;
+
+  const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  return {
+    source: "on-device-wasm",
+    latency_ms: Math.max(1, Math.round(t1 - t0)),
+    model_version: cachedVersion,
+    symbol: input.symbol,
+    timeframe: input.tf,
+    track: input.track,
+    bars_used: input.bars?.length ?? 0,
+    action,
+    confidence,
+    probs,
+    primary_expert: primaryExpert,
+    regime_label: regimeLabel,
+    recommended_exit_mode: exitMode,
+    risk_multiplier: riskMult,
+    abstain_weight: abstainWeight,
+    news_held: false,
+    news_note: null,
+    margin_guard: marginGuard,
+    non_decision: {
+      macro_regime: macro,
+      tilt_guard: tilt,
+      tail_risk: tail,
+      exec_cost: exec,
+      news_pulse: news,
+    },
+    specialists,
+    explanation,
+    answer: explanation,
+    bullets,
+    levels: null,
+    disclaimer: AI_DISCLAIMER,
+  };
+}
+
+/**
+ * Single unified entry point for the floating AI drawer and quick actions:
+ * - On-device WASM first when >= 60 bars are already loaded or for pure headline/offline queries.
+ * - Read-only Hub `POST /v1/ai/route` when signed in and live server-hydrated bars / news hold are needed.
+ * - Automatic offline fallback to local WASM `TradeLM` + 5 Non-Decision AI guards.
+ */
+export async function askTalyonAi(input: AskTalyonAiInput): Promise<RoutedAiResponse> {
+  const prompt = (input.prompt ?? "").trim();
+  const symbol = detectSymbolInText(prompt, input.symbol || "XAUUSD");
+  const { tf, track } = normalizeTfAndTrack(input.timeframe, prompt);
+  const headline = input.headline?.trim() || (looksLikeHeadline(prompt) ? prompt : undefined);
+  const hasLocalBars = Boolean(input.bars && input.bars.length >= 60);
+
+  if (input.preferLocal || hasLocalBars || !input.signedIn || Boolean(input.headline)) {
+    return runOnDeviceRoute({
+      symbol,
+      tf,
+      track,
+      prompt,
+      ...(headline ? { headline } : {}),
+      ...(input.bars ? { bars: input.bars } : {}),
+      ...(input.account ? { account: input.account } : {}),
+    });
+  }
+
+  const aiApi = new AiDeskApi(input.hub);
+  try {
+    return await aiApi.route({
+      symbol,
+      timeframe: tf,
+      ...(prompt ? { prompt } : {}),
+      ...(headline ? { headline } : {}),
+      ...(typeof input.account?.equity === "number" ? { account_equity: input.account.equity } : {}),
+      ...(typeof input.account?.freeMargin === "number" ? { free_margin: input.account.freeMargin } : {}),
+      ...(typeof input.account?.usedMargin === "number" ? { used_margin: input.account.usedMargin } : {}),
+      ...(typeof input.account?.riskPct === "number" ? { risk_pct: input.account.riskPct } : {}),
+    });
+  } catch {
+    // Graceful fallback: run on-device WASM guards + TradeLM even if hub is unreachable or pre-route.
+    return runOnDeviceRoute({
+      symbol,
+      tf,
+      track,
+      prompt,
+      ...(headline ? { headline } : {}),
+      ...(input.account ? { account: input.account } : {}),
+    });
+  }
+}
