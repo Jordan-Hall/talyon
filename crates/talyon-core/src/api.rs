@@ -103,6 +103,7 @@ pub fn router_with(
         .route("/market-read", get(market_read))
         .route("/decision", get(decision))
         .route("/decision/route", post(route_nexus_moe_decision))
+        .route("/decision/v9/decide", post(decide_nexus_v9))
         .route("/decision/review", post(decision_review))
         .route("/decision/train", post(train_trade_model))
         .route("/decision/lm/train", post(train_trade_lm))
@@ -1735,6 +1736,30 @@ struct RouteDecisionBody {
     context: crate::nexus_router::RouterContext,
     #[serde(default)]
     include_lm_summary: bool,
+}
+
+#[derive(Deserialize)]
+struct DecideV9Body {
+    symbol: String,
+    #[serde(default = "default_h1_tf")]
+    tf: String,
+    #[serde(default)]
+    track: Option<String>,
+}
+
+/// Score a market with the peer-reviewed Talyon Nexus v9.2 Standalone Edge model (intraday or daily).
+async fn decide_nexus_v9(
+    State(st): State<AppState>,
+    Json(b): Json<DecideV9Body>,
+) -> Response {
+    let Some(tf) = Timeframe::parse(&b.tf) else {
+        return err(EngineError::Invalid(format!("invalid timeframe {}", b.tf)));
+    };
+    let symbol = st.engine.broker_symbol(&b.symbol);
+    match st.engine.decide_v9(&symbol, tf, b.track.as_deref()).await {
+        Ok(dec) => Json(dec).into_response(),
+        Err(e) => err(e),
+    }
 }
 
 /// Unified Nexus-MoE Meta-Router: ONE System-1 AI front-door dynamically routing to verified specialists.

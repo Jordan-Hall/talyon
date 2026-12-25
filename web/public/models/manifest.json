@@ -2,6 +2,10 @@
   "version": "talyon-ai-v9.2-open-2026-12",
   "router": "/models/nexus_router.json",
   "trade_lm": "/models/trade_lm.json",
+  "nexus_v92": {
+    "intraday": "/models/nexus_v92_intraday.json",
+    "daily": "/models/nexus_v92_daily.json"
+  },
   "l2_hft": "/models/l2_btc_hft.json",
   "ranker": "/models/futures/cross_sectional_ranker.json",
   "benchmarks": "/benchmarks/tradebench_public.json",
@@ -13,8 +17,8 @@
     "exec_cost": "/models/exec_cost.json",
     "news_pulse": "/models/news_pulse.json"
   },
-  "verified_markets": ["BTCUSD", "ETHUSD", "GBPJPY", "AUDUSD", "SPX500", "XAUUSD"],
-  "verified_nano_markets": ["BTCUSD", "ETHUSD", "SPX500", "XAUUSD"],
+  "verified_markets": ["BTCUSD", "ETHUSD", "GBPJPY", "AUDUSD", "SPX500"],
+  "verified_nano_markets": ["BTCUSD", "ETHUSD", "SPX500"],
   "verified_futures_equities": ["YM_F", "RTY_F", "MSFT"],
   "open_format_exporter": "tools/export_open_formats.py"
 }

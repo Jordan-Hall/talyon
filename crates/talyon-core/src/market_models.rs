@@ -1635,6 +1635,13 @@ pub fn resolve_models_dir() -> std::path::PathBuf {
         }
     }
     let candidates = candidate_models_dirs();
+    // Prefer a verified runtime bundle directory containing `manifest.json` over a partial
+    // training checkpoint folder (e.g. `data/models` holding only raw `.safetensors`).
+    for dir in &candidates {
+        if dir.join("manifest.json").is_file() {
+            return dir.clone();
+        }
+    }
     for dir in &candidates {
         if dir.is_dir() {
             return dir.clone();

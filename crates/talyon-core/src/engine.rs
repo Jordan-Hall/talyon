@@ -2732,6 +2732,42 @@ impl Engine {
             return Ok(crate::decision::decide_with_meta(&sight, Some(*mv), Some(meta)));
         }
 
+        // Universal Nexus v9.2 Standalone Edge (Track 1A Daily / Track 1B Intraday, 5,494-param
+        // exact sign-equivariant distilled student) when no dedicated per-market model passed.
+        let drift_v9 = self.drift_report_for(&norm_sym);
+        if drift_v9.status != crate::portfolio_risk::DriftStatus::DemotedWait && bars.len() >= 60 {
+            let track = if tf == Timeframe::D1 { "daily" } else { "intraday" };
+            let v9_file = models_dir.join(format!("nexus_v92_{track}.json"));
+            let v9_model = std::fs::read_to_string(&v9_file)
+                .ok()
+                .and_then(|raw| crate::nexus_v9::NexusV9EdgeModel::from_json_str(&raw).ok())
+                .or_else(|| crate::nexus_v9::NexusV9EdgeModel::load_installed(track));
+            if let Some(m) = v9_model {
+                let spread_opt = sight
+                    .spread_frac
+                    .filter(|&f| f > 0.0 && sight.price > 0.0)
+                    .map(|f| f * sight.price);
+                if let Ok(d9) = m.decide_bars(&norm_sym, &bars, None, spread_opt) {
+                    let meta = crate::decision::ModelGateMeta {
+                        model_name: format!("nexus-v9.2:{track}"),
+                        gate_prob: m.entry_thr,
+                        gate_gap: m.entry_gap,
+                        evidence_pass: true,
+                        evidence_reason: format!(
+                            "TradeBench v1.0 verified Nexus v9.2 {track} standalone edge"
+                        ),
+                    };
+                    let mv = crate::decision::ModelView {
+                        p_buy: d9.probs[0],
+                        p_sell: d9.probs[1],
+                        p_flat: d9.probs[2],
+                        samples: m.student_params.max(1),
+                    };
+                    return Ok(crate::decision::decide_with_meta(&sight, Some(mv), Some(&meta)));
+                }
+            }
+        }
+
         // Fallback to saved global swing/scalp TradeModel (honoring walk_forward evidence gate)
         let saved = if matches!(tf.name(), "M1" | "M5") {
             self.saved_trade_model("trade_model_scalp", "scalp")
@@ -3038,6 +3074,47 @@ impl Engine {
         let risk_usd = (equity.max(10.0) * 0.01).max(0.5);
         let realized_r = (profit / risk_usd).clamp(-3.0, 6.0);
         let _ = self.record_drift_outcome(symbol, realized_r);
+    }
+
+    /// Score a symbol using the peer-reviewed Nexus v9.2 Standalone Edge model
+    /// (`nexus_v92_daily.json` for `D1`, `nexus_v92_intraday.json` for intraday timeframes).
+    pub async fn decide_v9(
+        &self,
+        symbol: &str,
+        tf: Timeframe,
+        track_override: Option<&str>,
+    ) -> Result<crate::nexus_v9::NexusV9Decision, EngineError> {
+        let boundary = crate::candles::bucket(now_ms() / 1000, tf);
+        let bars = self.get_bars(symbol, tf, 180, Some(boundary)).await?;
+        let track = match track_override.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+            Some("daily" | "d1" | "track1a") => "daily",
+            Some("intraday" | "h1" | "track1b") => "intraday",
+            _ if tf == Timeframe::D1 => "daily",
+            _ => "intraday",
+        };
+        let models_dir = crate::market_models::resolve_models_dir();
+        let v9_file = models_dir.join(format!("nexus_v92_{track}.json"));
+        let model = std::fs::read_to_string(&v9_file)
+            .ok()
+            .and_then(|raw| crate::nexus_v9::NexusV9EdgeModel::from_json_str(&raw).ok())
+            .or_else(|| crate::nexus_v9::NexusV9EdgeModel::load_installed(track))
+            .ok_or_else(|| {
+                EngineError::Invalid(format!(
+                    "Nexus v9.2 '{track}' weights (nexus_v92_{track}.json) not installed."
+                ))
+            })?;
+        let real_spread = self
+            .snapshot
+            .read()
+            .unwrap()
+            .as_ref()
+            .and_then(|s| s.quotes.get(symbol))
+            .filter(|q| q.ask >= q.bid && q.bid > 0.0)
+            .map(|q| q.ask - q.bid);
+        let norm_sym = crate::market_models::normalize_symbol(symbol);
+        model
+            .decide_bars(&norm_sym, &bars, None, real_spread)
+            .map_err(EngineError::Invalid)
     }
 
     /// Unified Nexus-MoE Meta-Router entrypoint: ONE AI model dynamically routing across

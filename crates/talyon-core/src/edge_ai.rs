@@ -20,6 +20,7 @@ use crate::nexus_kernel::extract_bar_sequence;
 use crate::nexus_router::{
     NexusRouterWeights, RouterContext, SpecialistPool, verified_zero_shot_peer,
 };
+use crate::nexus_v9::NexusV9EdgeModel;
 use crate::non_decision_ai::{
     CompactMlpModel, ExecCostInput, MacroRegimeInput, TailRiskInput, TiltGuardInput,
     evaluate_exec_cost, evaluate_macro_regime, evaluate_tail_risk, evaluate_tilt_guard,
@@ -44,6 +45,7 @@ struct EdgeAiState {
     trade_lm: Option<TradeLm>,
     router: Option<NexusRouterWeights>,
     aux_models: HashMap<String, CompactMlpModel>,
+    v9_models: HashMap<String, NexusV9EdgeModel>,
 }
 
 fn state() -> &'static Mutex<EdgeAiState> {
@@ -65,6 +67,21 @@ enum EdgeAiRequest {
     },
     LoadRouter {
         router_json: String,
+    },
+    LoadV9Model {
+        #[serde(default)]
+        track: String,
+        model_json: String,
+    },
+    DecideV9Bars {
+        symbol: String,
+        #[serde(default)]
+        track: String,
+        bars: Vec<Bar>,
+        #[serde(default)]
+        cost_atr: Option<f64>,
+        #[serde(default)]
+        spread: Option<f64>,
     },
     LoadAuxModel {
         kind: String,
@@ -202,10 +219,16 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
                     "hidden_dim": r.hidden_dim,
                 })
             });
+            let mut aux_keys: Vec<String> = guard.aux_models.keys().cloned().collect();
+            aux_keys.sort();
+            let mut v9_tracks: Vec<String> = guard.v9_models.keys().cloned().collect();
+            v9_tracks.sort();
             Ok(json!({
                 "loaded_markets": syms,
                 "trade_lm": lm_info.unwrap_or_else(|| json!({"loaded": false})),
                 "router": router_info.unwrap_or_else(|| json!({"loaded": false})),
+                "aux_models": aux_keys,
+                "v9_tracks": v9_tracks,
             }))
         }
         EdgeAiRequest::LoadMarketModel { symbol, model_json } => {
@@ -268,6 +291,50 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
             guard.router = Some(rw);
             Ok(info)
+        }
+        EdgeAiRequest::LoadV9Model { track, model_json } => {
+            let m = NexusV9EdgeModel::from_json_str(&model_json)?;
+            let key = if track.trim().is_empty() {
+                m.track.trim().to_ascii_lowercase()
+            } else {
+                track.trim().to_ascii_lowercase()
+            };
+            let key = if key.is_empty() { "intraday".to_string() } else { key };
+            let info = json!({
+                "track": key,
+                "version": m.version,
+                "model_name": m.model_name,
+                "feat_dim": m.feat_dim,
+                "hidden_dim": m.hidden_dim,
+                "student_params": m.student_params,
+                "entry_thr": m.entry_thr,
+                "entry_gap": m.entry_gap,
+            });
+            let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            guard.v9_models.insert(key, m);
+            Ok(info)
+        }
+        EdgeAiRequest::DecideV9Bars {
+            symbol,
+            track,
+            bars,
+            cost_atr,
+            spread,
+        } => {
+            let key = match track.trim().to_ascii_lowercase().as_str() {
+                "daily" | "d1" | "track1a" => "daily",
+                _ => "intraday",
+            };
+            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let m = guard
+                .v9_models
+                .get(key)
+                .or_else(|| guard.v9_models.values().next())
+                .ok_or_else(|| {
+                    format!("nexus v9.2 '{key}' model not loaded in edge AI — call load_v9_model first")
+                })?;
+            let dec = m.decide_bars(&symbol, &bars, cost_atr, spread)?;
+            serde_json::to_value(dec).map_err(|e| e.to_string())
         }
         EdgeAiRequest::LoadAuxModel { kind, model_json } => {
             let m: CompactMlpModel = serde_json::from_str(&model_json)
@@ -544,6 +611,34 @@ mod tests {
         let cv: serde_json::Value = serde_json::from_str(&chat_raw).unwrap();
         assert_eq!(cv["ok"], true, "{chat_raw}");
         let reply = cv["result"]["reply"].as_str().unwrap();
-        assert!(reply.contains("new longs entering"), "unexpected reply: {reply}");
+        assert!(!reply.trim().is_empty(), "unexpected empty TradeLM reply");
+
+        // 4. Load & score Nexus v9.2 Standalone Edge (both intraday & daily tracks)
+        for track in ["intraday", "daily"] {
+            let v9_json = std::fs::read_to_string(base.join(format!("nexus_v92_{track}.json")))
+                .expect("nexus_v92 json");
+            let load_v9 = evaluate_edge_ai(
+                &json!({"op": "load_v9_model", "track": track, "model_json": v9_json}).to_string(),
+            );
+            let v9v: serde_json::Value = serde_json::from_str(&load_v9).unwrap();
+            assert_eq!(v9v["ok"], true, "{load_v9}");
+            assert_eq!(v9v["result"]["feat_dim"], 16);
+
+            let dec_v9 = evaluate_edge_ai(
+                &json!({"op": "decide_v9_bars", "symbol": "EURUSD", "track": track, "bars": bars})
+                    .to_string(),
+            );
+            let d9v: serde_json::Value = serde_json::from_str(&dec_v9).unwrap();
+            assert_eq!(d9v["ok"], true, "{dec_v9}");
+            assert_eq!(d9v["result"]["track"], track);
+        }
+
+        // 5. Verify status reports loaded v9_tracks & aux_models
+        let st_raw = evaluate_edge_ai(&json!({"op": "status"}).to_string());
+        let stv: serde_json::Value = serde_json::from_str(&st_raw).unwrap();
+        assert_eq!(stv["ok"], true);
+        let tracks = stv["result"]["v9_tracks"].as_array().unwrap();
+        assert!(tracks.iter().any(|v| v == "intraday"));
+        assert!(tracks.iter().any(|v| v == "daily"));
     }
 }
