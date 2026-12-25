@@ -31,6 +31,7 @@ import verify_open_weights as vow  # noqa: E402
 
 LEDGER_PATH = ROOT / "docs" / "releases" / "live_forward_ledger.jsonl"
 WEIGHTS_CANDIDATES = [
+    ROOT / "data" / "models" / "nexus_v92_30yr_edge.safetensors",
     ROOT / "build" / "open_formats" / "nexus_v92_30yr_edge.safetensors",
     ROOT / "data" / "models" / "nexus_v92_standalone_edge.safetensors",
 ]
@@ -128,6 +129,7 @@ def commit_live_predictions() -> None:
             "bar_close_ts": int(raw["ts_close"][-1]),
             "close_px": round(float(raw["c"][-1]), 6),
             "atr14": round(atr, 6),
+            "spr_atr": round(float(x[0, 14]), 5),
             "action": act,
             "p_buy": round(float(p[0]), 4), "p_sell": round(float(p[1]), 4), "p_wait": round(float(p[2]), 4),
         })

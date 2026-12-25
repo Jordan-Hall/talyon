@@ -217,14 +217,9 @@ def _verify_one_model(prefix: str, fallback_st: list[str], require_all_formats: 
                 print(f"[OK] ONNX static graph check passed ({ox_path.name}, {len(m.graph.node)} nodes)")
         except ImportError:
             if require_all_formats:
-                # Verify binary presence & non-empty protobuf signature even when onnx/ort are absent on Windows
-                raw_ox = ox_path.read_bytes()
-                if len(raw_ox) < 5000 or b"logits" not in raw_ox:
-                    print(f"[FAIL] Invalid ONNX binary: {ox_path.name}")
-                    return False
-                print(f"[OK] ONNX binary verified ({ox_path.name}, {len(raw_ox):,} B, sha256={o_sha[:12]}...; install onnxruntime for runtime parity)")
-            else:
-                print(f"[OK] ONNX binary present ({ox_path.name}, {ox_path.stat().st_size:,} B)")
+                print("[FAIL] onnx and onnxruntime are required for --strict ONNX verification!")
+                return False
+            print(f"[OK] ONNX binary present ({ox_path.name}, {ox_path.stat().st_size:,} B)")
     elif require_all_formats:
         print(f"[FAIL] Missing {prefix}.onnx file (require_all_formats=True)")
         return False

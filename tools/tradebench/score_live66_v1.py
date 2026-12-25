@@ -59,6 +59,7 @@ def main() -> None:
     rows: list[dict[str, Any]] = []
 
     w_cand = [
+        ROOT / "data" / "models" / "nexus_v92_30yr_edge.safetensors",
         ROOT / "build" / "open_formats" / "nexus_v92_30yr_edge.safetensors",
         ROOT / "data" / "models" / "nexus_v92_standalone_edge.safetensors",
     ]

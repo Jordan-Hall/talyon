@@ -36,6 +36,7 @@ OUT_DIR = ROOT / "build" / "tradebench_v1"
 PACK_PATH = OUT_DIR / "tradebench_v1_pack.json"
 RESP_DIR = OUT_DIR / "responses"
 WEIGHTS_CANDIDATES = [
+    ROOT / "data" / "models" / "nexus_v92_30yr_edge.safetensors",
     ROOT / "build" / "open_formats" / "nexus_v92_30yr_edge.safetensors",
     ROOT / "data" / "models" / "nexus_v92_standalone_edge.safetensors",
 ]
