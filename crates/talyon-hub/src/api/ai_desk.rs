@@ -868,45 +868,147 @@ pub async fn route(
             action = "WAIT".to_string();
         }
 
-        let lm_context = format!(
-            "symbol {} tf {} track {} action {} conf {:.0}% expert {} regime {} margin {} tilt {} exec {}",
-            sym.to_ascii_lowercase(),
-            tf.to_ascii_lowercase(),
-            track,
-            action.to_ascii_lowercase(),
-            confidence * 100.0,
-            primary_expert.to_ascii_lowercase(),
-            macro_out.regime.to_ascii_lowercase(),
-            margin_guard.status.to_ascii_lowercase(),
-            tilt_out.level.to_ascii_lowercase(),
-            exec_out.style.to_ascii_lowercase(),
-        );
-        let lm_prompt = if prompt.is_empty() {
-            format!("summarize {} {} setup and risk", sym, tf)
-        } else {
-            prompt.to_string()
-        };
-        let lm_reply = bundle
-            .trade_lm
-            .as_ref()
-            .map(|lm| lm.ask_with_context(&lm_context, &lm_prompt, 48))
-            .filter(|s| !s.trim().is_empty());
+        let intent = classify_route_intent(prompt);
+        let causal = compute_causal_levels(&bars, v9_dec.as_ref().map(|d| d.atr14).unwrap_or(0.0));
+        let mut chart_actions: Vec<Value> = Vec::new();
+        let buy_pct = (probs[0] * 100.0).round() as i64;
+        let sell_pct = (probs[1] * 100.0).round() as i64;
+        let flat_pct = (probs[2] * 100.0).round() as i64;
+        let conf_pct = (confidence * 100.0).round() as i64;
 
-        let qa = if !prompt.is_empty() {
-            Some(ask_trading_ai(&dir, prompt, Some(classic.clone()), &cfg))
+        if intent == "clear_drawings" {
+            chart_actions.push(json!({ "type": "clear_ai_drawings" }));
+        } else if intent == "draw_entry" {
+            if let Some(ref c) = causal {
+                chart_actions.push(json!({ "type": "clear_ai_drawings" }));
+                if action == "BUY" || action == "SELL" {
+                    let stop_dist = c.atr14 * 1.25;
+                    let entry = c.last_close;
+                    let sl = if action == "BUY" { entry - stop_dist } else { entry + stop_dist };
+                    let tp1 = if action == "BUY" { entry + stop_dist * 1.8 } else { entry - stop_dist * 1.8 };
+                    let tp2 = if action == "BUY" { entry + stop_dist * 2.5 } else { entry - stop_dist * 2.5 };
+                    chart_actions.push(json!({
+                        "type": "draw_trade_plan",
+                        "side": action,
+                        "entry": entry, "sl": sl, "tp1": tp1, "tp2": tp2,
+                        "label": format!("AI {action} Plan")
+                    }));
+                    chart_actions.push(json!({ "type": "draw_hline", "id": "ai-entry", "price": entry, "label": format!("AI {action} Entry {}", fmt_px(entry)), "color": "#D9A441", "style": "solid" }));
+                    chart_actions.push(json!({ "type": "draw_hline", "id": "ai-sl", "price": sl, "label": format!("AI SL {}", fmt_px(sl)), "color": "#EC635E", "style": "dashed" }));
+                    chart_actions.push(json!({ "type": "draw_hline", "id": "ai-tp1", "price": tp1, "label": format!("AI TP1 (1.8R) {}", fmt_px(tp1)), "color": "#3FBF7F", "style": "dashed" }));
+                    chart_actions.push(json!({ "type": "draw_hline", "id": "ai-tp2", "price": tp2, "label": format!("AI TP2 (2.5R) {}", fmt_px(tp2)), "color": "#3FBF7F", "style": "dashed" }));
+                } else {
+                    chart_actions.push(json!({
+                        "type": "draw_trade_plan",
+                        "side": "WAIT_TRIGGERS",
+                        "entry": c.long_entry, "sl": c.long_sl, "tp1": c.long_tp1, "tp2": c.long_tp2,
+                        "alt_entry": c.short_entry, "alt_sl": c.short_sl, "alt_tp1": c.short_tp1,
+                        "label": "AI Conditional Breakout Triggers"
+                    }));
+                    chart_actions.push(json!({ "type": "draw_hline", "id": "ai-long-trigger", "price": c.long_entry, "label": format!("AI Long > {} (TP {})", fmt_px(c.long_entry), fmt_px(c.long_tp1)), "color": "#3FBF7F", "style": "dashed" }));
+                    chart_actions.push(json!({ "type": "draw_hline", "id": "ai-long-sl", "price": c.long_sl, "label": format!("AI Long SL {}", fmt_px(c.long_sl)), "color": "#D9A441", "style": "dashed" }));
+                    chart_actions.push(json!({ "type": "draw_hline", "id": "ai-short-trigger", "price": c.short_entry, "label": format!("AI Short < {} (TP {})", fmt_px(c.short_entry), fmt_px(c.short_tp1)), "color": "#EC635E", "style": "dashed" }));
+                    chart_actions.push(json!({ "type": "draw_hline", "id": "ai-short-sl", "price": c.short_sl, "label": format!("AI Short SL {}", fmt_px(c.short_sl)), "color": "#D9A441", "style": "dashed" }));
+                }
+            }
+        } else if intent == "support_resistance" {
+            if let Some(ref c) = causal {
+                let res2 = c.swing_high_60.max(c.swing_high_20 + c.atr14 * 0.5);
+                let sup2 = c.swing_low_60.min(c.swing_low_20 - c.atr14 * 0.5);
+                chart_actions.push(json!({ "type": "clear_ai_drawings" }));
+                chart_actions.push(json!({ "type": "draw_hline", "id": "ai-res-2", "price": res2, "label": format!("AI Res 2 {}", fmt_px(res2)), "color": "#EC635E", "style": "dashed" }));
+                chart_actions.push(json!({ "type": "draw_hline", "id": "ai-res-1", "price": c.swing_high_20, "label": format!("AI Res 1 {}", fmt_px(c.swing_high_20)), "color": "#EC635E", "style": "solid" }));
+                chart_actions.push(json!({ "type": "draw_hline", "id": "ai-ema20", "price": c.ema20, "label": format!("AI EMA20 {}", fmt_px(c.ema20)), "color": "#D9A441", "style": "dashed" }));
+                chart_actions.push(json!({ "type": "draw_hline", "id": "ai-sup-1", "price": c.swing_low_20, "label": format!("AI Sup 1 {}", fmt_px(c.swing_low_20)), "color": "#3FBF7F", "style": "solid" }));
+                chart_actions.push(json!({ "type": "draw_hline", "id": "ai-sup-2", "price": sup2, "label": format!("AI Sup 2 {}", fmt_px(sup2)), "color": "#3FBF7F", "style": "dashed" }));
+            }
+        }
+
+        let grounded_answer = match (intent, causal.as_ref()) {
+            ("clear_drawings", _) => format!("Cleared all AI lines from your {sym} {tf} chart."),
+            ("draw_entry", Some(c)) if action == "BUY" || action == "SELL" => {
+                let stop_dist = c.atr14 * 1.25;
+                let sl = if action == "BUY" { c.last_close - stop_dist } else { c.last_close + stop_dist };
+                let tp1 = if action == "BUY" { c.last_close + stop_dist * 1.8 } else { c.last_close - stop_dist * 1.8 };
+                let tp2 = if action == "BUY" { c.last_close + stop_dist * 2.5 } else { c.last_close - stop_dist * 2.5 };
+                format!(
+                    "Drawn {action} plan on {sym} {tf}: Entry {}, SL {} (1.25×ATR), TP1 {} (1.8R), TP2 {} (2.5R). Confidence {conf_pct}% via {primary_expert} with {} Margin Shield.",
+                    fmt_px(c.last_close), fmt_px(sl), fmt_px(tp1), fmt_px(tp2), margin_guard.status
+                )
+            }
+            ("draw_entry", Some(c)) => format!(
+                "Drawn conditional triggers on {sym} {tf}. Current signal is WAIT ({conf_pct}% · Buy {buy_pct}% / Sell {sell_pct}% / Flat {flat_pct}%, ExecCost {}). Watch Long breakout above {} (SL {} · TP {}) or Short breakdown below {} (SL {} · TP {}).",
+                exec_out.style, fmt_px(c.long_entry), fmt_px(c.long_sl), fmt_px(c.long_tp1), fmt_px(c.short_entry), fmt_px(c.short_sl), fmt_px(c.short_tp1)
+            ),
+            ("support_resistance", Some(c)) => {
+                let res2 = c.swing_high_60.max(c.swing_high_20 + c.atr14 * 0.5);
+                let sup2 = c.swing_low_60.min(c.swing_low_20 - c.atr14 * 0.5);
+                let side = if c.last_close >= c.ema20 { "above" } else { "below" };
+                format!(
+                    "Marked key {sym} {tf} structure on your chart: Resistance {} & {}, Support {} & {}. Price ({}) is {side} EMA20 ({}) with ATR14 {}.",
+                    fmt_px(c.swing_high_20), fmt_px(res2), fmt_px(c.swing_low_20), fmt_px(sup2), fmt_px(c.last_close), fmt_px(c.ema20), fmt_px(c.atr14)
+                )
+            }
+            ("sizing_risk", c_opt) => {
+                let cap = margin_guard.max_safe_risk_pct;
+                let stop_note = c_opt.map(|c| format!(" Current 1.25×ATR stop distance is {}.", fmt_px(c.atr14 * 1.25))).unwrap_or_default();
+                if let Some(eq) = req.account_equity.filter(|e| *e > 0.0) {
+                    format!(
+                        "Margin Shield is {} (safe risk cap {cap:.2}% = ${:.2} max risk on ${eq:.0} equity).{stop_note} Macro {}, Tilt {}.",
+                        margin_guard.status, eq * (cap / 100.0), macro_out.regime, tilt_out.level
+                    )
+                } else {
+                    format!("Margin Shield is {} with safe risk cap {cap:.2}% per trade ({}).{stop_note}", margin_guard.status, margin_guard.note)
+                }
+            }
+            (_, Some(c)) if action == "WAIT" => {
+                let side = if c.last_close >= c.ema20 { "above" } else { "below" };
+                format!(
+                    "{sym} {tf} is WAIT ({conf_pct}% · Buy {buy_pct}% / Sell {sell_pct}% / Flat {flat_pct}%): price ({}) sits {side} EMA20 ({}) while ExecCost is {} and Macro is {}. Wait for a break above {} (Long) or below {} (Short).",
+                    fmt_px(c.last_close), fmt_px(c.ema20), exec_out.style, macro_out.regime, fmt_px(c.long_entry), fmt_px(c.short_entry)
+                )
+            }
+            (_, Some(c)) => {
+                let side = if c.last_close >= c.ema20 { "above" } else { "below" };
+                format!(
+                    "{action} bias on {sym} {tf} at {conf_pct}% (Buy {buy_pct}% / Sell {sell_pct}% via {primary_expert}). Price is {side} EMA20 ({}) with ATR14 {}, Macro {}, ExecCost {}.",
+                    fmt_px(c.ema20), fmt_px(c.atr14), macro_out.regime, exec_out.style
+                )
+            }
+            _ => format!("{action} on {sym} ({tf}) at {conf_pct}% via {primary_expert}. {}", margin_guard.note),
+        };
+
+        let lm_reply = if intent == "why_signal" && headline.is_some() {
+            let lm_context = format!(
+                "symbol {} tf {} action {} conf {conf_pct}% margin {}",
+                sym.to_ascii_lowercase(),
+                tf.to_ascii_lowercase(),
+                action.to_ascii_lowercase(),
+                margin_guard.status.to_ascii_lowercase(),
+            );
+            bundle
+                .trade_lm
+                .as_ref()
+                .map(|lm| lm.ask_with_context(&lm_context, prompt, 48))
+                .filter(|s| is_coherent_lm_reply(s))
         } else {
             None
         };
 
         let mut bullets = Vec::new();
         bullets.push(format!(
-            "Router verdict: {action} on {sym} ({tf} · {track}) at {:.0}% confidence via {primary_expert}.",
-            confidence * 100.0
+            "Router verdict: {action} on {sym} ({tf} · {track}) at {conf_pct}% (Buy {buy_pct}% / Sell {sell_pct}% / Flat {flat_pct}%) via {primary_expert}."
         ));
         bullets.push(format!(
             "Margin Shield: {} — {}",
             margin_guard.status, margin_guard.note
         ));
+        if let Some(ref c) = causal {
+            bullets.push(format!(
+                "Structure: Last {} · EMA20 {} · ATR14 {} · 20-bar range {}–{}.",
+                fmt_px(c.last_close), fmt_px(c.ema20), fmt_px(c.atr14), fmt_px(c.swing_low_20), fmt_px(c.swing_high_20)
+            ));
+        }
         bullets.push(format!(
             "Guards: Macro {} (×{:.2}) · Tilt {} · Exec {} · Tail {:.0}%",
             macro_out.regime,
@@ -927,14 +1029,11 @@ pub async fn route(
             bullets.push(format!("News hold active: {n}"));
         }
 
-        let explanation = lm_reply
-            .clone()
-            .or_else(|| qa.as_ref().map(|a| a.answer.clone()))
-            .unwrap_or_else(|| routed.rationale.clone());
-        let answer = qa
-            .as_ref()
-            .map(|a| a.answer.clone())
-            .unwrap_or_else(|| explanation.clone());
+        let explanation = match lm_reply {
+            Some(extra) => format!("{grounded_answer} {}", extra.trim()),
+            None => grounded_answer,
+        };
+        let answer = explanation.clone();
 
         let levels = if classic.entry > 0.0 && classic.stop_loss > 0.0 && classic.take_profit > 0.0 {
             Some(json!({
@@ -978,6 +1077,8 @@ pub async fn route(
             "answer": answer,
             "bullets": bullets,
             "levels": levels,
+            "intent": intent,
+            "chart_actions": chart_actions,
             "disclaimer": AI_RISK_DISCLAIMER,
             "server_ms": now_ms,
         })
@@ -986,9 +1087,189 @@ pub async fn route(
     Ok(Json(payload))
 }
 
+struct CausalLevels {
+    last_close: f64,
+    atr14: f64,
+    ema20: f64,
+    swing_high_20: f64,
+    swing_low_20: f64,
+    swing_high_60: f64,
+    swing_low_60: f64,
+    long_entry: f64,
+    long_sl: f64,
+    long_tp1: f64,
+    long_tp2: f64,
+    short_entry: f64,
+    short_sl: f64,
+    short_tp1: f64,
+}
+
+fn fmt_px(v: f64) -> String {
+    if !v.is_finite() || v <= 0.0 {
+        return "—".into();
+    }
+    if v >= 500.0 {
+        format!("{v:.2}")
+    } else if v >= 20.0 {
+        format!("{v:.3}")
+    } else {
+        format!("{v:.5}")
+    }
+}
+
+fn classify_route_intent(prompt: &str) -> &'static str {
+    let p = prompt.trim().to_ascii_lowercase();
+    if p.is_empty() {
+        return "why_signal";
+    }
+    let has_clear = ["clear", "remove", "delete", "erase", "hide", "wipe"]
+        .iter()
+        .any(|k| p.contains(k));
+    let has_line_word = ["line", "drawing", "level", "zone", "ai", "chart"]
+        .iter()
+        .any(|k| p.contains(k));
+    if has_clear && has_line_word {
+        return "clear_drawings";
+    }
+    if ["support", "resistance", "s&r", "s/r", "supply", "demand", "fvg", "key zone", "key level", "swing high", "swing low"]
+        .iter()
+        .any(|k| p.contains(k))
+    {
+        return "support_resistance";
+    }
+    if ["lot", "size", "sizing", "margin", "leverage", "how much", "risk per trade", "tilt"]
+        .iter()
+        .any(|k| p.contains(k))
+    {
+        return "sizing_risk";
+    }
+    if ["draw", "mark", "plot", "go into", "go in", "where should i enter", "where to enter", "entry", "trigger", "stop loss", "take profit", "trade plan", "levels"]
+        .iter()
+        .any(|k| p.contains(k))
+    {
+        return "draw_entry";
+    }
+    "why_signal"
+}
+
+fn is_coherent_lm_reply(raw: &str) -> bool {
+    let clean = raw.trim();
+    if clean.len() < 32 || clean.contains("##") || clean.contains("<|") {
+        return false;
+    }
+    let words: Vec<&str> = clean.split_whitespace().collect();
+    if words.len() < 6 {
+        return false;
+    }
+    let real_words = words
+        .iter()
+        .filter(|w| w.chars().filter(|c| c.is_ascii_alphabetic()).count() >= 3)
+        .count();
+    if real_words < 5 {
+        return false;
+    }
+    let first = words[0].trim_matches(|c: char| !c.is_ascii_alphabetic());
+    if first.len() <= 2
+        && !matches!(
+            first.to_ascii_lowercase().as_str(),
+            "a" | "i" | "we" | "if" | "on" | "at" | "in" | "no" | "so" | "to" | "do" | "it" | "is" | "be"
+        )
+    {
+        return false;
+    }
+    let mut uniq = std::collections::HashSet::new();
+    for w in &words {
+        uniq.insert(w.to_ascii_lowercase());
+    }
+    (uniq.len() as f64) / (words.len() as f64) >= 0.45
+}
+
+fn compute_causal_levels(bars: &[talyon_core::model::Bar], fallback_atr: f64) -> Option<CausalLevels> {
+    if bars.len() < 15 {
+        return None;
+    }
+    let n = bars.len();
+    let last_close = bars[n - 1].close;
+    if !last_close.is_finite() || last_close <= 0.0 {
+        return None;
+    }
+    let mut tr_sum = 0.0;
+    let mut tr_cnt = 0usize;
+    for i in n.saturating_sub(14).max(1)..n {
+        let cur = &bars[i];
+        let prev = &bars[i - 1];
+        let tr = (cur.high - cur.low)
+            .max((cur.high - prev.close).abs())
+            .max((cur.low - prev.close).abs());
+        if tr.is_finite() && tr > 0.0 {
+            tr_sum += tr;
+            tr_cnt += 1;
+        }
+    }
+    let atr14 = if tr_cnt > 0 {
+        tr_sum / tr_cnt as f64
+    } else if fallback_atr.is_finite() && fallback_atr > 0.0 {
+        fallback_atr
+    } else {
+        last_close * 0.0025
+    };
+
+    let start60 = n.saturating_sub(60);
+    let alpha = 2.0 / 21.0;
+    let mut ema20 = bars[start60].close;
+    for b in &bars[(start60 + 1)..n] {
+        ema20 = alpha * b.close + (1.0 - alpha) * ema20;
+    }
+    let start20 = n.saturating_sub(20);
+    let mut swing_high_20 = f64::NEG_INFINITY;
+    let mut swing_low_20 = f64::INFINITY;
+    for b in &bars[start20..n] {
+        swing_high_20 = swing_high_20.max(b.high);
+        swing_low_20 = swing_low_20.min(b.low);
+    }
+    let mut swing_high_60 = swing_high_20;
+    let mut swing_low_60 = swing_low_20;
+    for b in &bars[start60..n] {
+        swing_high_60 = swing_high_60.max(b.high);
+        swing_low_60 = swing_low_60.min(b.low);
+    }
+
+    let stop_dist = atr14 * 1.25;
+    let long_entry = swing_high_20.max(last_close + atr14 * 0.35);
+    let short_entry = swing_low_20.min(last_close - atr14 * 0.35);
+    Some(CausalLevels {
+        last_close,
+        atr14,
+        ema20,
+        swing_high_20,
+        swing_low_20,
+        swing_high_60,
+        swing_low_60,
+        long_entry,
+        long_sl: long_entry - stop_dist,
+        long_tp1: long_entry + stop_dist * 1.8,
+        long_tp2: long_entry + stop_dist * 2.5,
+        short_entry,
+        short_sl: short_entry + stop_dist,
+        short_tp1: short_entry - stop_dist * 1.8,
+    })
+}
+
 #[cfg(test)]
 mod route_tests {
     use super::*;
+
+    #[test]
+    fn rejects_broken_subword_tradelm_gibberish_and_classifies_five_intents() {
+        assert!(!is_coherent_lm_reply("al zero exit"));
+        assert!(!is_coherent_lm_reply("wait wait wait wait wait wait wait"));
+        assert!(is_coherent_lm_reply("Price is consolidating below resistance with tight spread; wait for a clean breakout."));
+        assert_eq!(classify_route_intent("Can we draw a line where you think I should go into on the trade?"), "draw_entry");
+        assert_eq!(classify_route_intent("Mark support and resistance zones"), "support_resistance");
+        assert_eq!(classify_route_intent("Clear all AI lines"), "clear_drawings");
+        assert_eq!(classify_route_intent("What lot size fits my margin?"), "sizing_risk");
+        assert_eq!(classify_route_intent("Why wait right now?"), "why_signal");
+    }
 
     #[test]
     fn normalizes_timeframes_to_intraday_or_daily_track() {

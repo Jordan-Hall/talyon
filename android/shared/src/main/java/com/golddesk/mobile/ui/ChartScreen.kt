@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -1468,6 +1469,7 @@ fun ChartScreen(
                         }
                     }
                 }
+                val hasAiLines = model.drawings.any { it.source == "ai" || it.id.startsWith("ai-") }
                 // Press-and-talk + fast on-device AI trigger anchored top-right clear of the price axis and bottom trade bar.
                 Row(
                     modifier = Modifier
@@ -1476,6 +1478,32 @@ fun ChartScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (hasAiLines) {
+                        Surface(
+                            onClick = {
+                                val toDelete = model.drawings.filter { it.source == "ai" || it.id.startsWith("ai-") }
+                                model.drawings = model.drawings.filterNot { it.source == "ai" || it.id.startsWith("ai-") }
+                                model.touch()
+                                for (d in toDelete) {
+                                    sharedCharts?.localDeleted(d.symbol, d.id)
+                                    scope.launch { runCatching { session.client.deleteDrawing(d.id) } }
+                                }
+                                onInfo("Cleared AI lines on ${markets.label(model.symbol)}")
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+                            shadowElevation = 2.dp,
+                            modifier = Modifier.testTag("chart-clear-ai-lines-button"),
+                        ) {
+                            Text(
+                                "Clear AI",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                     if (chartMic.available) {
                         Surface(
                             onClick = { chartMic.toggle() },
@@ -2610,6 +2638,52 @@ fun ChartScreen(
                 )
             }
         }
+        fun parseHexColor(hex: String): Long {
+            val clean = hex.trim().removePrefix("#")
+            val rgb = clean.toLongOrNull(16) ?: 0xD9A441L
+            return if (clean.length <= 6) (0xFF000000L or rgb) else rgb
+        }
+        fun applyAiActions(actions: List<com.golddesk.mobile.engine.EdgeAiEngine.ChartAction>) {
+            if (actions.isEmpty()) return
+            val nowSec = System.currentTimeMillis() / 1000L
+            var drawn = 0
+            var clearedOnly = false
+            for (act in actions) {
+                when (act) {
+                    com.golddesk.mobile.engine.EdgeAiEngine.ChartAction.ClearAiDrawings -> {
+                        val toDelete = model.drawings.filter { it.source == "ai" || it.id.startsWith("ai-") }
+                        model.drawings = model.drawings.filterNot { it.source == "ai" || it.id.startsWith("ai-") }
+                        for (d in toDelete) {
+                            sharedCharts?.localDeleted(d.symbol, d.id)
+                            scope.launch { runCatching { session.client.deleteDrawing(d.id) } }
+                        }
+                        clearedOnly = true
+                    }
+                    is com.golddesk.mobile.engine.EdgeAiEngine.ChartAction.DrawHLine -> {
+                        if (act.price.isFinite() && act.price > 0.0) {
+                            val id = if (act.id.startsWith("ai-")) act.id else "ai-${act.id}"
+                            val line = Drawing(
+                                id = id,
+                                symbol = model.symbol,
+                                kind = DrawKind.HLine,
+                                points = listOf(Pt(nowSec, act.price)),
+                                color = parseHexColor(act.colorHex),
+                                width = if (act.dashed) 2f else 2.5f,
+                                text = act.label,
+                                source = "ai",
+                            )
+                            model.drawings = model.drawings.filterNot { it.id == id } + line
+                            persist(line)
+                            drawn++
+                            clearedOnly = false
+                        }
+                    }
+                }
+            }
+            model.touch()
+            if (drawn > 0) onInfo("AI drew $drawn line${if (drawn == 1) "" else "s"} on ${markets.label(model.symbol)}")
+            else if (clearedOnly) onInfo("Cleared AI lines on ${markets.label(model.symbol)}")
+        }
         ChartLocalAiSheet(
             symbol = model.symbol,
             timeframe = model.timeframe,
@@ -2619,6 +2693,7 @@ fun ChartScreen(
             freeMargin = session.state?.marginFree,
             initialPrompt = localAiPrompt,
             spokenStart = localAiSpoken,
+            onChartActions = ::applyAiActions,
             onDismiss = {
                 localAiOpen = false
                 localAiPrompt = null
@@ -2654,6 +2729,7 @@ internal fun ChartLocalAiSheet(
     freeMargin: Double?,
     initialPrompt: String? = null,
     spokenStart: Boolean = false,
+    onChartActions: ((List<com.golddesk.mobile.engine.EdgeAiEngine.ChartAction>) -> Unit)? = null,
     onOpenFullDesk: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
@@ -2685,6 +2761,9 @@ internal fun ChartLocalAiSheet(
                 )
             }.onSuccess { v ->
                 verdict = v
+                if (v.chartActions.isNotEmpty()) {
+                    onChartActions?.invoke(v.chartActions)
+                }
                 if (speakOut && speakReplies && speaker.ready) {
                     val spokenText = com.golddesk.mobile.voice.SpeechText.speakable(
                         "${v.action} on ${v.symbol} at ${(v.confidence * 100).toInt()} percent. ${v.answer}"
@@ -2714,8 +2793,9 @@ internal fun ChartLocalAiSheet(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -2745,6 +2825,37 @@ internal fun ChartLocalAiSheet(
             }
             if (lastQuestion.isNotBlank()) {
                 Text("“$lastQuestion”", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            if (onChartActions != null) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FilterChip(
+                        selected = false,
+                        enabled = !busy,
+                        onClick = { runLocal("Draw entry, stop loss, and target lines on $symbol $timeframe", speakOut = false) },
+                        label = { Text("Draw levels") },
+                    )
+                    FilterChip(
+                        selected = false,
+                        enabled = !busy,
+                        onClick = { runLocal("Mark support and resistance zones on $symbol $timeframe", speakOut = false) },
+                        label = { Text("Support & Res") },
+                    )
+                    FilterChip(
+                        selected = false,
+                        enabled = !busy,
+                        onClick = { runLocal("What lot size fits my margin?", speakOut = false) },
+                        label = { Text("Sizing") },
+                    )
+                    FilterChip(
+                        selected = false,
+                        enabled = !busy,
+                        onClick = { runLocal("Clear AI lines", speakOut = false) },
+                        label = { Text("Clear AI lines") },
+                    )
+                }
             }
             if (sheetMic.panel.covers) {
                 ListeningPanel(sheetMic, tag = "chart-ai")

@@ -3,7 +3,13 @@
 // 5 Non-Decision AI guards, `TradeLM`) and the read-only Hub `POST /v1/ai/route` endpoint.
 // Keeps UI decoupled from raw feature vectors so v9.2 -> v10 upgrades drop in seamlessly.
 
-import { AiDeskApi, type MarginGuardStatus, type RoutedAiResponse } from "../api/ai";
+import {
+  AiDeskApi,
+  type AiChartAction,
+  type AiPromptIntent,
+  type MarginGuardStatus,
+  type RoutedAiResponse,
+} from "../api/ai";
 import type { Hub } from "../api/hub";
 import {
   bootEdgeAi,
@@ -39,6 +45,23 @@ export interface OpenFloatingAiRequest {
 let currentChartContext: ActiveChartContext | null = null;
 const chartContextListeners = new Set<(ctx: ActiveChartContext | null) => void>();
 const openFloatingAiListeners = new Set<(req: OpenFloatingAiRequest) => void>();
+const chartActionListeners = new Set<(payload: { symbol: string; actions: AiChartAction[] }) => void>();
+
+/** Dispatch structured AI chart actions (`draw_hline`, `draw_zone`, `draw_trade_plan`, `clear_ai_drawings`) to the open chart. */
+export function dispatchAiChartActions(symbol: string, actions: AiChartAction[]): void {
+  if (!actions.length) return;
+  const norm = symbol.trim().toUpperCase();
+  for (const fn of chartActionListeners) fn({ symbol: norm, actions });
+}
+
+export function subscribeAiChartActions(
+  fn: (payload: { symbol: string; actions: AiChartAction[] }) => void,
+): () => void {
+  chartActionListeners.add(fn);
+  return () => {
+    chartActionListeners.delete(fn);
+  };
+}
 
 /** Published by ChartPage so FloatingAiDock can run <5 ms zero-fetch local WASM inference on live candles. */
 export function publishActiveChartContext(ctx: ActiveChartContext | null): void {
@@ -153,6 +176,134 @@ export function looksLikeHeadline(text: string): boolean {
   const trimmed = text.trim();
   if (trimmed.length < 24) return false;
   return /\b(fed|cpi|eps|fomc|guidance|tariff|yield|inflation|rate|cfo|earnings|gdp|payroll|nfp|sec)\b/i.test(trimmed);
+}
+
+/** Classify user prompt into one of 5 actionable trading intents so every question gets a tailored answer. */
+export function classifyAiIntent(prompt: string): AiPromptIntent {
+  const p = prompt.trim().toLowerCase();
+  if (!p) return "why_signal";
+  if (/\b(clear|remove|delete|erase|hide|wipe)\b/.test(p) && /\b(line|lines|drawing|drawings|level|levels|zone|zones|ai|chart)\b/.test(p)) {
+    return "clear_drawings";
+  }
+  if (/\b(support|resistance|s&r|s\/r|supply|demand|fvg|key\s+zones?|key\s+levels?|swing\s+high|swing\s+low)\b/.test(p)) {
+    return "support_resistance";
+  }
+  if (/\b(lot|lots|size|sizing|position\s+size|how\s+much|margin|leverage|risk\s+per\s+trade|tilt)\b/.test(p)) {
+    return "sizing_risk";
+  }
+  if (/\b(draw|mark|plot|put\s+a\s+line|add\s+a\s+line|where\b.*\b(enter|go\s+in|entry|buy|sell|trade|get\s+in)|entry|trigger|stop[\s-]?loss|take[\s-]?profit|\bsl\b|\btp\b|trade\s+plan|levels?)\b/.test(p)) {
+    return "draw_entry";
+  }
+  return "why_signal";
+}
+
+/** Reject broken tiny-BPE output (e.g. "al zero exit") so garbled LLM tokens are never shown or spoken. */
+export function isCoherentLmReply(reply: string | null | undefined): boolean {
+  const clean = (reply ?? "").trim();
+  if (clean.length < 32) return false;
+  if (/##|<\|/.test(clean)) return false;
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (words.length < 6) return false;
+  const realWords = words.filter((w) => /[a-zA-Z]{3,}/.test(w));
+  if (realWords.length < 5) return false;
+  // Reject broken leading subword fragments like "al zero exit"
+  if (/^[a-z]{1,2}\s+[a-z]/.test(clean) && !/^(a|i|we|if|on|at|in|no|so|to|do|it|is|be)\b/i.test(clean)) {
+    return false;
+  }
+  // Reject repetitive looping tokens
+  const lower = words.map((w) => w.toLowerCase().replace(/[^a-z0-9]/g, "")).filter(Boolean);
+  const uniqRatio = new Set(lower).size / Math.max(1, lower.length);
+  if (uniqRatio < 0.45) return false;
+  return true;
+}
+
+export interface CausalChartLevels {
+  lastClose: number;
+  atr14: number;
+  ema20: number;
+  swingHigh20: number;
+  swingLow20: number;
+  swingHigh60: number;
+  swingLow60: number;
+  longEntry: number;
+  longSl: number;
+  longTp1: number;
+  longTp2: number;
+  shortEntry: number;
+  shortSl: number;
+  shortTp1: number;
+  shortTp2: number;
+}
+
+function fmtPrice(v: number): string {
+  if (!Number.isFinite(v) || v <= 0) return "—";
+  if (v >= 1000) return v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (v >= 20) return v.toFixed(3);
+  return v.toFixed(5);
+}
+
+/** Strictly causal structural levels computed from the live chart candles (no future leakage). */
+export function computeCausalChartLevels(bars: EdgeAiBar[], fallbackAtr = 0): CausalChartLevels | null {
+  if (!bars || bars.length < 15) return null;
+  const n = bars.length;
+  const lastClose = bars[n - 1]!.close;
+  if (!Number.isFinite(lastClose) || lastClose <= 0) return null;
+
+  let trSum = 0;
+  let trCount = 0;
+  for (let i = Math.max(1, n - 14); i < n; i += 1) {
+    const cur = bars[i]!;
+    const prev = bars[i - 1]!;
+    const tr = Math.max(cur.high - cur.low, Math.abs(cur.high - prev.close), Math.abs(cur.low - prev.close));
+    if (Number.isFinite(tr) && tr > 0) {
+      trSum += tr;
+      trCount += 1;
+    }
+  }
+  const atr14 =
+    (trCount > 0 ? trSum / trCount : 0) ||
+    (Number.isFinite(fallbackAtr) && fallbackAtr > 0 ? fallbackAtr : lastClose * 0.0025);
+
+  const alpha = 2 / 21;
+  let ema20 = bars[Math.max(0, n - 60)]!.close;
+  for (let i = Math.max(1, n - 60); i < n; i += 1) {
+    ema20 = alpha * bars[i]!.close + (1 - alpha) * ema20;
+  }
+
+  let swingHigh20 = -Infinity;
+  let swingLow20 = Infinity;
+  for (let i = Math.max(0, n - 20); i < n; i += 1) {
+    if (bars[i]!.high > swingHigh20) swingHigh20 = bars[i]!.high;
+    if (bars[i]!.low < swingLow20) swingLow20 = bars[i]!.low;
+  }
+  let swingHigh60 = swingHigh20;
+  let swingLow60 = swingLow20;
+  for (let i = Math.max(0, n - 60); i < n; i += 1) {
+    if (bars[i]!.high > swingHigh60) swingHigh60 = bars[i]!.high;
+    if (bars[i]!.low < swingLow60) swingLow60 = bars[i]!.low;
+  }
+
+  const stopDist = atr14 * 1.25;
+  const longEntry = Math.max(swingHigh20, lastClose + atr14 * 0.35);
+  const shortEntry = Math.min(swingLow20, lastClose - atr14 * 0.35);
+
+  return {
+    lastClose,
+    atr14,
+    ema20,
+    swingHigh20,
+    swingLow20,
+    swingHigh60,
+    swingLow60,
+    longEntry,
+    longSl: longEntry - stopDist,
+    longTp1: longEntry + stopDist * 1.8,
+    longTp2: longEntry + stopDist * 2.5,
+    shortEntry,
+    shortSl: shortEntry + stopDist,
+    shortTp1: shortEntry - stopDist * 1.8,
+    shortTp2: shortEntry - stopDist * 2.5,
+  };
 }
 
 /** Symmetric pre-trade Margin Shield (mirrors hub `compute_margin_guard`). */
@@ -411,24 +562,133 @@ export async function runOnDeviceRoute(input: {
   }
 
   const lastBar = input.bars && input.bars.length > 0 ? input.bars[input.bars.length - 1] : null;
+  const causal = input.bars ? computeCausalChartLevels(input.bars, localAtr) : null;
+  const atr = causal?.atr14 ?? localAtr;
   const levels =
-    lastBar && localAtr > 0 && (action === "BUY" || action === "SELL")
+    lastBar && atr > 0 && (action === "BUY" || action === "SELL")
       ? {
           entry: lastBar.close,
-          stop_loss: action === "BUY" ? lastBar.close - localAtr * 1.2 : lastBar.close + localAtr * 1.2,
-          take_profit: action === "BUY" ? lastBar.close + localAtr * 2.1 : lastBar.close - localAtr * 2.1,
-          rr: 1.75,
+          stop_loss: action === "BUY" ? lastBar.close - atr * 1.25 : lastBar.close + atr * 1.25,
+          take_profit: action === "BUY" ? lastBar.close + atr * 1.25 * 1.8 : lastBar.close - atr * 1.25 * 1.8,
+          rr: 1.8,
         }
       : null;
 
-  const lmCtx = `symbol ${input.symbol.toLowerCase()} tf ${input.tf.toLowerCase()} track ${input.track} action ${action.toLowerCase()} conf ${Math.round(confidence * 100)}% expert ${primaryExpert.toLowerCase()} regime ${regimeLabel.toLowerCase()} margin ${marginGuard.status.toLowerCase()} tilt ${(tilt?.level ?? "low").toLowerCase()} exec ${(exec?.style ?? "normal").toLowerCase()}`;
-  const lmPrompt = input.prompt.trim() || `summarize ${input.symbol} ${input.tf} setup and risk`;
-  const lmReply = await chatTradeLmOnDevice(lmPrompt, lmCtx, 48).catch(() => null);
+  const intent = classifyAiIntent(input.prompt);
+  const chartActions: AiChartAction[] = [];
+
+  if (intent === "clear_drawings") {
+    chartActions.push({ type: "clear_ai_drawings" });
+  } else if (intent === "draw_entry" && causal) {
+    chartActions.push({ type: "clear_ai_drawings" });
+    if (action === "BUY" || action === "SELL") {
+      const stopDist = causal.atr14 * 1.25;
+      const entry = causal.lastClose;
+      const sl = action === "BUY" ? entry - stopDist : entry + stopDist;
+      const tp1 = action === "BUY" ? entry + stopDist * 1.8 : entry - stopDist * 1.8;
+      const tp2 = action === "BUY" ? entry + stopDist * 2.5 : entry - stopDist * 2.5;
+      chartActions.push(
+        { type: "draw_trade_plan", side: action, entry, sl, tp1, tp2, label: `AI ${action} Plan` },
+        { type: "draw_hline", id: "ai-entry", price: entry, label: `AI ${action} Entry ${fmtPrice(entry)}`, color: "#D9A441", style: "solid" },
+        { type: "draw_hline", id: "ai-sl", price: sl, label: `AI SL ${fmtPrice(sl)}`, color: "#EC635E", style: "dashed" },
+        { type: "draw_hline", id: "ai-tp1", price: tp1, label: `AI TP1 (1.8R) ${fmtPrice(tp1)}`, color: "#3FBF7F", style: "dashed" },
+        { type: "draw_hline", id: "ai-tp2", price: tp2, label: `AI TP2 (2.5R) ${fmtPrice(tp2)}`, color: "#3FBF7F", style: "dashed" },
+      );
+    } else {
+      chartActions.push(
+        {
+          type: "draw_trade_plan",
+          side: "WAIT_TRIGGERS",
+          entry: causal.longEntry,
+          sl: causal.longSl,
+          tp1: causal.longTp1,
+          tp2: causal.longTp2,
+          alt_entry: causal.shortEntry,
+          alt_sl: causal.shortSl,
+          alt_tp1: causal.shortTp1,
+          label: "AI Conditional Breakout Triggers",
+        },
+        { type: "draw_hline", id: "ai-long-trigger", price: causal.longEntry, label: `AI Long > ${fmtPrice(causal.longEntry)} (TP ${fmtPrice(causal.longTp1)})`, color: "#3FBF7F", style: "dashed" },
+        { type: "draw_hline", id: "ai-long-sl", price: causal.longSl, label: `AI Long SL ${fmtPrice(causal.longSl)}`, color: "#D9A441", style: "dashed" },
+        { type: "draw_hline", id: "ai-short-trigger", price: causal.shortEntry, label: `AI Short < ${fmtPrice(causal.shortEntry)} (TP ${fmtPrice(causal.shortTp1)})`, color: "#EC635E", style: "dashed" },
+        { type: "draw_hline", id: "ai-short-sl", price: causal.shortSl, label: `AI Short SL ${fmtPrice(causal.shortSl)}`, color: "#D9A441", style: "dashed" },
+      );
+    }
+  } else if (intent === "support_resistance" && causal) {
+    const res2 = Math.max(causal.swingHigh60, causal.swingHigh20 + causal.atr14 * 0.5);
+    const sup2 = Math.min(causal.swingLow60, causal.swingLow20 - causal.atr14 * 0.5);
+    chartActions.push(
+      { type: "clear_ai_drawings" },
+      { type: "draw_hline", id: "ai-res-2", price: res2, label: `AI Res 2 ${fmtPrice(res2)}`, color: "#EC635E", style: "dashed" },
+      { type: "draw_hline", id: "ai-res-1", price: causal.swingHigh20, label: `AI Res 1 ${fmtPrice(causal.swingHigh20)}`, color: "#EC635E", style: "solid" },
+      { type: "draw_hline", id: "ai-ema20", price: causal.ema20, label: `AI EMA20 ${fmtPrice(causal.ema20)}`, color: "#D9A441", style: "dashed" },
+      { type: "draw_hline", id: "ai-sup-1", price: causal.swingLow20, label: `AI Sup 1 ${fmtPrice(causal.swingLow20)}`, color: "#3FBF7F", style: "solid" },
+      { type: "draw_hline", id: "ai-sup-2", price: sup2, label: `AI Sup 2 ${fmtPrice(sup2)}`, color: "#3FBF7F", style: "dashed" },
+    );
+  }
+
+  const buyPct = Math.round((probs[0] ?? 0.25) * 100);
+  const sellPct = Math.round((probs[1] ?? 0.25) * 100);
+  const flatPct = Math.round((probs[2] ?? 0.5) * 100);
+  const confPct = Math.round(confidence * 100);
+  const execStyle = exec?.style ?? "normal";
+  const macroRegime = macro?.regime ?? "balanced";
+  const trendDir = causal ? (causal.lastClose >= causal.ema20 ? "above" : "below") : "near";
+
+  let groundedAnswer: string;
+  if (intent === "clear_drawings") {
+    groundedAnswer = `Cleared all AI lines from your ${input.symbol} ${input.tf} chart.`;
+  } else if (intent === "draw_entry" && causal) {
+    if (action === "BUY" || action === "SELL") {
+      const stopDist = causal.atr14 * 1.25;
+      const sl = action === "BUY" ? causal.lastClose - stopDist : causal.lastClose + stopDist;
+      const tp1 = action === "BUY" ? causal.lastClose + stopDist * 1.8 : causal.lastClose - stopDist * 1.8;
+      const tp2 = action === "BUY" ? causal.lastClose + stopDist * 2.5 : causal.lastClose - stopDist * 2.5;
+      groundedAnswer = `Drawn ${action} plan on ${input.symbol} ${input.tf}: Entry ${fmtPrice(causal.lastClose)}, SL ${fmtPrice(sl)} (1.25×ATR), TP1 ${fmtPrice(tp1)} (1.8R), TP2 ${fmtPrice(tp2)} (2.5R). Signal confidence is ${confPct}% via ${primaryExpert} with ${marginGuard.status} Margin Shield.`;
+    } else {
+      groundedAnswer = `Drawn conditional triggers on ${input.symbol} ${input.tf}. Current signal is WAIT (${confPct}% · Buy ${buyPct}% / Sell ${sellPct}% / Flat ${flatPct}%, ExecCost ${execStyle}). Watch Long breakout above ${fmtPrice(causal.longEntry)} (SL ${fmtPrice(causal.longSl)} · TP ${fmtPrice(causal.longTp1)}) or Short breakdown below ${fmtPrice(causal.shortEntry)} (SL ${fmtPrice(causal.shortSl)} · TP ${fmtPrice(causal.shortTp1)}).`;
+    }
+  } else if (intent === "support_resistance" && causal) {
+    const res2 = Math.max(causal.swingHigh60, causal.swingHigh20 + causal.atr14 * 0.5);
+    const sup2 = Math.min(causal.swingLow60, causal.swingLow20 - causal.atr14 * 0.5);
+    groundedAnswer = `Marked key ${input.symbol} ${input.tf} structure on your chart: Resistance at ${fmtPrice(causal.swingHigh20)} & ${fmtPrice(res2)}, Support at ${fmtPrice(causal.swingLow20)} & ${fmtPrice(sup2)}. Price (${fmtPrice(causal.lastClose)}) is trading ${trendDir} EMA20 (${fmtPrice(causal.ema20)}) with ATR14 ${fmtPrice(causal.atr14)}.`;
+  } else if (intent === "sizing_risk") {
+    const eq = input.account?.equity;
+    const cap = marginGuard.max_safe_risk_pct;
+    const stopDist = causal ? causal.atr14 * 1.25 : 0;
+    const riskCash = typeof eq === "number" && eq > 0 ? eq * (cap / 100) : null;
+    groundedAnswer =
+      riskCash !== null
+        ? `Margin Shield is ${marginGuard.status} (safe risk cap ${cap.toFixed(2)}% = $${riskCash.toFixed(2)} max risk on $${eq!.toFixed(0)} equity).${stopDist > 0 ? ` With 1.25×ATR stop distance of ${fmtPrice(stopDist)}, size so stop-out stays under $${riskCash.toFixed(2)}.` : ""} Macro ${macroRegime}, Tilt ${tilt?.level ?? "low"}.`
+        : `Margin Shield is ${marginGuard.status} with a safe risk cap of ${cap.toFixed(2)}% per trade (${marginGuard.note}).${stopDist > 0 ? ` Current 1.25×ATR stop distance is ${fmtPrice(stopDist)}.` : ""}`;
+  } else if (causal) {
+    groundedAnswer =
+      action === "WAIT"
+        ? `${input.symbol} ${input.tf} is WAIT (${confPct}% · Buy ${buyPct}% / Sell ${sellPct}% / Flat ${flatPct}%): price (${fmtPrice(causal.lastClose)}) sits ${trendDir} EMA20 (${fmtPrice(causal.ema20)}) while ExecCost is ${execStyle} and Macro is ${macroRegime}. Wait for a clean break above ${fmtPrice(causal.longEntry)} (Long) or below ${fmtPrice(causal.shortEntry)} (Short) — say "draw entry lines" to plot them.`
+        : `${action} bias on ${input.symbol} ${input.tf} at ${confPct}% confidence (Buy ${buyPct}% / Sell ${sellPct}% via ${primaryExpert}). Price is ${trendDir} EMA20 (${fmtPrice(causal.ema20)}) with ATR14 ${fmtPrice(causal.atr14)}, Macro ${macroRegime}, ExecCost ${execStyle}.`;
+  } else {
+    groundedAnswer = `${action} on ${input.symbol} (${input.tf}) at ${confPct}% confidence via ${primaryExpert}. ${marginGuard.note}`;
+  }
+
+  // Only invoke TradeLM for free-form non-command questions AND strictly sanitize against tiny-BPE gibberish.
+  let explanation = groundedAnswer;
+  if (intent === "why_signal" && headline) {
+    const lmCtx = `symbol ${input.symbol.toLowerCase()} tf ${input.tf.toLowerCase()} action ${action.toLowerCase()} conf ${confPct}% margin ${marginGuard.status.toLowerCase()}`;
+    const lmReply = await chatTradeLmOnDevice(input.prompt.trim(), lmCtx, 48).catch(() => null);
+    if (isCoherentLmReply(lmReply?.reply)) {
+      explanation = `${groundedAnswer} ${lmReply!.reply.trim()}`;
+    }
+  }
 
   const bullets: string[] = [
-    `On-device verdict: ${action} on ${input.symbol} (${input.tf} · ${input.track}) at ${Math.round(confidence * 100)}% confidence via ${primaryExpert}.`,
+    `On-device verdict: ${action} on ${input.symbol} (${input.tf} · ${input.track}) at ${confPct}% (Buy ${buyPct}% / Sell ${sellPct}% / Flat ${flatPct}%) via ${primaryExpert}.`,
     `Margin Shield: ${marginGuard.status} — ${marginGuard.note}`,
   ];
+  if (causal) {
+    bullets.push(
+      `Structure: Last ${fmtPrice(causal.lastClose)} · EMA20 ${fmtPrice(causal.ema20)} · ATR14 ${fmtPrice(causal.atr14)} · 20-bar range ${fmtPrice(causal.swingLow20)}–${fmtPrice(causal.swingHigh20)}.`,
+    );
+  }
   if (macro || tilt || exec || tail) {
     bullets.push(
       `Guards: Macro ${macro?.regime ?? "—"} (×${(macro?.heat_multiplier ?? 1).toFixed(2)}) · Tilt ${tilt?.level ?? "—"} · Exec ${exec?.style ?? "—"} · Tail ${Math.round((tail?.tail_stress_prob ?? 0) * 100)}%`,
@@ -437,10 +697,6 @@ export async function runOnDeviceRoute(input: {
   if (news) {
     bullets.push(`NewsPulse: ${news.sentiment} (vol shock ${Math.round(news.vol_shock_prob * 100)}%, half-life ${news.half_life_hours.toFixed(1)}h)`);
   }
-
-  const explanation =
-    lmReply?.reply?.trim() ||
-    `${action} on ${input.symbol} (${input.tf}) via ${primaryExpert}. ${marginGuard.note}`;
 
   const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
   return {
@@ -474,6 +730,8 @@ export async function runOnDeviceRoute(input: {
     answer: explanation,
     bullets,
     levels,
+    intent,
+    chart_actions: chartActions,
     disclaimer: AI_DISCLAIMER,
   };
 }

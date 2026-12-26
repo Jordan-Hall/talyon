@@ -7,7 +7,13 @@ import { groupResultWords, runGroup } from "../trading/groups";
 import { MergedTrades } from "../trading/MergedTrades";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { publishActiveChartContext, requestOpenFloatingAi } from "../ai/talyon-ai";
+import {
+  dispatchAiChartActions,
+  publishActiveChartContext,
+  requestOpenFloatingAi,
+  subscribeAiChartActions,
+} from "../ai/talyon-ai";
+import { readDrawings, writeDrawings } from "../chart/liveChart";
 import type { Hub } from "../api/hub";
 import { liveQuote as livePublicQuote } from "../api/anonPaper";
 import { subscribePublicTicks, type PaperSymbolQuote } from "../api/paper";
@@ -695,6 +701,65 @@ export function ChartPage() {
     });
   }, [symbol, timeframe, bars]);
   useEffect(() => () => publishActiveChartContext(null), []);
+
+  // Execute structured AI chart_actions (`draw_hline`, `draw_zone`, `clear_ai_drawings`) directly on the live chart.
+  useEffect(() => {
+    return subscribeAiChartActions(({ symbol: targetSym, actions }) => {
+      if (!actions.length) return;
+      const symKey = targetSym || symbol;
+      const nowSec = Math.floor(Date.now() / 1000);
+      let drawnCount = 0;
+      let clearedOnly = false;
+      handleShared((extra) => {
+        const before = readDrawings(extra, symKey);
+        let next = [...before];
+        for (const act of actions) {
+          if (act.type === "clear_ai_drawings") {
+            next = next.filter((d) => !d.id.startsWith("ai-"));
+            clearedOnly = true;
+          } else if (act.type === "draw_hline" && Number.isFinite(act.price) && act.price > 0) {
+            const id = act.id.startsWith("ai-") ? act.id : `ai-${act.id}`;
+            next = next.filter((d) => d.id !== id);
+            next.push({
+              id,
+              tool: "hline",
+              color: act.color || "#D9A441",
+              text: act.label,
+              points: [{ time: nowSec, price: act.price }],
+            });
+            drawnCount += 1;
+            clearedOnly = false;
+          } else if (act.type === "draw_zone" && Number.isFinite(act.low) && Number.isFinite(act.high)) {
+            const id = act.id.startsWith("ai-") ? act.id : `ai-${act.id}`;
+            next = next.filter((d) => d.id !== id);
+            next.push({
+              id,
+              tool: "rect",
+              color: act.color || "#D9A441",
+              text: act.label,
+              points: [
+                { time: nowSec - 86_400, price: act.high },
+                { time: nowSec, price: act.low },
+              ],
+            });
+            drawnCount += 1;
+            clearedOnly = false;
+          }
+        }
+        return writeDrawings(extra, symKey, before, next);
+      });
+      if (drawnCount > 0) {
+        setTradeNotice(`AI drew ${drawnCount} line${drawnCount === 1 ? "" : "s"} on ${symKey}.`);
+      } else if (clearedOnly) {
+        setTradeNotice(`Cleared AI lines on ${symKey}.`);
+      }
+    });
+  }, [symbol, handleShared]);
+
+  const hasAiDrawings = useMemo(
+    () => readDrawings(workspace.extra, symbol).some((d) => d.id.startsWith("ai-")),
+    [workspace.extra, symbol],
+  );
 
   // Phase 2: Multi-Chart Linked Workspace, Cmd/Ctrl+K Palette & Brand-Scoped Shareable Views
   const [layout, setLayout] = useState<ChartLayoutId>(() => keptCharts()?.layout ?? "1");
@@ -1420,6 +1485,16 @@ export function ChartPage() {
         >
           Talk to AI
         </button>
+        {hasAiDrawings && (
+          <button
+            type="button"
+            className="uc-chip"
+            title="Remove all AI-drawn entry, SL/TP, and support/resistance lines from this chart"
+            onClick={() => dispatchAiChartActions(symbol, [{ type: "clear_ai_drawings" }])}
+          >
+            Clear AI lines
+          </button>
+        )}
         {user && (
           <button
             type="button"

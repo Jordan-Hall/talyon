@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import {
   AI_DISCLAIMER,
   askTalyonAi,
+  dispatchAiChartActions,
   getActiveChartContext,
   prewarmTalyonAi,
   subscribeActiveChartContext,
@@ -221,6 +222,9 @@ export function FloatingAiDock({ route }: { route: Route }) {
         });
         setLatest(res);
         setSymbol(res.symbol);
+        if (res.chart_actions && res.chart_actions.length > 0) {
+          dispatchAiChartActions(res.symbol, res.chart_actions);
+        }
         if (opts.prompt?.trim()) {
           setHistory((prev) => [{ id: Date.now(), prompt: opts.prompt!.trim(), response: res }, ...prev].slice(0, 6));
         }
@@ -520,6 +524,22 @@ export function FloatingAiDock({ route }: { route: Route }) {
                 type="button"
                 className="ai-quick-chip"
                 disabled={busy}
+                onClick={() => void runQuery({ prompt: `Draw entry, stop loss, and target lines for ${symbol} ${timeframe}` })}
+              >
+                Draw entry lines
+              </button>
+              <button
+                type="button"
+                className="ai-quick-chip"
+                disabled={busy}
+                onClick={() => void runQuery({ prompt: `Mark support and resistance levels on ${symbol} ${timeframe}` })}
+              >
+                Support &amp; Res
+              </button>
+              <button
+                type="button"
+                className="ai-quick-chip"
+                disabled={busy}
                 onClick={() => void runQuery({ prompt: `Route ${symbol} ${timeframe} setup` })}
               >
                 Route {symbol}
@@ -528,7 +548,7 @@ export function FloatingAiDock({ route }: { route: Route }) {
                 type="button"
                 className="ai-quick-chip"
                 disabled={busy}
-                onClick={() => void runQuery({ prompt: `Check margin headroom and tilt risk for ${symbol}`, preferLocal: true })}
+                onClick={() => void runQuery({ prompt: `Check lot sizing and margin headroom for ${symbol}`, preferLocal: true })}
               >
                 Tilt &amp; Margin
               </button>
@@ -536,23 +556,9 @@ export function FloatingAiDock({ route }: { route: Route }) {
                 type="button"
                 className="ai-quick-chip"
                 disabled={busy}
-                onClick={() =>
-                  void runQuery({
-                    prompt: "Fed cuts rates by 25 bps with dovish dot plot as CPI cools below forecast",
-                    headline: "Fed cuts rates by 25 bps with dovish dot plot as CPI cools below forecast",
-                    preferLocal: true,
-                  })
-                }
+                onClick={() => void runQuery({ prompt: `Clear AI lines on ${symbol}`, preferLocal: true })}
               >
-                NewsPulse test
-              </button>
-              <button
-                type="button"
-                className="ai-quick-chip"
-                disabled={busy}
-                onClick={() => void runQuery({ prompt: `Macro regime and tail risk check for ${symbol}`, timeframe: "D1" })}
-              >
-                Daily Macro
+                Clear AI lines
               </button>
             </div>
 

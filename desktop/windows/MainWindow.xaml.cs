@@ -367,6 +367,7 @@ public sealed partial class MainWindow : Window
                         ? Chart.LoadedBars
                         : null;
                     var local = await LocalEdgeAiService.RouteLocalAsync(activeSym, tf, q, snap, preloadedBars: chartBars);
+                    ApplyLocalAiChartActions(local.Symbol, local.ChartActions);
                     var glyph = local.Action == "BUY" ? "▲ BUY" : local.Action == "SELL" ? "▼ SELL" : "● WAIT";
                     output.Children.Clear();
                     if (!string.IsNullOrWhiteSpace(q))
@@ -471,17 +472,56 @@ public sealed partial class MainWindow : Window
         controls.Children.Add(askBtn);
         controls.Children.Add(hubBtn);
 
+        var drawBtn = new Button { Content = "Draw levels" };
+        drawBtn.Click += async (_, _) => await RunRoute($"Draw entry, stop loss, and target lines for {symBox.Text.Trim().ToUpperInvariant()} {tf}", useHub: false);
+        var clearBtn = new Button { Content = "Clear AI lines" };
+        clearBtn.Click += async (_, _) => await RunRoute($"Clear AI lines on {symBox.Text.Trim().ToUpperInvariant()}", useHub: false);
+        var quickRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        quickRow.Children.Add(drawBtn);
+        quickRow.Children.Add(clearBtn);
+
         var footer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         footer.Children.Add(voiceToggle);
         footer.Children.Add(fullDesk);
 
-        Sheet(startVoice ? TalkAiButton : AskAiButton, Make.Stack(10, Make.Heading($"{_brand.Name} AI"), controls, prompt, output, footer), left: false, width: 460);
+        Sheet(startVoice ? TalkAiButton : AskAiButton, Make.Stack(10, Make.Heading($"{_brand.Name} AI"), controls, quickRow, prompt, output, footer), left: false, width: 460);
         prompt.Loaded += (_, _) =>
         {
             prompt.Focus(FocusState.Programmatic);
             if (startVoice) _ = RunVoiceAsync();
             else _ = RunRoute("", useHub: false);
         };
+    }
+
+    private static void ApplyLocalAiChartActions(string symbol, IReadOnlyList<LocalChartAction> actions)
+    {
+        if (actions.Count == 0) return;
+        var set = DesktopSession.DrawingsFor(symbol);
+        var nowSec = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var changed = false;
+        foreach (var act in actions)
+        {
+            if (act.Type == "clear_ai_drawings")
+            {
+                var toRemove = set.Items.Where(d => d.Id.StartsWith("ai-", StringComparison.OrdinalIgnoreCase)).ToList();
+                foreach (var d in toRemove) { set.Remove(d); changed = true; }
+            }
+            else if (act.Type == "draw_hline" && double.IsFinite(act.Price) && act.Price > 0)
+            {
+                var id = act.Id.StartsWith("ai-", StringComparison.OrdinalIgnoreCase) ? act.Id : $"ai-{act.Id}";
+                var old = set.Items.FirstOrDefault(d => d.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+                if (old is not null) set.Remove(old);
+                set.Add(new Drawing(DrawingKind.Horizontal, nowSec, act.Price, nowSec, act.Price)
+                {
+                    Id = id,
+                    Colour = Drawing.IsColour(act.ColorHex) ? act.ColorHex : "#D9A441",
+                    Width = act.Dashed ? 1 : 2,
+                    Words = Drawing.Plain(act.Label),
+                });
+                changed = true;
+            }
+        }
+        if (changed) DesktopSession.OnDrawingsChanged(symbol);
     }
 
     private void ShowSearch()

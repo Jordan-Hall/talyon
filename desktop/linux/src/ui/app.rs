@@ -838,6 +838,9 @@ fn show_quick_ai_popover(anchor: &gtk::Button) {
                     clear(&out_d);
                     match res {
                         Ok(v) => {
+                            if !v.chart_actions.is_empty() {
+                                super::chart_page::apply_ai_chart_actions(&v.symbol, &v.chart_actions);
+                            }
                             let glyph = match v.action.as_str() {
                                 "BUY" => "▲ BUY",
                                 "SELL" => "▼ SELL",
@@ -883,6 +886,20 @@ fn show_quick_ai_popover(anchor: &gtk::Button) {
         run_enter(q);
     });
 
+    let draw_btn = gtk::Button::with_label("Draw levels");
+    let run_draw = run_query.clone();
+    let (sym_draw, tf_draw) = (sym.clone(), tf_val.clone());
+    draw_btn.connect_clicked(move |_| {
+        run_draw(format!("Draw entry, stop loss, and target lines for {} {}", sym_draw.text(), tf_draw.borrow()));
+    });
+    let clear_btn = gtk::Button::with_label("Clear AI lines");
+    let run_clear = run_query.clone();
+    let sym_clear = sym.clone();
+    clear_btn.connect_clicked(move |_| {
+        run_clear(format!("Clear AI lines on {}", sym_clear.text()));
+    });
+    let quick_row = line(&[&draw_btn, &clear_btn]);
+
     let full = gtk::Button::with_label("Open full AI Desk");
     let pop_close = pop.clone();
     full.connect_clicked(move |_| {
@@ -892,7 +909,7 @@ fn show_quick_ai_popover(anchor: &gtk::Button) {
 
     let header = strong(&format!("{} AI (On-Device)", app().desk.brand.name));
     let controls = line(&[&sym, &tf, &go]);
-    let body = stack(8, &[&header, &controls, &ask, &out, &full]);
+    let body = stack(8, &[&header, &controls, &quick_row, &ask, &out, &full]);
     body.set_margin_top(10);
     body.set_margin_bottom(10);
     body.set_margin_start(12);

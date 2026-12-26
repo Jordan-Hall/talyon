@@ -231,6 +231,44 @@ export interface AiRouteRequest {
   discipline?: DisciplineConfig;
 }
 
+export type AiPromptIntent =
+  | "draw_entry"
+  | "support_resistance"
+  | "why_signal"
+  | "sizing_risk"
+  | "clear_drawings";
+
+export type AiChartAction =
+  | {
+      type: "draw_hline";
+      id: string;
+      price: number;
+      label: string;
+      color: string;
+      style?: "solid" | "dashed";
+    }
+  | {
+      type: "draw_zone";
+      id: string;
+      low: number;
+      high: number;
+      label: string;
+      color: string;
+    }
+  | {
+      type: "draw_trade_plan";
+      side: "BUY" | "SELL" | "WAIT_TRIGGERS";
+      entry: number;
+      sl: number;
+      tp1: number;
+      tp2?: number;
+      alt_entry?: number;
+      alt_sl?: number;
+      alt_tp1?: number;
+      label: string;
+    }
+  | { type: "clear_ai_drawings" };
+
 export interface RoutedAiResponse {
   source: "on-device-wasm" | "hub-route" | "hybrid";
   latency_ms: number;
@@ -267,6 +305,8 @@ export interface RoutedAiResponse {
     take_profit: number;
     rr: number;
   } | null;
+  intent?: AiPromptIntent;
+  chart_actions?: AiChartAction[];
   disclaimer: string;
   server_ms?: number;
 }

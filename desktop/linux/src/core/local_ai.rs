@@ -147,6 +147,18 @@ pub fn ensure_booted(site_url: &str, symbol: Option<&str>) {
 }
 
 #[derive(Debug, Clone)]
+pub enum LocalChartAction {
+    DrawHLine {
+        id: String,
+        price: f64,
+        label: String,
+        colour: String,
+        dashed: bool,
+    },
+    ClearAiDrawings,
+}
+
+#[derive(Debug, Clone)]
 pub struct LocalVerdict {
     pub symbol: String,
     pub timeframe: String,
@@ -157,6 +169,8 @@ pub struct LocalVerdict {
     pub margin_status: &'static str,
     pub margin_note: String,
     pub guards_line: String,
+    pub intent: &'static str,
+    pub chart_actions: Vec<LocalChartAction>,
     pub answer: String,
 }
 
@@ -290,30 +304,80 @@ pub fn route_local_with_bars(
         action = "WAIT".into();
     }
 
-    let lm_ctx = format!(
-        "symbol {} tf {} track {} action {} conf {:.0}% expert {} margin {}",
-        sym.to_ascii_lowercase(),
-        tf.to_ascii_lowercase(),
-        track,
-        action.to_ascii_lowercase(),
-        confidence * 100.0,
-        expert.to_ascii_lowercase(),
-        margin_status.to_ascii_lowercase()
-    );
-    let lm_prompt = if prompt.trim().is_empty() {
-        format!("summarize {sym} {tf} setup and risk")
-    } else {
-        prompt.trim().to_string()
+    let intent = classify_intent(prompt);
+    let causal = compute_causal_levels(&bars);
+    let mut chart_actions: Vec<LocalChartAction> = Vec::new();
+    if intent == "clear_drawings" {
+        chart_actions.push(LocalChartAction::ClearAiDrawings);
+    } else if intent == "draw_entry" {
+        if let Some(ref c) = causal {
+            chart_actions.push(LocalChartAction::ClearAiDrawings);
+            if action == "BUY" || action == "SELL" {
+                let stop_dist = c.atr14 * 1.25;
+                let e = c.last_close;
+                let sl = if action == "BUY" { e - stop_dist } else { e + stop_dist };
+                let tp1 = if action == "BUY" { e + stop_dist * 1.8 } else { e - stop_dist * 1.8 };
+                let tp2 = if action == "BUY" { e + stop_dist * 2.5 } else { e - stop_dist * 2.5 };
+                chart_actions.push(LocalChartAction::DrawHLine { id: "ai-entry".into(), price: e, label: format!("AI {action} Entry {}", fmt_px(e)), colour: "#D9A441".into(), dashed: false });
+                chart_actions.push(LocalChartAction::DrawHLine { id: "ai-sl".into(), price: sl, label: format!("AI SL {}", fmt_px(sl)), colour: "#EC635E".into(), dashed: true });
+                chart_actions.push(LocalChartAction::DrawHLine { id: "ai-tp1".into(), price: tp1, label: format!("AI TP1 (1.8R) {}", fmt_px(tp1)), colour: "#3FBF7F".into(), dashed: true });
+                chart_actions.push(LocalChartAction::DrawHLine { id: "ai-tp2".into(), price: tp2, label: format!("AI TP2 (2.5R) {}", fmt_px(tp2)), colour: "#3FBF7F".into(), dashed: true });
+            } else {
+                chart_actions.push(LocalChartAction::DrawHLine { id: "ai-long-trigger".into(), price: c.long_entry, label: format!("AI Long > {} (TP {})", fmt_px(c.long_entry), fmt_px(c.long_tp1)), colour: "#3FBF7F".into(), dashed: true });
+                chart_actions.push(LocalChartAction::DrawHLine { id: "ai-long-sl".into(), price: c.long_sl, label: format!("AI Long SL {}", fmt_px(c.long_sl)), colour: "#D9A441".into(), dashed: true });
+                chart_actions.push(LocalChartAction::DrawHLine { id: "ai-short-trigger".into(), price: c.short_entry, label: format!("AI Short < {} (TP {})", fmt_px(c.short_entry), fmt_px(c.short_tp1)), colour: "#EC635E".into(), dashed: true });
+                chart_actions.push(LocalChartAction::DrawHLine { id: "ai-short-sl".into(), price: c.short_sl, label: format!("AI Short SL {}", fmt_px(c.short_sl)), colour: "#D9A441".into(), dashed: true });
+            }
+        }
+    } else if intent == "support_resistance" {
+        if let Some(ref c) = causal {
+            let res2 = c.swing_high_60.max(c.swing_high_20 + c.atr14 * 0.5);
+            let sup2 = c.swing_low_60.min(c.swing_low_20 - c.atr14 * 0.5);
+            chart_actions.push(LocalChartAction::ClearAiDrawings);
+            chart_actions.push(LocalChartAction::DrawHLine { id: "ai-res-2".into(), price: res2, label: format!("AI Res 2 {}", fmt_px(res2)), colour: "#EC635E".into(), dashed: true });
+            chart_actions.push(LocalChartAction::DrawHLine { id: "ai-res-1".into(), price: c.swing_high_20, label: format!("AI Res 1 {}", fmt_px(c.swing_high_20)), colour: "#EC635E".into(), dashed: false });
+            chart_actions.push(LocalChartAction::DrawHLine { id: "ai-ema20".into(), price: c.ema20, label: format!("AI EMA20 {}", fmt_px(c.ema20)), colour: "#D9A441".into(), dashed: true });
+            chart_actions.push(LocalChartAction::DrawHLine { id: "ai-sup-1".into(), price: c.swing_low_20, label: format!("AI Sup 1 {}", fmt_px(c.swing_low_20)), colour: "#3FBF7F".into(), dashed: false });
+            chart_actions.push(LocalChartAction::DrawHLine { id: "ai-sup-2".into(), price: sup2, label: format!("AI Sup 2 {}", fmt_px(sup2)), colour: "#3FBF7F".into(), dashed: true });
+        }
+    }
+
+    let conf_pct = (confidence * 100.0).round() as i64;
+    let macro_reg = macro_out.as_ref().map(|v| text(v, "regime")).unwrap_or_else(|| "balanced".into());
+    let exec_style = exec_out.as_ref().map(|v| text(v, "style")).unwrap_or_else(|| "normal".into());
+    let grounded_answer = match (intent, causal.as_ref()) {
+        ("clear_drawings", _) => format!("Cleared all AI lines from your {sym} {tf} chart."),
+        ("draw_entry", Some(c)) if action == "BUY" || action == "SELL" => {
+            let stop_dist = c.atr14 * 1.25;
+            let sl = if action == "BUY" { c.last_close - stop_dist } else { c.last_close + stop_dist };
+            let tp1 = if action == "BUY" { c.last_close + stop_dist * 1.8 } else { c.last_close - stop_dist * 1.8 };
+            let tp2 = if action == "BUY" { c.last_close + stop_dist * 2.5 } else { c.last_close - stop_dist * 2.5 };
+            format!("Drawn {action} plan on {sym} {tf}: Entry {}, SL {} (1.25×ATR), TP1 {} (1.8R), TP2 {} (2.5R). Confidence {conf_pct}% via {expert}.", fmt_px(c.last_close), fmt_px(sl), fmt_px(tp1), fmt_px(tp2))
+        }
+        ("draw_entry", Some(c)) => format!(
+            "Drawn conditional triggers on {sym} {tf}. Signal is WAIT ({conf_pct}%, ExecCost {exec_style}). Watch Long > {} (SL {} · TP {}) or Short < {} (SL {} · TP {}).",
+            fmt_px(c.long_entry), fmt_px(c.long_sl), fmt_px(c.long_tp1), fmt_px(c.short_entry), fmt_px(c.short_sl), fmt_px(c.short_tp1)
+        ),
+        ("support_resistance", Some(c)) => {
+            let res2 = c.swing_high_60.max(c.swing_high_20 + c.atr14 * 0.5);
+            let sup2 = c.swing_low_60.min(c.swing_low_20 - c.atr14 * 0.5);
+            let side = if c.last_close >= c.ema20 { "above" } else { "below" };
+            format!("Marked {sym} {tf} structure: Resistance {} & {}, Support {} & {}. Price ({}) is {side} EMA20 ({}).", fmt_px(c.swing_high_20), fmt_px(res2), fmt_px(c.swing_low_20), fmt_px(sup2), fmt_px(c.last_close), fmt_px(c.ema20))
+        }
+        ("sizing_risk", c_opt) => {
+            let stop_note = c_opt.map(|c| format!(" Current 1.25×ATR stop distance is {}.", fmt_px(c.atr14 * 1.25))).unwrap_or_default();
+            format!("Margin Shield: {margin_status} — {margin_note}{stop_note} Macro {macro_reg}.")
+        }
+        (_, Some(c)) if action == "WAIT" => {
+            let side = if c.last_close >= c.ema20 { "above" } else { "below" };
+            format!("{sym} {tf} is WAIT ({conf_pct}%): price ({}) is {side} EMA20 ({}) with ExecCost {exec_style} and Macro {macro_reg}. Watch Long > {} or Short < {}.", fmt_px(c.last_close), fmt_px(c.ema20), fmt_px(c.long_entry), fmt_px(c.short_entry))
+        }
+        (_, Some(c)) => {
+            let side = if c.last_close >= c.ema20 { "above" } else { "below" };
+            format!("{action} bias on {sym} {tf} at {conf_pct}% via {expert}. Price is {side} EMA20 ({}) with ATR14 {}, Macro {macro_reg}.", fmt_px(c.ema20), fmt_px(c.atr14))
+        }
+        _ => format!("{action} on {sym} ({tf}) at {conf_pct}% via {expert}. {margin_note}"),
     };
-    let lm_reply = call_edge(json!({
-        "op": "chat_lm",
-        "prompt": lm_prompt,
-        "context": lm_ctx,
-        "max_tokens": 48,
-    }))
-    .map(|v| text(&v, "reply"))
-    .filter(|s| !s.trim().is_empty())
-    .unwrap_or_else(|| format!("{action} on {sym} ({tf}) via {expert}. {margin_note}"));
 
     let guards_line = format!(
         "Macro {} · Tilt {} · Tail {:.0}% · Exec {}",
@@ -333,8 +397,127 @@ pub fn route_local_with_bars(
         margin_status,
         margin_note,
         guards_line,
-        answer: lm_reply,
+        intent,
+        chart_actions,
+        answer: grounded_answer,
     }
+}
+
+struct CausalBarLevels {
+    last_close: f64,
+    atr14: f64,
+    ema20: f64,
+    swing_high_20: f64,
+    swing_low_20: f64,
+    swing_high_60: f64,
+    swing_low_60: f64,
+    long_entry: f64,
+    long_sl: f64,
+    long_tp1: f64,
+    short_entry: f64,
+    short_sl: f64,
+    short_tp1: f64,
+}
+
+fn fmt_px(v: f64) -> String {
+    if !v.is_finite() || v <= 0.0 {
+        return "—".into();
+    }
+    if v >= 500.0 {
+        format!("{v:.2}")
+    } else if v >= 20.0 {
+        format!("{v:.3}")
+    } else {
+        format!("{v:.5}")
+    }
+}
+
+fn classify_intent(prompt: &str) -> &'static str {
+    let p = prompt.trim().to_ascii_lowercase();
+    if p.is_empty() {
+        return "why_signal";
+    }
+    let has_clear = ["clear", "remove", "delete", "erase", "hide", "wipe"].iter().any(|k| p.contains(k));
+    let has_line = ["line", "drawing", "level", "zone", "ai", "chart"].iter().any(|k| p.contains(k));
+    if has_clear && has_line {
+        return "clear_drawings";
+    }
+    if ["support", "resistance", "s&r", "s/r", "supply", "demand", "fvg", "key zone", "key level", "swing high", "swing low"].iter().any(|k| p.contains(k)) {
+        return "support_resistance";
+    }
+    if ["lot", "size", "sizing", "margin", "leverage", "how much", "risk per trade", "tilt"].iter().any(|k| p.contains(k)) {
+        return "sizing_risk";
+    }
+    if ["draw", "mark", "plot", "go into", "go in", "where should i enter", "where to enter", "entry", "trigger", "stop loss", "take profit", "trade plan", "levels"].iter().any(|k| p.contains(k)) {
+        return "draw_entry";
+    }
+    "why_signal"
+}
+
+fn compute_causal_levels(bars: &[Value]) -> Option<CausalBarLevels> {
+    let mut rows: Vec<(f64, f64, f64)> = Vec::with_capacity(bars.len());
+    for b in bars {
+        let h = num(b, "high");
+        let l = num(b, "low");
+        let c = num(b, "close");
+        if c.is_finite() && c > 0.0 {
+            rows.push((h, l, c));
+        }
+    }
+    if rows.len() < 15 {
+        return None;
+    }
+    let n = rows.len();
+    let last_close = rows[n - 1].2;
+    let mut tr_sum = 0.0;
+    let mut tr_cnt = 0usize;
+    for i in n.saturating_sub(14).max(1)..n {
+        let tr = (rows[i].0 - rows[i].1)
+            .max((rows[i].0 - rows[i - 1].2).abs())
+            .max((rows[i].1 - rows[i - 1].2).abs());
+        if tr.is_finite() && tr > 0.0 {
+            tr_sum += tr;
+            tr_cnt += 1;
+        }
+    }
+    let atr14 = if tr_cnt > 0 { tr_sum / tr_cnt as f64 } else { last_close * 0.0025 };
+    let start60 = n.saturating_sub(60);
+    let alpha = 2.0 / 21.0;
+    let mut ema20 = rows[start60].2;
+    for r in &rows[(start60 + 1)..n] {
+        ema20 = alpha * r.2 + (1.0 - alpha) * ema20;
+    }
+    let start20 = n.saturating_sub(20);
+    let mut sh20 = f64::NEG_INFINITY;
+    let mut sl20 = f64::INFINITY;
+    for r in &rows[start20..n] {
+        sh20 = sh20.max(r.0);
+        sl20 = sl20.min(r.1);
+    }
+    let mut sh60 = sh20;
+    let mut sl60 = sl20;
+    for r in &rows[start60..n] {
+        sh60 = sh60.max(r.0);
+        sl60 = sl60.min(r.1);
+    }
+    let stop_dist = atr14 * 1.25;
+    let long_entry = sh20.max(last_close + atr14 * 0.35);
+    let short_entry = sl20.min(last_close - atr14 * 0.35);
+    Some(CausalBarLevels {
+        last_close,
+        atr14,
+        ema20,
+        swing_high_20: sh20,
+        swing_low_20: sl20,
+        swing_high_60: sh60,
+        swing_low_60: sl60,
+        long_entry,
+        long_sl: long_entry - stop_dist,
+        long_tp1: long_entry + stop_dist * 1.8,
+        short_entry,
+        short_sl: short_entry + stop_dist,
+        short_tp1: short_entry - stop_dist * 1.8,
+    })
 }
 
 fn fetch_public_bars(hub_url: &str, symbol: &str, tf: &str) -> Vec<Value> {

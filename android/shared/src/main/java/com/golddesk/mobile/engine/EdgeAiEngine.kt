@@ -61,6 +61,36 @@ object EdgeAiEngine {
         @SerialName("verified_futures_equities") val verifiedFuturesEquities: List<String> = emptyList(),
     )
 
+    sealed interface ChartAction {
+        data class DrawHLine(
+            val id: String,
+            val price: Double,
+            val label: String,
+            val colorHex: String,
+            val dashed: Boolean = true,
+        ) : ChartAction
+
+        data object ClearAiDrawings : ChartAction
+    }
+
+    data class CausalLevels(
+        val lastClose: Double,
+        val atr14: Double,
+        val ema20: Double,
+        val swingHigh20: Double,
+        val swingLow20: Double,
+        val swingHigh60: Double,
+        val swingLow60: Double,
+        val longEntry: Double,
+        val longSl: Double,
+        val longTp1: Double,
+        val longTp2: Double,
+        val shortEntry: Double,
+        val shortSl: Double,
+        val shortTp1: Double,
+        val shortTp2: Double,
+    )
+
     data class LocalRoutedVerdict(
         val symbol: String,
         val timeframe: String,
@@ -80,6 +110,8 @@ object EdgeAiEngine {
         val entry: Double?,
         val stopLoss: Double?,
         val takeProfit: Double?,
+        val intent: String = "why_signal",
+        val chartActions: List<ChartAction> = emptyList(),
         val answer: String,
     )
 
@@ -594,18 +626,15 @@ object EdgeAiEngine {
         }
 
         val lastClose = bars.lastOrNull()?.close?.takeIf { it.isFinite() && it > 0.0 }
-        val entryPx = if (lastClose != null && atr14 > 0.0 && (action == "BUY" || action == "SELL")) lastClose else null
+        val causal = computeCausalLevels(bars, atr14)
+        val effectiveAtr = causal?.atr14 ?: atr14
+        val entryPx = if (lastClose != null && effectiveAtr > 0.0 && (action == "BUY" || action == "SELL")) lastClose else null
         val slPx = if (entryPx != null) {
-            if (action == "BUY") entryPx - atr14 * 1.2 else entryPx + atr14 * 1.2
+            if (action == "BUY") entryPx - effectiveAtr * 1.25 else entryPx + effectiveAtr * 1.25
         } else null
         val tpPx = if (entryPx != null) {
-            if (action == "BUY") entryPx + atr14 * 2.1 else entryPx - atr14 * 2.1
+            if (action == "BUY") entryPx + effectiveAtr * 1.25 * 1.8 else entryPx - effectiveAtr * 1.25 * 1.8
         } else null
-
-        val lmCtx = "symbol ${sym.lowercase()} tf ${tf.lowercase()} track $track action ${action.lowercase()} conf ${(confidence * 100).toInt()}% expert ${primaryExpert.lowercase()} margin ${marginStatus.lowercase()}"
-        val lmPrompt = pTrim.ifEmpty { "summarize $sym $tf setup and risk" }
-        val lmReply = runCatching { chatTradeLm(lmPrompt, lmCtx, 48).reply.trim() }.getOrNull().orEmpty()
-            .ifBlank { "$action on $sym ($tf) via $primaryExpert. $marginNote" }
 
         val macroLabel = macro?.let {
             val reg = it["regime"]?.jsonPrimitive?.content ?: "—"
@@ -628,6 +657,84 @@ object EdgeAiEngine {
             "$sent · shock $shock%"
         }
 
+        val intent = classifyPromptIntent(pTrim)
+        val chartActions = mutableListOf<ChartAction>()
+        if (intent == "clear_drawings") {
+            chartActions.add(ChartAction.ClearAiDrawings)
+        } else if (intent == "draw_entry" && causal != null) {
+            chartActions.add(ChartAction.ClearAiDrawings)
+            if (action == "BUY" || action == "SELL") {
+                val stopDist = causal.atr14 * 1.25
+                val e = causal.lastClose
+                val sl = if (action == "BUY") e - stopDist else e + stopDist
+                val tp1 = if (action == "BUY") e + stopDist * 1.8 else e - stopDist * 1.8
+                val tp2 = if (action == "BUY") e + stopDist * 2.5 else e - stopDist * 2.5
+                chartActions.add(ChartAction.DrawHLine("ai-entry", e, "AI $action Entry ${fmtLevel(e)}", "#D9A441", dashed = false))
+                chartActions.add(ChartAction.DrawHLine("ai-sl", sl, "AI SL ${fmtLevel(sl)}", "#EC635E", dashed = true))
+                chartActions.add(ChartAction.DrawHLine("ai-tp1", tp1, "AI TP1 (1.8R) ${fmtLevel(tp1)}", "#3FBF7F", dashed = true))
+                chartActions.add(ChartAction.DrawHLine("ai-tp2", tp2, "AI TP2 (2.5R) ${fmtLevel(tp2)}", "#3FBF7F", dashed = true))
+            } else {
+                chartActions.add(ChartAction.DrawHLine("ai-long-trigger", causal.longEntry, "AI Long > ${fmtLevel(causal.longEntry)} (TP ${fmtLevel(causal.longTp1)})", "#3FBF7F", dashed = true))
+                chartActions.add(ChartAction.DrawHLine("ai-long-sl", causal.longSl, "AI Long SL ${fmtLevel(causal.longSl)}", "#D9A441", dashed = true))
+                chartActions.add(ChartAction.DrawHLine("ai-short-trigger", causal.shortEntry, "AI Short < ${fmtLevel(causal.shortEntry)} (TP ${fmtLevel(causal.shortTp1)})", "#EC635E", dashed = true))
+                chartActions.add(ChartAction.DrawHLine("ai-short-sl", causal.shortSl, "AI Short SL ${fmtLevel(causal.shortSl)}", "#D9A441", dashed = true))
+            }
+        } else if (intent == "support_resistance" && causal != null) {
+            val res2 = kotlin.math.max(causal.swingHigh60, causal.swingHigh20 + causal.atr14 * 0.5)
+            val sup2 = kotlin.math.min(causal.swingLow60, causal.swingLow20 - causal.atr14 * 0.5)
+            chartActions.add(ChartAction.ClearAiDrawings)
+            chartActions.add(ChartAction.DrawHLine("ai-res-2", res2, "AI Res 2 ${fmtLevel(res2)}", "#EC635E", dashed = true))
+            chartActions.add(ChartAction.DrawHLine("ai-res-1", causal.swingHigh20, "AI Res 1 ${fmtLevel(causal.swingHigh20)}", "#EC635E", dashed = false))
+            chartActions.add(ChartAction.DrawHLine("ai-ema20", causal.ema20, "AI EMA20 ${fmtLevel(causal.ema20)}", "#D9A441", dashed = true))
+            chartActions.add(ChartAction.DrawHLine("ai-sup-1", causal.swingLow20, "AI Sup 1 ${fmtLevel(causal.swingLow20)}", "#3FBF7F", dashed = false))
+            chartActions.add(ChartAction.DrawHLine("ai-sup-2", sup2, "AI Sup 2 ${fmtLevel(sup2)}", "#3FBF7F", dashed = true))
+        }
+
+        val confPct = (confidence * 100.0).toInt()
+        val macroReg = macro?.get("regime")?.jsonPrimitive?.content ?: "balanced"
+        val trendDir = if (causal != null && causal.lastClose >= causal.ema20) "above" else "below"
+        val groundedAnswer = when {
+            intent == "clear_drawings" -> "Cleared all AI lines from your $sym $tf chart."
+            intent == "draw_entry" && causal != null -> {
+                if (action == "BUY" || action == "SELL") {
+                    val stopDist = causal.atr14 * 1.25
+                    val sl = if (action == "BUY") causal.lastClose - stopDist else causal.lastClose + stopDist
+                    val tp1 = if (action == "BUY") causal.lastClose + stopDist * 1.8 else causal.lastClose - stopDist * 1.8
+                    val tp2 = if (action == "BUY") causal.lastClose + stopDist * 2.5 else causal.lastClose - stopDist * 2.5
+                    "Drawn $action plan on $sym $tf: Entry ${fmtLevel(causal.lastClose)}, SL ${fmtLevel(sl)} (1.25×ATR), TP1 ${fmtLevel(tp1)} (1.8R), TP2 ${fmtLevel(tp2)} (2.5R). Confidence $confPct% via $primaryExpert."
+                } else {
+                    "Drawn conditional triggers on $sym $tf. Current signal is WAIT ($confPct%, ExecCost $execLabel). Watch Long breakout above ${fmtLevel(causal.longEntry)} (SL ${fmtLevel(causal.longSl)} · TP ${fmtLevel(causal.longTp1)}) or Short breakdown below ${fmtLevel(causal.shortEntry)} (SL ${fmtLevel(causal.shortSl)} · TP ${fmtLevel(causal.shortTp1)})."
+                }
+            }
+            intent == "support_resistance" && causal != null -> {
+                val res2 = kotlin.math.max(causal.swingHigh60, causal.swingHigh20 + causal.atr14 * 0.5)
+                val sup2 = kotlin.math.min(causal.swingLow60, causal.swingLow20 - causal.atr14 * 0.5)
+                "Marked key $sym $tf structure on your chart: Resistance ${fmtLevel(causal.swingHigh20)} & ${fmtLevel(res2)}, Support ${fmtLevel(causal.swingLow20)} & ${fmtLevel(sup2)}. Price (${fmtLevel(causal.lastClose)}) sits $trendDir EMA20 (${fmtLevel(causal.ema20)})."
+            }
+            intent == "sizing_risk" -> {
+                val stopNote = causal?.let { " Current 1.25×ATR stop distance is ${fmtLevel(it.atr14 * 1.25)}." }.orEmpty()
+                if (eq != null) {
+                    String.format(java.util.Locale.US, "Margin Shield is %s (safe cap %.2f%% = $%.2f max risk on $%.0f equity).%s Macro %s, Tilt %s.", marginStatus, maxSafe, eq * (maxSafe / 100.0), eq, stopNote, macroReg, tiltLevel)
+                } else {
+                    String.format(java.util.Locale.US, "Margin Shield is %s with safe risk cap %.2f%% per trade (%s).%s", marginStatus, maxSafe, marginNote, stopNote)
+                }
+            }
+            causal != null && action == "WAIT" ->
+                "$sym $tf is WAIT ($confPct%): price (${fmtLevel(causal.lastClose)}) sits $trendDir EMA20 (${fmtLevel(causal.ema20)}) while ExecCost is $execLabel and Macro is $macroReg. Watch a break above ${fmtLevel(causal.longEntry)} (Long) or below ${fmtLevel(causal.shortEntry)} (Short) — tap Draw levels to plot them."
+            causal != null ->
+                "$action bias on $sym $tf at $confPct% via $primaryExpert. Price is $trendDir EMA20 (${fmtLevel(causal.ema20)}) with ATR14 ${fmtLevel(causal.atr14)}, Macro $macroReg, ExecCost $execLabel."
+            else -> "$action on $sym ($tf) at $confPct% via $primaryExpert. $marginNote"
+        }
+
+        // Guard against broken subword fragments (e.g., "al zero exit") from tiny v9.2 TradeLM.
+        val finalAnswer = if (intent == "why_signal" && isHeadline) {
+            val lmCtx = "symbol ${sym.lowercase()} tf ${tf.lowercase()} action ${action.lowercase()} conf $confPct% margin ${marginStatus.lowercase()}"
+            val lmRaw = runCatching { chatTradeLm(pTrim, lmCtx, 48).reply.trim() }.getOrNull()
+            if (isCoherentLmReply(lmRaw)) "$groundedAnswer $lmRaw" else groundedAnswer
+        } else {
+            groundedAnswer
+        }
+
         val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
         return LocalRoutedVerdict(
             symbol = sym,
@@ -648,7 +755,111 @@ object EdgeAiEngine {
             entry = entryPx,
             stopLoss = slPx,
             takeProfit = tpPx,
-            answer = lmReply,
+            intent = intent,
+            chartActions = chartActions,
+            answer = finalAnswer,
         )
+    }
+
+    internal fun classifyPromptIntent(prompt: String): String {
+        val p = prompt.trim().lowercase()
+        if (p.isEmpty()) return "why_signal"
+        val hasClear = listOf("clear", "remove", "delete", "erase", "hide", "wipe").any { it in p }
+        val hasLineWord = listOf("line", "drawing", "level", "zone", "ai", "chart").any { it in p }
+        if (hasClear && hasLineWord) return "clear_drawings"
+        if (listOf("support", "resistance", "s&r", "s/r", "supply", "demand", "fvg", "key zone", "key level", "swing high", "swing low").any { it in p }) {
+            return "support_resistance"
+        }
+        if (listOf("lot", "size", "sizing", "margin", "leverage", "how much", "risk per trade", "tilt").any { it in p }) {
+            return "sizing_risk"
+        }
+        if (listOf("draw", "mark", "plot", "go into", "go in", "where should i enter", "where to enter", "entry", "trigger", "stop loss", "take profit", "trade plan", "levels").any { it in p }) {
+            return "draw_entry"
+        }
+        return "why_signal"
+    }
+
+    internal fun isCoherentLmReply(raw: String?): Boolean {
+        val clean = raw?.trim().orEmpty()
+        if (clean.length < 32 || "##" in clean || "<|" in clean) return false
+        val words = clean.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.size < 6) return false
+        val realWords = words.count { w -> w.count { it.isLetter() } >= 3 }
+        if (realWords < 5) return false
+        val first = words.first().trim { !it.isLetter() }.lowercase()
+        val allowedShort = setOf("a", "i", "we", "if", "on", "at", "in", "no", "so", "to", "do", "it", "is", "be")
+        if (first.length <= 2 && first !in allowedShort) return false
+        val uniqRatio = words.map { it.lowercase() }.toSet().size.toDouble() / words.size.toDouble()
+        return uniqRatio >= 0.45
+    }
+
+    internal fun computeCausalLevels(bars: List<BarInput>, fallbackAtr: Double = 0.0): CausalLevels? {
+        if (bars.size < 15) return null
+        val n = bars.size
+        val lastClose = bars.last().close
+        if (!lastClose.isFinite() || lastClose <= 0.0) return null
+
+        var trSum = 0.0
+        var trCnt = 0
+        for (i in kotlin.math.max(1, n - 14) until n) {
+            val cur = bars[i]
+            val prev = bars[i - 1]
+            val tr = kotlin.math.max(cur.high - cur.low, kotlin.math.max(kotlin.math.abs(cur.high - prev.close), kotlin.math.abs(cur.low - prev.close)))
+            if (tr.isFinite() && tr > 0.0) {
+                trSum += tr
+                trCnt++
+            }
+        }
+        val atr14 = when {
+            trCnt > 0 -> trSum / trCnt
+            fallbackAtr.isFinite() && fallbackAtr > 0.0 -> fallbackAtr
+            else -> lastClose * 0.0025
+        }
+        val start60 = (n - 60).coerceAtLeast(0)
+        val alpha = 2.0 / 21.0
+        var ema20 = bars[start60].close
+        for (i in (start60 + 1) until n) {
+            ema20 = alpha * bars[i].close + (1.0 - alpha) * ema20
+        }
+        val start20 = (n - 20).coerceAtLeast(0)
+        var swingHigh20 = Double.NEGATIVE_INFINITY
+        var swingLow20 = Double.POSITIVE_INFINITY
+        for (i in start20 until n) {
+            if (bars[i].high > swingHigh20) swingHigh20 = bars[i].high
+            if (bars[i].low < swingLow20) swingLow20 = bars[i].low
+        }
+        var swingHigh60 = swingHigh20
+        var swingLow60 = swingLow20
+        for (i in start60 until n) {
+            if (bars[i].high > swingHigh60) swingHigh60 = bars[i].high
+            if (bars[i].low < swingLow60) swingLow60 = bars[i].low
+        }
+        val stopDist = atr14 * 1.25
+        val longEntry = kotlin.math.max(swingHigh20, lastClose + atr14 * 0.35)
+        val shortEntry = kotlin.math.min(swingLow20, lastClose - atr14 * 0.35)
+        return CausalLevels(
+            lastClose = lastClose,
+            atr14 = atr14,
+            ema20 = ema20,
+            swingHigh20 = swingHigh20,
+            swingLow20 = swingLow20,
+            swingHigh60 = swingHigh60,
+            swingLow60 = swingLow60,
+            longEntry = longEntry,
+            longSl = longEntry - stopDist,
+            longTp1 = longEntry + stopDist * 1.8,
+            longTp2 = longEntry + stopDist * 2.5,
+            shortEntry = shortEntry,
+            shortSl = shortEntry + stopDist,
+            shortTp1 = shortEntry - stopDist * 1.8,
+            shortTp2 = shortEntry - stopDist * 2.5,
+        )
+    }
+
+    private fun fmtLevel(v: Double): String = when {
+        !v.isFinite() || v <= 0.0 -> "—"
+        v >= 1000.0 -> String.format(java.util.Locale.US, "%,.2f", v)
+        v >= 20.0 -> String.format(java.util.Locale.US, "%.3f", v)
+        else -> String.format(java.util.Locale.US, "%.5f", v)
     }
 }

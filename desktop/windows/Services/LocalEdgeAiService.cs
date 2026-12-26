@@ -12,6 +12,14 @@ using Kedge.Desktop.Windows.Native;
 
 namespace Kedge.Desktop.Windows.Services;
 
+internal sealed record LocalChartAction(
+    string Type,
+    string Id,
+    double Price,
+    string Label,
+    string ColorHex,
+    bool Dashed = true);
+
 internal sealed record LocalAiVerdict(
     string Source,
     long LatencyMs,
@@ -28,6 +36,8 @@ internal sealed record LocalAiVerdict(
     string TailLabel,
     string ExecLabel,
     string? NewsLabel,
+    string Intent,
+    List<LocalChartAction> ChartActions,
     string Answer,
     List<string> Bullets);
 
@@ -362,23 +372,120 @@ internal static class LocalEdgeAiService
         var execLabel = exec is not null ? J.S(exec, "style") : "—";
         var newsLabel = news is not null ? $"{J.S(news, "sentiment")} · shock {Math.Round(J.D(news, "vol_shock_prob") * 100)}%" : null;
 
-        var lmCtx = $"symbol {sym.ToLowerInvariant()} tf {tf.ToLowerInvariant()} track {track} action {action.ToLowerInvariant()} conf {Math.Round(conf * 100)}% expert {expert.ToLowerInvariant()} margin {marginStatus.ToLowerInvariant()}";
-        var lmRes = CallEdge(new JsonObject
+        var intent = ClassifyIntent(pTrim);
+        var causal = ComputeCausalLevels(bars);
+        var actions = new List<LocalChartAction>();
+        if (intent == "clear_drawings")
         {
-            ["op"] = "chat_lm",
-            ["prompt"] = string.IsNullOrWhiteSpace(pTrim) ? $"summarize {sym} {tf} setup and risk" : pTrim,
-            ["context"] = lmCtx,
-            ["max_tokens"] = 48,
-        });
-        var answer = J.S(lmRes, "reply");
-        if (string.IsNullOrWhiteSpace(answer))
-            answer = $"{action} on {sym} ({tf}) via {expert}. {marginNote}";
+            actions.Add(new LocalChartAction("clear_ai_drawings", "ai-clear", 0, "", ""));
+        }
+        else if (intent == "draw_entry" && causal is not null)
+        {
+            actions.Add(new LocalChartAction("clear_ai_drawings", "ai-clear", 0, "", ""));
+            if (action is "BUY" or "SELL")
+            {
+                var stopDist = causal.Atr14 * 1.25;
+                var e = causal.LastClose;
+                var sl = action == "BUY" ? e - stopDist : e + stopDist;
+                var tp1 = action == "BUY" ? e + stopDist * 1.8 : e - stopDist * 1.8;
+                var tp2 = action == "BUY" ? e + stopDist * 2.5 : e - stopDist * 2.5;
+                actions.Add(new LocalChartAction("draw_hline", "ai-entry", e, $"AI {action} Entry {FmtPx(e)}", "#D9A441", false));
+                actions.Add(new LocalChartAction("draw_hline", "ai-sl", sl, $"AI SL {FmtPx(sl)}", "#EC635E", true));
+                actions.Add(new LocalChartAction("draw_hline", "ai-tp1", tp1, $"AI TP1 (1.8R) {FmtPx(tp1)}", "#3FBF7F", true));
+                actions.Add(new LocalChartAction("draw_hline", "ai-tp2", tp2, $"AI TP2 (2.5R) {FmtPx(tp2)}", "#3FBF7F", true));
+            }
+            else
+            {
+                actions.Add(new LocalChartAction("draw_hline", "ai-long-trigger", causal.LongEntry, $"AI Long > {FmtPx(causal.LongEntry)} (TP {FmtPx(causal.LongTp1)})", "#3FBF7F", true));
+                actions.Add(new LocalChartAction("draw_hline", "ai-long-sl", causal.LongSl, $"AI Long SL {FmtPx(causal.LongSl)}", "#D9A441", true));
+                actions.Add(new LocalChartAction("draw_hline", "ai-short-trigger", causal.ShortEntry, $"AI Short < {FmtPx(causal.ShortEntry)} (TP {FmtPx(causal.ShortTp1)})", "#EC635E", true));
+                actions.Add(new LocalChartAction("draw_hline", "ai-short-sl", causal.ShortSl, $"AI Short SL {FmtPx(causal.ShortSl)}", "#D9A441", true));
+            }
+        }
+        else if (intent == "support_resistance" && causal is not null)
+        {
+            var res2 = Math.Max(causal.SwingHigh60, causal.SwingHigh20 + causal.Atr14 * 0.5);
+            var sup2 = Math.Min(causal.SwingLow60, causal.SwingLow20 - causal.Atr14 * 0.5);
+            actions.Add(new LocalChartAction("clear_ai_drawings", "ai-clear", 0, "", ""));
+            actions.Add(new LocalChartAction("draw_hline", "ai-res-2", res2, $"AI Res 2 {FmtPx(res2)}", "#EC635E", true));
+            actions.Add(new LocalChartAction("draw_hline", "ai-res-1", causal.SwingHigh20, $"AI Res 1 {FmtPx(causal.SwingHigh20)}", "#EC635E", false));
+            actions.Add(new LocalChartAction("draw_hline", "ai-ema20", causal.Ema20, $"AI EMA20 {FmtPx(causal.Ema20)}", "#D9A441", true));
+            actions.Add(new LocalChartAction("draw_hline", "ai-sup-1", causal.SwingLow20, $"AI Sup 1 {FmtPx(causal.SwingLow20)}", "#3FBF7F", false));
+            actions.Add(new LocalChartAction("draw_hline", "ai-sup-2", sup2, $"AI Sup 2 {FmtPx(sup2)}", "#3FBF7F", true));
+        }
+
+        var confPct = (int)Math.Round(conf * 100);
+        var macroReg = macro is not null ? J.S(macro, "regime") : "balanced";
+        var trendDir = causal is not null && causal.LastClose >= causal.Ema20 ? "above" : "below";
+        string groundedAnswer;
+        if (intent == "clear_drawings")
+        {
+            groundedAnswer = $"Cleared all AI lines from your {sym} {tf} chart.";
+        }
+        else if (intent == "draw_entry" && causal is not null)
+        {
+            if (action is "BUY" or "SELL")
+            {
+                var stopDist = causal.Atr14 * 1.25;
+                var sl = action == "BUY" ? causal.LastClose - stopDist : causal.LastClose + stopDist;
+                var tp1 = action == "BUY" ? causal.LastClose + stopDist * 1.8 : causal.LastClose - stopDist * 1.8;
+                var tp2 = action == "BUY" ? causal.LastClose + stopDist * 2.5 : causal.LastClose - stopDist * 2.5;
+                groundedAnswer = $"Drawn {action} plan on {sym} {tf}: Entry {FmtPx(causal.LastClose)}, SL {FmtPx(sl)} (1.25×ATR), TP1 {FmtPx(tp1)} (1.8R), TP2 {FmtPx(tp2)} (2.5R). Confidence {confPct}% via {expert}.";
+            }
+            else
+            {
+                groundedAnswer = $"Drawn conditional triggers on {sym} {tf}. Current signal is WAIT ({confPct}%, ExecCost {execLabel}). Watch Long breakout above {FmtPx(causal.LongEntry)} (SL {FmtPx(causal.LongSl)} · TP {FmtPx(causal.LongTp1)}) or Short breakdown below {FmtPx(causal.ShortEntry)} (SL {FmtPx(causal.ShortSl)} · TP {FmtPx(causal.ShortTp1)}).";
+            }
+        }
+        else if (intent == "support_resistance" && causal is not null)
+        {
+            var res2 = Math.Max(causal.SwingHigh60, causal.SwingHigh20 + causal.Atr14 * 0.5);
+            var sup2 = Math.Min(causal.SwingLow60, causal.SwingLow20 - causal.Atr14 * 0.5);
+            groundedAnswer = $"Marked key {sym} {tf} structure on your chart: Resistance {FmtPx(causal.SwingHigh20)} & {FmtPx(res2)}, Support {FmtPx(causal.SwingLow20)} & {FmtPx(sup2)}. Price ({FmtPx(causal.LastClose)}) is {trendDir} EMA20 ({FmtPx(causal.Ema20)}).";
+        }
+        else if (intent == "sizing_risk")
+        {
+            var stopNote = causal is not null ? $" Current 1.25×ATR stop distance is {FmtPx(causal.Atr14 * 1.25)}." : "";
+            groundedAnswer = eq.HasValue
+                ? $"Margin Shield is {marginStatus} (safe cap {maxSafe:F2}% = ${eq.Value * (maxSafe / 100.0):F2} max risk on ${eq.Value:F0} equity).{stopNote} Macro {macroReg}."
+                : $"Margin Shield is {marginStatus} with safe risk cap {maxSafe:F2}% per trade ({marginNote}).{stopNote}";
+        }
+        else if (causal is not null && action == "WAIT")
+        {
+            groundedAnswer = $"{sym} {tf} is WAIT ({confPct}%): price ({FmtPx(causal.LastClose)}) sits {trendDir} EMA20 ({FmtPx(causal.Ema20)}) while ExecCost is {execLabel} and Macro is {macroReg}. Watch a break above {FmtPx(causal.LongEntry)} (Long) or below {FmtPx(causal.ShortEntry)} (Short) — click Draw levels to plot them.";
+        }
+        else if (causal is not null)
+        {
+            groundedAnswer = $"{action} bias on {sym} {tf} at {confPct}% via {expert}. Price is {trendDir} EMA20 ({FmtPx(causal.Ema20)}) with ATR14 {FmtPx(causal.Atr14)}, Macro {macroReg}, ExecCost {execLabel}.";
+        }
+        else
+        {
+            groundedAnswer = $"{action} on {sym} ({tf}) at {confPct}% via {expert}. {marginNote}";
+        }
+
+        // Sanitize tiny v9.2 TradeLM so broken BPE fragments like "al zero exit" can never appear.
+        var answer = groundedAnswer;
+        if (intent == "why_signal" && isHeadline)
+        {
+            var lmCtx = $"symbol {sym.ToLowerInvariant()} tf {tf.ToLowerInvariant()} action {action.ToLowerInvariant()} conf {confPct}% margin {marginStatus.ToLowerInvariant()}";
+            var lmRes = CallEdge(new JsonObject
+            {
+                ["op"] = "chat_lm",
+                ["prompt"] = pTrim,
+                ["context"] = lmCtx,
+                ["max_tokens"] = 48,
+            });
+            var rawLm = J.S(lmRes, "reply");
+            if (IsCoherentLmReply(rawLm)) answer = $"{groundedAnswer} {rawLm.Trim()}";
+        }
 
         var bullets = new List<string>
         {
-            $"On-device verdict: {action} on {sym} ({tf} · {track}) at {Math.Round(conf * 100)}% via {expert}.",
+            $"On-device verdict: {action} on {sym} ({tf} · {track}) at {confPct}% via {expert}.",
             $"Guards: Macro {macroLabel} · Tilt {tiltLabel} · Tail {tailLabel} · Exec {execLabel}.",
         };
+        if (causal is not null)
+            bullets.Add($"Structure: Last {FmtPx(causal.LastClose)} · EMA20 {FmtPx(causal.Ema20)} · ATR14 {FmtPx(causal.Atr14)} · 20-bar range {FmtPx(causal.SwingLow20)}–{FmtPx(causal.SwingHigh20)}.");
         if (newsLabel is not null) bullets.Add($"NewsPulse v2: {newsLabel}.");
 
         sw.Stop();
@@ -398,7 +505,89 @@ internal static class LocalEdgeAiService
             TailLabel: tailLabel,
             ExecLabel: execLabel,
             NewsLabel: newsLabel,
+            Intent: intent,
+            ChartActions: actions,
             Answer: answer,
             Bullets: bullets);
     }
+
+    private sealed record CausalBarLevels(
+        double LastClose, double Atr14, double Ema20,
+        double SwingHigh20, double SwingLow20, double SwingHigh60, double SwingLow60,
+        double LongEntry, double LongSl, double LongTp1, double LongTp2,
+        double ShortEntry, double ShortSl, double ShortTp1, double ShortTp2);
+
+    private static string ClassifyIntent(string prompt)
+    {
+        var p = (prompt ?? "").Trim().ToLowerInvariant();
+        if (p.Length == 0) return "why_signal";
+        var hasClear = new[] { "clear", "remove", "delete", "erase", "hide", "wipe" }.Any(p.Contains);
+        var hasLine = new[] { "line", "drawing", "level", "zone", "ai", "chart" }.Any(p.Contains);
+        if (hasClear && hasLine) return "clear_drawings";
+        if (new[] { "support", "resistance", "s&r", "s/r", "supply", "demand", "fvg", "key zone", "key level", "swing high", "swing low" }.Any(p.Contains))
+            return "support_resistance";
+        if (new[] { "lot", "size", "sizing", "margin", "leverage", "how much", "risk per trade", "tilt" }.Any(p.Contains))
+            return "sizing_risk";
+        if (new[] { "draw", "mark", "plot", "go into", "go in", "where should i enter", "where to enter", "entry", "trigger", "stop loss", "take profit", "trade plan", "levels" }.Any(p.Contains))
+            return "draw_entry";
+        return "why_signal";
+    }
+
+    private static bool IsCoherentLmReply(string? raw)
+    {
+        var clean = (raw ?? "").Trim();
+        if (clean.Length < 32 || clean.Contains("##") || clean.Contains("<|")) return false;
+        var words = clean.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 6) return false;
+        var realWords = words.Count(w => w.Count(char.IsLetter) >= 3);
+        if (realWords < 5) return false;
+        var first = new string(words[0].Where(char.IsLetter).ToArray()).ToLowerInvariant();
+        var allowed = new HashSet<string> { "a", "i", "we", "if", "on", "at", "in", "no", "so", "to", "do", "it", "is", "be" };
+        if (first.Length <= 2 && !allowed.Contains(first)) return false;
+        var uniqRatio = (double)words.Select(w => w.ToLowerInvariant()).Distinct().Count() / words.Length;
+        return uniqRatio >= 0.45;
+    }
+
+    private static CausalBarLevels? ComputeCausalLevels(JsonArray bars)
+    {
+        if (bars.Count < 15) return null;
+        var list = new List<(double H, double L, double C)>(bars.Count);
+        foreach (var node in bars)
+        {
+            if (node is not JsonObject o) continue;
+            var h = J.D(o, "high");
+            var l = J.D(o, "low");
+            var c = J.D(o, "close");
+            if (c > 0 && double.IsFinite(c)) list.Add((h, l, c));
+        }
+        if (list.Count < 15) return null;
+        var n = list.Count;
+        var lastClose = list[^1].C;
+        double trSum = 0; int trCnt = 0;
+        for (var i = Math.Max(1, n - 14); i < n; i++)
+        {
+            var tr = Math.Max(list[i].H - list[i].L, Math.Max(Math.Abs(list[i].H - list[i - 1].C), Math.Abs(list[i].L - list[i - 1].C)));
+            if (tr > 0 && double.IsFinite(tr)) { trSum += tr; trCnt++; }
+        }
+        var atr14 = trCnt > 0 ? trSum / trCnt : lastClose * 0.0025;
+        var start60 = Math.Max(0, n - 60);
+        const double alpha = 2.0 / 21.0;
+        var ema20 = list[start60].C;
+        for (var i = start60 + 1; i < n; i++) ema20 = alpha * list[i].C + (1.0 - alpha) * ema20;
+        var start20 = Math.Max(0, n - 20);
+        double sh20 = double.NegativeInfinity, sl20 = double.PositiveInfinity;
+        for (var i = start20; i < n; i++) { sh20 = Math.Max(sh20, list[i].H); sl20 = Math.Min(sl20, list[i].L); }
+        double sh60 = sh20, sl60 = sl20;
+        for (var i = start60; i < n; i++) { sh60 = Math.Max(sh60, list[i].H); sl60 = Math.Min(sl60, list[i].L); }
+        var stopDist = atr14 * 1.25;
+        var longEntry = Math.Max(sh20, lastClose + atr14 * 0.35);
+        var shortEntry = Math.Min(sl20, lastClose - atr14 * 0.35);
+        return new CausalBarLevels(
+            lastClose, atr14, ema20, sh20, sl20, sh60, sl60,
+            longEntry, longEntry - stopDist, longEntry + stopDist * 1.8, longEntry + stopDist * 2.5,
+            shortEntry, shortEntry + stopDist, shortEntry - stopDist * 1.8, shortEntry - stopDist * 2.5);
+    }
+
+    private static string FmtPx(double v) =>
+        !double.IsFinite(v) || v <= 0 ? "—" : v >= 1000 ? v.ToString("N2") : v >= 20 ? v.ToString("F3") : v.ToString("F5");
 }

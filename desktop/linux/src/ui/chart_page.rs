@@ -121,6 +121,66 @@ pub fn active_chart_context() -> Option<(String, String, Vec<Bar>)> {
     Some((saved.symbol, saved.timeframe, bars))
 }
 
+/// Apply structured AI chart actions (`DrawHLine`, `ClearAiDrawings`) directly onto open panes for `symbol`.
+pub fn apply_ai_chart_actions(symbol: &str, actions: &[crate::core::local_ai::LocalChartAction]) {
+    if actions.is_empty() {
+        return;
+    }
+    let key = market_key(symbol);
+    let now_sec = now_ms() / 1000;
+    for pane in all_open() {
+        if market_key(&pane.saved().symbol) != key {
+            continue;
+        }
+        pane.chart.drawings(|set| {
+            for act in actions {
+                match act {
+                    crate::core::local_ai::LocalChartAction::ClearAiDrawings => {
+                        let ids: Vec<String> = set
+                            .items
+                            .iter()
+                            .filter(|d| d.id.starts_with("ai-"))
+                            .map(|d| d.id.clone())
+                            .collect();
+                        for id in ids {
+                            set.remove(&id);
+                        }
+                    }
+                    crate::core::local_ai::LocalChartAction::DrawHLine {
+                        id,
+                        price,
+                        label,
+                        colour,
+                        dashed,
+                    } => {
+                        if price.is_finite() && *price > 0.0 {
+                            let full_id = if id.starts_with("ai-") {
+                                id.clone()
+                            } else {
+                                format!("ai-{id}")
+                            };
+                            set.remove(&full_id);
+                            let _ = set.add(crate::core::drawings::Drawing {
+                                id: full_id,
+                                kind: crate::core::drawings::Kind::Horizontal,
+                                t1: now_sec,
+                                p1: *price,
+                                t2: now_sec,
+                                p2: *price,
+                                colour: colour.clone(),
+                                width: if *dashed { 1 } else { 2 },
+                                words: one_line(label),
+                            });
+                        }
+                    }
+                }
+            }
+        });
+        pane.keep_drawings();
+        pane.chart.area.queue_draw();
+    }
+}
+
 /// Has the account send prices for every chart there is.
 pub fn watch_all() {
     let a = app();

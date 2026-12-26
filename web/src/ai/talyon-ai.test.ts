@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Hub } from "../api/hub";
 import {
   askTalyonAi,
+  classifyAiIntent,
   computeLocalMarginGuard,
   detectSymbolInText,
+  isCoherentLmReply,
   looksLikeHeadline,
   normalizeTfAndTrack,
   publishActiveChartContext,
@@ -123,6 +125,50 @@ describe("talyon-ai unified facade", () => {
     expect(res.bars_used).toBe(70);
     expect(barsSpy).not.toHaveBeenCalled();
     expect(pubSpy).not.toHaveBeenCalled();
+  });
+
+  it("classifies 5 intents, rejects TradeLM v9.2 gibberish, and emits chart_actions for draw_entry and clear_drawings", async () => {
+    expect(isCoherentLmReply("al zero exit")).toBe(false);
+    expect(isCoherentLmReply("Wait wait wait wait wait wait")).toBe(false);
+    expect(isCoherentLmReply("Price sits below EMA20 with tight spread; wait for a clean breakout.")).toBe(true);
+    expect(classifyAiIntent("Can we draw a line where you think I should go into on the trade?")).toBe("draw_entry");
+    expect(classifyAiIntent("Mark support and resistance zones")).toBe("support_resistance");
+    expect(classifyAiIntent("Clear all AI lines")).toBe("clear_drawings");
+    expect(classifyAiIntent("What lot size fits my margin?")).toBe("sizing_risk");
+
+    const hub = new Hub("tfg");
+    const bars = Array.from({ length: 70 }, (_, i) => ({
+      time: 1730000000 + i * 900,
+      open: 49200 + i * 5,
+      high: 49260 + i * 5,
+      low: 49160 + i * 5,
+      close: 49230 + i * 5,
+      volume: 100,
+    }));
+
+    const drawRes = await askTalyonAi({
+      hub,
+      signedIn: true,
+      symbol: "BTCUSD",
+      timeframe: "M15",
+      bars,
+      prompt: "Can we draw a line where you think I should go into on the trade?",
+    });
+    expect(drawRes.intent).toBe("draw_entry");
+    expect(drawRes.chart_actions?.some((a) => a.type === "draw_hline")).toBe(true);
+    expect(drawRes.answer).not.toContain("al zero exit");
+    expect(drawRes.answer).toMatch(/Drawn/i);
+
+    const clearRes = await askTalyonAi({
+      hub,
+      signedIn: true,
+      symbol: "BTCUSD",
+      timeframe: "M15",
+      bars,
+      prompt: "Clear all AI lines",
+    });
+    expect(clearRes.intent).toBe("clear_drawings");
+    expect(clearRes.chart_actions).toEqual([{ type: "clear_ai_drawings" }]);
   });
 
   it("detects symbols and maps M1-H4 to intraday and D1/W1 to daily", () => {

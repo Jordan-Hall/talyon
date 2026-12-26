@@ -39,6 +39,7 @@ vi.mock("../ai/talyon-ai", () => {
       tradeLmLoaded: true,
     })),
     askTalyonAi: mockAsk,
+    dispatchAiChartActions: vi.fn(),
     getActiveChartContext: () => ctx,
     publishActiveChartContext: (next: typeof ctx) => {
       ctx = next;
