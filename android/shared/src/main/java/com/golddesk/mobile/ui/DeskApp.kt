@@ -141,6 +141,9 @@ private const val POLL_INTERVAL_MS = 3_000L
 /** Must fit in 16 bits: FragmentActivity refuses anything larger. */
 private const val NOTIFICATION_PERMISSION_REQUEST = 4_101
 
+/** Pages with buttons that send, change or close an order. Nothing may float over them. */
+internal fun hasOrderButtons(screen: Screen): Boolean = screen is Screen.Trade || screen == Screen.Positions || screen == Screen.Signals || screen == Screen.Paper
+
 sealed interface Screen {
     data object Setup : Screen
     data object Onboarding : Screen
@@ -986,7 +989,7 @@ fun DeskApp(activity: FragmentActivity) {
                         if (assistantButton) IconButton(onClick = { assistantOpen = true }, modifier = Modifier.testTag("assistant-open")) {
                             Icon(Icons.Outlined.OutlinedAutoAwesome, "Assistant", tint = MaterialTheme.colorScheme.primary)
                         }
-                        MoreOnThisPage(menuActions.value, AppMenu.moreOn(screen, menuFor), ::openPage)
+                        MoreOnThisPage(menuActions.value + if (hasOrderButtons(screen)) listOf(MenuAction("Ask AI") { localAiOpen = true }) else emptyList(), AppMenu.moreOn(screen, menuFor), ::openPage)
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 )
@@ -1052,8 +1055,8 @@ fun DeskApp(activity: FragmentActivity) {
             }
         },
         floatingActionButton = {
-            // Never over an order: on the full ticket it lay on Place buy. The Assistant is at the top there.
-            if (screen !is Screen.Onboarding && screen !is Screen.FirstRun && screen !is Screen.AiDesk && screen !is Screen.Chart && screen !is Screen.Trade && !chartFullScreen) {
+            // Never over a button that sends or closes an order: those pages have Ask AI in their ⋮ menu.
+            if (screen !is Screen.Onboarding && screen !is Screen.FirstRun && screen !is Screen.AiDesk && screen !is Screen.Chart && !hasOrderButtons(screen) && !chartFullScreen) {
                 ExtendedFloatingActionButton(
                     onClick = { localAiOpen = true },
                     icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null) },

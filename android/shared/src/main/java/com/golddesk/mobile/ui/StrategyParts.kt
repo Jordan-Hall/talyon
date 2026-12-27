@@ -2,6 +2,9 @@ package com.golddesk.mobile.ui
 
 import com.golddesk.mobile.data.RunMode
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -222,12 +225,13 @@ internal fun TurnOnSheet(words: StrategyLabWords.TurnOn, onConfirm: () -> Unit, 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun <T> Segments(options: List<Pair<T, String>>, selected: T?, enabled: Boolean = true, onSelect: (T) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().height(IntrinsicSize.Max)) {
         options.forEachIndexed { i, (value, label) ->
             SegmentedButton(
                 selected = value == selected, onClick = { onSelect(value) }, enabled = enabled,
-                shape = SegmentedButtonDefaults.itemShape(i, options.size), modifier = Modifier.heightIn(min = MinTap),
-            ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+                shape = SegmentedButtonDefaults.itemShape(i, options.size), modifier = Modifier.heightIn(min = MinTap).fillMaxHeight(),
+                // Two lines: at large text one cut "Stop limit" to "Stop", the name of another order.
+            ) { Text(label, maxLines = 2, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium) }
         }
     }
 }

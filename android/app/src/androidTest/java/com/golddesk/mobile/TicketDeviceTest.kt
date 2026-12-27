@@ -22,7 +22,8 @@ import java.util.regex.Pattern
 
 /**
  * The order ticket's Buy or Sell and Cancel: whole, clear of the phone's buttons and the keyboard, and never moved by a
- * warning. Opens tickets only and sends nothing. Runs against examples/mobile_verification (`-e verificationUrl`).
+ * warning. Opens tickets only and sends nothing. Runs against examples/mobile_verification (`-e verificationUrl`), which must
+ * answer /stop-check for a 20 pip stop with a warning starting "Your stop".
  */
 @RunWith(AndroidJUnit4::class)
 class TicketDeviceTest {
@@ -95,7 +96,7 @@ class TicketDeviceTest {
         client.arm(ArmAck(warningRead = true, realAccount = false))
         var warned = 0
         try {
-            for (scale in listOf("1.0", "1.5", "2.0")) for (sideways in listOf(false, true)) {
+            for (scale in (InstrumentationRegistry.getArguments().getString("scales") ?: "1.0,1.5,2.0").split(",")) for (sideways in listOf(false, true)) {
                 val name = "${if (sideways) "landscape" else "portrait"}-$scale"
                 device.executeShellCommand("settings put system font_scale $scale")
                 device.setOrientationNatural(); Thread.sleep(1_500)
@@ -109,16 +110,17 @@ class TicketDeviceTest {
                         val at = check("$name $type", sideways)
                         if (type == "Now") {
                             // A stop much too close brings the warning; clearing it takes the warning away again.
-                            tap("Stop and target in pips|As prices")
-                            fun stopBox() = reach { device.findObjects(By.clazz(EditText::class.java)).firstOrNull { it.children.any { c -> c.text == "Stop" } || it.parent?.findObject(By.text("Stop")) != null && it.text != "0.01" } }
+                            reach { find("Stop and target in pips") }?.click(); Thread.sleep(600)
                             val shown = button(send)
-                            stopBox()?.text = "20"
+                            // Each box's name is inside it.
+                            fun stopBox() = device.findObjects(By.clazz(EditText::class.java)).firstOrNull { it.findObject(By.text("Stop")) != null }
+                            checkNotNull(reach { find(".*"); stopBox() }) { "No stop box" }.text = "20"
                             Thread.sleep(2_500)
-                            if (find("▲ .*stop.*|▲ .*Stop.*") != null) warned++
+                            if (find("▲ Your stop.*") != null) warned++
                             capture("$name-warning")
                             val after = check("$name with the warning", sideways)
                             if (after != shown) problems += "$name: the warning moved the button from $shown to $after"
-                            device.findObjects(By.clazz(EditText::class.java)).firstOrNull()?.click(); Thread.sleep(2_000)
+                            device.findObjects(By.clazz(EditText::class.java)).first().click(); Thread.sleep(2_000)
                             check("$name keyboard${if (keyboard() == null) " (none came)" else ""}", sideways); capture("$name-keyboard")
                             if (keyboard() != null) {
                                 // Tapped where Buy will be, and where it was, while it is on its way: neither is a Buy.
@@ -133,7 +135,11 @@ class TicketDeviceTest {
                                 if (find("Confirm .*") == null) problems += "$name: Buy did nothing once still" else { tap("Back"); Thread.sleep(600) }
                             }
                             reach { find("Partials") }?.click(); Thread.sleep(600)
-                            reach { find("Take partials with this trade") }?.click(); Thread.sleep(800)
+                            reach {
+                                val at = find("Take partials with this trade")?.visibleBounds ?: return@reach null
+                                device.findObjects(By.checkable(true)).firstOrNull { it.visibleBounds.left > at.centerX() && kotlin.math.abs(it.visibleBounds.centerY() - at.centerY()) < 48 * density }
+                            }?.click(); Thread.sleep(800)
+                            if (reach { find("Close %|\\+ Add a partial") } == null) problems += "$name: partials did not open"
                             val open = check("$name partials", sideways); capture("$name-partials")
                             if (open != shown) problems += "$name: partials moved the button from $shown to $open"
                         } else capture("$name-${type.replace(' ', '-')}")
@@ -154,10 +160,11 @@ class TicketDeviceTest {
 
     /** Scrolls the ticket's boxes until [look] finds something. */
     private fun reach(look: () -> UiObject2?): UiObject2? {
-        repeat(8) {
+        repeat(14) {
             look()?.let { return it }
             val foot = button(send).top
-            device.swipe(device.displayWidth / 3, foot - (40 * density).toInt(), device.displayWidth / 3, foot - (150 * density).toInt(), 20)
+            // Above the warning, which does not carry the boxes with it.
+            device.swipe(device.displayWidth / 3, foot - (115 * density).toInt(), device.displayWidth / 3, foot - (185 * density).toInt(), 20)
             Thread.sleep(500)
         }
         return look()
