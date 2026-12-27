@@ -269,6 +269,10 @@ val cargoNdk = tasks.register<Exec>("cargoNdk") {
     onlyIf { !project.hasProperty("skipRust") }
 }
 tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(cargoNdk) }
+// The merge does not look inside the folder above, so a rebuilt core was left out and the last one packaged (27 Dec).
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach {
+    inputs.files(fileTree(nativeOutput)).withPropertyName("nativeCore").withPathSensitivity(PathSensitivity.RELATIVE)
+}
 
 // On-device ONNX: one ONNX Runtime, shared by offline listening (sherpa-onnx, Moonshine) and the offline voice
 // (tiny-voca, through ONNX Runtime's Java API). Both libraries are fetched once into build/onnx, checked against
