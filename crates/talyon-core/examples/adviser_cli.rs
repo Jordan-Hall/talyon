@@ -15,6 +15,7 @@ fn main() {
             "answer" => {
                 let typed = text("typed");
                 let mut f = form().unwrap_or_else(|| a::Form { kind: "open".into(), ..Default::default() });
+                f.settle();
                 if !typed.is_empty() {
                     f.keep_only_numbers_in(&typed);
                 }

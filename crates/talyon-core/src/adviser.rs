@@ -71,6 +71,9 @@ pub struct Form {
     /// What was read but can't be trusted: figures that were not typed, or that the model was not
     /// sure of. Anything here is asked about, never guessed or left at a usual value.
     pub unsure: Vec<String>,
+    /// The figures as a model writes them, beside "kind". [`Form::settle`] moves them to `n`.
+    #[serde(flatten)]
+    pub more: BTreeMap<String, serde_json::Value>,
 }
 
 const METRICS: [(&str, Metric, &str); 15] = [
@@ -147,6 +150,17 @@ fn done(verdict: Verdict, kind: &'static str, numbers: &[(&str, f64)], sentence:
 }
 
 impl Form {
+    /// One shape for both sources: the app's own data and a form a model filled.
+    pub fn settle(&mut self) {
+        for (k, v) in std::mem::take(&mut self.more) {
+            if v.is_number() {
+                self.n.insert(k, v.as_f64());
+            }
+        }
+        if let Some(s) = &mut self.side {
+            *s = match s.to_lowercase().as_str() { "long" | "buy" => "buy", _ => "sell" }.into();
+        }
+    }
     fn get(&self, k: &str) -> Option<f64> {
         self.n.get(k).copied().flatten().filter(|v| v.is_finite())
     }
@@ -158,6 +172,7 @@ impl Form {
 
     /// Takes out every number that is not in what the person typed, so a model can't make one up.
     pub fn keep_only_numbers_in(&mut self, typed: &str) {
+        self.settle();
         let said = numbers_in(typed);
         let mut unsure = vec![];
         let mut known = |v: &mut Option<f64>, what: &str| {
@@ -660,29 +675,31 @@ pub fn shown(d: &Decision, typed: &str, reply: Option<&str>) -> (String, Option<
     }
 }
 
-/// The form a model fills from a typed message (llama.cpp GBNF, root rule `root`).
+/// The form a model fills from a typed message (llama.cpp GBNF, root rule `root`). A fact that was
+/// not given is left out, in words a person would use: "long", "Tuesday".
 pub fn form_grammar() -> String {
-    let nums = |keys: &[&str]| keys.iter().map(|k| format!("\"\\\"{k}\\\": \" num")).collect::<Vec<_>>().join(" \", \" ");
+    let open = |k: &str| format!("\"{{\\\"kind\\\": \\\"{k}\\\"\"");
+    let nums = |keys: &[&str]| keys.iter().map(|k| format!("(\", \\\"{k}\\\": \" number)?")).collect::<Vec<_>>().join(" ");
     let metrics = METRICS.iter().map(|(k, ..)| format!("\"\\\"{k}\\\"\"")).collect::<Vec<_>>().join(" | ");
-    let kind = |k: &str, keys: &[&str], rest: &str| format!("\"{{\\\"kind\\\": \\\"{k}\\\"{}\"{}{rest} \"}}\"", if keys.is_empty() { "" } else { ", \\\"n\\\": {" }, if keys.is_empty() { String::new() } else { format!(" {} \"}}\"", nums(keys)) });
-    let side = " \", \\\"side\\\": \" side";
+    let side = "(\", \\\"side\\\": \" side)?";
     [
-        "root ::= size | room | rules | partial | swap | stopout | pricecheck | open".to_string(),
-        format!("size ::= {}", kind("size", &["equity", "risk_pct", "stop_pips", "spread_pips", "pip_value", "rate", "commission", "step", "min_lots", "max_lots"], "")),
-        format!("room ::= {}", kind("room", &["start", "total_pct", "day_pct", "peak", "day_open", "equity", "open_loss"], "")),
-        format!("rules ::= {}", kind("rules", &[], " \", \\\"rules\\\": [\" rule (\", \" rule){0,5} \"]\"")),
-        format!("rule ::= \"{{\\\"metric\\\": \" ({metrics}) \", \\\"limit\\\": \" number \", \\\"now\\\": \" num \"}}\""),
-        format!("partial ::= {}", kind("partial", &["entry", "stop"], &format!("{side} \", \\\"parts\\\": [\" part (\", \" part){{0,4}} \"]\""))),
-        "part ::= \"{\\\"pct\\\": \" num \", \\\"price\\\": \" num \"}\"".into(),
-        format!("swap ::= {}", kind("swap", &["lots", "long_rate", "short_rate", "days"], &format!("{side} \", \\\"day\\\": \" day"))),
-        format!("stopout ::= {}", kind("stop_out", &["balance", "lots", "price", "contract", "leverage", "level_pct"], "")),
-        format!("pricecheck ::= {}", kind("price_check", &["age", "max_age", "feed_a", "feed_b", "max_diff_pct"], "")),
-        "open ::= \"{\\\"kind\\\": \\\"open\\\"}\"".into(),
-        "side ::= \"\\\"buy\\\"\" | \"\\\"sell\\\"\" | \"null\"".into(),
-        "day ::= \"\\\"monday\\\"\" | \"\\\"tuesday\\\"\" | \"\\\"wednesday\\\"\" | \"\\\"thursday\\\"\" | \"\\\"friday\\\"\" | \"null\"".into(),
-        "num ::= number | \"null\"".into(),
+        "root ::= size | room | rules | partial | swap | stopout | pricecheck | other".to_string(),
+        format!("size ::= {} {} \"}}\"", open("size"), nums(&["equity", "risk_pct", "stop_pips", "spread_pips", "pip_value", "rate", "commission", "step", "min_lots", "max_lots"])),
+        format!("room ::= {} {} \"}}\"", open("room"), nums(&["start", "total_pct", "day_pct", "peak", "day_open", "equity", "open_loss"])),
+        format!("rules ::= {} \", \\\"rules\\\": [\" rule (\", \" rule){{0,5}} \"]}}\"", open("rules")),
+        format!("rule ::= \"{{\\\"metric\\\": \" ({metrics}) \", \\\"limit\\\": \" number (\", \\\"now\\\": \" number)? \"}}\""),
+        format!("partial ::= {} {side} {} \", \\\"parts\\\": [\" part (\", \" part){{0,4}} \"]}}\"", open("partial"), nums(&["entry", "stop"])),
+        "part ::= \"{\" (\"\\\"pct\\\": \" number \", \")? \"\\\"price\\\": \" number \"}\"".into(),
+        format!("swap ::= {} {side} {} (\", \\\"day\\\": \" day)? \"}}\"", open("swap"), nums(&["lots", "long_rate", "short_rate", "days"])),
+        format!("stopout ::= {} {} \"}}\"", open("stop_out"), nums(&["balance", "lots", "price", "contract", "leverage", "level_pct"])),
+        format!("pricecheck ::= {} {} \"}}\"", open("price_check"), nums(&["age", "max_age", "feed_a", "feed_b", "max_diff_pct"])),
+        format!("other ::= {} \"}}\"", open("open")),
+        "side ::= \"\\\"long\\\"\" | \"\\\"short\\\"\"".into(),
+        "day ::= \"\\\"Monday\\\"\" | \"\\\"Tuesday\\\"\" | \"\\\"Wednesday\\\"\" | \"\\\"Thursday\\\"\" | \"\\\"Friday\\\"\"".into(),
         "number ::= \"-\"? [0-9]{1,9} (\".\" [0-9]{1,6})?".into(),
-    ].join("\n") + "\n"
+    ]
+    .join("\n")
+        + "\n"
 }
 
 #[cfg(test)]
@@ -774,6 +791,17 @@ mod tests {
         let mut f = form(serde_json::json!({"kind": "size", "n": {"equity": 5000, "risk_pct": 1, "stop_pips": 20, "pip_value": 10, "commission": 7}}));
         f.keep_only_numbers_in("$5,000, 1%, 20 pips, one lot is $10 a pip, $7 commission");
         assert_eq!(decide(&f, None).verdict, Verdict::Allow);
+    }
+
+    #[test]
+    fn a_form_as_a_model_writes_it_reads_the_same_as_the_apps_own_data() {
+        let mut f = form(serde_json::json!({"kind": "swap", "side": "long", "lots": 2.8, "long_rate": -9.29, "days": 6, "day": "Tuesday"}));
+        f.keep_only_numbers_in("Swap is $-9.29 a lot long, Wednesday counts three times. I held 2.8 lots long from Tuesday for 6 days.");
+        assert_eq!(decide(&f, None).numbers["swap"], -156.07);
+        let g = form_grammar();
+        for rule in ["root", "size", "room", "rules", "rule", "partial", "part", "swap", "stopout", "pricecheck", "other", "side", "day", "number"] {
+            assert_eq!(g.lines().filter(|l| l.starts_with(&format!("{rule} ::="))).count(), 1, "{rule}");
+        }
     }
 
     #[test]
