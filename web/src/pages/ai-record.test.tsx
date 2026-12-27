@@ -43,3 +43,14 @@ it("stays out of the way on a hub without a track record, and says when it could
   rerender(<AiRecordCard api={{ record: () => Promise.reject({ status: 500 }) }} />);
   await screen.findByText(/could not be loaded/);
 });
+
+it("keeps a withdrawn rule's calls and says it was withdrawn", async () => {
+  const gone = record({
+    groups: [{ ...tally(), symbol: "GER40", made_by: "rule", withdrawn: true }],
+    finished: [call({ opened_ms: 0, state: "stop", r: -1.2, withdrawn: true })],
+  });
+  render(<AiRecordCard api={{ record: async () => gone }} />);
+  await screen.findByText("A rule, since withdrawn");
+  expect(screen.getByText("By a rule, since withdrawn")).toBeTruthy();
+  expect(screen.getByText("−1.2R")).toBeTruthy();
+});

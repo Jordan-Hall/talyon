@@ -86,6 +86,8 @@ export interface AiTradeDecision {
 }
 
 export interface ModelCatalogueEntry {
+  /** How it did in the test that lets it make calls. */
+  tested?: string;
   id: string;
   symbol: string;
   kind: string;
@@ -102,6 +104,8 @@ export interface ModelCatalogueEntry {
 }
 
 export interface DiscoveredRule {
+  /** How it did in the test that lets it make calls. */
+  tested?: string;
   symbol: string;
   horizon_tag: string;
   decision_tf_min: number;
@@ -179,6 +183,8 @@ export interface AiCall {
   closed_ms: number | null;
   exit_price: number | null;
   r: number | null;
+  /** What made it may no longer make calls. */
+  withdrawn?: boolean;
 }
 
 export interface AiTally {
@@ -205,7 +211,7 @@ export interface AiRecord {
   since_ms: number | null;
   enough_calls: number;
   total: AiTally;
-  groups: (AiTally & { symbol: string; made_by: string })[];
+  groups: (AiTally & { symbol: string; made_by: string; withdrawn?: boolean })[];
   open: AiCall[];
   finished: AiCall[];
   sweep_minutes: number;
@@ -236,7 +242,12 @@ export type AiPromptIntent =
   | "support_resistance"
   | "why_signal"
   | "sizing_risk"
-  | "clear_drawings";
+  | "clear_drawings"
+  | "price"
+  | "trend"
+  | "my_trades"
+  | "info"
+  | "unclear";
 
 export type AiChartAction =
   | {

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Hub } from "../api/hub";
 import {
   askTalyonAi,
-  classifyAiIntent,
+  isTradeCall,
   closedBars,
   fmtPrice,
   oldPrices,
@@ -90,6 +90,13 @@ vi.mock("../wasm/edge-ai", () => ({
     vol_shock_prob: 0.68,
     half_life_hours: 4.5,
   })),
+  // Stands in for the shared core; src/wasm/edge-ai.test.ts asks the real one.
+  answerQuestionOnDevice: vi.fn(async ({ prompt, held }: { prompt: string; held?: string | null }) => ({
+    intent: /clear/i.test(prompt) ? "clear_drawings" : /mark/i.test(prompt) ? "support_resistance" : /draw/i.test(prompt) ? "draw_entry" : prompt.trim() ? "why_signal" : "unclear",
+    topic: "why_signal",
+    answer: `${held ?? ""} Shared answer.`.trim(),
+    lines: /mark/i.test(prompt) ? [{ id: "ai-res-1", price: 101, label: "20-candle high 101.000", color: "#EC635E", dashed: false }] : [],
+  })),
   chatTradeLmOnDevice: vi.fn(async () => ({
     reply: "Momentum aligns with low spread; keep stops disciplined.",
     version: 5,
@@ -133,10 +140,6 @@ describe("talyon-ai unified facade", () => {
   });
 
   it("classifies 5 intents and emits chart_actions for draw_entry and clear_drawings", async () => {
-    expect(classifyAiIntent("Can we draw a line where you think I should go into on the trade?")).toBe("draw_entry");
-    expect(classifyAiIntent("Mark support and resistance zones")).toBe("support_resistance");
-    expect(classifyAiIntent("Clear all AI lines")).toBe("clear_drawings");
-    expect(classifyAiIntent("What lot size fits my margin?")).toBe("sizing_risk");
 
     const hub = new Hub("tfg");
     const bars = Array.from({ length: 70 }, (_, i) => ({
@@ -343,7 +346,8 @@ describe("talyon-ai unified facade", () => {
     vi.mocked(edge.decideV9BarsOnDevice).mockRejectedValueOnce(new Error("No tested model covers this market or timeframe."));
     const ask = { hub: new Hub("tfg"), signedIn: true, symbol: "XAUUSD", timeframe: "M15" };
     const none = await askTalyonAi({ ...ask, bars: candles(70, openNow()) });
-    expect(none.answer).toContain("no tested model covers this market or timeframe");
+    expect(none.answer).toBe("Shared answer.");
+    expect(none.bullets.join()).not.toContain("Buy ");
     expect(none.answer).not.toMatch(/\d+%|Macro|ExecCost/);
     expect(none.non_decision.macro_regime).toBeNull();
     expect(none.non_decision.tilt_guard).toBeNull();
@@ -351,7 +355,7 @@ describe("talyon-ai unified facade", () => {
     vi.spyOn(ask.hub, "publicBars").mockResolvedValue([] as never);
     const empty = await askTalyonAi({ ...ask, symbol: "GBPUSD" });
     expect([empty.action, empty.confidence]).toEqual(["WAIT", 0]);
-    expect(empty.answer).toContain("need 60");
+    expect(empty.answer).toBe("Shared answer.");
   });
 
   it("keeps the 30-minute chart and the figures of a very small price", () => {
@@ -370,5 +374,29 @@ describe("talyon-ai unified facade", () => {
     });
     expect(res.non_decision.news_pulse).not.toBeNull();
     expect(res.answer).not.toContain("engers");
+  });
+
+  it("with no call to make, passes the question on and draws the levels it gets back", async () => {
+    const edge = await import("../wasm/edge-ai");
+    vi.mocked(edge.decideV9BarsOnDevice).mockRejectedValueOnce(new Error("No tested model covers this market or timeframe."));
+    vi.mocked(edge.routeDecideOnDevice).mockResolvedValueOnce({ action: "WAIT", probs: [0, 0, 1], confidence: 0, abstain_weight: 1, primary_expert: "abstain_cash", specialists: [] });
+    const res = await askTalyonAi({
+      hub: new Hub("tfg"), signedIn: true, symbol: "XAUUSD", timeframe: "M15", bars: candles(70, openNow()),
+      prompt: "Mark support and resistance", account: { equity: 500, freeMargin: 480 },
+    });
+    expect(vi.mocked(edge.answerQuestionOnDevice).mock.calls[0]![0]).toMatchObject({ symbol: "XAUUSD", timeframe: "M15", equity: 500, held: null });
+    expect(res.chart_actions).toEqual([
+      { type: "clear_ai_drawings" },
+      { type: "draw_hline", id: "ai-res-1", price: 101, label: "20-candle high 101.000", color: "#EC635E", style: "solid" },
+    ]);
+    expect(res.levels).toBeNull();
+  });
+
+  it("gives a blank question no trade heading, no bullets and no lines", async () => {
+    const res = await askTalyonAi({ hub: new Hub("tfg"), signedIn: true, symbol: "XAUUSD", timeframe: "M15", bars: candles(70, openNow()), prompt: " " });
+    expect(res.intent).toBe("unclear");
+    expect(isTradeCall(res.intent)).toBe(false);
+    expect([res.bullets, res.chart_actions]).toEqual([[], []]);
+    expect(isTradeCall("why_signal") && !isTradeCall("price") && !isTradeCall(undefined)).toBe(true);
   });
 });

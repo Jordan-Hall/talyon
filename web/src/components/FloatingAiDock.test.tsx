@@ -33,6 +33,7 @@ vi.mock("../ai/talyon-ai", () => {
   const openListeners = new Set<(req: { autoRoute?: boolean; prompt?: string }) => void>();
   return {
     AI_DISCLAIMER: "Educational only.",
+    isTradeCall: (intent?: string) => intent === "why_signal" || intent === "draw_entry",
     prewarmTalyonAi: vi.fn(async () => ({
       manifest: { version: "talyon-ai-v9.2-open-2026-12" },
       routerLoaded: true,
@@ -100,6 +101,7 @@ describe("FloatingAiDock", () => {
       answer: "Clean uptrend with low spread.",
       bullets: ["Router verdict: BUY on XAUUSD"],
       levels: null,
+      intent: "why_signal",
       disclaimer: "Educational only.",
     });
   });
@@ -121,8 +123,12 @@ describe("FloatingAiDock", () => {
     publishActiveChartContext({ symbol: "XAUUSD", timeframe: "M15", bars: liveBars });
     render(<FloatingAiDock route={{ page: "chart" }} />);
 
+    // Opened with nothing asked: nothing is answered.
     requestOpenFloatingAi({ autoRoute: true });
+    await screen.findByText(/Ask about the trend, the price/);
+    expect(mockAsk).not.toHaveBeenCalled();
 
+    fireEvent.click(screen.getByRole("button", { name: "XAUUSD now" }));
     await waitFor(() => expect(mockAsk).toHaveBeenCalledTimes(1));
     expect(mockAsk.mock.calls[0]?.[0]?.bars).toHaveLength(65);
     expect(screen.getByText(/Live chart · 65 bars/)).toBeTruthy();
@@ -141,7 +147,7 @@ describe("FloatingAiDock", () => {
     fireEvent.keyDown(document, { key: "a", altKey: true });
     expect(screen.getByRole("dialog", { name: "Talyon AI Router" })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Route XAUUSD" }));
+    fireEvent.click(screen.getByRole("button", { name: "XAUUSD now" }));
     await waitFor(() => expect(screen.getByText(/▲ BUY · 67%/)).toBeTruthy());
     expect(screen.getByText(/Margin Shield: PASS/)).toBeTruthy();
     expect(screen.getByText(/nexus_v92_intraday/)).toBeTruthy();

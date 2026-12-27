@@ -8,7 +8,8 @@ const price = (v: number): string => (v >= 500 ? v.toFixed(2) : v >= 20 ? v.toFi
 const when = (ms: number): string =>
   new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-const madeBy = (name: string): string => (name === "rule" ? "Tested rule" : name);
+const madeBy = (name: string, withdrawn?: boolean): string =>
+  `${name === "rule" ? "A rule" : name}${withdrawn ? ", since withdrawn" : ""}`;
 
 const ENDED: Record<AiCall["state"], string> = {
   open: "Still open",
@@ -93,7 +94,7 @@ export function AiRecordCard({ api }: { api: Pick<AiDeskApi, "record"> }) {
               {record.groups.map((g) => (
                 <tr key={`${g.symbol} ${g.made_by}`}>
                   <td>{g.symbol}</td>
-                  <td>{madeBy(g.made_by)}</td>
+                  <td>{madeBy(g.made_by, g.withdrawn)}</td>
                   <td>
                     {g.won} / {g.lost}
                   </td>
@@ -127,6 +128,7 @@ export function AiRecordCard({ api }: { api: Pick<AiDeskApi, "record"> }) {
                     <td>{when(c.opened_ms)}</td>
                     <td>
                       {c.side === "buy" ? "▲ Buy" : "▼ Sell"} {c.symbol}
+                      {c.withdrawn && <div className="ai-muted">By {madeBy(c.made_by, true).toLowerCase()}</div>}
                     </td>
                     <td>
                       {price(c.entry)} / {price(c.stop)} / {price(c.target)}

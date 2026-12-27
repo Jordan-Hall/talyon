@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import {
   AI_DISCLAIMER,
   askTalyonAi,
+  isTradeCall,
   dispatchAiChartActions,
   getActiveChartContext,
   prewarmTalyonAi,
@@ -112,7 +113,6 @@ export function FloatingAiDock({ route }: { route: Route }) {
   const [liveTranscript, setLiveTranscript] = useState("");
   const [speakReplies, setSpeakReplies] = useState<boolean>(true);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const autoRoutedKeyRef = useRef<string>("");
   const voiceSessionRef = useRef<VoiceSession | null>(null);
   const holdStartedAtRef = useRef<number>(0);
   const voiceSupported = voiceCaptureSupported();
@@ -189,6 +189,8 @@ export function FloatingAiDock({ route }: { route: Route }) {
 
   const runQuery = useCallback(
     async (opts: { prompt?: string; symbol?: string; timeframe?: string; headline?: string; preferLocal?: boolean; spoken?: boolean }) => {
+      // Nothing asked, nothing answered.
+      if (!opts.prompt?.trim() && !opts.headline) return;
       setBusy(true);
       setError(null);
       const activeSym = (opts.symbol ?? symbol).toUpperCase();
@@ -218,6 +220,8 @@ export function FloatingAiDock({ route }: { route: Route }) {
                 : null,
             usedMargin: live?.margin ?? null,
             riskPct: 0.5,
+            trades: live?.positions ?? null,
+            currency: live?.currency ?? null,
           },
         });
         setLatest(res);
@@ -228,7 +232,7 @@ export function FloatingAiDock({ route }: { route: Route }) {
         if (opts.prompt?.trim()) {
           setHistory((prev) => [{ id: Date.now(), prompt: opts.prompt!.trim(), response: res }, ...prev].slice(0, 6));
         }
-        if (opts.spoken && speakReplies && ttsSupported) {
+        if (opts.spoken && speakReplies && ttsSupported && res.intent !== "unclear") {
           const spokenVerdict = res.action === "WAIT"
             ? res.answer || res.explanation
             : `${res.action} on ${res.symbol} at ${Math.round(res.confidence * 100)} percent. ${res.answer || res.explanation}`;
@@ -266,7 +270,6 @@ export function FloatingAiDock({ route }: { route: Route }) {
         const ctx = getActiveChartContext();
         const targetSym = ctx?.symbol ?? symbol;
         const targetTf = ctx?.timeframe ?? timeframe;
-        autoRoutedKeyRef.current = `${targetSym}:${targetTf}`;
         void runQuery({
           prompt: spokenText,
           symbol: targetSym,
@@ -327,17 +330,15 @@ export function FloatingAiDock({ route }: { route: Route }) {
           const ctx = getActiveChartContext();
           const targetSym = ctx?.symbol ?? symbol;
           const targetTf = ctx?.timeframe ?? timeframe;
-          autoRoutedKeyRef.current = `${targetSym}:${targetTf}`;
           void runQuery({ symbol: targetSym, timeframe: targetTf, preferLocal: true });
         }
         return;
       }
       setOpen(true);
-      if (req.autoRoute || req.prompt) {
+      if (req.prompt) {
         const ctx = getActiveChartContext();
         const targetSym = ctx?.symbol ?? symbol;
         const targetTf = ctx?.timeframe ?? timeframe;
-        autoRoutedKeyRef.current = `${targetSym}:${targetTf}`;
         void runQuery({
           symbol: targetSym,
           timeframe: targetTf,
@@ -347,17 +348,6 @@ export function FloatingAiDock({ route }: { route: Route }) {
       }
     });
   }, [hidden, symbol, timeframe, runQuery, beginVoice, voiceSupported]);
-
-  // On /chart, opening the floating AI auto-routes the live chart candles immediately (<5 ms local WASM).
-  useEffect(() => {
-    if (!open || route.page !== "chart" || busy) return;
-    const key = `${symbol}:${timeframe}`;
-    if (autoRoutedKeyRef.current === key && latest?.symbol === symbol && latest?.timeframe === timeframe) return;
-    if (chartCtx && chartCtx.symbol === symbol && chartCtx.timeframe === timeframe && chartCtx.bars.length >= 60) {
-      autoRoutedKeyRef.current = key;
-      void runQuery({ symbol, timeframe, preferLocal: engineMode === "local" });
-    }
-  }, [open, route.page, symbol, timeframe, chartCtx, busy, latest, engineMode, runQuery]);
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -542,9 +532,9 @@ export function FloatingAiDock({ route }: { route: Route }) {
                 type="button"
                 className="ai-quick-chip"
                 disabled={busy}
-                onClick={() => void runQuery({ prompt: `Route ${symbol} ${timeframe} setup` })}
+                onClick={() => void runQuery({ prompt: `How is ${symbol} doing?` })}
               >
-                Route {symbol}
+                {symbol} now
               </button>
               <button
                 type="button"
@@ -579,79 +569,38 @@ export function FloatingAiDock({ route }: { route: Route }) {
               {!latest && !busy && (
                 <div className="ai-verdict-card">
                   <p className="ai-answer-text">
-                    Tap <strong>Route {symbol}</strong> for an instant Nexus-MoE + Nexus {edgeVersion} verdict with Pre-Trade
-                    Margin Shield and all 5 Non-Decision AI guards, or ask any market, headline, or risk question below.
+                    Ask about the trend, the price, support and resistance, or how much to risk on {symbol}.
                   </p>
                 </div>
               )}
 
               {busy && (
                 <div className="ai-verdict-card" role="status">
-                  <p className="ai-answer-text">Routing {symbol} ({timeframe}) through Nexus-MoE &amp; Margin Shield…</p>
+                  <p className="ai-answer-text">Working it out…</p>
                 </div>
               )}
 
               {latest && (
                 <section className="ai-verdict-card" aria-label="Routed AI verdict">
-                  <div className="ai-verdict-top">
-                    <span className={actionClass(latest.action)}>
-                      {actionGlyph(latest.action)}{latest.action === "WAIT" ? "" : ` · ${Math.round(latest.confidence * 100)}%`}
-                    </span>
-                    <span className="ai-meta-line">
-                      {latest.source === "on-device-wasm" ? "On-device Local" : "Hub Route"} · {latest.latency_ms} ms
-                    </span>
-                  </div>
-
-                  <div className="ai-meta-line">
-                    {latest.symbol} · {latest.timeframe} ({latest.track}) · Expert: <strong>{latest.primary_expert}</strong> · Exit:{" "}
-                    {latest.recommended_exit_mode}
-                  </div>
-
-                  <div className={marginClass(latest.margin_guard.status)}>
-                    <span>
-                      <strong>Margin Shield: {latest.margin_guard.status}</strong> — {latest.margin_guard.note}
-                    </span>
-                  </div>
-
-                  <div className="ai-guard-grid">
-                    <div className="ai-guard-chip">
-                      <span className="ai-guard-label">Macro Regime</span>
-                      <span className="ai-guard-value">
-                        {latest.non_decision.macro_regime
-                          ? `${latest.non_decision.macro_regime.regime} (×${latest.non_decision.macro_regime.heat_multiplier.toFixed(2)})`
-                          : "—"}
-                      </span>
-                    </div>
-                    <div className="ai-guard-chip">
-                      <span className="ai-guard-label">TiltGuard</span>
-                      <span className="ai-guard-value">
-                        {latest.non_decision.tilt_guard
-                          ? `${latest.non_decision.tilt_guard.level} (${Math.round(latest.non_decision.tilt_guard.tilt_prob * 100)}%)`
-                          : "—"}
-                      </span>
-                    </div>
-                    <div className="ai-guard-chip">
-                      <span className="ai-guard-label">TailRisk 5d</span>
-                      <span className="ai-guard-value">
-                        {latest.non_decision.tail_risk
-                          ? `${Math.round(latest.non_decision.tail_risk.tail_stress_prob * 100)}% stress`
-                          : "—"}
-                      </span>
-                    </div>
-                    <div className="ai-guard-chip">
-                      <span className="ai-guard-label">ExecCost</span>
-                      <span className="ai-guard-value">{latest.non_decision.exec_cost?.style ?? "—"}</span>
-                    </div>
-                    {latest.non_decision.news_pulse && (
-                      <div className="ai-guard-chip">
-                        <span className="ai-guard-label">NewsPulse v2</span>
-                        <span className="ai-guard-value">
-                          {latest.non_decision.news_pulse.sentiment} · shock{" "}
-                          {Math.round(latest.non_decision.news_pulse.vol_shock_prob * 100)}%
+                  {/* A heading about trading over a price or a size would read as advice nobody asked for. */}
+                  {isTradeCall(latest.intent) && (
+                    <>
+                      <div className="ai-verdict-top">
+                        <span className={actionClass(latest.action)}>
+                          {latest.action === "WAIT" ? "No buy or sell call" : `${actionGlyph(latest.action)} · ${Math.round(latest.confidence * 100)}%`}
+                        </span>
+                        <span className="ai-meta-line">
+                          {latest.source === "on-device-wasm" ? "On this device" : "From the hub"} · {latest.symbol} · {latest.timeframe}
+                          {latest.action !== "WAIT" && ` · ${latest.primary_expert}`}
                         </span>
                       </div>
-                    )}
-                  </div>
+                      <div className={marginClass(latest.margin_guard.status)}>
+                        <span>
+                          <strong>Margin Shield: {latest.margin_guard.status}</strong> — {latest.margin_guard.note}
+                        </span>
+                      </div>
+                    </>
+                  )}
 
                   {latest.levels && (
                     <div className="ai-levels-row">
@@ -726,7 +675,7 @@ export function FloatingAiDock({ route }: { route: Route }) {
                 type="text"
                 className="ai-drawer-input"
                 aria-label={`Ask ${aiLabel}`}
-                placeholder={listening ? "Listening…" : "Ask about any market, headline, or risk…"}
+                placeholder={listening ? "Listening…" : "Ask about a market, a level, size or a term…"}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 disabled={busy}

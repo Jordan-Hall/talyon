@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   allocateRiskOnDevice,
+  answerQuestionOnDevice,
   bootEdgeAi,
   chatTradeLmOnDevice,
   decideBarsOnDevice,
@@ -85,14 +86,24 @@ describe('actual shared Rust Edge AI v9.2 WASM + auto-boot loader', () => {
       for (const symbol of ['EURUSD', 'BTCUSD', 'XAUUSD']) {
         await expect(decideV9BarsOnDevice({ symbol, bars, track: 'intraday' })).rejects.toThrow(refused);
       }
-      // Bitcoin's own model was tested on hourly candles and answers on no others.
-      const quarterHours = bars.map((b, i) => ({ ...b, time: 1_730_000_000 + i * 900 }));
-      await expect(decideBarsOnDevice({ symbol: 'BTCUSD', bars: quarterHours })).rejects.toThrow(refused);
+      await expect(decideV9BarsOnDevice({ symbol: 'SPX500', bars, track: 'daily' })).rejects.toThrow(refused);
+      // No market's own model has evidence, so none gives a view even on its own candles.
+      await expect(decideBarsOnDevice({ symbol: 'BTCUSD', bars, peer1_bars: bars })).rejects.toThrow(refused);
 
-      const v9Daily = await decideV9BarsOnDevice({ symbol: 'SPX500', bars, track: 'daily' });
-      expect(v9Daily.track).toBe('daily');
-      expect(v9Daily.model_name).toBe('Talyon Nexus v9.2 daily');
-      expect(['BUY', 'SELL', 'WAIT']).toContain(v9Daily.action);
+      // What people get instead, from the same shared core as every other app.
+      const buy = await answerQuestionOnDevice({ prompt: 'Should I buy bitcoin?', symbol: 'BTCUSD', timeframe: 'H1', bars });
+      expect(buy.intent).toBe('why_signal');
+      for (const said of ['', 'hello', 'tell me a joke']) {
+        const none = await answerQuestionOnDevice({ prompt: said, symbol: 'BTCUSD', timeframe: 'H1', bars });
+        expect(none.intent).toBe('unclear');
+        expect(none.answer).not.toContain('BTCUSD');
+      }
+      expect(buy.answer).toContain('none of our models has proven');
+      expect(buy.answer).toContain('20-candle average');
+      const levels = await answerQuestionOnDevice({ prompt: 'Mark support and resistance', symbol: 'BTCUSD', timeframe: 'H1', bars });
+      expect(levels.lines.length).toBeGreaterThanOrEqual(3);
+      const size = await answerQuestionOnDevice({ prompt: 'What size?', symbol: 'BTCUSD', timeframe: 'H1', bars, equity: 500, risk_pct: 0.5 });
+      expect(size.answer).toContain('$2.50');
 
       // Evaluate all 5 Non-Decision AI models natively in WASM
       const macro = await evaluateMacroRegimeOnDevice({
@@ -153,16 +164,10 @@ describe('actual shared Rust Edge AI v9.2 WASM + auto-boot loader', () => {
       expect(['bullish', 'bearish', 'neutral']).toContain(news.sentiment);
       expect(news.half_life_hours).toBeGreaterThan(0);
 
-      // Score BTCUSD bars natively via compiled Nexus v6 SIMD path
-      const dec = await decideBarsOnDevice({ symbol: 'BTCUSD', bars, peer1_bars: bars });
-      expect(dec.symbol).toBe('BTCUSD');
-      expect(dec.evidence_pass).toBe(true);
-      expect(['BUY', 'SELL', 'WAIT']).toContain(dec.action);
-
-      // Microsoft's model reads 28 daily stock features that are not built here. An older build
+      // No market model has evidence, so none answers. Microsoft's also reads 28 daily features that are not built here: an older build
       // fed it currency features and took the answer as a tested vote.
       const days = bars.map((b, i) => ({ ...b, time: 1_730_000_000 + i * 86_400 }));
-      await expect(decideBarsOnDevice({ symbol: 'MSFT', bars: days })).rejects.toThrow('daily stock features');
+      await expect(decideBarsOnDevice({ symbol: 'MSFT', bars: days })).rejects.toThrow('No tested model covers');
 
       // Route through Nexus-MoE Router natively in WASM
       const routed = await routeDecideOnDevice({
@@ -201,5 +206,25 @@ describe('actual shared Rust Edge AI v9.2 WASM + auto-boot loader', () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+
+  it('understands the list of questions every app is held to', async () => {
+    const list = JSON.parse(await readFile(new URL('../../../crates/talyon-core/src/ask_questions.json', import.meta.url), 'utf8')) as {
+      ask: string; intent: string; says: string; hours_old?: number;
+    }[];
+    expect(list.length).toBeGreaterThan(40);
+    const bars = makeBars(72, 4_000);
+    for (const l of list) {
+      const r = await answerQuestionOnDevice({ prompt: l.ask, symbol: 'XAUUSD', timeframe: 'H1', bars, equity: 500, risk_pct: 0.5, now: bars[71]!.time + 3_600 * (1 + (l.hours_old ?? 0)) });
+      expect([l.ask, r.intent]).toEqual([l.ask, l.intent]);
+      expect(r.answer).toContain(l.says);
+    }
+  });
+
+  it('answers about closing a trade from the trade itself', async () => {
+    const trades = [{ ticket: 1, symbol: 'BTCUSD.r', side: 'buy', volume: 0.01, price_open: 90_000, sl: 89_000, tp: 99_000, profit: 12.5, swap: 0, commission: 0, comment: '' }];
+    const r = await answerQuestionOnDevice({ prompt: 'Should I close my trade?', symbol: 'BTCUSD', timeframe: 'H1', bars: makeBars(), trades, currency: 'USD', now: makeBars().at(-1)!.time + 3_600 });
+    expect(r.answer).toMatch(/^Your buy on BTCUSD from 90,000.00 is at USD 12.50\. That is up [\d.]+ times what it risked/);
+    expect(r.answer).toContain('The decision is yours.');
   });
 });

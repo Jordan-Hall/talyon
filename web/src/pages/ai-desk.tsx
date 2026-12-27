@@ -4,7 +4,6 @@ import {
   NexusCoreApi,
   type AiAnswer,
   type AiTradeDecision,
-  type CrossSectionalRankerSnapshot,
   type DeterministicStrategyCode,
   type DisciplineConfig,
   type DiscoveredRule,
@@ -60,11 +59,11 @@ const DEFAULT_SYMBOLS = [
 ];
 
 const QUICK_QUESTIONS = [
-  "Should I scalp XAUUSD right now?",
-  "Teach me how to deterministically code the GER40 strategy with structure exits",
-  "Check NAS100 and USDJPY setups + market structure targets",
-  "Which AI strategies work best on unseen 2026 data?",
-  "How should I size my risk and avoid revenge trading?",
+  "What is XAUUSD doing right now?",
+  "Mark support and resistance on NAS100",
+  "What size fits a $1,000 account?",
+  "I lost three trades in a row. What should I do?",
+  "How do I test a strategy properly?",
 ];
 
 const TRADELM_QUICK_PROMPTS = [
@@ -155,7 +154,6 @@ export function AiDeskPage() {
   const [researchQ, setResearchQ] = useState("");
   const [busyResearch, setBusyResearch] = useState(false);
   const [researchBrief, setResearchBrief] = useState<LiveResearchBrief | null>(null);
-  const [rankerSnap, setRankerSnap] = useState<CrossSectionalRankerSnapshot | null>(null);
   const [driftGuards, setDriftGuards] = useState<DriftGuardSymbolStatus[]>([]);
   const [busyRoute, setBusyRoute] = useState(false);
   const [routedResult, setRoutedResult] = useState<RouteDecisionResponse | null>(null);
@@ -199,24 +197,7 @@ export function AiDeskPage() {
       }
       if (m.supported_symbols?.length) setSymbols(m.supported_symbols);
       setAccounts(p.accounts ?? []);
-      // Load Nexus v6 Core telemetry (ranker with bundled static fallback, live drift guard, Brand/BYOK providers)
-      void coreApi
-        .crossSectionalRanker()
-        .then((snap) => {
-          if (snap?.available || snap?.long_top5_total_pct !== undefined) {
-            setRankerSnap({ ...snap, available: true });
-            return;
-          }
-          throw new Error("ranker unavailable from server");
-        })
-        .catch(() =>
-          fetch("/models/futures/cross_sectional_ranker.json", { cache: "force-cache" })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((local) => {
-              if (local) setRankerSnap({ ...(local as CrossSectionalRankerSnapshot), available: true });
-            })
-            .catch(() => undefined),
-        );
+      // Live drift guard and Brand/BYOK providers.
       void coreApi.driftStatus().then((r) => setDriftGuards(r.guards ?? [])).catch(() => undefined);
       void coreApi
         .providerKeysStatus()
@@ -608,7 +589,7 @@ export function AiDeskPage() {
             [
               ["decide", "Trade & Decision"],
               ["chat", "TradeLM v9.2 & Research"],
-              ["models", `Models & Rules (${models.length})`],
+              ["models", "Models & Rules"],
               ["keys", "Data Keys & Drift Guard"],
             ] as const
           ).map(([id, label]) => (
@@ -780,8 +761,8 @@ export function AiDeskPage() {
           {/* Card 1: Live AI Trade / Scalp Decision + Discipline Gate */}
           <section className="ai-card">
             <div className="ai-header">
-              <h3>Live AI Decision</h3>
-              {decision && <span className={badgeClass(decision.action)}>{decision.action}</span>}
+              <h3>This market now</h3>
+              {decision && <span className={badgeClass(decision.action)}>{decision.action === "WAIT" ? "No buy or sell call" : decision.action}</span>}
             </div>
 
             <div className="ai-controls">
@@ -815,6 +796,7 @@ export function AiDeskPage() {
               <>
                 <p className="ai-msg-a">{decision.explanation}</p>
 
+                {decision.raw_signal !== "WAIT" && (
                 <div className="ai-metrics">
                   <div className="ai-metric">
                     <span className="ai-metric-label">Buy / Sell / Flat</span>
@@ -839,13 +821,8 @@ export function AiDeskPage() {
                     <span className="ai-metric-label">Discipline Score</span>
                     <span className="ai-metric-val">{decision.discipline.score}/100</span>
                   </div>
-                  <div className="ai-metric">
-                    <span className="ai-metric-label">Model (Unseen PF)</span>
-                    <span className="ai-metric-val">
-                      {decision.model_unseen_pf > 0 ? decision.model_unseen_pf.toFixed(2) : "—"} ({decision.model_params}p)
-                    </span>
-                  </div>
                 </div>
+                )}
 
                 {decision.exit_plan && (
                   <div className="ai-msg">
@@ -862,7 +839,7 @@ export function AiDeskPage() {
 
                 {decision.matched_rule && (
                   <div className="ai-ok-box">
-                    <strong>Verified Strategy Triggered:</strong> {decision.matched_rule}
+                    <strong>Rule that fits now:</strong> {decision.matched_rule}
                   </div>
                 )}
 
@@ -891,6 +868,7 @@ export function AiDeskPage() {
                   </div>
                 )}
 
+                {decision.raw_signal !== "WAIT" && (
                 <div className="ai-row">
                   {accounts.length > 0 ? (
                     <>
@@ -923,6 +901,7 @@ export function AiDeskPage() {
                     </button>
                   )}
                 </div>
+                )}
               </>
             )}
           </section>
@@ -931,7 +910,7 @@ export function AiDeskPage() {
           <section className="ai-card">
             <h3>Ask Talyon AI</h3>
             <p className="ai-muted">
-              Ask about any market, scalp setup, model performance, risk sizing, or why Discipline says WAIT.
+              Ask what a market is doing, where its levels are, what size fits your account, or what a term means.
             </p>
             <div className="ai-chips">
               {QUICK_QUESTIONS.map((q) => (
@@ -950,7 +929,7 @@ export function AiDeskPage() {
             <form className="ai-ask-form" onSubmit={onAskSubmit}>
               <input
                 type="text"
-                placeholder="Ask e.g. 'Should I scalp GER40 or USDJPY right now?'"
+                placeholder="Ask e.g. 'What is GER40 doing?'"
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
                 disabled={busyAsk}
@@ -1178,17 +1157,16 @@ export function AiDeskPage() {
         {/* Live Multi-Market Scan Results (when run) */}
         {scanRows.length > 0 && (
           <section className="ai-card">
-            <h3>Live 10-Market 7-TF Scan</h3>
+            <h3>Every market</h3>
             <div className="ai-table-wrap">
               <table className="ai-table">
                 <thead>
                   <tr>
                     <th>Market</th>
-                    <th>Action</th>
-                    <th>Buy / Sell / Flat</th>
-                    <th>Entry</th>
-                    <th>SL / TP</th>
-                    <th>Discipline</th>
+                    <th>Call</th>
+                    <th>What it shows</th>
+                    <th>Price</th>
+                    <th>Stop / target</th>
                     <th>Inspect</th>
                   </tr>
                 </thead>
@@ -1196,14 +1174,10 @@ export function AiDeskPage() {
                   {scanRows.map((row) => (
                     <tr key={row.symbol}>
                       <td><strong>{row.symbol}</strong></td>
-                      <td><span className={badgeClass(row.action)}>{row.action}</span></td>
-                      <td>
-                        {(row.p_buy * 100).toFixed(0)}% / {(row.p_sell * 100).toFixed(0)}% /{" "}
-                        {(row.p_flat * 100).toFixed(0)}%
-                      </td>
+                      <td><span className={badgeClass(row.action)}>{row.action === "WAIT" ? "None" : row.action}</span></td>
+                      <td>{row.explanation}</td>
                       <td>{fmtPrice(row.entry)}</td>
                       <td>{fmtPrice(row.stop_loss)} / {fmtPrice(row.take_profit)}</td>
-                      <td>{row.discipline.score}/100</td>
                       <td>
                         <button
                           type="button"
@@ -1225,82 +1199,52 @@ export function AiDeskPage() {
         </>
         )}
 
-        {/* Verified Discovered Strategies & Installed Per-Market Models */}
+        {/* Only models and rules that have passed the evidence test are sent by the hub. */}
         {deskTab === "models" && (
         <>
-        <div className="ai-grid">
-          <section className="ai-card">
-            <h3>Strategies tested on 2025 and 2026 prices</h3>
+        <section className="ai-card">
+          <h3>Models and rules that may make calls</h3>
+          {rules.length + models.length === 0 ? (
+            <p>
+              None of its models or rules has proven that it makes money, so none of them gives buy or sell calls. It still describes markets, levels, risk and size.
+            </p>
+          ) : (
             <div className="ai-table-wrap">
               <table className="ai-table">
                 <thead>
                   <tr>
                     <th>Market</th>
-                    <th>Side / TF</th>
-                    <th>2026 PF</th>
-                    <th>2026 Net R</th>
-                    <th>Rule (Zero Indicators)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rules.map((r, i) => (
-                    <tr key={`${r.symbol}-${i}`}>
-                      <td><strong>{r.symbol}</strong></td>
-                      <td>{r.side} ({r.horizon_tag})</td>
-                      <td className="ai-pos">{r.unseen_pf.toFixed(2)}</td>
-                      <td className="ai-pos">{r.unseen_net_r >= 0 ? "+" : ""}{r.unseen_net_r.toFixed(1)}R</td>
-                      <td className="ai-muted">
-                        <div>{r.rule_text}</div>
-                        {teachings[i] && (
-                          <button
-                            type="button"
-                            className="ai-chip"
-                            onClick={() => setSelectedTeaching(teachings[i]!)}
-                          >
-                            Teach &amp; Export Code
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section className="ai-card">
-            <h3>Installed Per-Market & Global AI Models ({models.length})</h3>
-            <div className="ai-table-wrap">
-              <table className="ai-table">
-                <thead>
-                  <tr>
-                    <th>Market</th>
-                    <th>Horizon / Model</th>
-                    <th>Params</th>
-                    <th>Unseen PF</th>
-                    <th>Unseen Net R</th>
+                    <th>What it is</th>
+                    <th>How it was tested</th>
                   </tr>
                 </thead>
                 <tbody>
                   {models.map((m) => (
                     <tr key={m.id}>
                       <td><strong>{m.symbol}</strong></td>
-                      <td>{m.horizon}</td>
-                      <td>{m.params}</td>
-                      <td className={m.unseen_pf >= 1.05 ? "ai-pos" : ""}>
-                        {m.unseen_pf > 0 ? m.unseen_pf.toFixed(2) : "—"}
+                      <td>Model, {m.horizon}</td>
+                      <td>It {m.tested}.</td>
+                    </tr>
+                  ))}
+                  {rules.map((r, i) => (
+                    <tr key={`${r.symbol}-${i}`}>
+                      <td><strong>{r.symbol}</strong></td>
+                      <td>
+                        <div>{r.side}: {r.rule_text}</div>
+                        {teachings[i] && (
+                          <button type="button" className="ai-chip" onClick={() => setSelectedTeaching(teachings[i]!)}>
+                            See its code
+                          </button>
+                        )}
                       </td>
-                      <td className={m.unseen_net_r > 0 ? "ai-pos" : m.unseen_net_r < 0 ? "ai-neg" : ""}>
-                        {m.unseen_net_r >= 0 ? "+" : ""}
-                        {m.unseen_net_r.toFixed(1)}R
-                      </td>
+                      <td>It {r.tested}.</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </section>
-        </div>
+          )}
+        </section>
         {/* Deterministic Strategy Blueprint (AI Teaching -> Copy-Ready Pine Script & Rust) */}
         {selectedTeaching && (
           <section className="ai-card">
@@ -1308,10 +1252,6 @@ export function AiDeskPage() {
               <h3>
                 AI Strategy Blueprint: {selectedTeaching.symbol} {selectedTeaching.side} ({selectedTeaching.horizon})
               </h3>
-              <span className="ai-badge ai-badge-ok">
-                Unseen 2026 PF {selectedTeaching.unseen_pf.toFixed(2)} ({selectedTeaching.unseen_net_r >= 0 ? "+" : ""}
-                {selectedTeaching.unseen_net_r.toFixed(1)}R)
-              </span>
             </div>
             <p className="ai-msg-a">{selectedTeaching.plain_english}</p>
             <div className="ai-grid">
@@ -1454,75 +1394,6 @@ export function AiDeskPage() {
                   )}
                   {researchBrief.evidence_reason && (
                     <div className="ai-muted">Evidence Gate: {researchBrief.evidence_reason}</div>
-                  )}
-                </div>
-              );
-            })()}
-
-            {rankerSnap?.available && (() => {
-              const top5 = rankerSnap.long_top5_total_pct ?? rankerSnap.top5_return_pct ?? 928.5;
-              const sharpe = rankerSnap.long_top5_sharpe ?? rankerSnap.top5_sharpe ?? 1.11;
-              const bench = rankerSnap.ew_benchmark_total_pct ?? rankerSnap.benchmark_return_pct ?? 429.7;
-              const ls = rankerSnap.ls_neutral_total_pct ?? rankerSnap.ls_return_pct ?? 67.8;
-              return (
-                <div className="ai-msg">
-                  <div className="ai-header">
-                    <strong>50-Stock ChebyKAN Cross-Sectional Alpha Ranker (Unseen 2019–2026)</strong>
-                    <span className="ai-badge ai-badge-buy">
-                      +{top5.toFixed(1)}% vs +{bench.toFixed(1)}% Bench
-                    </span>
-                  </div>
-                  <div className="ai-metrics">
-                    <div className="ai-metric">
-                      <span className="ai-metric-label">Long Top-5 Return</span>
-                      <span className="ai-metric-val ai-pos">+{top5.toFixed(1)}%</span>
-                    </div>
-                    <div className="ai-metric">
-                      <span className="ai-metric-label">Top-5 Sharpe</span>
-                      <span className="ai-metric-val">{sharpe.toFixed(2)}</span>
-                    </div>
-                    <div className="ai-metric">
-                      <span className="ai-metric-label">Equal-Wt Benchmark</span>
-                      <span className="ai-metric-val">+{bench.toFixed(1)}%</span>
-                    </div>
-                    <div className="ai-metric">
-                      <span className="ai-metric-label">Market-Neutral L/S</span>
-                      <span className="ai-metric-val ai-pos">+{ls.toFixed(1)}%</span>
-                    </div>
-                  </div>
-                  {rankerSnap.years && rankerSnap.years.length > 0 && (
-                    <div className="ai-table-wrap">
-                      <table className="ai-table">
-                        <thead>
-                          <tr>
-                            <th>Year</th>
-                            <th>Top-5</th>
-                            <th>Bench</th>
-                            <th>Active</th>
-                            <th>L/S</th>
-                            <th>Sharpe</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {rankerSnap.years.slice(-5).map((y) => (
-                            <tr key={y.year}>
-                              <td><strong>{y.year}</strong></td>
-                              <td className={y.long_top5_pct >= 0 ? "ai-pos" : "ai-neg"}>
-                                {y.long_top5_pct >= 0 ? "+" : ""}{y.long_top5_pct.toFixed(1)}%
-                              </td>
-                              <td>{y.bench_pct >= 0 ? "+" : ""}{y.bench_pct.toFixed(1)}%</td>
-                              <td className={y.active_pct >= 0 ? "ai-pos" : "ai-neg"}>
-                                {y.active_pct >= 0 ? "+" : ""}{y.active_pct.toFixed(1)}%
-                              </td>
-                              <td className={y.ls_neutral_pct >= 0 ? "ai-pos" : "ai-neg"}>
-                                {y.ls_neutral_pct >= 0 ? "+" : ""}{y.ls_neutral_pct.toFixed(1)}%
-                              </td>
-                              <td>{y.sharpe_lo.toFixed(2)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
                   )}
                 </div>
               );

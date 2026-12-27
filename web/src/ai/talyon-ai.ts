@@ -12,6 +12,7 @@ import {
 } from "../api/ai";
 import type { Hub } from "../api/hub";
 import {
+  answerQuestionOnDevice,
   bootEdgeAi,
   decideV9BarsOnDevice,
   edgeAiStatus,
@@ -32,6 +33,8 @@ export interface ActiveChartContext {
   symbol: string;
   timeframe: string;
   bars: EdgeAiBar[];
+  /** When the chart's last price came, in milliseconds. Null when only the candles are known. */
+  quoteMs?: () => number | null;
 }
 
 export interface OpenFloatingAiRequest {
@@ -68,9 +71,17 @@ export function publishActiveChartContext(ctx: ActiveChartContext | null): void 
         symbol: ctx.symbol.trim().toUpperCase(),
         timeframe: ctx.timeframe.trim().toUpperCase(),
         bars: ctx.bars,
+        ...(ctx.quoteMs ? { quoteMs: ctx.quoteMs } : {}),
       }
     : null;
   for (const fn of chartContextListeners) fn(currentChartContext);
+}
+
+/** How long ago the chart's last price came, when it shows this market. */
+function chartPriceAge(symbol: string): number | null {
+  const chart = currentChartContext;
+  const at = chart && chart.symbol === symbol ? chart.quoteMs?.() : null;
+  return at ? Math.max(0, (Date.now() - at) / 1000) : null;
 }
 
 export function getActiveChartContext(): ActiveChartContext | null {
@@ -103,6 +114,9 @@ export interface AiAccountSnapshot {
   riskPct?: number | null;
   consecutiveLosses?: number | null;
   dailyDdPct?: number | null;
+  /** The account's open trades. They stay on this device. */
+  trades?: Parameters<typeof answerQuestionOnDevice>[0]["trades"];
+  currency?: string | null;
 }
 
 export interface AskTalyonAiInput {
@@ -198,24 +212,9 @@ export function looksLikeHeadline(text: string): boolean {
   return /\b(fed|cpi|eps|fomc|guidance|tariffs?|yields?|inflation|rates?|cfo|earnings|gdp|payrolls?|nfp|sec)\b/i.test(trimmed);
 }
 
-/** Classify user prompt into one of 5 actionable trading intents so every question gets a tailored answer. */
-export function classifyAiIntent(prompt: string): AiPromptIntent {
-  const p = prompt.trim().toLowerCase();
-  if (!p) return "why_signal";
-  if (/\b(clear|remove|delete|erase|hide|wipe)\b/.test(p) && /\b(line|lines|drawing|drawings|level|levels|zone|zones|ai|clear\s+(?:the\s+|my\s+)?chart)\b/.test(p)) {
-    return "clear_drawings";
-  }
-  if (/\b(supports?|resistances?|s&r|s\/r|supply|demand|fvgs?|key\s+zones?|key\s+levels?|swing\s+highs?|swing\s+lows?)\b/.test(p)) {
-    return "support_resistance";
-  }
-  if (/\b(draw|mark|plot|put\s+a\s+line|add\s+a\s+line)\b/.test(p)) return "draw_entry";
-  if (/\b(lot|lots|size|sizing|position\s+size|how\s+much|margin|leverage|risk\s+per\s+trade|tilt)\b/.test(p)) {
-    return "sizing_risk";
-  }
-  if (/\b(draw|mark|plot|put\s+a\s+line|add\s+a\s+line|where\b.*\b(enter|go\s+in|entry|buy|sell|trade|get\s+in)|go\s+into|go\s+in|get\s+in|entry|entries|triggers?|stop[\s-]?loss|take[\s-]?profit|\bsl\b|\btp\b|trade\s+plan|levels?)\b/.test(p)) {
-    return "draw_entry";
-  }
-  return "why_signal";
+/** Whether an answer is a view on taking a trade, so the BUY, SELL or "no call" heading belongs over it. */
+export function isTradeCall(intent: AiPromptIntent | undefined): boolean {
+  return intent === "why_signal" || intent === "draw_entry";
 }
 
 export interface CausalChartLevels {
@@ -385,9 +384,6 @@ export function computeLocalMarginGuard(params: {
   };
 }
 
-/** Said with every risk figure: neither the person's own cap nor their broker's smallest trade is known here. */
-const SIZE_NOTE = " If your own limit is lower, use that. If your broker's smallest lot would risk more, skip the trade.";
-
 let prewarmTask: Promise<EdgeAiBootReport | null> | null = null;
 let cachedVersion = "talyon-ai-v9.2";
 
@@ -453,6 +449,7 @@ export async function runOnDeviceRoute(input: {
   headline?: string;
   bars?: EdgeAiBar[];
   account?: AiAccountSnapshot;
+  priceAgeSecs?: number | null;
 }): Promise<RoutedAiResponse> {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   await prewarmTalyonAi();
@@ -594,114 +591,79 @@ export async function runOnDeviceRoute(input: {
         }
       : null;
 
-  const intent = classifyAiIntent(input.prompt);
+  // What was asked, and the answer when there is no call to make: the same shared place for every app.
+  const reply = await answerQuestionOnDevice({
+    prompt: input.prompt,
+    symbol: input.symbol,
+    timeframe: input.tf,
+    bars: input.bars ?? [],
+    equity: input.account?.equity ?? null,
+    risk_pct: marginGuard.max_safe_risk_pct > 0 ? marginGuard.max_safe_risk_pct : null,
+    held,
+    trades: input.account?.trades ?? null,
+    currency: input.account?.currency ?? null,
+    price_age_secs: input.priceAgeSecs ?? null,
+  }).catch(() => null);
+  const intent: AiPromptIntent = reply?.intent ?? "unclear";
   const chartActions: AiChartAction[] = [];
+  const calls = action === "BUY" || action === "SELL";
 
   if (intent === "clear_drawings") {
     chartActions.push({ type: "clear_ai_drawings" });
-  } else if (intent === "draw_entry" && causal && !held) {
+  } else if (intent === "draw_entry" && causal && calls) {
     chartActions.push({ type: "clear_ai_drawings" });
-    if (action === "BUY" || action === "SELL") {
+    {
       const stopDist = causal.atr14 * 1.25;
       const entry = causal.lastClose;
       const sl = action === "BUY" ? entry - stopDist : entry + stopDist;
       const tp1 = action === "BUY" ? entry + stopDist * 1.8 : entry - stopDist * 1.8;
       const tp2 = action === "BUY" ? entry + stopDist * 2.5 : entry - stopDist * 2.5;
       chartActions.push(
-        { type: "draw_trade_plan", side: action, entry, sl, tp1, tp2, label: `AI ${action} Plan` },
+        { type: "draw_trade_plan", side: action === "BUY" ? "BUY" : "SELL", entry, sl, tp1, tp2, label: `AI ${action} Plan` },
         { type: "draw_hline", id: "ai-entry", price: entry, label: `AI ${action} Entry ${fmtPrice(entry)}`, color: "#D9A441", style: "solid" },
         { type: "draw_hline", id: "ai-sl", price: sl, label: `AI SL ${fmtPrice(sl)}`, color: "#EC635E", style: "dashed" },
         { type: "draw_hline", id: "ai-tp1", price: tp1, label: `AI TP1 (1.8R) ${fmtPrice(tp1)}`, color: "#3FBF7F", style: "dashed" },
         { type: "draw_hline", id: "ai-tp2", price: tp2, label: `AI TP2 (2.5R) ${fmtPrice(tp2)}`, color: "#3FBF7F", style: "dashed" },
       );
-    } else {
-      chartActions.push(
-        {
-          type: "draw_trade_plan",
-          side: "WAIT_TRIGGERS",
-          entry: causal.longEntry,
-          sl: causal.longSl,
-          tp1: causal.longTp1,
-          tp2: causal.longTp2,
-          alt_entry: causal.shortEntry,
-          alt_sl: causal.shortSl,
-          alt_tp1: causal.shortTp1,
-          label: "AI Conditional Breakout Triggers",
-        },
-        { type: "draw_hline", id: "ai-long-trigger", price: causal.longEntry, label: `AI Long > ${fmtPrice(causal.longEntry)} (TP ${fmtPrice(causal.longTp1)})`, color: "#3FBF7F", style: "dashed" },
-        { type: "draw_hline", id: "ai-long-sl", price: causal.longSl, label: `AI Long SL ${fmtPrice(causal.longSl)}`, color: "#D9A441", style: "dashed" },
-        { type: "draw_hline", id: "ai-short-trigger", price: causal.shortEntry, label: `AI Short < ${fmtPrice(causal.shortEntry)} (TP ${fmtPrice(causal.shortTp1)})`, color: "#EC635E", style: "dashed" },
-        { type: "draw_hline", id: "ai-short-sl", price: causal.shortSl, label: `AI Short SL ${fmtPrice(causal.shortSl)}`, color: "#D9A441", style: "dashed" },
-      );
     }
-  } else if (intent === "support_resistance" && causal) {
-    const res2 = Math.max(causal.swingHigh60, causal.swingHigh20 + causal.atr14 * 0.5);
-    const sup2 = Math.min(causal.swingLow60, causal.swingLow20 - causal.atr14 * 0.5);
-    chartActions.push(
-      { type: "clear_ai_drawings" },
-      { type: "draw_hline", id: "ai-res-2", price: res2, label: `AI Res 2 ${fmtPrice(res2)}`, color: "#EC635E", style: "dashed" },
-      { type: "draw_hline", id: "ai-res-1", price: causal.swingHigh20, label: `AI Res 1 ${fmtPrice(causal.swingHigh20)}`, color: "#EC635E", style: "solid" },
-      { type: "draw_hline", id: "ai-ema20", price: causal.ema20, label: `AI EMA20 ${fmtPrice(causal.ema20)}`, color: "#D9A441", style: "dashed" },
-      { type: "draw_hline", id: "ai-sup-1", price: causal.swingLow20, label: `AI Sup 1 ${fmtPrice(causal.swingLow20)}`, color: "#3FBF7F", style: "solid" },
-      { type: "draw_hline", id: "ai-sup-2", price: sup2, label: `AI Sup 2 ${fmtPrice(sup2)}`, color: "#3FBF7F", style: "dashed" },
-    );
   }
 
   const buyPct = Math.round((probs[0] ?? 0.25) * 100);
   const sellPct = Math.round((probs[1] ?? 0.25) * 100);
   const flatPct = Math.round((probs[2] ?? 0.5) * 100);
   const confPct = Math.round(confidence * 100);
-  const waitWhy = noView ? `: ${noView.replace(/\.$/, "")}` : ` (Buy ${buyPct}% / Sell ${sellPct}% / Flat ${flatPct}%)`;
   const trendDir = causal ? (causal.lastClose >= causal.ema20 ? "above" : "below") : "near";
 
   let groundedAnswer: string;
-  if (intent === "clear_drawings") {
-    groundedAnswer = `Cleared all AI lines from your ${input.symbol} ${input.tf} chart.`;
-  } else if (held && (intent === "draw_entry" || intent === "why_signal")) {
-    groundedAnswer = `WAIT on ${input.symbol} ${input.tf}. ${held}${intent === "draw_entry" ? " I have not drawn an entry." : ""}`;
-  } else if (intent === "draw_entry" && causal) {
-    if (action === "BUY" || action === "SELL") {
-      const stopDist = causal.atr14 * 1.25;
-      const sl = action === "BUY" ? causal.lastClose - stopDist : causal.lastClose + stopDist;
-      const tp1 = action === "BUY" ? causal.lastClose + stopDist * 1.8 : causal.lastClose - stopDist * 1.8;
-      const tp2 = action === "BUY" ? causal.lastClose + stopDist * 2.5 : causal.lastClose - stopDist * 2.5;
-      groundedAnswer = `Drawn ${action} plan on ${input.symbol} ${input.tf}: Entry ${fmtPrice(causal.lastClose)}, SL ${fmtPrice(sl)} (1.25×ATR), TP1 ${fmtPrice(tp1)} (1.8R), TP2 ${fmtPrice(tp2)} (2.5R). Signal confidence is ${confPct}% via ${primaryExpert} with ${marginGuard.status} Margin Shield.`;
-    } else {
-      groundedAnswer = `Drawn conditional triggers on ${input.symbol} ${input.tf}. Current signal is WAIT${waitWhy}. Watch Long breakout above ${fmtPrice(causal.longEntry)} (SL ${fmtPrice(causal.longSl)} · TP ${fmtPrice(causal.longTp1)}) or Short breakdown below ${fmtPrice(causal.shortEntry)} (SL ${fmtPrice(causal.shortSl)} · TP ${fmtPrice(causal.shortTp1)}).`;
-    }
-  } else if (intent === "support_resistance" && causal) {
-    const res2 = Math.max(causal.swingHigh60, causal.swingHigh20 + causal.atr14 * 0.5);
-    const sup2 = Math.min(causal.swingLow60, causal.swingLow20 - causal.atr14 * 0.5);
-    groundedAnswer = `Marked key ${input.symbol} ${input.tf} structure on your chart: Resistance at ${fmtPrice(causal.swingHigh20)} & ${fmtPrice(res2)}, Support at ${fmtPrice(causal.swingLow20)} & ${fmtPrice(sup2)}. Price (${fmtPrice(causal.lastClose)}) is trading ${trendDir} EMA20 (${fmtPrice(causal.ema20)}) with ATR14 ${fmtPrice(causal.atr14)}.`;
-  } else if (intent === "sizing_risk") {
-    const eq = input.account?.equity;
-    const cap = marginGuard.max_safe_risk_pct;
-    const stopDist = causal ? causal.atr14 * 1.25 : 0;
-    const riskCash = typeof eq === "number" && eq > 0 ? eq * (cap / 100) : null;
-    groundedAnswer =
-      riskCash !== null
-        ? `Margin Shield is ${marginGuard.status} (safe risk cap ${cap.toFixed(2)}% = $${riskCash.toFixed(2)} max risk on $${eq!.toFixed(0)} equity).${stopDist > 0 ? ` With 1.25×ATR stop distance of ${fmtPrice(stopDist)}, size so stop-out stays under $${riskCash.toFixed(2)}.` : ""}${SIZE_NOTE}`
-        : `Margin Shield is ${marginGuard.status} with a safe risk cap of ${cap.toFixed(2)}% per trade (${marginGuard.note}).${stopDist > 0 ? ` Current 1.25×ATR stop distance is ${fmtPrice(stopDist)}.` : ""}${SIZE_NOTE}`;
-  } else if (causal) {
-    groundedAnswer =
-      action === "WAIT"
-        ? `${input.symbol} ${input.tf} is WAIT${waitWhy}. Price (${fmtPrice(causal.lastClose)}) sits ${trendDir} EMA20 (${fmtPrice(causal.ema20)}). Wait for a clean break above ${fmtPrice(causal.longEntry)} (Long) or below ${fmtPrice(causal.shortEntry)} (Short) — say "draw entry lines" to plot them.`
-        : `${action} bias on ${input.symbol} ${input.tf} at ${confPct}% confidence (Buy ${buyPct}% / Sell ${sellPct}% via ${primaryExpert}). Price is ${trendDir} EMA20 (${fmtPrice(causal.ema20)}) with ATR14 ${fmtPrice(causal.atr14)}.`;
+  if (intent === "draw_entry" && causal && calls) {
+    const stop = causal.atr14 * 1.25 * (action === "BUY" ? 1 : -1);
+    const at = causal.lastClose;
+    groundedAnswer = `Drawn ${action} plan on ${input.symbol} ${input.tf}: entry ${fmtPrice(at)}, stop ${fmtPrice(at - stop)}, first target ${fmtPrice(at + stop * 1.8)} (1.8 times the risk), second ${fmtPrice(at + stop * 2.5)} (2.5 times). ${confPct}% via ${primaryExpert}.`;
+  } else if (causal && calls && intent === "why_signal") {
+    groundedAnswer = `${action} bias on ${input.symbol} ${input.tf} at ${confPct}% (Buy ${buyPct}% / Sell ${sellPct}% via ${primaryExpert}). Price is ${trendDir} EMA20 (${fmtPrice(causal.ema20)}) with ATR14 ${fmtPrice(causal.atr14)}.`;
   } else {
-    groundedAnswer = `WAIT on ${input.symbol} ${input.tf}: ${noView ?? "I don't have enough price history to judge it."}`;
+    groundedAnswer = reply?.answer ?? "I couldn't work that out on this device. Try again in a moment.";
+    if (reply?.lines.length) {
+      chartActions.push(
+        { type: "clear_ai_drawings" },
+        ...reply.lines.map((l): AiChartAction => ({ type: "draw_hline", id: l.id, price: l.price, label: l.label, color: l.color, style: l.dashed ? "dashed" : "solid" })),
+      );
+    }
   }
 
   // TradeLM is not asked for words here: on real headlines it wrote broken text such as
   // "ons and eng5 eng and engers", and no check on the words can make its claims true.
   const explanation = groundedAnswer;
 
+  // A price or an explanation is not trade advice, so nothing about trading sits under it.
+  const aboutATrade = isTradeCall(intent) || intent === "sizing_risk";
   const bullets: string[] = [
-    `On-device verdict: ${action} on ${input.symbol} (${input.tf} · ${input.track})${held ?? noView ? ` — ${held ?? noView}` : ` (Buy ${buyPct}% / Sell ${sellPct}% / Flat ${flatPct}%) via ${primaryExpert}.`}`,
+    ...(calls ? [`${action} on ${input.symbol} (${input.tf}): Buy ${buyPct}% / Sell ${sellPct}% / Flat ${flatPct}% via ${primaryExpert}.`] : []),
     `Margin Shield: ${marginGuard.status} — ${marginGuard.note}`,
   ];
   if (causal) {
     bullets.push(
-      `Structure: Last ${fmtPrice(causal.lastClose)} · EMA20 ${fmtPrice(causal.ema20)} · ATR14 ${fmtPrice(causal.atr14)} · 20-bar range ${fmtPrice(causal.swingLow20)}–${fmtPrice(causal.swingHigh20)}.`,
+      `Structure${reply?.as_of ? `, ${reply.as_of}` : ""}: Last ${fmtPrice(causal.lastClose)} · EMA20 ${fmtPrice(causal.ema20)} · ATR14 ${fmtPrice(causal.atr14)} · 20-bar range ${fmtPrice(causal.swingLow20)}–${fmtPrice(causal.swingHigh20)}.`,
     );
   }
   const tiltKnown = typeof input.account?.consecutiveLosses === "number";
@@ -740,7 +702,7 @@ export async function runOnDeviceRoute(input: {
     specialists,
     explanation,
     answer: explanation,
-    bullets,
+    bullets: aboutATrade ? bullets : [],
     levels,
     intent,
     chart_actions: chartActions,
@@ -784,6 +746,7 @@ export async function askTalyonAi(input: AskTalyonAiInput): Promise<RoutedAiResp
         prompt,
         ...(headline ? { headline } : {}),
         ...(bars.length ? { bars } : {}),
+        priceAgeSecs: chartPriceAge(symbol),
         ...(input.account ? { account: input.account } : {}),
       });
     } catch {

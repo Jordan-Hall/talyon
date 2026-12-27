@@ -685,6 +685,12 @@ export function ChartPage() {
   );
   const bars = liveBars ?? (chartBars.state === "ready" ? chartBars.value : []);
 
+  // When the last price came. The price itself is dropped once it is old, so its time is kept here.
+  const quoteMs = useRef<{ symbol: string; at: number }>({ symbol: "", at: 0 });
+  const newestQuote = Math.max(coreState?.quotes[symbol]?.time_ms ?? 0, publicQuote?.symbol.toUpperCase() === symbol.toUpperCase() ? publicQuote.updated_ms : 0);
+  if (quoteMs.current.symbol !== symbol) quoteMs.current = { symbol, at: 0 };
+  if (newestQuote > quoteMs.current.at) quoteMs.current.at = newestQuote;
+
   // Publish live chart candles to the on-device AI facade so opening Fast AI on /chart runs in <5 ms with zero HTTP fetch.
   useEffect(() => {
     publishActiveChartContext({
@@ -698,6 +704,7 @@ export function ChartPage() {
         close: b.close,
         volume: b.volume ?? 0,
       })),
+      quoteMs: () => quoteMs.current.at || null,
     });
   }, [symbol, timeframe, bars]);
   useEffect(() => () => publishActiveChartContext(null), []);

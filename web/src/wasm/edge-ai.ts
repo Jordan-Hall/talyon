@@ -9,6 +9,7 @@
  * and verified `/models/markets/<SYM>.json` with persistent CacheStorage + IndexedDB offline caching
  * so Browser & Mobile WebView users get instant offline Edge AI with ZERO external API keys.
  */
+import type { AiPromptIntent } from '../api/ai';
 import { Problem } from '../api/http';
 import { loadExecutionPolicy } from './policy';
 
@@ -728,6 +729,34 @@ export async function decideBarsOnDevice(params: {
     await ensureEdgeMarketModel(rest.symbol).catch(() => false);
   }
   return callEdgeAi<EdgeAiDecision>({ op: 'decide_bars', ...rest });
+}
+
+export interface EdgeAnswer {
+  intent: AiPromptIntent;
+  topic: string;
+  answer: string;
+  /** How old the prices are, "about 12 hours ago". Null when they are live. */
+  as_of?: string | null;
+  lines: { id: string; price: number; label: string; color: string; dashed: boolean }[];
+}
+
+/** The answer every app gives to a question, from the shared core. It never says buy or sell. */
+export function answerQuestionOnDevice(question: {
+  prompt: string;
+  symbol: string;
+  timeframe: string;
+  bars: EdgeAiBar[];
+  equity?: number | null;
+  risk_pct?: number | null;
+  held?: string | null;
+  /** Open trades as the account lists them. Leave out when they cannot be seen. */
+  trades?: readonly { symbol: string; side: string; price_open: number; sl: number; tp: number; profit: number }[] | null;
+  currency?: string | null;
+  /** The time now in seconds, and how long ago the last price came when that is known. */
+  now?: number;
+  price_age_secs?: number | null;
+}): Promise<EdgeAnswer> {
+  return callEdgeAi<EdgeAnswer>({ op: 'answer_question', now: Math.floor(Date.now() / 1000), ...question });
 }
 
 export async function chatTradeLmOnDevice(
