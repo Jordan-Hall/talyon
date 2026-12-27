@@ -728,13 +728,13 @@ mod tests {
     #[test]
     fn it_never_states_more_room_than_the_real_floor_allows() {
         let mut seen = [0; 3];
-        for start in [5_000.0, 25_000.0] {
-            for (total, daily) in [(6.0, 5.0), (10.0, 3.0), (8.0, 4.0)] {
-                for up in [0.0, 137.0, 611.0] {
-                    for day_off in [0.0, 53.0, 240.0] {
+        for start in [5_000.0_f64, 25_000.0] {
+            for (total, daily) in [(6.0_f64, 5.0_f64), (10.0, 3.0), (8.0, 4.0)] {
+                for up in [0.0_f64, 137.0, 611.0] {
+                    for day_off in [0.0_f64, 53.0, 240.0] {
                         // Days that lost, went nowhere and made money.
-                        for moved in [-420.55, -151.0, 0.0, 88.2, 390.0] {
-                            for open in [0.0, 44.0, 260.0] {
+                        for moved in [-420.55_f64, -151.0, 0.0, 88.2, 390.0] {
+                            for open in [0.0_f64, 44.0, 260.0] {
                                 let (peak, day) = (start + up, start + up - day_off);
                                 let now = day + moved;
                                 let d = decide(&form(serde_json::json!({"kind": "room", "n": {"start": start, "total_pct": total, "day_pct": daily, "peak": peak, "day_open": day, "equity": now, "open_loss": open}})), None);
