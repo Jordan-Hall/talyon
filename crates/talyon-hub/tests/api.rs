@@ -11452,3 +11452,61 @@ async fn the_ais_record_is_for_members_and_names_every_figure_the_apps_read() {
     assert_eq!(r["sweep_minutes"], 15);
     assert!(r["since_ms"].is_i64() && r["server_ms"].is_i64() && r["enough_calls"].is_u64());
 }
+
+/// The AI says wait, and why, instead of calling a trade it has no grounds for.
+#[tokio::test]
+async fn the_ai_route_waits_on_old_prices_a_loss_limit_and_markets_with_no_tested_model() {
+    let t = start().await;
+    let (_, token) = t.user(JT, "ai@talyon.io", "customer").await;
+    let now = t.hub.now_ms();
+    let open = now / 1000 / 900 * 900;
+    let put = |symbol: &str, last_open: i64, live: bool| {
+        let bars: Vec<Value> = (0..300)
+            .map(|i| {
+                let c = 1000.0 + f64::from(i) * 0.5;
+                json!({"time": last_open - i64::from(299 - i) * 900, "open": c - 0.4, "high": c + 1.0, "low": c - 1.0, "close": c, "volume": 50.0})
+            })
+            .collect();
+        t.hub.public_bars_cache.lock().unwrap().insert(
+            format!("{symbol}:M15:300"),
+            (now, serde_json::to_string(&bars).unwrap()),
+        );
+        if live {
+            t.hub.public_refs.set_live_quote(symbol, 1149.4, 1149.6, "test", now);
+        }
+    };
+    let ask = |symbol: &str, extra: Value| {
+        let mut body = json!({"symbol": symbol, "timeframe": "M15", "prompt": "Draw my entry"});
+        body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        body
+    };
+
+    put("BTCUSD", open - 86_400, true);
+    let (s, r) = t.call("POST", "/v1/ai/route", Some(&token), Some(ask("BTCUSD", json!({})))).await;
+    assert_eq!(s, 200, "{r}");
+    assert_eq!((&r["action"], &r["levels"]), (&json!("WAIT"), &Value::Null), "{r}");
+    assert_eq!(r["chart_actions"], json!([]));
+    assert!(r["answer"].as_str().unwrap().contains("market is closed or its prices have stopped"), "{r}");
+
+    put("BTCUSD", open, true);
+    let limit = json!({"discipline": {"current_consecutive_losses": 3, "max_consecutive_losses": 3}});
+    let (_, r) = t.call("POST", "/v1/ai/route", Some(&token), Some(ask("BTCUSD", limit))).await;
+    assert_eq!((&r["action"], &r["chart_actions"]), (&json!("WAIT"), &json!([])), "{r}");
+    assert!(r["answer"].as_str().unwrap().contains("losses in a row"), "{r}");
+
+    put("XAUUSD", open, true);
+    let (_, r) = t
+        .call("POST", "/v1/ai/route", Some(&token), Some(json!({"symbol": "XAUUSD", "timeframe": "M15"})))
+        .await;
+    assert_eq!(r["action"], "WAIT", "{r}");
+    assert!(r["answer"].as_str().unwrap().contains("no tested model for this market"), "{r}");
+    assert_eq!(r["non_decision"]["macro_regime"], Value::Null);
+
+    // The public feeds have no weekly candles and sent 15-minute ones in their place.
+    let (_, w) = t
+        .call("POST", "/v1/ai/route", Some(&token), Some(json!({"symbol": "XAUUSD", "timeframe": "W1"})))
+        .await;
+    assert_eq!((&w["action"], &w["bars_used"]), (&json!("WAIT"), &json!(0)), "{w}");
+    assert!(w["answer"].as_str().unwrap().contains("need 60"), "{w}");
+    assert_eq!(r["non_decision"]["tilt_guard"], Value::Null);
+}

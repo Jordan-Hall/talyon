@@ -952,6 +952,11 @@ impl PerMarketModel {
                 self.predict_slice_with_seq_and_spread(&raw50, Some(&seq), spread_in_scale);
             Some((probs, drivers, out))
         } else {
+            // A daily stock or futures model reads its own 28 features, which are not built
+            // here. The first 28 of these 38 are different measurements.
+            if fdim != MTF_FEATURES {
+                return None;
+            }
             let (raw38, scale_base) = extract_mtf_features(bars, tick)?;
             let spread_in_scale = tick
                 .filter(|t| t.ask > t.bid && scale_base > 0.0)
@@ -2394,7 +2399,7 @@ pub fn decide_trade(
         } else {
             "SELL".into()
         };
-        confidence = rule.unseen_wr.max(0.52);
+        confidence = rule.unseen_wr;
         active_sl_mult = rule.sl_mult;
         active_tp_mult = rule.tp_mult;
         hold_minutes = self::hold_minutes(rule.horizon_bars, rule.decision_tf_min);
@@ -2876,6 +2881,23 @@ mod tests {
         assert_eq!(feats.len(), MTF_FEATURES);
         assert!(scale > 0.0);
         assert!(feats.iter().all(|v| v.is_finite()));
+    }
+
+    /// A rule that won 40 of 100 unseen trades was shown as 52% sure.
+    #[test]
+    fn a_rules_confidence_is_its_own_win_rate() {
+        let dir = std::env::temp_dir().join(format!("talyon-rule-wr-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("markets")).unwrap();
+        let mut rule = builtin_verified_rules().into_iter().find(|r| r.gate().pass).unwrap();
+        rule.symbol = "TESTUSD".into();
+        rule.unseen_wr = 0.40;
+        rule.conditions = vec![RuleCondition { feature_idx: 4, feature: "spread_z".into(), op: ">".into(), threshold: -9.0 }];
+        let file = serde_json::json!({"schema": "t", "verified_rules": [rule]});
+        std::fs::write(dir.join("markets/discovered_rules.json"), file.to_string()).unwrap();
+        let d = decide_trade(&dir, "TESTUSD", "auto", &synth_bars(240), None, &DisciplineConfig::default());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(d.matched_rule.is_some());
+        assert_eq!(d.confidence, 0.40);
     }
 
     #[test]

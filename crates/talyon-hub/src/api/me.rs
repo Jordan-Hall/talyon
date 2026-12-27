@@ -1360,6 +1360,10 @@ pub(crate) async fn fetch_bars_for_ai(
         }
     }
 
+    // The public feeds answer any other timeframe with 15-minute candles.
+    if !matches!(tf, "M1" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1") {
+        return Vec::new();
+    }
     if let Ok(vals) = fetch_standalone_public_bars(&hub.http, canon, tf, count).await {
         if !vals.is_empty() {
             if let Ok(body) = serde_json::to_string(&vals) {

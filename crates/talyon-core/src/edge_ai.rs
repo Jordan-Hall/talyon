@@ -10,7 +10,7 @@
 //!    instant grounded company, futures, orderflow, and trading desk Q&A natively on-device!
 
 use crate::market_models::{
-    CrossAssetContext, MTF_V6_FEATURES, PerMarketModel, TickSnapshot, extract_mtf_features,
+    CrossAssetContext, MTF_FEATURES, MTF_V6_FEATURES, PerMarketModel, TickSnapshot, extract_mtf_features,
     extract_mtf_v6_features, normalize_symbol,
 };
 use crate::model::Bar;
@@ -193,6 +193,17 @@ fn err_msg(msg: impl Into<String>) -> String {
     .unwrap_or_else(|_| r#"{"ok":false,"error":"serialize_failed"}"#.into())
 }
 
+/// The model for this track. The daily and intraday ones never stand in for each other.
+fn v9_for<'a>(state: &'a EdgeAiState, track: &str) -> Result<&'a NexusV9EdgeModel, String> {
+    let key = match track.trim().to_ascii_lowercase().as_str() {
+        "daily" | "d1" | "track1a" => "daily",
+        _ => "intraday",
+    };
+    state.v9_models.get(key).ok_or_else(|| {
+        format!("nexus v9.2 '{key}' model not loaded in edge AI — call load_v9_model first")
+    })
+}
+
 fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
     match req {
         EdgeAiRequest::Status => {
@@ -321,18 +332,8 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             cost_atr,
             spread,
         } => {
-            let key = match track.trim().to_ascii_lowercase().as_str() {
-                "daily" | "d1" | "track1a" => "daily",
-                _ => "intraday",
-            };
             let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
-            let m = guard
-                .v9_models
-                .get(key)
-                .or_else(|| guard.v9_models.values().next())
-                .ok_or_else(|| {
-                    format!("nexus v9.2 '{key}' model not loaded in edge AI — call load_v9_model first")
-                })?;
+            let m = v9_for(&guard, &track)?;
             let dec = m.decide_bars(&symbol, &bars, cost_atr, spread)?;
             serde_json::to_value(dec).map_err(|e| e.to_string())
         }
@@ -422,6 +423,8 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
                 let (v50, sc) = extract_mtf_v6_features(&bars, tick, mm.decision_tf_min, Some(&cross))
                     .ok_or_else(|| "need at least 25 bars for Nexus v6".to_string())?;
                 (v50.to_vec(), sc)
+            } else if fdim != MTF_FEATURES {
+                return Err(format!("the {sym} model needs daily stock features that are not available here"));
             } else {
                 let (v38, sc) = extract_mtf_features(&bars, tick)
                     .ok_or_else(|| "need at least 25 bars for Nexus v5".to_string())?;
@@ -555,6 +558,38 @@ pub fn evaluate_edge_ai(input_json: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// MSFT's model learned from 28 daily stock features. Given the first 28 of the 38
+    /// candle features it still answered, and the router took that as a tested vote.
+    #[test]
+    fn a_model_is_never_fed_another_models_features() {
+        let base = crate::market_models::resolve_models_dir();
+        let raw = std::fs::read_to_string(base.join("futures/MSFT.json")).expect("MSFT.json");
+        let model: PerMarketModel = serde_json::from_str(&raw).unwrap();
+        assert_eq!(model.mean.len(), 28);
+        assert!(model.gate().pass);
+        let bars: Vec<Bar> = (0..120)
+            .map(|i| {
+                let c = 400.0 + f64::from(i);
+                Bar { time: 1_730_000_000 + i64::from(i) * 900, open: c - 0.5, high: c + 1.0, low: c - 1.0, close: c, volume: 100.0 }
+            })
+            .collect();
+        assert!(model.predict_bars_with_cross_context(&bars, None, None).is_none());
+        let pool = SpecialistPool { native_model: Some(&model), ..Default::default() };
+        let routed = NexusRouterWeights::default().route("MSFT", &bars, &RouterContext::default(), &pool);
+        assert_eq!((routed.action.as_str(), routed.primary_expert.as_str()), ("WAIT", "abstain_cash"));
+    }
+
+    #[test]
+    fn a_missing_track_is_an_error_not_the_other_tracks_answer() {
+        let state = EdgeAiState::default();
+        assert!(v9_for(&state, "D1").is_err());
+        let mut state = state;
+        let raw = std::fs::read_to_string(crate::market_models::resolve_models_dir().join("nexus_v92_daily.json")).unwrap();
+        state.v9_models.insert("daily".into(), NexusV9EdgeModel::from_json_str(&raw).unwrap());
+        assert!(v9_for(&state, "D1").is_ok());
+        assert!(v9_for(&state, "intraday").is_err());
+    }
 
     #[test]
     fn edge_ai_runs_nexus_v6_decision_and_tradelm_v5_locally() {

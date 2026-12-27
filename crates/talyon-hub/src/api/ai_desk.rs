@@ -29,7 +29,6 @@ use talyon_core::non_decision_ai::{
     evaluate_exec_cost, evaluate_macro_regime, evaluate_tail_risk, evaluate_tilt_guard,
     score_news_pulse,
 };
-use talyon_core::trade_lm::TradeLm;
 
 use super::me::fetch_bars_for_ai;
 use super::{ApiError, ApiResult, Caller, State};
@@ -91,19 +90,74 @@ fn live_tick_snapshot(hub: &crate::hub::Hub, symbol: &str, now_ms: i64) -> Optio
     }
 }
 
+fn tf_secs(tf: &str) -> i64 {
+    match tf {
+        "M1" => 60,
+        "M5" => 300,
+        "M30" => 1_800,
+        "H1" => 3_600,
+        "H4" => 14_400,
+        "D1" => 86_400,
+        "W1" => 7 * 86_400,
+        "MN1" => 31 * 86_400,
+        _ => 900,
+    }
+}
+
+/// The finished candles. Feeds end with the one still being drawn, and the models only
+/// ever learned from finished ones.
+fn closed_bars<'a>(
+    bars: &'a [talyon_core::model::Bar],
+    tf: &str,
+    now_ms: i64,
+) -> &'a [talyon_core::model::Bar] {
+    match bars.last() {
+        Some(b) if b.time + tf_secs(tf) > now_ms / 1000 => &bars[..bars.len() - 1],
+        _ => bars,
+    }
+}
+
+/// Why no trade can be called on these prices now, if it cannot.
+fn no_price_now(
+    bars: &[talyon_core::model::Bar],
+    tf: &str,
+    live: bool,
+    now_ms: i64,
+) -> Option<String> {
+    let last = bars.last()?;
+    let secs = tf_secs(tf);
+    let age = now_ms / 1000 - last.time;
+    if age > secs + (2 * secs).clamp(1_800, 21_600) {
+        return Some("The newest candle is old, so the market is closed or its prices have stopped.".into());
+    }
+    (!live).then(|| "There is no live price for this market right now.".into())
+}
+
 /// The AI's decision, held back around big news like the engine's own review. The AI's own
 /// call goes on its track record, whatever limits the person asking has set for themselves.
+#[allow(clippy::too_many_arguments)]
 fn decide_now(
     hub: &crate::hub::Hub,
     symbol: &str,
     mode: &str,
+    tf: &str,
     bars: &[talyon_core::model::Bar],
     cfg: &DisciplineConfig,
     now_ms: i64,
     scheduled: bool,
 ) -> market_models::AiTradeDecision {
     let tick = live_tick_snapshot(hub, symbol, now_ms);
-    let decision = decide_trade(&models_dir(hub), symbol, mode, bars, tick, cfg);
+    let mut decision =
+        decide_trade(&models_dir(hub), symbol, mode, closed_bars(bars, tf, now_ms), tick, cfg);
+    if decision.raw_signal != "WAIT"
+        && let Some(why) = no_price_now(bars, tf, tick.is_some(), now_ms)
+    {
+        decision.explanation = format!("WAIT on {}: {why}", decision.symbol);
+        decision.action = "WAIT".into();
+        decision.raw_signal = "WAIT".into();
+        decision.discipline.allow_execution = false;
+        decision.discipline.blocks.push(why);
+    }
     let news = hub.news.snapshot_at(now_ms);
     let held = |d| market_models::hold_for_news(d, news.calendar.as_ref(), now_ms as f64 / 1000.0);
     let own = held(market_models::without_personal_limits(decision.clone()));
@@ -176,7 +230,7 @@ pub async fn decide(
     let now_ms = hub.now_ms();
     let bars = fetch_bars_for_ai(&hub, &sym, tf, 300).await;
     let cfg = req.discipline.unwrap_or_default();
-    let decision = decide_now(&hub, &sym, &req.mode, &bars, &cfg, now_ms, false);
+    let decision = decide_now(&hub, &sym, &req.mode, tf, &bars, &cfg, now_ms, false);
     Ok(Json(json!({
         "decision": decision,
         "bars_used": bars.len(),
@@ -230,7 +284,7 @@ pub async fn ask(
         };
         let tf = pick_tf_for_mode(mode);
         let bars = fetch_bars_for_ai(&hub, s, tf, 300).await;
-        Some(decide_now(&hub, s, mode, &bars, &cfg, now_ms, false))
+        Some(decide_now(&hub, s, mode, tf, &bars, &cfg, now_ms, false))
     } else {
         None
     };
@@ -263,7 +317,7 @@ pub async fn paper_execute(
     let now_ms = hub.now_ms();
     let bars = fetch_bars_for_ai(&hub, &sym, tf, 300).await;
     let cfg = req.discipline.unwrap_or_default();
-    let decision = decide_now(&hub, &sym, &req.mode, &bars, &cfg, now_ms, false);
+    let decision = decide_now(&hub, &sym, &req.mode, tf, &bars, &cfg, now_ms, false);
 
     if decision.action != "BUY" && decision.action != "SELL" {
         return Ok(Json(json!({
@@ -348,7 +402,7 @@ pub(crate) async fn sweep(
         // Each market at its own moment: the fetches before it take time, and a call is
         // filled at the price now.
         let now_ms = hub.now_ms();
-        decisions.push(decide_now(hub, sym, "auto", &bars, &cfg, now_ms, scheduled));
+        decisions.push(decide_now(hub, sym, "auto", "M15", &bars, &cfg, now_ms, scheduled));
     }
     decisions
 }
@@ -381,6 +435,9 @@ pub async fn scan_markets(AxState(hub): AxState<State>, _caller: Caller) -> ApiR
 
 // ---------- Unified Read-Only Router (`POST /v1/ai/route`) ----------
 
+/// ln(1 + 1): how training wrote a spread or tick rate at its usual level.
+const ORDINARY_RATIO: f64 = std::f64::consts::LN_2;
+
 const AI_RISK_DISCLAIMER: &str =
     "AI analysis is educational and probabilistic, not financial advice. Always verify stops, sizing, and broker margin before trading.";
 
@@ -392,7 +449,6 @@ struct HubEdgeBundle {
     router: NexusRouterWeights,
     v9_intraday: Option<NexusV9EdgeModel>,
     v9_daily: Option<NexusV9EdgeModel>,
-    trade_lm: Option<TradeLm>,
     aux: HashMap<String, CompactMlpModel>,
     markets: HashMap<String, PerMarketModel>,
 }
@@ -455,13 +511,6 @@ fn load_hub_edge_bundle(dir: &Path) -> HubEdgeBundle {
     let v9_daily = read_model_file(dir, daily_url, "nexus_v92_daily.json")
         .and_then(|s| NexusV9EdgeModel::from_json_str(&s).ok());
 
-    let lm_url = manifest_val
-        .get("trade_lm")
-        .and_then(Value::as_str)
-        .unwrap_or("/models/trade_lm.json");
-    let trade_lm = read_model_file(dir, lm_url, "trade_lm.json")
-        .and_then(|s| TradeLm::from_json_str(&s).ok());
-
     let mut aux = HashMap::new();
     for kind in [
         "macro_regime",
@@ -506,7 +555,6 @@ fn load_hub_edge_bundle(dir: &Path) -> HubEdgeBundle {
         router,
         v9_intraday,
         v9_daily,
-        trade_lm,
         aux,
         markets,
     }
@@ -584,8 +632,10 @@ fn normalize_tf_and_track(tf_opt: Option<&str>, prompt: &str) -> (&'static str, 
     match raw.as_str() {
         "D1" | "DAILY" => ("D1", "daily"),
         "W1" | "WEEKLY" => ("W1", "daily"),
+        "MN1" | "MONTHLY" => ("MN1", "daily"),
         "H4" | "4H" => ("H4", "intraday"),
         "H1" | "1H" => ("H1", "intraday"),
+        "M30" | "30M" => ("M30", "intraday"),
         "M5" | "5M" => ("M5", "intraday"),
         "M1" | "1M" => ("M1", "intraday"),
         _ => ("M15", "intraday"),
@@ -621,6 +671,14 @@ fn compute_margin_guard(
     let mult = (tilt_size_mult * macro_heat_mult * tail_heat_scale).clamp(0.15, 1.25);
     let max_safe_risk_pct = ((base_cap * mult) * 100.0).round() / 100.0;
 
+    if tilt_size_mult <= 0.0 {
+        return MarginGuardStatus {
+            status: "BLOCKED",
+            headroom_pct: headroom_pct.map(|hr| (hr * 10.0).round() / 10.0),
+            max_safe_risk_pct: 0.0,
+            note: "Recent losses look like revenge trading. Take a break before any new trade.".into(),
+        };
+    }
     if let Some(hr) = headroom_pct {
         if hr < 35.0 {
             return MarginGuardStatus {
@@ -638,7 +696,7 @@ fn compute_margin_guard(
                 headroom_pct: Some((hr * 10.0).round() / 10.0),
                 max_safe_risk_pct,
                 note: format!(
-                    "Margin headroom {hr:.1}%. Cap risk at {max_safe_risk_pct:.2}% per trade under current regime."
+                    "Margin headroom {hr:.1}%. Cap risk at {max_safe_risk_pct:.2}% per trade."
                 ),
             };
         }
@@ -658,7 +716,7 @@ fn compute_margin_guard(
             headroom_pct: None,
             max_safe_risk_pct,
             note: format!(
-                "Requested {requested_risk_pct:.2}% exceeds regime-adjusted safe cap ({max_safe_risk_pct:.2}%)."
+                "Requested {requested_risk_pct:.2}% exceeds the safe cap ({max_safe_risk_pct:.2}%)."
             ),
         }
     } else {
@@ -673,7 +731,7 @@ fn compute_margin_guard(
 
 /// `POST /v1/ai/route`: Read-only unified AI router endpoint (decoupled from `allow_server_trading`).
 /// Combines `NexusRouter`, `Nexus v9.2` (`intraday`/`daily`), all 5 Non-Decision AI guards,
-/// symmetric Pre-Trade Margin Guard, news-calendar hold, and `TradeLM` explanation.
+/// symmetric Pre-Trade Margin Guard, and news-calendar hold.
 pub async fn route(
     AxState(hub): AxState<State>,
     _caller: Caller,
@@ -710,15 +768,17 @@ pub async fn route(
         "H1" | "H4" | "D1" | "W1" => "swing",
         _ => "auto",
     };
-    let classic = decide_now(&hub, &sym, mode_for_classic, &bars, &cfg, now_ms, false);
-    let news_held = classic.explanation.to_ascii_lowercase().contains("news")
-        && classic.action == "WAIT"
-        && classic.raw_signal != "WAIT";
-    let news_note = if news_held {
-        Some(classic.explanation.clone())
-    } else {
-        None
-    };
+    let classic = decide_now(&hub, &sym, mode_for_classic, tf, &bars, &cfg, now_ms, false);
+    // Read from the calendar itself: v9.2 may lean when the classic model does not.
+    let news_held = hub
+        .news
+        .snapshot_at(now_ms)
+        .calendar
+        .as_ref()
+        .and_then(|cal| cal.minutes_to(&sym, true, now_ms as f64 / 1000.0))
+        .is_some_and(|minutes| minutes * 60.0 <= market_models::NEWS_HOLD_SECS);
+    let news_note =
+        news_held.then(|| "High-impact news for this market is within 5 minutes.".to_string());
 
     let router_ctx = RouterContext {
         spread_price,
@@ -734,20 +794,11 @@ pub async fn route(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .or_else(|| {
-            let p = prompt.to_ascii_lowercase();
-            let looks_like_news = prompt.len() >= 24
-                && (p.contains("fed")
-                    || p.contains("cpi")
-                    || p.contains("eps")
-                    || p.contains("fomc")
-                    || p.contains("guidance")
-                    || p.contains("tariff")
-                    || p.contains("yield")
-                    || p.contains("inflation")
-                    || p.contains("rate"));
-            looks_like_news.then_some(prompt)
+            looks_like_headline(prompt).then_some(prompt)
         });
 
+    // Nothing about the person's own trades was sent, so their state is not known.
+    let tilt_known = req.tilt_input.is_some() || req.discipline.is_some();
     let tilt_input = req.tilt_input.clone().unwrap_or(TiltGuardInput {
         loss_streak: cfg.current_consecutive_losses.max(0) as u32,
         mins_since_last_loss: if cfg.current_consecutive_losses > 0 { 15.0 } else { 180.0 },
@@ -759,6 +810,7 @@ pub async fn route(
         recent_wr_10: 0.5,
     });
 
+    let closed = closed_bars(&bars, tf, now_ms);
     let payload = with_hub_edge(&dir, |bundle| {
         let native_model = bundle.markets.get(&sym);
         let peer_model = verified_zero_shot_peer(&sym).and_then(|p| bundle.markets.get(p));
@@ -770,15 +822,15 @@ pub async fn route(
             peer2_bars: None,
             drift_report: None,
         };
-        let routed = bundle.router.route(&sym, &bars, &router_ctx, &pool);
+        let routed = bundle.router.route(&sym, closed, &router_ctx, &pool);
 
         let v9_model = if track == "daily" {
-            bundle.v9_daily.as_ref().or(bundle.v9_intraday.as_ref())
+            bundle.v9_daily.as_ref()
         } else {
-            bundle.v9_intraday.as_ref().or(bundle.v9_daily.as_ref())
+            bundle.v9_intraday.as_ref()
         };
         let v9_dec = v9_model.and_then(|m| {
-            m.decide_bars(&sym, &bars, None, spread_price)
+            m.decide_bars(&sym, closed, None, spread_price)
                 .ok()
         });
 
@@ -786,6 +838,8 @@ pub async fn route(
             .as_ref()
             .map(|d| d.spr_atr)
             .unwrap_or(classic.spread_r.clamp(0.0, 2.0));
+        // No live VIX, yields or jobs data reach the hub: these are ordinary values that keep
+        // the risk cap steady. They describe no real day, so they are never shown as a reading.
         let macro_out = evaluate_macro_regime(
             bundle.aux.get("macro_regime"),
             &MacroRegimeInput {
@@ -811,7 +865,8 @@ pub async fn route(
                 vix_level: 17.0,
                 vix_chg5: 0.0,
                 yield_curve_10y2y: 0.25,
-                dd20_pct: cfg.current_daily_loss_pct.max(0.0),
+                // The S&P 500's fall from its 20-day high, not the person's own loss.
+                dd20_pct: 0.0,
             },
         );
         let exec_out = evaluate_exec_cost(
@@ -821,8 +876,8 @@ pub async fn route(
                 spread_to_atr,
                 bar_range_z: 0.0,
                 vol_z: 0.0,
-                tick_rate_z: 0.0,
-                spread_z: 0.0,
+                tick_rate_z: ORDINARY_RATIO,
+                spread_z: ORDINARY_RATIO,
                 h1_range_z: 0.0,
             },
         );
@@ -864,7 +919,29 @@ pub async fn route(
                 )
             };
 
-        if news_held || margin_guard.status == "BLOCKED" || tilt_out.level.eq_ignore_ascii_case("block") {
+        let limits = &classic.discipline;
+        let held: Option<String> = no_price_now(&bars, tf, tick.is_some(), now_ms)
+            .or_else(|| news_note.clone())
+            .or_else(|| (margin_guard.status == "BLOCKED").then(|| margin_guard.note.clone()))
+            .or_else(|| {
+                (!limits.daily_loss_ok).then(|| "Your daily loss limit is reached. Stop for today.".into())
+            })
+            .or_else(|| {
+                (!limits.consecutive_loss_ok)
+                    .then(|| "You reached your limit of losses in a row. Take a break.".into())
+            });
+        let no_view = if closed.len() < 60 {
+            Some(format!("I have only {} finished candles and need 60 to judge it.", closed.len()))
+        } else if primary_expert == "abstain_cash" {
+            Some(if routed.specialists.iter().any(|s| s.available && s.expert_name != "abstain_cash") {
+                "conditions are too poor for the tested models to call a direction.".into()
+            } else {
+                "there is no tested model for this market, so I can't call a direction.".into()
+            })
+        } else {
+            None
+        };
+        if held.is_some() || no_view.is_some() {
             action = "WAIT".to_string();
         }
 
@@ -878,7 +955,7 @@ pub async fn route(
 
         if intent == "clear_drawings" {
             chart_actions.push(json!({ "type": "clear_ai_drawings" }));
-        } else if intent == "draw_entry" {
+        } else if intent == "draw_entry" && held.is_none() {
             if let Some(ref c) = causal {
                 chart_actions.push(json!({ "type": "clear_ai_drawings" }));
                 if action == "BUY" || action == "SELL" {
@@ -924,8 +1001,17 @@ pub async fn route(
             }
         }
 
+        let wait_why = match &no_view {
+            Some(why) => format!(": {}", why.trim_end_matches('.')),
+            None => format!(" (Buy {buy_pct}% / Sell {sell_pct}% / Flat {flat_pct}%)"),
+        };
         let grounded_answer = match (intent, causal.as_ref()) {
             ("clear_drawings", _) => format!("Cleared all AI lines from your {sym} {tf} chart."),
+            (i, _) if held.is_some() && matches!(i, "draw_entry" | "why_signal") => format!(
+                "WAIT on {sym} {tf}. {}{}",
+                held.as_deref().unwrap_or_default(),
+                if i == "draw_entry" { " I have not drawn an entry." } else { "" }
+            ),
             ("draw_entry", Some(c)) if action == "BUY" || action == "SELL" => {
                 let stop_dist = c.atr14 * 1.25;
                 let sl = if action == "BUY" { c.last_close - stop_dist } else { c.last_close + stop_dist };
@@ -937,8 +1023,8 @@ pub async fn route(
                 )
             }
             ("draw_entry", Some(c)) => format!(
-                "Drawn conditional triggers on {sym} {tf}. Current signal is WAIT ({conf_pct}% · Buy {buy_pct}% / Sell {sell_pct}% / Flat {flat_pct}%, ExecCost {}). Watch Long breakout above {} (SL {} · TP {}) or Short breakdown below {} (SL {} · TP {}).",
-                exec_out.style, fmt_px(c.long_entry), fmt_px(c.long_sl), fmt_px(c.long_tp1), fmt_px(c.short_entry), fmt_px(c.short_sl), fmt_px(c.short_tp1)
+                "Drawn conditional triggers on {sym} {tf}. Current signal is WAIT{}. Watch Long breakout above {} (SL {} · TP {}) or Short breakdown below {} (SL {} · TP {}).",
+                wait_why, fmt_px(c.long_entry), fmt_px(c.long_sl), fmt_px(c.long_tp1), fmt_px(c.short_entry), fmt_px(c.short_sl), fmt_px(c.short_tp1)
             ),
             ("support_resistance", Some(c)) => {
                 let res2 = c.swing_high_60.max(c.swing_high_20 + c.atr14 * 0.5);
@@ -954,50 +1040,43 @@ pub async fn route(
                 let stop_note = c_opt.map(|c| format!(" Current 1.25×ATR stop distance is {}.", fmt_px(c.atr14 * 1.25))).unwrap_or_default();
                 if let Some(eq) = req.account_equity.filter(|e| *e > 0.0) {
                     format!(
-                        "Margin Shield is {} (safe risk cap {cap:.2}% = ${:.2} max risk on ${eq:.0} equity).{stop_note} Macro {}, Tilt {}.",
-                        margin_guard.status, eq * (cap / 100.0), macro_out.regime, tilt_out.level
+                        "Margin Shield is {} (safe risk cap {cap:.2}% = ${:.2} max risk on ${eq:.0} equity).{stop_note}{SIZE_NOTE}",
+                        margin_guard.status, eq * (cap / 100.0)
                     )
                 } else {
-                    format!("Margin Shield is {} with safe risk cap {cap:.2}% per trade ({}).{stop_note}", margin_guard.status, margin_guard.note)
+                    format!("Margin Shield is {} with safe risk cap {cap:.2}% per trade ({}).{stop_note}{SIZE_NOTE}", margin_guard.status, margin_guard.note)
                 }
             }
             (_, Some(c)) if action == "WAIT" => {
                 let side = if c.last_close >= c.ema20 { "above" } else { "below" };
                 format!(
-                    "{sym} {tf} is WAIT ({conf_pct}% · Buy {buy_pct}% / Sell {sell_pct}% / Flat {flat_pct}%): price ({}) sits {side} EMA20 ({}) while ExecCost is {} and Macro is {}. Wait for a break above {} (Long) or below {} (Short).",
-                    fmt_px(c.last_close), fmt_px(c.ema20), exec_out.style, macro_out.regime, fmt_px(c.long_entry), fmt_px(c.short_entry)
+                    "{sym} {tf} is WAIT{}. Price ({}) sits {side} EMA20 ({}). Wait for a break above {} (Long) or below {} (Short).",
+                    wait_why, fmt_px(c.last_close), fmt_px(c.ema20), fmt_px(c.long_entry), fmt_px(c.short_entry)
                 )
             }
             (_, Some(c)) => {
                 let side = if c.last_close >= c.ema20 { "above" } else { "below" };
                 format!(
-                    "{action} bias on {sym} {tf} at {conf_pct}% (Buy {buy_pct}% / Sell {sell_pct}% via {primary_expert}). Price is {side} EMA20 ({}) with ATR14 {}, Macro {}, ExecCost {}.",
-                    fmt_px(c.ema20), fmt_px(c.atr14), macro_out.regime, exec_out.style
+                    "{action} bias on {sym} {tf} at {conf_pct}% (Buy {buy_pct}% / Sell {sell_pct}% via {primary_expert}). Price is {side} EMA20 ({}) with ATR14 {}.",
+                    fmt_px(c.ema20), fmt_px(c.atr14)
                 )
             }
-            _ => format!("{action} on {sym} ({tf}) at {conf_pct}% via {primary_expert}. {}", margin_guard.note),
+            _ => format!(
+                "WAIT on {sym} {tf}: {}",
+                no_view.as_deref().unwrap_or("I don't have enough price history to judge it.")
+            ),
         };
 
-        let lm_reply = if intent == "why_signal" && headline.is_some() {
-            let lm_context = format!(
-                "symbol {} tf {} action {} conf {conf_pct}% margin {}",
-                sym.to_ascii_lowercase(),
-                tf.to_ascii_lowercase(),
-                action.to_ascii_lowercase(),
-                margin_guard.status.to_ascii_lowercase(),
-            );
-            bundle
-                .trade_lm
-                .as_ref()
-                .map(|lm| lm.ask_with_context(&lm_context, prompt, 48))
-                .filter(|s| is_coherent_lm_reply(s))
-        } else {
-            None
-        };
-
+        // TradeLM is not asked for words here: on real headlines it wrote broken text such as
+        // "ons and eng5 eng and engers", and no check on the words can make its claims true.
         let mut bullets = Vec::new();
         bullets.push(format!(
-            "Router verdict: {action} on {sym} ({tf} · {track}) at {conf_pct}% (Buy {buy_pct}% / Sell {sell_pct}% / Flat {flat_pct}%) via {primary_expert}."
+            "Router verdict: {action} on {sym} ({tf} · {track}){}.",
+            if let Some(why) = held.as_ref().or(no_view.as_ref()) {
+                format!(" — {}", why.trim_end_matches('.'))
+            } else {
+                format!(" (Buy {buy_pct}% / Sell {sell_pct}% / Flat {flat_pct}%) via {primary_expert}")
+            }
         ));
         bullets.push(format!(
             "Margin Shield: {} — {}",
@@ -1010,12 +1089,9 @@ pub async fn route(
             ));
         }
         bullets.push(format!(
-            "Guards: Macro {} (×{:.2}) · Tilt {} · Exec {} · Tail {:.0}%",
-            macro_out.regime,
-            macro_out.heat_multiplier,
-            tilt_out.level,
-            exec_out.style,
-            tail_out.tail_stress_prob * 100.0
+            "Guards: Tilt {} · Exec {} · Macro and Tail not checked (no live data)",
+            if tilt_known { tilt_out.level.as_str() } else { "not checked" },
+            if spread_price.is_some() { exec_out.style.as_str() } else { "not checked" }
         ));
         if let Some(ref np) = news_out {
             bullets.push(format!(
@@ -1029,21 +1105,21 @@ pub async fn route(
             bullets.push(format!("News hold active: {n}"));
         }
 
-        let explanation = match lm_reply {
-            Some(extra) => format!("{grounded_answer} {}", extra.trim()),
-            None => grounded_answer,
-        };
+        let explanation = grounded_answer;
         let answer = explanation.clone();
 
-        let levels = if classic.entry > 0.0 && classic.stop_loss > 0.0 && classic.take_profit > 0.0 {
-            Some(json!({
-                "entry": classic.entry,
-                "stop_loss": classic.stop_loss,
-                "take_profit": classic.take_profit,
-                "rr": classic.rr,
-            }))
-        } else {
-            None
+        let levels = match causal.as_ref() {
+            Some(c) if action == "BUY" || action == "SELL" => {
+                let up = if action == "BUY" { 1.0 } else { -1.0 };
+                let stop = c.atr14 * 1.25 * up;
+                Some(json!({
+                    "entry": c.last_close,
+                    "stop_loss": c.last_close - stop,
+                    "take_profit": c.last_close + stop * 1.8,
+                    "rr": 1.8,
+                }))
+            }
+            _ => None,
         };
 
         json!({
@@ -1066,10 +1142,10 @@ pub async fn route(
             "news_note": news_note,
             "margin_guard": margin_guard,
             "non_decision": {
-                "macro_regime": macro_out,
-                "tilt_guard": tilt_out,
-                "tail_risk": tail_out,
-                "exec_cost": exec_out,
+                "macro_regime": Value::Null,
+                "tilt_guard": tilt_known.then_some(&tilt_out),
+                "tail_risk": Value::Null,
+                "exec_cost": spread_price.map(|_| &exec_out),
                 "news_pulse": news_out,
             },
             "specialists": routed.specialists,
@@ -1086,6 +1162,10 @@ pub async fn route(
 
     Ok(Json(payload))
 }
+
+/// Said with every risk figure: neither the person's own cap nor their broker's smallest
+/// trade is known here.
+const SIZE_NOTE: &str = " If your own limit is lower, use that. If your broker's smallest lot would risk more, skip the trade.";
 
 struct CausalLevels {
     last_close: f64,
@@ -1112,9 +1192,25 @@ fn fmt_px(v: f64) -> String {
         format!("{v:.2}")
     } else if v >= 20.0 {
         format!("{v:.3}")
-    } else {
+    } else if v >= 0.01 {
         format!("{v:.5}")
+    } else {
+        // A coin at 0.00001234 keeps four figures, or its entry and stop read the same.
+        let places = (3.0 - v.log10().floor()).clamp(5.0, 15.0) as usize;
+        format!("{v:.places$}")
     }
+}
+
+/// A headline carries one of these as a whole word: "strategy" is not "rate".
+fn looks_like_headline(text: &str) -> bool {
+    text.len() >= 24
+        && text.to_ascii_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| {
+            matches!(
+                w,
+                "fed" | "cpi" | "eps" | "fomc" | "guidance" | "tariff" | "tariffs" | "yield" | "yields"
+                    | "inflation" | "rate" | "rates" | "cfo" | "earnings" | "gdp" | "payroll" | "payrolls" | "nfp" | "sec"
+            )
+        })
 }
 
 fn classify_route_intent(prompt: &str) -> &'static str {
@@ -1143,39 +1239,12 @@ fn classify_route_intent(prompt: &str) -> &'static str {
     if has(&["go into", "go in", "get in", "where should i enter", "where to enter", "where do i enter", "entry", "entries", "trigger", "triggers", "stop loss", "take profit", "sl", "tp", "trade plan", "level", "levels"]) {
         return "draw_entry";
     }
+    if let Some((_, after)) = p.split_once(" where ") {
+        if after.split(' ').any(|w| matches!(w, "enter" | "buy" | "sell" | "trade")) {
+            return "draw_entry";
+        }
+    }
     "why_signal"
-}
-
-fn is_coherent_lm_reply(raw: &str) -> bool {
-    let clean = raw.trim();
-    if clean.len() < 32 || clean.contains("##") || clean.contains("<|") {
-        return false;
-    }
-    let words: Vec<&str> = clean.split_whitespace().collect();
-    if words.len() < 6 {
-        return false;
-    }
-    let real_words = words
-        .iter()
-        .filter(|w| w.chars().filter(|c| c.is_ascii_alphabetic()).count() >= 3)
-        .count();
-    if real_words < 5 {
-        return false;
-    }
-    let first = words[0].trim_matches(|c: char| !c.is_ascii_alphabetic());
-    if first.len() <= 2
-        && !matches!(
-            first.to_ascii_lowercase().as_str(),
-            "a" | "i" | "we" | "if" | "on" | "at" | "in" | "no" | "so" | "to" | "do" | "it" | "is" | "be"
-        )
-    {
-        return false;
-    }
-    let mut uniq = std::collections::HashSet::new();
-    for w in &words {
-        uniq.insert(w.to_ascii_lowercase());
-    }
-    (uniq.len() as f64) / (words.len() as f64) >= 0.45
 }
 
 fn compute_causal_levels(bars: &[talyon_core::model::Bar], fallback_atr: f64) -> Option<CausalLevels> {
@@ -1254,10 +1323,7 @@ mod route_tests {
     use super::*;
 
     #[test]
-    fn rejects_broken_subword_tradelm_gibberish_and_classifies_five_intents() {
-        assert!(!is_coherent_lm_reply("al zero exit"));
-        assert!(!is_coherent_lm_reply("wait wait wait wait wait wait wait"));
-        assert!(is_coherent_lm_reply("Price is consolidating below resistance with tight spread; wait for a clean breakout."));
+    fn classifies_five_intents() {
         assert_eq!(classify_route_intent("Can we draw a line where you think I should go into on the trade?"), "draw_entry");
         assert_eq!(classify_route_intent("Mark support and resistance zones"), "support_resistance");
         assert_eq!(classify_route_intent("Clear all AI lines"), "clear_drawings");
@@ -1269,9 +1335,67 @@ mod route_tests {
         assert_eq!(classify_route_intent("Clear the chart"), "clear_drawings");
     }
 
+    fn bars(n: i64, tf: i64, last_open: i64) -> Vec<talyon_core::model::Bar> {
+        (0..n)
+            .map(|i| talyon_core::model::Bar {
+                time: last_open - (n - 1 - i) * tf,
+                open: 1.0,
+                high: 1.1,
+                low: 0.9,
+                close: 1.0,
+                volume: 5.0,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_candle_still_being_drawn_is_not_given_to_the_models() {
+        let b = bars(70, 900, 900_000);
+        assert_eq!(closed_bars(&b, "M15", 900_020_000).len(), 69);
+        assert_eq!(closed_bars(&b, "M15", 900_900_000).len(), 70);
+        assert!(closed_bars(&[], "M15", 900_020_000).is_empty());
+    }
+
+    #[test]
+    fn old_candles_or_no_live_price_stop_a_trade_call() {
+        let friday = 1_798_232_400; // Fri 25 Dec 2026 21:00 UTC
+        assert_eq!(chrono_weekday(friday), 5);
+        for (tf, open) in [("M15", friday), ("H1", friday), ("H4", friday - 3_600), ("D1", friday - 75_600)] {
+            let b = bars(70, tf_secs(tf), open);
+            assert_eq!(no_price_now(&b, tf, true, (friday + 600) * 1000), None, "{tf} open");
+            assert!(no_price_now(&b, tf, true, (friday + 86_400) * 1000).is_some(), "{tf} Saturday");
+            assert!(no_price_now(&b, tf, false, (friday + 600) * 1000).is_some(), "{tf} no quote");
+        }
+    }
+
+    fn chrono_weekday(secs: i64) -> i64 {
+        (secs.div_euclid(86_400) + 4).rem_euclid(7)
+    }
+
+    #[test]
+    fn a_question_with_rate_inside_a_word_is_not_a_headline() {
+        assert!(!looks_like_headline("Which strategy should I use for this market?"));
+        assert!(looks_like_headline("Fed cuts rates by 25 bps as core CPI cools"));
+        assert_eq!(classify_route_intent("Where should I buy gold?"), "draw_entry");
+    }
+
+    #[test]
+    fn a_very_small_price_keeps_its_figures() {
+        assert_eq!(fmt_px(0.00001234), "0.00001234");
+        assert_eq!(fmt_px(0.5), "0.50000");
+        assert_eq!(fmt_px(157.123), "157.123");
+    }
+
+    #[test]
+    fn a_revenge_trading_lock_allows_no_risk() {
+        let locked = compute_margin_guard(Some(10_000.0), Some(9_500.0), None, 0.5, 0.0, 1.0, 1.0);
+        assert_eq!((locked.status, locked.max_safe_risk_pct), ("BLOCKED", 0.0));
+    }
+
     #[test]
     fn normalizes_timeframes_to_intraday_or_daily_track() {
         assert_eq!(normalize_tf_and_track(Some("M15"), ""), ("M15", "intraday"));
+        assert_eq!(normalize_tf_and_track(Some("M30"), ""), ("M30", "intraday"));
         assert_eq!(normalize_tf_and_track(Some("H4"), ""), ("H4", "intraday"));
         assert_eq!(normalize_tf_and_track(Some("D1"), ""), ("D1", "daily"));
         assert_eq!(normalize_tf_and_track(None, "Check BTCUSD daily setup"), ("D1", "daily"));
