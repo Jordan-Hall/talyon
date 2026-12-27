@@ -43,6 +43,8 @@ public class PriceRangeTests
         Assert.Equal("", StopWarning.First(null, new ChartView()));
         Assert.Equal("/stop-check?symbol=XAUUSD%2B&stop=0.5", StopWarning.Path("XAUUSD+", 0.5));
         Assert.Equal("/stop-check?symbol=XAUUSD", StopWarning.Path("XAUUSD", 0));
+        Assert.Single(new[] { 9.99999, 10, 10.00001 }.Select(StopWarning.About).Distinct());
+        Assert.NotEqual(StopWarning.About(10), StopWarning.About(12));
     }
 
     [Fact]

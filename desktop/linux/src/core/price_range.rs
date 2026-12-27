@@ -54,6 +54,11 @@ pub fn stop_path(symbol: &str, distance: f64) -> String {
     format!("/stop-check?symbol={}{stop}", super::json::seg(symbol))
 }
 
+/// A distance to two figures: 9.999 and 10.001 are the same question, or a moving price would ask for ever.
+pub fn about(distance: f64) -> String {
+    if distance > 0.0 { format!("{distance:.1e}") } else { String::new() }
+}
+
 /// The one line a ticket shows: the most serious the person has not turned off.
 pub fn first_warning(answer: &Value, view: &View) -> String {
     list(answer, "warnings")
@@ -93,5 +98,6 @@ mod tests {
         assert_eq!(first_warning(&Value::Null, &v), "");
         assert_eq!(stop_path("XAUUSD", 0.5), "/stop-check?symbol=XAUUSD&stop=0.5");
         assert_eq!(stop_path("XAUUSD", 0.0), "/stop-check?symbol=XAUUSD");
+        assert!(about(9.99999) == about(10.0) && about(10.0) == about(10.00001) && about(10.0) != about(12.0));
     }
 }

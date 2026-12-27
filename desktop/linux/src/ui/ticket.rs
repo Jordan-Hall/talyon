@@ -204,8 +204,7 @@ fn read(on: &Trading, t: &T) -> (Option<Draft>, Option<String>) {
 /// One quiet line when the stop may not hold. It only tells: the order works the same without it. Asked again when the
 /// market or the stop changes, not with every price.
 fn look_at_stop(on: &Trading, symbol: &str, distance: f64, line: &gtk::Label, asked: &Rc<RefCell<String>>) {
-    let step = if distance > 0.0 { 10f64.powf(distance.log10().floor() - 1.0) } else { 1.0 };
-    let wanted = format!("{}|{symbol}|{}|{step}", on.account.id, (distance / step).round());
+    let wanted = format!("{}|{symbol}|{}", on.account.id, crate::core::price_range::about(distance));
     if *asked.borrow() == wanted {
         return;
     }

@@ -30,6 +30,9 @@ public static class StopWarning
     public static string Path(string symbol, double distance) =>
         FormattableString.Invariant($"/stop-check?symbol={Uri.EscapeDataString(symbol)}{(distance > 0 ? $"&stop={distance}" : "")}");
 
+    /// <summary>A distance to two figures: 9.999 and 10.001 are the same question, or a moving price would ask for ever.</summary>
+    public static string About(double distance) => distance > 0 && double.IsFinite(distance) ? distance.ToString("E1", System.Globalization.CultureInfo.InvariantCulture) : "";
+
     /// <summary>The one line a ticket shows: the most serious the person has not turned off.</summary>
     public static string First(JsonNode? answer, ChartView view) =>
         J.List(answer, "warnings").Where(w => view.Shows("warn_" + J.S(w, "id"))).Select(w => J.S(w, "text")).FirstOrDefault(t => t.Length > 0) ?? "";

@@ -25,10 +25,18 @@ internal fun StopWarningLine(session: CoreSession, symbol: String, distance: Dou
     val context = LocalContext.current.applicationContext
     val off = remember { ChartShown.off(Prefs(context).chartShow) }
     var text by remember(symbol) { mutableStateOf<String?>(null) }
-    LaunchedEffect(session, symbol, distance) {
+    // A market order's distance moves by a hair with every price, which started the wait again each time and showed nothing.
+    val about = distance?.let(::aboutDistance)
+    LaunchedEffect(session, symbol, about) {
         // Typing a price asks once, after the last figure.
         kotlinx.coroutines.delay(400)
-        text = if (session.connected && session.paper == null) StopWarnings.first(session.client.stopWarnings(symbol, distance), off)?.text else null
+        text = if (session.connected && session.paper == null) StopWarnings.first(session.client.stopWarnings(symbol, about), off)?.text else null
     }
     text?.let { Text("▲ $it", style = MaterialTheme.typography.bodySmall, color = WarnAmber, modifier = Modifier.testTag("stop-warning")) }
+}
+
+/** [d] to two figures: 19.98 and 20.03 are the same question. */
+internal fun aboutDistance(d: Double): Double? {
+    if (!d.isFinite() || d <= 0.0) return null
+    return java.math.BigDecimal(d).round(java.math.MathContext(2)).toDouble()
 }

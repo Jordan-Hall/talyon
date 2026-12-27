@@ -239,9 +239,20 @@ class TalkChartDeviceTest {
                 val box = device.findObject(By.clazz(EditText::class.java)) ?: error("No question box")
                 box.text = question
                 tap("Ask")
-                waitFor(listOf(".*open, BTCUSD is likely to end within.*", ".*not a safe place for a stop.*")[i])
+                waitFor(listOf(".*open, BTCUSD is likely to end within.*|Price has just moved further.*", ".*not a safe place for a stop.*|Your stop is 60.00 away.*")[i])
                 capture("range-answer$i")
             }
+            device.pressBack()
+            Thread.sleep(1_000)
+            // The ticket tells about a close stop and still lets the order go.
+            waitFor("▲ Buy|Buy").let { device.click(it.visibleBounds.centerX(), it.visibleBounds.centerY()) }
+            Thread.sleep(2_500)
+            capture("ticket-open")
+            // Lots, then Stop in pips, then Target.
+            device.findObjects(By.clazz(EditText::class.java))[1].text = "20"
+            waitFor("▲ Your stop is closer than where price usually ends up after 1 hour.*")
+            capture("ticket-stop")
+            check(waitFor(".*Buy now").isEnabled) { "A warning never holds an order back" }
         }
     }
 }

@@ -42,6 +42,13 @@ class ChartShownTest {
         assertEquals(1.0, rangeBoxes(listOf(r(1)), 3_600L).single().second, 0.0)
     }
 
+    @Test fun `a stop is asked about once while the price moves by a hair`() {
+        val asked = listOf(19.98, 20.0, 20.000000004, 20.03).map { com.golddesk.mobile.ui.aboutDistance(it) }.toSet()
+        assertEquals(setOf<Double?>(20.0), asked)
+        assertEquals(0.0012, com.golddesk.mobile.ui.aboutDistance(0.00121)!!, 1e-12)
+        assertEquals(null, com.golddesk.mobile.ui.aboutDistance(0.0))
+    }
+
     @Test fun `studies have the names the web app gives them`() {
         assertEquals(listOf("ema20", "sma50", "bollinger", "vwap", "vwap7"),
             listOf(Indicator(Indicator.EMA, 20), Indicator(Indicator.SMA, 50), Indicator(Indicator.BB, 20), Indicator(Indicator.VWAP, 1), Indicator(Indicator.VWAP, 7)).map { ChartHidden.of(it) })

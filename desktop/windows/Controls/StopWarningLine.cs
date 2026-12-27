@@ -24,8 +24,7 @@ internal sealed class StopWarningLine
     public async void Look(Trading on, string symbol, double distance)
     {
         // A market order's distance moves with every price: a tenth of a per cent of it is the same question.
-        var step = distance > 0 ? Math.Pow(10, Math.Floor(Math.Log10(distance)) - 1) : 1;
-        var ask = $"{on.Account.Id}|{symbol}|{Math.Round(distance / step)}|{step}";
+        var ask = $"{on.Account.Id}|{symbol}|{StopWarning.About(distance)}";
         if (ask == _asked) return;
         _asked = ask;
         var turn = ++_turn;
