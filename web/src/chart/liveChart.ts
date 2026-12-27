@@ -18,9 +18,14 @@ import { ownSpec, parseStudySettings, type StudySettings } from "./studySettings
 import { DEFAULT_OVERLAYS, type SavedViewOverlays } from "./workspace";
 
 /** What the Layout sheet can turn off. */
-export const SHOWN = ["switches", "tools", "trades", "alerts", "drawings", "quotes", "grid", "countdown", "crosshair"] as const;
+export const SHOWN = ["switches", "tools", "trades", "alerts", "drawings", "quotes", "grid", "countdown", "crosshair",
+  "range", "warn_stuck", "warn_shuts", "warn_tiny", "warn_range", "warn_range_4", "warn_range_24"] as const;
 export type Shown = (typeof SHOWN)[number];
-export const SHOW_ALL = Object.fromEntries(SHOWN.map((k) => [k, true])) as Record<Shown, boolean>;
+/** Shown only when turned on. */
+export const OPT_IN: readonly Shown[] = ["range", "warn_tiny", "warn_range", "warn_range_4", "warn_range_24"];
+/** Only where the range may be shown at all. */
+export const NEEDS_RANGE: readonly Shown[] = ["range", "warn_range", "warn_range_4", "warn_range_24"];
+export const SHOW_ALL = Object.fromEntries(SHOWN.map((k) => [k, !OPT_IN.includes(k)])) as Record<Shown, boolean>;
 
 export interface LiveChart {
   overlays: SavedViewOverlays;
@@ -138,7 +143,7 @@ export function readLive(extra: Extra): LiveChart {
     studies: readStudies(extra),
     settings,
     hidden: [...new Set(texts(extra.chart_hidden))].sort(),
-    show: Object.fromEntries(SHOWN.map((k) => [k, obj(extra.chart_show)[k] !== false])) as Record<Shown, boolean>,
+    show: Object.fromEntries(SHOWN.map((k) => [k, OPT_IN.includes(k) ? obj(extra.chart_show)[k] === true : obj(extra.chart_show)[k] !== false])) as Record<Shown, boolean>,
   };
 }
 

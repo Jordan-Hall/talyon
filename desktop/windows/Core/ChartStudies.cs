@@ -51,14 +51,23 @@ public sealed record ChartView
         this with { Studies = string.Join(',', keys.Where(EngineStudies.IsKey).Distinct().Order(StringComparer.Ordinal).Take(40)) };
 
     /// <summary>What can be switched off, by the names every app saves it under (web liveChart.ts SHOWN).</summary>
-    public static readonly string[] Kinds = { "switches", "tools", "trades", "alerts", "drawings", "quotes", "grid", "countdown", "crosshair" };
+    public static readonly string[] Kinds = { "switches", "tools", "trades", "alerts", "drawings", "quotes", "grid", "countdown", "crosshair",
+        "range", "warn_stuck", "warn_shuts", "warn_tiny", "warn_range", "warn_range_4", "warn_range_24" };
+    /// <summary>Shown only when turned on: kept in <see cref="Off"/> with a plus, so a view saved before they existed leaves them off.</summary>
+    public static readonly string[] OptIn = { "range", "warn_tiny", "warn_range", "warn_range_4", "warn_range_24" };
+    /// <summary>Only where the range may be shown at all.</summary>
+    public static readonly string[] NeedsRange = { "range", "warn_range", "warn_range_4", "warn_range_24" };
     public static readonly string[] TradeBarPlaces = { "top", "bottom", "chart", "hidden" };
     public static readonly string[] VolumePlaces = { "right", "left", "bottom", "off" };
 
     private static string Joined(IEnumerable<string> keys) => string.Join(',', keys.Where(k => k.Length is > 0 and <= 80 && !k.Contains(',')).Distinct().Order(StringComparer.Ordinal).Take(100));
 
-    public bool Shows(string kind) => !Off.Split(',').Contains(kind);
-    public ChartView Show(string kind, bool on) => this with { Off = Joined(on ? Off.Split(',').Where(k => k != kind) : Off.Split(',').Append(kind)) };
+    public bool Shows(string kind) => OptIn.Contains(kind) ? Off.Split(',').Contains("+" + kind) : !Off.Split(',').Contains(kind);
+    public ChartView Show(string kind, bool on)
+    {
+        var (word, kept) = OptIn.Contains(kind) ? ("+" + kind, on) : (kind, !on);
+        return this with { Off = Joined(kept ? Off.Split(',').Append(word) : Off.Split(',').Where(k => k != word)) };
+    }
 
     public IReadOnlyList<string> HiddenKeys => Hidden.Split(',', StringSplitOptions.RemoveEmptyEntries);
     public bool IsHidden(string key) => HiddenKeys.Contains(key);

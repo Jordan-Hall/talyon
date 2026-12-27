@@ -216,7 +216,8 @@ internal fun ChartLayout(
         if (charts > 1) TextButton(onClick = onEqualHeights, modifier = Modifier.heightIn(min = MinTap)) { Text("Equal heights") }
     }
     SectionTitle("Show on the chart")
-    for ((key, title, line) in ChartShown.WORDS) SwitchLine(title, line ?: "", shows(key)) { onShow(key, it) }
+    val rangeOn by androidx.compose.runtime.produceState(false) { value = com.golddesk.mobile.engine.EdgeAiEngine.rangeOn() }
+    for ((key, title, line) in ChartShown.WORDS) if (rangeOn || key !in ChartShown.NEEDS_RANGE) SwitchLine(title, line ?: "", shows(key)) { onShow(key, it) }
     SwitchLine("Volume", "Drag its name to move it. Press the name to change its size.", volume) { onVolume() }
     TextButton(onClick = onStandard, modifier = Modifier.heightIn(min = MinTap)) { Text("Back to standard") }
 }

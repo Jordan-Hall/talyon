@@ -1,3 +1,4 @@
+import { keptWarning, useStopWarning } from "../chart/priceRange";
 import { displayPrice, displayVolume, formatMoney } from "../trading/format";
 import { siteOf } from "../api/types";
 import {
@@ -24,7 +25,7 @@ import {
   type PendingOrder,
   type Json,
 } from "../api/trading";
-import { array } from "../api/decode";
+import { array, unknownValue } from "../api/decode";
 import { friendlyError } from "../api/http";
 import {
   refusalSettles,
@@ -1080,6 +1081,8 @@ function OrderForm({
     }
   }
   const isBuyKind = kind.startsWith("buy");
+  const askEngine = useCallback((path: string) => api.core(path, unknownValue), [api]);
+  const stopWarning = useStopWarning(askEngine, symbol, Number(sl) > 0 && entryPrice > 0 ? Math.abs(entryPrice - Number(sl)) : 0, keptWarning);
   const spreadText = useMemo(() => {
     if (!quote || !spec) return "—";
     const diff = quote.ask - quote.bid;
@@ -1322,6 +1325,7 @@ function OrderForm({
           {review.client_mutation_id}
         </p>
       )}
+      {stopWarning && <p role="status" className="trading-note">▲ {stopWarning}</p>}
       {note && <p role="status" className="trading-note">{note}</p>}
       <div className="order-submit-row">
         <button

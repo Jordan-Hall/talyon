@@ -88,8 +88,9 @@ fn local_router_card() -> gtk::Widget {
         let market = s.trim().to_ascii_uppercase();
         let quote_ms = crate::core::local_ai::newest_quote_ms(&market, account.as_deref(), d.0.feed.quote(&market));
         let (b, out_c) = (b.clone(), out_c.clone());
+        let on = now.clone();
         work(
-            move || Ok::<_, String>(crate::core::local_ai::route_local(&site_url, &hub_url, &s, &t, &q, eq, fm, account.as_deref(), quote_ms)),
+            move || Ok::<_, String>(crate::core::local_ai::route_local(&site_url, &hub_url, &s, &t, &q, eq, fm, account.as_deref(), quote_ms, range_of(&d, on.as_ref(), &s).as_ref())),
             move |res| {
                 b.set_sensitive(true);
                 b.set_label("Route Local");
@@ -664,4 +665,10 @@ fn record(v: &Value) -> gtk::Box {
         b
     });
     c
+}
+
+/// The account's own engine's range for a market, or none. Asked from a working thread.
+pub(super) fn range_of(d: &super::accounts::Sent, on: Option<&crate::service::desk::Trading>, symbol: &str) -> Option<serde_json::Value> {
+    let path = format!("/price-range?symbol={}", crate::core::json::seg(symbol.trim()));
+    d.0.core(on?, "GET", &path, None).ok()
 }

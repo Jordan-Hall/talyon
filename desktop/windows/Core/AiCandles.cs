@@ -67,6 +67,14 @@ public static class AiCandles
             };
     }
 
+    /// <summary>Tells Ask AI where price is likely to end up, as the account's own engine worked it out, and what it could not say.</summary>
+    public static void AddRanges(JsonObject ask, JsonNode? answer)
+    {
+        if (!J.B(answer, "on")) return;
+        ask["ranges"] = answer!["ranges"]?.DeepClone();
+        ask["missing"] = answer["missing"]?.DeepClone();
+    }
+
     /// <summary>Tells Ask AI the time and how long ago the newest of these prices came, so old ones are said to be old.</summary>
     public static void AddPriceAge(JsonObject ask, long nowMs, params long?[] quoteMs)
     {

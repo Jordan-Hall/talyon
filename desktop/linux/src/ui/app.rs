@@ -826,6 +826,7 @@ fn show_quick_ai_popover(anchor: &gtk::Button) {
             go_c.set_sensitive(false);
             go_c.set_label("Routing…");
             let (go_d, out_d) = (go_c.clone(), out_c.clone());
+            let on = now.clone();
             work(
                 move || {
                     Ok::<_, String>(crate::core::local_ai::route_local_with_bars(
@@ -839,6 +840,7 @@ fn show_quick_ai_popover(anchor: &gtk::Button) {
                         preloaded.as_deref(),
                         account.as_deref(),
                         quote_ms,
+                        super::ai::range_of(&d, on.as_ref(), &s).as_ref(),
                     ))
                 },
                 move |res| {

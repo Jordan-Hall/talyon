@@ -182,6 +182,14 @@ public sealed class PriceChart : Grid
         Invalidate();
     }
 
+    private IReadOnlyList<PriceRange> _ranges = Array.Empty<PriceRange>();
+
+    public void SetRanges(IReadOnlyList<PriceRange> ranges)
+    {
+        _ranges = ranges;
+        Invalidate();
+    }
+
     public void SetDrawings(DrawingSet drawings)
     {
         _drawings = drawings;
@@ -380,6 +388,7 @@ public sealed class PriceChart : Grid
             View = _view,
             Drawings = DrawingsToShow(),
             CompareBars = _compareBars,
+            Ranges = _replaying ? Array.Empty<PriceRange>() : _ranges,
             Studies = _scripts.Count == 0 ? StudiesNow() : StudiesNow().Concat(_scripts).ToList(),
             // What is open now was not open then: a replay shows none of it.
             FitLines = _fit,

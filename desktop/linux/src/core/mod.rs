@@ -27,6 +27,7 @@ pub mod orders;
 pub mod paper;
 pub mod places;
 pub mod price_axis;
+pub mod price_range;
 pub mod replay;
 pub mod rule_draft;
 pub mod saved_settings;

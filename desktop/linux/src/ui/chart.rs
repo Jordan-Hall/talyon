@@ -61,6 +61,7 @@ struct S {
     notes: Vec<Note>,
     day: Option<DayLevels>,
     compare: Option<(String, Vec<Bar>)>,
+    ranges: Vec<crate::core::price_range::PriceRange>,
     pointer: Option<(f64, f64)>,
     held: Option<String>,
     scene: Scene,
@@ -132,6 +133,7 @@ impl Chart {
                 notes: vec![],
                 day: None,
                 compare: None,
+                ranges: Vec::new(),
                 pointer: None,
                 held: None,
                 scene: Scene::default(),
@@ -309,6 +311,11 @@ impl Chart {
 
     pub fn set_compare(&self, c: Option<(String, Vec<Bar>)>) {
         self.s.borrow_mut().compare = c;
+        self.redraw();
+    }
+
+    pub fn set_ranges(&self, r: Vec<crate::core::price_range::PriceRange>) {
+        self.s.borrow_mut().ranges = r;
         self.redraw();
     }
 
@@ -1015,6 +1022,7 @@ impl Chart {
             notes: &s.notes,
             day: s.day,
             compare: s.compare.as_ref().map(|c| (c.0.as_str(), c.1.as_slice())),
+            ranges: &s.ranges,
             pointer: s.pointer,
             held: s.held.as_deref(),
             now,

@@ -17,6 +17,8 @@ import {
 const openNow = () => Math.floor(Date.now() / 900_000) * 900;
 
 vi.mock("../wasm/edge-ai", () => ({
+  priceRangeOn: vi.fn(async () => true),
+  priceRangeOnDevice: vi.fn(async ({ hours }: { hours: number }) => ({ symbol: "BTCUSD", hours, price: 1, at: 1, half_50: 1, half_80: 2, half_95: 3 })),
   bootEdgeAi: vi.fn(async () => ({
     manifest: { version: "talyon-ai-v9.2-test", router: "/models/nexus_router.json", trade_lm: "/models/trade_lm.json", verified_markets: ["BTCUSD"] },
     routerLoaded: true,
@@ -315,6 +317,22 @@ describe("talyon-ai unified facade", () => {
     expect(sent).toHaveLength(69);
     expect(sent.at(-1)!.volume).toBe(5);
     expect(closedBars(candles(70, 900_000), "M15", 900_900_000)).toHaveLength(70);
+  });
+
+  it("takes the range from the account's own broker, and from public prices only for Bitcoin and Ether", async () => {
+    const edge = await import("../wasm/edge-ai");
+    const told = async (symbol: string) => {
+      vi.mocked(edge.answerQuestionOnDevice).mockClear();
+      await askTalyonAi({ hub: new Hub("tfg"), signedIn: false, symbol, timeframe: "M15", bars: candles(70, openNow()), prompt: "How far could it move today?" });
+      return vi.mocked(edge.answerQuestionOnDevice).mock.calls[0]![0].ranges?.map((r) => r.hours);
+    };
+    expect(await told("BTCUSD")).toEqual([1, 4, 24]);
+    // Nobody's broker here: the free gold prices are a token's, so there is no range.
+    expect(await told("XAUUSD")).toBeUndefined();
+    const own = { symbol: "XAUUSD", timeframe: "M15", hours: 24, price: 1, at: 1, half_50: 1, half_80: 2, half_95: 3, crosses_close: false };
+    publishActiveChartContext({ symbol: "XAUUSD", timeframe: "M15", bars: [], ranges: () => ({ on: true, ranges: [own], missing: [] }) });
+    expect(await told("XAUUSD")).toEqual([24]);
+    publishActiveChartContext(null);
   });
 
   it("calls no trade and draws no entry on old candles", async () => {

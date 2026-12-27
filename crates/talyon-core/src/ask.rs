@@ -36,8 +36,15 @@ pub struct Question {
     pub price_age_secs: Option<f64>,
     /// Where price is likely to end up ([`crate::price_range`]), from the person's own broker's candles.
     pub ranges: Vec<PriceRange>,
-    /// Why there is no range, when it was asked for and refused.
-    pub no_range: Option<String>,
+    /// The times there is no range for, and why.
+    pub missing: Vec<NoRange>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct NoRange {
+    pub hours: i64,
+    pub why: String,
 }
 
 /// An open trade, by the names the engine uses. Other fields are ignored.
@@ -390,7 +397,7 @@ fn how_far(q: &Question, p: &str, c: Option<&Chart>) -> String {
         24
     };
     let Some(r) = range_for(q, asked) else {
-        let why = q.no_range.as_deref().unwrap_or(price_range::NOT_HERE);
+        let why = q.missing.iter().find(|m| m.hours == asked).map_or(price_range::NOT_HERE, |m| m.why.as_str());
         let usual = c.map_or_else(String::new, |c| {
             format!(" A usual {} candle on {} moves about {}. That says nothing about how far it can go.", candles(&q.timeframe), q.symbol, distance(c.usual, c.price))
         });
@@ -1159,7 +1166,7 @@ mod tests {
         // None here: plainly so, with the reason when there is one.
         let none = ask("How far could gold move today?").answer;
         assert!(none.starts_with("There is no range for this market here. A usual 15-minute candle"), "{none}");
-        let q = Question { prompt: "how far could it move today".into(), symbol: "XAUUSD".into(), no_range: Some("A public holiday is near.".into()), ..Default::default() };
+        let q = Question { prompt: "how far could it move today".into(), symbol: "XAUUSD".into(), missing: vec![NoRange { hours: 24, why: "A public holiday is near.".into() }], ..Default::default() };
         assert_eq!(answer(&q, &[]).answer, "A public holiday is near.");
         // Another market's range is never used for this one.
         let q = Question { prompt: "how far could it move today".into(), symbol: "EURUSD".into(), ranges: vec![crate::price_range::tests::sample(24)], ..Default::default() };

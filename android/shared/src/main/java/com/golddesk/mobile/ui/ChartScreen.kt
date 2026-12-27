@@ -579,6 +579,13 @@ fun ChartScreen(
         val here = ChartPane(model.symbol, model.timeframe)
         mutableStateOf(SplitLayout.parse(prefs.chartSplit, here).let { it.withPane(it.focus, here) })
     }
+    // The range moves with each finished 15-minute candle, and is only asked for while it is shown.
+    LaunchedEffect(model.symbol, model.shows(com.golddesk.mobile.chart.ChartShown.RANGE), model.nowMs / 900_000L, session.connected) {
+        model.ranges = emptyList()
+        if (model.shows(com.golddesk.mobile.chart.ChartShown.RANGE) && session.connected && session.paper == null)
+            model.ranges = session.client.priceRange(model.symbol)?.takeIf { it.on }?.ranges.orEmpty()
+        model.touch()
+    }
     LaunchedEffect(model.symbol, model.timeframe) { split = split.withPane(split.focus, ChartPane(model.symbol, model.timeframe)) }
     LaunchedEffect(markets) { if (markets.restricted) split = split.limitedTo(markets.symbols) }
     LaunchedEffect(split) { prefs.chartSplit = split.encode() }
@@ -2556,6 +2563,7 @@ fun ChartScreen(
             freeMargin = session.state?.marginFree,
             priceAgeMs = { if (model.quoteMs > 0) (System.currentTimeMillis() - model.quoteMs).coerceAtLeast(0L) else null },
             account = { session.state },
+            ranges = { session.client.priceRange(model.symbol) },
             initialPrompt = localAiPrompt,
             spokenStart = localAiSpoken,
             onChartActions = ::applyAiActions,
@@ -2631,6 +2639,8 @@ internal fun ChartLocalAiSheet(
     priceAgeMs: () -> Long? = { null },
     /** The account, for questions about the person's own trades and limits. Null when none is open. */
     account: () -> com.golddesk.mobile.data.CoreState? = { null },
+    /** Where price is likely to end up, from the account's own broker. Null without one. */
+    ranges: suspend () -> com.golddesk.mobile.data.PriceRanges? = { null },
     initialPrompt: String? = null,
     spokenStart: Boolean = false,
     onChartActions: ((List<com.golddesk.mobile.engine.EdgeAiEngine.ChartAction>) -> Unit)? = null,
@@ -2667,6 +2677,7 @@ internal fun ChartLocalAiSheet(
                     freeMargin = freeMargin,
                     priceAgeSec = priceAgeMs()?.div(1_000L),
                     account = account(),
+                    ranges = ranges(),
                 )
             }.onSuccess { v ->
                 verdict = v

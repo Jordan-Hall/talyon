@@ -506,6 +506,16 @@ class CoreClient(
         put("/copier/rules", body.toString())
     }
 
+    /** Where price is likely to end up, from this broker's own candles. Null where the engine cannot say: a paper account, or an older engine. */
+    suspend fun priceRange(symbol: String): PriceRanges? =
+        runCatching { json.decodeFromString(PriceRanges.serializer(), get("/price-range?symbol=${component(symbol)}")) }.getOrNull()
+
+    /** What may be wrong with a stop [distance] away in price, or with none. Empty when nothing is, or nothing is known. */
+    suspend fun stopWarnings(symbol: String, distance: Double?): List<StopWarning> =
+        runCatching {
+            json.decodeFromString(StopWarnings.serializer(), get("/stop-check?symbol=${component(symbol)}" + (distance?.let { "&stop=$it" } ?: "")))
+        }.getOrNull()?.warnings.orEmpty()
+
     suspend fun executionQuality(): ExecutionQualityResponse =
         json.decodeFromString(ExecutionQualityResponse.serializer(), get("/diagnostics/execution-quality"))
     suspend fun aiTest(ai: com.golddesk.mobile.engine.AiProviderSettings): String = call(

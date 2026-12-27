@@ -58,6 +58,7 @@ import {
   type SavedViewOverlays,
 } from "./workspace";
 import { DEFAULT_LIVE, marketKey, readDrawings, readLive, same, SHOW_ALL, writeDrawings, writeLive, type Extra, type LiveChart, type Shown } from "./liveChart";
+import { keepWarnings, rangeBoxes, type PriceRanges } from "./priceRange";
 import { ScriptTables } from "./ScriptTables";
 import type { PineTable } from "./pineTable";
 import "./chart-terminal.css";
@@ -173,6 +174,8 @@ export interface UnifiedChartProps {
   tradePanel?: ReactNode;
   onBatchAction?: ((action: "be_winners" | "close_winners" | "flatten_symbol") => Promise<void>) | undefined;
   tradeNotice?: string | undefined;
+  /** Where price is likely to end up, from the account's own broker. */
+  likely?: PriceRanges | undefined;
   onPlaceFromBox?: ((side: "buy" | "sell", entry: number, sl: number, tp: number) => void) | undefined;
   /** Right-axis `+` or selected-drawing alert trigger: creates a live hub-backed price alert. */
   onCreateAlertAtPrice?: ((price: number) => void) | undefined;
@@ -345,6 +348,7 @@ export function UnifiedChart({
   tradePanel,
   onBatchAction,
   tradeNotice = "",
+  likely,
   onPlaceFromBox,
   onCreateAlertAtPrice,
   orders,
@@ -437,6 +441,7 @@ export function UnifiedChart({
   const [studyFilter, setStudyFilter] = useState("");
   const [hidden, setHidden] = useState<string[]>([]);
   const [show, setShow] = useState<Record<Shown, boolean>>(SHOW_ALL);
+  useEffect(() => keepWarnings(show), [show]);
   const [legendOpen, setLegendOpen] = useState<boolean | null>(null);
   /** The script whose settings are open. */
   const [settingsFor, setSettingsFor] = useState("");
@@ -1067,6 +1072,26 @@ export function UnifiedChart({
     const lastPrice = !replayActive && liveQuote && liveQuote.bid > 0 ? liveQuote.bid : (latest?.close ?? 0);
     const lastBadgeY = lastPrice > 0 ? priceToY(lastPrice, minP, maxP, plotH, scaleMode) : -999;
     const crossBadgeY = cross ? cross.y : -999;
+
+    // Where price is likely to end up, first of all and in one quiet colour: no label, line or X is ever behind it, and
+    // it says nothing about up or down.
+    if (show.range && likely && latest && !replayActive) {
+      for (const { from, to, range } of rangeBoxes(likely.ranges, barSeconds)) {
+        // It starts as its last candle ends, which may be part of the way through this chart's candle.
+        const start = activeBars.length - 1.5 + (range.at - latest.time) / barSeconds;
+        const x0 = Math.max(0, xOfIndex(start + from)), x1 = Math.min(plotW, xOfIndex(start + to));
+        if (x1 <= x0) continue;
+        for (const [half, alpha] of [[range.half_95, 0.07], [range.half_50, 0.1]] as const) {
+          const y0 = Math.max(0, priceToY(range.price + half, minP, maxP, plotH, scaleMode));
+          const y1 = Math.min(plotH, priceToY(range.price - half, minP, maxP, plotH, scaleMode));
+          if (y1 <= y0) continue;
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = text;
+          ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+          ctx.globalAlpha = 1;
+        }
+      }
+    }
 
     // Price grid + right Y-axis labels: round steps and the symbol's digits, the Android rule
     const axis = priceAxis({
@@ -2337,6 +2362,7 @@ export function UnifiedChart({
       }
     }
   }, [
+    likely,
     activeBars,
     width,
     height,
@@ -3505,6 +3531,7 @@ export function UnifiedChart({
                 quote={orders.quote}
                 orders={orders}
                 range={maxP - minP}
+                shows={(kind) => show[kind as Shown] === true}
                 high={priceToY(entryOf(draft, orders.quote), minP, maxP, plotH, scaleMode) > plotH * 0.55}
                 onChange={setDraft}
                 onCancel={() => setDraft(null)}
@@ -4213,7 +4240,7 @@ export function UnifiedChart({
                     Reset Both Axes
                   </button>
                 </div>
-                <ShowList rail={wide} show={show} volume={seenVolume !== "off"} onShow={flip} onVolume={() => pickVolume(seenVolume === "off" ? lastVolume.current : "off")} onReset={standard} />
+                <ShowList rail={wide} ranges={likely?.on === true} show={show} volume={seenVolume !== "off"} onShow={flip} onVolume={() => pickVolume(seenVolume === "off" ? lastVolume.current : "off")} onReset={standard} />
                 <div className="uc-sheet-row">
                   <span className="uc-sheet-label">Drawn by</span>
                   <span className="uc-chip">

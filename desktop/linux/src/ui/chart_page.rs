@@ -42,6 +42,8 @@ struct S {
     ok: bool,
     refresh_at: Option<Instant>,
     compare_at: Option<Instant>,
+    /// The market and quarter of an hour the likely range was asked for. Empty when it is not shown.
+    range_for: String,
     prev_close: f64,
     older: bool,
     first_known: bool,
@@ -702,6 +704,28 @@ impl Pane {
         self.message.set_visible(true);
     }
 
+    /// The range moves with each finished 15-minute candle, and is only asked for while it is shown. It comes from the
+    /// account's own broker, or not at all.
+    fn load_range(&self, symbol: &str, shown: bool, now: i64) {
+        let on = app().desk.now().filter(|_| shown && self.s.borrow().broker && self.s.borrow().replay.is_none());
+        let wanted = on.as_ref().map_or(String::new(), |on| format!("{}|{symbol}|{}", on.account.id, now / 900));
+        if self.s.borrow().range_for == wanted {
+            return;
+        }
+        self.s.borrow_mut().range_for = wanted.clone();
+        self.chart.set_ranges(vec![]);
+        let Some(on) = on else { return };
+        let (d, me, path) = (app_desk(), self.me.clone(), format!("/price-range?symbol={}", crate::core::json::seg(symbol)));
+        work(
+            move || d.0.core(&on, "GET", &path, None).map(|v| crate::core::price_range::read(&v)).unwrap_or_default(),
+            move |r| {
+                if let Some(m) = me.upgrade().filter(|m| m.s.borrow().range_for == wanted) {
+                    m.chart.set_ranges(r);
+                }
+            },
+        );
+    }
+
     pub fn load_compare(&self) {
         let p = self.saved();
         let other = p.view.compare.clone();
@@ -887,6 +911,7 @@ impl Pane {
         if compare {
             self.load_compare();
         }
+        self.load_range(&p.symbol, p.view.shows("range"), now);
         self.run_scripts();
         // A price that has gone old is not the price now.
         if app().desk.quote(&p.symbol).is_none() {

@@ -35,6 +35,13 @@ public sealed partial class ChartPane
         ["grid"] = ("Grid", ""),
         ["countdown"] = ("Time left on the candle", ""),
         ["crosshair"] = ("Crosshair", ""),
+        ["range"] = ("Where price is likely to end up", "Shaded behind the candles for the next 1, 4 and 24 hours the market is open. It can go further on the way"),
+        ["warn_stuck"] = ("Warn when a market has stopped moving", "On the order ticket. It never holds an order back"),
+        ["warn_shuts"] = ("Warn when a market shuts soon", "Where it has opened again further away than your stop before"),
+        ["warn_tiny"] = ("Warn when a stop is very close", ""),
+        ["warn_range"] = ("Warn when a stop is closer than price usually ends after 1 hour", ""),
+        ["warn_range_4"] = ("The same for 4 hours", ""),
+        ["warn_range_24"] = ("The same for 24 hours", ""),
     };
 
     private static readonly (string Key, string Words)[] VolumeWords =
@@ -393,7 +400,7 @@ public sealed partial class ChartPane
             Make.Switch("1-click trading", why, _orders.OneClick, _ => { _sheet?.Hide(); _orders.ToggleOneClick(); }, enabled: _orders.CanSwitchOneClick, line: false),
             Make.Heading("Show on the chart"));
         AutomationProperties.SetName(sheet.Children[1], "Where Buy and Sell sits");
-        foreach (var kind in ChartView.Kinds)
+        foreach (var kind in ChartView.Kinds.Where(k => !ChartView.NeedsRange.Contains(k) || LocalEdgeAiService.RangeOn))
             sheet.Children.Add(Make.Switch(ShowWords[kind].Words, ShowWords[kind].Hint, View.Shows(kind), on => Change(View.Show(kind, on)), line: false));
         sheet.Children.Add(Make.Pick("Volume", VolumeWords, View.Volume, v => Change(View with { Volume = v }), 300));
         sheet.Children.Add(Make.Wrapped(Make.Button("Fit the price scale", Chart.FitPrices), Make.Button("Back to standard", () =>

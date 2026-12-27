@@ -201,8 +201,9 @@ pub fn route_local(
     free_margin: Option<f64>,
     account: Option<&super::engine_state::Snapshot>,
     quote_ms: Option<i64>,
+    range: Option<&Value>,
 ) -> LocalVerdict {
-    route_local_with_bars(site_url, hub_url, symbol, timeframe, prompt, equity, free_margin, None, account, quote_ms)
+    route_local_with_bars(site_url, hub_url, symbol, timeframe, prompt, equity, free_margin, None, account, quote_ms, range)
 }
 
 pub fn route_local_with_bars(
@@ -217,6 +218,8 @@ pub fn route_local_with_bars(
     account: Option<&super::engine_state::Snapshot>,
     // When this market's last price came, in milliseconds.
     quote_ms: Option<i64>,
+    // Where price is likely to end up, as the account's own engine answered.
+    range: Option<&Value>,
 ) -> LocalVerdict {
     let started = Instant::now();
     let sym = if symbol.trim().is_empty() {
@@ -334,7 +337,7 @@ pub fn route_local_with_bars(
 
     // What was asked, and the answer when there is no call: the same shared place for every app.
     let price_age = quote_ms.filter(|q| *q > 0).map(|q| (now_sec - q / 1_000).max(0));
-    let reply = shared_answer(prompt, &sym, &tf, &bars, equity, held.as_deref(), account, (now_sec, price_age));
+    let reply = shared_answer(prompt, &sym, &tf, &bars, equity, held.as_deref(), account, (now_sec, price_age), range);
     let intent = reply.as_ref().map(|r| text(r, "intent")).unwrap_or_else(|| "unclear".into());
     let intent = intent.as_str();
     let causal = compute_causal_levels(&bars);
@@ -440,6 +443,7 @@ fn shared_answer(
     account: Option<&super::engine_state::Snapshot>,
     // The time now and how long ago the last price came, in seconds.
     (now, price_age): (i64, Option<i64>),
+    range: Option<&Value>,
 ) -> Option<Value> {
     let risk = match equity {
         Some(e) if e < 1_000.0 => 0.5,
@@ -454,7 +458,17 @@ fn shared_answer(
     if let Some(a) = account {
         add_account(&mut ask, a);
     }
+    if let Some(r) = range.filter(|r| r["on"] == true) {
+        ask["ranges"] = r["ranges"].clone();
+        ask["missing"] = r["missing"].clone();
+    }
     call_edge(ask)
+}
+
+/// Whether the range may be shown at all.
+pub fn range_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| call_edge(json!({ "op": "price_range_on" })) == Some(json!(true)))
 }
 
 /// When this market's newest known price came: the broker's, or the public feed's.
@@ -638,10 +652,10 @@ mod tests {
     #[test]
     fn v92_intraday_gets_a_plain_no_from_the_shared_core() {
         let bars = candles(70, 900_000);
-        let said = shared_answer("Mark support and resistance", "XAUUSD", "M15", &bars, None, None, None, (0, None)).unwrap();
+        let said = shared_answer("Mark support and resistance", "XAUUSD", "M15", &bars, None, None, None, (0, None), None).unwrap();
         assert_eq!((text(&said, "intent").as_str(), said["lines"].as_array().unwrap().len()), ("support_resistance", 3));
         for nothing in ["", "hello", "tell me a joke"] {
-            let r = shared_answer(nothing, "XAUUSD", "M15", &bars, None, None, None, (0, None)).unwrap();
+            let r = shared_answer(nothing, "XAUUSD", "M15", &bars, None, None, None, (0, None), None).unwrap();
             assert_eq!(text(&r, "intent"), "unclear", "{nothing}");
             assert!(!text(&r, "answer").contains("XAUUSD"));
         }
@@ -660,7 +674,7 @@ mod tests {
         let bars = candles(70, 900_000);
         for l in &all {
             let now = 900_900 + l["hours_old"].as_i64().unwrap_or(0) * 3_600;
-            let r = shared_answer(l["ask"].as_str().unwrap(), "XAUUSD", "M15", &bars, Some(500.0), None, None, (now, None)).unwrap();
+            let r = shared_answer(l["ask"].as_str().unwrap(), "XAUUSD", "M15", &bars, Some(500.0), None, None, (now, None), None).unwrap();
             assert_eq!(text(&r, "intent"), l["intent"].as_str().unwrap(), "{l}");
             assert!(text(&r, "answer").contains(l["says"].as_str().unwrap()), "{l}: {r}");
         }
@@ -676,13 +690,22 @@ mod tests {
             today: Some(Today { start_equity: 1_000.0, loss_limit_pct: 2.0, loss_streak: 3, ..Today::default() }),
             ..Snapshot::default()
         };
-        let say = |q: &str| text(&shared_answer(q, "XAUUSD", "M15", &candles(70, 900_000), None, None, Some(&a), (900_900, Some(5))).unwrap(), "answer");
+        let say = |q: &str| text(&shared_answer(q, "XAUUSD", "M15", &candles(70, 900_000), None, None, Some(&a), (900_900, Some(5)), None).unwrap(), "answer");
         assert!(say("Should I close my trade?").starts_with("Your sell on XAUUSD from 1.05000 is at 12.50 GBP. That is up 0.5 times"), "{}", say("Should I close my trade?"));
         let feed = super::super::markets::Quote { updated_ms: 9_000, ..super::super::markets::Quote::new("XAUUSD", 1.0, 1.1) };
         assert_eq!(newest_quote_ms("XAUUSD", Some(&a), Some(feed)), Some(9_000));
         assert_eq!(newest_quote_ms("XAUUSD", None, None), None);
+        // The range the engine worked out is used, and only while it is on.
+        let r = json!({"on": true, "ranges": [{"symbol": "XAUUSD", "timeframe": "H1", "hours": 24, "price": 1.0, "at": 0, "half_50": 0.05, "half_80": 0.1, "half_95": 0.2, "crosses_close": false}], "missing": []});
+        let far = |on: bool| {
+            let mut r = r.clone();
+            r["on"] = json!(on);
+            text(&shared_answer("How far could gold move today?", "XAUUSD", "M15", &candles(70, 900_000), None, None, None, (900_900, None), Some(&r)).unwrap(), "answer")
+        };
+        assert!(far(true).contains("likely to end within 0.05000 of 1.00000"), "{}", far(true));
+        assert!(far(false).starts_with("There is no range"));
         // The candle is still open, but no price has come for two hours.
-        let quiet = shared_answer("What's the price?", "XAUUSD", "H4", &candles(70, 900_000), None, None, None, (907_300, Some(7_200))).unwrap();
+        let quiet = shared_answer("What's the price?", "XAUUSD", "H4", &candles(70, 900_000), None, None, None, (907_300, Some(7_200)), None).unwrap();
         assert!(text(&quiet, "answer").contains("about 2 hours ago"), "{quiet}");
         assert!(say("I lost three in a row").contains("lost 2.0% today and your limit is 2.0%"));
     }

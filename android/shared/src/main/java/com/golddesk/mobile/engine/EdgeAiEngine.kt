@@ -541,6 +541,16 @@ object EdgeAiEngine {
     /** What the shared core answers by itself: no model runs and nothing about taking a trade is said. */
     private val PLAIN = setOf("unclear", "price", "trend", "my_trades", "info")
 
+    /** The range from candles given here, switched on or not: for the test that every app gives the same numbers. */
+    suspend fun checkRange(symbol: String, timeframe: String, hours: Int, bars: List<BarInput>, nowSec: Long): com.golddesk.mobile.data.PriceRange =
+        json.decodeFromJsonElement(callRaw(buildJsonObject {
+            put("op", "price_range"); put("symbol", symbol); put("timeframe", timeframe); put("hours", hours)
+            put("bars", json.parseToJsonElement(json.encodeToString(bars))); put("now", nowSec); put("check", true)
+        }))
+
+    /** Whether the range may be shown at all. False where the native core cannot run. */
+    suspend fun rangeOn(): Boolean = runCatching { callRaw(buildJsonObject { put("op", "price_range_on") }).jsonPrimitive.booleanOrNull == true }.getOrDefault(false)
+
     /** The answer every app gives to a question, from the shared core. It never says buy or sell. */
     suspend fun answerQuestion(
         prompt: String,
@@ -553,11 +563,16 @@ object EdgeAiEngine {
         account: CoreState? = null,
         nowSec: Long = System.currentTimeMillis() / 1000L,
         priceAgeSec: Long? = null,
+        ranges: com.golddesk.mobile.data.PriceRanges? = null,
     ): Answer = json.decodeFromJsonElement(callRaw(buildJsonObject {
         put("op", "answer_question")
         put("now", nowSec)
         if (priceAgeSec != null) put("price_age_secs", priceAgeSec)
         account?.let { accountFacts(it).forEach { (name, fact) -> put(name, fact) } }
+        if (ranges != null && ranges.on) {
+            put("ranges", json.parseToJsonElement(json.encodeToString(ranges.ranges)))
+            put("missing", json.parseToJsonElement(json.encodeToString(ranges.missing)))
+        }
         put("prompt", prompt)
         put("symbol", symbol)
         put("timeframe", timeframe)
@@ -596,6 +611,7 @@ object EdgeAiEngine {
         freeMargin: Double? = null,
         priceAgeSec: Long? = null,
         account: CoreState? = null,
+        ranges: com.golddesk.mobile.data.PriceRanges? = null,
     ): LocalRoutedVerdict {
         val t0 = System.nanoTime()
         val nowSec = System.currentTimeMillis() / 1000L
@@ -604,7 +620,7 @@ object EdgeAiEngine {
         val track = if (tf == "D1" || tf == "W1" || tf == "MN1") "daily" else "intraday"
 
         // Answered without a model, or not answerable here. The shared core answers first; where it cannot run, this app's own words do.
-        val shared = runCatching { answerQuestion(prompt.trim(), sym, tf, bars, equity, null, null, account, nowSec, priceAgeSec) }.getOrNull()
+        val shared = runCatching { answerQuestion(prompt.trim(), sym, tf, bars, equity, null, null, account, nowSec, priceAgeSec, ranges) }.getOrNull()
         val plain = if (shared != null) shared.takeIf { it.intent in PLAIN }?.let { it.intent to it.answer }
         else plainAnswer(sym, tf, bars, prompt, nowSec, priceAgeSec)
         plain?.let { (asked, words) ->
@@ -745,7 +761,7 @@ object EdgeAiEngine {
         val calls = action == "BUY" || action == "SELL"
         // With no call to make, every app answers from the same shared place.
         val reply = runCatching {
-            answerQuestion(pTrim, sym, tf, bars, eq, maxSafe.takeIf { it > 0.0 }, held, account, nowSec, priceAgeSec)
+            answerQuestion(pTrim, sym, tf, bars, eq, maxSafe.takeIf { it > 0.0 }, held, account, nowSec, priceAgeSec, ranges)
         }.getOrNull()
         val intent = reply?.intent ?: classifyPromptIntent(pTrim)
         if (intent == "clear_drawings") {

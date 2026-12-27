@@ -76,7 +76,7 @@ public static class ChartSync
         if (saved.ContainsKey("chart_trade_bar")) view = view with { TradeBar = Text(saved, "chart_trade_bar") is { } bar && ChartView.TradeBarPlaces.Contains(bar) ? bar : "" };
         if (saved["chart_hidden"] is JsonArray hidden) view = view.WithHidden(Strings(hidden));
         if (saved["chart_show"] is JsonObject show)
-            view = ChartView.Kinds.Aggregate(view, (v, k) => v.Show(k, !(show[k] is JsonValue s && s.TryGetValue<bool>(out var yes) && !yes)));
+            view = ChartView.Kinds.Aggregate(view, (v, k) => v.Show(k, show[k] is JsonValue s && s.TryGetValue<bool>(out var yes) ? yes : !ChartView.OptIn.Contains(k)));
         var inPane = panes?.Select(Kind).Where(PaneStudies.ContainsKey) ?? mine.StudyKeys.Where(PaneStudies.ContainsKey);
         // The phone's time-at-price profile is not one of the studies.
         var onPrice = saved["rust_studies"] is JsonArray rust

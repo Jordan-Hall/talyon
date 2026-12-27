@@ -140,6 +140,8 @@ pub struct Input<'a> {
     pub notes: &'a [Note],
     pub day: Option<DayLevels>,
     pub compare: Option<(&'a str, &'a [Bar])>,
+    /// Where price is likely to end up, shaded under everything else.
+    pub ranges: &'a [super::price_range::PriceRange],
     pub pointer: Option<(f64, f64)>,
     /// The study box being moved, which shows its handles.
     pub held: Option<&'a str>,
@@ -365,6 +367,9 @@ impl Painter<'_> {
         };
         let scale = PriceScale::new(range, plot.h, i.view.log);
         self.s.scale = Some(scale);
+        self.s.shapes.push(Shape::Clip(plot));
+        self.likely(scale);
+        self.s.shapes.push(Shape::Unclip);
         self.grid(scale, from, to);
         self.s.shapes.push(Shape::Clip(plot));
         self.volume(scale, from, to);
@@ -398,6 +403,23 @@ impl Painter<'_> {
                 c.muted,
                 Align::Left,
             );
+        }
+    }
+
+    /// One quiet colour, painted first: it says nothing about up or down, and no label or line is ever behind it.
+    fn likely(&mut self, scale: PriceScale) {
+        let (i, plot) = (self.i, self.s.plot);
+        let Some(last) = i.bars.last().filter(|_| i.view.shows("range")) else {
+            return;
+        };
+        for (from, to, r) in super::price_range::boxes(i.ranges, i.tf) {
+            // The range starts as its last candle ends, which may be part of the way through this chart's candle.
+            let start = i.bars.len() as f64 - 1.0 + (r.at - last.time) as f64 / i.tf.max(1) as f64;
+            let (a, b) = (i.port.x_of(start + from, plot.w), i.port.x_of(start + to, plot.w));
+            for (half, alpha) in [(r.half_95, 0.07), (r.half_50, 0.10)] {
+                let top = scale.y(r.price + half);
+                self.fill(Rect::new(a, top, b - a, scale.y(r.price - half) - top), i.colours.muted, alpha);
+            }
         }
     }
 
@@ -1489,6 +1511,7 @@ mod tests {
         copied: Vec<Drawing>,
         held: Option<&'static str>,
         dark: bool,
+        ranges: Vec<super::super::price_range::PriceRange>,
     }
 
     impl World {
@@ -1507,6 +1530,7 @@ mod tests {
                 copied: Vec::new(),
                 held: None,
                 dark: true,
+                ranges: Vec::new(),
             }
         }
 
@@ -1535,6 +1559,7 @@ mod tests {
                     low_taken: false,
                 }),
                 compare: None,
+                ranges: &self.ranges,
                 pointer: Some((400.0, 200.0)),
                 held: self.held,
                 now: last.time + 176,
@@ -1542,6 +1567,19 @@ mod tests {
                 colours: colours(self.dark, Palette::ColourBlind),
             })
         }
+    }
+
+    #[test]
+    fn the_likely_range_is_painted_first_and_only_when_it_is_asked_for() {
+        let mut w = World::new(View::default());
+        let last = *w.bars.last().unwrap();
+        w.ranges = vec![super::super::price_range::PriceRange { hours: 1, at: last.time, price: last.close, half_50: 1.0, half_95: 3.0 }];
+        w.port.first -= 0.0;
+        let faint = |s: &Scene| s.shapes.iter().take(6).filter(|x| matches!(x, Shape::Fill { alpha, .. } if *alpha == 0.07 || *alpha == 0.10)).count();
+        assert_eq!(faint(&w.scene()), 0);
+        w.view.show("range", true);
+        // Ground, clip, the two shades, unclip: before the grid and every label.
+        assert_eq!(faint(&w.scene()), 2);
     }
 
     fn has(s: &Scene, words: &str) -> bool {
@@ -1734,6 +1772,7 @@ mod tests {
                 notes: &[],
                 day: None,
                 compare: None,
+                ranges: &[],
                 pointer: None,
                 held: None,
                 now: 0,

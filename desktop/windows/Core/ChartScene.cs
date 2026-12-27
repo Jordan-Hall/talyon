@@ -69,6 +69,8 @@ public sealed class ChartSceneInput
     public IReadOnlyList<DrawnStudy> Studies { get; init; } = Array.Empty<DrawnStudy>();
     /// <summary>Trades, orders, alerts and an order being drawn.</summary>
     public IReadOnlyList<ChartLine> Lines { get; init; } = Array.Empty<ChartLine>();
+    /// <summary>Where price is likely to end up, shaded under everything else.</summary>
+    public IReadOnlyList<PriceRange> Ranges { get; init; } = Array.Empty<PriceRange>();
     /// <summary>Whether the prices shown stretch to take in <see cref="Lines"/>, as when a past trade is looked at.</summary>
     public bool FitLines { get; init; }
     /// <summary>The live ask and bid, for their own two lines; null leaves them out.</summary>
@@ -228,6 +230,8 @@ public sealed class ChartScene
         var tagLine = font * 1.15;
         var tagTop = lastY - tagLine * 0.75;
         var tagHeight = countdown is null ? tagLine * 1.25 : tagLine * 2.25;
+
+        if (input.View.Shows("range")) BuildRange(scene, input);
 
         // Price grid and labels: round steps, a label every line and a half.
         var wanted = PriceAxis.WantedLabels(plotH, lineHeight);
@@ -554,6 +558,25 @@ public sealed class ChartScene
                             scene.Pills.Add(new ScenePill(ChartDrawings.FibLabel(level, price, digits), Math.Clamp(right, 0, w) - 4, ly, DrawingColour, false));
                     }
                     break;
+            }
+        }
+    }
+
+    /// <summary>One quiet colour, painted first: it says nothing about up or down, and no label or line is ever behind it.</summary>
+    private static void BuildRange(ChartScene scene, ChartSceneInput input)
+    {
+        foreach (var (from, to, r) in PriceRange.Boxes(input.Ranges, input.TimeframeSeconds))
+        {
+            // The range starts as its last candle ends, which may be part of the way through this chart's candle.
+            var last = input.Bars[^1];
+            var start = input.Bars.Count - 1 + (r.At - last.Time) / (double)Math.Max(1, input.TimeframeSeconds);
+            var left = Math.Max(0, input.Viewport.XOf(start + from, scene.PlotWidth));
+            var right = Math.Min(scene.PlotWidth, input.Viewport.XOf(start + to, scene.PlotWidth));
+            if (right <= left) continue;
+            foreach (var (half, alpha) in new[] { (r.Half95, 0.07), (r.Half50, 0.10) })
+            {
+                double top = Math.Max(0, scene.YOf(r.Price + half)), bottom = Math.Min(scene.PlotHeight, scene.YOf(r.Price - half));
+                if (bottom > top) scene.Rects.Add(new SceneRect(left, top, right - left, bottom - top, Argb.WithAlpha(input.Colours.Text, alpha)));
             }
         }
     }

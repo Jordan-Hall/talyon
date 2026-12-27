@@ -29,7 +29,7 @@ impl Style {
 }
 
 /// What can be switched off on a chart, by the names every app saves it under.
-pub const KINDS: [(&str, &str); 7] = [
+pub const KINDS: [(&str, &str); 14] = [
     ("trades", "My trades and orders"),
     ("alerts", "My alerts"),
     ("drawings", "My drawings"),
@@ -37,7 +37,18 @@ pub const KINDS: [(&str, &str); 7] = [
     ("grid", "Grid"),
     ("countdown", "Time left on the candle"),
     ("crosshair", "Crosshair"),
+    ("range", "Where price is likely to end up"),
+    ("warn_stuck", "Warn when a market has stopped moving"),
+    ("warn_shuts", "Warn when a market shuts soon"),
+    ("warn_tiny", "Warn when a stop is very close"),
+    ("warn_range", "Warn when a stop is closer than price usually ends after 1 hour"),
+    ("warn_range_4", "The same for 4 hours"),
+    ("warn_range_24", "The same for 24 hours"),
 ];
+/// Shown only when turned on: kept in `off` with a plus, so a view saved before they existed leaves them off.
+pub const OPT_IN: [&str; 5] = ["range", "warn_tiny", "warn_range", "warn_range_4", "warn_range_24"];
+/// Only where the range may be shown at all.
+pub const NEEDS_RANGE: [&str; 4] = ["range", "warn_range", "warn_range_4", "warn_range_24"];
 pub const TRADE_BAR: [(&str, &str); 3] = [
     ("top", "At the top"),
     ("bottom", "At the bottom"),
@@ -99,11 +110,20 @@ fn toggle(list: &mut Vec<String>, key: &str, on: bool) {
 
 impl View {
     pub fn shows(&self, kind: &str) -> bool {
-        !self.off.iter().any(|k| k == kind)
+        let kept = |word: &str| self.off.iter().any(|k| k == word);
+        if OPT_IN.contains(&kind) {
+            kept(&format!("+{kind}"))
+        } else {
+            !kept(kind)
+        }
     }
 
     pub fn show(&mut self, kind: &str, on: bool) {
-        toggle(&mut self.off, kind, !on);
+        if OPT_IN.contains(&kind) {
+            toggle(&mut self.off, &format!("+{kind}"), on);
+        } else {
+            toggle(&mut self.off, kind, !on);
+        }
     }
 
     pub fn is_hidden(&self, key: &str) -> bool {
@@ -206,7 +226,7 @@ impl View {
                 .unwrap_or_else(|| json!({})),
             off: words(v, "off")
                 .into_iter()
-                .filter(|k| KINDS.iter().any(|x| x.0 == k))
+                .filter(|k| KINDS.iter().any(|x| x.0 == k.trim_start_matches('+')))
                 .collect(),
         }
     }
@@ -502,6 +522,17 @@ mod tests {
         assert_eq!(v.drawn(), ["rsi"]);
         v.study("rsi", false);
         assert!(v.boxes.is_empty());
+    }
+
+    #[test]
+    fn the_range_and_the_noisier_warnings_are_off_until_asked_for() {
+        let mut v = View::default();
+        assert!(v.shows("grid") && v.shows("warn_shuts") && v.shows("warn_stuck"));
+        assert!(OPT_IN.iter().all(|k| !v.shows(k)));
+        v.show("range", true);
+        assert!(v.shows("range"));
+        v.show("range", false);
+        assert!(!v.shows("range") && v.off.is_empty());
     }
 
     #[test]

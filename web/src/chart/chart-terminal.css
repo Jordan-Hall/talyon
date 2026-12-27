@@ -1888,6 +1888,7 @@ a.uc-chip {
 }
 .uc-order-card.is-high { bottom: auto; top: 8px; }
 .uc-order-card p { margin: 8px 0 0; color: var(--muted); font-size: 0.8rem; }
+.uc-order-card .uc-order-warning { color: var(--text-muted, var(--text)); font-size: 0.85em; }
 .uc-order-card .uc-order-problem { color: var(--text); font-weight: 650; }
 .uc-order-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; margin-top: 8px; }
 .uc-order-fields label { display: grid; gap: 2px; color: var(--muted); font-size: 0.72rem; }

@@ -5,6 +5,8 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   allocateRiskOnDevice,
   answerQuestionOnDevice,
+  priceRangeOn,
+  priceRangeOnDevice,
   bootEdgeAi,
   chatTradeLmOnDevice,
   decideBarsOnDevice,
@@ -219,6 +221,26 @@ describe('actual shared Rust Edge AI v9.2 WASM + auto-boot loader', () => {
       expect([l.ask, r.intent]).toEqual([l.ask, l.intent]);
       expect(r.answer).toContain(l.says);
     }
+  });
+
+  it('gives the same range as the trainer for the same candles, and none while it is off', async () => {
+    const { cases } = JSON.parse(await readFile(new URL('../../../fixtures/price_range_cases.json', import.meta.url), 'utf8')) as {
+      cases: { symbol: string; timeframe: string; now: number; want: [number, number, number, number, boolean][]; bars: number[][] }[];
+    };
+    const on = await priceRangeOn();
+    let same = 0;
+    for (const c of cases) {
+      const bars = c.bars.map(([time, open, high, low, close, volume]) => ({ time: time!, open: open!, high: high!, low: low!, close: close!, volume: volume! }));
+      for (const [hours, half50, half80, half95, crosses] of c.want) {
+        if (!((c.timeframe === 'M15' && hours < 24) || (c.timeframe === 'H1' && hours === 24)) || (crosses && hours < 24)) continue;
+        const ask = { symbol: c.symbol, timeframe: c.timeframe, hours, bars, now: c.now };
+        const r = await priceRangeOnDevice({ ...ask, check: true });
+        for (const [got, want] of [[r.half_50, half50], [r.half_80, half80], [r.half_95, half95]] as const) expect(Math.abs(got / want - 1)).toBeLessThan(1e-6);
+        if (!on) await expect(priceRangeOnDevice(ask)).rejects.toThrow('no range for this market here');
+        same++;
+      }
+    }
+    expect(same).toBeGreaterThan(20);
   });
 
   it('answers about closing a trade from the trade itself', async () => {

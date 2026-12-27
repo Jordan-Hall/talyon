@@ -9,6 +9,7 @@
  * and verified `/models/markets/<SYM>.json` with persistent CacheStorage + IndexedDB offline caching
  * so Browser & Mobile WebView users get instant offline Edge AI with ZERO external API keys.
  */
+import type { PriceRange } from '../chart/priceRange';
 import type { AiPromptIntent } from '../api/ai';
 import { Problem } from '../api/http';
 import { loadExecutionPolicy } from './policy';
@@ -740,6 +741,18 @@ export interface EdgeAnswer {
   lines: { id: string; price: number; label: string; color: string; dashed: boolean }[];
 }
 
+/** Whether the range may be shown at all. */
+export function priceRangeOn(): Promise<boolean> {
+  return callEdgeAi<boolean>({ op: 'price_range_on' });
+}
+
+/** The range from candles given here. `check` answers while it is off, for the test that every app gives the same numbers. */
+export function priceRangeOnDevice(ask: {
+  symbol: string; timeframe: string; hours: number; bars: EdgeAiBar[]; now: number; price_age_secs?: number | null; check?: boolean;
+}): Promise<PriceRange> {
+  return callEdgeAi<PriceRange>({ op: 'price_range', ...ask });
+}
+
 /** The answer every app gives to a question, from the shared core. It never says buy or sell. */
 export function answerQuestionOnDevice(question: {
   prompt: string;
@@ -755,6 +768,9 @@ export function answerQuestionOnDevice(question: {
   /** The time now in seconds, and how long ago the last price came when that is known. */
   now?: number;
   price_age_secs?: number | null;
+  /** Where price is likely to end up, and the times there is no range for. */
+  ranges?: PriceRange[];
+  missing?: { hours: number; why: string }[];
 }): Promise<EdgeAnswer> {
   return callEdgeAi<EdgeAnswer>({ op: 'answer_question', now: Math.floor(Date.now() / 1000), ...question });
 }

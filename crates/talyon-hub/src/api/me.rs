@@ -748,6 +748,8 @@ async fn fetch_standalone_public_bars(
         let pages = match tf {
             "M30" => 2,
             "H4" => 4,
+            // One page is 300 with the candle still being drawn, so 300 finished ones need a second.
+            _ if count >= 300 => 2,
             _ => 1,
         };
         let mut rows: Vec<Vec<f64>> = Vec::new();

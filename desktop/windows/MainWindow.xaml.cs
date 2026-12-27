@@ -368,8 +368,17 @@ public sealed partial class MainWindow : Window
                         && Chart.LoadedBars.Count >= 60
                         ? Chart.LoadedBars
                         : null;
+                    // The range comes from the account's own broker, or not at all.
+                    System.Text.Json.Nodes.JsonNode? ranges = null;
+                    if (DesktopSession.Account.Now is { } trading)
+                        try
+                        {
+                            var said = await DesktopSession.Account.AskAsync(trading, HttpMethod.Get, $"/price-range?symbol={Uri.EscapeDataString(activeSym)}");
+                            if (said.Status is >= 200 and < 300) ranges = System.Text.Json.Nodes.JsonNode.Parse(said.Body);
+                        }
+                        catch (Exception) { /* The answer says there is none. */ }
                     var local = await LocalEdgeAiService.RouteLocalAsync(activeSym, tf, q, snap, preloadedBars: chartBars,
-                        chartQuoteMs: activeSym.Equals(Chart.Symbol, StringComparison.OrdinalIgnoreCase) ? Chart.LatestQuote?.UpdatedMs : null);
+                        chartQuoteMs: activeSym.Equals(Chart.Symbol, StringComparison.OrdinalIgnoreCase) ? Chart.LatestQuote?.UpdatedMs : null, ranges: ranges);
                     ApplyLocalAiChartActions(local.Symbol, local.ChartActions);
                     var glyph = local.Action == "BUY" ? "▲ BUY" : local.Action == "SELL" ? "▼ SELL" : "No buy or sell call";
                     output.Children.Clear();

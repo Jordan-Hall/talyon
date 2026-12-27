@@ -201,6 +201,29 @@ fn read(on: &Trading, t: &T) -> (Option<Draft>, Option<String>) {
     (Some(d), why)
 }
 
+/// One quiet line when the stop may not hold. It only tells: the order works the same without it. Asked again when the
+/// market or the stop changes, not with every price.
+fn look_at_stop(on: &Trading, symbol: &str, distance: f64, line: &gtk::Label, asked: &Rc<RefCell<String>>) {
+    let step = if distance > 0.0 { 10f64.powf(distance.log10().floor() - 1.0) } else { 1.0 };
+    let wanted = format!("{}|{symbol}|{}|{step}", on.account.id, (distance / step).round());
+    if *asked.borrow() == wanted {
+        return;
+    }
+    asked.replace(wanted.clone());
+    let (d, on, path) = (app_desk(), on.clone(), crate::core::price_range::stop_path(symbol, distance));
+    let (line, asked) = (line.downgrade(), asked.clone());
+    work(
+        move || d.0.core(&on, "GET", &path, None).unwrap_or_default(),
+        move |v| {
+            let Some(line) = line.upgrade().filter(|_| *asked.borrow() == wanted) else { return };
+            let view = app().state.borrow().panes[0].view.clone();
+            let said = crate::core::price_range::first_warning(&v, &view);
+            line.set_visible(!said.is_empty());
+            line.set_text(&if said.is_empty() { said } else { format!("▲ {said}") });
+        },
+    );
+}
+
 fn sums(on: &Trading, d: &Draft) -> String {
     let Some(spec) = on.state.specs.get(&d.symbol) else {
         return String::new();
@@ -492,6 +515,8 @@ fn draw(host: &gtk::Box, t: &Rc<RefCell<T>>) {
 
     let (words, wrong) = (text(""), text(""));
     wrong.add_css_class("problem");
+    let warning = super::kit::quiet("");
+    warning.set_visible(false);
     let one = orders::one_click(&on.account.id);
     let kind_words = if now.kind == Kind::Market {
         String::new()
@@ -514,12 +539,14 @@ fn draw(host: &gtk::Box, t: &Rc<RefCell<T>>) {
     let t2 = t.clone();
     send.connect_clicked(move |b| review(b, &t2, one));
     c.append(&words);
+    c.append(&warning);
     c.append(&wrong);
     c.append(&wrapped(&[&send]));
     drop(now);
 
     let show: Rc<dyn Fn()> = {
         let (t, words, wrong, send) = (t.clone(), words.clone(), wrong.clone(), send.downgrade());
+        let (warning, asked) = (warning.clone(), Rc::new(RefCell::new(String::new())));
         Rc::new(move || {
             let (Some(on), Some(send)) = (app().desk.now(), send.upgrade()) else {
                 return;
@@ -537,6 +564,12 @@ fn draw(host: &gtk::Box, t: &Rc<RefCell<T>>) {
                 )
             }));
             let (d, why) = read(&on, &t);
+            if let Some(d) = d.as_ref() {
+                let entry = q.as_ref().map_or(0.0, |q| d.entry_at(q));
+                if entry > 0.0 {
+                    look_at_stop(&on, &d.symbol, if d.sl > 0.0 { (entry - d.sl).abs() } else { 0.0 }, &warning, &asked);
+                }
+            }
             words.set_text(&d.map_or(String::new(), |d| sums(&on, &d)));
             // A price box nobody has typed in yet is not a mistake.
             let yet = t.kind != Kind::Market

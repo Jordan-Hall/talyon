@@ -366,6 +366,7 @@ internal sealed partial class TicketPage : Page
     private readonly WaitingCard _waiting = new();
     private readonly StackPanel _form = new() { Spacing = 14 };
     private readonly TextBlock _sums = Make.Text("");
+    private readonly StopWarningLine _warning = new();
     private readonly TextBlock _problem = Make.Text("");
     private readonly TextBlock _bid = Make.Text("—", "KRowTitle"), _ask = Make.Text("—", "KRowTitle"), _spread = Make.Text("", "KReason");
     private Button? _send;
@@ -451,7 +452,7 @@ internal sealed partial class TicketPage : Page
             Make.Wrapped(Make.Pick("Size by", new[] { ("lots", "Lots"), ("cash", "Cash at risk"), ("percent", "Percent of equity") }, _mode, v => { _mode = v; _size = v == "lots" ? spec.VolumeMin : v == "percent" ? 1 : double.NaN; Live(); }), size),
             Make.Wrapped(quick.Select(v => (UIElement?)Make.Button(_mode == "percent" ? $"{OrderDraft.Plain(v)}%" : OrderDraft.Plain(v), () => { _size = v; size.Set(v); Live(); })).ToArray()),
             Make.Wrapped(Level("Stop (optional)", _sl, v => _sl = v), Level("Target (optional)", _tp, v => _tp = v)),
-            _sums, _problem, Make.Wrapped(_send)));
+            _sums, _warning.Text, _problem, Make.Wrapped(_send)));
     }
 
     private (OrderDraft Draft, string? Problem, double Risk) Read(Trading on)
@@ -484,6 +485,7 @@ internal sealed partial class TicketPage : Page
         if (d.Tp > 0 && d.MoneyAt(d.Tp, q, spec) is { } gain) words.Add($"At the target: {Money.Words(gain, on.State.Currency)}.");
         if (d.Sl > 0 && d.Tp > 0 && entry > 0 && Math.Abs(entry - d.Sl) > 0) words.Add($"Reward to risk {Math.Abs(d.Tp - entry) / Math.Abs(entry - d.Sl):0.00} to 1.");
         _sums.Text = string.Join(' ', words.Where(w => w.Length > 0));
+        if (entry > 0 && double.IsFinite(d.Sl)) _warning.Look(on, _symbol, d.Sl > 0 ? Math.Abs(entry - d.Sl) : 0);
         // A price box nobody has typed in yet is not a mistake.
         var yet = on.State.Armed && on.State.TransportUp && !on.Account.ViewOnly && _kind != "market" && ((!(_price > 0) && !_priceTouched) || (_kind == "stop_limit" && !(_limit > 0) && !_limitTouched));
         _problem.Text = problem is null ? "" : yet ? _price > 0 ? "Enter the limit price to go on." : "Enter the price to go on." : $"▲ {problem}";

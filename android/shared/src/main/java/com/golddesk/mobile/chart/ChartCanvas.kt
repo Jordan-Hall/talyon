@@ -472,6 +472,8 @@ fun ChartCanvas(
         drawGrid(st, textPaint, timeFmt, dayFmt, secFmt, model.spec.digits, lastPrice, model.shows(ChartShown.GRID))
         clipRect(right = st.plotWidth, bottom = st.plotHeight) {
             drawPineBackground(model)
+            // Under everything else, so no label, line or X is ever behind it.
+            if (model.shows(ChartShown.RANGE)) drawPriceRange(model)
             drawDockedVolume(model)
             underlay?.invoke(this)
             drawPriceSeries(model)
@@ -899,6 +901,30 @@ private fun DrawScope.drawDerivedBars(model: ChartModel, bars: List<OhlcBar>) {
     drawPath(downWicks, DownColor, style = Stroke(1f))
     drawPath(upBodies, UpColor)
     drawPath(downBodies, DownColor)
+}
+
+/** The boxes of the shaded range in candles from its start: (from, to, half height), each time only where the shorter one has ended. */
+internal fun rangeBoxes(ranges: List<com.golddesk.mobile.data.PriceRange>, barSeconds: Long): List<Triple<Double, Double, com.golddesk.mobile.data.PriceRange>> {
+    var from = 0.0
+    return ranges.sortedBy { it.hours }.map { r ->
+        val to = r.hours * 3_600.0 / barSeconds.coerceAtLeast(1)
+        Triple(from, to, r).also { from = to }
+    }
+}
+
+private fun DrawScope.drawPriceRange(model: ChartModel) {
+    val st = model.state
+    for ((from, to, r) in rangeBoxes(model.ranges, model.series.tfSeconds)) {
+        val start = st.xOfTime(r.at)
+        val left = start + (from * st.barWidthPx).toFloat()
+        val right = start + (to * st.barWidthPx).toFloat().coerceAtLeast(2f)
+        if (right < 0f || left > st.plotWidth) continue
+        // One quiet colour: it says nothing about up or down.
+        for ((half, alpha) in listOf(r.half95 to 0.07f, r.half50 to 0.10f)) {
+            val top = st.yOf(r.price + half)
+            drawRect(AxisText.copy(alpha = alpha), Offset(left, top), androidx.compose.ui.geometry.Size(right - left, st.yOf(r.price - half) - top))
+        }
+    }
 }
 
 private fun DrawScope.drawPineBackground(model: ChartModel) {

@@ -203,7 +203,7 @@ pub fn read_view(saved: &Value, mine: &View) -> View {
     }
     if let Some(show) = saved["chart_show"].as_object() {
         for (k, _) in KINDS {
-            v.show(k, show.get(k).and_then(Value::as_bool) != Some(false));
+            v.show(k, show.get(k).and_then(Value::as_bool).unwrap_or(!super::chart_view::OPT_IN.contains(&k)));
         }
     }
     let style = saved["chart_style"].as_str();

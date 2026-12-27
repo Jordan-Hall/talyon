@@ -1,0 +1,36 @@
+using System.Text.Json.Nodes;
+
+namespace Kedge.Desktop.Windows.Core;
+
+/// <summary>Where price is likely to end up after some hours the market is open (gd-core price_range.rs). On the way it goes further.</summary>
+public sealed record PriceRange(int Hours, long At, double Price, double Half50, double Half95)
+{
+    /// <summary>The ranges in the engine's answer; none when it is off or could not say.</summary>
+    public static IReadOnlyList<PriceRange> Read(JsonNode? answer) =>
+        !J.B(answer, "on") ? Array.Empty<PriceRange>() : J.List(answer, "ranges")
+            .Select(r => new PriceRange((int)J.L(r, "hours"), J.L(r, "at"), J.D(r, "price"), J.D(r, "half_50"), J.D(r, "half_95")))
+            .Where(r => r.Hours > 0 && r.Price > 0 && r.Half50 > 0 && r.Half95 >= r.Half50).OrderBy(r => r.Hours).ToList();
+
+    /// <summary>Each range in candles from its start, only where the shorter one has ended.</summary>
+    public static IEnumerable<(double From, double To, PriceRange Range)> Boxes(IReadOnlyList<PriceRange> ranges, long candleSeconds)
+    {
+        var from = 0.0;
+        foreach (var r in ranges.OrderBy(r => r.Hours))
+        {
+            var to = r.Hours * 3600.0 / Math.Max(1, candleSeconds);
+            yield return (from, to, r);
+            from = to;
+        }
+    }
+}
+
+/// <summary>A plain warning beside a stop (gd-core stop_warning.rs). It never holds an order back.</summary>
+public static class StopWarning
+{
+    public static string Path(string symbol, double distance) =>
+        FormattableString.Invariant($"/stop-check?symbol={Uri.EscapeDataString(symbol)}{(distance > 0 ? $"&stop={distance}" : "")}");
+
+    /// <summary>The one line a ticket shows: the most serious the person has not turned off.</summary>
+    public static string First(JsonNode? answer, ChartView view) =>
+        J.List(answer, "warnings").Where(w => view.Shows("warn_" + J.S(w, "id"))).Select(w => J.S(w, "text")).FirstOrDefault(t => t.Length > 0) ?? "";
+}

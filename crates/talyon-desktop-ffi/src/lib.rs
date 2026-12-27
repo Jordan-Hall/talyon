@@ -1772,6 +1772,35 @@ mod tests {
         }
     }
 
+    /// The same candles give Windows the trainer's numbers too (fixtures/price_range_cases.json).
+    #[test]
+    fn the_likely_range_is_the_same_through_the_windows_door() {
+        let file: serde_json::Value = serde_json::from_str(include_str!("../../../fixtures/price_range_cases.json")).unwrap();
+        let mut same = 0;
+        for c in file["cases"].as_array().unwrap() {
+            let bars: Vec<_> = c["bars"].as_array().unwrap().iter().map(|b| serde_json::json!({"time": b[0], "open": b[1], "high": b[2], "low": b[3], "close": b[4], "volume": b[5]})).collect();
+            for w in c["want"].as_array().unwrap() {
+                let hours = w[0].as_i64().unwrap();
+                let used = matches!((c["timeframe"].as_str().unwrap(), hours), ("M15", 1 | 4) | ("H1", 24));
+                if !used || (hours < 24 && w[4] == true) {
+                    continue;
+                }
+                let ask = serde_json::json!({"op": "price_range", "symbol": c["symbol"], "timeframe": c["timeframe"], "hours": hours, "bars": bars, "now": c["now"], "check": true});
+                let text = CString::new(ask.to_string()).unwrap();
+                let out = gd_edge_ai(text.as_ptr());
+                let said = unsafe { CStr::from_ptr(out) }.to_str().unwrap().to_owned();
+                gd_desktop_string_free(out);
+                let r: serde_json::Value = serde_json::from_str(&said).unwrap();
+                for (name, i) in [("half_50", 1), ("half_80", 2), ("half_95", 3)] {
+                    let gap = r["result"][name].as_f64().unwrap() / w[i].as_f64().unwrap() - 1.0;
+                    assert!(gap.abs() < 1e-6, "{} {hours}h {name}", c["symbol"]);
+                }
+                same += 1;
+            }
+        }
+        assert!(same > 20, "{same}");
+    }
+
     #[test]
     fn direct_instanced_quads_and_inprocess_demo_host_work_end_to_end() {
         let _only = ONE_HOST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());

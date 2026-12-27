@@ -21,6 +21,15 @@ object ChartShown {
     const val GRID = "grid"
     const val COUNTDOWN = "countdown"
     const val CROSSHAIR = "crosshair"
+    /** Where price is likely to end up. Off until it is asked for. */
+    const val RANGE = "range"
+    /** "warn_" and the engine's name for the warning. */
+    const val WARN = "warn_"
+
+    /** Shown only when turned on. The rest are shown unless turned off. */
+    val OPT_IN: Set<String> = setOf(RANGE, "warn_tiny", "warn_range", "warn_range_4", "warn_range_24")
+    /** Only where the range may be shown at all. */
+    val NEEDS_RANGE: Set<String> = setOf(RANGE, "warn_range", "warn_range_4", "warn_range_24")
 
     /** Each switch as the Layout sheet names it, and what it is about where the name alone does not say. */
     val WORDS: List<Triple<String, String, String?>> = listOf(
@@ -33,22 +42,31 @@ object ChartShown {
         Triple(GRID, "Grid", null),
         Triple(COUNTDOWN, "Time left on the candle", null),
         Triple(CROSSHAIR, "Crosshair", null),
+        Triple(RANGE, "Where price is likely to end up", "Shaded behind the candles for the next 1, 4 and 24 hours the market is open. It can go further on the way"),
+        Triple("warn_stuck", "Warn when a market has stopped moving", "On the order ticket. It never holds an order back"),
+        Triple("warn_shuts", "Warn when a market shuts soon", "Where it has opened again further away than your stop before"),
+        Triple("warn_tiny", "Warn when a stop is very close", null),
+        Triple("warn_range", "Warn when a stop is closer than price usually ends after 1 hour", null),
+        Triple("warn_range_4", "The same for 4 hours", null),
+        Triple("warn_range_24", "The same for 24 hours", null),
     )
     val ALL: List<String> = WORDS.map { it.first }
 
     private fun saved(raw: String): JsonObject =
         (runCatching { Json.parseToJsonElement(raw) }.getOrNull() as? JsonObject) ?: JsonObject(emptyMap())
 
-    /** The names that are turned off. */
-    fun off(raw: String): Set<String> =
-        ALL.filter { (saved(raw)[it] as? JsonPrimitive)?.takeIf { v -> !v.isString }?.booleanOrNull == false }.toSet()
+    /** The names that are not shown: turned off, or never turned on. */
+    fun off(raw: String): Set<String> {
+        val all = saved(raw)
+        return ALL.filter { ((all[it] as? JsonPrimitive)?.takeIf { v -> !v.isString }?.booleanOrNull ?: (it !in OPT_IN)).not() }.toSet()
+    }
 
     /** [raw] with one switch flipped and every other entry as it was. */
     fun with(raw: String, key: String, shown: Boolean): String =
         JsonObject(saved(raw) + (key to JsonPrimitive(shown))).toString()
 
-    /** [raw] with everything this app can turn off shown again. */
-    fun allShown(raw: String): String = off(raw).fold(raw) { all, key -> with(all, key, true) }
+    /** [raw] with everything as it starts: shown, and what has to be asked for off. */
+    fun allShown(raw: String): String = ALL.filter { (it in off(raw)) != (it in OPT_IN) }.fold(raw) { all, key -> with(all, key, key !in OPT_IN) }
 }
 
 /**

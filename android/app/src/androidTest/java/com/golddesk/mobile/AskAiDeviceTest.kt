@@ -59,4 +59,26 @@ class AskAiDeviceTest {
         assertTrue(old, "about 12 hours ago" in old && "was at 10.00 USD" in old)
         for (words in listOf("What's the price?", "What's the trend?", "Mark support and resistance")) assertTrue("about 12 hours ago" in ask(words, 43_200L).answer)
     }
+
+    /** The same made-up candles give the phone the trainer's numbers too (fixtures/price_range_cases.json, in the debug app). */
+    @Test fun theLikelyRangeIsTheSameOnAPhone() = runBlocking {
+        val file = kotlinx.serialization.json.Json.parseToJsonElement(context.assets.open("price_range_cases.json").bufferedReader().use { it.readText() }) as kotlinx.serialization.json.JsonObject
+        fun n(e: kotlinx.serialization.json.JsonElement) = (e as kotlinx.serialization.json.JsonPrimitive).content
+        var same = 0
+        for (case in file["cases"] as kotlinx.serialization.json.JsonArray) {
+            val c = case as kotlinx.serialization.json.JsonObject
+            val tf = n(c["timeframe"]!!)
+            val bars = (c["bars"] as kotlinx.serialization.json.JsonArray).map { b -> (b as kotlinx.serialization.json.JsonArray).map { n(it).toDouble() } }
+                .map { EdgeAiEngine.BarInput(it[0].toLong(), it[1], it[2], it[3], it[4], it[5]) }
+            for (want in c["want"] as kotlinx.serialization.json.JsonArray) {
+                val w = (want as kotlinx.serialization.json.JsonArray).map { n(it) }
+                val hours = w[0].toInt()
+                if (!(tf == "M15" && hours < 24 || tf == "H1" && hours == 24) || hours < 24 && w[4] == "true") continue
+                val r = EdgeAiEngine.checkRange(n(c["symbol"]!!), tf, hours, bars, n(c["now"]!!).toLong())
+                for ((got, i) in listOf(r.half50 to 1, r.half80 to 2, r.half95 to 3)) assertEquals("$tf $hours", 1.0, got / w[i].toDouble(), 1e-6)
+                same++
+            }
+        }
+        assertTrue("$same", same > 20)
+    }
 }

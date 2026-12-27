@@ -101,6 +101,25 @@ fn price_age(hub: &crate::hub::Hub, symbol: &str, now_ms: i64) -> Option<f64> {
     Some((now_ms - q.at_ms).max(0) as f64 / 1000.0)
 }
 
+/// Where price is likely to end up. The hub has nobody's broker, and its free prices for other markets are not what the
+/// range was made from (gold from a token, indexes on the half hour): only Bitcoin and Ether, from their exchange.
+async fn ranges_here(hub: &crate::hub::Hub, symbol: &str, now_ms: i64) -> (Vec<talyon_core::price_range::PriceRange>, Vec<talyon_core::ask::NoRange>) {
+    use talyon_core::price_range;
+    let (mut ranges, mut missing) = (Vec::new(), Vec::new());
+    if !price_range::on() || !matches!(symbol, "BTCUSD" | "ETHUSD") {
+        return (ranges, missing);
+    }
+    let (m15, h1) = tokio::join!(fetch_bars_for_ai(hub, symbol, "M15", 320), fetch_bars_for_ai(hub, symbol, "H1", 320));
+    for (hours, tf) in price_range::HOURS {
+        let bars = if tf == "M15" { &m15 } else { &h1 };
+        match price_range::range(symbol, tf, hours, bars, now_ms / 1000, price_age(hub, symbol, now_ms)) {
+            Ok(r) => ranges.push(r),
+            Err(why) => missing.push(talyon_core::ask::NoRange { hours, why }),
+        }
+    }
+    (ranges, missing)
+}
+
 fn tf_secs(tf: &str) -> i64 {
     match tf {
         "M1" => 60,
@@ -368,6 +387,7 @@ pub async fn ask(
         let (near, says) = next_news(&hub, s, now_ms);
         question.news = says;
         question.price_age_secs = price_age(&hub, s, now_ms);
+        (question.ranges, question.missing) = ranges_here(&hub, s, now_ms).await;
         question.held = no_price_now(&bars, tf, live, now_ms).or(near).or(question.held);
         decision = Some(decide_now(&hub, s, mode, tf, &bars, &cfg, now_ms, false));
     }
@@ -888,6 +908,7 @@ pub async fn route(
     });
 
     let closed = closed_bars(&bars, tf, now_ms);
+    let (ranges, missing) = ranges_here(&hub, &sym, now_ms).await;
     let payload = with_hub_edge(&dir, |bundle| {
         let native_model = bundle.markets.get(&sym);
         let peer_model = verified_zero_shot_peer(&sym).and_then(|p| bundle.markets.get(p));
@@ -1036,6 +1057,8 @@ pub async fn route(
                 limits: own_limits(req.discipline.as_ref()),
                 now: Some(now_ms / 1000),
                 price_age_secs: price_age(&hub, &sym, now_ms),
+                ranges: ranges.clone(),
+                missing: missing.clone(),
                 ..Default::default()
             },
             &bars,

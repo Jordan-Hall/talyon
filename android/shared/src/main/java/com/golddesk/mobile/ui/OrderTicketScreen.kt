@@ -922,6 +922,8 @@ fun OrderTicketScreen(
                     )
                 }
 
+                StopWarningLine(session, symbol, if (plan.stopPrice > 0 && plan.entryPrice > 0) abs(plan.entryPrice - plan.stopPrice) else null)
+
                 val canAct = armed && session.connected && plan.error == null && !submitting && plan.lots > 0.0
                 val actionLabel = "${if (isBuy) "Buy" else "Sell"} ${String.format(Locale.UK, "%.2f", plan.lots)} $symbol at ${fmtP(plan.entryPrice)}"
 

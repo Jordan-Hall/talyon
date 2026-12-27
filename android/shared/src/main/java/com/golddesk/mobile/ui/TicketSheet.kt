@@ -334,6 +334,7 @@ fun TicketSheet(
                 Hint(PartialLines.NOTE)
             }
         }
+        StopWarningLine(session, symbol, if (slPrice > 0 && entry > 0) kotlin.math.abs(entry - slPrice) else null)
         for (shown in TicketRuleLines.shown(ruleLines)) {
             Text(shown.words, style = MaterialTheme.typography.bodySmall, color = if (shown.blocking) WarnAmber else MaterialTheme.colorScheme.onSurfaceVariant)
         }

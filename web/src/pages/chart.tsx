@@ -26,6 +26,7 @@ import type { Bar } from "../api/types";
 import { cleanBars, type BarSource, type Timeframe } from "../chart/bars";
 import { evalFormulaBars, formulaSymbols, isFormulaExpression, parseFormula } from "../chart/formula";
 import type { ChartOrders } from "../chart/OrderOnChart";
+import { NO_RANGES, readRanges, type PriceRanges } from "../chart/priceRange";
 import { deliverOrder, type OrderIntentHeld, type OrderOutcome } from "../trading/deliver";
 import { stopRuleFor, stopRules, type StopRule } from "../trading/rules";
 import { intentKey, pendingIntent } from "../trading/intent";
@@ -685,6 +686,7 @@ export function ChartPage() {
   );
   const bars = liveBars ?? (chartBars.state === "ready" ? chartBars.value : []);
 
+  const likelyNow = useRef<PriceRanges>(NO_RANGES);
   // When the last price came. The price itself is dropped once it is old, so its time is kept here.
   const quoteMs = useRef<{ symbol: string; at: number }>({ symbol: "", at: 0 });
   const newestQuote = Math.max(coreState?.quotes[symbol]?.time_ms ?? 0, publicQuote?.symbol.toUpperCase() === symbol.toUpperCase() ? publicQuote.updated_ms : 0);
@@ -705,6 +707,7 @@ export function ChartPage() {
         volume: b.volume ?? 0,
       })),
       quoteMs: () => quoteMs.current.at || null,
+      ranges: () => likelyNow.current,
     });
   }, [symbol, timeframe, bars]);
   useEffect(() => () => publishActiveChartContext(null), []);
@@ -957,6 +960,23 @@ export function ChartPage() {
       window.removeEventListener("focus", load);
     };
   }, [ruleLogin, trading, desk]);
+  // Only the account's own broker's candles say where price is likely to end up: without an engine there is no range here.
+  const askEngine = useCallback((path: string) => trading.core(path, unknownValue), [trading]);
+  const [likely, setLikely] = useState<PriceRanges>(NO_RANGES);
+  useEffect(() => {
+    setLikely(NO_RANGES);
+    if (!connectedHere) return;
+    let alive = true;
+    const load = () => void askEngine(`/price-range?symbol=${encodeURIComponent(symbol)}`).then((a) => alive && setLikely(readRanges(a)), () => undefined);
+    load();
+    // It moves with each finished 15-minute candle.
+    const again = window.setInterval(load, 5 * 60_000);
+    return () => {
+      alive = false;
+      window.clearInterval(again);
+    };
+  }, [connectedHere, askEngine, symbol]);
+  likelyNow.current = likely;
   const orders = useMemo<ChartOrders | undefined>(() => {
     const spec = coreState?.specs[symbol];
     if (!connectedHere || !coreState || !spec) return undefined;
@@ -993,6 +1013,7 @@ export function ChartPage() {
         // The hub takes an order with no stop here only. The trader's own rules are checked on both.
         return sendOrder({ kind: "order", endpoint: command.sl === 0 ? "/one-click" : "/mutate", request: { client_mutation_id: `web-chart:${crypto.randomUUID()}`, command } });
       },
+      ask: askEngine,
       check: async () => {
         const held = pendingIntent(orderKey);
         return held?.kind === "order" ? sendOrder(held) : { state: "refused", words: "Nothing is waiting." };
@@ -1384,6 +1405,7 @@ export function ChartPage() {
       empty={bars.length > 0 || chartBars.state === "loading" ? null : { words: chartBars.state === "failed" ? `The candles for ${symbol} did not load.` : `There are no candles for ${symbol} on this timeframe.`, retry: reloadBars }}
       liveLabel={brokerPrices ? brokerLabel : publicQuote ? publicQuote.note || "Live market price" : undefined}
       liveQuote={liveQuote}
+      likely={likely}
       liveTrades={liveTrades}
       atmTemplates={workspace.atmTemplates}
       activeAtmId={workspace.activeAtmId}

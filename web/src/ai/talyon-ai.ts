@@ -24,7 +24,10 @@ import {
   type EdgeAiBar,
   type EdgeAiBootReport,
   type EdgeV9Track,
+  priceRangeOn,
+  priceRangeOnDevice,
 } from "../wasm/edge-ai";
+import { NO_RANGES, type PriceRanges } from "../chart/priceRange";
 
 export const AI_DISCLAIMER =
   "AI analysis is educational and probabilistic, not financial advice. Always verify stops, sizing, and broker margin before trading.";
@@ -35,6 +38,8 @@ export interface ActiveChartContext {
   bars: EdgeAiBar[];
   /** When the chart's last price came, in milliseconds. Null when only the candles are known. */
   quoteMs?: () => number | null;
+  /** Where price is likely to end up, from the account's own broker. */
+  ranges?: () => PriceRanges;
 }
 
 export interface OpenFloatingAiRequest {
@@ -72,9 +77,31 @@ export function publishActiveChartContext(ctx: ActiveChartContext | null): void 
         timeframe: ctx.timeframe.trim().toUpperCase(),
         bars: ctx.bars,
         ...(ctx.quoteMs ? { quoteMs: ctx.quoteMs } : {}),
+        ...(ctx.ranges ? { ranges: ctx.ranges } : {}),
       }
     : null;
   for (const fn of chartContextListeners) fn(currentChartContext);
+}
+
+/**
+ * Where price is likely to end up: from the account's own broker, or for Bitcoin and Ether from their public exchange,
+ * which trades all week like the candles it was made from. No other public prices will do.
+ */
+async function rangesFor(hub: Hub, symbol: string): Promise<PriceRanges> {
+  const own = currentChartContext?.symbol === symbol ? currentChartContext.ranges?.() : undefined;
+  if (own?.on || !/^(BTC|ETH)USD$/.test(symbol)) return own ?? NO_RANGES;
+  if (!(await priceRangeOn().catch(() => false))) return NO_RANGES;
+  const now = Math.floor(Date.now() / 1000);
+  const [m15, h1] = await Promise.all(["M15", "H1"].map((tf) => hub.publicBars(symbol, tf, 320).catch(() => [])));
+  const found: PriceRanges = { on: true, ranges: [], missing: [] };
+  for (const [hours, timeframe, bars] of [[1, "M15", m15], [4, "M15", m15], [24, "H1", h1]] as const) {
+    try {
+      found.ranges.push(await priceRangeOnDevice({ symbol, timeframe, hours, bars: (bars ?? []).map((b) => ({ ...b, volume: b.volume ?? 0 })), now }));
+    } catch (e) {
+      found.missing.push({ hours, why: e instanceof Error ? e.message : "There is no range for this market here." });
+    }
+  }
+  return found;
 }
 
 /** How long ago the chart's last price came, when it shows this market. */
@@ -450,6 +477,7 @@ export async function runOnDeviceRoute(input: {
   bars?: EdgeAiBar[];
   account?: AiAccountSnapshot;
   priceAgeSecs?: number | null;
+  ranges?: PriceRanges;
 }): Promise<RoutedAiResponse> {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   await prewarmTalyonAi();
@@ -603,6 +631,7 @@ export async function runOnDeviceRoute(input: {
     trades: input.account?.trades ?? null,
     currency: input.account?.currency ?? null,
     price_age_secs: input.priceAgeSecs ?? null,
+    ...(input.ranges?.on ? { ranges: input.ranges.ranges, missing: input.ranges.missing } : {}),
   }).catch(() => null);
   const intent: AiPromptIntent = reply?.intent ?? "unclear";
   const chartActions: AiChartAction[] = [];
@@ -747,6 +776,7 @@ export async function askTalyonAi(input: AskTalyonAiInput): Promise<RoutedAiResp
         ...(headline ? { headline } : {}),
         ...(bars.length ? { bars } : {}),
         priceAgeSecs: chartPriceAge(symbol),
+        ranges: await rangesFor(input.hub, symbol),
         ...(input.account ? { account: input.account } : {}),
       });
     } catch {

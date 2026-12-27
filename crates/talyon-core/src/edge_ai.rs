@@ -167,6 +167,8 @@ enum EdgeAiRequest {
         #[serde(default)]
         check: bool,
     },
+    /// Whether the range may be shown at all.
+    PriceRangeOn,
     ChatLm {
         prompt: String,
         #[serde(default)]
@@ -548,6 +550,7 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             }
             crate::price_range::range(&symbol, &timeframe, hours, &bars, now, price_age_secs).and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string()))
         }
+        EdgeAiRequest::PriceRangeOn => Ok(json!(crate::price_range::on())),
         EdgeAiRequest::ChatLm {
             prompt,
             context,

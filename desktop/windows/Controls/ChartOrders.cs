@@ -546,6 +546,7 @@ internal sealed partial class OrderCard : UserControl
     private readonly StackPanel _stopRow;
     private readonly StackPanel _targetRow;
     private readonly TextBlock _words = Make.Text("");
+    private readonly StopWarningLine _warning = new();
     private readonly TextBlock _problem = Make.Says();
     private readonly Button _cancel;
     private readonly Button _send;
@@ -566,7 +567,7 @@ internal sealed partial class OrderCard : UserControl
         _targetRow = Row(_target, "Remove target", () => Edit(d => d with { Tp = 0 }));
         _cancel = Make.Button("Cancel", () => _orders.Clear());
         _send = Make.Button("", () => _ = _orders.SendAsync(), primary: true);
-        var card = Make.Card(_title, Make.Wrapped(_lots, _price, _addStop, _stopRow, _addTarget, _targetRow), _words, _problem, Make.Wrapped(_cancel, _send));
+        var card = Make.Card(_title, Make.Wrapped(_lots, _price, _addStop, _stopRow, _addTarget, _targetRow), _words, _warning.Text, _problem, Make.Wrapped(_cancel, _send));
         card.Padding = new Thickness(14, 12, 14, 12);
         Content = card;
     }
@@ -605,6 +606,7 @@ internal sealed partial class OrderCard : UserControl
         var risk = quote is { } now && spec is not null && d.Sl > 0 ? d.MoneyAt(d.Sl, now, spec) : null;
         _words.Text = (d.Sl == 0 ? "No stop set, so there is no set limit on the loss." : risk is { } r ? $"At the stop: {Money.Words(r, on.State.Currency)}." : "The money at risk can’t be worked out for this market.")
                       + $" {TradeActions.On(on.Account)}.";
+        if (at > 0 && double.IsFinite(d.Sl)) _warning.Look(on, d.Symbol, d.Sl > 0 ? Math.Abs(at - d.Sl) : 0);
         var problem = _orders.Problem();
         var said = problem ?? _orders.Refused;
         if (_problem.Text != said) Make.Say(_problem, said);

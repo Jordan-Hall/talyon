@@ -237,16 +237,10 @@ struct StopCheckQuery {
     symbol: String,
     /// How far away the stop is, in price. Left out when there is none.
     stop: Option<f64>,
-    /// The time the range warning looks at.
-    #[serde(default = "one_hour")]
-    hours: i64,
 }
 
-fn one_hour() -> i64 {
-    1
-}
-
-/// What may be wrong with a stop, the most serious first. The apps show one, and it never holds an order back.
+/// What may be wrong with a stop, the most serious first. The apps show the first one the person has not turned off
+/// (`warn_<id>` in the chart switches they share), and it never holds an order back.
 async fn stop_check(State(st): State<AppState>, Query(q): Query<StopCheckQuery>) -> Json<serde_json::Value> {
     let name = st.engine.broker_symbol(&q.symbol);
     let (m15, h1, d1) = tokio::join!(own_bars(&st, &name, "M15", 400), own_bars(&st, &name, "H1", 1_000), own_bars(&st, &name, "D1", 300));
@@ -254,9 +248,11 @@ async fn stop_check(State(st): State<AppState>, Query(q): Query<StopCheckQuery>)
     let look = crate::stop_warning::Look { symbol: &q.symbol, m15: &m15, h1: &h1, d1: &d1, now: now_ms() / 1000, spread };
     let mut all: Vec<serde_json::Value> = crate::stop_warning::warnings(&look, q.stop).into_iter().map(|w| json!(w)).collect();
     if let (true, Some(stop)) = (crate::price_range::on(), q.stop) {
-        let near = ranges_of(&st, &q.symbol).await.0.into_iter().find(|r| r.hours == q.hours);
-        if let Some(text) = near.and_then(|r| crate::price_range::stop_note(&r, stop)) {
-            all.push(json!({ "id": "range", "text": text }));
+        for r in ranges_of(&st, &q.symbol).await.0 {
+            if let Some(text) = crate::price_range::stop_note(&r, stop) {
+                let id = match r.hours { 1 => "range", 4 => "range_4", _ => "range_24" };
+                all.push(json!({ "id": id, "text": text }));
+            }
         }
     }
     Json(json!({ "warnings": all }))
@@ -1390,7 +1386,7 @@ mod tests {
     #[tokio::test]
     async fn a_market_with_no_candles_says_nothing_and_never_guesses() {
         let (st, _sim) = flip_harness(true).await;
-        let Json(w) = stop_check(State(st.clone()), Query(StopCheckQuery { symbol: "NOSUCH".into(), stop: Some(1.0), hours: 1 })).await;
+        let Json(w) = stop_check(State(st.clone()), Query(StopCheckQuery { symbol: "NOSUCH".into(), stop: Some(1.0) })).await;
         assert_eq!(w, json!({ "warnings": [] }));
         let Json(r) = price_range(State(st.clone()), Query(RangeOf { symbol: "XAUUSD".into() })).await;
         assert_eq!(r["on"], crate::price_range::on());

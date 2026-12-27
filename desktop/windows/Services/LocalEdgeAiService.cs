@@ -240,13 +240,19 @@ internal static class LocalEdgeAiService
         return outArr;
     }
 
+    private static bool? _rangeOn;
+
+    /// <summary>Whether the range may be shown at all.</summary>
+    public static bool RangeOn => _rangeOn ??= CallEdge(new JsonObject { ["op"] = "price_range_on" }) is JsonValue v && v.TryGetValue<bool>(out var on) && on;
+
     public static async Task<LocalAiVerdict> RouteLocalAsync(
         string symbol,
         string timeframe,
         string prompt,
         EngineSnapshot? snap,
         IReadOnlyList<Bar>? preloadedBars = null,
-        long? chartQuoteMs = null)
+        long? chartQuoteMs = null,
+        JsonNode? ranges = null)
     {
         var sw = Stopwatch.StartNew();
         var sym = string.IsNullOrWhiteSpace(symbol) ? "XAUUSD" : symbol.Trim().ToUpperInvariant();
@@ -395,6 +401,7 @@ internal static class LocalEdgeAiService
         if (maxSafe > 0) ask["risk_pct"] = maxSafe;
         if (held is not null) ask["held"] = held;
         AiCandles.AddAccount(ask, snap);
+        AiCandles.AddRanges(ask, ranges);
         AiCandles.AddPriceAge(ask, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), chartQuoteMs, snap?.Quotes.FirstOrDefault(q => q.Key.StartsWith(sym, StringComparison.OrdinalIgnoreCase)).Value.UpdatedMs);
         var reply = CallEdge(ask);
         var intent = J.S(reply, "intent") is { Length: > 0 } asked ? asked : "unclear";

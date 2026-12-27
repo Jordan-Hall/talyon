@@ -5,6 +5,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 
 import type { Side } from "./chartOrder";
 import type { Shown } from "./liveChart";
+import { NEEDS_RANGE } from "./liveChart";
 
 const PATHS = {
   eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0",
@@ -119,11 +120,20 @@ const SHOW_WORDS: Record<Shown, [string, string?]> = {
   grid: ["Grid"],
   countdown: ["Time left on the candle"],
   crosshair: ["Crosshair"],
+  range: ["Where price is likely to end up", "Shaded behind the candles for the next 1, 4 and 24 hours the market is open. It can go further on the way."],
+  warn_stuck: ["Warn when a market has stopped moving", "On the order ticket. It never holds an order back."],
+  warn_shuts: ["Warn when a market shuts soon", "Where it has opened again further away than your stop before."],
+  warn_tiny: ["Warn when a stop is very close"],
+  warn_range: ["Warn when a stop is closer than price usually ends after 1 hour"],
+  warn_range_4: ["The same for 4 hours"],
+  warn_range_24: ["The same for 24 hours"],
 };
 /** The switches of the Layout sheet. */
-export function ShowList({ rail, show, volume, onShow, onVolume, onReset }: {
+export function ShowList({ rail, ranges = false, show, volume, onShow, onVolume, onReset }: {
   /** Whether this screen has room for the drawing tools beside the chart. */
   readonly rail: boolean;
+  /** Whether the likely range may be shown at all. */
+  readonly ranges?: boolean;
   readonly show: Record<Shown, boolean>;
   readonly volume: boolean;
   readonly onShow: (kind: Shown) => void;
@@ -143,7 +153,7 @@ export function ShowList({ rail, show, volume, onShow, onVolume, onReset }: {
     <section aria-label="Show on the chart">
       <h3 className="uc-sheet-label">Show on the chart</h3>
       <div className="uc-shows">
-        {(Object.keys(SHOW_WORDS) as Shown[]).filter((k) => rail || k !== "tools").map((k) => row(SHOW_WORDS[k][0], SHOW_WORDS[k][1], show[k], () => onShow(k)))}
+        {(Object.keys(SHOW_WORDS) as Shown[]).filter((k) => (rail || k !== "tools") && (ranges || !NEEDS_RANGE.includes(k))).map((k) => row(SHOW_WORDS[k][0], SHOW_WORDS[k][1], show[k], () => onShow(k)))}
         {row("Volume", "On the chart, drag its name to move it. Press the name to change its size.", volume, onVolume)}
       </div>
       <button type="button" className="uc-chip" onClick={onReset}>Back to standard</button>

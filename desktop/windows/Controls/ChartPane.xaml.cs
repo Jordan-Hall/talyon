@@ -513,6 +513,9 @@ public sealed partial class ChartPane : UserControl
 
         var now = DateTime.UtcNow;
         if (now >= _nextCompare) _ = LoadCompareAsync();
+        // The range moves with each finished 15-minute candle, and is only asked for while it is shown.
+        var range = View.Shows("range") && _fromBroker ? $"{DesktopSession.Account.Now?.Account.Id}|{Symbol}|{DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 900}" : "";
+        if (range != _rangeFor) _ = LoadRangeAsync(range);
         if (now >= _nextRetry) _ = LoadAsync(freshView: _bars.Count == 0);
         else if (now >= _nextRefresh)
         {
@@ -663,6 +666,21 @@ public sealed partial class ChartPane : UserControl
         if (!changed) return;
         Chart.SetCompare(Array.Empty<Bar>());
         _ = LoadCompareAsync();
+    }
+
+    private string _rangeFor = "";
+
+    private async Task LoadRangeAsync(string wanted)
+    {
+        _rangeFor = wanted;
+        Chart.SetRanges(Array.Empty<PriceRange>());
+        if (wanted.Length == 0 || DesktopSession.Account.Now is not { } on) return;
+        try
+        {
+            var a = await DesktopSession.Account.AskAsync(on, HttpMethod.Get, $"/price-range?symbol={Uri.EscapeDataString(Symbol)}");
+            if (_rangeFor == wanted && a.Status is >= 200 and < 300) Chart.SetRanges(PriceRange.Read(System.Text.Json.Nodes.JsonNode.Parse(a.Body)));
+        }
+        catch (Exception) { /* No range is shown, as for any market without one. */ }
     }
 
     private async Task LoadCompareAsync()

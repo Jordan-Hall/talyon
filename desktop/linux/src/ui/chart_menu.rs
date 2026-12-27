@@ -14,7 +14,7 @@ use super::chart_orders::pop;
 use super::chart_page::{known_markets, Pane, Slot};
 use super::kit::{more as more_of, *};
 use crate::core::chart_box::ChartBox;
-use crate::core::chart_view::{Style, KINDS, TRADE_BAR, VOLUME};
+use crate::core::chart_view::{Style, KINDS, NEEDS_RANGE, TRADE_BAR, VOLUME};
 use crate::core::drawings::{Drawing, Kind as Tool};
 use crate::core::markets::{now_ms, with_symbol};
 use crate::core::money::{plain, typed};
@@ -186,7 +186,7 @@ impl Menu {
     fn shows(&self) {
         self.head("Show on the chart", "");
         let v = self.pane.view();
-        for (key, label) in KINDS {
+        for (key, label) in KINDS.into_iter().filter(|k| shown_here(k.0)) {
             self.tick(label, v.shows(key), move |p, on| {
                 p.change(|v| v.show(key, on));
                 if key == "trades" && !on {
@@ -1039,6 +1039,7 @@ fn fill(host: &gtk::Box) {
     );
     for (key, label) in KINDS
         .into_iter()
+        .filter(|k| shown_here(k.0))
         .chain([("levels", "Yesterday’s high and low")])
     {
         let on = if key == "levels" {
@@ -1060,4 +1061,9 @@ fn fill(host: &gtk::Box) {
         g.add(&t.row);
     }
     host.append(&g);
+}
+
+/// The range and what hangs on it are not offered until the range may be shown at all.
+fn shown_here(key: &str) -> bool {
+    !NEEDS_RANGE.contains(&key) || crate::core::local_ai::range_on()
 }

@@ -158,7 +158,7 @@ internal object SettingsIndex {
             has("Buy and Sell bar", "trade bar top bottom hide")
             has("1-click trading", "one click one tap confirm")
             has("Charts", "split several two four grid stacked")
-            for ((key, title) in ChartShown.WORDS) has(title, SHOWN_WORDS[key].orEmpty())
+            for ((key, title) in ChartShown.WORDS) if (key !in ChartShown.NEEDS_RANGE) has(title, SHOWN_WORDS[key].orEmpty())
             has("Volume", "bars histogram")
         }
     }
@@ -192,4 +192,5 @@ internal object SettingsIndex {
 private val SHOWN_WORDS = mapOf(
     ChartShown.SWITCHES to "switches toolbar account name armed", ChartShown.TOOLS to "toolbar lines", ChartShown.TRADES to "positions entry stop lines", ChartShown.ALERTS to "price alert lines",
     ChartShown.DRAWINGS to "trend lines hide", ChartShown.QUOTES to "price spread", ChartShown.GRID to "lines background", ChartShown.COUNTDOWN to "countdown timer clock", ChartShown.CROSSHAIR to "cursor pointer",
+    "warn_stuck" to "stop loss warning halted", "warn_shuts" to "stop loss warning weekend close gap", "warn_tiny" to "stop loss warning tight spread",
 )

@@ -6,6 +6,7 @@ import {
 } from "./chartOrder";
 import type { OrderOutcome } from "../trading/deliver";
 import { formatLots, formatMoney } from "./tradeTags";
+import { keptWarning, useStopWarning } from "./priceRange";
 
 /** What the page lets the chart do with orders. */
 export interface ChartOrders {
@@ -26,6 +27,8 @@ export interface ChartOrders {
   send: (command: Record<string, string | number>) => Promise<OrderOutcome>;
   /** Asks again with the same request, which the hub never places twice. */
   check: () => Promise<OrderOutcome>;
+  /** Asks the account's own engine something. It only reads. */
+  ask?: (path: string) => Promise<unknown>;
 }
 
 const arrow = (side: Side) => (side === "buy" ? "▲" : "▼");
@@ -227,7 +230,7 @@ export function OneClickCard({ orders, onYes, onNo }: { readonly orders: ChartOr
 }
 
 /** Says exactly what will be sent and where, and waits for a yes. */
-export function OrderCard({ draft, quote, orders, range, high, onChange, onSend, onCancel }: {
+export function OrderCard({ draft, quote, orders, range, high, shows = keptWarning, onChange, onSend, onCancel }: {
   readonly draft: OrderDraft;
   readonly quote: Quote;
   readonly orders: ChartOrders;
@@ -235,6 +238,8 @@ export function OrderCard({ draft, quote, orders, range, high, onChange, onSend,
   readonly range: number;
   /** At the top, because the order's lines are low on the chart. */
   readonly high: boolean;
+  /** Which warnings about a stop are wanted. */
+  readonly shows?: (kind: string) => boolean;
   readonly onChange: (draft: OrderDraft) => void;
   readonly onSend: () => Promise<OrderOutcome>;
   readonly onCancel: () => void;
@@ -245,6 +250,7 @@ export function OrderCard({ draft, quote, orders, range, high, onChange, onSend,
   const problem = orders.blocked ?? draftProblem(draft, quote, terms, orders.stopRule);
   const words = orderWords(draft);
   const risk = draftMoney(draft, "sl", quote, terms);
+  const warning = useStopWarning(orders.ask, draft.symbol, draft.sl > 0 ? Math.abs(entryOf(draft, quote) - draft.sl) : 0, shows);
   const field = (label: string, value: number, step: number, set: (v: number) => void) => (
     <Figure label={label} value={value} step={step} disabled={busy} onValue={set} />
   );
@@ -286,6 +292,7 @@ export function OrderCard({ draft, quote, orders, range, high, onChange, onSend,
       <p>
         {draft.sl === 0 ? "No stop set, so there is no set limit on the loss." : risk === null ? "The money at risk can’t be worked out for this market." : `At the stop: ${formatMoney(risk, orders.currency)}.`} {orders.account}.
       </p>
+      {warning ? <p role="status" className="uc-order-warning">▲ {warning}</p> : null}
       {problem || refused ? <p role="alert" className="uc-order-problem">{problem ?? refused}</p> : null}
       <div className="uc-order-actions">
         <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>

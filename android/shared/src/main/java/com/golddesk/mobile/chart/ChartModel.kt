@@ -320,6 +320,9 @@ class ChartModel(tfSeconds: Long) {
     var switchedOff by mutableStateOf<Set<String>>(emptySet())
     fun shows(key: String): Boolean = key !in switchedOff
 
+    /** Where price is likely to end up, for the next 1, 4 and 24 open hours. Empty when it is off or cannot be said. */
+    var ranges by mutableStateOf<List<com.golddesk.mobile.data.PriceRange>>(emptyList())
+
     /** Volume as it is drawn: hidden is the same as off, and keeps its place. */
     val drawnVolume: VolumePlacement get() = if (isHidden(ChartHidden.VOLUME)) VolumePlacement.OFF else volumePlacement
 
