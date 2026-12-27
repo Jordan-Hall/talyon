@@ -10,6 +10,9 @@ fn main() {
         let form = || serde_json::from_value::<a::Form>(v["form"].clone()).ok();
         let r = match v["op"].as_str().unwrap_or("") {
             "grammar" => serde_json::json!({"grammar": a::form_grammar()}),
+            "read" => serde_json::json!({"form": a::read_plain(&text("typed")).map(|f| serde_json::json!({
+                "kind": f.kind, "n": f.n, "side": f.side, "day": f.day,
+                "parts": f.parts.iter().map(|p| serde_json::json!({"pct": p.pct, "price": p.price})).collect::<Vec<_>>()}))}),
             "outside" => serde_json::json!({"text": a::outside(&text("text"), &text("tag"))}),
             // With `typed`, the figures must come from it. Without, they are the app's own.
             "answer" => {

@@ -6,6 +6,9 @@
 //! between them and a model: a form for facts that were typed, a check that no needed fact is
 //! missing, a few sums, and a check on what the model says before anyone sees it.
 
+mod read;
+pub use read::read_plain;
+
 use crate::ask::{self, Question};
 use crate::model::Bar;
 use crate::rulebook::{self, Action, Event, Facts, Limit, Metric, Rule, When, Who, Window};
@@ -22,6 +25,8 @@ pub enum Verdict {
     Block,
     /// A fact that could change the answer is not known.
     Missing,
+    /// Everything was read, but not surely: the person sees the figures and taps once.
+    Confirm,
     /// Not a question for code.
     NotCoded,
 }
@@ -37,6 +42,9 @@ pub struct Decision {
     pub missing: Vec<String>,
     /// The answer in fixed words. It is always shown, with or without a model.
     pub sentence: String,
+    /// What the answer will be after the tap, when the verdict is `Confirm`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after_tap: Option<Box<Decision>>,
 }
 
 /// One of the person's rules and what is known about it now.
@@ -71,6 +79,8 @@ pub struct Form {
     /// What was read but can't be trusted: figures that were not typed, or that the model was not
     /// sure of. Anything here is asked about, never guessed or left at a usual value.
     pub unsure: Vec<String>,
+    /// Read, and in the message, but not surely right. Shown back for one tap.
+    pub check: Vec<String>,
     /// The figures as a model writes them, beside "kind". [`Form::settle`] moves them to `n`.
     #[serde(flatten)]
     pub more: BTreeMap<String, serde_json::Value>,
@@ -143,10 +153,10 @@ fn list(v: &[String]) -> String {
 }
 fn missing(kind: &'static str, what: Vec<String>) -> Decision {
     let sentence = format!("Before I answer, can you tell me {}?", list(&what));
-    Decision { verdict: Verdict::Missing, kind, numbers: BTreeMap::new(), missing: what, sentence }
+    Decision { verdict: Verdict::Missing, kind, numbers: BTreeMap::new(), missing: what, sentence, after_tap: None }
 }
 fn done(verdict: Verdict, kind: &'static str, numbers: &[(&str, f64)], sentence: String) -> Decision {
-    Decision { verdict, kind, numbers: numbers.iter().map(|(k, v)| (k.to_string(), *v)).collect(), missing: vec![], sentence }
+    Decision { verdict, kind, numbers: numbers.iter().map(|(k, v)| (k.to_string(), *v)).collect(), missing: vec![], sentence, after_tap: None }
 }
 
 impl Form {
@@ -160,6 +170,18 @@ impl Form {
         if let Some(s) = &mut self.side {
             *s = match s.to_lowercase().as_str() { "long" | "buy" => "buy", _ => "sell" }.into();
         }
+    }
+    /// The filled form in plain words, for the person to check at a glance.
+    fn words(&self) -> String {
+        let mut w: Vec<String> = self.side.iter().map(|s| if s == "buy" { "long".into() } else { "short".to_string() }).collect();
+        w.extend(self.day.iter().map(|d| format!("opened {d}")));
+        w.extend(self.n.iter().filter_map(|(k, v)| v.map(|v| format!("{} {v}", field_words(k)))));
+        for r in &self.rules {
+            let what = METRICS.iter().find(|(k, ..)| *k == r.metric).map_or(r.metric.as_str(), |m| m.2);
+            w.push(format!("{what}: limit {}, now {}", r.limit, r.now.map_or("not said".into(), |v| v.to_string())));
+        }
+        w.extend(self.parts.iter().map(|p| format!("{} closed at {}", p.pct.map_or("the rest".into(), |x| format!("{x}%")), p.price.unwrap_or(0.0))));
+        w.join("; ")
     }
     fn get(&self, k: &str) -> Option<f64> {
         self.n.get(k).copied().flatten().filter(|v| v.is_finite())
@@ -269,6 +291,10 @@ pub fn decide(form: &Form, question: Option<(&Question, &[Bar])>) -> Decision {
     // stands while a figure is in doubt.
     if !form.unsure.is_empty() && !(d.verdict == Verdict::Block && matches!(d.kind, "rules" | "price_check")) {
         d = missing(kind, form.unsure.iter().take(2).cloned().collect());
+    }
+    if !form.check.is_empty() && !matches!(d.verdict, Verdict::Missing | Verdict::NotCoded) {
+        let sentence = format!("I read this as: {}. Is that right?", form.words());
+        d = Decision { verdict: Verdict::Confirm, kind, numbers: BTreeMap::new(), missing: vec![], sentence, after_tap: Some(Box::new(d)) };
     }
     match question.and_then(|(q, _)| q.held.as_deref()) {
         Some(held) if matches!(d.kind, "size" | "rules") && d.verdict != Verdict::Block => Decision {
@@ -472,6 +498,10 @@ const NUMBER_WORDS: [(&str, f64); 33] = [
 
 /// Every number in a text, digits and simple words. A sign counts only when it stands before a figure on its own.
 pub fn numbers_in(text: &str) -> Vec<f64> {
+    numbers_at(text).into_iter().map(|(_, _, v)| v).collect()
+}
+/// The same with where each one starts and ends, in characters.
+fn numbers_at(text: &str) -> Vec<(usize, usize, f64)> {
     let c: Vec<char> = text.chars().collect();
     let (mut out, mut i) = (vec![], 0);
     while i < c.len() {
@@ -491,14 +521,15 @@ pub fn numbers_in(text: &str) -> Vec<f64> {
             while k > 0 && matches!(c[k - 1], '$' | '£' | '€') {
                 k -= 1;
             }
-            let minus = k > 0 && matches!(c[k - 1], '-' | '−') && (k == 1 || !c[k - 2].is_alphanumeric());
+            let said: String = c[i.saturating_sub(6)..i].iter().collect::<String>().to_lowercase();
+            let minus = k > 0 && matches!(c[k - 1], '-' | '−') && (k == 1 || !c[k - 2].is_alphanumeric()) || said == "minus ";
             if let Ok(v) = s.parse::<f64>() {
-                out.push(if minus { -v } else { v });
+                out.push((i, j, if minus { -v } else { v }));
             }
             i = j;
         } else if c[i].is_alphabetic() {
             let (j, spoken) = spoken_number(&c, i);
-            out.extend(spoken);
+            out.extend(spoken.map(|v| (i, j, v)));
             i = j;
         } else {
             i += 1;
@@ -623,7 +654,7 @@ pub fn refuse(d: &Decision, typed: &str, reply: &str) -> Option<&'static str> {
         return Some("unreadable");
     }
     // The question is asked by the app. Nothing can be explained before it is answered.
-    if d.verdict == Verdict::Missing {
+    if matches!(d.verdict, Verdict::Missing | Verdict::Confirm) {
         return Some("a fact is still missing");
     }
     let low: String = t.to_lowercase().replace('’', "'");
@@ -805,6 +836,28 @@ mod tests {
     }
 
     #[test]
+    fn plain_messages_are_read_without_a_model_and_the_rest_is_left_alone() {
+        let f = read_plain("I've got $5,000 in my account. I risk 1% a trade. Stop is 20 pips. One lot is $10 a pip. Commission is $7 per lot. How many lots can I trade?").unwrap();
+        assert_eq!(decide(&f, None).numbers["lots"], 0.24);
+        let f = read_plain("um i was short two point six lots opened thursday closed four days later on monday long swab minus four point six dollars a lot a night short zero point nine one dollars triple on wednesday none at the weekend").unwrap();
+        assert_eq!((f.side.as_deref(), f.day.as_deref(), f.n["short_rate"], f.n["long_rate"]), (Some("sell"), Some("thursday"), Some(0.91), Some(-4.6)));
+        // No unit, two stops, or a kind that needs judgement: not plain.
+        for t in ["I have 5000 and risk 1, stop 20, how many lots", "Stop is 20 pips, or a stop of 30 pips. $10 a pip a lot, 1% risk, $900 account. Lots?", "Max 3 trades a day. I've had 2. Can I trade?", "What do you think of gold?"] {
+            assert!(read_plain(t).is_none(), "{t}");
+        }
+    }
+
+    #[test]
+    fn an_unsure_reading_is_shown_for_one_tap() {
+        let mut f = form(serde_json::json!({"kind": "size", "equity": 5000, "risk_pct": 1, "stop_pips": 20, "pip_value": 10, "check": ["the stop"]}));
+        f.settle();
+        let d = decide(&f, None);
+        assert_eq!(d.verdict, Verdict::Confirm);
+        assert!(d.sentence.contains("how far the stop is 20"), "{}", d.sentence);
+        assert_eq!(d.after_tap.unwrap().numbers["lots"], 0.25);
+    }
+
+    #[test]
     fn numbers_are_read_as_people_write_them() {
         assert_eq!(numbers_in("$1,250.50, -0.3% and (−$4), two of 1.0820; H4-10"), [1250.5, -0.3, -4.0, 2.0, 1.082, 4.0, 10.0]);
         let one = |t: &str, v: f64| assert_eq!(numbers_in(t), [v], "{t}");
@@ -814,6 +867,7 @@ mod tests {
         one("thirty-five pips", 35.0);
         one("seventeen thousand", 17000.0);
         one("one point twenty five", 1.25);
+        one("swap is minus 6.47 dollars", -6.47);
         assert_eq!(numbers_in("at one point one three six six twenty five percent"), [1.1366, 25.0]);
         assert_eq!(numbers_in("one point oh four seven ten percent"), [1.047, 10.0]);
         assert_eq!(numbers_in("two trades and three losses, one of twenty"), [2.0, 3.0, 1.0, 20.0]);
