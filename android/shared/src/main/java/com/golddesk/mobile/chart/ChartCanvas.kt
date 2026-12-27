@@ -482,6 +482,10 @@ fun ChartCanvas(
             drawPineOverlays(model, labelPaint)
             overlay?.invoke(this)
         }
+        // The trades' labels take their places first and are drawn last, so nothing can cover them.
+        val trades = model.shows(ChartShown.TRADES)
+        model.labels.clear()
+        val tradeLabels = if (trades) layOutTradeLabels(model, labelPaint) else null
         clipRect(right = st.plotWidth, bottom = st.plotHeight) {
             if (!model.isHidden(ChartHidden.PERIOD_LEVELS)) drawPeriodLevels(model, labelPaint)
             drawHtfOverlay(model, labelPaint)
@@ -492,7 +496,6 @@ fun ChartCanvas(
         // Over the candles, under the trades: a stop is never hidden by a study.
         drawBoxedStudies(model, textPaint, labelPaint)
         drawNews(model, labelPaint)
-        val trades = model.shows(ChartShown.TRADES)
         if (trades) {
             clipRect(right = st.plotWidth, bottom = st.plotHeight) {
                 drawPastTrades(model)
@@ -509,6 +512,8 @@ fun ChartCanvas(
         drawLastPrice(model, labelPaint)
         drawOrderDraft(model, labelPaint)
         drawBracketDraft(model, labelPaint)
+        tradeLabels?.let { drawTradeLabels(model, labelPaint, it) }
+        ChartLabels.onFrame?.invoke(model.labels.placed.toList())
         if (model.panes.isNotEmpty()) {
             val each = st.subChartPx / model.panes.size
             for ((i, sub) in model.panes.withIndex()) {
@@ -1121,9 +1126,15 @@ private fun DrawScope.drawLastPrice(model: ChartModel, paint: Paint) {
         val askY = model.state.yOf(model.ask)
         if (askY in 0f..model.state.plotHeight) {
             drawLine(AxisText.copy(alpha = 0.7f), Offset(0f, askY), Offset(model.state.plotWidth, askY), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2f, 5f)))
-            paint.color = AxisText.toArgb()
-            drawContext.canvas.nativeCanvas.drawText("Ask", model.state.plotWidth - paint.measureText("Ask") - 4f, askY - 3f, paint)
-            paint.color = android.graphics.Color.WHITE
+            // Above its line at the right edge, else below it, else beside whatever is there, else not at all.
+            val left = model.state.plotWidth - paint.measureText("Ask") - 4f
+            val h = paint.textSize * 1.2f
+            fun box(top: Float) = LabelBox(left, top, model.state.plotWidth - 2f, top + h)
+            model.labels.fit("ask", listOf(box(askY - 1f - h), box(askY + 2f)))?.let { b ->
+                paint.color = AxisText.toArgb()
+                drawContext.canvas.nativeCanvas.drawText("Ask", b.left, b.bottom - paint.textSize * 0.2f, paint)
+                paint.color = android.graphics.Color.WHITE
+            }
         }
     }
     val last = if (model.bid > 0) model.bid else s.closes[s.size - 1]
@@ -1327,9 +1338,11 @@ private fun DrawScope.drawAlertLines(model: ChartModel, paint: Paint) {
         drawLine(color.copy(alpha = if (line.paused) 0.5f else 0.9f), Offset(0f, y), Offset(st.plotWidth, y), if (active) 2.5f else 1.6f,
             pathEffect = PathEffect.dashPathEffect(if (line.paused) floatArrayOf(3f, 9f) else floatArrayOf(12f, 6f)))
         drawCircle(color, if (active) 8f else 6f, Offset(st.plotWidth - 14f, y), style = if (line.paused) androidx.compose.ui.graphics.drawscope.Stroke(2f) else androidx.compose.ui.graphics.drawscope.Fill)
-        paint.color = color.toArgbInt()
         val label = (if (line.paused) "○ Alert paused " else "◆ Alert ") + String.format(Locale.UK, "%.${model.spec.digits}f", price)
-        drawContext.canvas.nativeCanvas.drawText(label, st.plotWidth * 0.3f, y - 5f, paint)
+        val x = st.plotWidth * 0.3f
+        val at = model.labels.fit("alert", LabelBox(x, y - 5f - paint.textSize, x + paint.measureText(label), y - 1f)) ?: continue
+        paint.color = color.toArgbInt()
+        drawContext.canvas.nativeCanvas.drawText(label, at.left, y - 5f, paint)
     }
     paint.color = android.graphics.Color.WHITE
 }
@@ -1378,7 +1391,9 @@ private fun DrawScope.drawMarks(model: ChartModel, paint: Paint) {
         if (y - lastY < paint.textSize * 1.4f) continue
         lastY = y
         val w = paint.measureText(mark.label)
-        val x = (st.plotWidth * 0.35f).coerceAtMost(st.plotWidth - w - 12f).coerceAtLeast(6f)
+        val wanted = (st.plotWidth * 0.35f).coerceAtMost(st.plotWidth - w - 12f).coerceAtLeast(6f)
+        val at = model.labels.fit("mark", LabelBox(wanted - 4f, y - paint.textSize * 1.25f, wanted + w + 4f, y)) ?: continue
+        val x = at.left + 4f
         drawRect(AxisBackground.copy(alpha = 0.85f), Offset(x - 4f, y - paint.textSize * 1.25f), Size(w + 8f, paint.textSize * 1.2f))
         paint.color = color.toArgbInt()
         drawContext.canvas.nativeCanvas.drawText(mark.label, x, y - paint.textSize * 0.3f, paint)
@@ -1421,20 +1436,20 @@ private fun DrawScope.drawPartialLines(model: ChartModel, paint: Paint) {
         lastY = y
         val text = "${line.label} · ${String.format(Locale.UK, "%.${digits}f", price)}"
         val w = paint.measureText(text)
-        val x = (st.plotWidth * 0.50f).coerceAtMost(st.plotWidth - w - 36f).coerceAtLeast(6f)
+        val wanted = (st.plotWidth * 0.50f).coerceAtMost(st.plotWidth - w - 36f).coerceAtLeast(6f)
+        val at = model.labels.fit("partial", LabelBox(wanted - 5f, y - paint.textSize * 1.25f, wanted + w + 5f, y)) ?: continue
+        val x = at.left + 5f
         drawRect(AxisBackground.copy(alpha = 0.9f), Offset(x - 5f, y - paint.textSize * 1.25f), Size(w + 10f, paint.textSize * 1.25f))
         paint.color = TargetColor.toArgbInt()
         drawContext.canvas.nativeCanvas.drawText(text, x, y - paint.textSize * 0.3f, paint)
     }
     if (offscreen.isNotEmpty()) {
         val step = paint.textSize * 1.35f
-        var aboveY = st.timeAxisPx + paint.textSize * 3.0f
-        var belowY = st.plotHeight - paint.textSize * 2.2f
         for ((line, price, above) in offscreen) {
             val text = (if (above) "▲ " else "▼ ") + line.label + " " + String.format(Locale.UK, "%.${digits}f", price)
             val w = paint.measureText(text)
             val x = (st.plotWidth - w - 10f).coerceAtLeast(6f)
-            val y = if (above) aboveY.also { aboveY += step } else belowY.also { belowY -= step }
+            val y = edgeRow(model, "partial", above, x - 4f, w + 8f, paint.textSize, step) ?: continue
             drawRect(AxisBackground.copy(alpha = 0.9f), Offset(x - 4f, y - paint.textSize * 0.95f), Size(w + 8f, paint.textSize * 1.25f))
             paint.color = TargetColor.toArgbInt()
             drawContext.canvas.nativeCanvas.drawText(text, x, y, paint)
@@ -1447,23 +1462,13 @@ private fun DrawScope.drawTradeLines(model: ChartModel, paint: Paint) {
     val st = model.state
     val dragging = model.draggingTrade
     val digits = model.spec.digits
-    val pip = model.spec.pipSize
     // Nearest-first, so when two levels almost touch the closer one wins the tag.
     var lastTagY = Float.NEGATIVE_INFINITY
-    val tagLines = mutableListOf<Pair<TradeLine, Float>>()
-    val offscreen = mutableListOf<Triple<TradeLine, Double, Boolean>>()
 
     for (line in model.tradeLines().sortedBy { st.yOf(model.displayPrice(it)) }) {
         val price = model.displayPrice(line)
         val y = st.yOf(price)
-        // A level off the top or bottom of the view is collected and drawn
-        // afterwards, stacked. Drawing each one where it left the plot put
-        // them all on the same line, over each other and over the price
-        // header, which is worse than not drawing them at all.
-        if (y < 0f || y > st.plotHeight) {
-            offscreen += Triple(line, price, y < 0f)
-            continue
-        }
+        if (y < 0f || y > st.plotHeight) continue
         val active = dragging?.first == line
         val staged = model.pendingEdit?.let { it.ticket == line.ticket && it.isOrder == line.isOrder && it.stagedPriceFor(line.role) != null } == true
         val chosen = model.isSelected(line)
@@ -1490,8 +1495,6 @@ private fun DrawScope.drawTradeLines(model: ChartModel, paint: Paint) {
             drawCircle(color.copy(alpha = 0.35f), 13f, Offset(st.plotWidth - 14f, y))
         }
 
-        tagLines += line to y
-
         // right: the price, on the axis, only when it will not sit on top of the
         // tag above it
         val tagH = paint.textSize * 1.4f
@@ -1504,47 +1507,6 @@ private fun DrawScope.drawTradeLines(model: ChartModel, paint: Paint) {
         }
         paint.color = android.graphics.Color.WHITE
     }
-
-    drawTradeTags(model, paint, tagLines)
-
-    // The levels that are not on screen, stacked down the right-hand side and
-    // clear of the header, so two of them never land on the same pixels.
-    if (offscreen.isNotEmpty()) {
-        val step = paint.textSize * 1.35f
-        var aboveY = st.timeAxisPx + paint.textSize * 4.5f
-        var belowY = st.plotHeight - paint.textSize * 0.8f
-        for ((line, price, above) in offscreen) {
-            val color = when (line.role) {
-                "sl" -> StopColor
-                "tp" -> TargetColor
-                else -> if (line.isBuy) UpColor else DownColor
-            }
-            val what = when (line.role) {
-                "sl" -> "SL"
-                "tp" -> "TP"
-                else -> if (line.isBuy) "BUY" else "SELL"
-            }
-            val pl = model.positions.firstOrNull { it.ticket == line.ticket }
-                ?.let { String.format(Locale.UK, "  %+.2f", it.net) }.orEmpty()
-            val text = (if (above) "▲ " else "▼ ") + what + " " +
-                String.format(Locale.UK, "%.${digits}f", price) + pl
-            val w = paint.measureText(text)
-            val ty = if (above) { aboveY.also { aboveY += step } } else { belowY.also { belowY -= step } }
-            if (ty < 0f || ty > st.plotHeight) continue
-            // These sit at fixed rows near the edges, where a zone label whose
-            // band happens to start over there lands on top of them. A ground
-            // of their own keeps both readable instead of interleaving them.
-            val tx = (st.plotWidth - w - 8f).coerceAtLeast(4f)
-            drawRect(
-                AxisBackground.copy(alpha = 0.85f),
-                Offset(tx - 5f, ty - paint.textSize),
-                Size(w + 10f, paint.textSize * 1.3f),
-            )
-            paint.color = color.copy(alpha = 0.95f).toArgbInt()
-            drawContext.canvas.nativeCanvas.drawText(text, tx, ty, paint)
-        }
-        paint.color = android.graphics.Color.WHITE
-    }
 }
 
 /**
@@ -1554,9 +1516,15 @@ private fun DrawScope.drawTradeLines(model: ChartModel, paint: Paint) {
  * the money at that level only when the broker's tick terms are known. Tags
  * are stacked so none overlap, with a leader back to the line when moved.
  */
-private fun DrawScope.drawTradeTags(model: ChartModel, paint: Paint, lines: List<Pair<TradeLine, Float>>) {
+private class TradeLabel(
+    val line: TradeLine, val lineY: Float, val text: String, val ink: Color, val box: LabelBox, val close: LabelBox?,
+    /** A level off the top or bottom of the view: named at the edge, without a frame. */
+    val edge: Boolean = false,
+)
+
+/** Every trade label's place this frame, taken before any other label gets one. Also where each X can be tapped. */
+private fun DrawScope.layOutTradeLabels(model: ChartModel, paint: Paint): List<TradeLabel> {
     val st = model.state
-    if (lines.isEmpty()) { model.tagCloseHits = emptyList(); return }
     val cur = model.accountCurrency.ifEmpty { null }
     val spec = model.spec
     val termsKnown = (spec.symbol.isEmpty() || spec.symbol.equals(model.symbol, ignoreCase = true)) && spec.tickSize > 0 && spec.tickValue > 0
@@ -1568,12 +1536,17 @@ private fun DrawScope.drawTradeTags(model: ChartModel, paint: Paint, lines: List
         mine.map { TradeTags.TargetTrade(it.ticket, false, it.isBuy, it.priceOpen, it.tp) } +
             myOrders.map { TradeTags.TargetTrade(it.ticket, true, it.isBuy, it.price, it.tp) },
     )
+    fun moneyAt(line: TradeLine): Double? {
+        val entry = (if (line.isOrder) myOrders.firstOrNull { it.ticket == line.ticket }?.price else mine.firstOrNull { it.ticket == line.ticket }?.priceOpen) ?: return null
+        return TradeTags.moneyAtLevel(line.isBuy, entry, model.displayPrice(line), line.volume, tickSize, tickValue)
+    }
     class T(val line: TradeLine, val y: Float, val text: String, val fg: Color, val close: Boolean)
-    val tags = lines.mapNotNull { (line, y) ->
+    val lines = model.tradeLines().map { it to st.yOf(model.displayPrice(it)) }.sortedBy { it.second }
+    val (shown, off) = lines.partition { (_, y) -> y in 0f..st.plotHeight }
+    val tags = shown.mapNotNull { (line, y) ->
         val pos = if (line.isOrder) null else mine.firstOrNull { it.ticket == line.ticket }
         val ord = if (line.isOrder) myOrders.firstOrNull { it.ticket == line.ticket } else null
         if (pos == null && ord == null) return@mapNotNull null
-        val entry = pos?.priceOpen ?: ord!!.price
         when (line.role) {
             "entry" -> if (pos != null) {
                 T(line, y, TradeTags.positionTagText(pos.isBuy, pos.volume, pos.net, cur), if (pos.net >= 0) UpColor else DownColor, true)
@@ -1582,46 +1555,86 @@ private fun DrawScope.drawTradeTags(model: ChartModel, paint: Paint, lines: List
             }
             "sl", "tp" -> {
                 val label = if (line.role == "sl") "SL" else tpNames[line.ticket] ?: "TP"
-                val money = TradeTags.moneyAtLevel(line.isBuy, entry, model.displayPrice(line), line.volume, tickSize, tickValue)
-                T(line, y, TradeTags.levelTagText(label, money, cur), if (line.role == "sl") StopColor else TargetColor, false)
+                T(line, y, TradeTags.levelTagText(label, moneyAt(line), cur), if (line.role == "sl") StopColor else TargetColor, false)
             }
             else -> null
         }
     }
     val h = paint.textSize * 1.45f
     val centres = TradeTags.stackTags(tags.map { TradeTags.Tag(it.y, h) }, st.plotHeight, 3f)
-    val hits = ArrayList<Pair<android.graphics.RectF, TradeLine>>()
     val pad = paint.textSize * 0.4f
-    val closeW = h
     // Clear of the drag handle drawn at the right edge of a selected line.
     val right = st.plotWidth - 30f
-    val native = drawContext.canvas.nativeCanvas
+    val out = ArrayList<TradeLabel>()
     tags.forEachIndexed { i, t ->
-        val cy = centres[i]
         val textW = paint.measureText(t.text)
-        val w = textW + pad * 2 + (if (t.close) closeW else 0f)
+        val w = textW + pad * 2 + (if (t.close) h else 0f)
         val left = (right - w).coerceAtLeast(4f)
-        val top = cy - h / 2
-        if (abs(cy - t.y) > 1f) {
-            drawLine(t.fg.copy(alpha = 0.7f), Offset(left, cy), Offset(left - 10f, t.y), 1.2f)
-            drawCircle(t.fg, 2.5f, Offset(left - 10f, t.y))
+        val top = centres[i] - h / 2
+        val box = LabelBox(left, top, left + w, top + h)
+        val x = if (t.close) LabelBox(left + pad * 2 + textW, top, left + w, top + h) else null
+        model.labels.take("trade", box)
+        x?.let { model.labels.take("close", it) }
+        out += TradeLabel(t.line, t.y, t.text, t.fg, box, x)
+    }
+    model.tagCloseHits = out.mapNotNull { l -> l.close?.let { android.graphics.RectF(it.left, it.top, it.right, it.bottom) to l.line } }
+
+    // The levels that are not on screen, stacked at the edge they left by and clear of the labels above.
+    for ((line, y) in off) {
+        val above = y < 0f
+        val pos = mine.firstOrNull { !line.isOrder && it.ticket == line.ticket }
+        val what = when (line.role) { "sl" -> "SL"; "tp" -> tpNames[line.ticket] ?: "TP"; else -> if (line.isBuy) "BUY" else "SELL" }
+        // What the level itself would make, as its label says on screen; an entry carries the trade's result so far.
+        val money = if (line.role == "entry") pos?.net else moneyAt(line)
+        val text = (if (above) "▲ " else "▼ ") + what + " " + String.format(Locale.UK, "%.${spec.digits}f", model.displayPrice(line)) +
+            (money?.let { "  " + TradeTags.formatMoney(it, null) } ?: "")
+        val w = paint.measureText(text) + 10f
+        val left = (st.plotWidth - w - 3f).coerceAtLeast(4f)
+        val base = edgeRow(model, "trade", above, left, w, paint.textSize, paint.textSize * 1.35f) ?: continue
+        val ink = when (line.role) { "sl" -> StopColor; "tp" -> TargetColor; else -> if (line.isBuy) UpColor else DownColor }
+        out += TradeLabel(line, base, text, ink, LabelBox(left, base - paint.textSize, left + w, base + paint.textSize * 0.3f), null, edge = true)
+    }
+    return out
+}
+
+/** The first free row from the top or bottom edge for a label [w] wide, as its text's baseline; null when there is none. */
+private fun edgeRow(model: ChartModel, kind: String, above: Boolean, left: Float, w: Float, textSize: Float, step: Float): Float? {
+    val h = model.state.plotHeight
+    var y = if (above) textSize * 1.6f else h - textSize * 0.8f
+    while (y > textSize && y < h) {
+        val box = LabelBox(left, y - textSize, left + w, y + textSize * 0.3f)
+        if (model.labels.isFree(box)) { model.labels.take(kind, box); return y }
+        y += if (above) step else -step
+    }
+    return null
+}
+
+private fun DrawScope.drawTradeLabels(model: ChartModel, paint: Paint, labels: List<TradeLabel>) {
+    val native = drawContext.canvas.nativeCanvas
+    val pad = paint.textSize * 0.4f
+    for (t in labels) {
+        val b = t.box
+        val size = Size(b.width, b.bottom - b.top)
+        // Solid, so no line or candle shows through the words.
+        drawRect(AxisBackground, Offset(b.left, b.top), size)
+        paint.color = t.ink.toArgbInt()
+        if (t.edge) { native.drawText(t.text, b.left + 5f, t.lineY, paint); continue }
+        val cy = (b.top + b.bottom) / 2
+        if (abs(cy - t.lineY) > 1f) {
+            drawLine(t.ink.copy(alpha = 0.7f), Offset(b.left, cy), Offset(b.left - 10f, t.lineY), 1.2f)
+            drawCircle(t.ink, 2.5f, Offset(b.left - 10f, t.lineY))
         }
-        drawRect(AxisBackground.copy(alpha = 0.92f), Offset(left, top), Size(w, h))
-        drawRect(t.fg.copy(alpha = 0.9f), Offset(left, top), Size(w, h), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f))
-        paint.color = t.fg.toArgbInt()
-        native.drawText(t.text, left + pad, cy + paint.textSize * 0.36f, paint)
-        if (t.close) {
-            val cx0 = left + pad * 2 + textW
-            drawLine(t.fg.copy(alpha = 0.5f), Offset(cx0, top), Offset(cx0, top + h), 1f)
-            val m = closeW * 0.3f
+        drawRect(t.ink.copy(alpha = 0.9f), Offset(b.left, b.top), size, style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f))
+        native.drawText(t.text, b.left + pad, cy + paint.textSize * 0.36f, paint)
+        t.close?.let { x ->
+            drawLine(t.ink.copy(alpha = 0.5f), Offset(x.left, x.top), Offset(x.left, x.bottom), 1f)
+            val m = x.width * 0.3f
             val c = Color(0xFFE0E0E0)
-            drawLine(c, Offset(cx0 + m, top + m), Offset(cx0 + closeW - m, top + h - m), 1.6f)
-            drawLine(c, Offset(cx0 + closeW - m, top + m), Offset(cx0 + m, top + h - m), 1.6f)
-            hits += android.graphics.RectF(cx0, top, cx0 + closeW, top + h) to t.line
+            drawLine(c, Offset(x.left + m, x.top + m), Offset(x.right - m, x.bottom - m), 1.6f)
+            drawLine(c, Offset(x.right - m, x.top + m), Offset(x.left + m, x.bottom - m), 1.6f)
         }
     }
     paint.color = android.graphics.Color.WHITE
-    model.tagCloseHits = hits
 }
 
 private fun Color.toArgbInt(): Int = android.graphics.Color.argb(
@@ -1981,7 +1994,8 @@ private fun DrawScope.drawBracketDraft(model: ChartModel, paint: Paint) {
         val txt = "$label %.${digits}f".format(Locale.UK, price)
         val tw = paint.measureText(txt) + 16f
         val th = paint.textSize + 10f
-        val xBox = (st.plotWidth - tw - 6f).coerceAtLeast(4f)
+        val wanted = (st.plotWidth - tw - 6f).coerceAtLeast(4f)
+        val xBox = (model.labels.fit("plan", LabelBox(wanted, y - th / 2f, wanted + tw, y + th / 2f)) ?: return).left
         drawRect(col, Offset(xBox, y - th / 2f), Size(tw, th))
         paint.color = android.graphics.Color.BLACK
         drawContext.canvas.nativeCanvas.drawText(txt, xBox + 8f, y + paint.textSize * 0.35f, paint)

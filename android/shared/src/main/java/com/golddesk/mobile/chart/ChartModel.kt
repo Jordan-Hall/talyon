@@ -220,6 +220,8 @@ class ChartModel(tfSeconds: Long) {
     var accountCurrency by mutableStateOf("")
     /** Where each trade tag's close button was last drawn, so a tap on it can be answered. Not state: set while drawing. */
     var tagCloseHits: List<Pair<android.graphics.RectF, TradeLine>> = emptyList()
+    /** What each label took of the plot in the frame being drawn. Not state: set while drawing. */
+    val labels = ChartLabels()
     /** The trade line whose tag close button is under a tap, if any. */
     fun tagCloseAt(x: Float, y: Float, slop: Float = 8f): TradeLine? =
         tagCloseHits.firstOrNull { (r, _) -> x >= r.left - slop && x <= r.right + slop && y >= r.top - slop && y <= r.bottom + slop }?.second
