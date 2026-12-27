@@ -11,17 +11,17 @@ import com.golddesk.mobile.engine.EdgeAiEngine
 
 /**
  * Talking to the chart, stacked as ChartScreen stacks it: the bar shown while the mic is open in its own row, then the
- * chart with its old-price badge and list. [state] is "listening", "heard", "working" or "sheet"; [asked] is what the sheet was asked.
+ * chart with its list. Not talking, the row has the old-price badge, Talk and AI. [state] is "listening", "heard", "working" or "sheet"; [asked] is what the sheet was asked.
  */
 @Composable
 internal fun TalkGallery(state: String, asked: String?) {
     Column { if (state == "listening" || state == "heard" || state == "working") ChartVoiceBar(
         heard = if (state == "heard") "where would you put support and resistance on bitcoin for the rest of today" else "",
         working = state == "working", market = "BTCUSD", onCancel = {}, onStop = {},
-    ); Box(Modifier.weight(1f)) {
+    ) else ChartTalkRow(onTalk = {}, onAi = {}, onClearAi = {}) { ChartStatusRow(staleWords = "Price 12h old", pill = null) }
+    Box(Modifier.weight(1f)) {
         ChartGallery(script = false, handles = null)
         Column(Modifier.fillMaxWidth().padding(start = 6.dp, top = 4.dp, end = 76.dp)) {
-            ChartStatusRow(staleWords = "Price 12h old", pill = null)
             OnChartList(emptyList(), open = false, onOpen = {}, onAdd = {}, modifier = Modifier.padding(top = 4.dp))
         }
         if (state == "sheet") {
