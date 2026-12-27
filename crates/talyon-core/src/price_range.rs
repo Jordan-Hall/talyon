@@ -19,6 +19,7 @@ const DAY: i64 = 86_400;
 /// A price older than this is not "now".
 const FRESH: f64 = 300.0;
 pub const NOT_HERE: &str = "There is no range for this market here.";
+const OVERTAKEN: &str = "Price has just moved further than the range allowed for, so it is out of date. It is worked out again as the next candle ends.";
 pub const ABOUT: &str = "This is where price is likely to end up after the next 1, 4 and 24 hours the market is open, worked out from its last candles. It says nothing about up or down. Price can go further on the way: it often reaches the edge of the range and comes back, so the edge is not a safe place for a stop. On the first day of a shock it can go much further. It cannot know that your broker will shut early or without notice, and then it can be badly wrong.";
 
 /// Whether the range has passed its independent check and may be shown.
@@ -116,8 +117,8 @@ fn holiday(class: &str, day: i64) -> bool {
 
 /// The range over the next `hours` open hours, from candles oldest first: M15 for 1 and 4 hours, H1 for 24. The one
 /// still being drawn may be among them. `price_age` is how long ago the last price came, in seconds. An error is a
-/// plain reason, fit to be shown.
-pub fn range(symbol: &str, timeframe: &str, hours: i64, bars: &[Bar], now: i64, price_age: Option<f64>) -> Result<PriceRange, String> {
+/// plain reason, fit to be shown. `price_now` is the live price, when it is known.
+pub fn range(symbol: &str, timeframe: &str, hours: i64, bars: &[Bar], now: i64, price_age: Option<f64>, price_now: Option<f64>) -> Result<PriceRange, String> {
     let class = kind(symbol).ok_or("There is only a range for currencies, gold, silver, the main share indexes, Bitcoin and Ether.")?;
     if !HOURS.contains(&(hours, timeframe)) {
         return Err("The range is worked out from 15-minute candles for 1 and 4 hours, and hourly ones for 24.".into());
@@ -148,6 +149,10 @@ pub fn range(symbol: &str, timeframe: &str, hours: i64, bars: &[Bar], now: i64, 
         return Err("A public holiday is near. Markets shut early or hardly trade then, and the range is often badly wrong, so there is none.".into());
     }
     let r = worked_out(symbol, class, timeframe, secs, hours, done).ok_or("Some of these candles make no sense, so there is no range now.")?;
+    // A sudden move leaves the last finished candle behind: a range around a price already left would mislead.
+    if price_now.is_some_and(|p| p.is_finite() && p > 0.0 && (p - r.price).abs() > r.half_50) {
+        return Err(OVERTAKEN.into());
+    }
     if hours < 24 && r.crosses_close {
         return Err(format!("This market shuts within {}, so there is no range for that time.", hours_words(hours)));
     }
@@ -174,6 +179,22 @@ fn worked_out(symbol: &str, class: &str, timeframe: &str, secs: i64, hours: i64,
         half_95: b.half_95,
         crosses_close: b.crosses_close,
     })
+}
+
+/// Takes out a longer range that is narrower than a shorter one: its hourly candles have not caught up with a sudden
+/// move that the 15-minute ones have seen.
+pub fn in_step(ranges: Vec<PriceRange>) -> (Vec<PriceRange>, Vec<(i64, String)>) {
+    let (mut kept, mut out): (Vec<PriceRange>, Vec<(i64, String)>) = (Vec::new(), Vec::new());
+    let mut ranges = ranges;
+    ranges.sort_by_key(|r| r.hours);
+    for r in ranges {
+        if kept.last().is_some_and(|k| r.half_50 < k.half_50) {
+            out.push((r.hours, OVERTAKEN.into()));
+        } else {
+            kept.push(r);
+        }
+    }
+    (kept, out)
 }
 
 /// "1 hour", "4 hours", "24 hours".
@@ -228,7 +249,7 @@ pub(crate) mod tests {
                 let secs = match c.timeframe.as_str() { "M15" => 900, "H1" => 3_600, "H4" => 14_400, _ => DAY };
                 let r = worked_out(&c.symbol, &c.class, &c.timeframe, secs, hours, &bars(&c)).unwrap();
                 // The same through the door the apps use, for the candles and hours they use.
-                match range(&c.symbol, &c.timeframe, hours, &bars(&c), c.now, Some(1.0)) {
+                match range(&c.symbol, &c.timeframe, hours, &bars(&c), c.now, Some(1.0), None) {
                     Ok(same) => assert_eq!(same, r),
                     Err(why) => assert!(!HOURS.contains(&(hours, c.timeframe.as_str())) || (hours < 24 && crosses), "{} {why}", c.symbol),
                 }
@@ -247,7 +268,7 @@ pub(crate) mod tests {
         let all = cases();
         let c = all.iter().find(|c| c.symbol == "XAUUSD" && c.timeframe == "H1").unwrap();
         let b = bars(c);
-        let why = |symbol: &str, tf: &str, hours, bars: &[Bar], now, age| range(symbol, tf, hours, bars, now, age).unwrap_err();
+        let why = |symbol: &str, tf: &str, hours, bars: &[Bar], now, age| range(symbol, tf, hours, bars, now, age, None).unwrap_err();
         assert!(why("USOIL", "H1", 24, &b, c.now, None).contains("only a range for"));
         for (tf, h) in [("M5", 1), ("H4", 4), ("D1", 24), ("H1", 4), ("M15", 24), ("H1", 2)] {
             assert!(why("XAUUSD", tf, h, &b, c.now, None).contains("15-minute candles for 1 and 4 hours"), "{tf} {h}");
@@ -257,7 +278,7 @@ pub(crate) mod tests {
         assert!(why("XAUUSD", "H1", 24, &b, c.now - 1, None).contains("there are 299"));
         let mut forming = b.clone();
         forming.push(Bar { time: c.now, ..b[299] });
-        assert_eq!(range("XAUUSD", "H1", 24, &forming, c.now + 60, None), range("XAUUSD", "H1", 24, &b, c.now, None));
+        assert_eq!(range("XAUUSD", "H1", 24, &forming, c.now + 60, None, None), range("XAUUSD", "H1", 24, &b, c.now, None, None));
         assert!(why("XAUUSD", "H1", 24, &b, c.now + 3_900, None).contains("prices have stopped"));
         assert!(why("XAUUSD", "H1", 24, &b, c.now, Some(301.0)).contains("prices have stopped"));
         let half: Vec<Bar> = b.iter().map(|x| Bar { time: x.time + 1_800, ..*x }).collect();
@@ -275,7 +296,7 @@ pub(crate) mod tests {
         let c = cases().into_iter().find(|c| c.symbol == "EURUSD" && c.timeframe == "H1").unwrap();
         let at = |v: &dyn Fn(usize) -> f64| {
             let b: Vec<Bar> = bars(&c).iter().enumerate().map(|(i, x)| Bar { volume: v(i), ..*x }).collect();
-            range("EURUSD", "H1", 24, &b, c.now, None).unwrap()
+            range("EURUSD", "H1", 24, &b, c.now, None, None).unwrap()
         };
         let none = at(&|_| 0.0);
         assert_eq!(at(&|i| if i == 5 { 0.0 } else { 900.0 }), none);
@@ -300,7 +321,7 @@ pub(crate) mod tests {
                 let moved: Vec<Bar> = bars(&c).iter().map(|b| Bar { time: b.time + on, ..*b }).collect();
                 let day = broker_time(c.now + on).div_euclid(DAY);
                 let near = holiday("fx", day) || holiday("fx", day + 1);
-                let said = range("EURUSD", "H1", 24, &moved, c.now + on, None);
+                let said = range("EURUSD", "H1", 24, &moved, c.now + on, None, None);
                 assert_eq!(said.is_err_and(|e| e.contains("public holiday is near")), near, "week {week}");
                 near
             })
@@ -322,8 +343,27 @@ pub(crate) mod tests {
             }
         }
         b.reverse();
-        assert_eq!(range("EURUSD", "M15", 4, &b, friday, None).unwrap_err(), "This market shuts within 4 hours, so there is no range for that time.");
-        assert!(range("EURUSD", "M15", 1, &b, friday, None).is_ok());
+        assert_eq!(range("EURUSD", "M15", 4, &b, friday, None, None).unwrap_err(), "This market shuts within 4 hours, so there is no range for that time.");
+        assert!(range("EURUSD", "M15", 1, &b, friday, None, None).is_ok());
+    }
+
+    #[test]
+    fn a_range_that_a_sudden_move_has_overtaken_is_not_given() {
+        let c = cases().into_iter().find(|c| c.symbol == "XAUUSD" && c.timeframe == "H1").unwrap();
+        let b = bars(&c);
+        let r = range("XAUUSD", "H1", 24, &b, c.now, None, None).unwrap();
+        let at = |away: f64| range("XAUUSD", "H1", 24, &b, c.now, None, Some(r.price + away * r.half_50));
+        assert!(at(0.9).is_ok() && at(-0.9).is_ok());
+        assert_eq!(at(1.1).unwrap_err(), OVERTAKEN);
+        assert_eq!(at(-1.1).unwrap_err(), OVERTAKEN);
+        // The 15-minute candles have seen a jump the hourly ones have not.
+        let (mut one, four, mut day) = (sample(1), sample(4), sample(24));
+        assert_eq!(in_step(vec![day.clone(), one.clone(), four.clone()]).0.len(), 3);
+        day.half_50 = 15.0;
+        let (kept, out) = in_step(vec![one.clone(), four.clone(), day]);
+        assert_eq!((kept.len(), out.len(), out[0].0), (2, 1, 24));
+        one.half_50 = 25.0;
+        assert_eq!(in_step(vec![one, four]).0.len(), 1);
     }
 
     #[test]

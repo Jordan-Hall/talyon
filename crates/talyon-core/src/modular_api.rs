@@ -204,17 +204,20 @@ async fn ranges_of(st: &AppState, symbol: &str) -> (Vec<crate::price_range::Pric
     let name = st.engine.broker_symbol(symbol);
     let (mut ranges, mut missing) = (Vec::new(), Vec::new());
     let age = quote_age(st, &name);
+    let price = st.engine.snapshot().and_then(|s| s.quotes.get(&name).map(|q| q.mid()));
     let mut kept: BTreeMap<&str, Vec<crate::model::Bar>> = BTreeMap::new();
     for (hours, tf) in crate::price_range::HOURS {
         if crate::price_range::kind(symbol).is_some() && !kept.contains_key(tf) {
             kept.insert(tf, own_bars(st, &name, tf, 320).await);
         }
         let bars = kept.get(tf).map(Vec::as_slice).unwrap_or_default();
-        match crate::price_range::range(symbol, tf, hours, bars, now_ms() / 1000, age) {
+        match crate::price_range::range(symbol, tf, hours, bars, now_ms() / 1000, age, price) {
             Ok(r) => ranges.push(r),
             Err(why) => missing.push(json!({ "hours": hours, "why": why })),
         }
     }
+    let (ranges, behind) = crate::price_range::in_step(ranges);
+    missing.extend(behind.into_iter().map(|(hours, why)| json!({ "hours": hours, "why": why })));
     (ranges, missing)
 }
 

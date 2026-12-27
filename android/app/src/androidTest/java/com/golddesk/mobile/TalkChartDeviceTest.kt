@@ -210,4 +210,38 @@ class TalkChartDeviceTest {
         }
         assertTrue(client.state().positions.any { it.symbol == "BTCUSD" })
     }
+
+    /** The likely range on the real chart, on the ticket and in Ask AI. Needs a build with the range switched on; skipped without. */
+    @Test fun theLikelyRangeSitsUnderEverythingAndATicketOnlyTells() = runBlocking<Unit> {
+        val base = InstrumentationRegistry.getArguments().getString("verificationUrl")
+        assumeTrue("Needs the simulated broker", base != null)
+        val account = TradingAccount("verification", "Simulated verification", base!!, "local-verification-only", mtLogin = 1, mtServer = "Sim", connectionMode = ConnectionMode.REMOTE)
+        val client = CoreClient(base, account.engineToken, account)
+        check(client.state().engine.transport == "sim") { "Simulated broker only" }
+        val told = client.priceRange("BTCUSD")
+        assumeTrue("The range is switched off", told?.on == true)
+        val prefs = Prefs(instrumentation.targetContext)
+        prefs.disclaimerAccepted = com.golddesk.mobile.ui.RiskDisclaimer.VERSION
+        prefs.accounts = listOf(account)
+        prefs.useAccount(account.id)
+        prefs.chartSymbol = "BTCUSD"
+        prefs.oneClick = false
+        prefs.chartShow = listOf("range", "warn_range").fold(prefs.chartShow) { raw, key -> com.golddesk.mobile.chart.ChartShown.with(raw, key, true) }
+        client.arm(ArmAck(warningRead = true, realAccount = false))
+        ActivityScenario.launch(MainActivity::class.java).use {
+            tap("Chart")
+            waitFor("AI")
+            Thread.sleep(5_000)
+            capture("range")
+            tap("AI")
+            waitFor("Ask about the trend.*")
+            for ((i, question) in listOf("How far could it move today?", "is a stop 60 away too close").withIndex()) {
+                val box = device.findObject(By.clazz(EditText::class.java)) ?: error("No question box")
+                box.text = question
+                tap("Ask")
+                waitFor(listOf(".*open, BTCUSD is likely to end within.*", ".*not a safe place for a stop.*")[i])
+                capture("range-answer$i")
+            }
+        }
+    }
 }

@@ -33,7 +33,7 @@ class AskAiDeviceTest {
         val asked = mapOf(
             "Mark support and resistance" to "Above", "mark sport and resistance" to "Above", "What lot size fits my account?" to "Risk at most",
             "Should I buy bitcoin right now?" to "can't tell you to buy or sell", "Where should I enter?" to "can't tell you to buy or sell",
-            "Where should I put my stop loss?" to "ordinary movement", "How's bitcoin doing?" to "last 20", "What's the price?" to "newest",
+            "Where should I put my stop loss?" to "I don't pick one", "How's bitcoin doing?" to "last 20", "What's the price?" to "newest",
             "What's the trend?" to "20-candle average", "What is a spread?" to "gap between", "Is there any news?" to "calendar",
             "I lost three in a row, what now?" to "your own limits", "Which of your strategies works best?" to "None of our models",
             "tell me a joke" to "I can't answer",

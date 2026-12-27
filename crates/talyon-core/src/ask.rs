@@ -821,6 +821,11 @@ fn unclear(prompt: &str) -> String {
 }
 
 pub fn answer(q: &Question, bars: &[Bar]) -> Reply {
+    let (kept, out) = price_range::in_step(q.ranges.clone());
+    let mut q = q.clone();
+    q.ranges = kept;
+    q.missing.extend(out.into_iter().map(|(hours, why)| NoRange { hours, why }));
+    let q = &q;
     let p = put_right(words(&q.prompt));
     let intent = intent(&p);
     let topic = topic(&p, intent);
@@ -1168,6 +1173,13 @@ mod tests {
         assert!(none.starts_with("There is no range for this market here. A usual 15-minute candle"), "{none}");
         let q = Question { prompt: "how far could it move today".into(), symbol: "XAUUSD".into(), missing: vec![NoRange { hours: 24, why: "A public holiday is near.".into() }], ..Default::default() };
         assert_eq!(answer(&q, &[]).answer, "A public holiday is near.");
+        // A day's range that has not caught up with a jump is not given, nor used for a stop.
+        let mut behind = [1, 4, 24].map(crate::price_range::tests::sample).to_vec();
+        behind[2].half_50 = 9.0;
+        let q = Question { prompt: "how far could it move today".into(), symbol: "XAUUSD".into(), ranges: behind, ..Default::default() };
+        assert!(answer(&q, &[]).answer.starts_with("Price has just moved further"));
+        let q = Question { prompt: "is a stop 12 away too close".into(), ..q };
+        assert!(answer(&q, &bars(4_000.0, 1.0)).answer.contains("usual candles"));
         // Another market's range is never used for this one.
         let q = Question { prompt: "how far could it move today".into(), symbol: "EURUSD".into(), ranges: vec![crate::price_range::tests::sample(24)], ..Default::default() };
         assert!(answer(&q, &[]).answer.starts_with("There is no range"));

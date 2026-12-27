@@ -165,6 +165,8 @@ enum EdgeAiRequest {
         #[serde(default)]
         price_age_secs: Option<f64>,
         #[serde(default)]
+        price_now: Option<f64>,
+        #[serde(default)]
         check: bool,
     },
     /// Whether the range may be shown at all.
@@ -544,11 +546,11 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
         EdgeAiRequest::AnswerQuestion { question, bars } => {
             serde_json::to_value(crate::ask::answer(&question, &bars)).map_err(|e| e.to_string())
         }
-        EdgeAiRequest::PriceRange { symbol, timeframe, hours, bars, now, price_age_secs, check } => {
+        EdgeAiRequest::PriceRange { symbol, timeframe, hours, bars, now, price_age_secs, price_now, check } => {
             if !check && !crate::price_range::on() {
                 return Err(crate::price_range::NOT_HERE.into());
             }
-            crate::price_range::range(&symbol, &timeframe, hours, &bars, now, price_age_secs).and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string()))
+            crate::price_range::range(&symbol, &timeframe, hours, &bars, now, price_age_secs, price_now).and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string()))
         }
         EdgeAiRequest::PriceRangeOn => Ok(json!(crate::price_range::on())),
         EdgeAiRequest::ChatLm {

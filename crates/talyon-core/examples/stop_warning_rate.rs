@@ -57,6 +57,7 @@ fn main() {
             }
         }
         let (mut here, mut n, mut none) = (BTreeMap::<String, [u64; 5]>::new(), 0u64, 0u64);
+        let mut whys: BTreeMap<String, u64> = BTreeMap::new();
         for i in (400..m15.len()).step_by(4) {
             let now = m15[i].time + 900;
             let bars = &m15[i + 1 - 400..=i];
@@ -64,8 +65,11 @@ fn main() {
             let hi = h1.partition_point(|b| b.time + 3_600 <= now);
             let di = d1.partition_point(|b| b.time + 86_400 <= now);
             let hours = &h1[hi.saturating_sub(1_000)..hi];
-            let ranges: Vec<_> = price_range::HOURS.iter().map(|&(h, tf)| (h, price_range::range(market, tf, h, if tf == "M15" { bars } else { hours }, now, None))).collect();
+            let ranges: Vec<_> = price_range::HOURS.iter().map(|&(h, tf)| (h, price_range::range(market, tf, h, if tf == "M15" { bars } else { hours }, now, None, Some(m15[i].close)))).collect();
             n += 1;
+            for (h, r) in &ranges {
+                if let Err(w) = r { *whys.entry(format!("{h}h: {}", w.split(['.', ',']).next().unwrap_or(""))).or_default() += 1; }
+            }
             none += u64::from(ranges[0].1.is_err());
             for (k, times) in STOPS.iter().enumerate() {
                 let stop = atr * times;
@@ -82,6 +86,7 @@ fn main() {
         }
         asked += n;
         println!("{market}: {n} times asked, no 1 hour range {:.1}%", 100.0 * none as f64 / n.max(1) as f64);
+        for (w, x) in &whys { println!("  none {:4.1}% {w}", 100.0 * *x as f64 / n.max(1) as f64); }
         for (k, v) in here {
             println!("  {k:10} {}", v.map(|x| format!("{:5.1}%", 100.0 * x as f64 / n as f64)).join(" "));
             for (t, x) in total.entry(k).or_default().iter_mut().zip(v) { *t += x; }

@@ -273,6 +273,12 @@ tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(cargoNdk) }
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach {
     inputs.files(fileTree(nativeOutput)).withPropertyName("nativeCore").withPathSensitivity(PathSensitivity.RELATIVE)
 }
+// Nor inside the models and fixtures: a model taken away stayed in the app.
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") || it.name.startsWith("package") && it.name.endsWith("Assets") }.configureEach {
+    dependsOn(stageEdgeAiModels)
+    inputs.files(fileTree(edgeModelsAssetsDir)).withPropertyName("edgeModels").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(fileTree(rootProject.file("../fixtures"))).withPropertyName("fixtures").withPathSensitivity(PathSensitivity.RELATIVE)
+}
 
 // On-device ONNX: one ONNX Runtime, shared by offline listening (sherpa-onnx, Moonshine) and the offline voice
 // (tiny-voca, through ONNX Runtime's Java API). Both libraries are fetched once into build/onnx, checked against

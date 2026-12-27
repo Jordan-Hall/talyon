@@ -112,7 +112,7 @@ async fn ranges_here(hub: &crate::hub::Hub, symbol: &str, now_ms: i64) -> (Vec<t
     let (m15, h1) = tokio::join!(fetch_bars_for_ai(hub, symbol, "M15", 320), fetch_bars_for_ai(hub, symbol, "H1", 320));
     for (hours, tf) in price_range::HOURS {
         let bars = if tf == "M15" { &m15 } else { &h1 };
-        match price_range::range(symbol, tf, hours, bars, now_ms / 1000, price_age(hub, symbol, now_ms)) {
+        match price_range::range(symbol, tf, hours, bars, now_ms / 1000, price_age(hub, symbol, now_ms), live_tick_snapshot(hub, symbol, now_ms).map(|t| (t.bid + t.ask) / 2.0)) {
             Ok(r) => ranges.push(r),
             Err(why) => missing.push(talyon_core::ask::NoRange { hours, why }),
         }
