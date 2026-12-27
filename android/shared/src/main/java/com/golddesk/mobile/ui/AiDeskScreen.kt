@@ -54,11 +54,12 @@ private val AI_SYMBOLS = listOf(
 
 private val AI_MODES = listOf("auto" to "Auto 15m", "scalp" to "Scalp 5m", "swing" to "Swing 1h")
 
-private val AI_QUICK_PROMPTS = listOf(
-    "Should I scalp XAUUSD right now?",
-    "Teach me how to code GER40 with structure exits",
-    "Check NAS100 and USDJPY setups",
-    "Which AI strategies work best on unseen 2026?",
+internal val AI_QUICK_PROMPTS = listOf(
+    "What is XAUUSD doing right now?",
+    "Mark support and resistance on NAS100",
+    "What size fits a \$1,000 account?",
+    "I lost three trades in a row. What should I do?",
+    "How do I test a strategy properly?",
 )
 
 internal fun fmtPx(v: Double): String = when {
@@ -166,7 +167,7 @@ fun AiDeskScreen(
     ) {
         Text("AI Trading & Discipline Desk", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(
-            "Per-market 7-timeframe models (ticks to 1d), Market-Structure Exits, Deterministic Code Blueprints & Discipline Gate.",
+            "What a market is doing, where its levels are, and what size fits your account. None of its models has proven that it makes money, so it gives no buy or sell calls.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -224,16 +225,17 @@ fun AiDeskScreen(
             val disc = d["discipline"]?.jsonObject
             val score = disc?.get("score")?.jsonPrimitive?.intOrNull ?: 0
             val allowExec = disc?.get("allow_execution")?.jsonPrimitive?.booleanOrNull == true
-            val exitPlan = d["exit_plan"]?.jsonObject
+            val exitPlan = d["exit_plan"] as? JsonObject
+            val calls = action == "BUY" || action == "SELL"
 
             Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("$symbol · $action", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("Discipline $score/100", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        Text(if (calls) "$symbol · $action" else "$symbol now", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        if (calls) Text("Discipline $score/100", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     }
                     Text(expl, style = MaterialTheme.typography.bodySmall)
-                    Text(
+                    if (calls) Text(
                         String.format(Locale.US, "Buy %.0f%% · Sell %.0f%% · Flat %.0f%% | Entry %s | SL %s | TP1 %s (%.2fR)", pBuy, pSell, pFlat, fmtPx(entry), fmtPx(sl), fmtPx(tp), rr),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -248,7 +250,7 @@ fun AiDeskScreen(
                         Text("Market-Structure Exit Plan", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         Text("• SL: $slR\n• TP1: $tp1R\n• TP2: ${fmtPx(tp2)} (${String.format(Locale.US, "%.2f", tp2Rr)}R)\n• BE: $be\n• Trail: $trail", style = MaterialTheme.typography.bodySmall)
                     }
-                    if (paperAccountId != null) {
+                    if (calls && paperAccountId != null) {
                         Button(
                             onClick = {
                                 scope.launch {
@@ -285,7 +287,7 @@ fun AiDeskScreen(
                     OutlinedTextField(
                         value = question,
                         onValueChange = { question = it },
-                        placeholder = { Text("Ask about any market, scalp, risk, or code...") },
+                        placeholder = { Text("Ask about a market, levels, size or a term") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -310,26 +312,26 @@ fun AiDeskScreen(
 
         AiRecordCard(client)
 
-        // Verified Cross-Year Strategies + Deterministic Code Blueprints
+        // Only rules that have passed the evidence test are sent by the hub.
         if (rules.isNotEmpty()) {
             Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Verified 2025 + 2026 Strategies (${rules.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Rules that may make calls (${rules.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     rules.forEachIndexed { idx, r ->
                         val sym = r["symbol"]?.jsonPrimitive?.contentOrNull.orEmpty()
                         val side = r["side"]?.jsonPrimitive?.contentOrNull.orEmpty()
                         val hz = r["horizon_tag"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        val pf = r["unseen_pf"]?.jsonPrimitive?.doubleOrNull ?: 0.0
-                        val netR = r["unseen_net_r"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+                        val tested = r["tested"]?.jsonPrimitive?.contentOrNull.orEmpty()
                         val txt = r["rule_text"]?.jsonPrimitive?.contentOrNull.orEmpty()
                         Surface(shape = RoundedCornerShape(8.dp), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    String.format(Locale.US, "%s %s (%s) · 2026 PF %.2f · %+.1fR", sym, side, hz, pf, netR),
+                                    "$sym $side ($hz)",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text("IF $txt", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                                if (tested.isNotBlank()) Text("It $tested.", style = MaterialTheme.typography.bodySmall)
                                 teachings.getOrNull(idx)?.let { t ->
                                     OutlinedButton(onClick = { selectedTeaching = if (selectedTeaching == t) null else t }) {
                                         Text(if (selectedTeaching == t) "Hide Code Blueprint" else "Teach & View Code")

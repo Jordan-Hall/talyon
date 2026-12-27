@@ -70,7 +70,7 @@ internal fun AiRecordCard(client: HubClient?) {
                 }
             }
             shown.groups.forEach { g ->
-                Line("${g.symbol}, called by ${if (g.madeBy == "rule") "a tested rule" else g.madeBy}", g.words)
+                Line("${g.symbol}, called by ${g.by}", g.words)
             }
             val calls = shown.open + shown.finished
             if (calls.isNotEmpty()) {

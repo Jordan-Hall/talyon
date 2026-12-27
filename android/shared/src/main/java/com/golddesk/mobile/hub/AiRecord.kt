@@ -50,7 +50,10 @@ data class AiGroup(
     val lost: Int = 0,
     @SerialName("net_r") val netR: Double = 0.0,
     val verdict: String = "",
+    val withdrawn: Boolean = false,
 ) {
+    /** "a rule, since withdrawn": what made these calls. */
+    val by: String get() = (if (madeBy == "rule") "a rule" else madeBy) + if (withdrawn) ", since withdrawn" else ""
     val words: String get() = "$won won, $lost lost, total ${inR(netR)}. $verdict"
 }
 
@@ -63,6 +66,8 @@ data class AiCall(
     val target: Double = 0.0,
     val state: String = "",
     val r: Double? = null,
+    @SerialName("made_by") val madeBy: String = "",
+    val withdrawn: Boolean = false,
 ) {
     val title: String get() = "${if (side == "buy") "▲ Buy" else "▼ Sell"} $symbol${r?.let { ": ${inR(it)}" }.orEmpty()}"
     val ended: String get() = when (state) {
@@ -71,7 +76,7 @@ data class AiCall(
         "stop" -> "Hit its stop"
         "time" -> "Ran out of time"
         else -> "Not known: the price feed stopped"
-    }
+    } + if (withdrawn) ". Called by ${if (madeBy == "rule") "a rule" else madeBy}, since withdrawn" else ""
 }
 
 internal fun inR(v: Double, places: Int = 1): String {

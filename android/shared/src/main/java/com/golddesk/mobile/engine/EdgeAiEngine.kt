@@ -187,6 +187,23 @@ object EdgeAiEngine {
     )
 
     @Serializable
+    data class AnswerLine(
+        val id: String,
+        val price: Double,
+        val label: String,
+        val color: String,
+        val dashed: Boolean = true,
+    )
+
+    @Serializable
+    data class Answer(
+        val intent: String = "unclear",
+        val topic: String = "",
+        val answer: String = "",
+        val lines: List<AnswerLine> = emptyList(),
+    )
+
+    @Serializable
     data class LmReply(
         val reply: String = "",
         val version: Int = 0,
@@ -505,6 +522,26 @@ object EdgeAiEngine {
         return callRaw(payload) as JsonObject
     }
 
+    /** The answer every app gives to a question, from the shared core. It never says buy or sell. */
+    suspend fun answerQuestion(
+        prompt: String,
+        symbol: String,
+        timeframe: String,
+        bars: List<BarInput>,
+        equity: Double? = null,
+        riskPct: Double? = null,
+        held: String? = null,
+    ): Answer = json.decodeFromJsonElement(callRaw(buildJsonObject {
+        put("op", "answer_question")
+        put("prompt", prompt)
+        put("symbol", symbol)
+        put("timeframe", timeframe)
+        put("bars", json.parseToJsonElement(json.encodeToString(bars)))
+        if (equity != null) put("equity", equity)
+        if (riskPct != null) put("risk_pct", riskPct)
+        if (held != null) put("held", held)
+    }))
+
     suspend fun chatTradeLm(
         prompt: String,
         context: String = "",
@@ -665,11 +702,16 @@ object EdgeAiEngine {
 
         val intent = classifyPromptIntent(pTrim)
         val chartActions = mutableListOf<ChartAction>()
+        val calls = action == "BUY" || action == "SELL"
+        // With no call to make, every app answers from the same shared place.
+        val reply = runCatching {
+            answerQuestion(pTrim, sym, tf, bars, eq, maxSafe.takeIf { it > 0.0 }, held)
+        }.getOrNull()
         if (intent == "clear_drawings") {
             chartActions.add(ChartAction.ClearAiDrawings)
-        } else if (intent == "draw_entry" && causal != null && held == null) {
+        } else if (intent == "draw_entry" && causal != null && calls) {
             chartActions.add(ChartAction.ClearAiDrawings)
-            if (action == "BUY" || action == "SELL") {
+            run {
                 val stopDist = causal.atr14 * 1.25
                 val e = causal.lastClose
                 val sl = if (action == "BUY") e - stopDist else e + stopDist
@@ -679,59 +721,25 @@ object EdgeAiEngine {
                 chartActions.add(ChartAction.DrawHLine("ai-sl", sl, "AI SL ${fmtLevel(sl)}", "#EC635E", dashed = true))
                 chartActions.add(ChartAction.DrawHLine("ai-tp1", tp1, "AI TP1 (1.8R) ${fmtLevel(tp1)}", "#3FBF7F", dashed = true))
                 chartActions.add(ChartAction.DrawHLine("ai-tp2", tp2, "AI TP2 (2.5R) ${fmtLevel(tp2)}", "#3FBF7F", dashed = true))
-            } else {
-                chartActions.add(ChartAction.DrawHLine("ai-long-trigger", causal.longEntry, "AI Long > ${fmtLevel(causal.longEntry)} (TP ${fmtLevel(causal.longTp1)})", "#3FBF7F", dashed = true))
-                chartActions.add(ChartAction.DrawHLine("ai-long-sl", causal.longSl, "AI Long SL ${fmtLevel(causal.longSl)}", "#D9A441", dashed = true))
-                chartActions.add(ChartAction.DrawHLine("ai-short-trigger", causal.shortEntry, "AI Short < ${fmtLevel(causal.shortEntry)} (TP ${fmtLevel(causal.shortTp1)})", "#EC635E", dashed = true))
-                chartActions.add(ChartAction.DrawHLine("ai-short-sl", causal.shortSl, "AI Short SL ${fmtLevel(causal.shortSl)}", "#D9A441", dashed = true))
             }
-        } else if (intent == "support_resistance" && causal != null) {
-            val res2 = kotlin.math.max(causal.swingHigh60, causal.swingHigh20 + causal.atr14 * 0.5)
-            val sup2 = kotlin.math.min(causal.swingLow60, causal.swingLow20 - causal.atr14 * 0.5)
-            chartActions.add(ChartAction.ClearAiDrawings)
-            chartActions.add(ChartAction.DrawHLine("ai-res-2", res2, "AI Res 2 ${fmtLevel(res2)}", "#EC635E", dashed = true))
-            chartActions.add(ChartAction.DrawHLine("ai-res-1", causal.swingHigh20, "AI Res 1 ${fmtLevel(causal.swingHigh20)}", "#EC635E", dashed = false))
-            chartActions.add(ChartAction.DrawHLine("ai-ema20", causal.ema20, "AI EMA20 ${fmtLevel(causal.ema20)}", "#D9A441", dashed = true))
-            chartActions.add(ChartAction.DrawHLine("ai-sup-1", causal.swingLow20, "AI Sup 1 ${fmtLevel(causal.swingLow20)}", "#3FBF7F", dashed = false))
-            chartActions.add(ChartAction.DrawHLine("ai-sup-2", sup2, "AI Sup 2 ${fmtLevel(sup2)}", "#3FBF7F", dashed = true))
         }
 
         val confPct = (confidence * 100.0).toInt()
-        val waitWhy = noView?.let { ": ${it.removeSuffix(".")}" } ?: " (no direction is likely enough)"
         val trendDir = if (causal != null && causal.lastClose >= causal.ema20) "above" else "below"
         val groundedAnswer = when {
             intent == "clear_drawings" -> "Cleared all AI lines from your $sym $tf chart."
-            held != null && (intent == "draw_entry" || intent == "why_signal") ->
-                "WAIT on $sym $tf. $held" + if (intent == "draw_entry") " I have not drawn an entry." else ""
-            intent == "draw_entry" && causal != null -> {
-                if (action == "BUY" || action == "SELL") {
-                    val stopDist = causal.atr14 * 1.25
-                    val sl = if (action == "BUY") causal.lastClose - stopDist else causal.lastClose + stopDist
-                    val tp1 = if (action == "BUY") causal.lastClose + stopDist * 1.8 else causal.lastClose - stopDist * 1.8
-                    val tp2 = if (action == "BUY") causal.lastClose + stopDist * 2.5 else causal.lastClose - stopDist * 2.5
-                    "Drawn $action plan on $sym $tf: Entry ${fmtLevel(causal.lastClose)}, SL ${fmtLevel(sl)} (1.25×ATR), TP1 ${fmtLevel(tp1)} (1.8R), TP2 ${fmtLevel(tp2)} (2.5R). Confidence $confPct% via $primaryExpert."
-                } else {
-                    "Drawn conditional triggers on $sym $tf. Current signal is WAIT$waitWhy. Watch Long breakout above ${fmtLevel(causal.longEntry)} (SL ${fmtLevel(causal.longSl)} · TP ${fmtLevel(causal.longTp1)}) or Short breakdown below ${fmtLevel(causal.shortEntry)} (SL ${fmtLevel(causal.shortSl)} · TP ${fmtLevel(causal.shortTp1)})."
-                }
+            intent == "draw_entry" && causal != null && calls -> {
+                val stop = causal.atr14 * 1.25 * (if (action == "BUY") 1.0 else -1.0)
+                val at = causal.lastClose
+                "Drawn $action plan on $sym $tf: entry ${fmtLevel(at)}, stop ${fmtLevel(at - stop)}, first target ${fmtLevel(at + stop * 1.8)} (1.8 times the risk), second ${fmtLevel(at + stop * 2.5)} (2.5 times). $confPct% via $primaryExpert."
             }
-            intent == "support_resistance" && causal != null -> {
-                val res2 = kotlin.math.max(causal.swingHigh60, causal.swingHigh20 + causal.atr14 * 0.5)
-                val sup2 = kotlin.math.min(causal.swingLow60, causal.swingLow20 - causal.atr14 * 0.5)
-                "Marked key $sym $tf structure on your chart: Resistance ${fmtLevel(causal.swingHigh20)} & ${fmtLevel(res2)}, Support ${fmtLevel(causal.swingLow20)} & ${fmtLevel(sup2)}. Price (${fmtLevel(causal.lastClose)}) sits $trendDir EMA20 (${fmtLevel(causal.ema20)})."
-            }
-            intent == "sizing_risk" -> {
-                val stopNote = causal?.let { " Current 1.25×ATR stop distance is ${fmtLevel(it.atr14 * 1.25)}." }.orEmpty()
-                if (eq != null) {
-                    String.format(java.util.Locale.US, "Margin Shield is %s (safe cap %.2f%% = $%.2f max risk on $%.0f equity).%s", marginStatus, maxSafe, eq * (maxSafe / 100.0), eq, stopNote) + SIZE_NOTE
-                } else {
-                    String.format(java.util.Locale.US, "Margin Shield is %s with safe risk cap %.2f%% per trade (%s).%s", marginStatus, maxSafe, marginNote, stopNote) + SIZE_NOTE
-                }
-            }
-            causal != null && action == "WAIT" ->
-                "$sym $tf is WAIT$waitWhy. Price (${fmtLevel(causal.lastClose)}) sits $trendDir EMA20 (${fmtLevel(causal.ema20)}). Watch a break above ${fmtLevel(causal.longEntry)} (Long) or below ${fmtLevel(causal.shortEntry)} (Short) — tap Draw levels to plot them."
-            causal != null ->
+            causal != null && calls && intent == "why_signal" ->
                 "$action bias on $sym $tf at $confPct% via $primaryExpert. Price is $trendDir EMA20 (${fmtLevel(causal.ema20)}) with ATR14 ${fmtLevel(causal.atr14)}."
-            else -> "WAIT on $sym $tf: ${noView ?: "I don't have enough price history to judge it."}"
+            else -> reply?.answer ?: "I couldn't work that out on this device. Try again in a moment."
+        }
+        if (intent != "clear_drawings" && !(intent == "draw_entry" && calls) && !reply?.lines.isNullOrEmpty()) {
+            chartActions.add(ChartAction.ClearAiDrawings)
+            reply!!.lines.forEach { chartActions.add(ChartAction.DrawHLine(it.id, it.price, it.label, it.color, it.dashed)) }
         }
 
         // TradeLM is not asked for words here: on real headlines it wrote broken text such as
@@ -777,9 +785,6 @@ object EdgeAiEngine {
         if (p.substringAfter(" where ", "").split(' ').any { it in setOf("enter", "buy", "sell", "trade") }) return "draw_entry"
         return "why_signal"
     }
-
-    /** Said with every risk figure: neither the person's own cap nor their broker's smallest trade is known here. */
-    private const val SIZE_NOTE = " If your own limit is lower, use that. If your broker's smallest lot would risk more, skip the trade."
 
     private fun tfSeconds(tf: String): Long = when (tf) {
         "M1" -> 60L
