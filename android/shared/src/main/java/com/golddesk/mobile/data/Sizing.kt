@@ -16,7 +16,7 @@ object Sizing {
         return (clamped / spec.volumeStep).roundToLong() * spec.volumeStep
     }
 
-    /** Lots so that `slPips` of adverse move costs `riskPct`% of equity; 0 when unaffordable. */
+    /** Lots so that `slPips` of adverse move costs `riskPct`% of equity; 0 when that is no size this market takes. */
     fun lotsForRisk(equity: Double, riskPct: Double, slPips: Double, spec: CoreSpec): Double {
         if (!equity.isFinite() || !riskPct.isFinite() || equity <= 0 || riskPct <= 0) return 0.0
         return lotsForCash(equity * riskPct / 100.0, slPips, spec)
@@ -26,10 +26,13 @@ object Sizing {
         if (!listOf(budget, slPips, spec.volumeStep, spec.volumeMin, spec.volumeMax).all { it.isFinite() && it > 0 }) return 0.0
         val perLot = spec.pipValue(1.0) * slPips
         if (!perLot.isFinite() || perLot <= 0) return 0.0
-        val raw = budget / perLot
-        if (raw < spec.volumeMin) return 0.0
-        val rounded = floor(raw.coerceAtMost(spec.volumeMax) / spec.volumeStep + 1e-9) * spec.volumeStep
-        return if (rounded + 1e-9 < spec.volumeMin) 0.0 else rounded
+        return OrderSize.byRisk(budget / perLot, spec, perLot, "").lots
+    }
+
+    /** Why [lotsForCash] gives no size, when it is the market's own limits that refuse it. */
+    fun cashProblem(budget: Double, slPips: Double, spec: CoreSpec, currency: String): String? {
+        val perLot = spec.pipValue(1.0) * slPips
+        return if (budget > 0 && perLot.isFinite() && perLot > 0) OrderSize.byRisk(budget / perLot, spec, perLot, currency).problem else null
     }
 
     /**

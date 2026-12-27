@@ -350,7 +350,7 @@ object ChartTrades {
             TapAgain.refusal(st, symbol, System.currentTimeMillis())?.let { return result(app, glanceId, it, ok = false) }
             val q = st.quotes.getValue(symbol)
             val plan = quickTradePlan(
-                prefs.quickTrade(symbol).copy(mode = "lots", lots = lots), st.specs[symbol], st.equity,
+                TapAgain.sizedBy(prefs.quickTrade(symbol), lots), st.specs[symbol], st.equity,
                 if (buy) q.ask else q.bid, buy, attachProtection = prefs.quickTradeProtection,
             )
             plan.error?.let { return result(app, glanceId, "Not sent: $it.", ok = false) }

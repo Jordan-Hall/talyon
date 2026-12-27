@@ -904,7 +904,7 @@ fun ChartScreen(
     val tradeBar: @Composable () -> Unit = {
         OrderBar(
             drag = orderDrag, onDrop = { buy, price -> wheelAt = null; startOrder(model, parts, session, tradeDefaults, buy, price, null, onInfo) },
-            model = model, session = session, defaults = tradeDefaults, oneClick = oneClick, asksOneClick = parts::asksOneClick, attachProtection = attachProtection, stopRule = stopRule,
+            model = model, session = session, defaults = tradeDefaults.forMarket(session.state?.specs?.get(model.symbol)), oneClick = oneClick, asksOneClick = parts::asksOneClick, attachProtection = attachProtection, stopRule = stopRule,
             changed = quickChangeUnread,
             expanded = showOrderBar,
             top = orderBarPosition == "top",
@@ -918,6 +918,7 @@ fun ChartScreen(
                 prefs.saveQuickTrade(model.symbol, next)
                 tradeDefaults = prefs.quickTrade(model.symbol)
             },
+            mostOk = { lots -> prefs.mostSizeOk(model.symbol, lots) }, onMostOk = { lots -> prefs.allowMostSize(model.symbol, lots) },
             onError = onError, onInfo = onInfo,
         )
     }
@@ -1780,7 +1781,7 @@ fun ChartScreen(
                         spec = model.spec,
                         positions = model.positions,
                         orders = model.orders,
-                        defaultLots = tradeDefaults.lots.takeIf { it > 0.0 } ?: model.spec.volumeMin.coerceAtLeast(0.01),
+                        defaultLots = tradeDefaults.forMarket(model.spec).lots,
                         armed = armedNow,
                         onPlaceLimitOrStop = { isBuy, px, lots ->
                             scope.launch {
@@ -1793,8 +1794,11 @@ fun ChartScreen(
                                 }
                                 val at = Sizing.roundPrice(model.spec, px)
                                 if (quickChangeUnread) { ticket = TicketPrefill(price = at, buy = isBuy); return@launch }
-                                val plan = quickTradePlan(tradeDefaults.copy(mode = "lots", lots = lots), session.state?.specs?.get(model.symbol), session.state?.equity ?: 0.0, at, isBuy, attachProtection)
+                                val ladder = tradeDefaults.forMarket(session.state?.specs?.get(model.symbol))
+                                val plan = quickTradePlan((if (lots == ladder.lots) ladder else ladder.withLots(lots)).copy(mode = "lots"), session.state?.specs?.get(model.symbol), session.state?.equity ?: 0.0, at, isBuy, attachProtection)
                                 if (plan.error != null) { onError(IllegalStateException("Not sent: ${plan.error}")); return@launch }
+                                // A tap here sends at once, so the largest size there is goes by the ticket, which asks.
+                                if (com.golddesk.mobile.data.OrderSize.isMost(plan.volume, model.spec) && !prefs.mostSizeOk(model.symbol, plan.volume)) { ticket = TicketPrefill(price = at, buy = isBuy); return@launch }
                                 // The trader's rule wants a stop and none is set up: the ticket asks for it, at this price.
                                 if (stopRule != null && plan.stop <= 0.0) { ticket = TicketPrefill(price = at, buy = isBuy); return@launch }
                                 runCatching { session.client.placeByHand(CoreCommands.pending(model.symbol, kind, plan.volume, at, plan.stop, plan.target, comment = "dom")) }
@@ -2492,7 +2496,7 @@ fun ChartScreen(
     if (showTradeSettings) {
         ModalBottomSheet(onDismissRequest = { showTradeSettings = false }) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
-                QuickTradeSettings(prefs, model.symbol, label = markets.label(model.symbol)) {
+                QuickTradeSettings(prefs, model.symbol, label = markets.label(model.symbol), spec = session.state?.specs?.get(model.symbol)) {
                     tradeDefaults = prefs.quickTrade(model.symbol); parts.oneClick = prefs.oneClick
                     attachProtection = prefs.quickTradeProtection; quickChangeUnread = prefs.quickTradeChangeUnread; showTradeSettings = false
                 }
@@ -3017,6 +3021,9 @@ private fun OrderBar(
     floating: Boolean = false,
     onTicket: (Boolean, String?) -> Unit,
     onStep: ((QuickTradeDefaults) -> Unit)? = null,
+    /** Whether the trader has already said that one tap may send this market's largest size. */
+    mostOk: (Double) -> Boolean = { false },
+    onMostOk: (Double) -> Unit = {},
     onError: (Throwable) -> Unit,
     onInfo: (String) -> Unit,
 ) {
@@ -3031,12 +3038,13 @@ private fun OrderBar(
         model.nowMs - quote.timeMs in -5_000L..30_000L
     val canSend = armed && session.connected && freshQuote && spec != null && !sending
     val equity = session.state?.equity ?: 0.0
-    val buyPlan = quickTradePlan(defaults, spec, equity, quote?.ask ?: 0.0, true, attachProtection)
-    val sellPlan = quickTradePlan(defaults, spec, equity, quote?.bid ?: 0.0, false, attachProtection)
+    val buyPlan = quickTradePlan(defaults, spec, equity, quote?.ask ?: 0.0, true, attachProtection, session.state?.currency.orEmpty())
+    val sellPlan = quickTradePlan(defaults, spec, equity, quote?.bid ?: 0.0, false, attachProtection, session.state?.currency.orEmpty())
 
     // Sends on the tap. Otherwise the tap opens the ticket, which asks for a stop when a rule or sizing by risk needs one.
     val direct = oneClick && !changed && (attachProtection || stopRule == null && defaults.mode == "lots")
 
+    var askMost by remember(session, model.symbol) { mutableStateOf<Boolean?>(null) }
     fun send(buy: Boolean) {
         if (asksOneClick()) return
         if (!direct) { onTicket(buy, null); return }
@@ -3045,6 +3053,7 @@ private fun OrderBar(
         val plan = if (buy) buyPlan else sellPlan
         if (plan.error != null) { onError(IllegalStateException(plan.error)); return }
         val volume = plan.volume
+        if (com.golddesk.mobile.data.OrderSize.isMost(volume, spec!!) && !mostOk(volume)) { askMost = buy; return }
         sending = true
         scope.launch {
             try {
@@ -3056,6 +3065,17 @@ private fun OrderBar(
                 session.refresh()
             } finally { sending = false }
         }
+    }
+
+    askMost?.let { buy ->
+        val lots = (if (buy) buyPlan else sellPlan).volume
+        AlertDialog(
+            onDismissRequest = { askMost = null },
+            title = { Text("${if (buy) "Buy" else "Sell"} ${com.golddesk.mobile.data.OrderSize.words(lots)}?") },
+            text = { Text("That is the most this market allows. If you say yes, 1-click sends this size at once from now on.") },
+            confirmButton = { Button(onClick = { askMost = null; if (lots > 0) { onMostOk(lots); send(buy) } }) { Text("Yes, send it") } },
+            dismissButton = { TextButton(onClick = { askMost = null }) { Text("Not now") } },
+        )
     }
 
     if (!expanded) return
@@ -3076,7 +3096,7 @@ private fun OrderBar(
         // will accept. Tap the number for presets or to type one.
         val step = spec?.volumeStep ?: 0.01
         val floor = spec?.volumeMin ?: 0.01
-        val ceiling = spec?.volumeMax ?: 100.0
+        val ceiling = spec?.volumeMax ?: Double.MAX_VALUE
         val steppable = onStep != null
         // Over the chart the size is one chip (tap it for presets or to type); the steppers stay on the bar.
         val stepButtons = steppable && !floating
@@ -3097,9 +3117,9 @@ private fun OrderBar(
             }
             DropdownMenu(expanded = sizeMenu, onDismissRequest = { sizeMenu = false }) {
                 for (preset in sizePresets(defaults.mode, floor, ceiling)) {
-                    val next = withSize(defaults, preset, step, floor, ceiling)
+                    val next = withSize(defaults, preset)
                     DropdownMenuItem(
-                        text = { Text((if (next == defaults) "✓ " else "") + sizeText(next) + " " + (if (defaults.mode == "lots" && next.lots == 1.0) "lot" else sizeUnit(defaults.mode))) },
+                        text = { Text((if (sizeText(next) == sizeText(defaults)) "✓ " else "") + sizeText(next) + " " + (if (defaults.mode == "lots" && next.lots == 1.0) "lot" else sizeUnit(defaults.mode))) },
                         onClick = { sizeMenu = false; onStep?.invoke(next) },
                     )
                 }
@@ -3108,9 +3128,9 @@ private fun OrderBar(
                 DropdownMenuItem(text = { Text("Size, stop and target…") }, onClick = { sizeMenu = false; onSettings() })
             }
         }
-        if (typing) TypeSizeDialog(defaults, onDismiss = { typing = false }) { value ->
+        if (typing) TypeSizeDialog(defaults, spec, onDismiss = { typing = false }) { value ->
             typing = false
-            onStep?.invoke(withSize(defaults, value, step, floor, ceiling))
+            onStep?.invoke(withSize(defaults, value))
         }
         if (stepButtons) {
             LotStep("+", enabled = !sending && canStep(defaults, 1, step, floor, ceiling)) {
@@ -3135,6 +3155,7 @@ private fun OrderBar(
     val note = when {
         sending -> "Placing trade…"
         !session.connected -> "Account offline"
+        defaults.clearedWords(spec) != null -> defaults.clearedWords(spec) + "."
         // Disarmed state is already shown cleanly in the top DeskStatusStrip — no duplicate line needed.
         armed && freshQuote && direct -> sellPlan.error ?: buyPlan.error
         else -> null
@@ -3159,7 +3180,7 @@ internal fun barCaption(d: QuickTradeDefaults, oneClick: Boolean, protection: Bo
 private fun sizeText(d: QuickTradeDefaults): String = when (d.mode) {
     "percent" -> "${d.riskPct}%"
     "cash" -> String.format(Locale.UK, "%.2f", d.riskCash)
-    else -> String.format(Locale.UK, "%.4f", d.lots).trimEnd('0').trimEnd('.')
+    else -> if (d.lots > 0) String.format(Locale.UK, "%.4f", d.lots).trimEnd('0').trimEnd('.') else "Set size"
 }
 
 private fun sizeUnit(mode: String): String = when (mode) { "lots" -> "lots"; "percent" -> "risk"; else -> "at risk" }
@@ -3171,18 +3192,31 @@ internal fun sizePresets(mode: String, floor: Double, ceiling: Double): List<Dou
     else -> listOf(0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0).filter { it in floor..ceiling }.ifEmpty { listOf(floor) }
 }
 
-/** [d] with its size set to [value], on the broker's lot grid when sizing by lots. */
-internal fun withSize(d: QuickTradeDefaults, value: Double, step: Double, floor: Double, ceiling: Double): QuickTradeDefaults = when (d.mode) {
-    "percent" -> d.copy(riskPct = (value.coerceIn(0.05, 100.0) * 100.0).let { Math.round(it) / 100.0 })
-    "cash" -> d.copy(riskCash = (value.coerceAtLeast(1.0) * 100.0).let { Math.round(it) / 100.0 })
-    else -> d.copy(lots = snapLots(value, step, floor, ceiling))
+/** [d] with its size set to [value], exactly. [typedSizeProblem] says first whether that can be sent. */
+internal fun withSize(d: QuickTradeDefaults, value: Double): QuickTradeDefaults = when (d.mode) {
+    "percent" -> d.copy(riskPct = value)
+    "cash" -> d.copy(riskCash = value)
+    else -> d.withLots(value)
 }
 
-/** Type an exact size; the number is snapped to the broker's grid on save. */
+/** Why what was typed for the bar's size cannot be kept, or null. With 1-click on, nothing asks again before the order. */
+internal fun typedSizeProblem(mode: String, text: String, spec: com.golddesk.mobile.data.CoreSpec?): String? {
+    val value = com.golddesk.mobile.data.OrderSize.typed(text)
+    return when {
+        mode == "lots" -> com.golddesk.mobile.data.OrderSize.problem(value, spec ?: com.golddesk.mobile.data.OrderSize.undescribed(""))
+        !value.isFinite() -> "The size isn’t a number"
+        value <= 0 -> "Enter how much to risk"
+        mode == "percent" && value > 100 -> "The most you can risk is 100%"
+        else -> null
+    }
+}
+
+/** Type an exact size; one the market does not take is refused with the reason, never rounded. */
 @Composable
-private fun TypeSizeDialog(defaults: QuickTradeDefaults, onDismiss: () -> Unit, onSave: (Double) -> Unit) {
-    var text by remember { mutableStateOf(sizeText(defaults).trimEnd('%')) }
-    val value = text.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it.isFinite() }
+private fun TypeSizeDialog(defaults: QuickTradeDefaults, spec: com.golddesk.mobile.data.CoreSpec?, onDismiss: () -> Unit, onSave: (Double) -> Unit) {
+    var text by remember { mutableStateOf(if (defaults.mode == "lots" && defaults.lots <= 0) "" else sizeText(defaults).trimEnd('%')) }
+    val problem = typedSizeProblem(defaults.mode, text, spec)
+    val note = problem?.let { "$it." } ?: if (defaults.mode == "lots" && spec == null) com.golddesk.mobile.data.OrderSize.NOT_KNOWN else null
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Trade size") },
@@ -3191,9 +3225,10 @@ private fun TypeSizeDialog(defaults: QuickTradeDefaults, onDismiss: () -> Unit, 
                 value = text, onValueChange = { text = it }, singleLine = true,
                 label = { Text(when (defaults.mode) { "lots" -> "Lots"; "percent" -> "Risk, % of equity"; else -> "Cash at risk" }) },
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                isError = problem != null, supportingText = note?.let { { Text(it) } },
             )
         },
-        confirmButton = { Button(onClick = { value?.let(onSave) }, enabled = value != null) { Text("Save size") } },
+        confirmButton = { Button(onClick = { onSave(com.golddesk.mobile.data.OrderSize.typed(text)) }, enabled = problem == null) { Text("Save size") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
@@ -3488,9 +3523,10 @@ private fun TradeLineSheet(
  * actually choose, not by a volume step, which would mean nothing.
  */
 internal fun stepped(d: QuickTradeDefaults, direction: Int, step: Double, floor: Double, ceiling: Double): QuickTradeDefaults = when (d.mode) {
-    "percent" -> d.copy(riskPct = ((d.riskPct + direction * 0.05).coerceIn(0.05, 100.0) * 100.0).let { Math.round(it) / 100.0 })
-    "cash" -> d.copy(riskCash = ((d.riskCash + direction * 1.0).coerceAtLeast(1.0) * 100.0).let { Math.round(it) / 100.0 })
-    else -> d.copy(lots = snapLots(d.lots + direction * step, step, floor, ceiling))
+    // A press that would leave the range changes nothing: it never lands on the nearest end of it.
+    "percent" -> (Math.round((d.riskPct + direction * 0.05) * 100.0) / 100.0).let { if (it in 0.05..100.0) d.copy(riskPct = it) else d }
+    "cash" -> (Math.round((d.riskCash + direction * 1.0) * 100.0) / 100.0).let { if (it >= 1.0) d.copy(riskCash = it) else d }
+    else -> snapLots(d.lots + direction * step, step, -Double.MAX_VALUE, Double.MAX_VALUE).let { if (it in floor - 1e-9..ceiling + 1e-9) d.withLots(it) else d }
 }
 
 /** Whether that press would actually change anything. */

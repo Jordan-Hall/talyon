@@ -341,8 +341,11 @@ internal fun startOrder(model: ChartModel, parts: ChartParts, session: CoreSessi
     model.orderSide = null
     if (!(model.bid > 0 && model.ask > 0)) { onInfo("Waiting for a live price."); return }
     parts.show(ChartShown.TRADES, true)
-    val plan = if (defaults.mode == "lots") null else quickTradePlan(defaults, model.spec, session.state?.equity ?: 0.0, price, buy, false).takeIf { it.error == null }
-    val lots = ChartOrder.brokerLots(plan?.volume ?: defaults.lots.takeIf { defaults.mode == "lots" } ?: 0.0, model.spec)
+    val plan = if (defaults.mode == "lots") null else quickTradePlan(defaults, model.spec, session.state?.equity ?: 0.0, price, buy, false, session.state?.currency.orEmpty())
+    // The size as it is set, or none: the order says why it cannot go, and nothing is moved into the market's range.
+    val own = defaults.forMarket(model.spec)
+    val lots = if (plan == null) own.lots else plan.volume
+    (if (plan == null) own.clearedWords(model.spec) else plan.error)?.let { onInfo("$it.") }
     val draft = ChartOrder.new(model.symbol, buy, price, model.bid, model.ask, lots, model.spec.digits).copy(account = session.accountKey.orEmpty())
     model.bracketDraft = null; model.pendingEdit = null; model.selectedTicket = null
     model.orderDraft = draft
