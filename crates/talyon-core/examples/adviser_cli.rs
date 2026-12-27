@@ -24,7 +24,7 @@ fn main() {
                 }
                 let q: Option<Question> = serde_json::from_value(v["question"].clone()).ok();
                 let d = a::decide(&f, q.as_ref().map(|q| (q, [].as_slice())));
-                let (shown, refused) = a::shown(&d, &typed, v["reply"].as_str());
+                let (shown, refused) = a::shown(&d, &typed, &text("pasted"), v["reply"].as_str());
                 serde_json::json!({"decision": d, "shown": shown, "refused": refused})
             }
             other => serde_json::json!({"error": format!("unknown op {other}")}),
