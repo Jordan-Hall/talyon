@@ -158,6 +158,10 @@ describe('actual shared Rust Edge AI v9.2 WASM + auto-boot loader', () => {
       expect(dec.evidence_pass).toBe(true);
       expect(['BUY', 'SELL', 'WAIT']).toContain(dec.action);
 
+      // Microsoft's model reads 28 daily stock features that are not built here. An older build
+      // fed it currency features and took the answer as a tested vote.
+      await expect(decideBarsOnDevice({ symbol: 'MSFT', bars })).rejects.toThrow('daily stock features');
+
       // Route through Nexus-MoE Router natively in WASM
       const routed = await routeDecideOnDevice({
         symbol: 'BTCUSD',
