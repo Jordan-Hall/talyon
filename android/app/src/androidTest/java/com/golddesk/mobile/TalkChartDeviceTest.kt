@@ -123,6 +123,71 @@ class TalkChartDeviceTest {
         assertTrue("The trade is still open", client.state().positions.any { it.symbol == "BTCUSD" })
     }
 
+    private fun turn(sideways: Boolean) {
+        if (sideways) device.setOrientationLeft() else device.setOrientationNatural()
+        Thread.sleep(2_500)
+    }
+
+    /** On its side at 2x text: listening is readable, and no sheet runs under the phone's side buttons. */
+    @Test fun sidewaysAtLargeTextNothingRunsUnderTheButtons() = runBlocking<Unit> {
+        simulatedTrade()
+        try {
+            device.executeShellCommand("settings put system font_scale 2.0")
+            turn(false)
+            ActivityScenario.launch(MainActivity::class.java).use {
+                tap("Chart"); waitFor("AI"); turn(true)
+                // The words are gone at this size, so these are found by what they say aloud.
+                fun press(spoken: String) = device.wait(androidx.test.uiautomator.Until.findObject(By.desc(spoken)), 15_000)!!.visibleBounds.let { device.click(it.centerX(), it.centerY()) }
+                press("Talk to the AI")
+                Thread.sleep(1_200); capture("sideways-talk")
+                // Nobody spoke: it closes by itself, or its files are still on their way.
+                Thread.sleep(9_000)
+                press("Ask the AI")
+                val ask = waitFor("Ask")
+                val edge = device.displayWidth - instrumentation.targetContext.resources.getDimensionPixelSize(
+                    instrumentation.targetContext.resources.getIdentifier("navigation_bar_width", "dimen", "android"))
+                capture("sideways-sheet")
+                assertTrue("Ask ends at ${ask.visibleBounds.right}, the buttons start at $edge", ask.visibleBounds.right <= edge)
+            }
+        } finally {
+            device.executeShellCommand("settings put system font_scale 1.0")
+            turn(false); device.unfreezeRotation()
+        }
+    }
+
+    /** Needs `-e slowOrders true`: a broker that takes some seconds to answer. Turning the phone meanwhile sends nothing twice. */
+    @Test fun turningThePhoneWhileAnOrderIsSentSendsItOnce() = runBlocking<Unit> {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("slowOrders") == "true")
+        val client = simulatedTrade()
+        val prefs = Prefs(instrumentation.targetContext)
+        val was = prefs.oneClick
+        prefs.oneClick = true
+        prefs.quickTradeChangeRead()
+        try {
+            turn(false)
+            ActivityScenario.launch(MainActivity::class.java).use {
+                tap("Chart"); waitFor("AI"); Thread.sleep(3_000)
+                val before = client.state().positions.size
+                tap(".* Buy")
+                waitFor("Placing trade.*", 3)
+                for (sideways in listOf(true, false)) {
+                    turn(sideways)
+                    assertTrue("Forgot the order after turning", find("Placing trade.*") != null)
+                    // A second tap while it is on its way.
+                    tap(".* Buy")
+                }
+                capture("order-turned")
+                Thread.sleep(14_000)
+                capture("order-done")
+                assertTrue("Sent ${client.state().positions.size - before} orders", client.state().positions.size == before + 1)
+                assertTrue("Still says it is sending", find("Placing trade.*") == null)
+            }
+        } finally {
+            prefs.oneClick = was
+            turn(false); device.unfreezeRotation()
+        }
+    }
+
     @Test fun theChartKeepsItsLabelsAndAskAiAnswersFromTheTrade() = runBlocking<Unit> {
         val client = simulatedTrade()
         ActivityScenario.launch(MainActivity::class.java).use {
