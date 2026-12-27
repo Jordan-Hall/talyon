@@ -856,7 +856,7 @@ fn show_quick_ai_popover(anchor: &gtk::Button) {
                                 _ => "No buy or sell call",
                             };
                             let src = if bar_count >= 60 {
-                                format!("On-device Local · {bar_count} live chart bars")
+                                format!("On-device Local · {bar_count} chart candles")
                             } else {
                                 "On-device Local".to_string()
                             };

@@ -458,7 +458,7 @@ internal static class LocalEdgeAiService
 
         sw.Stop();
         return new LocalAiVerdict(
-            Source: usedChartBars ? $"On-device Local · {bars.Count} live chart bars" : "On-device Local",
+            Source: usedChartBars ? $"On-device Local · {bars.Count} chart candles" : "On-device Local",
             LatencyMs: Math.Max(1, sw.ElapsedMilliseconds),
             Symbol: sym,
             Timeframe: tf,

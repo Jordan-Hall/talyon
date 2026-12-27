@@ -2718,7 +2718,7 @@ internal fun ChartLocalAiSheet(
                 Column(Modifier.weight(1f)) {
                     Text("On-Device AI · $symbol $timeframe", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        if (bars.size >= 60) "${bars.size} live chart bars · zero network" else "100% on-device local models",
+                        if (bars.size >= 60) "From this chart's ${bars.size} candles. Nothing is sent." else "100% on-device local models",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

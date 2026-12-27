@@ -220,6 +220,15 @@ pub fn price(v: f64) -> String {
     format!("{v:.places$}")
 }
 
+/// 10,000: money without its pence.
+fn whole(v: f64) -> String {
+    let v = v.round();
+    if v < 1_000.0 {
+        return format!("{v:.0}");
+    }
+    price(v).trim_end_matches(".00").into()
+}
+
 /// The decimals a price is written with.
 fn places(v: f64) -> usize {
     if v >= 1_000.0 {
@@ -236,6 +245,9 @@ fn places(v: f64) -> usize {
 
 /// A distance, with the decimals of the price it is measured at.
 fn distance(v: f64, at: f64) -> String {
+    if v >= 1_000.0 {
+        return price(v);
+    }
     let places = places(at);
     format!("{v:.places$}")
 }
@@ -358,7 +370,7 @@ fn size(q: &Question, c: Option<&Chart>) -> String {
     let equity = known.unwrap_or(1_000.0);
     let risk = equity * pct / 100.0;
     let whose = if known.is_some() { "your" } else { "a" };
-    let start = format!("Risk at most ${risk:.2} on one trade: that is {pct:.2}% of {whose} ${equity:.0} account.");
+    let start = format!("Risk at most ${risk:.2} on one trade: that is {pct:.2}% of {whose} ${} account.", whole(equity));
     let fits = match c {
         Some(c) => {
             let stop = c.usual * 1.25;
@@ -401,8 +413,12 @@ fn my_trade(q: &Question, c: Option<&Chart>, old: Option<&Old>, deciding: bool) 
     };
     let money = |v: f64| {
         let sign = q.currency.as_deref().filter(|c| !c.is_empty()).unwrap_or("$");
-        let gap = if sign.chars().all(char::is_alphabetic) { " " } else { "" };
-        format!("{}{sign}{gap}{:.2}", if v < 0.0 { "-" } else { "" }, v.abs())
+        // -$0.38, or -0.38 USD.
+        if sign.chars().all(char::is_alphabetic) {
+            format!("{v:.2} {sign}")
+        } else {
+            format!("{}{sign}{:.2}", if v < 0.0 { "-" } else { "" }, v.abs())
+        }
     };
     let buy = !t.side.eq_ignore_ascii_case("sell");
     let way = if buy { 1.0 } else { -1.0 };
@@ -425,8 +441,12 @@ fn my_trade(q: &Question, c: Option<&Chart>, old: Option<&Old>, deciding: bool) 
     } else if risk > 0.0 {
         if let Some(now) = now {
             let r = (now - t.price_open) * way / risk;
-            let side = if r < 0.0 { "down" } else { "up" };
-            a.push_str(&format!(" That {is} {side} {:.1} times what it risked. The stop {is} {} away.", r.abs(), distance((now - t.sl).abs(), now)));
+            let so_far = if r.abs() < 0.05 {
+                format!("Price {is} about where you opened it.")
+            } else {
+                format!("That {is} {} {:.1} times what it risked.", if r < 0.0 { "down" } else { "up" }, r.abs())
+            };
+            a.push_str(&format!(" {so_far} The stop {is} {} away.", distance((now - t.sl).abs(), now)));
         }
     } else {
         a.push_str(" Its stop is past your entry, so it should close with a gain there.");
@@ -757,6 +777,13 @@ pub fn answer(q: &Question, bars: &[Bar]) -> Reply {
             "{} Around a big release the spread widens and stops can fill far from their price, so many traders stay out until it settles.",
             q.news.as_deref().unwrap_or("I haven't checked the news calendar here, so look at it before you trade."),
         ),
+        // Where to enter, not whether: levels to hold the person's own plan against.
+        "direction" if intent == "draw_entry" => c.map_or_else(|| format!("{NO_CALL} {}", none()), |c| {
+            format!(
+                "{NO_CALL} An entry comes from your own plan: what has to happen first, and where you are wrong. For {sym} at {}, these are the nearest levels on {} candles. {}",
+                price(c.price), candles(tf), c.levels()
+            )
+        }),
         "direction" => format!("{NO_CALL} {}", picture()),
         "help" => TOPIC_HELP.into(),
         _ => match c {
@@ -846,7 +873,7 @@ mod tests {
     #[test]
     fn different_questions_get_different_answers() {
         let mut seen = std::collections::HashMap::new();
-        for q in ["Should I buy gold right now?", "What's the trend?", "What's the price?", "Where should I put my stop loss?", "What lot size fits my account?", "Mark support and resistance", "I lost three in a row, what now?", "Which of your strategies works best?", "Should I close my trade?", "Is there any news?", "What is a spread?", "What is leverage?", "How's gold doing?", "How do I test a strategy properly?"] {
+        for q in ["Should I buy gold right now?", "Where should I enter?", "What's the trend?", "What's the price?", "Where should I put my stop loss?", "What lot size fits my account?", "Mark support and resistance", "I lost three in a row, what now?", "Which of your strategies works best?", "Should I close my trade?", "Is there any news?", "What is a spread?", "What is leverage?", "How's gold doing?", "How do I test a strategy properly?"] {
             if let Some(other) = seen.insert(ask(q).answer, q) {
                 panic!("{q:?} and {other:?} get the same answer");
             }
@@ -877,6 +904,8 @@ mod tests {
         assert!(!holding(Some(one), "How is my trade doing?").contains("decision"));
         let losing = holding(Some(serde_json::json!([{"symbol": "XAUUSD", "side": "sell", "price_open": 4_069.0, "sl": 4_089.0, "profit": -10.0}])), close);
         assert!(losing.contains("sell on XAUUSD") && losing.contains("-$10.00") && losing.contains("down 0.5 times") && !losing.contains("target"), "{losing}");
+        let level = holding(Some(serde_json::json!([{"symbol": "XAUUSD", "side": "buy", "price_open": 4_079.2, "sl": 4_059.0, "profit": -0.38}])), close);
+        assert!(level.contains("Price is about where you opened it.") && !level.contains("0.0 times"), "{level}");
         assert!(holding(Some(serde_json::json!([{"symbol": "XAUUSD", "side": "buy", "price_open": 4_000.0, "sl": 0.0}])), close).contains("has no stop"));
         assert!(holding(Some(serde_json::json!([{"symbol": "XAUUSD", "side": "buy", "price_open": 4_000.0, "sl": 4_010.0}])), close).contains("past your entry"));
         assert!(holding(Some(serde_json::json!([{"symbol": "EURUSD", "side": "buy"}])), close).contains("no open trade on XAUUSD. You have 1 on other"));
@@ -1038,5 +1067,7 @@ mod tests {
         assert_eq!(price(90_000.5), "90,000.50");
         assert_eq!(price(1_234_567.0), "1,234,567.00");
         assert_eq!(price(999.5), "999.500");
+        assert_eq!((whole(500.4).as_str(), whole(999.6).as_str(), whole(10_000.0).as_str()), ("500", "1,000", "10,000"));
+        assert_eq!((distance(10.0, 4_079.0).as_str(), distance(2_383.17, 90_000.0).as_str(), distance(0.0012, 1.1).as_str()), ("10.00", "2,383.17", "0.00120"));
     }
 }

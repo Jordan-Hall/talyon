@@ -677,7 +677,7 @@ mod tests {
             ..Snapshot::default()
         };
         let say = |q: &str| text(&shared_answer(q, "XAUUSD", "M15", &candles(70, 900_000), None, None, Some(&a), (900_900, Some(5))).unwrap(), "answer");
-        assert!(say("Should I close my trade?").starts_with("Your sell on XAUUSD from 1.05000 is at GBP 12.50. That is up 0.5 times"), "{}", say("Should I close my trade?"));
+        assert!(say("Should I close my trade?").starts_with("Your sell on XAUUSD from 1.05000 is at 12.50 GBP. That is up 0.5 times"), "{}", say("Should I close my trade?"));
         let feed = super::super::markets::Quote { updated_ms: 9_000, ..super::super::markets::Quote::new("XAUUSD", 1.0, 1.1) };
         assert_eq!(newest_quote_ms("XAUUSD", Some(&a), Some(feed)), Some(9_000));
         assert_eq!(newest_quote_ms("XAUUSD", None, None), None);

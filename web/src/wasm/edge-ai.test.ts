@@ -224,7 +224,7 @@ describe('actual shared Rust Edge AI v9.2 WASM + auto-boot loader', () => {
   it('answers about closing a trade from the trade itself', async () => {
     const trades = [{ ticket: 1, symbol: 'BTCUSD.r', side: 'buy', volume: 0.01, price_open: 90_000, sl: 89_000, tp: 99_000, profit: 12.5, swap: 0, commission: 0, comment: '' }];
     const r = await answerQuestionOnDevice({ prompt: 'Should I close my trade?', symbol: 'BTCUSD', timeframe: 'H1', bars: makeBars(), trades, currency: 'USD', now: makeBars().at(-1)!.time + 3_600 });
-    expect(r.answer).toMatch(/^Your buy on BTCUSD from 90,000.00 is at USD 12.50\. That is up [\d.]+ times what it risked/);
+    expect(r.answer).toMatch(/^Your buy on BTCUSD from 90,000.00 is at 12.50 USD\. That is up [\d.]+ times what it risked/);
     expect(r.answer).toContain('The decision is yours.');
   });
 });
