@@ -558,10 +558,10 @@ pub async fn pkg_file(
     let is_immutable = last_seg.ends_with(".deb")
         || last_seg.ends_with(".rpm")
         || last_seg.ends_with(".pkg.tar.zst")
-        || last_seg.ends_with(".AppImage")
-        || last_seg.ends_with(".zip")
-        || last_seg.ends_with(".dmg")
-        || last_seg.ends_with(".exe");
+        || (names_a_version(last_seg)
+            && [".AppImage", ".zip", ".dmg", ".exe"]
+                .iter()
+                .any(|end| last_seg.ends_with(end)));
     let cache_ctrl = if last_seg.ends_with(".json") {
         "no-cache"
     } else if is_immutable {
@@ -780,5 +780,28 @@ mod tests {
             app_file(root, "..", AppKind::Native, Channel::Stable, &patch),
             None
         );
+    }
+}
+
+/// "Talyon-1.3.5-Setup-x64.exe" never changes; "Talyon-Setup-x64.exe" is replaced
+/// by every release. Cached for a week, the second kept handing out 1.3.3 after
+/// 1.3.4 was out, and the app refused it as an update.
+fn names_a_version(file: &str) -> bool {
+    file.split('-').any(|part| {
+        let numbers: Vec<&str> = part.split('.').take(3).collect();
+        numbers.len() == 3
+            && numbers
+                .iter()
+                .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
+#[cfg(test)]
+mod package_cache_tests {
+    #[test]
+    fn only_a_file_named_for_its_version_is_kept_for_a_week() {
+        assert!(super::names_a_version("Talyon-1.3.5-Setup-x64.exe"));
+        assert!(!super::names_a_version("Talyon-Setup-x64.exe"));
+        assert!(!super::names_a_version("Talyon-x86_64.AppImage"));
     }
 }
