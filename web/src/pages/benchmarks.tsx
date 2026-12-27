@@ -64,6 +64,10 @@ export function BenchmarksPage() {
           <li>Broker costs charged too many nights of swap, and some margin limits were wrong.</li>
           <li>Some of our own models were tested on different inputs from the ones they learned from.</li>
           <li>The tests were too small. A good score on a few dozen trades was mostly luck.</li>
+          <li>
+            Our price history has gaps. Several months are missing, March 2020 among them, and the clock was an hour out for a few weeks
+            each year. We are repairing it, and the results below may change a little.
+          </li>
         </ul>
         <p className="st-p">
           Google’s Gemini models only answered the faulty questions, so their entry, exit and six-year scores are withdrawn until
@@ -88,9 +92,9 @@ export function BenchmarksPage() {
           </table>
         </div>
         <p className="st-p">
-          <strong>Our top score here is not proof.</strong> It comes from 34 trades. When we ran the same kind of model on every
-          hourly bar of four currency pairs from 2021 to 2026, it lost: about 99R over 6,100 trades at its best, and 468R with the
-          inputs our apps were giving it.
+          <strong>Our top score here is not proof.</strong> It comes from 34 trades. When we ran the same kind of model on the
+          hourly prices we had for four currency pairs from 2021 to 2026, it lost: about 99R over 6,100 trades at its best, and
+          468R with the inputs our apps were giving it.
         </p>
       </section>
 
