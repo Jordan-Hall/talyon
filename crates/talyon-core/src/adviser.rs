@@ -311,12 +311,17 @@ fn room(f: &Form) -> Result<Decision, Vec<String>> {
     };
     // The guard's own floor. Its pre-trade room leaves today's profit out, which is safe for an
     // order but is not the answer to "how much is left".
-    let left = talyon_propguard::evaluate_status(&rules, &health).floor.map_or(0.0, |floor| now - floor - health.open_risk_cash);
-    let left = (left * 100.0 + 1e-6).floor() / 100.0;
+    let open = f.get("open_loss").unwrap_or(0.0).max(0.0);
+    let floor = talyon_propguard::evaluate_status(&rules, &health).floor.unwrap_or(now);
+    // Down to the cent, never up.
+    let left = ((now - floor - open) * 100.0 + 1e-6).floor() / 100.0;
+    let which = if day - day * daily / 100.0 >= floor - 0.005 { "your daily loss limit" } else { "your overall loss limit" };
+    let other = if open > 0.0 { format!(", with {} kept back for your open trades", money(open)) } else { String::new() };
+    let figures = [("room", left.max(0.0)), ("floor", floor), ("open_loss", open)];
     Ok(if left <= 0.0 {
-        done(Verdict::Block, "room", &[("room", 0.0)], "There is no room for another trade: a limit would be reached if the stops are hit.".into())
+        done(Verdict::Block, "room", &figures, format!("There is no room for another trade: {which} is at {}{other}, and your equity is {}.", money(floor), money(now)))
     } else {
-        done(Verdict::Allow, "room", &[("room", left)], format!("A new trade may lose up to {} before a limit is reached, with the other stop counted.", money(left)))
+        done(Verdict::Allow, "room", &figures, format!("A new trade may lose up to {} before you reach {which} at {}{other}.", money(left), money(floor)))
     })
 }
 
@@ -718,6 +723,38 @@ mod tests {
     fn todays_profit_is_room_too() {
         let d = decide(&form(serde_json::json!({"kind": "room", "n": {"start": 10000, "total_pct": 10, "day_pct": 5, "peak": 10000, "day_open": 10000, "equity": 10200, "open_loss": 50}})), None);
         assert_eq!(d.numbers["room"], 650.0);
+    }
+
+    #[test]
+    fn it_never_states_more_room_than_the_real_floor_allows() {
+        let mut seen = [0; 3];
+        for start in [5_000.0, 25_000.0] {
+            for (total, daily) in [(6.0, 5.0), (10.0, 3.0), (8.0, 4.0)] {
+                for up in [0.0, 137.0, 611.0] {
+                    for day_off in [0.0, 53.0, 240.0] {
+                        // Days that lost, went nowhere and made money.
+                        for moved in [-420.55, -151.0, 0.0, 88.2, 390.0] {
+                            for open in [0.0, 44.0, 260.0] {
+                                let (peak, day) = (start + up, start + up - day_off);
+                                let now = day + moved;
+                                let d = decide(&form(serde_json::json!({"kind": "room", "n": {"start": start, "total_pct": total, "day_pct": daily, "peak": peak, "day_open": day, "equity": now, "open_loss": open}})), None);
+                                // Worked out here from the two limits themselves: the overall floor trails the highest balance.
+                                let (whole, today) = (peak - start * total / 100.0, day * (1.0 - daily / 100.0));
+                                let real = (now - whole.max(today) - open).max(0.0);
+                                let said = d.numbers["room"];
+                                assert!(said <= real + 1e-6, "said {said}, real {real}");
+                                assert!(real - said < 0.011, "said {said}, real {real}");
+                                let named = if today >= whole { "daily loss limit" } else { "overall loss limit" };
+                                assert!(d.sentence.contains(named), "{}", d.sentence);
+                                assert_eq!(d.verdict, if said > 0.0 { Verdict::Allow } else { Verdict::Block });
+                                seen[if said == 0.0 { 0 } else if named.starts_with('d') { 1 } else { 2 }] += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(seen.iter().all(|n| *n > 20), "every kind of answer is covered: {seen:?}");
     }
 
     #[test]
