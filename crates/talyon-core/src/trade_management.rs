@@ -46,6 +46,12 @@ pub struct TradeTrailingStatus {
     pub locked_channel: Option<String>,
 }
 
+/// Whether the AI may manage a real trade: the model has shown that it earns, and this is the
+/// candle length it was tested on.
+pub(super) fn ai_exit_allowed(m: &crate::market_models::PerMarketModel, tf: Timeframe) -> bool {
+    m.gate().pass && tf.seconds() == i64::from(m.decision_tf_min) * 60
+}
+
 impl Engine {
     /// The channel name when this position came from a channel whose brand
     /// does not allow trailing.
@@ -1884,7 +1890,7 @@ impl Engine {
     /// Opt-in bar-close AI Dynamic Exit supervision (`NexusExitPolicy` + `select_hybrid_exit_mode`).
     ///
     /// Off by default (`settings.ai_management.enabled == false`). Strictly gated by:
-    /// 1. Verified per-market model `evidence_gate` (`mm.gate().pass`)
+    /// 1. The market's own model has evidence (`crate::evidence`) and this is its own candle
     /// 2. Per-symbol post-settlement `LiveDriftGuard` (`status != DemotedWait`)
     /// 3. Monotonic broker SL safety (never widens or removes a protective stop)
     /// 4. Advisory-only by default unless `allow_broker_mutations && self.armed()`.
@@ -1919,12 +1925,12 @@ impl Engine {
         if drift.status == crate::portfolio_risk::DriftStatus::DemotedWait {
             return;
         }
-        // Gate 2: Verified per-market model must exist and pass evidence_gate.
+        // Gate 2: the market's own model must have evidence, on candles of this length.
         let models_dir = crate::market_models::resolve_models_dir();
         let Some(mm) = crate::market_models::load_per_market_model(&models_dir, &norm_sym) else {
             return;
         };
-        if !mm.gate().pass {
+        if !ai_exit_allowed(&mm, tf) {
             return;
         }
 
