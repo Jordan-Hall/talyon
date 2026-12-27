@@ -51,15 +51,9 @@ pub struct NexusV9EdgeModel {
     pub head_bias: Vec<f32>,
     pub skip_weight: Vec<f32>,
     pub skip_bias: Vec<f32>,
-    /// Trades on data it never saw. A file without them has shown nothing.
-    #[serde(default)]
-    pub unseen_calls: usize,
-    #[serde(default)]
-    pub unseen_pf: f64,
-    #[serde(default)]
-    pub unseen_net_r: f64,
-    #[serde(default)]
-    pub unseen_months_pos: Vec<usize>,
+    /// Its test on prices from after it was finished (talyon-core's `evidence.rs` reads it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<serde_json::Value>,
     #[serde(default)]
     pub parity_sample_x: Vec<Vec<f32>>,
     #[serde(default)]

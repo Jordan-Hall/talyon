@@ -9,7 +9,7 @@
 //!    "analyze NVDA" or "forecast NQ futures" returns BOTH quantitative probabilities + volatility
 //!    AND local TradeLM natural-language reasoning in one call.
 
-use crate::market_models::{PerMarketModel, evidence_gate};
+use crate::market_models::PerMarketModel;
 use crate::nexus_fast::CompiledNexusKernel;
 use crate::nexus_kernel::{SEQ_BAR_FEATURES, fractional_diff_last, levy_area_lead_lag};
 use crate::trade_lm::TradeLm;
@@ -356,13 +356,7 @@ pub fn analyze_from_bars(
 
     let (model_loaded, model_name, ev_pass, ev_status, ev_reason, probs, pred_vol, verdict) =
         if let Some(ref mm) = model {
-            let g = evidence_gate(
-                mm.unseen_calls,
-                mm.unseen_pf,
-                mm.unseen_net_r,
-                &mm.unseen_months_pos,
-                mm.walk_forward.as_ref(),
-            );
+            let g = mm.gate();
             let mut xn = vec![0.0; feat_dim];
             for j in 0..feat_dim {
                 let mu = mm.mean.get(j).copied().unwrap_or(0.0);
@@ -386,21 +380,22 @@ pub fn analyze_from_bars(
                 }
             };
             let v = if !g.pass {
-                "WAIT (model in research/watch gate)".to_string()
+                "NO VIEW (no tested model)".to_string()
             } else if out.probs[0] >= mm.gate_prob && (out.probs[0] - out.probs[1]) >= mm.gate_gap {
-                "BULLISH BIAS (verified PASS)".to_string()
+                "BULLISH BIAS".to_string()
             } else if out.probs[1] >= mm.gate_prob && (out.probs[1] - out.probs[0]) >= mm.gate_gap {
-                "BEARISH BIAS (verified PASS)".to_string()
+                "BEARISH BIAS".to_string()
             } else {
                 "NEUTRAL / WAIT".to_string()
             };
+            let g_pass = g.pass;
             (
                 true,
                 mm.model_name.clone(),
                 g.pass,
                 g.status.to_string(),
                 g.reason,
-                out.probs,
+                if g_pass { out.probs } else { [0.0; 3] },
                 out.pred_vol,
                 v,
             )
@@ -666,8 +661,8 @@ mod tests {
         assert_eq!(brief_msft.symbol, "MSFT");
         assert_eq!(brief_msft.asset_class, "equity");
         assert!(brief_msft.model_loaded);
-        assert!(brief_msft.evidence_pass, "MSFT should be verified PASS");
-        assert!(((brief_msft.probs[0] + brief_msft.probs[1] + brief_msft.probs[2]) - 1.0).abs() < 1e-5);
+        assert!(!brief_msft.evidence_pass, "no shipped model has evidence");
+        assert_eq!((brief_msft.probs, brief_msft.verdict.as_str()), ([0.0; 3], "NO VIEW (no tested model)"));
         assert!(!brief_msft.lm_briefing.is_empty());
 
         let brief_ym = analyze_from_bars(
@@ -681,7 +676,7 @@ mod tests {
         assert_eq!(brief_ym.symbol, "YM_F");
         assert_eq!(brief_ym.asset_class, "future");
         assert!(brief_ym.model_loaded);
-        assert!(brief_ym.evidence_pass, "YM_F should be verified PASS");
+        assert!(!brief_ym.evidence_pass);
 
         let brief_nq = analyze_from_bars(
             "NQ=F",

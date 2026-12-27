@@ -2683,7 +2683,7 @@ impl Engine {
         let mut nexus_pick: Option<(crate::decision::ModelView, crate::decision::ModelGateMeta)> =
             None;
         if let Some(mm) = crate::market_models::load_per_market_model(&models_dir, &norm_sym)
-            .filter(|m| m.fits(&bars))
+            .filter(|m| m.may_call(&bars))
         {
             let mut gate = mm.gate();
             let drift = self.drift_report_for(&norm_sym);
@@ -2778,16 +2778,8 @@ impl Engine {
         let saved = saved.or_else(|| self.saved_trade_model("trade_model", "swing"));
         let global_pick = saved.as_ref().filter(|m| m.samples > 0).and_then(|m| {
             let p = m.predict_bars(&bars)?;
-            let g_gate = m.walk_forward.as_ref().map(|wf| {
-                crate::market_models::evidence_gate(
-                    m.holdout_calls,
-                    m.holdout_pf,
-                    m.holdout_net_r,
-                    &[],
-                    Some(wf),
-                )
-            });
-            let meta = g_gate.map(|g| crate::decision::ModelGateMeta {
+            let g = crate::evidence::judge(m.evidence.as_ref());
+            let meta = crate::decision::ModelGateMeta {
                 model_name: if m.profile.is_empty() {
                     "trade-softmax".into()
                 } else {
@@ -2797,7 +2789,7 @@ impl Engine {
                 gate_gap: m.gate_gap.unwrap_or(0.08),
                 evidence_pass: g.pass,
                 evidence_reason: g.reason,
-            });
+            };
             Some((
                 crate::decision::ModelView {
                     p_buy: p.p_buy,
@@ -2809,18 +2801,12 @@ impl Engine {
             ))
         });
 
-        match (global_pick, nexus_pick) {
-            (Some((mv, Some(meta))), _) if meta.evidence_pass => {
+        // A model that has not earned it says nothing, not even which way it leans.
+        match global_pick.filter(|(_, meta)| meta.evidence_pass) {
+            Some((mv, meta)) => {
                 Ok(crate::decision::decide_with_meta(&sight, Some(mv), Some(&meta)))
             }
-            (Some((mv, None)), _) => Ok(crate::decision::decide(&sight, Some(mv))),
-            (_, Some((mv, meta))) => {
-                Ok(crate::decision::decide_with_meta(&sight, Some(mv), Some(&meta)))
-            }
-            (Some((mv, Some(meta))), None) => {
-                Ok(crate::decision::decide_with_meta(&sight, Some(mv), Some(&meta)))
-            }
-            (None, None) => Ok(crate::decision::decide(&sight, None)),
+            None => Ok(crate::decision::decide(&sight, None)),
         }
     }
 
@@ -3257,7 +3243,9 @@ impl Engine {
         let bars = self.get_bars(symbol, tf, 300, Some(boundary)).await?;
         let models_dir = crate::market_models::resolve_models_dir();
         let norm_sym = crate::market_models::normalize_symbol(symbol);
-        if let Some(mm) = crate::market_models::load_per_market_model(&models_dir, &norm_sym) {
+        if let Some(mm) = crate::market_models::load_per_market_model(&models_dir, &norm_sym)
+            .filter(|m| m.may_call(&bars))
+        {
             if let Some(dec) = mm.evaluate_open_trade(&bars, None, pos) {
                 return Ok(dec);
             }

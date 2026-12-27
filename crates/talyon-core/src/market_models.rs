@@ -11,6 +11,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::file_cache::FileCache;
+use crate::evidence::EvidenceGate;
 use crate::model::Bar;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::trade_model::TradeModel;
@@ -19,7 +20,7 @@ use std::collections::HashMap;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 #[cfg(not(target_arch = "wasm32"))]
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 pub const MTF_FEATURES: usize = 38;
 pub const MTF_V6_FEATURES: usize = 50;
@@ -130,6 +131,9 @@ pub struct TickSnapshot {
 /// Per-market 7-timeframe low-capacity model JSON (`data/models/markets/<SYMBOL>.json`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PerMarketModel {
+    /// Its test on prices from after it was finished. Without one it makes no calls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<crate::evidence::Evidence>,
     pub symbol: String,
     #[serde(default)]
     pub schema: String,
@@ -225,119 +229,20 @@ pub struct WalkForward {
     pub folds: Vec<WalkForwardFold>,
 }
 
-/// Fewest unseen trades before a profit factor means anything.
-pub const GATE_MIN_CALLS: usize = 50;
-/// Unseen profit factor a model or rule needs to be allowed to call trades.
-pub const GATE_MIN_PF: f64 = 1.10;
-
-/// Whether a model or rule has earned the right to call trades.
-#[derive(Debug, Clone, PartialEq)]
-pub struct EvidenceGate {
-    pub pass: bool,
-    /// "verified" (passes), "watch" (roughly break-even) or "research" (loses or too few trades).
-    pub status: &'static str,
-    /// Plain-English reason, for the explanation shown to the trader.
-    pub reason: String,
-}
-
-/// The one test every model and rule must pass before it may call a trade:
-/// at least [`GATE_MIN_CALLS`] trades on data it never saw, profit factor of
-/// at least [`GATE_MIN_PF`], net profit, and profit in most periods (walk-forward
-/// folds when the trainer wrote them, otherwise unseen months).
-pub fn evidence_gate(
-    calls: usize,
-    pf: f64,
-    net_r: f64,
-    months_pos: &[usize],
-    walk_forward: Option<&WalkForward>,
-) -> EvidenceGate {
-    let folds = walk_forward
-        .map(|w| w.folds.as_slice())
-        .filter(|f| !f.is_empty());
-    let (calls, pf, net_r, breadth) = match folds {
-        Some(folds) => {
-            let calls: usize = folds.iter().map(|f| f.calls).sum();
-            let gw: f64 = folds.iter().map(|f| f.gross_win).sum();
-            let gl: f64 = folds.iter().map(|f| f.gross_loss).sum();
-            let net: f64 = folds.iter().map(|f| f.net_r).sum();
-            let pf = if gl > 1e-9 {
-                gw / gl
-            } else if gw > 0.0 {
-                9.99
-            } else {
-                0.0
-            };
-            let up = folds.iter().filter(|f| f.net_r > 0.0).count();
-            // Two thirds of the walk-forward years must make money.
-            (
-                calls,
-                pf,
-                net,
-                Some((up, folds.len(), 3 * up >= 2 * folds.len())),
-            )
-        }
-        None => {
-            let breadth = match months_pos {
-                [up, total, ..] if *total > 0 => Some((*up, *total, 2 * up >= *total)),
-                _ => None,
-            };
-            (calls, pf, net_r, breadth)
-        }
-    };
-    let periods = if folds.is_some() { "years" } else { "months" };
-    let fail = if calls < GATE_MIN_CALLS {
-        Some(format!(
-            "made only {calls} trades on unseen data (needs {GATE_MIN_CALLS})"
-        ))
-    } else if net_r <= 0.0 || pf < 1.0 {
-        Some(format!(
-            "lost money on unseen data ({net_r:+.1}R, profit factor {pf:.2})"
-        ))
-    } else if pf < GATE_MIN_PF {
-        Some(format!(
-            "showed too thin an edge on unseen data (profit factor {pf:.2}, needs {GATE_MIN_PF:.2})"
-        ))
-    } else if let Some((up, total, false)) = breadth {
-        Some(format!(
-            "was profitable in only {up} of {total} unseen {periods}"
-        ))
-    } else {
-        None
-    };
-    match fail {
-        None => EvidenceGate {
-            pass: true,
-            status: "verified",
-            reason: format!(
-                "passed the unseen-data test: {calls} trades, {net_r:+.1}R, profit factor {pf:.2}"
-            ),
-        },
-        Some(reason) => EvidenceGate {
-            pass: false,
-            status: if calls >= GATE_MIN_CALLS && pf >= 1.0 && net_r > 0.0 {
-                "watch"
-            } else {
-                "research"
-            },
-            reason,
-        },
-    }
-}
-
 impl PerMarketModel {
     /// Whether these are the candles it was trained and tested on. It says nothing about others.
     pub fn fits(&self, bars: &[Bar]) -> bool {
         crate::nexus_v9_use::candle_secs(bars) == Some(i64::from(self.decision_tf_min) * 60)
     }
 
+    /// Whether it has earned the right to make calls (see [`crate::evidence`]).
     pub fn gate(&self) -> EvidenceGate {
-        evidence_gate(
-            self.unseen_calls,
-            self.unseen_pf,
-            self.unseen_net_r,
-            &self.unseen_months_pos,
-            self.walk_forward.as_ref(),
-        )
+        crate::evidence::judge(self.evidence.as_ref())
+    }
+
+    /// Whether it may make a call on these candles.
+    pub fn may_call(&self, bars: &[Bar]) -> bool {
+        self.gate().pass && self.fits(bars)
     }
 }
 
@@ -370,6 +275,9 @@ pub struct RuleCondition {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiscoveredRule {
+    /// Its test on prices from after it was finished. Without one it makes no calls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<crate::evidence::Evidence>,
     pub symbol: String,
     #[serde(default)]
     pub horizon_tag: String,
@@ -413,14 +321,15 @@ pub struct DiscoveredRule {
 }
 
 impl DiscoveredRule {
+    /// Whether it has earned the right to make calls (see [`crate::evidence`]).
     pub fn gate(&self) -> EvidenceGate {
-        evidence_gate(
-            self.unseen_calls,
-            self.unseen_pf,
-            self.unseen_net_r,
-            &self.unseen_months_pos,
-            self.walk_forward.as_ref(),
-        )
+        crate::evidence::judge(self.evidence.as_ref())
+    }
+
+    /// Whether it may make a call on these candles.
+    pub fn may_call(&self, bars: &[Bar]) -> bool {
+        self.gate().pass
+            && crate::nexus_v9_use::candle_secs(bars) == Some(i64::from(self.decision_tf_min) * 60)
     }
 }
 
@@ -575,6 +484,9 @@ pub struct ModelCatalogueEntry {
     pub unseen_max_dd: f64,
     pub unseen_months_pos: Vec<usize>,
     pub status: String,
+    /// How it did in the test that lets it make calls.
+    #[serde(default)]
+    pub tested: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1296,310 +1208,6 @@ fn describe_feature(name: &str, v: f64) -> String {
     }
 }
 
-/// Built-in cross-year verified (unseen 2025 + unseen 2026) fallback rules discovered from 2.46B real ticks.
-pub fn builtin_verified_rules() -> Vec<DiscoveredRule> {
-    vec![
-        DiscoveredRule {
-            symbol: "GER40".into(),
-            horizon_tag: "intraday_15m_1.5R".into(),
-            decision_tf_min: 15,
-            horizon_bars: 16,
-            sl_mult: 1.5,
-            tp_mult: 2.25,
-            side: "LONG".into(),
-            depth: 3,
-            rule_text: "d1_range_ratio > +0.201 AND h4_pos20 <= -0.329 AND h4_range_ratio > +0.810"
-                .into(),
-            conditions: vec![
-                RuleCondition {
-                    feature_idx: 34,
-                    feature: "d1_range_ratio".into(),
-                    op: ">".into(),
-                    threshold: 0.201,
-                },
-                RuleCondition {
-                    feature_idx: 30,
-                    feature: "h4_pos20".into(),
-                    op: "<=".into(),
-                    threshold: -0.329,
-                },
-                RuleCondition {
-                    feature_idx: 29,
-                    feature: "h4_range_ratio".into(),
-                    op: ">".into(),
-                    threshold: 0.810,
-                },
-            ],
-            val_calls: 135,
-            val_wr: 0.489,
-            val_net_r: 14.9,
-            val_pf: 1.23,
-            unseen_calls: 123,
-            unseen_wr: 0.496,
-            unseen_net_r: 18.6,
-            unseen_pf: 1.31,
-            unseen_max_dd: 8.5,
-            unseen_months_pos: vec![8, 11],
-            unseen_weeks_pos: vec![19, 30],
-            walk_forward: None,
-        },
-        DiscoveredRule {
-            symbol: "USDJPY".into(),
-            horizon_tag: "intraday_15m_1.5R".into(),
-            decision_tf_min: 15,
-            horizon_bars: 16,
-            sl_mult: 1.5,
-            tp_mult: 2.25,
-            side: "SHORT".into(),
-            depth: 3,
-            rule_text: "d1_pos20 <= -0.008 AND tick_rate_z <= +0.429 AND h1_pos20 > +0.274".into(),
-            conditions: vec![
-                RuleCondition {
-                    feature_idx: 35,
-                    feature: "d1_pos20".into(),
-                    op: "<=".into(),
-                    threshold: -0.008,
-                },
-                RuleCondition {
-                    feature_idx: 0,
-                    feature: "tick_rate_z".into(),
-                    op: "<=".into(),
-                    threshold: 0.429,
-                },
-                RuleCondition {
-                    feature_idx: 25,
-                    feature: "h1_pos20".into(),
-                    op: ">".into(),
-                    threshold: 0.274,
-                },
-            ],
-            val_calls: 119,
-            val_wr: 0.529,
-            val_net_r: 18.3,
-            val_pf: 1.37,
-            unseen_calls: 97,
-            unseen_wr: 0.557,
-            unseen_net_r: 15.5,
-            unseen_pf: 1.41,
-            unseen_max_dd: 8.0,
-            unseen_months_pos: vec![5, 6],
-            unseen_weeks_pos: vec![11, 14],
-            walk_forward: None,
-        },
-        DiscoveredRule {
-            symbol: "EURJPY".into(),
-            horizon_tag: "intraday_15m_1.5R".into(),
-            decision_tf_min: 15,
-            horizon_bars: 16,
-            sl_mult: 1.5,
-            tp_mult: 2.25,
-            side: "LONG".into(),
-            depth: 3,
-            rule_text: "d1_range_ratio <= +0.428 AND d1_pos20 > -0.394 AND h4_ret4 <= -1.545"
-                .into(),
-            conditions: vec![
-                RuleCondition {
-                    feature_idx: 34,
-                    feature: "d1_range_ratio".into(),
-                    op: "<=".into(),
-                    threshold: 0.428,
-                },
-                RuleCondition {
-                    feature_idx: 35,
-                    feature: "d1_pos20".into(),
-                    op: ">".into(),
-                    threshold: -0.394,
-                },
-                RuleCondition {
-                    feature_idx: 27,
-                    feature: "h4_ret4".into(),
-                    op: "<=".into(),
-                    threshold: -1.545,
-                },
-            ],
-            val_calls: 42,
-            val_wr: 0.524,
-            val_net_r: 6.4,
-            val_pf: 1.28,
-            unseen_calls: 49,
-            unseen_wr: 0.551,
-            unseen_net_r: 8.7,
-            unseen_pf: 1.37,
-            unseen_max_dd: 7.3,
-            unseen_months_pos: vec![6, 10],
-            unseen_weeks_pos: vec![15, 24],
-            walk_forward: None,
-        },
-        DiscoveredRule {
-            symbol: "NAS100".into(),
-            horizon_tag: "intraday_15m_1.5R".into(),
-            decision_tf_min: 15,
-            horizon_bars: 16,
-            sl_mult: 1.5,
-            tp_mult: 2.25,
-            side: "LONG".into(),
-            depth: 2,
-            rule_text: "spread_z <= +0.735 AND h4_ret4 > +0.653".into(),
-            conditions: vec![
-                RuleCondition {
-                    feature_idx: 4,
-                    feature: "spread_z".into(),
-                    op: "<=".into(),
-                    threshold: 0.735,
-                },
-                RuleCondition {
-                    feature_idx: 27,
-                    feature: "h4_ret4".into(),
-                    op: ">".into(),
-                    threshold: 0.653,
-                },
-            ],
-            val_calls: 610,
-            val_wr: 0.508,
-            val_net_r: 56.6,
-            val_pf: 1.20,
-            unseen_calls: 600,
-            unseen_wr: 0.445,
-            unseen_net_r: 18.4,
-            unseen_pf: 1.06,
-            unseen_max_dd: 31.5,
-            unseen_months_pos: vec![3, 10],
-            unseen_weeks_pos: vec![19, 42],
-            walk_forward: None,
-        },
-        DiscoveredRule {
-            symbol: "EURJPY".into(),
-            horizon_tag: "swing_60m_2.0R".into(),
-            decision_tf_min: 60,
-            horizon_bars: 16,
-            sl_mult: 1.5,
-            tp_mult: 3.0,
-            side: "LONG".into(),
-            depth: 3,
-            rule_text: "h1_pos20 > -0.328 AND d1_ret5 > -2.496 AND d1_pos20 <= -0.322".into(),
-            conditions: vec![
-                RuleCondition {
-                    feature_idx: 25,
-                    feature: "h1_pos20".into(),
-                    op: ">".into(),
-                    threshold: -0.328,
-                },
-                RuleCondition {
-                    feature_idx: 32,
-                    feature: "d1_ret5".into(),
-                    op: ">".into(),
-                    threshold: -2.496,
-                },
-                RuleCondition {
-                    feature_idx: 35,
-                    feature: "d1_pos20".into(),
-                    op: "<=".into(),
-                    threshold: -0.322,
-                },
-            ],
-            val_calls: 43,
-            val_wr: 0.512,
-            val_net_r: 10.7,
-            val_pf: 1.53,
-            unseen_calls: 67,
-            unseen_wr: 0.478,
-            unseen_net_r: 18.4,
-            unseen_pf: 1.62,
-            unseen_max_dd: 5.6,
-            unseen_months_pos: vec![4, 5],
-            unseen_weeks_pos: vec![8, 11],
-            walk_forward: None,
-        },
-        DiscoveredRule {
-            symbol: "GBPJPY".into(),
-            horizon_tag: "swing_60m_2.0R".into(),
-            decision_tf_min: 60,
-            horizon_bars: 16,
-            sl_mult: 1.5,
-            tp_mult: 3.0,
-            side: "LONG".into(),
-            depth: 3,
-            rule_text: "d1_range_ratio > +0.505 AND m15_pos20 <= -0.383 AND d1_ret5 <= -1.737"
-                .into(),
-            conditions: vec![
-                RuleCondition {
-                    feature_idx: 34,
-                    feature: "d1_range_ratio".into(),
-                    op: ">".into(),
-                    threshold: 0.505,
-                },
-                RuleCondition {
-                    feature_idx: 20,
-                    feature: "m15_pos20".into(),
-                    op: "<=".into(),
-                    threshold: -0.383,
-                },
-                RuleCondition {
-                    feature_idx: 32,
-                    feature: "d1_ret5".into(),
-                    op: "<=".into(),
-                    threshold: -1.737,
-                },
-            ],
-            val_calls: 17,
-            val_wr: 0.529,
-            val_net_r: 7.9,
-            val_pf: 2.36,
-            unseen_calls: 18,
-            unseen_wr: 0.444,
-            unseen_net_r: 1.9,
-            unseen_pf: 1.18,
-            unseen_max_dd: 4.3,
-            unseen_months_pos: vec![2, 6],
-            unseen_weeks_pos: vec![2, 8],
-            walk_forward: None,
-        },
-        DiscoveredRule {
-            symbol: "XAUUSD".into(),
-            horizon_tag: "swing_60m_2.0R".into(),
-            decision_tf_min: 60,
-            horizon_bars: 16,
-            sl_mult: 1.5,
-            tp_mult: 3.0,
-            side: "LONG".into(),
-            depth: 3,
-            rule_text: "d1_range_ratio <= +0.520 AND d1_ret5 > +2.198 AND h4_pos20 > +0.399".into(),
-            conditions: vec![
-                RuleCondition {
-                    feature_idx: 34,
-                    feature: "d1_range_ratio".into(),
-                    op: "<=".into(),
-                    threshold: 0.520,
-                },
-                RuleCondition {
-                    feature_idx: 32,
-                    feature: "d1_ret5".into(),
-                    op: ">".into(),
-                    threshold: 2.198,
-                },
-                RuleCondition {
-                    feature_idx: 30,
-                    feature: "h4_pos20".into(),
-                    op: ">".into(),
-                    threshold: 0.399,
-                },
-            ],
-            val_calls: 33,
-            val_wr: 0.576,
-            val_net_r: 18.2,
-            val_pf: 2.24,
-            unseen_calls: 15,
-            unseen_wr: 0.400,
-            unseen_net_r: 0.6,
-            unseen_pf: 1.07,
-            unseen_max_dd: 3.7,
-            unseen_months_pos: vec![2, 4],
-            unseen_weeks_pos: vec![2, 7],
-            walk_forward: None,
-        },
-    ]
-}
-
 /// Ordered candidate directories containing Talyon's verified AI model assets
 /// (`manifest.json`, `nexus_router.json`, `trade_lm.json`, `markets/*.json`, `futures/*.json`).
 ///
@@ -1689,7 +1297,7 @@ static RULES: FileCache<DiscoveredRulesFile> = FileCache::new();
 #[cfg(not(target_arch = "wasm32"))]
 static GLOBAL_MODELS: FileCache<TradeModel> = FileCache::new();
 
-/// The rules that apply now: the installed file's, or the built-in ones.
+/// The rules in the installed file, if there is one.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct VerifiedRules(Option<Arc<DiscoveredRulesFile>>);
 
@@ -1697,8 +1305,7 @@ pub struct VerifiedRules(Option<Arc<DiscoveredRulesFile>>);
 impl std::ops::Deref for VerifiedRules {
     type Target = [DiscoveredRule];
     fn deref(&self) -> &[DiscoveredRule] {
-        static BUILTIN: LazyLock<Vec<DiscoveredRule>> = LazyLock::new(builtin_verified_rules);
-        self.0.as_ref().map_or(&BUILTIN, |f| &f.verified_rules)
+        self.0.as_ref().map_or(&[], |f| &f.verified_rules)
     }
 }
 
@@ -1708,41 +1315,29 @@ pub fn load_verified_rules(models_dir: &Path) -> VerifiedRules {
     VerifiedRules(RULES.get(&path).filter(|f| !f.verified_rules.is_empty()))
 }
 
-/// The evidence gate for a global swing/scalp model file: its holdout trades,
-/// and its holdout log-loss must beat always guessing the base rates.
-pub fn global_gate(v: &serde_json::Value) -> EvidenceGate {
-    let f = |k: &str| v.get(k).and_then(|x| x.as_f64()).unwrap_or(0.0);
-    trade_model_gate(
-        v.get("holdout_calls").and_then(|x| x.as_u64()).unwrap_or(0) as usize,
-        f("holdout_pf"),
-        f("holdout_net_r"),
-        f("holdout_logloss"),
-        f("baseline_logloss"),
-        v.get("walk_forward")
-            .and_then(|w| serde_json::from_value::<WalkForward>(w.clone()).ok())
-            .as_ref(),
-    )
+/// The rules that may make calls. None are listed or shown that may not.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn proven_rules(models_dir: &Path) -> Vec<DiscoveredRule> {
+    load_verified_rules(models_dir)
+        .iter()
+        .filter(|r| r.gate().pass)
+        .cloned()
+        .collect()
 }
 
-fn trade_model_gate(
-    calls: usize,
-    pf: f64,
-    net_r: f64,
-    logloss: f64,
-    baseline: f64,
-    walk_forward: Option<&WalkForward>,
-) -> EvidenceGate {
-    let gate = evidence_gate(calls, pf, net_r, &[], walk_forward);
-    if gate.pass && !(logloss > 0.0 && logloss < baseline) {
-        return EvidenceGate {
-            pass: false,
-            status: "research",
-            reason: "predicts no better than base rates on unseen data".into(),
-        };
+/// Whether what made a call on the public record may still make them.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn still_in_use(models_dir: &Path, symbol: &str, made_by: &str, rule: &str) -> bool {
+    if made_by == "rule" {
+        return proven_rules(models_dir)
+            .iter()
+            .any(|r| normalize_symbol(&r.symbol) == symbol && rule.ends_with(r.rule_text.as_str()));
     }
-    gate
+    load_per_market_model(models_dir, symbol)
+        .is_some_and(|m| m.gate().pass && made_by == format!("{}:{}", m.symbol, m.model_name))
 }
 
+/// The models that may make calls. One that may not is not listed, nor are its figures.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn list_model_catalogue(models_dir: &Path) -> Vec<ModelCatalogueEntry> {
     let mut out = Vec::new();
@@ -1750,6 +1345,11 @@ pub fn list_model_catalogue(models_dir: &Path) -> Vec<ModelCatalogueEntry> {
         let p = models_dir.join(format!("{global}.json"));
         if let Ok(raw) = std::fs::read_to_string(&p) {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
+                let evidence = v.get("evidence").and_then(|e| serde_json::from_value(e.clone()).ok());
+                let gate = crate::evidence::judge(evidence.as_ref());
+                if !gate.pass {
+                    continue;
+                }
                 let pf = v.get("holdout_pf").and_then(|x| x.as_f64()).unwrap_or(0.0);
                 out.push(ModelCatalogueEntry {
                     id: global.to_string(),
@@ -1779,7 +1379,8 @@ pub fn list_model_catalogue(models_dir: &Path) -> Vec<ModelCatalogueEntry> {
                     unseen_pf: pf,
                     unseen_max_dd: 0.0,
                     unseen_months_pos: Vec::new(),
-                    status: global_gate(&v).status.into(),
+                    status: gate.status.into(),
+                    tested: gate.reason,
                 });
             }
         }
@@ -1796,7 +1397,7 @@ pub fn list_model_catalogue(models_dir: &Path) -> Vec<ModelCatalogueEntry> {
             .collect();
         files.sort();
         for p in files {
-            if let Some(m) = MARKET_MODELS.get(&p) {
+            if let Some(m) = MARKET_MODELS.get(&p).filter(|m| m.gate().pass) {
                 let status = m.gate().status.to_string();
                 out.push(ModelCatalogueEntry {
                     id: format!("market:{}", m.symbol),
@@ -1816,6 +1417,7 @@ pub fn list_model_catalogue(models_dir: &Path) -> Vec<ModelCatalogueEntry> {
                     unseen_max_dd: m.unseen_max_dd,
                     unseen_months_pos: m.unseen_months_pos.clone(),
                     status,
+                    tested: m.gate().reason,
                 });
             }
         }
@@ -2193,6 +1795,19 @@ pub fn compile_deterministic_strategy(rule: &DiscoveredRule) -> DeterministicStr
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn timeframe_name(bars: &[Bar]) -> &'static str {
+    match crate::nexus_v9_use::candle_secs(bars) {
+        Some(60) => "M1",
+        Some(300) => "M5",
+        Some(1_800) => "M30",
+        Some(3_600) => "H1",
+        Some(14_400) => "H4",
+        Some(86_400) => "D1",
+        _ => "M15",
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn hold_minutes(bars: usize, candle_minutes: u32) -> u32 {
     u32::try_from(bars)
         .unwrap_or(u32::MAX)
@@ -2203,7 +1818,7 @@ fn hold_minutes(bars: usize, candle_minutes: u32) -> u32 {
 fn no_model_gate() -> EvidenceGate {
     EvidenceGate {
         pass: false,
-        status: "research",
+        status: "unproven",
         reason: "has no trained model installed".into(),
     }
 }
@@ -2234,9 +1849,9 @@ pub fn decide_trade(
             action: "WAIT".into(),
             raw_signal: "WAIT".into(),
             confidence: 0.0,
-            p_buy: 0.333,
-            p_sell: 0.333,
-            p_flat: 0.334,
+            p_buy: 0.0,
+            p_sell: 0.0,
+            p_flat: 0.0,
             model_used: "insufficient_bars".into(),
             model_params: 0,
             model_unseen_pf: 0.0,
@@ -2253,23 +1868,20 @@ pub fn decide_trade(
             timeframe_summary: HashMap::new(),
             top_drivers: Vec::new(),
             discipline: audit,
-            explanation: "Waiting for at least 25 closed candles to build strictly causal 7-timeframe structure.".into(),
+            explanation: format!("I don't have enough price history for {} to describe it.", normalize_symbol(symbol)),
             hold_minutes: 0,
         };
     };
 
     // 1) Check verified per-market discovered rules first
     let rules = load_verified_rules(models_dir);
-    // Only rules that passed the unseen-data test may fire.
     let matched_rule = rules
         .iter()
-        .find(|r| normalize_symbol(&r.symbol) == sym && r.gate().pass && r.matches(&feats))
+        .find(|r| normalize_symbol(&r.symbol) == sym && r.may_call(bars) && r.matches(&feats))
         .cloned();
 
-    // 2) Use the dedicated per-market 7-TF model when it passed the unseen-data gate,
-    //    otherwise the global swing/scalp TradeModel. A failing market model is kept
-    //    only when the global model fails too, so the gate then answers WAIT.
-    let market_model = load_per_market_model(models_dir, &sym).filter(|m| m.fits(bars));
+    // 2) The market's own model where it may call, otherwise a global one that may.
+    let market_model = load_per_market_model(models_dir, &sym).filter(|m| m.may_call(bars));
     let (
         probs,
         drivers,
@@ -2316,7 +1928,10 @@ pub fn decide_trade(
                 "swing"
             };
             let gpath = models_dir.join(format!("{prof}.json"));
-            if let Some(tm) = GLOBAL_MODELS.get(&gpath) {
+            if let Some(tm) = GLOBAL_MODELS
+                .get(&gpath)
+                .filter(|m| crate::evidence::judge(m.evidence.as_ref()).pass)
+            {
                 if let Some(pr) = tm.predict_bars(bars) {
                     let slm = if prof == "scalp" { 1.8 } else { 1.5 };
                     let tpm = if prof == "scalp" { 2.7 } else { 2.25 };
@@ -2334,20 +1949,13 @@ pub fn decide_trade(
                         tpm,
                         tm.gate_prob.unwrap_or(0.45),
                         tm.gate_gap.unwrap_or(0.08),
-                        trade_model_gate(
-                            tm.holdout_calls,
-                            tm.holdout_pf,
-                            tm.holdout_net_r,
-                            tm.holdout_logloss,
-                            tm.baseline_logloss,
-                            tm.walk_forward.as_ref(),
-                        ),
+                        crate::evidence::judge(tm.evidence.as_ref()),
                         // tools/train_gpu.py: 16 five-minute candles, or 16 hourly ones.
                         hold_minutes(16, if prof == "scalp" { 5 } else { 60 }),
                     )
                 } else {
                     (
-                        [1.0 / 3.0; 3],
+                        [0.0; 3],
                         Vec::new(),
                         "none".into(),
                         0,
@@ -2363,7 +1971,7 @@ pub fn decide_trade(
                 }
             } else {
                 (
-                    [1.0 / 3.0; 3],
+                    [0.0; 3],
                     Vec::new(),
                     "none".into(),
                     0,
@@ -2378,16 +1986,7 @@ pub fn decide_trade(
                 )
             }
         };
-        match market_choice {
-            Some(m) if m.10.pass => m,
-            m => {
-                let g = global_choice();
-                match m {
-                    Some(m) if !g.10.pass => m,
-                    _ => g,
-                }
-            }
-        }
+        market_choice.unwrap_or_else(global_choice)
     };
 
     // Determine raw directional call from verified rule OR calibrated model gate
@@ -2409,8 +2008,8 @@ pub fn decide_trade(
         active_tp_mult = rule.tp_mult;
         hold_minutes = self::hold_minutes(rule.horizon_bars, rule.decision_tf_min);
         matched_rule_text = Some(format!(
-            "[{} {} | Unseen 2026 PF {:.2}, {:+.1}R] IF {}",
-            rule.horizon_tag, rule.side, rule.unseen_pf, rule.unseen_net_r, rule.rule_text
+            "{} {} on {}-minute candles: {}",
+            rule.symbol, rule.side, rule.decision_tf_min, rule.rule_text
         ));
     } else {
         let mut sorted = probs;
@@ -2454,6 +2053,19 @@ pub fn decide_trade(
         "WAIT".into()
     };
 
+    // With nothing to call there is no trade, so no entry plan, stop or target is made up.
+    let no_call = model_used == "none" && matched_rule_text.is_none();
+    let (stop_loss, take_profit, risk_dist, rr) =
+        if no_call { (0.0, 0.0, 0.0, 0.0) } else { (stop_loss, take_profit, risk_dist, rr) };
+    let mut discipline = discipline;
+    if no_call {
+        // Only the person's own limits are worth telling.
+        discipline.blocks.clear();
+        let limits = evaluate_discipline(discipline_cfg, &raw_signal, 0.0, f64::MAX, true);
+        discipline.blocks = limits.blocks;
+        discipline.checklist = limits.checklist.into_iter().take(2).collect();
+    }
+
     let mut tf_summary = HashMap::new();
     tf_summary.insert("ticks_rate_z".into(), (feats[0] * 100.0).round() / 100.0);
     tf_summary.insert("spread_z".into(), (feats[4] * 100.0).round() / 100.0);
@@ -2470,28 +2082,24 @@ pub fn decide_trade(
     let explanation = if let Some(ref rtxt) = matched_rule_text {
         if final_action == "WAIT" {
             format!(
-                "Verified rule triggered ({rtxt}), but Discipline Gate blocked execution: {}",
+                "A tested rule fits now ({rtxt}), but your limits hold it back: {}",
                 discipline.blocks.join(" ")
             )
         } else {
             format!(
-                "{final_action} {sym} triggered by verified multi-timeframe strategy: {rtxt}. Risk {:.2}R reward with mandatory SL/TP passed all {} discipline checks.",
-                rr,
-                discipline.checklist.len()
+                "{final_action} {sym}: a tested rule fits now ({rtxt}). The target is {:.2} times the risk.",
+                rr
             )
         }
     } else if model_used == "none" {
-        format!(
-            "WAIT on {sym}: no tested model covers this market or timeframe, so it gives no calls. The chart levels below are for information."
-        )
-    } else if !model_gate.pass {
-        format!(
-            "WAIT on {sym}: the {model_used} model is research-only and may not call trades — it {}. Buy {:.1}% / Sell {:.1}% / Flat {:.1}% shown for information.",
-            model_gate.reason,
-            probs[0] * 100.0,
-            probs[1] * 100.0,
-            probs[2] * 100.0
-        )
+        let ask = crate::ask::Question {
+            // Not "buy or sell?": a list of markets would say ten times that it can't tell.
+            prompt: "how is it doing".into(),
+            symbol: sym.clone(),
+            timeframe: timeframe_name(bars).into(),
+            ..Default::default()
+        };
+        crate::ask::answer(&ask, bars).answer
     } else if final_action == "WAIT" && raw_signal != "WAIT" {
         format!(
             "Model leaned {raw_signal} ({:.1}% conf via {model_used}), but Discipline Gate blocked execution: {}",
@@ -2512,9 +2120,8 @@ pub fn decide_trade(
             .map(|d| format!(" Key driver: {} ({}).", d.feature, d.note))
             .unwrap_or_default();
         format!(
-            "{final_action} {sym} ({:.1}% conf via {model_used}, unseen PF {:.2}). Mandatory SL/TP set at {:.2}R.{top_note}",
+            "{final_action} {sym} ({:.1}% via {model_used}). The target is {:.2} times the risk.{top_note}",
             confidence * 100.0,
-            model_pf,
             rr
         )
     };
@@ -2538,9 +2145,9 @@ pub fn decide_trade(
         take_profit,
         risk_distance: risk_dist,
         rr: (rr * 100.0).round() / 100.0,
-        spread_r: (spread_r * 1000.0).round() / 1000.0,
+        spread_r: if no_call { 0.0 } else { (spread_r * 1000.0).round() / 1000.0 },
         recommended_risk_pct: discipline_cfg.risk_per_trade_pct,
-        exit_plan: Some(exit_plan),
+        exit_plan: (!no_call).then_some(exit_plan),
         timeframe_summary: tf_summary,
         top_drivers: drivers,
         discipline,
@@ -2638,218 +2245,30 @@ pub fn detect_symbol_in_question(q: &str) -> Option<String> {
     None
 }
 
-/// Plain-English Q&A answering live trade decisions, scalping checks, model stats,
-/// discovered strategies, and trading discipline coaching.
+/// The AI Desk's answer to a question, with the decision it was asked beside when there is one.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn ask_trading_ai(
-    models_dir: &Path,
-    question: &str,
+    question: &crate::ask::Question,
+    bars: &[Bar],
     live_decision: Option<AiTradeDecision>,
-    discipline_cfg: &DisciplineConfig,
+    limits: &DisciplineConfig,
 ) -> AiAnswer {
-    let q_low = question.trim().to_ascii_lowercase();
-    let sym = live_decision
+    let reply = crate::ask::answer(question, bars);
+    // A model that has earned a call answers a question about direction itself.
+    let called = live_decision
         .as_ref()
-        .map(|d| d.symbol.clone())
-        .or_else(|| detect_symbol_in_question(question));
-
-    let discipline_tip = format!(
-        "Discipline Core: cap risk at {:.2}% per trade, stop at {:.1}% daily loss or {} consecutive losses, and never enter without a hard SL/TP.",
-        discipline_cfg.risk_per_trade_pct,
-        discipline_cfg.max_daily_loss_pct,
-        discipline_cfg.max_consecutive_losses
-    );
-
-    // 1a) Teach / deterministic code / market-structure exits inquiry
-    if q_low.contains("teach")
-        || q_low.contains("code")
-        || q_low.contains("pine")
-        || q_low.contains("deterministic")
-        || q_low.contains("exit")
-        || q_low.contains("target")
-        || q_low.contains("structure")
-    {
-        let rules = load_verified_rules(models_dir);
-        let picked = sym
-            .as_deref()
-            .and_then(|s| rules.iter().find(|r| normalize_symbol(&r.symbol) == s))
-            .or_else(|| rules.first());
-        let mut bullets = vec![
-            "Market-Structure Stop Loss: anchored beyond the nearest confirmed 3-bar swing + 0.20 ATR wick buffer (never a blind midpoint stop inside liquidity).".into(),
-            "TP1 Partial + Breakeven: front-runs the nearest opposing swing high/low or Prior Day High/Low by 0.10 ATR, closes 50%, and moves SL to Breakeven (+0.05R).".into(),
-            "TP2 Runner + Structural Trail: targets outer liquidity (>= 2.1R) while trailing behind each newly confirmed 3-bar Higher Low / Lower High.".into(),
-        ];
-        if let Some(r) = picked {
-            let compiled = compile_deterministic_strategy(r);
-            bullets.push(format!("Deterministic Lesson — {}", compiled.plain_english));
-            bullets.push(format!(
-                "Rust Predicate: {}",
-                compiled.rust_code.replace('\n', " ")
-            ));
-        }
-        return AiAnswer {
-            question: question.to_string(),
-            intent: "teach_and_structure_exits".into(),
-            symbol: sym,
-            answer: "Every AI-discovered multi-timeframe strategy is compiled into auditable, deterministic Pine Script v5 and Rust code — paired with Market-Structure Exits (swing-anchored SL, opposing-structure TP1 front-run + breakeven, and structural swing-trail to TP2). Click any verified strategy's 'Teach & Code' button on the AI Desk to copy the full deterministic Pine Script or Rust code.".into(),
-            bullets,
-            decision: live_decision,
-            discipline_tip,
-        };
-    }
-
-    // 1) Model status / strategy performance inquiry
-    if q_low.contains("model")
-        || q_low.contains("strateg")
-        || q_low.contains("performing")
-        || q_low.contains("best")
-        || q_low.contains("rules")
-    {
-        let cat = list_model_catalogue(models_dir);
-        let rules = load_verified_rules(models_dir);
-        let mut bullets = Vec::new();
-        for r in rules.iter().take(6) {
-            bullets.push(format!(
-                "{} {} ({}) — Unseen 2026 PF {:.2}, {:+.1}R ({} trades, {:.1}% WR): IF {}",
-                r.symbol,
-                r.side,
-                r.horizon_tag,
-                r.unseen_pf,
-                r.unseen_net_r,
-                r.unseen_calls,
-                r.unseen_wr * 100.0,
-                r.rule_text
-            ));
-        }
-        for m in cat.iter().filter(|m| m.status == "verified").take(5) {
-            bullets.push(format!(
-                "{} ({}, {} params) — Unseen PF {:.2}, {:+.1}R ({} calls)",
-                m.symbol, m.kind, m.params, m.unseen_pf, m.unseen_net_r, m.unseen_calls
-            ));
-        }
-        return AiAnswer {
-            question: question.to_string(),
-            intent: "models_and_strategies".into(),
-            symbol: sym,
-            answer: format!(
-                "We currently have {} installed AI models and {} cross-year verified (unseen 2025 + 2026) multi-timeframe rules built from 7 resolutions (ticks, 1m, 5m, 15m, 1h, 4h, 1d) with zero lagging indicators. Lower-capacity linear models and shallow multi-timeframe rules consistently beat deep MLPs out-of-sample.",
-                cat.len(),
-                rules.len()
-            ),
-            bullets,
-            decision: live_decision,
-            discipline_tip,
-        };
-    }
-
-    // 2) Discipline / tilt / risk sizing inquiry
-    if q_low.contains("revenge")
-        || q_low.contains("tilt")
-        || q_low.contains("lost")
-        || q_low.contains("loss")
-        || q_low.contains("discipline")
-        || q_low.contains("risk")
-        || q_low.contains("lot")
-        || q_low.contains("size")
-    {
-        let mut bullets = vec![
-            format!(
-                "Position sizing formula: Risk $ = Balance × {:.2}%; Lots = Risk $ / (SL distance × tick value).",
-                discipline_cfg.risk_per_trade_pct
-            ),
-            format!(
-                "Daily loss circuit breaker: {:.2}% used of {:.2}% cap.",
-                discipline_cfg.current_daily_loss_pct, discipline_cfg.max_daily_loss_pct
-            ),
-            format!(
-                "Consecutive loss guard: {}/{} losses today — hitting the cap locks new AI/manual entries so you never revenge-trade.",
-                discipline_cfg.current_consecutive_losses, discipline_cfg.max_consecutive_losses
-            ),
-            "Never widen a stop-loss after entry. If a setup invalidates, take the planned -1R and wait for the next verified A+ edge.".into(),
-        ];
-        if let Some(ref d) = live_decision {
-            bullets.push(format!(
-                "Current {} setup: {} | Entry {:.5} | SL {:.5} | TP {:.5} | R:R {:.2} | Discipline score {}/100.",
-                d.symbol, d.action, d.entry, d.stop_loss, d.take_profit, d.rr, d.discipline.score
-            ));
-        }
-        return AiAnswer {
-            question: question.to_string(),
-            intent: "discipline_and_risk".into(),
-            symbol: sym,
-            answer: "Discipline beats prediction. Every trade in Talyon is sized from your stop-loss distance first, capped at a fixed percentage of equity, and blocked automatically when spreads spike or your daily drawdown/loss-streak guard trips.".into(),
-            bullets,
-            decision: live_decision,
-            discipline_tip,
-        };
-    }
-
-    // 3) Live symbol / scalp / trade decision question
-    if let Some(d) = live_decision {
-        let mut bullets = vec![
-            format!(
-                "Signal: {} (raw: {}, confidence {:.1}%) via {}",
-                d.action,
-                d.raw_signal,
-                d.confidence * 100.0,
-                d.model_used
-            ),
-            format!(
-                "Probabilities — Buy {:.1}% | Sell {:.1}% | Flat {:.1}%",
-                d.p_buy * 100.0,
-                d.p_sell * 100.0,
-                d.p_flat * 100.0
-            ),
-            format!(
-                "Plan — Entry {:.5} | SL {:.5} | TP {:.5} ({:.2}R, spread {:.2}R)",
-                d.entry, d.stop_loss, d.take_profit, d.rr, d.spread_r
-            ),
-            format!(
-                "Discipline Gate: {}/100 ({})",
-                d.discipline.score,
-                if d.discipline.allow_execution {
-                    "APPROVED"
-                } else if d.raw_signal == "WAIT" {
-                    "STANDBY — NO EDGE"
-                } else {
-                    "BLOCKED"
-                }
-            ),
-        ];
-        if let Some(ref r) = d.matched_rule {
-            bullets.push(format!("Matched verified rule: {r}"));
-        }
-        for dr in d.top_drivers.iter().take(3) {
-            bullets.push(format!(
-                "7-TF Driver — {}: {} ({:+.3})",
-                dr.feature, dr.note, dr.value
-            ));
-        }
-        return AiAnswer {
-            question: question.to_string(),
-            intent: "trade_decision".into(),
-            symbol: Some(d.symbol.clone()),
-            answer: d.explanation.clone(),
-            bullets,
-            decision: Some(d),
-            discipline_tip,
-        };
-    }
-
-    // 4) General plain-English trading & platform help
+        .filter(|d| d.raw_signal != "WAIT" && reply.intent == "why_signal");
     AiAnswer {
-        question: question.to_string(),
-        intent: "general_coach".into(),
-        symbol: sym,
-        answer: "Ask me about any market (e.g. 'Should I scalp XAUUSD?', 'Check GER40 / USDJPY / NAS100'), ask 'How are our AI models performing?', or ask about risk sizing and discipline rules. I evaluate live 7-timeframe structure (ticks through 1d) and enforce your Discipline Gate before proposing any trade.".into(),
-        bullets: vec![
-            "Try: 'Should I trade GER40 right now?'".into(),
-            "Try: 'Check USDJPY and NAS100 scalps'".into(),
-            "Try: 'Which AI strategies work best on unseen 2026 data?'".into(),
-            "Try: 'How much lot size should I risk with a 2% daily cap?'".into(),
-        ],
-        decision: None,
-        discipline_tip,
+        question: question.prompt.clone(),
+        intent: reply.intent.into(),
+        symbol: (!question.symbol.is_empty()).then(|| question.symbol.clone()),
+        answer: called.map_or(reply.answer, |d| d.explanation.clone()),
+        bullets: Vec::new(),
+        decision: live_decision,
+        discipline_tip: format!(
+            "Your limits: {:.2}% of the account on a trade, and stop for the day at {:.1}% lost or {} losses in a row.",
+            limits.risk_per_trade_pct, limits.max_daily_loss_pct, limits.max_consecutive_losses
+        ),
     }
 }
 
@@ -2888,15 +2307,24 @@ mod tests {
         assert!(feats.iter().all(|v| v.is_finite()));
     }
 
+    /// Always fits, on 15-minute candles, and won 40 of 100.
+    fn a_rule(evidence: Option<crate::evidence::Evidence>) -> DiscoveredRule {
+        let mut r: DiscoveredRule = serde_json::from_value(serde_json::json!({
+            "symbol": "TESTUSD", "side": "LONG", "rule_text": "spread_z > -9", "decision_tf_min": 15,
+            "conditions": [{"feature_idx": 4, "feature": "spread_z", "op": ">", "threshold": -9.0}],
+            "unseen_calls": 900, "unseen_pf": 3.0, "unseen_net_r": 200.0, "unseen_wr": 0.40
+        }))
+        .unwrap();
+        r.evidence = evidence;
+        r
+    }
+
     /// A rule that won 40 of 100 unseen trades was shown as 52% sure.
     #[test]
     fn a_rules_confidence_is_its_own_win_rate() {
         let dir = std::env::temp_dir().join(format!("talyon-rule-wr-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("markets")).unwrap();
-        let mut rule = builtin_verified_rules().into_iter().find(|r| r.gate().pass).unwrap();
-        rule.symbol = "TESTUSD".into();
-        rule.unseen_wr = 0.40;
-        rule.conditions = vec![RuleCondition { feature_idx: 4, feature: "spread_z".into(), op: ">".into(), threshold: -9.0 }];
+        let rule = a_rule(Some(crate::evidence::passing()));
         let file = serde_json::json!({"schema": "t", "verified_rules": [rule]});
         std::fs::write(dir.join("markets/discovered_rules.json"), file.to_string()).unwrap();
         let d = decide_trade(&dir, "TESTUSD", "auto", &synth_bars(240), None, &DisciplineConfig::default());
@@ -2936,51 +2364,60 @@ mod tests {
     }
 
     #[test]
-    fn evidence_gate_needs_enough_profitable_unseen_trades() {
-        // Live hub figures, Dec 2026: USDCAD passes, AUDUSD and UK100 do not.
-        assert!(evidence_gate(66, 1.13, 5.1, &[6, 10], None).pass);
-        let audusd = evidence_gate(1183, 0.70, -239.6, &[0, 10], None);
-        assert!(!audusd.pass);
-        assert_eq!(audusd.status, "research");
-        assert!(!evidence_gate(18, 1.21, 1.8, &[1, 1], None).pass);
-        let eurusd = evidence_gate(1082, 1.0, 0.26, &[4, 10], None);
-        assert!(!eurusd.pass);
-        assert_eq!(eurusd.status, "watch");
-        assert!(!evidence_gate(200, 1.3, 20.0, &[3, 10], None).pass);
+    fn a_rule_is_switched_on_by_its_file_and_only_on_its_own_candles() {
+        let root = std::env::temp_dir().join(format!("talyon-rule-on-{}", std::process::id()));
+        let (without, with) = (root.join("without"), root.join("with"));
+        for (dir, evidence) in [(&without, None), (&with, Some(crate::evidence::passing()))] {
+            std::fs::create_dir_all(dir.join("markets")).unwrap();
+            let file = serde_json::json!({"schema": "t", "verified_rules": [a_rule(evidence)]});
+            std::fs::write(dir.join("markets/discovered_rules.json"), file.to_string()).unwrap();
+        }
+        let mut bars = synth_bars(240);
+        let call = |dir: &Path, bars: &[Bar]| {
+            decide_trade(dir, "TESTUSD", "auto", bars, None, &DisciplineConfig::default())
+        };
+        // Its old figures, however good, count for nothing.
+        let off = call(&without, &bars);
+        assert_eq!((off.action.as_str(), off.matched_rule), ("WAIT", None));
+        assert!(proven_rules(&without).is_empty());
+        assert!(!still_in_use(&without, "TESTUSD", "rule", "x: IF spread_z > -9"));
+        let on = call(&with, &bars);
+        assert_eq!(on.raw_signal, "BUY");
+        assert_eq!(proven_rules(&with).len(), 1);
+        assert!(still_in_use(&with, "TESTUSD", "rule", "x: IF spread_z > -9"));
+        for (i, b) in bars.iter_mut().enumerate() {
+            b.time = 1_750_000_000 + i as i64 * 3_600;
+        }
+        assert_eq!(call(&with, &bars).raw_signal, "WAIT");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// Everything in the app today: no rule and no model may call, so nothing is made up.
     #[test]
-    fn walk_forward_folds_override_the_single_holdout() {
-        let fold = |net_r: f64, gw: f64, gl: f64| WalkForwardFold {
-            label: String::new(),
-            calls: 40,
-            net_r,
-            pf: gw / gl,
-            gross_win: gw,
-            gross_loss: gl,
-        };
-        let good = WalkForward {
-            folds: vec![
-                fold(6.0, 30.0, 24.0),
-                fold(4.0, 28.0, 24.0),
-                fold(-1.0, 22.0, 23.0),
-            ],
-        };
-        // A losing single holdout is ignored once walk-forward years exist.
-        assert!(evidence_gate(10, 0.5, -3.0, &[], Some(&good)).pass);
-        let bad = WalkForward {
-            folds: vec![
-                fold(12.0, 40.0, 28.0),
-                fold(-1.0, 22.0, 23.0),
-                fold(-1.0, 22.0, 23.0),
-            ],
-        };
-        let g = evidence_gate(500, 1.5, 50.0, &[10, 10], Some(&bad));
-        assert!(!g.pass);
-        assert!(g.reason.contains("1 of 3 unseen years"), "{}", g.reason);
+    fn nothing_shipped_may_make_a_call() {
+        let dir = resolve_models_dir();
+        assert!(proven_rules(&dir).is_empty());
+        assert!(list_model_catalogue(&dir).is_empty());
+        for (sym, step) in [("BTCUSD", 3_600), ("ETHUSD", 3_600), ("GBPJPY", 3_600), ("SPX500", 14_400), ("AUDUSD", 14_400), ("GER40", 900), ("USDJPY", 900), ("EURJPY", 3_600)] {
+            for flip in [1.0, -1.0] {
+                let mut bars = synth_bars(240);
+                for (i, b) in bars.iter_mut().enumerate() {
+                    b.time = 1_750_000_000 + i as i64 * step;
+                    let c = b.close + flip * i as f64 * 2.0;
+                    (b.open, b.high, b.low, b.close) = (c - flip, c + 2.0, c - 2.0, c);
+                }
+                let d = decide_trade(&dir, sym, "swing", &bars, None, &DisciplineConfig::default());
+                assert_eq!((d.action.as_str(), d.raw_signal.as_str()), ("WAIT", "WAIT"), "{sym}");
+                assert_eq!((d.p_buy, d.p_sell, d.confidence), (0.0, 0.0, 0.0), "{sym}");
+                assert_eq!((d.stop_loss, d.take_profit), (0.0, 0.0), "{sym}");
+                assert!(d.exit_plan.is_none() && d.top_drivers.is_empty() && d.matched_rule.is_none());
+                assert_eq!(d.model_unseen_pf, 0.0);
+                assert!(d.explanation.contains("20-candle average"), "{}", d.explanation);
+            }
+        }
     }
 
-    fn write_model(dir: &Path, sym: &str, calls: usize, pf: f64, net_r: f64) {
+    fn write_model(dir: &Path, sym: &str, proven: bool) {
         let mkt = dir.join("markets");
         std::fs::create_dir_all(&mkt).unwrap();
         // Weights that always lean hard to BUY, so only the gate can say WAIT.
@@ -2989,8 +2426,8 @@ mod tests {
             "symbol": sym, "mean": vec![0.0; MTF_FEATURES], "std": vec![1.0; MTF_FEATURES],
             "weights": weights, "bias": [4.0, 0.0, 0.0], "model_name": "test",
             "decision_tf_min": 15,
-            "unseen_calls": calls, "unseen_pf": pf, "unseen_net_r": net_r,
-            "unseen_months_pos": [6, 10],
+            "unseen_calls": 900, "unseen_pf": 2.0, "unseen_net_r": 90.0,
+            "evidence": proven.then(crate::evidence::passing),
         });
         std::fs::write(mkt.join(format!("{sym}.json")), m.to_string()).unwrap();
         std::fs::write(
@@ -3040,7 +2477,7 @@ mod tests {
     #[test]
     fn a_market_model_answers_only_on_its_own_candles() {
         let tmp = std::env::temp_dir().join(format!("mm-fits-{}", std::process::id()));
-        write_model(&tmp, "USDCAD", 66, 1.13, 5.1);
+        write_model(&tmp, "USDCAD", true);
         let cfg = DisciplineConfig::default();
         let mut bars = synth_bars(240);
         assert_eq!(decide_trade(&tmp, "USDCAD", "auto", &bars, None, &cfg).raw_signal, "BUY");
@@ -3049,22 +2486,21 @@ mod tests {
         }
         let d = decide_trade(&tmp, "USDCAD", "scalp", &bars, None, &cfg);
         assert_eq!(d.raw_signal, "WAIT");
-        assert!(d.explanation.contains("no tested model covers this market or timeframe"), "{}", d.explanation);
+        assert!(d.explanation.contains("20-candle average"), "{}", d.explanation);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]
-    fn a_model_that_failed_unseen_data_only_waits() {
+    fn a_model_with_no_evidence_gives_no_view_at_all() {
         let tmp = std::env::temp_dir().join(format!("mm-gate-{}", std::process::id()));
         let bars = synth_bars(240);
         let cfg = DisciplineConfig::default();
-        write_model(&tmp, "AUDUSD", 1183, 0.70, -239.6);
+        write_model(&tmp, "AUDUSD", false);
         let d = decide_trade(&tmp, "AUDUSD", "auto", &bars, None, &cfg);
         assert_eq!(d.raw_signal, "WAIT");
         assert_eq!(d.action, "WAIT");
-        assert!(d.explanation.contains("research-only"), "{}", d.explanation);
-        assert!(d.p_buy > 0.9);
-        write_model(&tmp, "USDCAD", 66, 1.13, 5.1);
+        assert_eq!((d.p_buy, d.model_used.as_str()), (0.0, "none"));
+        write_model(&tmp, "USDCAD", true);
         let d = decide_trade(&tmp, "USDCAD", "auto", &bars, None, &cfg);
         assert_eq!(d.raw_signal, "BUY");
         let _ = std::fs::remove_dir_all(&tmp);
@@ -3073,7 +2509,7 @@ mod tests {
     #[test]
     fn the_ais_own_call_ignores_the_askers_losing_run() {
         let tmp = std::env::temp_dir().join(format!("mm-own-{}", std::process::id()));
-        write_model(&tmp, "USDCAD", 66, 1.13, 5.1);
+        write_model(&tmp, "USDCAD", true);
         let mut mine = DisciplineConfig {
             current_consecutive_losses: 9,
             min_rr: 0.0,
@@ -3101,69 +2537,29 @@ mod tests {
     }
 
     #[test]
-    fn a_failing_market_model_falls_back_to_a_passing_global_model() {
+    fn an_unproven_market_model_falls_back_to_a_passing_global_model() {
         let tmp = std::env::temp_dir().join(format!("mm-fallback-{}", std::process::id()));
         let bars = synth_bars(240);
         let cfg = DisciplineConfig::default();
-        write_model(&tmp, "AUDUSD", 1183, 0.70, -239.6);
+        write_model(&tmp, "AUDUSD", false);
         let n = crate::trade_model::FEATURES;
-        let global = |calls: usize, pf: f64, net: f64| {
+        let global = |evidence: Option<crate::evidence::Evidence>| {
             serde_json::json!({
                 "mean": vec![0.0; n], "std": vec![1.0; n], "weights": vec![0.0; 3 * n],
                 "bias": [4.0, 0.0, 0.0], "profile": "swing", "samples": 1000, "holdout": 400,
-                "holdout_calls": calls, "holdout_pf": pf, "holdout_net_r": net,
-                "holdout_logloss": 1.0, "baseline_logloss": 1.05
+                "holdout_calls": 486, "holdout_pf": 1.152, "holdout_net_r": 37.2,
+                "holdout_logloss": 1.0, "baseline_logloss": 1.05, "evidence": evidence
             })
             .to_string()
         };
-        std::fs::write(tmp.join("swing.json"), global(486, 1.152, 37.2)).unwrap();
+        std::fs::write(tmp.join("swing.json"), global(Some(crate::evidence::passing()))).unwrap();
         let d = decide_trade(&tmp, "AUDUSD", "auto", &bars, None, &cfg);
-        assert_eq!(d.model_used, "global:swing");
-        assert_eq!(d.raw_signal, "BUY");
-        // A global model that also fails keeps the market model, which only waits.
-        std::fs::write(tmp.join("swing.json"), global(486, 0.80, -50.0)).unwrap();
-        let d = decide_trade(&tmp, "AUDUSD", "auto", &bars, None, &cfg);
-        assert!(d.model_used.starts_with("AUDUSD"), "{}", d.model_used);
-        assert_eq!(d.raw_signal, "WAIT");
-        // A global model whose single holdout passed, but whose year-by-year
-        // walk-forward lost money, keeps the market model too.
-        let mut v: serde_json::Value = serde_json::from_str(&global(486, 1.152, 37.2)).unwrap();
-        let fold = |label: &str, calls: usize, net: f64, gw: f64, gl: f64| {
-            serde_json::json!({"label": label, "calls": calls, "net_r": net,
-                               "gross_win": gw, "gross_loss": gl})
-        };
-        v["walk_forward"] = serde_json::json!({"folds": [
-            fold("2022", 630, -30.6, 340.0, 370.6),
-            fold("2023", 228, 31.6, 144.0, 112.4),
-            fold("2024", 621, -16.7, 330.0, 346.7),
-        ]});
-        assert!(!global_gate(&v).pass);
-        std::fs::write(tmp.join("swing.json"), v.to_string()).unwrap();
-        let d = decide_trade(&tmp, "AUDUSD", "auto", &bars, None, &cfg);
-        assert!(d.model_used.starts_with("AUDUSD"), "{}", d.model_used);
-        assert_eq!(d.raw_signal, "WAIT");
-        // Folds that hold up let it trade again.
-        v["walk_forward"] = serde_json::json!({"folds": [
-            fold("2022", 300, 30.0, 200.0, 170.0),
-            fold("2023", 300, 25.0, 190.0, 165.0),
-            fold("2024", 300, -5.0, 160.0, 165.0),
-        ]});
-        assert!(global_gate(&v).pass, "{}", global_gate(&v).reason);
-        std::fs::write(tmp.join("swing.json"), v.to_string()).unwrap();
-        let d = decide_trade(&tmp, "AUDUSD", "auto", &bars, None, &cfg);
-        assert_eq!(d.model_used, "global:swing");
+        assert_eq!((d.model_used.as_str(), d.raw_signal.as_str()), ("global:swing", "BUY"));
+        // The scalp one has no evidence, whatever its own holdout said.
+        std::fs::write(tmp.join("scalp.json"), global(None)).unwrap();
+        let d = decide_trade(&tmp, "AUDUSD", "scalp", &bars, None, &cfg);
+        assert_eq!((d.model_used.as_str(), d.raw_signal.as_str()), ("none", "WAIT"));
         let _ = std::fs::remove_dir_all(&tmp);
-    }
-
-    #[test]
-    fn a_rule_that_failed_unseen_data_never_fires() {
-        // The built-in GER40 rule: 123 unseen trades, PF 1.31, 8 of 11 months up.
-        let mut rule = builtin_verified_rules().remove(0);
-        assert!(rule.gate().pass);
-        rule.unseen_calls = 15;
-        assert!(!rule.gate().pass);
-        rule.unseen_calls = 123;
-        assert!(rule.gate().pass);
     }
 
     #[test]
@@ -3175,10 +2571,9 @@ mod tests {
         assert!(plan.tp1 > entry);
         assert!(plan.tp2 > plan.tp1);
         assert!(plan.tp1_rr >= 1.25);
-        let rules = builtin_verified_rules();
-        let code = compile_deterministic_strategy(&rules[0]);
+        let code = compile_deterministic_strategy(&a_rule(None));
         assert!(code.pine_script.contains("strategy("));
-        assert!(code.rust_code.contains("pub fn signal_ger40_long"));
+        assert!(code.rust_code.contains("pub fn signal_testusd_long"));
     }
 
     #[test]
@@ -3242,6 +2637,7 @@ mod tests {
             extra_members: Vec::new(),
         };
         let mm = PerMarketModel {
+            evidence: None,
             symbol: "XAUUSD".into(),
             schema: "talyon-nexus-v4".into(),
             horizon_tag: "nexus_15m_1.5R".into(),

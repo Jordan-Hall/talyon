@@ -147,6 +147,11 @@ pub struct RouterContext {
     pub lot_step: f64,
     #[serde(default)]
     pub cross_sectional_z: Option<f64>,
+    /// The tests of the order-book and stock-ranking models behind the two readings above.
+    #[serde(default)]
+    pub l2_evidence: Option<crate::evidence::Evidence>,
+    #[serde(default)]
+    pub ranker_evidence: Option<crate::evidence::Evidence>,
 }
 
 /// One specialist's contribution inside a routed decision.
@@ -540,7 +545,7 @@ impl NexusRouterWeights {
                 exp_vols[0] = out.pred_vol.max(0.25);
                 model_ids[0] = format!("{}:{}", mm.symbol, mm.model_name);
                 notes[0] = if effective_pass {
-                    format!("Verified PASS ({}t, PF {:.2}, {:+.1}R)", mm.unseen_calls, mm.unseen_pf, mm.unseen_net_r)
+                    g.reason
                 } else if drift_scale == 0.0 {
                     drift.reason.clone()
                 } else if proven {
@@ -562,7 +567,7 @@ impl NexusRouterWeights {
                     exp_probs[1] = p;
                     exp_vols[1] = out.pred_vol.max(0.25);
                     model_ids[1] = format!("peer:{}:{}", pm.symbol, pm.model_name);
-                    notes[1] = format!("Zero-shot verified transfer from {} (PF {:.2})", pm.symbol, pm.unseen_pf);
+                    notes[1] = format!("{}'s model, which {}", pm.symbol, g.reason);
                 }
             }
         }
@@ -577,7 +582,7 @@ impl NexusRouterWeights {
                     exp_probs[2] = p;
                     exp_vols[2] = out.pred_vol.max(0.25);
                     model_ids[2] = format!("macro:{}:{}", fm.symbol, fm.model_name);
-                    notes[2] = format!("Direct-QLIKE macro specialist (PF {:.2})", fm.unseen_pf);
+                    notes[2] = g.reason;
                 }
             }
         }
@@ -585,8 +590,9 @@ impl NexusRouterWeights {
         // S3: L2 Orderbook HFT specialist
         if let Some(lp) = ctx.l2_probs {
             let tox = ctx.l2_toxicity.unwrap_or(0.0);
-            avail[3] = tox < 0.70;
-            pass_flags[3] = tox < 0.70;
+            evidence[3] = crate::evidence::judge(ctx.l2_evidence.as_ref()).pass;
+            avail[3] = tox < 0.70 && evidence[3];
+            pass_flags[3] = avail[3];
             exp_probs[3] = lp;
             exp_vols[3] = 1.0;
             model_ids[3] = "l2_hft_3venue_gdp".into();
@@ -599,14 +605,15 @@ impl NexusRouterWeights {
 
         // S4: Cross-sectional 50-stock alpha ranker specialist
         if let Some(z) = ctx.cross_sectional_z {
-            avail[4] = true;
-            pass_flags[4] = true;
+            evidence[4] = crate::evidence::judge(ctx.ranker_evidence.as_ref()).pass;
+            avail[4] = evidence[4];
+            pass_flags[4] = evidence[4];
             let p_up = 1.0 / (1.0 + (-z.clamp(-4.0, 4.0)).exp());
             let p_dn = 1.0 - p_up;
             exp_probs[4] = [p_up * 0.78, p_dn * 0.78, 0.22];
             exp_vols[4] = 1.0;
             model_ids[4] = "chebykan_50stock_ranker".into();
-            notes[4] = format!("Cross-sectional alpha z={z:+.2} (unseen Top-5 +928.5%)");
+            notes[4] = format!("Rank among stocks z={z:+.2}");
         }
 
         // S5: Abstain / Cash expert (always available!)
@@ -718,7 +725,7 @@ impl NexusRouterWeights {
         let rationale = if action == "WAIT" {
             if !has_any_verified {
                 format!(
-                    "Nexus-MoE Router routed {norm_sym} ({regime_label}) to abstain_cash ({:.0}%): no verified PASS specialist active.",
+                    "Nexus-MoE Router routed {norm_sym} ({regime_label}) to abstain_cash ({:.0}%): no tested model covers this market or timeframe.",
                     abstain_w * 100.0
                 )
             } else {
@@ -808,7 +815,9 @@ mod tests {
     #[test]
     fn a_markets_own_model_votes_only_on_the_candles_it_was_tested_on() {
         let raw = std::fs::read_to_string(crate::market_models::resolve_models_dir().join("markets/BTCUSD.json")).unwrap();
-        let model: PerMarketModel = serde_json::from_str(&raw).unwrap();
+        let mut model: PerMarketModel = serde_json::from_str(&raw).unwrap();
+        assert!(!model.gate().pass, "no shipped model has evidence");
+        model.evidence = Some(crate::evidence::passing());
         let pool = SpecialistPool { native_model: Some(&model), ..Default::default() };
         let hourly = synth_bars(120, 60000.0, 40.0);
         let mut quarter = hourly.clone();
@@ -826,7 +835,7 @@ mod tests {
     }
 
     #[test]
-    fn router_routes_verified_cross_sectional_equity_specialist() {
+    fn a_stock_ranking_is_used_only_with_evidence() {
         let router = NexusRouterWeights::default();
         let bars = synth_bars(60, 210.0, 0.8);
         let ctx = RouterContext {
@@ -834,6 +843,8 @@ mod tests {
             equity: 1000.0,
             ..Default::default()
         };
+        assert_eq!(router.route("NVDA", &bars, &ctx, &SpecialistPool::default()).action, "WAIT");
+        let ctx = RouterContext { ranker_evidence: Some(crate::evidence::passing()), ..ctx };
         let dec = router.route("NVDA", &bars, &ctx, &SpecialistPool::default());
         assert_eq!(dec.asset_class, AssetClass::Equity);
         assert_eq!(dec.action, "BUY");

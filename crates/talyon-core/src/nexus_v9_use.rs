@@ -1,7 +1,7 @@
 //! Where Nexus v9.2 may answer. Every app, the hub and the engine ask it through here, so
 //! they all give the same plain "no".
 
-use crate::market_models::{EvidenceGate, evidence_gate};
+use crate::evidence::{EvidenceGate, judge};
 use crate::nexus_v9::{NexusV9Decision, NexusV9EdgeModel};
 use talyon_ai::OhlcvBar;
 
@@ -31,22 +31,10 @@ pub fn name(model: &NexusV9EdgeModel) -> &'static str {
     }
 }
 
-/// The same test as every other model. A file with no unseen results does not pass.
+/// The same test as every other model.
 pub fn evidence(model: &NexusV9EdgeModel) -> EvidenceGate {
-    if model.unseen_calls == 0 {
-        return EvidenceGate {
-            pass: false,
-            status: "research",
-            reason: "has no recorded results on unseen data".into(),
-        };
-    }
-    evidence_gate(
-        model.unseen_calls,
-        model.unseen_pf,
-        model.unseen_net_r,
-        &model.unseen_months_pos,
-        None,
-    )
+    let e = model.evidence.as_ref().and_then(|e| serde_json::from_value(e.clone()).ok());
+    judge(e.as_ref())
 }
 
 /// The daily model's answer. The intraday one has none on any market or timeframe: on every
@@ -58,7 +46,7 @@ pub fn decide<B: OhlcvBar>(
     cost_atr: Option<f64>,
     spread: Option<f64>,
 ) -> Result<NexusV9Decision, String> {
-    if !is_daily(model) {
+    if !is_daily(model) || !evidence(model).pass {
         return Err(NOT_COVERED.into());
     }
     let mut d = model.decide_bars(symbol, bars, cost_atr, spread)?;
@@ -86,10 +74,17 @@ mod tests {
         NexusV9EdgeModel::load_installed(track).expect("bundled model")
     }
 
+    fn proven(track: &str) -> NexusV9EdgeModel {
+        NexusV9EdgeModel {
+            evidence: Some(serde_json::to_value(crate::evidence::passing()).unwrap()),
+            ..shipped(track)
+        }
+    }
+
     #[test]
     fn the_intraday_model_makes_no_call_anywhere() {
         // Not even with good results written in its file.
-        let m = NexusV9EdgeModel { unseen_calls: 200, unseen_pf: 1.3, unseen_net_r: 20.0, ..shipped("intraday") };
+        let m = proven("intraday");
         for s in ["EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "BTCUSD", "XAUUSD", "SPX500"] {
             for step in [60, 300, 900, 1_800, 3_600, 14_400, 86_400] {
                 assert_eq!(decide(&m, s, &bars(step), None, None).unwrap_err(), NOT_COVERED, "{s} {step}");
@@ -98,18 +93,13 @@ mod tests {
     }
 
     #[test]
-    fn the_daily_model_answers_as_before_under_a_plain_name() {
-        let m = shipped("daily");
+    fn the_daily_model_answers_only_with_evidence_and_under_a_plain_name() {
+        assert_eq!(decide(&shipped("daily"), "EURUSD", &bars(86_400), None, None).unwrap_err(), NOT_COVERED);
+        let m = proven("daily");
         let (b, d) = (bars(86_400), decide(&m, "EURUSD", &bars(86_400), None, None).unwrap());
         let before = m.decide_bars("EURUSD", &b, None, None).unwrap();
         assert_eq!((d.action, d.probs), (before.action, before.probs));
         assert_eq!(d.model_name, "Talyon Nexus v9.2 daily");
-    }
-
-    #[test]
-    fn a_file_with_no_unseen_results_has_not_passed() {
-        assert!(!evidence(&shipped("daily")).pass);
-        assert!(evidence(&NexusV9EdgeModel { unseen_calls: 200, unseen_pf: 1.3, unseen_net_r: 20.0, ..shipped("daily") }).pass);
     }
 
     #[test]

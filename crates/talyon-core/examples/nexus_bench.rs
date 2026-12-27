@@ -70,14 +70,7 @@ fn main() {
                     .as_ref()
                     .map(|n| n.param_count())
                     .unwrap_or(tm.weights.len());
-                let wf = tm.walk_forward.as_ref();
-                let g = talyon_core::market_models::evidence_gate(
-                    tm.holdout_calls,
-                    tm.holdout_pf,
-                    tm.holdout_net_r,
-                    &[],
-                    wf,
-                );
+                let g = talyon_core::evidence::judge(tm.evidence.as_ref());
                 println!(
                     "Global {:<5} ({:<14}): {:>6} params | {:>5}t {:>+7.1}R PF={:.3} | ll={:.4} vs {:.4} | {:<8} ({})",
                     prof,

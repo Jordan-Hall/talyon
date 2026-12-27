@@ -1,0 +1,1042 @@
+//! Answers to a trader's questions, the same in every app and on the hub. It describes the
+//! chart, levels, risk and how things work. It never says buy or sell: only a model that has
+//! passed [`crate::evidence::judge`] may, and that is decided before this is asked.
+
+use crate::model::Bar;
+use serde::{Deserialize, Serialize};
+
+const NO_CALL: &str = "I can't tell you to buy or sell: none of our models has proven that it makes money.";
+const SIZE_NOTE: &str = "If your own limit is lower, use that.";
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Question {
+    pub prompt: String,
+    pub symbol: String,
+    pub timeframe: String,
+    /// Money in the account, when it is known.
+    pub equity: Option<f64>,
+    /// The share of it to risk on one trade, in percent.
+    pub risk_pct: Option<f64>,
+    /// Why no trade should be opened now, whatever the question: old prices, news, a limit.
+    pub held: Option<String>,
+    /// What the news calendar says for this market, when it was read.
+    pub news: Option<String>,
+    /// The open trades on the account. None when this app cannot see them.
+    pub trades: Option<Vec<OpenTrade>>,
+    /// The money sign for their profit, "$" when it is not given.
+    pub currency: Option<String>,
+    /// The person's own limits, when they have been told to this app.
+    pub limits: Option<Limits>,
+    /// The time now, in seconds. Without it nothing can be said about how old the prices are.
+    pub now: Option<i64>,
+    /// How long ago the last price came, in seconds. A 4-hour or daily candle still being drawn
+    /// can hide a feed that stopped. Left out, the newest candle's finish is used.
+    pub price_age_secs: Option<f64>,
+}
+
+/// An open trade, by the names the engine uses. Other fields are ignored.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct OpenTrade {
+    pub symbol: String,
+    /// "buy" or "sell".
+    pub side: String,
+    pub price_open: f64,
+    /// 0 for none.
+    pub sl: f64,
+    pub tp: f64,
+    pub profit: f64,
+    pub swap: f64,
+    pub commission: f64,
+}
+
+impl OpenTrade {
+    /// What closing now would come to.
+    fn net(&self) -> f64 {
+        self.profit + self.swap + self.commission
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Limits {
+    pub max_losses_in_a_row: u32,
+    pub losses_in_a_row: u32,
+    pub max_daily_loss_pct: f64,
+    pub daily_loss_pct: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Line {
+    pub id: &'static str,
+    pub price: f64,
+    pub label: String,
+    pub color: &'static str,
+    pub dashed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Reply {
+    /// The kind of question, by the names every app uses. "unclear" when nothing was asked
+    /// or it was not understood, "info" for general help.
+    pub intent: &'static str,
+    /// What the answer is about, more closely.
+    pub topic: &'static str,
+    pub answer: String,
+    /// How old the prices are, "about 12 hours ago". None when they are live.
+    pub as_of: Option<String>,
+    /// Levels to draw, when the question asks for them.
+    pub lines: Vec<Line>,
+}
+
+/// Prices that are not live.
+struct Old {
+    ago: String,
+    closed: bool,
+    note: String,
+}
+
+const WEEK: i64 = 7 * 86_400;
+
+/// When the weekend's break began, if this market is on it. Times are UTC and leave out the
+/// hour that moves with the clocks. A market with a candle from this weekend is trading.
+fn weekend_break(symbol: &str, now: i64, newest: i64) -> Option<i64> {
+    let s = symbol.to_uppercase();
+    let all_week = [
+        "BTC", "ETH", "SOL", "XRP", "LTC", "BCH", "BNB", "ADA", "DOGE", "DOT", "LINK", "AVAX", "TRX", "XLM", "SHIB", "UNI",
+        "ATOM", "NEAR", "SUI", "TON", "PEPE",
+    ]
+    .iter()
+    .any(|c| s.starts_with(c))
+        || s.contains("USDT")
+        || s.contains("USDC");
+    // 1 January 1970 was a Thursday; count from the Monday before.
+    let into_week = (now + 3 * 86_400).rem_euclid(WEEK);
+    let (friday, sunday) = (4 * 86_400 + 22 * 3_600, 6 * 86_400 + 21 * 3_600);
+    let began = now - into_week + friday;
+    (!all_week && (friday..sunday).contains(&into_week) && newest < began).then_some(began)
+}
+
+fn ago(secs: i64) -> String {
+    let (n, unit) = match secs {
+        ..5_400 => (((secs + 30) / 60).max(1), "minute"),
+        5_400..129_600 => ((secs + 1_800) / 3_600, "hour"),
+        _ => ((secs + 43_200) / 86_400, "day"),
+    };
+    format!("about {n} {unit}{} ago", if n == 1 { "" } else { "s" })
+}
+
+fn old(q: &Question, bars: &[Bar]) -> Option<Old> {
+    let (now, newest) = (q.now?, bars.last()?.time);
+    let shut = weekend_break(&q.symbol, now, newest);
+    let end = newest + seconds(&q.timeframe);
+    let candle = now - shut.map_or(end, |s| end.min(s));
+    let quote = q.price_age_secs.filter(|a| a.is_finite() && *a >= 0.0).map(|a| a as i64);
+    // The answers quote the candles, so a fresh quote does not make a finished one new.
+    let age = candle.max(quote.unwrap_or(0));
+    if shut.is_none() && quote.is_none_or(|a| a <= 60) && candle <= 300 {
+        return None;
+    }
+    let ago = ago(age.max(0));
+    let note = if shut.is_some() {
+        format!("The market is closed, so this is as of {ago}.")
+    } else if age <= 600 {
+        format!("The newest price is from {ago}, so this is not live.")
+    } else {
+        format!("The newest price is from {ago}: the market is closed or its prices have stopped.")
+    };
+    Some(Old { ago, closed: shut.is_some(), note })
+}
+
+struct Chart {
+    price: f64,
+    average: f64,
+    average_before: f64,
+    usual: f64,
+    high: f64,
+    low: f64,
+    high_60: f64,
+    low_60: f64,
+    /// Where the last 20 candles began.
+    from: f64,
+}
+
+fn chart(bars: &[Bar]) -> Option<Chart> {
+    let bars = &bars[bars.len().saturating_sub(60)..];
+    let sane = |b: &Bar| {
+        [b.open, b.high, b.low, b.close].iter().all(|v| v.is_finite() && *v > 0.0) && b.high >= b.low
+    };
+    if bars.len() < 25 || !bars.iter().all(sane) {
+        return None;
+    }
+    let mut averages = Vec::with_capacity(bars.len());
+    let mut ema = bars[0].close;
+    for b in bars {
+        ema += (b.close - ema) * 2.0 / 21.0;
+        averages.push(ema);
+    }
+    let n = bars.len();
+    let usual = bars[n - 14..]
+        .iter()
+        .zip(&bars[n - 15..])
+        .map(|(b, before)| {
+            (b.high - b.low)
+                .max((b.high - before.close).abs())
+                .max((b.low - before.close).abs())
+        })
+        .sum::<f64>()
+        / 14.0;
+    let high = |b: &[Bar]| b.iter().map(|b| b.high).fold(f64::MIN, f64::max);
+    let low = |b: &[Bar]| b.iter().map(|b| b.low).fold(f64::MAX, f64::min);
+    (usual > 0.0).then(|| Chart {
+        price: bars[n - 1].close,
+        average: averages[n - 1],
+        average_before: averages[n - 6],
+        usual,
+        high: high(&bars[n - 20..]),
+        low: low(&bars[n - 20..]),
+        high_60: high(bars),
+        low_60: low(bars),
+        from: bars[n - 20].open,
+    })
+}
+
+pub fn price(v: f64) -> String {
+    if v >= 1_000.0 {
+        // 90,000.50, as the apps write it.
+        let whole = format!("{v:.2}");
+        let (left, right) = whole.split_at(whole.len() - 3);
+        let mut out = String::new();
+        for (i, c) in left.chars().enumerate() {
+            if i > 0 && (left.len() - i) % 3 == 0 {
+                out.push(',');
+            }
+            out.push(c);
+        }
+        return out + right;
+    }
+    let places = places(v);
+    format!("{v:.places$}")
+}
+
+/// The decimals a price is written with.
+fn places(v: f64) -> usize {
+    if v >= 1_000.0 {
+        2
+    } else if v >= 20.0 {
+        3
+    } else if v >= 0.01 {
+        5
+    } else {
+        // A coin at 0.00001234 keeps four figures.
+        (3.0 - v.max(1e-12).log10().floor()).clamp(5.0, 15.0) as usize
+    }
+}
+
+/// A distance, with the decimals of the price it is measured at.
+fn distance(v: f64, at: f64) -> String {
+    let places = places(at);
+    format!("{v:.places$}")
+}
+
+fn candles(tf: &str) -> &'static str {
+    match tf {
+        "M1" => "1-minute",
+        "M5" => "5-minute",
+        "M30" => "30-minute",
+        "H1" => "hourly",
+        "H4" => "4-hour",
+        "D1" => "daily",
+        "W1" => "weekly",
+        "MN1" => "monthly",
+        _ => "15-minute",
+    }
+}
+
+fn seconds(tf: &str) -> i64 {
+    match tf {
+        "M1" => 60,
+        "M5" => 300,
+        "M30" => 1_800,
+        "H1" => 3_600,
+        "H4" => 14_400,
+        "D1" => 86_400,
+        "W1" => WEEK,
+        "MN1" => 31 * 86_400,
+        _ => 900,
+    }
+}
+
+impl Chart {
+    fn picture(&self, symbol: &str, tf: &str, live: bool) -> String {
+        let place = (self.price - self.low) / (self.high - self.low).max(1e-12);
+        let place = if place > 0.67 {
+            "near the top"
+        } else if place < 0.33 {
+            "near the bottom"
+        } else {
+            "in the middle"
+        };
+        let is = if live { "is" } else { "was" };
+        format!(
+            "{symbol} {is} at {}, {} its 20-candle average of {}. Its last 20 {} candles ran from {} to {}, and it {is} {place} of that.",
+            price(self.price),
+            if self.price >= self.average { "above" } else { "below" },
+            price(self.average),
+            candles(tf),
+            price(self.low),
+            price(self.high),
+        )
+    }
+
+    /// "moving up": where it has been.
+    fn direction(&self) -> &'static str {
+        let rise = self.average - self.average_before;
+        if rise > self.usual * 0.25 && self.price > self.average {
+            "moving up"
+        } else if rise < -self.usual * 0.25 && self.price < self.average {
+            "moving down"
+        } else {
+            "moving sideways"
+        }
+    }
+
+    fn levels(&self) -> String {
+        let far = |edge: f64, near: f64| (edge - near).abs() > self.usual * 0.25;
+        let above = if far(self.high_60, self.high) {
+            format!("{}, then {}", price(self.high), price(self.high_60))
+        } else {
+            price(self.high)
+        };
+        let below = if far(self.low_60, self.low) {
+            format!("{}, then {}", price(self.low), price(self.low_60))
+        } else {
+            price(self.low)
+        };
+        format!("Above: {above}. Below: {below}. Those are recent highs and lows.")
+    }
+
+    fn lines(&self) -> Vec<Line> {
+        let line = |id, at: f64, name: &str, color, dashed| Line {
+            id,
+            price: at,
+            label: format!("{name} {}", price(at)),
+            color,
+            dashed,
+        };
+        let mut all = vec![
+            line("ai-res-1", self.high, "20-candle high", "#EC635E", false),
+            line("ai-ema20", self.average, "20-candle average", "#D9A441", true),
+            line("ai-sup-1", self.low, "20-candle low", "#3FBF7F", false),
+        ];
+        if (self.high_60 - self.high).abs() > self.usual * 0.25 {
+            all.push(line("ai-res-2", self.high_60, "60-candle high", "#EC635E", true));
+        }
+        if (self.low_60 - self.low).abs() > self.usual * 0.25 {
+            all.push(line("ai-sup-2", self.low_60, "60-candle low", "#3FBF7F", true));
+        }
+        all
+    }
+}
+
+/// What a 1.0 move is worth on one lot at most brokers, in dollars. None where it depends on
+/// another price.
+fn usual_contract(symbol: &str) -> Option<f64> {
+    match symbol {
+        "XAUUSD" => Some(100.0),
+        "XAGUSD" => Some(5_000.0),
+        "BTCUSD" | "ETHUSD" => Some(1.0),
+        "EURUSD" | "GBPUSD" | "AUDUSD" | "NZDUSD" => Some(100_000.0),
+        _ => None,
+    }
+}
+
+fn size(q: &Question, c: Option<&Chart>) -> String {
+    let pct = q.risk_pct.filter(|p| p.is_finite() && *p > 0.0).unwrap_or(0.5);
+    let known = q.equity.filter(|e| e.is_finite() && *e > 0.0);
+    let equity = known.unwrap_or(1_000.0);
+    let risk = equity * pct / 100.0;
+    let whose = if known.is_some() { "your" } else { "a" };
+    let start = format!("Risk at most ${risk:.2} on one trade: that is {pct:.2}% of {whose} ${equity:.0} account.");
+    let fits = match c {
+        Some(c) => {
+            let stop = c.usual * 1.25;
+            let away = format!("A stop {} away is just outside a usual candle.", distance(stop, c.price));
+            match usual_contract(&q.symbol) {
+                Some(contract) if risk / (stop * contract) >= 0.01 => format!(
+                    "{away} With that, about {:.2} lots fits at most brokers.",
+                    (risk / (stop * contract) * 100.0).floor() / 100.0
+                ),
+                Some(contract) => format!(
+                    "{away} With that, even 0.01 lots risks ${:.2} at most brokers, so this trade is too big for the account.",
+                    stop * contract * 0.01
+                ),
+                None => format!("{away} Lots are that money divided by the stop distance and by what one lot gains when price moves by 1."),
+            }
+        }
+        None => "Lots are that money divided by your stop distance and by what one lot gains when price moves by 1.".into(),
+    };
+    format!("{start} {fits} {SIZE_NOTE}")
+}
+
+/// Whether two names are the same market: brokers add endings, as in XAUUSD.r.
+fn same_market(a: &str, b: &str) -> bool {
+    let plain = |s: &str| s.to_uppercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+    let (a, b) = (plain(a), plain(b));
+    !a.is_empty() && !b.is_empty() && (a.starts_with(&b) || b.starts_with(&a))
+}
+
+/// The person's own trade on this market, in facts. What to do with it stays theirs.
+fn my_trade(q: &Question, c: Option<&Chart>, old: Option<&Old>, deciding: bool) -> String {
+    let Some(trades) = q.trades.as_ref() else {
+        return "I can't see your trades from here. They are on the Trades tab, with what each one makes or loses at its stop and target.".into();
+    };
+    let here: Vec<&OpenTrade> = trades.iter().filter(|t| same_market(&t.symbol, &q.symbol)).collect();
+    let Some(t) = here.first() else {
+        return match trades.len() {
+            0 => "You have no open trades.".into(),
+            n => format!("You have no open trade on {}. You have {n} on other markets: open one of those charts and ask again.", q.symbol),
+        };
+    };
+    let money = |v: f64| {
+        let sign = q.currency.as_deref().filter(|c| !c.is_empty()).unwrap_or("$");
+        let gap = if sign.chars().all(char::is_alphabetic) { " " } else { "" };
+        format!("{}{sign}{gap}{:.2}", if v < 0.0 { "-" } else { "" }, v.abs())
+    };
+    let buy = !t.side.eq_ignore_ascii_case("sell");
+    let way = if buy { 1.0 } else { -1.0 };
+    let name = if buy { "buy" } else { "sell" };
+    let is = if old.is_some() { "was" } else { "is" };
+    let mut a = old.map_or_else(String::new, |o| format!("{} ", o.note));
+    a.push_str(&if here.len() > 1 {
+        format!(
+            "You have {} trades on {}, together {}. The first is a {name} from {}, {} {}.",
+            here.len(), q.symbol, money(here.iter().map(|t| t.net()).sum()), price(t.price_open),
+            if old.is_some() { "then" } else { "now" }, money(t.net())
+        )
+    } else {
+        format!("Your {name} on {} from {} {is} at {}.", q.symbol, price(t.price_open), money(t.net()))
+    });
+    let now = c.map(|c| c.price);
+    let risk = (t.price_open - t.sl) * way;
+    if t.sl <= 0.0 {
+        a.push_str(" It has no stop, so I can't say how much is at risk.");
+    } else if risk > 0.0 {
+        if let Some(now) = now {
+            let r = (now - t.price_open) * way / risk;
+            let side = if r < 0.0 { "down" } else { "up" };
+            a.push_str(&format!(" That {is} {side} {:.1} times what it risked. The stop {is} {} away.", r.abs(), distance((now - t.sl).abs(), now)));
+        }
+    } else {
+        a.push_str(" Its stop is past your entry, so it should close with a gain there.");
+    }
+    if let (Some(now), true) = (now, t.tp > 0.0) {
+        a.push_str(&format!(" The target {is} {} away.", distance((t.tp - now).abs(), now)));
+    }
+    if deciding {
+        if old.is_some_and(|o| o.closed) {
+            a.push_str(" You can't close it until the market opens.");
+        }
+        a.push_str(" I don't know your own rules or why you opened it, so go by your plan. If the reason is gone, closing is fair. The decision is yours.");
+    }
+    a
+}
+
+/// How many losses the question itself says, "three in a row".
+fn said_losses(p: &str) -> u32 {
+    const NUMBERS: [&str; 11] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+    p.split_whitespace()
+        .find_map(|w| {
+            NUMBERS
+                .iter()
+                .position(|n| *n == w)
+                .map(|n| n as u32)
+                .or_else(|| w.parse().ok().filter(|n| *n <= 50))
+        })
+        .unwrap_or(0)
+}
+
+/// After a losing run: the person's own limits first, then what helps.
+fn after_losses(q: &Question, p: &str) -> String {
+    let limits = q.limits.clone().unwrap_or_default();
+    let (most, run) = (limits.max_losses_in_a_row, limits.losses_in_a_row.max(said_losses(p)));
+    let day = limits.max_daily_loss_pct > 0.0 && limits.daily_loss_pct >= limits.max_daily_loss_pct;
+    let first = if day {
+        format!("Start with your own limits: you have lost {:.1}% today and your limit is {:.1}%. Stop for today.", limits.daily_loss_pct, limits.max_daily_loss_pct)
+    } else if most > 0 && run >= most {
+        format!("Start with your own limits: {most} losses in a row is where you said you would stop. Stop for today.")
+    } else if most > 0 {
+        format!("Start with your own limits: you stop at {most} losses in a row, and this is {run}.")
+    } else if limits.max_daily_loss_pct > 0.0 {
+        format!(
+            "Start with your own limits: you stop when a day is {:.1}% down, and today is {:.1}% down.",
+            limits.max_daily_loss_pct, limits.daily_loss_pct.max(0.0)
+        )
+    } else {
+        "Start with your own limits: if you set a number of losses or a daily loss, and you have reached it, stop for today.".into()
+    };
+    format!("{first} Don't try to win it back with a bigger trade. Take a break, then check whether you followed your plan. If you did, runs like this happen. If you didn't, that is what to fix.")
+}
+
+/// Speech gets common words wrong. Only whole phrases that make no sense in a trading
+/// question are put right.
+const MISHEARD: [(&str, &str); 24] = [
+    ("sport and resistance", "support and resistance"),
+    ("sports and resistance", "support and resistance"),
+    ("support in resistance", "support and resistance"),
+    ("support an resistance", "support and resistance"),
+    ("support and resistant", "support and resistance"),
+    ("support and residents", "support and resistance"),
+    ("stop lost", "stop loss"),
+    ("stop los", "stop loss"),
+    ("stop laws", "stop loss"),
+    ("lock size", "lot size"),
+    ("lots eyes", "lot size"),
+    ("lot sighs", "lot size"),
+    ("lot sides", "lot size"),
+    ("what sighs", "what size"),
+    ("should i by", "should i buy"),
+    ("should i bye", "should i buy"),
+    ("should i cell", "should i sell"),
+    ("should i sail", "should i sell"),
+    ("the trent", "the trend"),
+    ("the trends", "the trend"),
+    ("the prize", "the price"),
+    ("the prices", "the price"),
+    ("clothes my", "close my"),
+    ("i closed my trade", "i close my trade"),
+];
+
+fn put_right(p: String) -> String {
+    MISHEARD.iter().fold(p, |p, (heard, meant)| {
+        p.replace(&format!(" {heard} "), &format!(" {meant} "))
+    })
+}
+
+/// The words of the question, each with a space on both sides.
+fn words(text: &str) -> String {
+    let clean: String = text
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '&' || c == '/' { c } else if c == '\'' || c == '’' { '\u{0}' } else { ' ' })
+        .filter(|c| *c != '\u{0}')
+        .collect();
+    format!(" {} ", clean.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+const MEANINGS: [(&[&str], &str); 17] = [
+    (&["stop loss", "stop losses"], "A stop loss closes your trade at a price you choose, so one bad trade costs an amount you accepted. In a fast market it can fill at a worse price than you set."),
+    (&["take profit"], "A take profit closes your trade when price reaches your target. It means you don't have to watch, and it also caps what the trade can make."),
+    (&["spread", "spreads"], "The spread is the gap between the buying and selling price. You pay it on every trade, so it matters most on short trades with close stops, and it widens around news and late at night."),
+    (&["leverage"], "Leverage lets a small deposit hold a large position. It does not change what a price move is worth on a given size, but it lets you take a size that is too big. Choose the size from your stop, not from the leverage."),
+    (&["margin", "margin call"], "Margin is the part of your money the broker sets aside while a trade is open. If losses eat into it, the broker can close your trades for you: that is a margin call."),
+    (&["lot", "lots"], "A lot is the unit you trade in. One lot is usually 100,000 of a currency or 100 ounces of gold. Most brokers let you trade 0.01 of one."),
+    (&["pip", "pips"], "A pip is a small standard step in a currency's price: 0.0001 for most pairs and 0.01 for yen pairs. Brokers often quote one digit more, called a point."),
+    (&["support", "resistance", "support and resistance"], "Support is a price where falls have stopped before, and resistance is one where rises have stopped. They are places to watch, not walls: price goes through them often."),
+    (&["atr"], "ATR is how far a candle usually moves, averaged over the last 14. It helps you put a stop outside normal movement."),
+    (&["ema", "moving average"], "A moving average is the average price of the last few candles. It shows which way price has been going. It always lags, so it says nothing certain about what comes next."),
+    (&["risk reward", "risk to reward", "r r", "rr"], "Risk to reward compares what you could lose with what you could make. At 1 to 2 you can be wrong more often than right and still come out ahead, but only if the target is really reached often enough."),
+    (&["drawdown"], "Drawdown is how far an account has fallen from its highest point. The deeper it is, the harder the way back: a 50% fall needs a 100% gain."),
+    (&["breakout", "break out"], "A breakout is price leaving a range it had stayed in. Many fail and come straight back, so traders often wait for a candle to close outside first."),
+    (&["scalping", "scalp"], "Scalping is taking very short trades for small moves. The spread takes a large share of each one, which makes it one of the hardest ways to come out ahead."),
+    (&["swing trading"], "Swing trading holds a trade for days. The spread matters less, but you pay overnight fees and can wake up to a gap."),
+    (&["hedge", "hedging"], "Hedging is holding a second trade that gains when the first loses. It freezes the result while you pay the spread twice, so closing the trade is usually simpler."),
+    (&["slippage"], "Slippage is getting a different price from the one you asked for, mostly in fast markets or around news."),
+];
+
+const TOPIC_HELP: &str = "I can describe a market, mark its levels, work out a trade size from your stop, explain a term, or help after a losing run. Try \"What is gold doing?\", \"Mark support and resistance\" or \"What size fits a $500 account?\"";
+
+fn has(p: &str, keys: &[&str]) -> bool {
+    keys.iter().any(|k| p.contains(&format!(" {k} ")))
+}
+
+const NEWS_WORDS: [&str; 24] = [
+    "fed", "cpi", "eps", "fomc", "guidance", "tariff", "tariffs", "yield", "yields", "inflation",
+    "rate", "rates", "cfo", "earnings", "gdp", "payroll", "payrolls", "nfp", "sec", "news",
+    "calendar", "event", "events", "release",
+];
+
+/// The same questions get the same names on every app (Android: `classifyPromptIntent`).
+/// Whole words only: "plot" is not "lot", and "market" is not "mark".
+fn intent(p: &str) -> &'static str {
+    if p.trim().is_empty() || has(p, &["are you"]) {
+        return "unclear";
+    }
+    if has(p, &["clear", "remove", "delete", "erase", "hide", "wipe"])
+        && has(p, &["line", "lines", "drawing", "drawings", "level", "levels", "zone", "zones", "ai", "clear chart", "clear the chart", "clear my chart"])
+    {
+        return "clear_drawings";
+    }
+    if has(p, &["support", "supports", "resistance", "resistances", "s&r", "s/r", "supply", "demand", "fvg", "fvgs", "key zone", "key zones", "key level", "key levels", "swing high", "swing highs", "swing low", "swing lows"]) {
+        return "support_resistance";
+    }
+    // "Mark the levels" is not about an entry.
+    if has(p, &["draw", "mark", "plot", "show"])
+        && has(p, &["level", "levels", "zones", "highs and lows"])
+        && !has(p, &["entry", "stop loss", "take profit", "sl", "tp", "trade", "buy", "sell"])
+    {
+        return "support_resistance";
+    }
+    if has(p, &["draw", "mark", "plot", "put a line", "add a line"]) {
+        return "draw_entry";
+    }
+    if has(p, &["price", "quote", "how much is"])
+        && !has(p, &["why", "will", "go", "going", "target"])
+        && (has(p, &["what", "whats", "current", "now", "latest", "tell", "how much is"])
+            || p.split_whitespace().count() <= 3)
+    {
+        return "price";
+    }
+    if has(p, &["lot", "lots", "size", "sizing", "margin", "leverage", "how much", "risk per trade", "tilt"]) {
+        return "sizing_risk";
+    }
+    if has(p, &["my trade", "my trades", "my position", "my positions", "my order", "my orders", "my profit", "my loss", "my account", "my balance", "open trades", "open positions"]) {
+        return "my_trades";
+    }
+    if has(p, &["go into", "go in", "get in", "where should i enter", "where to enter", "where do i enter", "entry", "entries", "trigger", "triggers", "stop loss", "take profit", "sl", "tp", "trade plan", "level", "levels"]) {
+        return "draw_entry";
+    }
+    if let Some((_, after)) = p.split_once(" where ") {
+        if after.split(' ').any(|w| matches!(w, "enter" | "buy" | "sell" | "trade")) {
+            return "draw_entry";
+        }
+    }
+    if has(p, &["trend", "trending", "bullish", "bearish", "momentum", "direction", "up or down", "going up", "going down", "ranging", "sideways"]) {
+        return "trend";
+    }
+    if has(p, &["why", "wait", "signal", "signals", "buy", "sell", "long", "short", "bias", "market", "markets", "looking", "look", "looks", "outlook", "setup", "setups", "trade", "trading", "think", "view", "analysis", "analyse", "analyze", "chart", "breakout", "break", "forecast", "predict", "move", "moving", "happening", "going on", "doing", "heading", "should i", "how is", "hows", "what about", "price", "up", "down", "scalp"])
+        || has(p, &NEWS_WORDS)
+    {
+        return "why_signal";
+    }
+    // Never a guess: stray words from a microphone used to come back as a trade call.
+    "unclear"
+}
+
+/// General help that needs no market, or an answer closer to what was asked.
+fn topic(p: &str, intent: &'static str) -> &'static str {
+    if intent == "clear_drawings" || p.trim().is_empty() {
+        return intent;
+    }
+    if has(p, &["what is a", "what is an", "what is", "whats", "whats a", "what does", "what are", "explain", "meaning", "mean"])
+        && MEANINGS.iter().any(|(keys, _)| has(p, keys))
+        && !has(p, &["my", "on this", "here", "now"])
+    {
+        return "meaning";
+    }
+    if has(p, &["revenge", "tilt", "i lost", "ive lost", "losing", "losing streak", "losses in a row", "in a row", "win it back", "make it back", "blew"]) {
+        return "losses";
+    }
+    if has(p, &["model", "models", "strategy", "strategies", "win rate", "accurate", "accuracy", "track record", "trust you", "proven", "performing"])
+        && !has(p, &["my strategy", "a strategy", "teach", "code", "pine", "write", "test"])
+    {
+        return "models";
+    }
+    if has(p, &["teach", "pine", "a strategy", "my strategy", "backtest", "learn to", "how do i trade", "how to trade"]) {
+        return "learn";
+    }
+    if has(p, &["close", "hold", "exit", "move my stop", "breakeven", "get out"])
+        && has(p, &["my trade", "my trades", "my position", "my positions", "it", "should i", "move my stop"])
+    {
+        return "open_trade";
+    }
+    if matches!(intent, "unclear" | "why_signal") && has(p, &["risk"]) {
+        return "sizing_risk";
+    }
+    if matches!(intent, "unclear" | "why_signal" | "draw_entry")
+        && has(p, &["stop", "stops", "stop loss", "sl", "tp", "take profit", "target", "targets"])
+    {
+        return "stop";
+    }
+    if intent == "why_signal" && has(p, &NEWS_WORDS) {
+        return "news";
+    }
+    if intent == "draw_entry"
+        || (intent == "why_signal"
+            && has(p, &["buy", "sell", "long", "short", "trade", "scalp", "setup", "setups", "signal", "signals", "wait", "bias"]))
+    {
+        return "direction";
+    }
+    intent
+}
+
+/// What the Android app calls it too, for the answers it gives itself.
+fn unclear(prompt: &str) -> String {
+    let said = prompt.trim();
+    let start = if said.is_empty() {
+        "I didn't hear a question.".to_string()
+    } else {
+        format!("I can't answer “{}”.", said.chars().take(80).collect::<String>())
+    };
+    format!("{start} Try “what's the trend”, “what's the price”, “mark support and resistance” or “what size should I trade”.")
+}
+
+pub fn answer(q: &Question, bars: &[Bar]) -> Reply {
+    let p = put_right(words(&q.prompt));
+    let intent = intent(&p);
+    let topic = topic(&p, intent);
+    let topic = if q.symbol.is_empty()
+        && matches!(topic, "why_signal" | "direction" | "support_resistance" | "stop" | "open_trade" | "price" | "trend")
+    {
+        "help"
+    } else {
+        topic
+    };
+    let intent = match topic {
+        "meaning" | "losses" | "models" | "learn" | "help" | "news" => "info",
+        "open_trade" => "my_trades",
+        "stop" => "draw_entry",
+        "sizing_risk" => "sizing_risk",
+        _ => intent,
+    };
+    let c = chart(bars);
+    let c = c.as_ref();
+    let (sym, tf) = (q.symbol.as_str(), q.timeframe.as_str());
+    let none = || format!("I don't have enough {} price history for {sym} to describe it.", candles(tf));
+    let asks_to_draw = ["draw", "mark", "plot"].iter().any(|k| p.contains(&format!(" {k} ")));
+
+    let old = old(q, bars);
+    let old = old.as_ref();
+    let live = old.is_none();
+    let picture = || c.map_or_else(none, |c| c.picture(sym, tf, live));
+
+    let body = match topic {
+        "unclear" => unclear(&q.prompt),
+        "clear_drawings" => format!("Cleared all AI lines from your {sym} {tf} chart."),
+        "my_trades" => my_trade(q, c, old, false),
+        "price" => match c {
+            Some(c) => format!("{sym} was {} on the newest {tf} candle.", price(c.price)),
+            None => format!("I have no {sym} prices yet."),
+        },
+        "trend" => match c {
+            Some(c) => {
+                let pct = (c.price - c.from) / c.from * 100.0;
+                let is = if live { "is" } else { "was" };
+                let moved = if (c.price - c.from).abs() < c.usual * 0.5 {
+                    format!("{} barely moved", if live { "has" } else { "had" })
+                } else if pct > 0.0 {
+                    format!("{is} up {pct:.2}%")
+                } else {
+                    format!("{is} down {:.2}%", -pct)
+                };
+                format!(
+                    "{sym} {moved} over the last 20 {tf} candles. At {} it {is} {} its 20-candle average of {}. That is where it has been, not where it will go.",
+                    price(c.price),
+                    if c.price >= c.average { "above" } else { "below" },
+                    price(c.average)
+                )
+            }
+            None => format!("I don't have enough {sym} candles yet to say."),
+        },
+        "meaning" => MEANINGS
+            .iter()
+            // The longest name wins: "stop loss" before "stop".
+            .filter_map(|(keys, says)| {
+                let k = keys.iter().filter(|k| p.contains(&format!(" {k} "))).map(|k| k.len()).max()?;
+                Some((k, *says))
+            })
+            .max_by_key(|(k, _)| *k)
+            .map_or_else(String::new, |(_, says)| says.to_string()),
+        "losses" => after_losses(q, &p),
+        "models" => "None of our models or rules has proven that it makes money, so none gives buy or sell calls. On ten years of prices at double the usual spread, all seven rules lost and no market model was clearly ahead. The past calls stay on the AI's record. Strategies you choose or write yourself are not affected.".into(),
+        "learn" => "Write the idea as exact rules: when to enter, where the stop goes, when to get out. Build it on the Strategies page and test it on prices you didn't use when writing it, at double the usual spread. Don't trust fewer than 50 trades, and try it on a paper account first.".into(),
+        "sizing_risk" => size(q, c),
+        "open_trade" => my_trade(q, c, old, true),
+        "stop" => match c {
+            Some(c) => format!(
+                "If your plan sets a stop, use that. A usual {} candle on {sym} moves about {}, so a stop closer than about {} is likely to be hit by ordinary movement. Under a buy, traders often look below {}, the 20-candle low. Over a sell, above {}, the high.",
+                candles(tf), distance(c.usual, c.price), distance(c.usual * 1.25, c.price), price(c.low), price(c.high)
+            ),
+            None => none(),
+        },
+        "support_resistance" => c.map_or_else(none, |c| {
+            format!("{sym} on {} candles, price {}. {}", candles(tf), price(c.price), c.levels())
+        }),
+        "news" => format!(
+            "{} Around a big release the spread widens and stops can fill far from their price, so many traders stay out until it settles.",
+            q.news.as_deref().unwrap_or("I haven't checked the news calendar here, so look at it before you trade."),
+        ),
+        "direction" => format!("{NO_CALL} {}", picture()),
+        "help" => TOPIC_HELP.into(),
+        _ => match c {
+            Some(c) => format!(
+                "{} It {} been {}. That is where it has been, not where it will go.",
+                c.picture(sym, tf, live), if live { "has" } else { "had" }, c.direction()
+            ),
+            None => none(),
+        },
+    };
+    let about_now = matches!(topic, "why_signal" | "direction" | "support_resistance" | "stop" | "sizing_risk" | "news");
+    // A trade says it for itself, and only when there is one to give figures for.
+    let quotes = c.is_some() && matches!(topic, "price" | "trend" | "why_signal" | "direction" | "support_resistance" | "stop" | "sizing_risk");
+    let note = old.filter(|_| quotes).map(|o| o.note.as_str());
+    // The note says it better than the app's own "the newest candle is old".
+    let held = q.held.as_deref().filter(|h| about_now && !(note.is_some() && h.starts_with("The newest candle is old")));
+    let dont = if about_now && (q.held.is_some() || note.is_some()) { "Don't open a trade now." } else { "" };
+    let answer = [dont, held.unwrap_or(""), note.unwrap_or(""), &body].join(" ");
+    Reply {
+        intent,
+        topic,
+        answer: answer.split_whitespace().collect::<Vec<_>>().join(" "),
+        as_of: old.filter(|_| c.is_some()).map(|o| o.ago.clone()),
+        lines: c
+            .filter(|_| topic == "support_resistance" || (asks_to_draw && q.held.is_none() && matches!(topic, "stop" | "direction")))
+            .map_or_else(Vec::new, Chart::lines),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bars(from: f64, step: f64) -> Vec<Bar> {
+        (0..80)
+            .map(|i| {
+                let c = from + step * f64::from(i);
+                let w = from * 0.001;
+                Bar { time: 1_760_000_000 + i64::from(i) * 900, open: c - step, high: c + w, low: c - w, close: c, volume: 10.0 }
+            })
+            .collect()
+    }
+
+    fn ask(prompt: &str) -> Reply {
+        ask_later(prompt, None)
+    }
+
+    /// Asked this many hours after the newest candle finished, on a Friday morning.
+    fn ask_later(prompt: &str, hours: Option<i64>) -> Reply {
+        let q = Question {
+            prompt: prompt.into(),
+            symbol: "XAUUSD".into(),
+            timeframe: "M15".into(),
+            equity: Some(500.0),
+            risk_pct: Some(0.5),
+            now: Some(1_760_000_000 + 80 * 900 + hours.unwrap_or(0) * 3_600),
+            trades: hours.map(|_| vec![OpenTrade { symbol: "XAUUSD".into(), side: "buy".into(), price_open: 4_059.0, sl: 4_039.0, tp: 4_099.0, profit: 60.0, ..Default::default() }]),
+            ..Default::default()
+        };
+        answer(&q, &bars(4_000.0, 1.0))
+    }
+
+    #[derive(Deserialize)]
+    struct Listed {
+        ask: String,
+        intent: String,
+        says: String,
+        /// How long after the newest candle finished it is asked.
+        #[serde(default)]
+        hours_old: Option<i64>,
+    }
+
+    /// One list for every app: web, Linux, the C door Windows uses and Android read it too.
+    #[test]
+    fn the_shared_list_of_questions_is_understood_and_short_enough_to_hear() {
+        let all: Vec<Listed> = serde_json::from_str(include_str!("ask_questions.json")).unwrap();
+        assert!(all.len() >= 40);
+        for l in &all {
+            let r = ask_later(&l.ask, l.hours_old);
+            assert_eq!(r.intent, l.intent, "{:?} was taken as {}", l.ask, r.topic);
+            assert!(r.answer.contains(&l.says), "{:?}: {}", l.ask, r.answer);
+            // About 25 seconds aloud.
+            assert!(r.answer.len() <= 400, "{:?} is {} long: {}", l.ask, r.answer.len(), r.answer);
+        }
+    }
+
+    #[test]
+    fn different_questions_get_different_answers() {
+        let mut seen = std::collections::HashMap::new();
+        for q in ["Should I buy gold right now?", "What's the trend?", "What's the price?", "Where should I put my stop loss?", "What lot size fits my account?", "Mark support and resistance", "I lost three in a row, what now?", "Which of your strategies works best?", "Should I close my trade?", "Is there any news?", "What is a spread?", "What is leverage?", "How's gold doing?", "How do I test a strategy properly?"] {
+            if let Some(other) = seen.insert(ask(q).answer, q) {
+                panic!("{q:?} and {other:?} get the same answer");
+            }
+        }
+    }
+
+    fn holding(trades: Option<serde_json::Value>, prompt: &str) -> String {
+        let q = Question {
+            prompt: prompt.into(),
+            symbol: "XAUUSD".into(),
+            timeframe: "M15".into(),
+            trades: trades.map(|t| serde_json::from_value(t).unwrap()),
+            ..Default::default()
+        };
+        answer(&q, &bars(4_000.0, 1.0)).answer
+    }
+
+    /// The last price is 4,079.
+    #[test]
+    fn closing_a_trade_is_answered_from_the_trade_itself_and_left_to_its_owner() {
+        let close = "Should I close my trade?";
+        let one = serde_json::json!([{"symbol": "XAUUSD.r", "side": "buy", "price_open": 4_059.0, "sl": 4_039.0, "tp": 4_099.0, "profit": 60.0, "swap": -1.5, "commission": -0.5, "ticket": 7}]);
+        let a = holding(Some(one.clone()), close);
+        for part in ["Your buy on XAUUSD from 4,059.00 is at $58.00", "up 1.0 times what it risked", "stop is 40.00 away", "target is 20.00 away", "I don't know your own rules", "The decision is yours"] {
+            assert!(a.contains(part), "{part}: {a}");
+        }
+        assert!(a.len() <= 400, "{}", a.len());
+        assert!(!holding(Some(one), "How is my trade doing?").contains("decision"));
+        let losing = holding(Some(serde_json::json!([{"symbol": "XAUUSD", "side": "sell", "price_open": 4_069.0, "sl": 4_089.0, "profit": -10.0}])), close);
+        assert!(losing.contains("sell on XAUUSD") && losing.contains("-$10.00") && losing.contains("down 0.5 times") && !losing.contains("target"), "{losing}");
+        assert!(holding(Some(serde_json::json!([{"symbol": "XAUUSD", "side": "buy", "price_open": 4_000.0, "sl": 0.0}])), close).contains("has no stop"));
+        assert!(holding(Some(serde_json::json!([{"symbol": "XAUUSD", "side": "buy", "price_open": 4_000.0, "sl": 4_010.0}])), close).contains("past your entry"));
+        assert!(holding(Some(serde_json::json!([{"symbol": "EURUSD", "side": "buy"}])), close).contains("no open trade on XAUUSD. You have 1 on other"));
+        assert_eq!(holding(Some(serde_json::json!([])), close), "You have no open trades.");
+        assert!(holding(None, close).starts_with("I can't see your trades from here"));
+    }
+
+    #[test]
+    fn a_losing_run_meets_the_persons_own_limits_first() {
+        let run = |limits: Option<Limits>, prompt: &str| {
+            answer(&Question { prompt: prompt.into(), limits, ..Default::default() }, &[]).answer
+        };
+        let three = Limits { max_losses_in_a_row: 3, ..Default::default() };
+        let said = "I lost three in a row, what now?";
+        assert!(run(Some(three.clone()), said).starts_with("Start with your own limits: 3 losses in a row is where you said you would stop. Stop for today."));
+        assert!(run(Some(three), "I lost 2 in a row").contains("you stop at 3 losses in a row, and this is 2"));
+        let day = Limits { max_daily_loss_pct: 2.0, daily_loss_pct: 2.4, ..Default::default() };
+        assert!(run(Some(day), said).contains("lost 2.4% today and your limit is 2.0%"));
+        let part = Limits { max_daily_loss_pct: 2.0, daily_loss_pct: 1.2, ..Default::default() };
+        assert!(run(Some(part), said).contains("you stop when a day is 2.0% down, and today is 1.2% down"));
+        assert!(run(None, said).contains("if you set a number of losses"));
+    }
+
+    /// Silence, a microphone's noise, greetings and other subjects used to come back as
+    /// "WAIT, watch a break above".
+    #[test]
+    fn what_is_not_a_question_about_trading_never_gets_a_market_view() {
+        for said in ["", "   ", "you", "Thank you.", "um", "Okay", "hmm hm", "hello", "Hi there", "good morning", "how are you doing", "tell me a joke", "what's the weather like", "asdf qwer", "?!", "play some music"] {
+            let r = ask(said);
+            assert_eq!((r.intent, r.topic), ("unclear", "unclear"), "{said}");
+            assert!(r.answer.contains("Try “what's the trend”"), "{said}: {}", r.answer);
+            assert!(r.lines.is_empty());
+            for view in ["XAUUSD", "4,0", "WAIT", "above", "below", "buy or sell"] {
+                assert!(!r.answer.contains(view), "{said}: {}", r.answer);
+            }
+        }
+        assert!(ask("").answer.starts_with("I didn't hear a question."));
+        assert!(ask("Hello").answer.starts_with("I can't answer “Hello”."));
+    }
+
+    /// The same words as the Android app's own list (AiChartLinesTest.kt).
+    #[test]
+    fn questions_have_the_same_names_as_on_android() {
+        for (q, name) in [
+            ("Can we draw a line where you think I should go into on the trade?", "draw_entry"),
+            ("Where should I buy gold?", "draw_entry"),
+            ("Plot my entry", "draw_entry"),
+            ("Is there a clear entry on the chart?", "draw_entry"),
+            ("How is the market looking?", "why_signal"),
+            ("Why wait right now?", "why_signal"),
+            ("What lot size fits my margin?", "sizing_risk"),
+            ("Mark support and resistance zones", "support_resistance"),
+            ("Clear AI lines", "clear_drawings"),
+            ("Clear the chart", "clear_drawings"),
+            ("What's the price?", "price"),
+            ("Why is the price dropping?", "why_signal"),
+            ("What's the trend?", "trend"),
+            ("Is bitcoin going up or down", "trend"),
+            ("How is my trade doing?", "my_trades"),
+            ("Should I buy now", "why_signal"),
+            ("How's bitcoin doing?", "why_signal"),
+        ] {
+            assert_eq!(ask(q).intent, name, "{q}");
+        }
+    }
+
+    #[test]
+    fn nothing_it_says_is_a_call() {
+        for q in ["Should I buy?", "sell now?", "Draw my entry", "Where should I enter?", "scalp gold", "why wait"] {
+            let a = ask(q).answer.to_lowercase();
+            for call in ["you should buy", "you should sell", "buy now", "sell now", "bias", "lean", "confidence", "verified"] {
+                assert!(!a.contains(call), "{q}: {a}");
+            }
+        }
+    }
+
+    #[test]
+    fn lines_are_levels_and_never_an_entry_stop_or_target() {
+        for q in ["Mark support and resistance", "Draw my entry, stop loss and target lines"] {
+            let r = ask(q);
+            assert!(r.lines.len() >= 3, "{q}");
+            assert!(r.lines.iter().all(|l| l.price > 0.0 && l.label.contains("candle")), "{:?}", r.lines);
+        }
+        assert!(ask("Should I buy gold?").lines.is_empty());
+    }
+
+    #[test]
+    fn the_size_answer_does_the_sum_and_says_when_it_does_not_fit() {
+        // Usual candle 8, stop 10, 100 ounces a lot: 0.01 lots risks $10 against $2.50.
+        let a = ask("What lot size?").answer;
+        assert!(a.contains("even 0.01 lots risks $10.00"), "{a}");
+        let big = Question { prompt: "size".into(), symbol: "XAUUSD".into(), equity: Some(10_000.0), risk_pct: Some(1.0), ..Default::default() };
+        let a = answer(&big, &bars(4_000.0, 1.0)).answer;
+        assert!(a.contains("about 0.10 lots") || a.contains("about 0.09 lots"), "{a}");
+    }
+
+    #[test]
+    fn old_prices_or_news_come_first_but_the_help_stays() {
+        let q = Question { prompt: "Mark levels".into(), symbol: "XAUUSD".into(), held: Some("The market is closed.".into()), ..Default::default() };
+        let r = answer(&q, &bars(4_000.0, 1.0));
+        assert!(r.answer.starts_with("Don't open a trade now. The market is closed. XAUUSD"), "{}", r.answer);
+        let q = Question { prompt: "What is a lot?".into(), ..q };
+        assert!(!answer(&q, &[]).answer.contains("Don't open"));
+    }
+
+    #[test]
+    fn an_answer_with_old_prices_says_how_old_and_does_not_sound_live() {
+        for q in ["What's the price?", "What's the trend?", "Mark support and resistance", "How's gold doing?", "Should I buy gold?", "Where should I put my stop loss?", "What lot size?", "How is my trade doing?", "Should I close my trade?"] {
+            let r = ask_later(q, Some(12));
+            assert!(r.answer.contains("The newest price is from about 12 hours ago: the market is closed or its prices have stopped."), "{q}: {}", r.answer);
+            assert_eq!(r.as_of.as_deref(), Some("about 12 hours ago"));
+            let r = ask_later(q, Some(43));
+            assert!(r.answer.contains("The market is closed, so this is as of about 2 days ago."), "{q}: {}", r.answer);
+            for live in ["XAUUSD is", " it is ", "That is up", "is at", "is 40", "now $"] {
+                assert!(!r.answer.contains(live), "{q} {live}: {}", r.answer);
+            }
+            assert!(!ask(q).answer.contains(" ago"), "{q}");
+            assert_eq!(ask(q).as_of, None);
+        }
+        assert!(ask_later("Should I close my trade?", Some(43)).answer.contains("You can't close it until the market opens."));
+        for q in ["What is a spread?", "I lost three in a row", "hello", ""] {
+            assert!(!ask_later(q, Some(12)).answer.contains(" ago"), "{q}");
+        }
+    }
+
+    #[test]
+    fn a_feed_that_stopped_inside_a_long_candle_is_found_by_the_quote() {
+        let b = bars(4_000.0, 1.0);
+        let start = b[79].time;
+        let said = |symbol: &str, tf: &str, after: i64, quote: Option<f64>| {
+            let q = Question { prompt: "what's the price".into(), symbol: symbol.into(), timeframe: tf.into(), now: Some(start + after), price_age_secs: quote, ..Default::default() };
+            answer(&q, &b).as_of
+        };
+        assert_eq!(said("XAUUSD", "H4", 10_800, None), None);
+        assert_eq!(said("XAUUSD", "H4", 10_800, Some(5.0)), None);
+        assert_eq!(said("XAUUSD", "H4", 10_800, Some(7_200.0)).as_deref(), Some("about 2 hours ago"));
+        assert_eq!(said("XAUUSD", "D1", 43_200, Some(120.0)).as_deref(), Some("about 2 minutes ago"));
+        // Crypto has no weekend: silence there is a stopped feed.
+        let q = |symbol: &str| Question { prompt: "what's the price".into(), symbol: symbol.into(), timeframe: "M15".into(), now: Some(start + 43 * 3_600), ..Default::default() };
+        assert!(answer(&q("BTCUSD"), &b).answer.contains("prices have stopped"));
+        assert!(answer(&q("EURUSD"), &b).answer.starts_with("The market is closed"));
+    }
+
+    #[test]
+    fn too_little_or_broken_history_is_said_plainly() {
+        let q = Question { prompt: "How is it doing?".into(), symbol: "ETHUSD".into(), timeframe: "H1".into(), ..Default::default() };
+        assert!(answer(&q, &[]).answer.contains("don't have enough hourly price history"));
+        let mut b = bars(100.0, 0.1);
+        b[70].close = f64::NAN;
+        assert!(answer(&q, &b).answer.contains("don't have enough"));
+        let nowhere = Question { prompt: "should I buy".into(), ..Default::default() };
+        assert!(answer(&nowhere, &[]).answer.starts_with("I can describe a market"));
+    }
+
+    #[test]
+    fn prices_of_any_size_read_well() {
+        assert_eq!(price(0.00001234), "0.00001234");
+        assert_eq!(price(157.123), "157.123");
+        assert_eq!(price(90_000.5), "90,000.50");
+        assert_eq!(price(1_234_567.0), "1,234,567.00");
+        assert_eq!(price(999.5), "999.500");
+    }
+}

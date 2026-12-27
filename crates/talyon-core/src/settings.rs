@@ -307,7 +307,7 @@ pub struct CloseInProfitRule {
 ///
 /// Off by default for safety: no AI exit action or portfolio heat block runs
 /// unless the trader explicitly enables it. Even when enabled, AI Dynamic Exit
-/// is strictly gated by both the model's `evidence_gate` (`PASS`) and the
+/// is strictly gated by the model's evidence (`crate::evidence`), its own candle length and the
 /// symbol's post-settlement `LiveDriftGuard` (`!= DemotedWait`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

@@ -89,8 +89,10 @@ pub struct TradeModel {
     pub holdout: usize,
     pub holdout_logloss: f64,
     pub baseline_logloss: f64,
-    /// Year-by-year unseen results, when the trainer ran a walk-forward test.
-    /// The evidence gate then needs most years to be profitable.
+    /// Its test on prices from after it was finished. Without one it makes no calls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<crate::evidence::Evidence>,
+    /// Year-by-year results from the trainer's own walk-forward test.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub walk_forward: Option<crate::market_models::WalkForward>,
     /// Optional Nexus v4/v5 (`Dory 2.0 + DeepSeek Engram + TokenSpeed`) kernel.
@@ -606,6 +608,7 @@ impl TradeModel {
             holdout: hold.len(),
             holdout_logloss: 0.0,
             baseline_logloss: 0.0,
+            evidence: None,
             walk_forward: None,
             nexus: None,
             gate_prob: None,
@@ -635,6 +638,7 @@ impl TradeModel {
         Ok(TradeModel {
             holdout_logloss: hold_loss,
             baseline_logloss: base_loss,
+            evidence: None,
             walk_forward: None,
             ..model
         })
@@ -881,6 +885,7 @@ mod tests {
             holdout: 300,
             holdout_logloss: 0.9,
             baseline_logloss: 1.0,
+            evidence: None,
             walk_forward: None,
             nexus: None,
             gate_prob: None,
@@ -914,6 +919,7 @@ mod tests {
             holdout: 300,
             holdout_logloss: 0.96,
             baseline_logloss: 0.97,
+            evidence: None,
             walk_forward: None,
             nexus: None,
             gate_prob: None,

@@ -147,6 +147,13 @@ enum EdgeAiRequest {
         #[serde(default = "default_step")]
         lot_step: f64,
     },
+    /// The answer every app gives to a question (see [`crate::ask`]).
+    AnswerQuestion {
+        #[serde(flatten)]
+        question: crate::ask::Question,
+        #[serde(default)]
+        bars: Vec<Bar>,
+    },
     ChatLm {
         prompt: String,
         #[serde(default)]
@@ -412,7 +419,7 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
                 .get_mut(&sym)
                 .ok_or_else(|| format!("market model '{sym}' not loaded in edge AI"))?;
             let mm = &entry.model;
-            if !mm.fits(&bars) {
+            if !mm.may_call(&bars) {
                 return Err(crate::nexus_v9_use::NOT_COVERED.into());
             }
             let fdim = mm.mean.len();
@@ -478,7 +485,7 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
         } => {
             let sym = normalize_symbol(&symbol);
             let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
-            let dec = if let Some(entry) = guard.markets.get(&sym) {
+            let dec = if let Some(entry) = guard.markets.get(&sym).filter(|e| e.model.may_call(&bars)) {
                 entry
                     .model
                     .evaluate_open_trade(&bars, tick, &position)
@@ -518,6 +525,9 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
                 "allocation": res,
                 "recommended_exit_mode": mode,
             }))
+        }
+        EdgeAiRequest::AnswerQuestion { question, bars } => {
+            serde_json::to_value(crate::ask::answer(&question, &bars)).map_err(|e| e.to_string())
         }
         EdgeAiRequest::ChatLm {
             prompt,
@@ -570,7 +580,8 @@ mod tests {
         let raw = std::fs::read_to_string(base.join("futures/MSFT.json")).expect("MSFT.json");
         let model: PerMarketModel = serde_json::from_str(&raw).unwrap();
         assert_eq!(model.mean.len(), 28);
-        assert!(model.gate().pass);
+        let mut model = model;
+        model.evidence = Some(crate::evidence::passing());
         let bars: Vec<Bar> = (0..120)
             .map(|i| {
                 let c = 400.0 + f64::from(i);
@@ -606,7 +617,7 @@ mod tests {
         assert_eq!(lv["ok"], true, "{load_m}");
         assert_eq!(lv["result"]["feat_dim"], 50);
         assert_eq!(lv["result"]["simd_f32_compiled"], true);
-        assert_eq!(lv["result"]["evidence_pass"], true);
+        assert_eq!(lv["result"]["evidence_pass"], false);
 
         // 2. Score 60 synthetic bars natively via compiled f32 SIMD path
         let bars: Vec<Bar> = (0..60)
@@ -625,9 +636,15 @@ mod tests {
         let dec_raw = evaluate_edge_ai(
             &json!({"op": "decide_bars", "symbol": "BTCUSD", "bars": bars, "peer1_bars": bars}).to_string(),
         );
+        // The shipped model has no evidence, so it gives no view.
         let dv: serde_json::Value = serde_json::from_str(&dec_raw).unwrap();
-        assert_eq!(dv["ok"], true, "{dec_raw}");
-        assert_eq!(dv["result"]["evidence_pass"], true);
+        assert_eq!(dv["error"], crate::nexus_v9_use::NOT_COVERED, "{dec_raw}");
+        let answer = evaluate_edge_ai(
+            &json!({"op": "answer_question", "prompt": "Mark the levels", "symbol": "BTCUSD", "timeframe": "H1", "bars": bars}).to_string(),
+        );
+        let av: serde_json::Value = serde_json::from_str(&answer).unwrap();
+        assert_eq!(av["result"]["intent"], "support_resistance", "{answer}");
+        assert!(av["result"]["lines"].as_array().unwrap().len() >= 3);
 
         // 3. Load TradeLM v5 INT8 BPE & chat locally on unseen ticker PLTR!
         let lm_json = std::fs::read_to_string(base.join("trade_lm.json")).expect("trade_lm.json");
@@ -667,12 +684,7 @@ mod tests {
                     .to_string(),
             );
             let d9v: serde_json::Value = serde_json::from_str(&dec_v9).unwrap();
-            if track == "daily" {
-                assert_eq!(d9v["ok"], true, "{dec_v9}");
-                assert_eq!(d9v["result"]["track"], track);
-            } else {
-                assert_eq!(d9v["error"], crate::nexus_v9_use::NOT_COVERED, "{dec_v9}");
-            }
+            assert_eq!(d9v["error"], crate::nexus_v9_use::NOT_COVERED, "{dec_v9}");
         }
 
         // 5. Verify status reports loaded v9_tracks & aux_models

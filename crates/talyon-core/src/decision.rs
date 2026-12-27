@@ -459,7 +459,7 @@ pub fn decide_with_meta(
             unseen,
             blocks,
             summary: format!(
-                "{}: No tested model covers this market or timeframe. You can train one on its closed candles.",
+                "{}: No tested model covers this market or timeframe, so there is no view on buying or selling.",
                 sight.symbol
             ),
             caution: CAUTION,
