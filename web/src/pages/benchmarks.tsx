@@ -10,7 +10,7 @@ import { Page } from "../ui/ui";
 import "./benchmarks.css";
 
 const TRADING = [
-  ["Talyon Edge v9.2", 34, 14.1, 13.3],
+  ["Talyon Edge v9.2, first attempt", 38, 10.6, 9.6],
   ["Never trading", 0, 0, 0],
   ["Talyon Dory v10, network only", 28, -4.5, -5.1],
   ["Claude Opus 5.6", 205, -4.5, -8.6],
@@ -84,7 +84,9 @@ export function BenchmarksPage() {
           </table>
         </div>
         <p className="st-p">
-          <strong>Our top score here is not proof.</strong> It comes from 34 trades. When we ran the same kind of model on the
+          <strong>Our top score here is not proof.</strong> It comes from 38 trades. We later
+          corrected this model’s inputs, retrained it and got a higher score, but that was a second try at a test we had already
+          seen, so we do not count it. When we ran the same kind of model on the
           hourly prices we had for four currency pairs from 2021 to 2026, it lost: about 99R over 6,100 trades at its best, and
           468R with the inputs our apps were giving it.
         </p>
