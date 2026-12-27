@@ -17,7 +17,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use serde::Serialize;
-use talyon_core::market_models::{AiTradeDecision, GATE_MIN_CALLS, GATE_MIN_PF, normalize_symbol};
+use talyon_core::evidence::MIN_TRADES;
+use talyon_core::market_models::{AiTradeDecision, normalize_symbol};
 
 use crate::signal::LiveQuote;
 use crate::storage::{Connection, Result, params, q};
@@ -33,6 +34,8 @@ const USUAL_HOLD_MIN: u32 = 240;
 const GIVE_UP_AFTER_MS: i64 = 4 * 24 * 3_600_000;
 /// The finished calls listed in full.
 const LISTED: usize = 50;
+/// Under this profit factor a gain is too small to call one.
+const ABOUT_EVEN: f64 = 1.10;
 
 pub fn until_next_sweep_ms(now_ms: i64) -> u64 {
     let since = (now_ms - SWEEP_AFTER_CLOSE_MS).rem_euclid(SWEEP_MS);
@@ -65,6 +68,8 @@ pub struct Call {
     pub closed_ms: Option<i64>,
     pub exit_price: Option<f64>,
     pub r: Option<f64>,
+    /// What made it may no longer make calls. The call and its result stay.
+    pub withdrawn: bool,
 }
 
 fn quote<'a>(live: &'a HashMap<String, LiveQuote>, symbol: &str) -> Option<&'a LiveQuote> {
@@ -133,6 +138,7 @@ impl Call {
             closed_ms: None,
             exit_price: None,
             r: None,
+            withdrawn: false,
         })
     }
 
@@ -201,6 +207,7 @@ fn row(r: &crate::storage::Row) -> Result<Call> {
         closed_ms: r.get("closed_ms")?,
         exit_price: r.get("exit_price")?,
         r: r.get("r")?,
+        withdrawn: false,
     })
 }
 
@@ -348,17 +355,17 @@ fn tally(calls: &[&Call]) -> Tally {
         t.average_r = Some(t.net_r / t.finished as f64);
     }
     t.profit_factor = (losses > 0.0).then(|| gains / losses);
-    t.enough = t.finished >= GATE_MIN_CALLS;
+    t.enough = t.finished >= MIN_TRADES;
     t.verdict = if t.calls == 0 {
         "No calls yet.".into()
     } else if !t.enough {
         format!(
-            "Too few to judge: {} of the {GATE_MIN_CALLS} finished calls it takes.",
+            "Too few to judge: {} of the {MIN_TRADES} finished calls it takes.",
             t.finished
         )
     } else if t.net_r <= 0.0 {
         format!("It has lost over {} finished calls.", t.finished)
-    } else if t.profit_factor.is_some_and(|pf| pf < GATE_MIN_PF) {
+    } else if t.profit_factor.is_some_and(|pf| pf < ABOUT_EVEN) {
         format!("About even over {} finished calls.", t.finished)
     } else {
         format!(
@@ -373,6 +380,7 @@ fn tally(calls: &[&Call]) -> Tally {
 pub struct Group {
     pub symbol: String,
     pub made_by: String,
+    pub withdrawn: bool,
     #[serde(flatten)]
     pub tally: Tally,
 }
@@ -390,12 +398,16 @@ pub struct Record {
     pub finished: Vec<Call>,
 }
 
-pub fn record(c: &Connection) -> Result<Record> {
+/// `in_use` says whether what made a call may still make them.
+pub fn record(c: &Connection, in_use: impl Fn(&Call) -> bool) -> Result<Record> {
     let mut st = c.prepare(q(
         "SELECT * FROM ai_calls ORDER BY opened_ms",
         "SELECT * FROM ai_calls ORDER BY opened_ms",
     ))?;
-    let calls: Vec<Call> = st.query_map([], row)?.collect::<Result<_>>()?;
+    let mut calls: Vec<Call> = st.query_map([], row)?.collect::<Result<_>>()?;
+    for c in &mut calls {
+        c.withdrawn = !in_use(c);
+    }
     let mut by: BTreeMap<(&str, &str), Vec<&Call>> = BTreeMap::new();
     for c in &calls {
         by.entry((&c.symbol, &c.made_by)).or_default().push(c);
@@ -405,6 +417,7 @@ pub fn record(c: &Connection) -> Result<Record> {
         .map(|((symbol, made_by), calls)| Group {
             symbol: (*symbol).into(),
             made_by: (*made_by).into(),
+            withdrawn: calls.iter().all(|c| c.withdrawn),
             tally: tally(calls),
         })
         .collect();
@@ -415,8 +428,17 @@ pub fn record(c: &Connection) -> Result<Record> {
     finished.truncate(LISTED);
     Ok(Record {
         since_ms: calls.first().map(|c| c.opened_ms),
-        enough_calls: GATE_MIN_CALLS,
-        total: tally(&calls.iter().collect::<Vec<_>>()),
+        enough_calls: MIN_TRADES,
+        total: {
+            let mut t = tally(&calls.iter().collect::<Vec<_>>());
+            // In the words every app already shows, so an older one says it too.
+            let gone = calls.iter().filter(|c| c.withdrawn).count();
+            if gone > 0 {
+                let which = if gone == calls.len() { "All of them".into() } else { format!("{gone} of them") };
+                t.verdict = format!("{} {which} came from rules and models since withdrawn, because none has proven that it makes money.", t.verdict);
+            }
+            t
+        },
         groups,
         open,
         finished,
@@ -525,7 +547,7 @@ mod tests {
         follow(&c, &at(4230.0, 4230.4, "a"), 2 * MIN).unwrap();
         again.opened_ms = 3 * MIN;
         assert!(note(&c, &again).unwrap());
-        let r = record(&c).unwrap();
+        let r = record(&c, |_| true).unwrap();
         assert_eq!((r.total.calls, r.total.open, r.total.finished), (3, 1, 2));
         assert_eq!((r.total.won, r.total.lost), (1, 1));
         assert_eq!((r.total.at_target, r.total.at_stop), (1, 1));
@@ -537,6 +559,19 @@ mod tests {
             "{}",
             r.total.verdict
         );
+    }
+
+    #[test]
+    fn a_withdrawn_rules_calls_stay_and_are_marked() {
+        let c = crate::db::open_in_memory().unwrap();
+        note(&c, &call("BUY")).unwrap();
+        follow(&c, &at(4230.0, 4230.4, "a"), MIN).unwrap();
+        let r = record(&c, |_| false).unwrap();
+        assert_eq!((r.total.calls, r.total.won), (1, 1), "the result still counts");
+        assert!(r.finished[0].withdrawn && r.groups[0].withdrawn);
+        assert!(r.total.verdict.contains("All of them came from rules and models since withdrawn"), "{}", r.total.verdict);
+        let kept = record(&c, |_| true).unwrap();
+        assert!(!kept.finished[0].withdrawn && !kept.total.verdict.contains("withdrawn"));
     }
 
     #[test]
