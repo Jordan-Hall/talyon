@@ -61,7 +61,7 @@ export function PublicFrame({ route, children }: { route: Route; children: React
             </Link>
             <nav className="st-nav" id="site-nav" aria-label="Main" data-open={open}>
               {site.training && link("/training", "training", "Training")}
-              {link("/benchmarks", "benchmarks", "AI Benchmarks")}
+              {isHouse(brand) && link("/benchmarks", "benchmarks", "AI Benchmarks")}
               {link("/app", "app", "Download")}
               {site.partners && link("/partners", "partners", "For communities")}
               {link("/sign-in", "sign-in", "Sign in")}
@@ -87,7 +87,7 @@ export function PublicFrame({ route, children }: { route: Route; children: React
                 <h2>Product</h2>
                 <Link to="/chart">Charts</Link>
                 <Link to="/paper">Practice account</Link>
-                <Link to="/benchmarks">AI Benchmarks</Link>
+                {isHouse(brand) && <Link to="/benchmarks">AI Benchmarks</Link>}
                 <Link to="/app">Download</Link>
               </div>
               {site.training && (
