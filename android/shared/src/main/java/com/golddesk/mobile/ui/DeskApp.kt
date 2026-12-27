@@ -1052,7 +1052,8 @@ fun DeskApp(activity: FragmentActivity) {
             }
         },
         floatingActionButton = {
-            if (screen !is Screen.Onboarding && screen !is Screen.FirstRun && screen !is Screen.AiDesk && screen !is Screen.Chart && !chartFullScreen) {
+            // Never over an order: on the full ticket it lay on Place buy. The Assistant is at the top there.
+            if (screen !is Screen.Onboarding && screen !is Screen.FirstRun && screen !is Screen.AiDesk && screen !is Screen.Chart && screen !is Screen.Trade && !chartFullScreen) {
                 ExtendedFloatingActionButton(
                     onClick = { localAiOpen = true },
                     icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null) },
