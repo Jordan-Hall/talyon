@@ -12,6 +12,7 @@ use serde::Serialize;
 pub struct Field {
     pub key: &'static str,
     pub label: &'static str,
+    /// "money" is the account's own currency: the app shows its sign.
     pub unit: &'static str,
     /// Nothing is answered while this one is empty.
     pub needed: bool,
@@ -23,17 +24,17 @@ const fn f(key: &'static str, label: &'static str, unit: &'static str, needed: b
 }
 
 pub const SIZE: [Field; 10] = [
-    f("equity", "Money in the account", "$", true, "account equity"), f("risk_pct", "Most to risk on this trade", "%", true, "saved risk per trade"), f("stop_pips", "Distance to the stop", "pips", true, "order ticket"),
-    f("pip_value", "One lot makes or loses, per pip", "$", true, "broker's terms for the market"), f("spread_pips", "Spread to count on top", "pips", false, "live quote"), f("commission", "Commission per lot, in and out", "$", false, "broker's terms"),
+    f("equity", "Money in the account", "money", true, "account equity"), f("risk_pct", "Most to risk on this trade", "%", true, "saved risk per trade"), f("stop_pips", "Distance to the stop", "pips", true, "order ticket"),
+    f("pip_value", "One lot makes or loses, per pip", "money", true, "broker's terms for the market"), f("spread_pips", "Spread to count on top", "pips", false, "live quote"), f("commission", "Commission per lot, in and out", "money", false, "broker's terms"),
     f("rate", "Exchange rate to your account money", "", false, "live quote"), f("step", "Lot step", "lots", false, "broker's terms"), f("min_lots", "Smallest size", "lots", false, "broker's terms"), f("max_lots", "Your largest size", "lots", false, "saved rules"),
 ];
 pub const ROOM: [Field; 7] = [
-    f("start", "Starting balance", "$", true, "funded-account settings"), f("total_pct", "Overall loss limit, of the starting balance", "%", true, "funded-account settings"), f("day_pct", "Daily loss limit, of today's opening", "%", true, "funded-account settings"),
-    f("peak", "Highest balance so far", "$", true, "account history"), f("day_open", "Opened today with", "$", true, "account history"), f("equity", "Equity now", "$", true, "account equity"), f("open_loss", "Open trades can still lose", "$", false, "open trades and their stops"),
+    f("start", "Starting balance", "money", true, "funded-account settings"), f("total_pct", "Overall loss limit, of the starting balance", "%", true, "funded-account settings"), f("day_pct", "Daily loss limit, of today's opening", "%", true, "funded-account settings"),
+    f("peak", "Highest balance so far", "money", true, "account history"), f("day_open", "Opened today with", "money", true, "account history"), f("equity", "Equity now", "money", true, "account equity"), f("open_loss", "Open trades can still lose", "money", false, "open trades and their stops"),
 ];
-pub const SWAP: [Field; 4] = [f("lots", "Size", "lots", true, "open trade"), f("long_rate", "Swap for long trades, per lot a night", "$", true, "broker's terms"), f("short_rate", "Swap for short trades, per lot a night", "$", true, "broker's terms"), f("days", "Days held", "days", true, "open trade")];
+pub const SWAP: [Field; 4] = [f("lots", "Size", "lots", true, "open trade"), f("long_rate", "Swap for long trades, per lot a night", "money", true, "broker's terms"), f("short_rate", "Swap for short trades, per lot a night", "money", true, "broker's terms"), f("days", "Days held", "days", true, "open trade")];
 pub const STOP_OUT: [Field; 6] = [
-    f("balance", "Balance", "$", true, "account"), f("lots", "Size", "lots", true, "open trade or ticket"), f("price", "Opening price", "", true, "open trade or ticket"), f("contract", "One lot holds", "units", true, "broker's terms"),
+    f("balance", "Balance", "money", true, "account"), f("lots", "Size", "lots", true, "open trade or ticket"), f("price", "Opening price", "", true, "open trade or ticket"), f("contract", "One lot holds", "units", true, "broker's terms"),
     f("leverage", "Leverage, 1 to", "", true, "account"), f("level_pct", "Broker closes at, of margin", "%", true, "account"),
 ];
 pub const PRICE_CHECK: [Field; 5] = [f("age", "Age of the price", "seconds", true, "quote age"), f("max_age", "Oldest price you allow", "seconds", true, "saved rules"), f("feed_a", "Price on one feed", "", false, "live quote"), f("feed_b", "Price on the other", "", false, "second feed"), f("max_diff_pct", "Most they may differ", "%", false, "saved rules")];
@@ -75,6 +76,16 @@ pub fn empty_boxes(form: &Form) -> Vec<&'static str> {
 
 /// The answer from app figures and boxes. No model, and no guess: an empty needed box is asked for.
 pub fn answer_boxes(form: &Form, held: Option<&str>) -> Decision {
+    let mut d = in_boxes(form, held);
+    // The sums are in the account's own money, whatever it is.
+    if let Some(c) = form.currency.as_deref().map(str::trim).filter(|c| !c.is_empty() && *c != "$" && *c != "USD") {
+        let sign = if c.chars().all(char::is_alphabetic) { format!("{c} ") } else { c.to_string() };
+        d.sentence = d.sentence.replace('$', &sign);
+    }
+    d
+}
+
+fn in_boxes(form: &Form, held: Option<&str>) -> Decision {
     let mut form = form.clone();
     form.settle();
     form.unsure.clear();
@@ -176,6 +187,14 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn money_is_shown_in_the_accounts_own_currency() {
+        let say = |c: serde_json::Value| answer_boxes(&form(serde_json::json!({"kind": "size", "currency": c, "n": {"equity": 5000, "risk_pct": 1, "stop_pips": 20, "pip_value": 10}})), None).sentence;
+        assert!(say("£".into()).contains("risks £50.00") && !say("£".into()).contains('$'));
+        assert!(say("EUR".into()).contains("risks EUR 50.00"));
+        assert!(say(serde_json::Value::Null).contains("risks $50.00"));
     }
 
     #[test]

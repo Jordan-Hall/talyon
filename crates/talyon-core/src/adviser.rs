@@ -78,6 +78,8 @@ pub struct Form {
     pub day: Option<String>,
     pub rules: Vec<RuleFact>,
     pub parts: Vec<Part>,
+    /// The account's money, "£" or "EUR". Dollars when it is left out.
+    pub currency: Option<String>,
     /// What was read but can't be trusted: figures that were not typed, or that the model was not
     /// sure of. Anything here is asked about, never guessed or left at a usual value.
     pub unsure: Vec<String>,
