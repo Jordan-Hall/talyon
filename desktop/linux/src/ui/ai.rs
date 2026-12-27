@@ -67,7 +67,7 @@ fn local_router_card() -> gtk::Widget {
     ask.set_hexpand(true);
     let out = column(6);
     out.append(&quiet(
-        "Runs 100% locally on this PC (Nexus-MoE Router + Nexus v9.2 + 5 Non-Decision AI guards + Margin Shield + TradeLM).",
+        "Runs 100% locally on this PC (Nexus-MoE Router + Nexus v9.2 + Margin Shield + TradeLM).",
     ));
     let go = gtk::Button::with_label("Route Local");
     go.add_css_class("suggested-action");
@@ -114,7 +114,6 @@ fn local_router_card() -> gtk::Widget {
                                 "On-device Local · {} ms · Margin Shield: {} — {}",
                                 v.latency_ms, v.margin_status, v.margin_note
                             )));
-                            out_c.append(&quiet(&v.guards_line));
                         }
                         out_c.append(&text(&v.answer));
                     }

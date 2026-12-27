@@ -122,17 +122,6 @@ pub fn ensure_booted(site_url: &str, symbol: Option<&str>) {
             loaded += usize::from(call_edge(json!({"op": "load_v9_model", "track": "daily", "model_json": raw})).is_some());
         }
 
-        for kind in ["macro_regime", "tilt_guard", "tail_risk", "exec_cost", "news_pulse"] {
-            let fallback = format!("{kind}.json");
-            let url = manifest
-                .get("non_decision_ai")
-                .and_then(|o| o.get(kind))
-                .and_then(Value::as_str)
-                .unwrap_or(&fallback);
-            if let Some(raw) = read_or_fetch(&dir, site_url, url, &fallback) {
-                let _ = call_edge(json!({"op": "load_aux_model", "kind": kind, "model_json": raw}));
-            }
-        }
         // Started offline: the next question tries again.
         guard.booted = loaded == 3;
         guard.manifest = manifest;
@@ -178,7 +167,6 @@ pub struct LocalVerdict {
     pub latency_ms: u64,
     pub margin_status: &'static str,
     pub margin_note: String,
-    pub guards_line: String,
     pub intent: String,
     pub chart_actions: Vec<LocalChartAction>,
     pub answer: String,
@@ -391,8 +379,6 @@ pub fn route_local_with_bars(
         }
     };
 
-    let guards_line = "Macro, Tilt, Tail, Exec and the news calendar not checked".to_string();
-
     LocalVerdict {
         symbol: sym,
         timeframe: tf,
@@ -402,7 +388,6 @@ pub fn route_local_with_bars(
         latency_ms: started.elapsed().as_millis().max(1) as u64,
         margin_status,
         margin_note,
-        guards_line,
         intent: intent.to_string(),
         chart_actions,
         answer: grounded_answer,

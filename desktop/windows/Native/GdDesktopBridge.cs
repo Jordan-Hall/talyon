@@ -80,7 +80,7 @@ internal static partial class GdDesktopBridge
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial IntPtr gd_pine_backtest(string requestJson);
 
-    /// <summary>Pure-Rust on-device Edge AI (Nexus-MoE Router, Nexus v9.2/v10, 5 Non-Decision AI guards, TradeLM INT8).</summary>
+    /// <summary>Pure-Rust on-device Edge AI (Nexus-MoE Router, Nexus v9.2/v10, TradeLM INT8).</summary>
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial IntPtr gd_edge_ai(string requestJson);
 

@@ -10,13 +10,12 @@ Everything from raw feature engineering and training pipelines to pure-Rust SIMD
 
 1. **Standalone Zero-Bloat Pure-Rust AI Crate — `crates/talyon-ai/`**
    - Only `serde` + `serde_json` dependencies — compiles to Native Desktop/Server, Android JNI, iOS FFI, and Browser WASM (`wasm32-unknown-unknown`) in seconds.
-   - Modules: `nexus_kernel` (Dory 2.0 Gated DeltaProduct + DeepSeek Engram + ChebyKAN + Oblivious GBDT + Sign-Equivariance), `nexus_fast` (zero-allocation `f32` SIMD kernel), `nexus_exit` (Bellman dynamic early-exit & micro-account lot sizer), `portfolio_risk` (quadratic correlated heat solver + self-healing `LiveDriftGuard`), `non_decision_ai` (5 specialists: `MacroRegime`, `TiltGuard AI`, `TailRisk`, `ExecCost`, `NewsPulse v2`), and `trade_lm` (Subword BPE + Per-Row INT8 + `O(T)` KV-cache local LLM).
+   - Modules: `nexus_kernel` (Dory 2.0 Gated DeltaProduct + DeepSeek Engram + ChebyKAN + Oblivious GBDT + Sign-Equivariance), `nexus_fast` (zero-allocation `f32` SIMD kernel), `nexus_exit` (Bellman dynamic early-exit & micro-account lot sizer), `portfolio_risk` (quadratic correlated heat solver + self-healing `LiveDriftGuard`), and `trade_lm` (Subword BPE + Per-Row INT8 + `O(T)` KV-cache local LLM).
 
 2. **All Training Pipelines (100% From Scratch — Zero Paid CME/COMEX Data)**
    - `tools/train_nexus_v8_10markets.py` — 10-market strictly causal walk-forward (`years < yr` only) 3-family teacher + 2×-cost whipsaw-aware focal distillation into 3,898-param `Nexus-Nano` students.
    - `tools/distill_nexus_nano.py` — Teacher → Student KL + QLIKE distillation (`3.71×` smaller, `12.06 µs/bar`).
    - `tools/train_nexus_router.py` — Unified sparse `Nexus-MoE` meta-router (`470 params`, `91.5%` top-1 expert accuracy, `99.7%` hazard abstain recall).
-   - `tools/train_non_decision_ai.py` — 5 non-decision specialists trained on 20 years of official FRED macro history (`VIXCLS`, `T10Y2Y`, `DGS10`, `DGS2`, `FEDFUNDS`, `UNRATE`, `BAMLH0A0HYM2`) + contrast-clause `NewsPulse v2`.
    - `tools/train_trade_lm_v8.py` — Randomized-number zero-leakage financial reasoning LLM (`TradeLM INT8 BPE`, ~`2 MB` GGUF v3, CPU-native `>500 tok/s`).
 
 3. **Open Cross-Platform Model Weights (Never Locked to One OS)**

@@ -8,7 +8,6 @@
 //! - [`nexus_fast`]: Zero-allocation cache-packed `f32` SIMD inference kernel (`~30 µs/bar` v6, `<10 µs/bar` Nano).
 //! - [`nexus_exit`]: Post-entry dynamic AI exit policy & micro-account lot-step sizer.
 //! - [`portfolio_risk`]: Quadratic correlated portfolio heat solver, inverse-vol targeting, & `LiveDriftGuard`.
-//! - [`non_decision_ai`]: `MacroRegime` (FRED), `TiltGuard AI`, `Dynamic TailRisk`, `ExecCost`, & `NewsPulse`.
 //! - [`trade_lm`]: `TradeLM` local Subword BPE + Per-Row INT8 + `O(T)` KV-cache Chat LLM (`~554 tok/s`).
 
 use serde::{Deserialize, Serialize};
@@ -65,7 +64,6 @@ pub mod nexus_exit;
 pub mod nexus_fast;
 pub mod nexus_kernel;
 pub mod nexus_v9;
-pub mod non_decision_ai;
 pub mod portfolio_risk;
 pub mod risk_bands;
 pub mod trade_lm;

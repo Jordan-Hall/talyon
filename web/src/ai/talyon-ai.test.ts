@@ -25,13 +25,11 @@ vi.mock("../wasm/edge-ai", () => ({
     tradeLmLoaded: true,
     loadedMarkets: ["BTCUSD"],
     loadedV9Tracks: ["intraday", "daily"],
-    loadedAuxModels: ["macro_regime", "tilt_guard", "tail_risk", "exec_cost", "news_pulse"],
     cacheBackend: "memory",
   })),
   edgeAiStatus: vi.fn(async () => ({
     loaded_markets: ["BTCUSD"],
     v9_tracks: ["intraday", "daily"],
-    aux_models: ["macro_regime", "tilt_guard", "tail_risk", "exec_cost", "news_pulse"],
     trade_lm: { loaded: true, version: 5 },
     router: { loaded: true, version: "v1", num_experts: 6, hidden_dim: 16 },
   })),
@@ -60,37 +58,6 @@ vi.mock("../wasm/edge-ai", () => ({
     recommended_exit_mode: "hybrid_structure",
     risk_multiplier: 1.0,
     specialists: [],
-  })),
-  evaluateMacroRegimeOnDevice: vi.fn(async () => ({
-    regime: "goldilocks",
-    probs: [0.7, 0.1, 0.1, 0.1],
-    heat_multiplier: 1.0,
-    model_name: "macro_regime",
-  })),
-  evaluateTiltOnDevice: vi.fn(async () => ({
-    tilt_prob: 0.08,
-    level: "low",
-    recommended_cooldown_mins: 0,
-    size_cap_mult: 1.0,
-    reason: "calm",
-  })),
-  evaluateTailRiskOnDevice: vi.fn(async () => ({
-    tail_stress_prob: 0.12,
-    predicted_5d_worst_drop_pct: 2.1,
-    correlation_uplift: 0.05,
-    portfolio_heat_scale: 1.0,
-  })),
-  evaluateExecCostOnDevice: vi.fn(async () => ({
-    style: "maker_limit",
-    probs: [0.7, 0.2, 0.1],
-  })),
-  scoreNewsPulseOnDevice: vi.fn(async () => ({
-    sentiment: "bearish",
-    p_bullish: 0.12,
-    p_bearish: 0.74,
-    p_neutral: 0.14,
-    vol_shock_prob: 0.68,
-    half_life_hours: 4.5,
   })),
   // Stands in for the shared core; src/wasm/edge-ai.test.ts asks the real one.
   answerQuestionOnDevice: vi.fn(async ({ prompt, held }: { prompt: string; held?: string | null }) => ({
@@ -278,7 +245,6 @@ describe("talyon-ai unified facade", () => {
       news_held: false,
       news_note: null,
       margin_guard: { status: "PASS" as const, headroom_pct: 92, max_safe_risk_pct: 1.0, note: "Healthy" },
-      non_decision: {},
       specialists: [],
       explanation: "Wait for clean break.",
       answer: "Wait for clean break.",
@@ -345,16 +311,12 @@ describe("talyon-ai unified facade", () => {
     expect(oldPrices(candles(70, openNow()), "M15")).toBeNull();
   });
 
-  it("stops at a revenge-trading lock", async () => {
-    const edge = await import("../wasm/edge-ai");
-    vi.mocked(edge.evaluateTiltOnDevice).mockResolvedValueOnce({
-      tilt_prob: 0.81, level: "high_tilt_lock", recommended_cooldown_mins: 45, size_cap_mult: 0, reason: "",
-    });
+  it("suggests no larger a size than before the withdrawn models left", async () => {
     const res = await askTalyonAi({
-      hub: new Hub("tfg"), signedIn: true, symbol: "BTCUSD", timeframe: "M15", bars: candles(70, openNow()),
-      account: { equity: 10000, freeMargin: 9900, consecutiveLosses: 5, dailyDdPct: 5 },
+      hub: new Hub("tfg"), signedIn: true, symbol: "BTCUSD", timeframe: "M15", bars: candles(70, openNow()), prompt: "What size?", account: { equity: 10000, freeMargin: 9900 },
     });
-    expect([res.action, res.margin_guard.status, res.margin_guard.max_safe_risk_pct]).toEqual(["WAIT", "BLOCKED", 0]);
+    expect(res.margin_guard.max_safe_risk_pct).toBe(0.88);
+    expect(res.bullets.join()).not.toMatch(/Tilt|Macro|NewsPulse/);
   });
 
   it("says plainly when it has no tested model or no history, and shows no invented readings", async () => {
@@ -367,8 +329,6 @@ describe("talyon-ai unified facade", () => {
     expect(none.answer).toBe("Shared answer.");
     expect(none.bullets.join()).not.toContain("Buy ");
     expect(none.answer).not.toMatch(/\d+%|Macro|ExecCost/);
-    expect(none.non_decision.macro_regime).toBeNull();
-    expect(none.non_decision.tilt_guard).toBeNull();
     vi.spyOn(ask.hub, "bars").mockResolvedValue([] as never);
     vi.spyOn(ask.hub, "publicBars").mockResolvedValue([] as never);
     const empty = await askTalyonAi({ ...ask, symbol: "GBPUSD" });
@@ -390,7 +350,6 @@ describe("talyon-ai unified facade", () => {
       hub: new Hub("tfg"), signedIn: true, symbol: "XAUUSD", timeframe: "M15", bars: candles(70, openNow()),
       prompt: "Why did gold drop after the inflation rate news today?",
     });
-    expect(res.non_decision.news_pulse).not.toBeNull();
     expect(res.answer).not.toContain("engers");
   });
 

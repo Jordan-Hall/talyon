@@ -1,5 +1,5 @@
 // Always-available floating Talyon AI button + fast slide-over routed AI drawer.
-// Pre-warms on-device WASM Edge AI (Nexus-MoE Router, Nexus v9.2/v10, 5 Non-Decision AI
+// Pre-warms on-device WASM Edge AI (Nexus-MoE Router, Nexus v9.2/v10
 // guards, TradeLM) and routes seamlessly to Hub POST /v1/ai/route when live server bars
 // or news calendar holds are needed.
 

@@ -61,8 +61,9 @@ pub mod evidence;
 pub mod ask;
 pub mod price_range;
 pub mod stop_warning;
+pub mod size_guard;
 pub use talyon_ai::{
-    nexus_exit, nexus_fast, nexus_kernel, nexus_v9, non_decision_ai, portfolio_risk, trade_lm,
+    nexus_exit, nexus_fast, nexus_kernel, nexus_v9, portfolio_risk, trade_lm,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub mod data_providers;

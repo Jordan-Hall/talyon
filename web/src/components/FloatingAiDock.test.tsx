@@ -90,12 +90,6 @@ describe("FloatingAiDock", () => {
       news_held: false,
       news_note: null,
       margin_guard: { status: "PASS", headroom_pct: 92, max_safe_risk_pct: 1.0, note: "Healthy" },
-      non_decision: {
-        macro_regime: { regime: "goldilocks", probs: [0.7, 0.1, 0.1, 0.1], heat_multiplier: 1.0, model_name: "macro_regime" },
-        tilt_guard: { tilt_prob: 0.05, level: "low", recommended_cooldown_mins: 0, size_cap_mult: 1.0, reason: "calm" },
-        tail_risk: { tail_stress_prob: 0.1, predicted_5d_worst_drop_pct: 1.8, correlation_uplift: 0.02, portfolio_heat_scale: 1.0 },
-        exec_cost: { style: "maker_limit", probs: [0.7, 0.2, 0.1] },
-      },
       specialists: [],
       explanation: "Clean uptrend with low spread.",
       answer: "Clean uptrend with low spread.",

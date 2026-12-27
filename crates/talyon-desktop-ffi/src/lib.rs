@@ -2314,7 +2314,7 @@ pub fn evaluate_edge_ai_json(req: &str) -> String {
 }
 
 /// Unified pure-Rust on-device Edge AI entrypoint for Desktop apps (Nexus-MoE Router,
-/// Nexus v9.2/v10, 5 Non-Decision AI guards, TradeLM INT8 BPE). Runs 100% locally.
+/// Nexus v9.2/v10, TradeLM INT8 BPE). Runs 100% locally.
 #[no_mangle]
 pub extern "C" fn gd_edge_ai(input_json: *const c_char) -> *mut c_char {
     clear_error();
