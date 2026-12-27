@@ -18,6 +18,8 @@ pub struct ModularState {
     pub alert_states: Mutex<HashMap<String, talyon_alerts::EvalState>>,
     pub tick_ring: Mutex<HashMap<String, VecDeque<talyon_studies::bars::PriceTick>>>,
     pub exec_samples: Mutex<VecDeque<talyon_exec_audit::ExecutionSample>>,
+    /// Fills of waiting orders, stops and targets. They stay on this device.
+    pub planned_fills: Mutex<VecDeque<talyon_exec_audit::PlannedFill>>,
     pub peak_equity: Mutex<f64>,
     /// The peak last written to the ledger and when (ms). A new high on every tick of a
     /// rising account wrote SQLite on every pass; the live value above stays exact.
@@ -75,6 +77,12 @@ impl ModularState {
             .flatten()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
+        let planned_fills = ledger
+            .kv_get("modular_planned_fills")
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
         let peak_equity = ledger
             .kv_get("modular_peak_equity")
             .ok()
@@ -89,6 +97,7 @@ impl ModularState {
             alert_states: Mutex::new(HashMap::new()),
             tick_ring: Mutex::new(HashMap::new()),
             exec_samples: Mutex::new(exec_samples),
+            planned_fills: Mutex::new(planned_fills),
             peak_equity: Mutex::new(peak_equity),
             peak_saved: Mutex::new((peak_equity, 0)),
             alert_m15_cache: Mutex::new(HashMap::new()),
@@ -419,6 +428,77 @@ impl Engine {
             }
         }
         self.persist_exec_samples();
+    }
+
+    fn keep_planned_fills(&self, new: Vec<talyon_exec_audit::PlannedFill>) {
+        let json = {
+            let mut kept = self.modular.planned_fills.lock().unwrap();
+            let before = kept.len();
+            for f in new {
+                if !kept.iter().any(|k| k.kind == f.kind && k.ticket == f.ticket && k.broker == f.broker) {
+                    kept.push_back(f);
+                }
+            }
+            if kept.len() == before {
+                return;
+            }
+            kept.make_contiguous().sort_by_key(|f| f.at);
+            while kept.len() > MAX_EXEC_SAMPLES {
+                kept.pop_front();
+            }
+            serde_json::to_string(&*kept).unwrap_or_default()
+        };
+        let _ = self.ledger.kv_set("modular_planned_fills", &json);
+    }
+
+    /// Waiting orders that became trades between two looks at the account. A trade carries its order's number.
+    pub(crate) fn note_pending_fills(&self, before: &AccountSnapshot, now: &AccountSnapshot) {
+        let filled = before
+            .orders
+            .iter()
+            .filter(|o| !now.orders.iter().any(|n| n.ticket == o.ticket) && !before.positions.iter().any(|p| p.ticket == o.ticket))
+            .filter_map(|o| {
+                let p = now.positions.iter().find(|p| p.ticket == o.ticket && p.symbol == o.symbol)?;
+                // A stop-limit order rests at its limit once armed.
+                let asked = if o.stop_limit > 0.0 { o.stop_limit } else { o.price };
+                (asked > 0.0 && p.price_open > 0.0).then(|| talyon_exec_audit::PlannedFill {
+                    kind: "pending".into(),
+                    ticket: p.ticket,
+                    broker: now.server.clone(),
+                    symbol: p.symbol.clone(),
+                    is_buy: p.side == Side::Buy,
+                    volume: p.volume,
+                    asked,
+                    filled: p.price_open,
+                    at: p.time_open,
+                })
+            })
+            .collect();
+        self.keep_planned_fills(filled);
+    }
+
+    /// Stops and targets, from history that was read anyway: nothing more is asked of the broker.
+    pub(crate) fn note_stop_fills(&self, deals: &[crate::model::Deal]) {
+        let Some(broker) = self.snapshot().map(|s| s.server) else { return };
+        let filled = deals
+            .iter()
+            .filter(|d| d.entry != crate::model::DealEntry::In && d.price > 0.0)
+            .filter_map(|d| {
+                let (kind, asked) = talyon_exec_audit::named_in(&d.comment)?;
+                Some(talyon_exec_audit::PlannedFill {
+                    kind: kind.into(),
+                    ticket: d.ticket,
+                    broker: broker.clone(),
+                    symbol: d.symbol.clone(),
+                    is_buy: d.side == Side::Buy,
+                    volume: d.volume,
+                    asked,
+                    filled: d.price,
+                    at: d.time,
+                })
+            })
+            .collect();
+        self.keep_planned_fills(filled);
     }
 
     /// Called on every live tick: appends to sub-minute tick ring, evaluates pending

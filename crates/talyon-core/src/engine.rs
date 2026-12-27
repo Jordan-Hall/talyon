@@ -1268,6 +1268,7 @@ impl Engine {
                 return;
             }
         };
+        self.note_stop_fills(&deals);
         // The balance/credit may have moved while the history came; read it again.
         let balance = self
             .snapshot()
@@ -1836,6 +1837,9 @@ impl Engine {
                 }
                 *self.snapshot.write().unwrap() = Some(snap.clone());
                 drop(_guard);
+                if let Some(p) = previous.as_ref() {
+                    self.note_pending_fills(p, &snap);
+                }
                 // A losing close can set off the next link of a chained rule.
                 if lost {
                     self.rule_chains_after_close(&snap);

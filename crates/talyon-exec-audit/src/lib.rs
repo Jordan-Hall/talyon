@@ -41,6 +41,41 @@ impl ExecutionSample {
     }
 }
 
+/// How an order left with the broker was filled: a waiting order, or a stop or target on a trade.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlannedFill {
+    /// "pending", "stop" or "target".
+    pub kind: String,
+    /// The trade a waiting order became, or the deal that closed one. A fill is kept once.
+    pub ticket: i64,
+    pub broker: String,
+    pub symbol: String,
+    /// The side of the fill itself: a buy's stop sells.
+    pub is_buy: bool,
+    pub volume: f64,
+    /// The price it was set at, and the price it got.
+    pub asked: f64,
+    pub filled: f64,
+    pub at: i64,
+}
+
+impl PlannedFill {
+    /// In price: positive is better than asked.
+    pub fn better_by(&self) -> f64 {
+        if self.is_buy { self.asked - self.filled } else { self.filled - self.asked }
+    }
+}
+
+/// The stop or target a broker names in a closing deal's comment: "[sl 2625.00]", "[tp 2640.00]".
+pub fn named_in(comment: &str) -> Option<(&'static str, f64)> {
+    let c = comment.to_ascii_lowercase();
+    [("sl", "stop"), ("tp", "target")].into_iter().find_map(|(tag, kind)| {
+        let after = c.split_once(&format!("[{tag} "))?.1;
+        let price: f64 = after.split(']').next()?.trim().parse().ok()?;
+        (price.is_finite() && price > 0.0).then_some((kind, price))
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BrokerScorecard {
     pub broker: String,
@@ -170,5 +205,16 @@ mod tests {
         assert!((card.avg_slippage_pips + 3.0).abs() < 1e-9 && (card.total_slippage_cash + 30.0).abs() < 1e-9, "{card:?}");
         let card = &scorecards(&[no_fill_price])[0];
         assert_eq!((card.filled_orders, card.priced_fills, card.avg_slippage_pips), (1, 0, 0.0));
+    }
+
+    #[test]
+    fn a_stop_is_read_from_the_brokers_own_words() {
+        assert_eq!(named_in("[sl 2625.00]"), Some(("stop", 2625.0)));
+        assert_eq!(named_in("London [TP 1.08250]"), Some(("target", 1.0825)));
+        for no in ["", "sl 2625", "[sl ]", "[sl x]", "[so 50%]", "closed"] {
+            assert_eq!(named_in(no), None, "{no}");
+        }
+        let sold = PlannedFill { kind: "stop".into(), ticket: 1, broker: String::new(), symbol: "XAUUSD".into(), is_buy: false, volume: 0.1, asked: 2625.0, filled: 2624.4, at: 0 };
+        assert!((sold.better_by() + 0.6).abs() < 1e-9);
     }
 }

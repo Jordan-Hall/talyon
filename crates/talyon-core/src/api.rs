@@ -916,7 +916,10 @@ async fn deals(State(st): State<AppState>, Query(q): Query<RangeQuery>) -> Respo
     let from = q.from.unwrap_or(now - 30 * 86_400);
     let to = q.to.unwrap_or(now + 60);
     match st.engine.transport.deals(from, to).await {
-        Ok(d) => Json(d).into_response(),
+        Ok(d) => {
+            st.engine.note_stop_fills(&d);
+            Json(d).into_response()
+        }
         Err(e) => err(EngineError::Transport(e)),
     }
 }

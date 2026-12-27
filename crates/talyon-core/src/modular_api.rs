@@ -901,6 +901,7 @@ async fn closed_trades_for_analytics(
         .deals(from, now + 60)
         .await
         .unwrap_or_default();
+    st.engine.note_stop_fills(&deals);
     let snap = st.engine.snapshot().unwrap_or_default();
     let mut opens: BTreeMap<i64, (i64, f64, bool, String, f64, String)> = BTreeMap::new();
     let mut trades = Vec::new();
@@ -1161,7 +1162,8 @@ async fn execution_quality(State(st): State<AppState>) -> Json<serde_json::Value
         .cloned()
         .collect();
     let scorecards = talyon_exec_audit::scorecards(&samples);
-    Json(json!({ "scorecards": scorecards, "sample_count": samples.len() }))
+    let planned: Vec<_> = st.engine.modular.planned_fills.lock().unwrap().iter().cloned().collect();
+    Json(json!({ "scorecards": scorecards, "sample_count": samples.len(), "planned_fills": planned }))
 }
 
 #[cfg(test)]
@@ -1275,6 +1277,35 @@ mod tests {
         assert_eq!((last().slippage_pips(), last().quote_age_ms, last().bid), (None, None, None));
         let Json(q) = execution_quality(State(st.clone())).await;
         assert_eq!((&q["scorecards"][0]["filled_orders"], &q["scorecards"][0]["priced_fills"]), (&json!(3), &json!(1)));
+    }
+
+    #[tokio::test]
+    async fn fills_of_waiting_orders_and_stops_are_kept_once_and_old_saves_still_load() {
+        use crate::model::{AccountSnapshot, Deal, Order, OrderKind, Position};
+        let (st, _sim) = flip_harness(true).await;
+        let order = |ticket, price, stop_limit| Order {
+            ticket, symbol: "XAUUSD".into(), kind: OrderKind::BuyStop, volume: 0.1, price, sl: 0.0, tp: 0.0, time_setup: 0, comment: String::new(), stop_limit, expiry: 0,
+        };
+        let trade = |ticket, price_open| Position { ticket, symbol: "XAUUSD".into(), side: Side::Buy, volume: 0.1, price_open, time_open: 50, ..Default::default() };
+        let before = AccountSnapshot { server: "Sim".into(), orders: vec![order(7, 3_810.0, 0.0), order(8, 3_820.0, 3_819.0), order(9, 3_830.0, 0.0)], ..Default::default() };
+        // 7 filled worse, 8 filled at its limit, 9 was cancelled, 10 was a market order.
+        let now = AccountSnapshot { server: "Sim".into(), positions: vec![trade(7, 3_810.6), trade(8, 3_819.0), trade(10, 3_800.0)], ..Default::default() };
+        st.engine.note_pending_fills(&before, &now);
+        st.engine.note_pending_fills(&before, &now);
+        let deal = |ticket, entry, side, price, comment: &str| Deal {
+            ticket, order: 0, position_id: 7, symbol: "XAUUSD".into(), side, entry, volume: 0.1, price, profit: 0.0, swap: 0.0, commission: 0.0, time: 90, comment: comment.into(),
+        };
+        let deals = [deal(21, DealEntry::Out, Side::Sell, 3_789.2, "[sl 3790.00]"), deal(22, DealEntry::Out, Side::Sell, 3_830.0, "by hand"), deal(23, DealEntry::In, Side::Buy, 3_810.6, "[sl 1.0]")];
+        st.engine.note_stop_fills(&deals);
+        st.engine.note_stop_fills(&deals);
+        let kept: Vec<_> = st.engine.modular.planned_fills.lock().unwrap().iter().map(|f| (f.kind.clone(), f.ticket, f.asked, f.filled)).collect();
+        assert_eq!(kept, [("pending".to_string(), 7, 3_810.0, 3_810.6), ("pending".into(), 8, 3_819.0, 3_819.0), ("stop".into(), 21, 3_790.0, 3_789.2)]);
+        let Json(q) = execution_quality(State(st.clone())).await;
+        assert_eq!(q["planned_fills"].as_array().unwrap().len(), 3);
+        assert_eq!(q["sample_count"], 0, "market orders are averaged apart");
+        // Read back after a restart; an account that never saved any starts empty.
+        assert_eq!(crate::modular::ModularState::load(&st.engine.ledger).planned_fills.lock().unwrap().len(), 3);
+        assert!(crate::modular::ModularState::load(&Ledger::open_memory().unwrap()).planned_fills.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
