@@ -154,6 +154,22 @@ enum EdgeAiRequest {
         #[serde(default)]
         bars: Vec<Bar>,
     },
+    /// The labelled boxes for a kind of question ("size", "room", "swap", "stop_out",
+    /// "price_check", "partial"). See [`crate::adviser::boxes`].
+    AdviserBoxes {
+        kind: String,
+    },
+    /// The boxes a typed question opens, filled in only where code is certain. Null opens the
+    /// list of kinds. A draft for the trader to check, never an answer.
+    AdviserPrefill {
+        text: String,
+    },
+    /// The answer from app figures and filled-in boxes. No language model.
+    AdviserAnswer {
+        form: crate::adviser::Form,
+        #[serde(default)]
+        held: Option<String>,
+    },
     ChatLm {
         prompt: String,
         #[serde(default)]
@@ -529,6 +545,17 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
         EdgeAiRequest::AnswerQuestion { question, bars } => {
             serde_json::to_value(crate::ask::answer(&question, &bars)).map_err(|e| e.to_string())
         }
+        EdgeAiRequest::AdviserBoxes { kind } => Ok(json!({ "kind": kind, "boxes": crate::adviser::boxes(&kind) })),
+        EdgeAiRequest::AdviserPrefill { text } => Ok(json!({ "draft": crate::adviser::prefill(&text).map(|f| json!({
+            "kind": f.kind, "n": f.n, "side": f.side, "day": f.day,
+            "parts": f.parts.iter().map(|p| json!({ "pct": p.pct, "price": p.price })).collect::<Vec<_>>(),
+            "empty": crate::adviser::empty_boxes(&f),
+        })) })),
+        EdgeAiRequest::AdviserAnswer { form, held } => {
+            let empty = crate::adviser::empty_boxes(&form);
+            let d = crate::adviser::answer_boxes(&form, held.as_deref());
+            Ok(json!({ "decision": d, "empty": empty }))
+        }
         EdgeAiRequest::ChatLm {
             prompt,
             context,
@@ -603,6 +630,18 @@ mod tests {
         state.v9_models.insert("daily".into(), NexusV9EdgeModel::from_json_str(&raw).unwrap());
         assert!(v9_for(&state, "D1").is_ok());
         assert!(v9_for(&state, "intraday").is_err());
+    }
+
+    #[test]
+    fn the_adviser_answers_from_boxes_without_any_model_loaded() {
+        let call = |v: serde_json::Value| serde_json::from_str::<serde_json::Value>(&evaluate_edge_ai(&v.to_string())).unwrap()["result"].clone();
+        assert_eq!(call(json!({"op": "adviser_boxes", "kind": "size"}))["boxes"].as_array().unwrap().len(), 10);
+        let form = json!({"kind": "size", "n": {"equity": 5000, "risk_pct": 1, "stop_pips": 20, "pip_value": 10}});
+        let a = call(json!({"op": "adviser_answer", "form": form}));
+        assert_eq!((a["decision"]["verdict"].as_str(), a["decision"]["numbers"]["lots"].as_f64()), (Some("ALLOW"), Some(0.25)));
+        let a = call(json!({"op": "adviser_answer", "form": {"kind": "size", "n": {"equity": 5000}}}));
+        assert_eq!((a["decision"]["verdict"].as_str(), a["empty"].clone()), (Some("MISSING"), json!(["risk_pct", "stop_pips", "pip_value"])));
+        assert!(call(json!({"op": "adviser_prefill", "text": "how big should I go"}))["draft"].is_null());
     }
 
     #[test]

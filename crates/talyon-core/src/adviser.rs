@@ -7,6 +7,8 @@
 //! missing, a few sums, and a check on what the model says before anyone sees it.
 
 mod read;
+mod route;
+pub use route::{Field, answer_boxes, boxes, empty_boxes, prefill, saved_rules};
 pub use read::{read_plain, side_said};
 
 use crate::ask::{self, Question};

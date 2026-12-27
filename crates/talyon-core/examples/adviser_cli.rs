@@ -10,6 +10,13 @@ fn main() {
         let form = || serde_json::from_value::<a::Form>(v["form"].clone()).ok();
         let r = match v["op"].as_str().unwrap_or("") {
             "grammar" => serde_json::json!({"grammar": a::form_grammar()}),
+            "boxes" => {
+                let f = form().unwrap_or_default();
+                serde_json::json!({"decision": a::answer_boxes(&f, v["held"].as_str()), "empty": a::empty_boxes(&f)})
+            }
+            "prefill" => serde_json::json!({"form": a::prefill(&text("typed")).map(|f| serde_json::json!({
+                "kind": f.kind, "n": f.n, "side": f.side, "day": f.day,
+                "parts": f.parts.iter().map(|p| serde_json::json!({"pct": p.pct, "price": p.price})).collect::<Vec<_>>()}))}),
             "read" => serde_json::json!({"form": a::read_plain(&text("typed")).map(|f| serde_json::json!({
                 "kind": f.kind, "n": f.n, "side": f.side, "day": f.day,
                 "parts": f.parts.iter().map(|p| serde_json::json!({"pct": p.pct, "price": p.price})).collect::<Vec<_>>()}))}),
