@@ -3708,8 +3708,9 @@ impl Engine {
                 volume,
                 ..
             } => self.snapshot().map(|s| {
-                let q = s.quotes.get(symbol);
+                let q = s.quotes.get(symbol).cloned();
                 let req_px = q
+                    .as_ref()
                     .map(|t| if *side == Side::Buy { t.ask } else { t.bid })
                     .unwrap_or(0.0);
                 let spec = s.specs.get(symbol);
@@ -3723,13 +3724,14 @@ impl Engine {
                     req_px,
                     pip,
                     pip_val,
+                    q,
                 )
             }),
             _ => None,
         };
         let result = self.dispatch(&id, &cmd).await;
         *self.cleared_without_stop.lock().unwrap() = None;
-        if let Some((broker, sym, side, vol, req_px, pip, pip_val)) = req_meta {
+        if let Some((broker, sym, side, vol, req_px, pip, pip_val, quote)) = req_meta {
             let done_ms = now_ms();
             match &result {
                 Ok(r) if r.ok => self.record_execution_sample(
@@ -3740,15 +3742,17 @@ impl Engine {
                     intent_ms,
                     done_ms,
                     req_px,
-                    r.price.or(Some(req_px)),
+                    // Unknown when the broker does not say: never a perfect fill.
+                    r.price.filter(|p| *p > 0.0),
                     pip,
                     pip_val,
                     false,
+                    quote.as_ref(),
                 ),
                 Ok(_) | Err(EngineError::Transport(TransportError::Rejected { .. })) => {
                     self.record_execution_sample(
                         &broker, &sym, side, vol, intent_ms, done_ms, req_px, None, pip, pip_val,
-                        true,
+                        true, quote.as_ref(),
                     );
                 }
                 Err(_) => {}

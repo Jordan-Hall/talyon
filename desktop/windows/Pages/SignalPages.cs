@@ -394,7 +394,7 @@ internal sealed partial class ChannelSettingsPage : Page
                 Make.Text(trades == 0 ? "Exits: no closed trades to measure yet." : $"Exits: over {trades} trades you kept {J.D(ex, "avg_capture_pct"):0}% of the best price reached. Winners left {J.D(ex, "winners_avg_left_pips"):0.0} pips on the table on average."),
                 Make.Text(hours.Count == 0 ? "Weak hours: none found." : $"Weak hours, UTC: {string.Join(", ", hours.Select(h => $"{h:00}:00"))}."),
                 fills.Count == 0 ? Make.Text("Broker fills: no orders measured yet.") : Make.Stack(0, fills.Select(f => (UIElement?)Make.Row(MarketNames.Friendly(EngineSnapshot.Plain(J.S(f, "symbol"))),
-                    $"{J.S(f, "filled_orders")} of {J.S(f, "total_orders")} filled, half within {J.D(f, "median_fill_ms"):0} ms. Average slippage {(J.D(f, "avg_slippage_pips") < 0 ? "−" : "+")}{Math.Abs(J.D(f, "avg_slippage_pips")):0.00} pips.")).ToArray()));
+                    $"{J.S(f, "filled_orders")} of {J.S(f, "total_orders")} filled, half within {J.D(f, "median_fill_ms"):0} ms. {(J.S(f, "priced_fills") == "0" ? "Slippage is not known." : $"Average slippage {(J.D(f, "avg_slippage_pips") < 0 ? "−" : "+")}{Math.Abs(J.D(f, "avg_slippage_pips")):0.00} pips.")}")).ToArray()));
         }));
         box.Children.Add(Part("Link two waiting orders", "this", () => Task.FromResult<UIElement?>(Pair(on))));
         box.Children.Add(Part("Signal history", "the signal history", async () =>

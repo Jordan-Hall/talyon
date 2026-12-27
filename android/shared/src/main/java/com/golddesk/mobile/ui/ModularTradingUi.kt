@@ -701,7 +701,7 @@ fun ExcursionAndSlippageSection(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Broker fill speed & slippage scorecard", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     eq.scorecards.take(6).forEach { sc ->
-                        val slipColor = if (sc.avgSlippagePips >= 0.0) ProfitGreen else LossRed
+                        val slipColor = if (sc.pricedFills == 0) MaterialTheme.colorScheme.onSurfaceVariant else if (sc.avgSlippagePips >= 0.0) ProfitGreen else LossRed
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
                                 Text("${marketName(sc.symbol)} · ${sc.broker.ifBlank { "Broker" }}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
@@ -712,7 +712,7 @@ fun ExcursionAndSlippageSection(
                                 )
                             }
                             Text(
-                                String.format(Locale.UK, "%+.2f pips", sc.avgSlippagePips),
+                                if (sc.pricedFills == 0) "Slippage not known" else String.format(Locale.UK, "%+.2f pips", sc.avgSlippagePips),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = slipColor,

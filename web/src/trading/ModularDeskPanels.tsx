@@ -325,8 +325,7 @@ export function ModularAnalyticsAndScannerPanel({
             {scorecards.map((s) => (
               <li key={`${s.broker}-${s.symbol}`}>
                 <strong>{s.symbol}</strong> ({s.broker || "Broker"}): {s.filled_orders}/{s.total_orders} filled ·
-                Median {s.median_fill_ms.toFixed(0)}ms · Avg slippage {s.avg_slippage_pips >= 0 ? "+" : ""}
-                {s.avg_slippage_pips.toFixed(2)} pips
+                Median {s.median_fill_ms.toFixed(0)}ms · Avg slippage {s.priced_fills === 0 ? "not known" : `${s.avg_slippage_pips >= 0 ? "+" : ""}${s.avg_slippage_pips.toFixed(2)} pips`}
               </li>
             ))}
           </ul>

@@ -391,6 +391,7 @@ impl Engine {
         pip_size: f64,
         pip_value_per_lot: f64,
         rejected: bool,
+        quote: Option<&Tick>,
     ) {
         let sample = talyon_exec_audit::ExecutionSample {
             broker: broker.to_string(),
@@ -406,6 +407,9 @@ impl Engine {
             pip_size: pip_size.max(1e-6),
             pip_value_per_lot,
             rejected,
+            bid: quote.map(|q| q.bid),
+            ask: quote.map(|q| q.ask),
+            quote_age_ms: quote.map(|q| (intent_ms - q.time_ms).max(0)),
         };
         {
             let mut q = self.modular.exec_samples.lock().unwrap();

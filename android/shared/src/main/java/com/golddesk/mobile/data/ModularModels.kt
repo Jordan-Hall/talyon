@@ -301,6 +301,8 @@ data class BrokerScorecardDto(
     val symbol: String = "",
     @SerialName("total_orders") val totalOrders: Int = 0,
     @SerialName("filled_orders") val filledOrders: Int = 0,
+    /** Fills whose slippage is known. Null from an older engine. */
+    @SerialName("priced_fills") val pricedFills: Int? = null,
     @SerialName("reject_rate_pct") val rejectRatePct: Double = 0.0,
     @SerialName("median_fill_ms") val medianFillMs: Double = 0.0,
     @SerialName("p95_fill_ms") val p95FillMs: Double = 0.0,

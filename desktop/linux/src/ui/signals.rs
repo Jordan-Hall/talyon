@@ -1066,12 +1066,15 @@ fn on_this_account(on: &Trading) -> gtk::Box {
                 out.append(&two(
                     &market(&json_text(f, "symbol")),
                     &format!(
-                        "{} of {} filled, half within {:.0} ms. Average slippage {}{:.2} pips.",
+                        "{} of {} filled, half within {:.0} ms. {}",
                         int(f, "filled_orders"),
                         int(f, "total_orders"),
                         num(f, "median_fill_ms"),
-                        if slip < 0.0 { "−" } else { "+" },
-                        slip.abs()
+                        if f.get("priced_fills").and_then(|n| n.as_i64()) == Some(0) {
+                            "Slippage is not known.".to_string()
+                        } else {
+                            format!("Average slippage {}{:.2} pips.", if slip < 0.0 { "−" } else { "+" }, slip.abs())
+                        }
                     ),
                 ));
             }

@@ -1255,6 +1255,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_fill_is_recorded_with_its_quote_and_an_unknown_price_stays_unknown() {
+        let (st, _sim) = flip_harness(true).await;
+        let sent = st.engine.mutate(MutateRequest {
+            client_mutation_id: "sample-1".into(),
+            command: BrokerCommand::Market { symbol: "XAUUSD".into(), side: Side::Buy, volume: 0.01, sl: 3790.0, tp: 0.0, comment: String::new() },
+            risk_cash: Some(10.0),
+        });
+        assert!(sent.await.unwrap().ok);
+        let last = || st.engine.modular.exec_samples.lock().unwrap().back().cloned().unwrap();
+        let s = last();
+        assert_eq!((s.bid, s.ask, s.requested_price), (Some(3800.0), Some(3800.5), 3800.5));
+        assert!(s.quote_age_ms.is_some_and(|a| (0..60_000).contains(&a)) && s.slippage_pips().is_some());
+        // No price from the broker, then no tick when it was sent.
+        let quote = st.engine.snapshot().unwrap().quotes["XAUUSD"].clone();
+        st.engine.record_execution_sample("Sim", "XAUUSD", Side::Buy, 0.01, 1, 2, 3800.5, None, 0.1, 10.0, false, Some(&quote));
+        assert_eq!((last().fill_price, last().slippage_pips()), (None, None));
+        st.engine.record_execution_sample("Sim", "XAUUSD", Side::Buy, 0.01, 1, 2, 0.0, Some(3800.5), 0.1, 10.0, false, None);
+        assert_eq!((last().slippage_pips(), last().quote_age_ms, last().bid), (None, None, None));
+        let Json(q) = execution_quality(State(st.clone())).await;
+        assert_eq!((&q["scorecards"][0]["filled_orders"], &q["scorecards"][0]["priced_fills"]), (&json!(3), &json!(1)));
+    }
+
+    #[tokio::test]
     async fn limits_in_money_are_kept_and_refuse_a_trade_that_could_break_them() {
         let (st, _sim) = flip_harness(true).await;
         let put = |sent: serde_json::Value| put_propguard(State(st.clone()), Json(sent));

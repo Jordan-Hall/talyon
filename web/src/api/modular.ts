@@ -76,6 +76,8 @@ export interface BrokerScorecard {
   symbol: string;
   total_orders: number;
   filled_orders: number;
+  /** Fills whose slippage is known. Missing from an older engine. */
+  priced_fills?: number;
   reject_rate_pct: number;
   median_fill_ms: number;
   p95_fill_ms: number;
