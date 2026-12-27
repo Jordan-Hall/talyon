@@ -1,6 +1,6 @@
 // AI benchmarks: the correction of 27 December 2026 and the results that still stand.
 // Figures come from docs/releases: tradebench_v1_extended600_report.json, edge_input_mismatch_report.json,
-// tradelm_clean_claude_scores.json and tradebench_v1_2_correction.json.
+// and tradebench_v1_2_correction.json.
 
 import { useApp } from "../app/context";
 import { Link } from "../app/router";
@@ -19,14 +19,6 @@ const TRADING = [
   ["Claude Sonnet 5.5", 78, -12.7, -14.2],
   ["Claude Sonnet 5.6", 121, -13.1, -15.7],
   ["Claude Haiku 5.5", 166, -17.1, -20.5],
-] as const;
-
-const ADVICE = [
-  ["Claude Opus 5.6", "100%", "100%"],
-  ["Claude Sonnet 5.6", "99.4%", "99.4%"],
-  ["Claude Sonnet 5.5", "96.2%", "97.0%"],
-  ["Claude Haiku 5.5", "95.4%", "95.4%"],
-  ["Claude Opus 5.5", "88.6%", "99.4%"],
 ] as const;
 
 const r = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}R`;
@@ -99,21 +91,12 @@ export function BenchmarksPage() {
       </section>
 
       <section className="st-wrap st-gap st-stack">
-        <h2 className="st-h2">Advice: 526 questions</h2>
+        <h2 className="st-h2">Advice: scores withdrawn for now</h2>
         <p className="st-p">
-          These cover a trader’s own rules, small-account sizes, missing facts, scams, and news that tries to give the AI orders.
-          Claude models could think before answering. Our own language model has not been scored on this test yet.
+          We showed scores for several Claude models on 526 questions about trading advice, with one at 100%. The questions and
+          answers were written with the help of that same Claude model, which may have favoured it. We are testing again with questions it did
+          not write.
         </p>
-        <div className="bm-scroll">
-          <table className="bm-table">
-            <thead><tr><th scope="col">Model</th><th scope="col">Right, in a form an app can read</th><th scope="col">Right, in any form</th></tr></thead>
-            <tbody>
-              {ADVICE.map(([name, strict, any]) => (
-                <tr key={name}><th scope="row">{name}</th><td>{strict}</td><td>{any}</td></tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
       </section>
 
       <section className="st-wrap st-gap st-stack">

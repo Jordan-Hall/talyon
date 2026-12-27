@@ -9,7 +9,7 @@ describe("benchmarks correction", () => {
   it("says no model has a proven edge and claims no first place", () => {
     const { container } = render(<BenchmarksPage />);
     expect(screen.getByText(/has a proven trading edge/)).toBeTruthy();
-    expect(screen.getAllByRole("table")).toHaveLength(2);
+    expect(screen.getAllByRole("table")).toHaveLength(1);
     expect(container.textContent).not.toMatch(/#1|14\.62|zero.leakage|beats/i);
   });
 });
