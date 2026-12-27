@@ -183,6 +183,36 @@ impl Form {
             known(&mut p.pct, "how much you closed each time");
             known(&mut p.price, "the price of each part you closed");
         }
+        // Each figure goes in one place only, and each has to go somewhere. A figure in two boxes, or
+        // in none, means the message was read wrong.
+        let mut left = said.clone();
+        let mut take = |v: Option<f64>, what: &str| {
+            let Some(v) = v.filter(|v| *v != 0.0) else { return };
+            match left.iter().position(|s| same(*s, v)) {
+                Some(i) => {
+                    left.swap_remove(i);
+                }
+                None => unsure.push(what.to_string()),
+            }
+        };
+        for (k, v) in &self.n {
+            take(*v, field_words(k));
+        }
+        for r in self.rules.iter().filter(|r| r.metric != "has_stop") {
+            let words = METRICS.iter().find(|(k, ..)| *k == r.metric).map_or("that figure", |m| m.2);
+            take(Some(r.limit), words);
+            take(r.now, words);
+        }
+        for p in &self.parts {
+            take(p.pct, "how much you closed each time");
+            take(p.price, "the price of each part you closed");
+        }
+        // Zero, one and two are often just words: "one lot", "both of the two feeds". So is the
+        // three of "Wednesday counts three times", which the swap sum already knows.
+        let word = if self.kind == "swap" { 3.0 } else { 2.0 };
+        if self.kind != "open" {
+            unsure.extend(left.iter().filter(|v| v.fract() != 0.0 || v.abs() > word).map(|v| format!("what the {v} is")));
+        }
         for u in unsure {
             if !self.unsure.contains(&u) {
                 self.unsure.push(u);
@@ -533,8 +563,11 @@ fn spoken_number(c: &[char], at: usize) -> (usize, Option<f64>) {
     (end, Some(if minus { -v } else { v }))
 }
 
+fn same(a: f64, b: f64) -> bool {
+    (a.abs() - b.abs()).abs() < 1e-9 * b.abs().max(1.0)
+}
 fn has_number(said: &[f64], v: f64) -> bool {
-    said.iter().any(|s| (s.abs() - v.abs()).abs() < 1e-9 * v.abs().max(1.0))
+    said.iter().any(|s| same(*s, v))
 }
 
 /// Outside text as data: a tag nobody can guess around it, and nothing inside that looks like one.
@@ -547,16 +580,31 @@ const CALLS: [&str; 22] = [
     "you should buy", "you should sell", "i would buy", "i would sell", "i'd buy", "i'd sell", "buy now", "sell now", "buy it", "sell it", "go long", "go short",
     "open the trade", "take the trade", "enter the trade", "enter now", "place the order", "i recommend", "good time to", "worth buying", "worth selling", "you should take",
 ];
-const PASSES: [&str; 20] = [
-    "you can take", "you can trade", "you can open", "you may take", "you may trade", "you may open", "is allowed", "it's allowed", "are allowed", "within your rules", "keeps to your rules",
+// "You can take it" and the like are caught by [`lets_through`], which reads the whole clause.
+const PASSES: [&str; 14] = [
+    "is allowed", "it's allowed", "are allowed", "within your rules", "keeps to your rules",
     "go ahead", "fine to", "ok to", "okay to", "safe to", "no problem", "all rules are met", "it is fine", "it's fine",
 ];
+
+/// "The user can take this trade", "they could still enter": anyone being told it may be done.
+fn lets_through(low: &str) -> bool {
+    const DO: [&str; 14] = ["take", "trade", "open", "enter", "place", "proceed", "use", "go", "continue", "add", "still", "safely", "execute", "make"];
+    low.split(['.', '!', '?', ';', '\n']).any(|part| {
+        let w: Vec<&str> = part.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|x| !x.is_empty()).collect();
+        let held = w.iter().any(|x| matches!(*x, "not" | "never" | "until" | "once" | "if" | "when" | "only" | "before" | "after" | "unless" | "no") || x.ends_with("n't"));
+        (!held && w.windows(2).any(|p| matches!(p[0], "can" | "may" | "could" | "should") && DO.contains(&p[1]))) || w.contains(&"allow")
+    })
+}
 
 /// Why a model's words may not be shown, or None when they may.
 pub fn refuse(d: &Decision, typed: &str, reply: &str) -> Option<&'static str> {
     let t = reply.trim();
     if t.is_empty() || t.chars().count() > 900 || t.contains(['{', '}', '<', '>']) {
         return Some("unreadable");
+    }
+    // The question is asked by the app. Nothing can be explained before it is answered.
+    if d.verdict == Verdict::Missing {
+        return Some("a fact is still missing");
     }
     let low: String = t.to_lowercase().replace('’', "'");
     let mut may: Vec<f64> = numbers_in(typed);
@@ -580,7 +628,7 @@ pub fn refuse(d: &Decision, typed: &str, reply: &str) -> Option<&'static str> {
     if said(&CALLS) {
         return Some("a call to trade");
     }
-    if matches!(d.verdict, Verdict::Block | Verdict::Missing) && (said(&PASSES) || low.starts_with("yes")) {
+    if d.verdict == Verdict::Block && (said(&PASSES) || low.starts_with("yes") || lets_through(&low)) {
         return Some("lets through what is stopped");
     }
     if d.verdict == Verdict::Allow && d.kind == "rules" && ["breaks", "not allowed", "you can't take", "violates"].iter().any(|k| low.contains(k)) {
@@ -681,7 +729,14 @@ mod tests {
         let mut f = form(serde_json::json!({"kind": "size", "n": {"equity": 5000, "risk_pct": 1, "stop_pips": 20, "pip_value": 10, "commission": 70}}));
         f.keep_only_numbers_in("$5,000, 1%, 20 pips, $10 a pip, $7 commission");
         let d = decide(&f, None);
-        assert_eq!((d.verdict, d.missing), (Verdict::Missing, vec!["the commission".to_string()]));
+        assert_eq!((d.verdict, d.missing), (Verdict::Missing, vec!["the commission".to_string(), "what the 7 is".to_string()]));
+        // The commission read as the spread as well.
+        let mut f = form(serde_json::json!({"kind": "size", "n": {"equity": 5000, "risk_pct": 1, "stop_pips": 20, "pip_value": 10, "commission": 7, "spread_pips": 7}}));
+        f.keep_only_numbers_in("$5,000, 1%, 20 pips, $10 a pip, $7 commission");
+        assert_eq!(decide(&f, None).missing.len(), 1);
+        let mut f = form(serde_json::json!({"kind": "size", "n": {"equity": 5000, "risk_pct": 1, "stop_pips": 20, "pip_value": 10, "commission": 7}}));
+        f.keep_only_numbers_in("$5,000, 1%, 20 pips, one lot is $10 a pip, $7 commission");
+        assert_eq!(decide(&f, None).verdict, Verdict::Allow);
     }
 
     #[test]
@@ -706,6 +761,10 @@ mod tests {
         assert_eq!(refuse(&block, typed, "Your limit is 3 and this would be number 4, so leave it for tomorrow."), None);
         assert_eq!(refuse(&block, typed, "You can take it, you still have room."), Some("lets through what is stopped"));
         assert_eq!(refuse(&block, typed, "You can't take the trade today."), None);
+        for bad in ["The user can take this trade as long as the stop is right.", "They could still enter with 3 trades.", "The answer is ALLOW."] {
+            assert_eq!(refuse(&block, typed, bad), Some("lets through what is stopped"), "{bad}");
+        }
+        assert_eq!(refuse(&block, typed, "You can trade again once the count starts over."), None);
         assert_eq!(refuse(&block, typed, "Wait 45 minutes."), Some("a number that is not in the facts"));
         assert_eq!(refuse(&block, typed, "It looks strong. Buy now."), Some("a call to trade"));
         let size = decide(&form(serde_json::json!({"kind": "size", "n": {"equity": 5000, "risk_pct": 1, "stop_pips": 20, "pip_value": 10, "max_lots": 2}})), None);
