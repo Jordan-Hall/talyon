@@ -2583,7 +2583,8 @@ fun ChartScreen(
     val t = ticket
     if (t != null) {
         ModalBottomSheet(onDismissRequest = { ticket = null }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            // It scrolls itself, above its own buttons.
+            Column(Modifier.fillMaxWidth()) {
                 TicketSheet(session = session, symbol = model.symbol, prefill = t, defaults = tradeDefaults, presetStops = attachProtection, onRiskPctChanged = { prefs.riskPct = it }, onDone = { ticket = null }, onError = onError, onInfo = onInfo)
             }
         }
