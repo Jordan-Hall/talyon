@@ -277,6 +277,13 @@ fun PropGuardSettingsSheet(
     }
 }
 
+/** The ladder's size after a press. One that would leave the market's range changes nothing. */
+internal fun lotsAfter(lots: Double, by: Int, spec: CoreSpec): Double {
+    val step = spec.volumeStep.takeIf { it > 0 } ?: 0.01
+    val next = OrderSize.exact(Math.round((lots + by * step) / step) * step)
+    return if (OrderSize.problem(next, spec) == null) next else if (lots <= 0 && by > 0) spec.volumeMin else lots
+}
+
 /** Limits in money for a firm with no preset. */
 @Composable
 private fun OwnLimitsFields(o: OwnLimits, change: (OwnLimits) -> Unit) {
@@ -421,7 +428,7 @@ fun DomLadderPanel(
         if (mid <= 0.0) emptyList()
         else (-5..5).map { i -> mid + (5 - i) * step }
     }
-    var lots by remember(defaultLots) { mutableDoubleStateOf(defaultLots.coerceAtLeast(spec.volumeMin.coerceAtLeast(0.01))) }
+    var lots by remember(defaultLots) { mutableDoubleStateOf(defaultLots) }
 
     Surface(
         modifier = modifier.width(220.dp),
@@ -437,13 +444,13 @@ fun DomLadderPanel(
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(
-                    onClick = { lots = (lots - spec.volumeStep.coerceAtLeast(0.01)).coerceAtLeast(spec.volumeMin.coerceAtLeast(0.01)) },
+                    onClick = { lots = lotsAfter(lots, -1, spec) },
                     contentPadding = PaddingValues(0.dp),
                     modifier = Modifier.size(28.dp),
                 ) { Text("−") }
-                Text("${String.format(Locale.UK, "%.2f", lots)} lot", style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                Text(if (lots > 0) OrderSize.words(lots) else "Set size", style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
                 OutlinedButton(
-                    onClick = { lots = (lots + spec.volumeStep.coerceAtLeast(0.01)).coerceAtMost(spec.volumeMax.coerceAtLeast(100.0)) },
+                    onClick = { lots = lotsAfter(lots, 1, spec) },
                     contentPadding = PaddingValues(0.dp),
                     modifier = Modifier.size(28.dp),
                 ) { Text("+") }

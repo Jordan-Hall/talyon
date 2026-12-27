@@ -33,8 +33,8 @@ import com.golddesk.mobile.chart.PartialRow
 import com.golddesk.mobile.data.CoreCommands
 import com.golddesk.mobile.data.CoreSession
 import com.golddesk.mobile.data.PartialPointsRequest
-import com.golddesk.mobile.data.CoreSpec
 import com.golddesk.mobile.data.Money
+import com.golddesk.mobile.data.OrderSize
 import com.golddesk.mobile.data.Sizing
 import com.golddesk.mobile.data.TicketRuleLine
 import com.golddesk.mobile.data.TypedNumber
@@ -95,7 +95,7 @@ fun TicketSheet(
     val state = session.state
     // No spec yet means no money per pip: never guess one in dollars. Risk shows as
     // not known and risk sizing waits until the broker has sent the market's details.
-    val spec = state?.specs?.get(symbol) ?: CoreSpec(symbol = symbol, tickValue = 0.0)
+    val spec = state?.specs?.get(symbol) ?: OrderSize.undescribed(symbol)
     val moneyKnown = spec.tickValue > 0
     val ccy = state?.currency.orEmpty()
     val name = rememberMarkets(session).label(symbol)
@@ -127,6 +127,9 @@ fun TicketSheet(
     var riskPct by remember { mutableStateOf(if (spoken) prefill.riskPct?.let { AssistantModels.num(it) }.orEmpty() else defaults.riskPct.toString()) }
     var cashRisk by remember { mutableStateOf(if (spoken) "" else defaults.riskCash.toString()) }
     var lots by remember { mutableStateOf(if (spoken) prefill.lots?.let { AssistantModels.num(it) }.orEmpty() else defaults.lots.toString()) }
+    // A size said aloud was chosen now; one saved before typed sizes were refused may not have been chosen at all.
+    var lotsSet by remember { mutableStateOf(spoken || defaults.lotsSet) }
+    val lotsWere = if (lotsSet) 0.0 else OrderSize.typed(lots).takeIf { OrderSize.mayBeSpoiled(it, state?.specs?.get(symbol)) } ?: 0.0
     val initialEntry = prefill.price ?: if (buy) ask else bid
     var slMode by remember { mutableStateOf(if (spoken) "price" else if (defaults.distanceUnit == "pips") "pips" else "price") }
     var sl by remember { mutableStateOf(if (spoken) prefill.sl?.let { AssistantModels.num(it) }.orEmpty() else if (!presetStops) "" else if (defaults.distanceUnit == "pips") defaults.stopDistance.toString()
@@ -159,11 +162,19 @@ fun TicketSheet(
     val tpPrice = if (tpMode == "pips") Sizing.stopFromPips(spec, entry, TypedNumber.read(tp) ?: 0.0, buy, false) else (TypedNumber.read(tp) ?: 0.0)
     val slPips = if (slPrice > 0 && entry > 0) Sizing.pipsBetween(spec, entry, slPrice) else 0.0
     val tpPips = if (tpPrice > 0 && entry > 0) Sizing.pipsBetween(spec, entry, tpPrice) else 0.0
-    val requestedLots = TypedNumber.read(lots) ?: 0.0
+    val requestedLots = OrderSize.typed(lots)
+    val budget = when (sizeMode) { "percent" -> equity * (TypedNumber.read(riskPct) ?: 0.0) / 100.0; "cash" -> TypedNumber.read(cashRisk) ?: 0.0; else -> 0.0 }
+    // Refused as typed, never moved into the market's range: a price typed here would become the largest order there is.
+    val sizeProblem = when {
+        !sizeByRisk && lotsWere > 0 -> OrderSize.spoiledWords(lotsWere, spec)
+        !sizeByRisk -> OrderSize.problem(requestedLots, spec)
+        sizeMode == "percent" && (TypedNumber.read(riskPct) ?: 0.0) > 100 -> "The most you can risk is 100%"
+        else -> Sizing.cashProblem(budget, slPips, spec, ccy)
+    }
     val volume = when (sizeMode) {
         "percent" -> Sizing.lotsForRisk(equity, TypedNumber.read(riskPct) ?: 0.0, slPips, spec)
         "cash" -> Sizing.lotsForCash(TypedNumber.read(cashRisk) ?: 0.0, slPips, spec)
-        else -> if (requestedLots.isFinite() && requestedLots >= spec.volumeMin) Sizing.roundVolume(spec, requestedLots) else 0.0
+        else -> if (sizeProblem == null) OrderSize.exact(requestedLots) else 0.0
     }
     val riskCash = Sizing.riskCash(spec, volume, entry, slPrice)
     val rewardCash = if (tpPrice > 0) spec.pipValue(volume) * tpPips else 0.0
@@ -201,7 +212,7 @@ fun TicketSheet(
         type == "stop_limit" -> "A stop limit order needs a stop."
         else -> null
     }
-    val canSend = volume > 0 && stopNeeded == null && slOk && tpOk && pendingOk && limitOk && partialProblem == null && !sending && (state?.engine?.armed == true)
+    val canSend = volume > 0 && sizeProblem == null && stopNeeded == null && slOk && tpOk && pendingOk && limitOk && partialProblem == null && !sending && (state?.engine?.armed == true)
 
     // The owner's rule status for this order, read before the tap (debounced; none on an older engine).
     var ruleLines by remember { mutableStateOf<List<TicketRuleLine>>(emptyList()) }
@@ -248,13 +259,15 @@ fun TicketSheet(
             }
         }
         Segments(listOf("lots" to "Lots", "percent" to "Risk %", "cash" to "Risk ${ccy.ifBlank { "money" }}"), sizeMode) { sizeMode = it }
-        OutlinedTextField(value = when (sizeMode) { "percent" -> riskPct; "cash" -> cashRisk; else -> lots },
+        OutlinedTextField(value = when (sizeMode) { "percent" -> riskPct; "cash" -> cashRisk; else -> if (lotsWere > 0) "" else lots },
             onValueChange = { when (sizeMode) {
                 "percent" -> { riskPct = it; TypedNumber.read(it)?.takeIf { v -> v > 0 }?.let(onRiskPctChanged) }
                 "cash" -> cashRisk = it
-                else -> lots = it
+                else -> { lots = it; lotsSet = true }
             } }, label = { Text(when (sizeMode) { "percent" -> "% of equity"; "cash" -> "Risk (${state?.currency.orEmpty()})"; else -> "Lots" }) },
-            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), isError = sizeProblem != null,
+            // Under the box, where it is seen: the rest of the words are further down than a short screen shows.
+            supportingText = sizeProblem?.let { { Text("$it.") } })
         // Both in the same unit: a stop in pips beside a target in price is hard to read.
         Segments(listOf("pips" to "Stop and target in pips", "price" to "As prices"), slMode) { unit ->
             if (unit != slMode) sl = if (unit == "pips") (if (slPips > 0) slPips.toString() else "") else if (slPrice > 0) String.format(Locale.UK, "%.${d}f", slPrice) else ""
@@ -290,11 +303,12 @@ fun TicketSheet(
         Text(
             buildString {
                 append(if (entry > 0) "Entry ${String.format(Locale.UK, "%.${d}f", entry)}, " else "No entry price yet, ")
-                append("${String.format(Locale.UK, "%.2f", volume)} lots")
+                append(if (sizeProblem != null) "no size yet\n$sizeProblem." else OrderSize.words(volume))
                 if (slPrice <= 0) append(if (slOk) "\nNo stop" else "\nThe stop is not a price. Correct it, or clear the box for no stop.") else append("\nStop ${String.format(Locale.UK, "%.${d}f", slPrice)} (${String.format(Locale.UK, "%.1f", slPips)} pips), risk ${if (moneyKnown) Money.format(riskCash, ccy) else "not known yet"}")
                 if (tpPrice > 0) append("\nTarget ${String.format(Locale.UK, "%.${d}f", tpPrice)} (${String.format(Locale.UK, "%.1f", tpPips)} pips), reward ${if (moneyKnown) Money.format(rewardCash, ccy) else "not known yet"}, ${String.format(Locale.UK, "%.1f", rr)} × the risk")
                 stopNeeded?.let { append("\n$it") }
-                if (volume <= 0 && sizeByRisk && stopNeeded == null) append(if (moneyKnown) "\nRisk budget too small for the minimum lot." else "\nWaiting for the broker's details for this market, so sizing by risk is not ready yet. Enter lots instead.")
+                if (!sizeByRisk && sizeProblem == null && !OrderSize.limitsKnown(spec)) append("\n${OrderSize.NOT_KNOWN}")
+                if (volume <= 0 && sizeByRisk && sizeProblem == null && stopNeeded == null) append(if (moneyKnown) "\nEnter how much to risk." else "\nWaiting for the broker's details for this market, so sizing by risk is not ready yet. Enter lots instead.")
                 if (tpPrice <= 0 && !tpOk) append("\nThe target is not a price. Correct it, or clear the box for no target.")
                 if (!slOk && slPrice > 0) append("\nStop must be on the losing side of the entry.")
                 if (!pendingOk && type != "market") append("\n${pendingSideWords(kind)}")
@@ -350,7 +364,7 @@ fun TicketSheet(
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Confirm ${if (buy) "buy" else "sell"} $name") },
-            text = { Text("${String.format(Locale.UK, "%.2f", volume)} lots ${if (type == "market") "at market" else "${type.replace('_', ' ')} at ${String.format(Locale.UK, "%.${d}f", entry)}"}\n${if (slPrice > 0) "Stop ${String.format(Locale.UK, "%.${d}f", slPrice)}" else "No stop"}${if (tpPrice > 0) ", target ${String.format(Locale.UK, "%.${d}f", tpPrice)}" else ", no target"}${if (slPrice > 0) "\nRisk ${if (moneyKnown) Money.format(riskCash, ccy) else "not known yet"}" else ""}") },
+            text = { Text("${OrderSize.words(volume)} ${if (type == "market") "at market" else "${type.replace('_', ' ')} at ${String.format(Locale.UK, "%.${d}f", entry)}"}\n${if (slPrice > 0) "Stop ${String.format(Locale.UK, "%.${d}f", slPrice)}" else "No stop"}${if (tpPrice > 0) ", target ${String.format(Locale.UK, "%.${d}f", tpPrice)}" else ", no target"}${if (slPrice > 0) "\nRisk ${if (moneyKnown) Money.format(riskCash, ccy) else "not known yet"}" else ""}") },
             confirmButton = {
                 Button(onClick = {
                     confirm = false
@@ -361,7 +375,7 @@ fun TicketSheet(
                         // One truth for the outcome: confirmed (with the ticket),
                         // refused (with the reason) or not confirmed yet. Never
                         // "sent" for a trade the broker has not taken.
-                        val what = "${if (buy) "Buy" else "Sell"} $name ${String.format(Locale.UK, "%.2f", volume)} lots"
+                        val what = "${if (buy) "Buy" else "Sell"} $name ${OrderSize.words(volume)}"
                         var answer: com.golddesk.mobile.data.BrokerResult? = null
                         val state = runCatching {
                             val cmd = if (type == "market") CoreCommands.market(symbol, buy, volume, slPrice, tpPrice, orderComment)

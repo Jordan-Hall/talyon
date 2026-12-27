@@ -48,6 +48,12 @@ object TapAgain {
     /** The smallest size the widget sends, and the size it sends when set to less. */
     const val MIN_LOTS = 0.01
 
+    /** The largest size Settings offers for the widget. Anything larger was not chosen there, so it is not trusted at a market's maximum. */
+    private const val MOST_OFFERED = 0.10
+
+    /** The quick-trade settings with the widget's own size. */
+    fun sizedBy(d: com.golddesk.mobile.data.QuickTradeDefaults, lots: Double) = d.copy(mode = "lots", lots = lots, lotsSet = lots <= MOST_OFFERED, lotsWere = 0.0)
+
     fun validLots(v: Double): Double = if (v.isFinite() && v >= MIN_LOTS) Math.round(v * 100) / 100.0 else MIN_LOTS
 
     /**

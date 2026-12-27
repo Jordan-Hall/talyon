@@ -18,7 +18,8 @@ class SizingTest {
         assertEquals(0.0, Sizing.lotsForRisk(10.0, 0.1, 200.0, xau), 0.0)
         assertEquals(0.0, Sizing.lotsForRisk(0.0, 1.0, 20.0, xau), 0.0)
         // clamps to max
-        assertEquals(100.0, Sizing.lotsForRisk(1e9, 5.0, 1.0, xau), 1e-9)
+        assertEquals(0.0, Sizing.lotsForRisk(1e9, 5.0, 1.0, xau), 0.0)
+        assertEquals("The most you can enter is 100 lots", Sizing.cashProblem(5e7, 1.0, xau, "USD")!!.substringAfter(". "))
     }
 
     @Test

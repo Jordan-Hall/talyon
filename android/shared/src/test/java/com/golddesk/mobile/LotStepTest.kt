@@ -77,4 +77,15 @@ class LotStepTest {
         val tinyRisk = QuickTradeDefaults(mode = "percent", riskPct = 0.05)
         assertTrue(!canStep(tinyRisk, -1, 0.01, 0.01, 100.0))
     }
+
+    @Test
+    fun a_press_never_moves_a_size_from_outside_the_range_to_its_end() {
+        val price = QuickTradeDefaults(mode = "lots", lots = 59990.29)
+        assertTrue(!canStep(price, -1, 0.01, 0.01, 100.0))
+        assertTrue(!canStep(price, 1, 0.01, 0.01, 100.0))
+        assertTrue(!canStep(QuickTradeDefaults(mode = "lots", lots = 100.0), 1, 0.01, 0.01, 100.0))
+        // Less must never become more.
+        assertTrue(!canStep(QuickTradeDefaults(mode = "percent", riskPct = 0.03), -1, 0.01, 0.01, 100.0))
+        assertTrue(!canStep(QuickTradeDefaults(mode = "cash", riskCash = 0.5), -1, 0.01, 0.01, 100.0))
+    }
 }
