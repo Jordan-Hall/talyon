@@ -120,13 +120,13 @@ internal fun OnChartList(rows: List<OnChart>, open: Boolean, onOpen: (Boolean) -
 }
 
 /**
- * While you talk to the chart: what has been heard, Cancel to drop it and Stop to send it. It takes the place of the
- * list and of Talk and AI, so nothing lies over it at any text size.
+ * While you talk to the chart: what has been heard, Cancel to drop it and Stop to send it. A row above the chart,
+ * never over it, so no price, level or warning is hidden at any text size.
  */
 @Composable
 internal fun ChartVoiceBar(heard: String, working: Boolean, market: String, onCancel: () -> Unit, onStop: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    Surface(modifier.fillMaxWidth().testTag("chart-voice-banner"), color = scheme.surface, shape = RoundedCornerShape(Radius.control), border = BorderStroke(1.dp, scheme.outline)) {
+    Surface(modifier.fillMaxWidth().testTag("chart-voice-banner"), color = scheme.surfaceVariant) {
         Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when {

@@ -1284,6 +1284,12 @@ fun ChartScreen(
             dismissButton = { TextButton(onClick = { prefs.quickTradeChangeRead(); quickChangeUnread = false }) { Text("Trade without") } },
         )
         if (orderBarPosition == "top") tradeBar()
+        // A row of its own, so the chart moves down for it: over the chart it hid price labels and the X that closes a trade.
+        val micInUse = chartMic.listening || chartMic.working
+        if (micInUse) ChartVoiceBar(
+            heard = chartVoicePartial, working = chartMic.working, market = markets.label(model.symbol),
+            onCancel = { chartVoicePartial = ""; chartMic.cancel() }, onStop = { chartMic.toggle() },
+        )
 
         ChartPanes(split, Modifier.weight(1f).fillMaxWidth(), onResize = { i, f -> split = split.resized(i, f) }) { index, paneModifier ->
             if (index != split.focus) WatchPane(
@@ -1437,8 +1443,7 @@ fun ChartScreen(
                     }
                 }
                 val hasAiLines = model.drawings.any { it.source == "ai" || it.id.startsWith("ai-") }
-                val micInUse = chartMic.listening || chartMic.working
-                // Talk and AI, top right, clear of the price axis. They make way for the bar shown while you talk and for drawing.
+                // Talk and AI, top right, clear of the price axis. They go while you talk, when the bar above has Stop, and while you draw.
                 if (!micInUse && model.tool == null) Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -1562,11 +1567,7 @@ fun ChartScreen(
                             TextButton(onClick = { close(); toolsTab = "View" }) { Text("Chart settings") }
                         },
                     )
-                    if (micInUse) ChartVoiceBar(
-                        heard = chartVoicePartial, working = chartMic.working, market = markets.label(model.symbol),
-                        onCancel = { chartVoicePartial = ""; chartMic.cancel() }, onStop = { chartMic.toggle() },
-                        modifier = Modifier.padding(top = 4.dp),
-                    ) else ChartOnChart(model, parts, onChartRows(
+                    ChartOnChart(model, parts, onChartRows(
                         model, prefs, parts, activePineScripts, failedScripts, compareSymbol, compareFailed,
                         onCompareOff = { compareSymbol = null; prefs.chartCompare = "" },
                         saveBox = ::saveBox, turnOff = ::turnOffStudy,
@@ -1590,7 +1591,7 @@ fun ChartScreen(
                 // once the view is *far* from where it would auto-fit, so a small
                 // nudge does not leave a badge sitting there. (It is also on the
                 // chart menu, top-right, whenever the scale is locked at all.)
-                if (model.state.priceFarFromAuto && !micInUse) {
+                if (model.state.priceFarFromAuto) {
                     Surface(
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
                         shape = RoundedCornerShape(14.dp),
@@ -2635,6 +2636,7 @@ fun ChartScreen(
             digits = model.spec.digits,
             equity = session.state?.equity,
             freeMargin = session.state?.marginFree,
+            priceAgeMs = { if (model.quoteMs > 0) (System.currentTimeMillis() - model.quoteMs).coerceAtLeast(0L) else null },
             initialPrompt = localAiPrompt,
             spokenStart = localAiSpoken,
             onChartActions = ::applyAiActions,
@@ -2706,6 +2708,8 @@ internal fun ChartLocalAiSheet(
     digits: Int,
     equity: Double?,
     freeMargin: Double?,
+    /** How long ago the last price came, as the chart's own badge counts it. Null when only the candles are known. */
+    priceAgeMs: () -> Long? = { null },
     initialPrompt: String? = null,
     spokenStart: Boolean = false,
     onChartActions: ((List<com.golddesk.mobile.engine.EdgeAiEngine.ChartAction>) -> Unit)? = null,
@@ -2740,6 +2744,7 @@ internal fun ChartLocalAiSheet(
                     prompt = q,
                     equity = equity,
                     freeMargin = freeMargin,
+                    priceAgeSec = priceAgeMs()?.div(1_000L),
                 )
             }.onSuccess { v ->
                 verdict = v

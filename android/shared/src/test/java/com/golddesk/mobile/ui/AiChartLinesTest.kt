@@ -57,6 +57,12 @@ class AiChartLinesTest {
         val trend = EdgeAiEngine.plainAnswer("BTCUSD", "M15", bars, "what's the trend", 986_400L)!!.second
         assertTrue(trend, "is up" in trend && "above" in trend && "old" in trend)
         assertEquals(null, EdgeAiEngine.plainAnswer("BTCUSD", "M15", bars, "should I buy now", 900_600L))
+        // The badge's own age wins: a daily candle is still forming twelve hours after the last price.
+        val daily = EdgeAiEngine.plainAnswer("BTCUSD", "D1", bars, "what's the price", 900_600L, priceAgeSec = 43_300L)!!.second
+        assertTrue(daily, "12h old" in daily)
+        // From the candles alone: the last one finished at 900,900.
+        val finished = EdgeAiEngine.plainAnswer("BTCUSD", "M15", bars, "what's the price", 900_900L + 43_300L)!!.second
+        assertTrue(finished, "12h old" in finished)
     }
 
     @Test fun drawingAgainNeverReusesTheIdBeingDeleted() {

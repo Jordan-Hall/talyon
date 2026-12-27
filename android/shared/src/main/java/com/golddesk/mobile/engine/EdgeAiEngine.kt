@@ -532,6 +532,7 @@ object EdgeAiEngine {
         prompt: String = "",
         equity: Double? = null,
         freeMargin: Double? = null,
+        priceAgeSec: Long? = null,
     ): LocalRoutedVerdict {
         val t0 = System.nanoTime()
         val nowSec = System.currentTimeMillis() / 1000L
@@ -540,7 +541,7 @@ object EdgeAiEngine {
         val track = if (tf == "D1" || tf == "W1" || tf == "MN1") "daily" else "intraday"
 
         // Answered from the candles alone, or not answerable here: no model runs and no trade call is made.
-        plainAnswer(sym, tf, bars, prompt, nowSec)?.let { (asked, words) ->
+        plainAnswer(sym, tf, bars, prompt, nowSec, priceAgeSec)?.let { (asked, words) ->
             return LocalRoutedVerdict(
                 symbol = sym, timeframe = tf, track = track, barsUsed = bars.size,
                 latencyMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L),
@@ -802,14 +803,23 @@ object EdgeAiEngine {
 
     private val NEWS_WORDS = Regex("\\b(fed|cpi|eps|fomc|guidance|tariffs?|yields?|inflation|rates?|cfo|earnings|gdp|payrolls?|nfp|sec)\\b", RegexOption.IGNORE_CASE)
 
+    /** "12h", "45m", "90s", as the chart's old-price badge says it. */
+    private fun ageWords(sec: Long): String = when {
+        sec >= 7_200L -> "${sec / 3_600L}h"
+        sec >= 120L -> "${sec / 60L}m"
+        else -> "${sec}s"
+    }
+
     /** Whether an answer is a view on taking a trade, so the BUY, SELL or WAIT heading belongs over it. */
     internal fun isTradeCall(intent: String): Boolean = intent == "why_signal" || intent == "draw_entry"
 
     /** What was asked and the reply, for questions that need no model. Null when the models should answer. */
-    internal fun plainAnswer(sym: String, tf: String, bars: List<BarInput>, prompt: String, nowSec: Long): Pair<String, String>? {
+    internal fun plainAnswer(sym: String, tf: String, bars: List<BarInput>, prompt: String, nowSec: Long, priceAgeSec: Long? = null): Pair<String, String>? {
         val intent = classifyPromptIntent(prompt)
         val levels = computeCausalLevels(bars)
-        val old = if (oldPrices(bars, tf, nowSec) != null) " These prices are old: the market is closed or its prices have stopped." else ""
+        // The last price's own age where it is known; otherwise how long ago the newest candle finished.
+        val age = priceAgeSec ?: bars.lastOrNull()?.let { nowSec - it.time - tfSeconds(tf) } ?: 0L
+        val old = if (age > 60L) " That price is ${ageWords(age)} old: the market is closed or prices have stopped." else ""
         val words = when (intent) {
             "unclear" -> (if (prompt.isBlank()) "I didn't hear a question." else "I can't answer “${prompt.trim().take(80)}”.") +
                 " Try “what's the trend”, “what's the price”, “mark support and resistance” or “what size should I trade”."
