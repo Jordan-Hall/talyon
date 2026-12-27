@@ -23,6 +23,7 @@ import {
 } from "../api/ai";
 import { PaperApi, type PaperAccount } from "../api/paper";
 import { useApp } from "../app/context";
+import { isHouse } from "../brand/house";
 import { navigate } from "../app/router";
 import { Page } from "../ui/ui";
 import { AiRecordCard } from "./ai-record";
@@ -110,7 +111,7 @@ function fmtPrice(v: number): string {
 }
 
 export function AiDeskPage() {
-  const { hub } = useApp();
+  const { brand, hub } = useApp();
   const aiApi = useMemo(() => new AiDeskApi(hub), [hub]);
   const coreApi = useMemo(() => new NexusCoreApi(hub), [hub]);
   const paperApi = useMemo(() => new PaperApi(hub), [hub]);
@@ -574,7 +575,7 @@ export function AiDeskPage() {
         <div className="ai-header">
           <div>
             <p className="ai-muted">
-              Talyon Owned AI v9.2 — Pure-Rust edge System 1 (Nexus v9.2 + Causal MoE Router + Live NexusExit) &amp; local INT8 TradeLM v9.2 RLVR (CTX=256), 100% zero-leakage and $0 offline on web &amp; mobile.
+              This AI runs on your own device and costs nothing to use. None of its models has a proven trading edge, so check every idea yourself.
             </p>
           </div>
           <div className="ai-row">
@@ -590,9 +591,11 @@ export function AiDeskPage() {
             <button type="button" onClick={() => navigate(`/chart?symbol=${encodeURIComponent(symbol)}`)}>
               Open {symbol} chart
             </button>
-            <button type="button" onClick={() => navigate("/benchmarks")}>
-              Live Benchmarks
-            </button>
+            {isHouse(brand) && (
+              <button type="button" onClick={() => navigate("/benchmarks")}>
+                AI benchmarks
+              </button>
+            )}
             <a className="ai-link-btn" href="https://huggingface.co/talyon" target="_blank" rel="noreferrer">
               Open Weights (HF)
             </a>
@@ -1227,7 +1230,7 @@ export function AiDeskPage() {
         <>
         <div className="ai-grid">
           <section className="ai-card">
-            <h3>Cross-Year Verified Strategies (Unseen 2025 + 2026)</h3>
+            <h3>Strategies tested on 2025 and 2026 prices</h3>
             <div className="ai-table-wrap">
               <table className="ai-table">
                 <thead>
@@ -1547,7 +1550,7 @@ export function AiDeskPage() {
               </div>
             </div>
             <p className="ai-muted">
-              100% own weights trained from scratch on GPU (Dory 2.0 GDP + Engram + 4-loop ELR + Stage-3 RLVR + O(T) KV-Cache, CTX=256, 262k zero-leakage traces). Zero external LLM APIs; auto-cached offline in your browser &amp; phone.
+              A small language model that runs on your own device, even offline. It makes mistakes, so check what it says.
             </p>
             <div className="ai-chips">
               {TRADELM_QUICK_PROMPTS.map((qp) => (
