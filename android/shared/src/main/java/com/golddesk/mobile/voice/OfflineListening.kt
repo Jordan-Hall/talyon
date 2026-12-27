@@ -74,7 +74,7 @@ class OfflineListening private constructor(context: Context, private val hubBase
     private var recognizer: OfflineRecognizer? = null
     private var job: Job? = null
     @Volatile private var stopRequested = false
-    /** The last recording ended because nothing like speech came within 5 s. */
+    /** Nothing like speech was in the last recording, whether it ran out of time or was stopped by hand. */
     @Volatile private var heardNothing = false
 
     /** True while the mic is open. */
@@ -143,7 +143,7 @@ class OfflineListening private constructor(context: Context, private val hubBase
                 end.feed(chunk, n)
                 levelNow.value = smoother.next(MicLevel.fromPcm(chunk, n))
             }
-            heardNothing = end.state == EndOfSpeech.State.NO_SPEECH
+            heardNothing = !end.heardSpeech
             pcm
         } finally {
             clearLevel()

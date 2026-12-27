@@ -1436,42 +1436,10 @@ fun ChartScreen(
                         }
                     }
                 }
-                // Live voice capture banner directly over the chart while press-and-talk is listening.
-                if (chartMic.listening || chartMic.working) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                        shape = RoundedCornerShape(999.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
-                        shadowElevation = 4.dp,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 46.dp, start = 12.dp, end = axisInset)
-                            .testTag("chart-voice-banner"),
-                    ) {
-                        Row(
-                            Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(Icons.Filled.Mic, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                            Text(
-                                text = when {
-                                    chartMic.working -> "Working out what you said…"
-                                    chartVoicePartial.isNotBlank() -> chartVoicePartial
-                                    else -> "Listening… ask about ${markets.label(model.symbol)}"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            TextButton(onClick = { chartMic.toggle() }) { Text("Done") }
-                        }
-                    }
-                }
                 val hasAiLines = model.drawings.any { it.source == "ai" || it.id.startsWith("ai-") }
-                // Press-and-talk + fast on-device AI trigger anchored top-right clear of the price axis and bottom trade bar.
-                Row(
+                val micInUse = chartMic.listening || chartMic.working
+                // Talk and AI, top right, clear of the price axis. They make way for the bar shown while you talk and for drawing.
+                if (!micInUse && model.tool == null) Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 6.dp, end = axisInset),
@@ -1509,7 +1477,7 @@ fun ChartScreen(
                         Surface(
                             onClick = { chartMic.toggle() },
                             shape = RoundedCornerShape(999.dp),
-                            color = if (chartMic.listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.primary,
                             shadowElevation = 3.dp,
                             modifier = Modifier.testTag("chart-talk-ai-button"),
                         ) {
@@ -1519,15 +1487,15 @@ fun ChartScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Icon(
-                                    if (chartMic.listening) Icons.Filled.Stop else Icons.Filled.Mic,
-                                    contentDescription = if (chartMic.listening) "Stop talking to AI" else "Press and talk to AI",
-                                    tint = if (chartMic.listening) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
+                                    Icons.Filled.Mic,
+                                    contentDescription = "Press and talk to AI",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
-                                    if (chartMic.listening) "Stop" else "Talk",
+                                    "Talk",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = if (chartMic.listening) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
+                                    color = MaterialTheme.colorScheme.onPrimary,
                                 )
                             }
                         }
@@ -1594,7 +1562,11 @@ fun ChartScreen(
                             TextButton(onClick = { close(); toolsTab = "View" }) { Text("Chart settings") }
                         },
                     )
-                    ChartOnChart(model, parts, onChartRows(
+                    if (micInUse) ChartVoiceBar(
+                        heard = chartVoicePartial, working = chartMic.working, market = markets.label(model.symbol),
+                        onCancel = { chartVoicePartial = ""; chartMic.cancel() }, onStop = { chartMic.toggle() },
+                        modifier = Modifier.padding(top = 4.dp),
+                    ) else ChartOnChart(model, parts, onChartRows(
                         model, prefs, parts, activePineScripts, failedScripts, compareSymbol, compareFailed,
                         onCompareOff = { compareSymbol = null; prefs.chartCompare = "" },
                         saveBox = ::saveBox, turnOff = ::turnOffStudy,
@@ -1618,14 +1590,14 @@ fun ChartScreen(
                 // once the view is *far* from where it would auto-fit, so a small
                 // nudge does not leave a badge sitting there. (It is also on the
                 // chart menu, top-right, whenever the scale is locked at all.)
-                if (model.state.priceFarFromAuto) {
+                if (model.state.priceFarFromAuto && !micInUse) {
                     Surface(
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
                         shape = RoundedCornerShape(14.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(end = axisInset, top = 8.dp)
+                            .padding(end = axisInset, top = 48.dp) // under Talk and AI
                             .clip(RoundedCornerShape(14.dp))
                             .clickable(onClickLabel = "Auto fit price scale") { model.state.unlockPrice(); model.touch() },
                     ) {
@@ -2744,7 +2716,7 @@ internal fun ChartLocalAiSheet(
     val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf("") }
     var lastQuestion by remember(initialPrompt) { mutableStateOf(initialPrompt?.trim().orEmpty()) }
-    var busy by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var verdict by remember { mutableStateOf<com.golddesk.mobile.engine.EdgeAiEngine.LocalRoutedVerdict?>(null) }
     var speakReplies by remember { mutableStateOf(true) }
@@ -2752,10 +2724,13 @@ internal fun ChartLocalAiSheet(
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { speaker.shutdown() } }
 
     fun runLocal(q: String, speakOut: Boolean) {
+        // Nothing asked, nothing answered.
+        if (q.isBlank()) return
         scope.launch {
             busy = true
             error = null
-            if (q.isNotBlank()) lastQuestion = q
+            lastQuestion = q
+            verdict = null
             runCatching {
                 com.golddesk.mobile.engine.EdgeAiEngine.routeOnDevice(
                     context = ctx,
@@ -2771,9 +2746,9 @@ internal fun ChartLocalAiSheet(
                 if (v.chartActions.isNotEmpty()) {
                     onChartActions?.invoke(v.chartActions)
                 }
-                if (speakOut && speakReplies && speaker.ready) {
+                if (speakOut && speakReplies && speaker.ready && v.intent != "unclear") {
                     val spokenText = com.golddesk.mobile.voice.SpeechText.speakable(
-                        if (v.action == "WAIT") v.answer else "${v.action} on ${v.symbol} at ${(v.confidence * 100).toInt()} percent. ${v.answer}"
+                        if (v.action == "WAIT" || !com.golddesk.mobile.engine.EdgeAiEngine.isTradeCall(v.intent)) v.answer else "${v.action} on ${v.symbol} at ${(v.confidence * 100).toInt()} percent. ${v.answer}"
                     )
                     speaker.speak(spokenText)
                 }
@@ -2791,7 +2766,9 @@ internal fun ChartLocalAiSheet(
         onProblem = { error = it },
     )
 
-    LaunchedEffect(symbol, timeframe, bars.size, initialPrompt) {
+    // Once per question. It used to run again on every new candle and put this answer back over a later one.
+    LaunchedEffect(symbol, timeframe, initialPrompt) {
+        verdict = null
         runLocal(initialPrompt?.trim().orEmpty(), speakOut = spokenStart)
     }
 
@@ -2867,8 +2844,14 @@ internal fun ChartLocalAiSheet(
             if (sheetMic.panel.covers) {
                 ListeningPanel(sheetMic, tag = "chart-ai")
             }
+            if (!busy && verdict == null && error == null && !sheetMic.panel.covers) {
+                Text(
+                    "Ask about the trend, the price, support and resistance, or how much to risk on $symbol.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("chart-ai-empty"),
+                )
+            }
             if (busy && verdict == null) {
-                Text("Running local Nexus-MoE & Margin Shield…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Working it out…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             error?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -2886,17 +2869,15 @@ internal fun ChartLocalAiSheet(
                 }
                 Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        // A heading of WAIT over a price or a size would read as advice nobody asked for.
+                        if (com.golddesk.mobile.engine.EdgeAiEngine.isTradeCall(v.intent)) {
                             Text(if (v.action == "WAIT") glyph else "$glyph · ${(v.confidence * 100).toInt()}%", style = MaterialTheme.typography.titleMedium, color = actionColor)
-                            Text("On-device · ${v.latencyMs} ms", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Margin: ${v.marginNote}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text("Expert: ${v.primaryExpert} · Track: ${v.track}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Margin Shield: ${v.marginStatus} — ${v.marginNote}", style = MaterialTheme.typography.bodySmall)
-                        Text("Macro ${v.macroLabel} · Tilt ${v.tiltLabel} · Tail ${v.tailLabel} · Exec ${v.execLabel}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         v.newsLabel?.let {
                             Text("NewsPulse v2: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         }
-                        if (v.entry != null && v.stopLoss != null && v.takeProfit != null) {
+                        if (com.golddesk.mobile.engine.EdgeAiEngine.isTradeCall(v.intent) && v.entry != null && v.stopLoss != null && v.takeProfit != null) {
                             Text(
                                 String.format(Locale.US, "Entry %,.${digits}f · SL %,.${digits}f · TP %,.${digits}f (1.8R)", v.entry, v.stopLoss, v.takeProfit),
                                 style = MaterialTheme.typography.labelMedium,
@@ -2934,7 +2915,7 @@ internal fun ChartLocalAiSheet(
                         prompt = ""
                         runLocal(q, speakOut = false)
                     },
-                    enabled = !busy,
+                    enabled = !busy && prompt.isNotBlank(),
                 ) { Text("Ask") }
             }
             Text(

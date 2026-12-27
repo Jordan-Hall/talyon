@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.FilterChip
@@ -113,6 +114,33 @@ internal fun OnChartList(rows: List<OnChart>, open: Boolean, onOpen: (Boolean) -
                     }
                 }
                 TextButton(onClick = onAdd, modifier = Modifier.heightIn(min = MinTap)) { Text("+ Add a script or study") }
+            }
+        }
+    }
+}
+
+/**
+ * While you talk to the chart: what has been heard, Cancel to drop it and Stop to send it. It takes the place of the
+ * list and of Talk and AI, so nothing lies over it at any text size.
+ */
+@Composable
+internal fun ChartVoiceBar(heard: String, working: Boolean, market: String, onCancel: () -> Unit, onStop: () -> Unit, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(modifier.fillMaxWidth().testTag("chart-voice-banner"), color = scheme.surface, shape = RoundedCornerShape(Radius.control), border = BorderStroke(1.dp, scheme.outline)) {
+        Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when {
+                    working -> "Working out what you said…"
+                    heard.isNotBlank() -> heard
+                    else -> "Listening. Ask about $market"
+                },
+                style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+            )
+            TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = MinTap).testTag("chart-voice-cancel")) { Text("Cancel") }
+            if (!working) TextButton(onClick = onStop, modifier = Modifier.heightIn(min = MinTap).testTag("chart-voice-stop")) {
+                Icon(Icons.Filled.Stop, null, tint = scheme.error)
+                Text("Stop", color = scheme.error)
             }
         }
     }
