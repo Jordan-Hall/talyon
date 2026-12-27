@@ -13,6 +13,7 @@ class AiChartLinesTest {
     @Test fun wholeWordsDecideWhatWasAsked() {
         val expected = mapOf(
             "Can we draw a line where you think I should go into on the trade?" to "draw_entry",
+            "Where should I buy gold?" to "draw_entry",
             "Plot my entry" to "draw_entry",
             "Is there a clear entry on the chart?" to "draw_entry",
             "How is the market looking?" to "why_signal",
@@ -39,7 +40,21 @@ class AiChartLinesTest {
         assertFalse(btc.id == gold.id)
     }
 
-    @Test fun brokenModelTextIsNotShown() {
-        assertFalse(EdgeAiEngine.isCoherentLmReply("al zero exit"))
+    private fun candles(n: Int, lastOpen: Long) =
+        (0 until n).map { EdgeAiEngine.BarInput(lastOpen - (n - 1 - it) * 900L, 1.0, 1.1, 0.9, 1.0, 5.0) }
+
+    @Test fun theCandleStillBeingDrawnIsNotGivenToTheModels() {
+        assertEquals(69, EdgeAiEngine.closedBars(candles(70, 900_000L), "M15", 900_020L).size)
+        assertEquals(70, EdgeAiEngine.closedBars(candles(70, 900_000L), "M15", 900_900L).size)
+    }
+
+    @Test fun oldCandlesStopATradeCall() {
+        assertEquals(null, EdgeAiEngine.oldPrices(candles(70, 900_000L), "M15", 900_600L))
+        assertTrue(EdgeAiEngine.oldPrices(candles(70, 900_000L), "M15", 986_400L) != null)
+    }
+
+    @Test fun aVerySmallPriceKeepsItsFigures() {
+        assertEquals("0.00001234", EdgeAiEngine.fmtLevel(0.00001234))
+        assertEquals("157.123", EdgeAiEngine.fmtLevel(157.123))
     }
 }

@@ -35,7 +35,7 @@ export function cleanBars(bars: readonly Bar[]): Bar[] {
     if (time <= 0 || prices.some((p) => !Number.isFinite(p) || p <= 0)) continue;
     const high = Math.max(...prices);
     const low = Math.min(...prices);
-    byTime.set(time, { time, open: b.open, high, low, close: b.close });
+    byTime.set(time, { time, open: b.open, high, low, close: b.close, ...(b.volume === undefined ? {} : { volume: b.volume }) });
   }
   return [...byTime.values()].sort((a, b) => a.time - b.time);
 }

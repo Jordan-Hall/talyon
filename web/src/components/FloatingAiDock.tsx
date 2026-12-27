@@ -229,7 +229,9 @@ export function FloatingAiDock({ route }: { route: Route }) {
           setHistory((prev) => [{ id: Date.now(), prompt: opts.prompt!.trim(), response: res }, ...prev].slice(0, 6));
         }
         if (opts.spoken && speakReplies && ttsSupported) {
-          const spokenVerdict = `${res.action} on ${res.symbol} at ${Math.round(res.confidence * 100)} percent. ${res.answer || res.explanation}`;
+          const spokenVerdict = res.action === "WAIT"
+            ? res.answer || res.explanation
+            : `${res.action} on ${res.symbol} at ${Math.round(res.confidence * 100)} percent. ${res.answer || res.explanation}`;
           speakVoiceReply(spokenVerdict);
         }
       } catch (e) {
@@ -593,7 +595,7 @@ export function FloatingAiDock({ route }: { route: Route }) {
                 <section className="ai-verdict-card" aria-label="Routed AI verdict">
                   <div className="ai-verdict-top">
                     <span className={actionClass(latest.action)}>
-                      {actionGlyph(latest.action)} · {Math.round(latest.confidence * 100)}%
+                      {actionGlyph(latest.action)}{latest.action === "WAIT" ? "" : ` · ${Math.round(latest.confidence * 100)}%`}
                     </span>
                     <span className="ai-meta-line">
                       {latest.source === "on-device-wasm" ? "On-device Local" : "Hub Route"} · {latest.latency_ms} ms

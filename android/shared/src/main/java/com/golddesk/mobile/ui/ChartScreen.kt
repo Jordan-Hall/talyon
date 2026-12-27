@@ -2773,7 +2773,7 @@ internal fun ChartLocalAiSheet(
                 }
                 if (speakOut && speakReplies && speaker.ready) {
                     val spokenText = com.golddesk.mobile.voice.SpeechText.speakable(
-                        "${v.action} on ${v.symbol} at ${(v.confidence * 100).toInt()} percent. ${v.answer}"
+                        if (v.action == "WAIT") v.answer else "${v.action} on ${v.symbol} at ${(v.confidence * 100).toInt()} percent. ${v.answer}"
                     )
                     speaker.speak(spokenText)
                 }
@@ -2887,7 +2887,7 @@ internal fun ChartLocalAiSheet(
                 Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("$glyph · ${(v.confidence * 100).toInt()}%", style = MaterialTheme.typography.titleMedium, color = actionColor)
+                            Text(if (v.action == "WAIT") glyph else "$glyph · ${(v.confidence * 100).toInt()}%", style = MaterialTheme.typography.titleMedium, color = actionColor)
                             Text("On-device · ${v.latencyMs} ms", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text("Expert: ${v.primaryExpert} · Track: ${v.track}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2898,7 +2898,7 @@ internal fun ChartLocalAiSheet(
                         }
                         if (v.entry != null && v.stopLoss != null && v.takeProfit != null) {
                             Text(
-                                String.format(Locale.US, "Entry %,.${digits}f · SL %,.${digits}f · TP %,.${digits}f (1.75R)", v.entry, v.stopLoss, v.takeProfit),
+                                String.format(Locale.US, "Entry %,.${digits}f · SL %,.${digits}f · TP %,.${digits}f (1.8R)", v.entry, v.stopLoss, v.takeProfit),
                                 style = MaterialTheme.typography.labelMedium,
                             )
                         }

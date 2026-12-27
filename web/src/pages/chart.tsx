@@ -696,7 +696,7 @@ export function ChartPage() {
         high: b.high,
         low: b.low,
         close: b.close,
-        volume: 0,
+        volume: b.volume ?? 0,
       })),
     });
   }, [symbol, timeframe, bars]);

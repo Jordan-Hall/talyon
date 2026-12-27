@@ -13,10 +13,8 @@ import {
 import type { Hub } from "../api/hub";
 import {
   bootEdgeAi,
-  chatTradeLmOnDevice,
   decideV9BarsOnDevice,
   edgeAiStatus,
-  evaluateExecCostOnDevice,
   evaluateMacroRegimeOnDevice,
   evaluateTailRiskOnDevice,
   evaluateTiltOnDevice,
@@ -167,15 +165,37 @@ export function normalizeTfAndTrack(timeframe?: string, prompt = ""): { tf: stri
   if (pick === "W1" || pick === "WEEKLY") return { tf: "W1", track: "daily" };
   if (pick === "H4" || pick === "4H") return { tf: "H4", track: "intraday" };
   if (pick === "H1" || pick === "1H") return { tf: "H1", track: "intraday" };
+  if (pick === "M30" || pick === "30M") return { tf: "M30", track: "intraday" };
   if (pick === "M5" || pick === "5M") return { tf: "M5", track: "intraday" };
   if (pick === "M1" || pick === "1M") return { tf: "M1", track: "intraday" };
   return { tf: "M15", track: "intraday" };
 }
 
+const TF_SECONDS: Record<string, number> = {
+  M1: 60, M5: 300, M15: 900, M30: 1_800, H1: 3_600, H4: 14_400, D1: 86_400, W1: 604_800,
+};
+
+/** The finished candles. Feeds end with the one still being drawn; the models learned from finished ones. */
+export function closedBars(bars: EdgeAiBar[], tf: string, nowMs = Date.now()): EdgeAiBar[] {
+  const last = bars[bars.length - 1];
+  return last && last.time + (TF_SECONDS[tf] ?? 900) > nowMs / 1000 ? bars.slice(0, -1) : bars;
+}
+
+/** Why no trade can be called on these candles now, if it cannot (the hub's `no_price_now`). */
+export function oldPrices(bars: EdgeAiBar[], tf: string, nowMs = Date.now()): string | null {
+  const last = bars[bars.length - 1];
+  if (!last) return null;
+  const secs = TF_SECONDS[tf] ?? 900;
+  const grace = Math.min(21_600, Math.max(1_800, 2 * secs));
+  return nowMs / 1000 - last.time > secs + grace
+    ? "The newest candle is old, so the market is closed or its prices have stopped."
+    : null;
+}
+
 export function looksLikeHeadline(text: string): boolean {
   const trimmed = text.trim();
   if (trimmed.length < 24) return false;
-  return /\b(fed|cpi|eps|fomc|guidance|tariff|yield|inflation|rate|cfo|earnings|gdp|payroll|nfp|sec)\b/i.test(trimmed);
+  return /\b(fed|cpi|eps|fomc|guidance|tariffs?|yields?|inflation|rates?|cfo|earnings|gdp|payrolls?|nfp|sec)\b/i.test(trimmed);
 }
 
 /** Classify user prompt into one of 5 actionable trading intents so every question gets a tailored answer. */
@@ -185,37 +205,17 @@ export function classifyAiIntent(prompt: string): AiPromptIntent {
   if (/\b(clear|remove|delete|erase|hide|wipe)\b/.test(p) && /\b(line|lines|drawing|drawings|level|levels|zone|zones|ai|clear\s+(?:the\s+|my\s+)?chart)\b/.test(p)) {
     return "clear_drawings";
   }
-  if (/\b(support|resistance|s&r|s\/r|supply|demand|fvg|key\s+zones?|key\s+levels?|swing\s+high|swing\s+low)\b/.test(p)) {
+  if (/\b(supports?|resistances?|s&r|s\/r|supply|demand|fvgs?|key\s+zones?|key\s+levels?|swing\s+highs?|swing\s+lows?)\b/.test(p)) {
     return "support_resistance";
   }
   if (/\b(draw|mark|plot|put\s+a\s+line|add\s+a\s+line)\b/.test(p)) return "draw_entry";
   if (/\b(lot|lots|size|sizing|position\s+size|how\s+much|margin|leverage|risk\s+per\s+trade|tilt)\b/.test(p)) {
     return "sizing_risk";
   }
-  if (/\b(draw|mark|plot|put\s+a\s+line|add\s+a\s+line|where\b.*\b(enter|go\s+in|entry|buy|sell|trade|get\s+in)|entry|trigger|stop[\s-]?loss|take[\s-]?profit|\bsl\b|\btp\b|trade\s+plan|levels?)\b/.test(p)) {
+  if (/\b(draw|mark|plot|put\s+a\s+line|add\s+a\s+line|where\b.*\b(enter|go\s+in|entry|buy|sell|trade|get\s+in)|go\s+into|go\s+in|get\s+in|entry|entries|triggers?|stop[\s-]?loss|take[\s-]?profit|\bsl\b|\btp\b|trade\s+plan|levels?)\b/.test(p)) {
     return "draw_entry";
   }
   return "why_signal";
-}
-
-/** Reject broken tiny-BPE output (e.g. "al zero exit") so garbled LLM tokens are never shown or spoken. */
-export function isCoherentLmReply(reply: string | null | undefined): boolean {
-  const clean = (reply ?? "").trim();
-  if (clean.length < 32) return false;
-  if (/##|<\|/.test(clean)) return false;
-  const words = clean.split(/\s+/).filter(Boolean);
-  if (words.length < 6) return false;
-  const realWords = words.filter((w) => /[a-zA-Z]{3,}/.test(w));
-  if (realWords.length < 5) return false;
-  // Reject broken leading subword fragments like "al zero exit"
-  if (/^[a-z]{1,2}\s+[a-z]/.test(clean) && !/^(a|i|we|if|on|at|in|no|so|to|do|it|is|be)\b/i.test(clean)) {
-    return false;
-  }
-  // Reject repetitive looping tokens
-  const lower = words.map((w) => w.toLowerCase().replace(/[^a-z0-9]/g, "")).filter(Boolean);
-  const uniqRatio = new Set(lower).size / Math.max(1, lower.length);
-  if (uniqRatio < 0.45) return false;
-  return true;
 }
 
 export interface CausalChartLevels {
@@ -236,11 +236,13 @@ export interface CausalChartLevels {
   shortTp2: number;
 }
 
-function fmtPrice(v: number): string {
+export function fmtPrice(v: number): string {
   if (!Number.isFinite(v) || v <= 0) return "—";
   if (v >= 1000) return v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if (v >= 20) return v.toFixed(3);
-  return v.toFixed(5);
+  if (v >= 0.01) return v.toFixed(5);
+  // A coin at 0.00001234 keeps four figures, or its entry and stop read the same.
+  return v.toFixed(Math.min(15, Math.max(5, 3 - Math.floor(Math.log10(v)))));
 }
 
 /** Strictly causal structural levels computed from the live chart candles (no future leakage). */
@@ -333,6 +335,14 @@ export function computeLocalMarginGuard(params: {
   const mult = Math.max(0.15, Math.min(1.25, (params.tiltSizeMult ?? 1) * (params.macroHeatMult ?? 1) * (params.tailHeatScale ?? 1)));
   const maxSafe = Math.round(baseCap * mult * 100) / 100;
 
+  if ((params.tiltSizeMult ?? 1) <= 0) {
+    return {
+      status: "BLOCKED",
+      headroom_pct: headroom === null ? null : Math.round(headroom * 10) / 10,
+      max_safe_risk_pct: 0,
+      note: "Recent losses look like revenge trading. Take a break before any new trade.",
+    };
+  }
   if (headroom !== null) {
     const hrRounded = Math.round(headroom * 10) / 10;
     if (headroom < 35) {
@@ -348,7 +358,7 @@ export function computeLocalMarginGuard(params: {
         status: "CAUTION",
         headroom_pct: hrRounded,
         max_safe_risk_pct: maxSafe,
-        note: `Margin headroom ${hrRounded.toFixed(1)}%. Cap risk at ${maxSafe.toFixed(2)}% per trade under current regime.`,
+        note: `Margin headroom ${hrRounded.toFixed(1)}%. Cap risk at ${maxSafe.toFixed(2)}% per trade.`,
       };
     }
     return {
@@ -364,7 +374,7 @@ export function computeLocalMarginGuard(params: {
       status: "CAUTION",
       headroom_pct: null,
       max_safe_risk_pct: maxSafe,
-      note: `Requested ${reqRisk.toFixed(2)}% exceeds regime-adjusted safe cap (${maxSafe.toFixed(2)}%).`,
+      note: `Requested ${reqRisk.toFixed(2)}% exceeds the safe cap (${maxSafe.toFixed(2)}%).`,
     };
   }
   return {
@@ -374,6 +384,9 @@ export function computeLocalMarginGuard(params: {
     note: `Pre-trade Margin Shield active. Safe risk cap: ${maxSafe.toFixed(2)}%.`,
   };
 }
+
+/** Said with every risk figure: neither the person's own cap nor their broker's smallest trade is known here. */
+const SIZE_NOTE = " If your own limit is lower, use that. If your broker's smallest lot would risk more, skip the trade.";
 
 let prewarmTask: Promise<EdgeAiBootReport | null> | null = null;
 let cachedVersion = "talyon-ai-v9.2";
@@ -447,7 +460,9 @@ export async function runOnDeviceRoute(input: {
   const hourUtc = new Date().getUTCHours() + new Date().getUTCMinutes() / 60;
   const headline = input.headline?.trim() || (looksLikeHeadline(input.prompt) ? input.prompt.trim() : undefined);
 
-  const [macro, tilt, tail, exec, news] = await Promise.all([
+  // No live VIX, yields or spread reach the browser: these are ordinary values that keep the risk
+  // cap steady. They describe no real day, so they are never shown as a reading.
+  const [macro, tilt, tail, news] = await Promise.all([
     evaluateMacroRegimeOnDevice({
       vix_level: 17,
       vix_z60: 0,
@@ -477,16 +492,7 @@ export async function runOnDeviceRoute(input: {
       vix_level: 17,
       vix_chg5: 0,
       yield_curve_10y2y: 0.25,
-      dd20_pct: Math.max(0, input.account?.dailyDdPct ?? 0),
-    }).catch(() => null),
-    evaluateExecCostOnDevice({
-      hour_utc: hourUtc,
-      spread_to_atr: 0.08,
-      bar_range_z: 0,
-      vol_z: 0,
-      tick_rate_z: 0,
-      spread_z: 0,
-      h1_range_z: 0,
+      dd20_pct: 0, // The S&P 500's fall from its 20-day high, not the person's own loss.
     }).catch(() => null),
     headline ? scoreNewsPulseOnDevice(headline).catch(() => null) : Promise.resolve(null),
   ]);
@@ -503,21 +509,22 @@ export async function runOnDeviceRoute(input: {
 
   let action: "BUY" | "SELL" | "WAIT" = "WAIT";
   let probs: [number, number, number] = [0.25, 0.25, 0.5];
-  let confidence = 0.5;
+  let confidence = 0;
   let primaryExpert = st?.router?.loaded ? "nexus_router_on_device" : "trade_lm_edge";
-  let regimeLabel = macro?.regime ?? "balanced";
+  let regimeLabel = "balanced";
   let exitMode = "hybrid_structure";
   let riskMult = macro?.heat_multiplier ?? 1.0;
   let abstainWeight = 0.0;
   let localAtr = 0.0;
   const specialists: RoutedAiResponse["specialists"] = [];
 
-  if (input.bars && input.bars.length >= 60) {
+  const closed = closedBars(input.bars ?? [], input.tf);
+  if (closed.length >= 60) {
     const [v9, routedRaw] = await Promise.all([
-      decideV9BarsOnDevice({ symbol: input.symbol, bars: input.bars, track: input.track }).catch(() => null),
+      decideV9BarsOnDevice({ symbol: input.symbol, bars: closed, track: input.track }).catch(() => null),
       routeDecideOnDevice({
         symbol: input.symbol,
-        bars: input.bars,
+        bars: closed,
         context: { equity: input.account?.equity ?? 10_000, lot_step: 0.01 },
       }).catch(() => null),
     ]);
@@ -543,7 +550,7 @@ export async function runOnDeviceRoute(input: {
     if (routed?.primary_expert === "abstain_cash" && (routed.abstain_weight ?? 0) >= 0.55) {
       action = "WAIT";
       probs = routed.probs ?? probs;
-      confidence = routed.confidence ?? 0.6;
+      confidence = routed.confidence ?? 0;
       primaryExpert = "abstain_cash";
     } else if (v9) {
       action = v9.action;
@@ -553,14 +560,23 @@ export async function runOnDeviceRoute(input: {
     } else if (routed?.action) {
       action = (routed.action === "BUY" || routed.action === "SELL" ? routed.action : "WAIT");
       probs = routed.probs ?? probs;
-      confidence = routed.confidence ?? 0.5;
+      confidence = routed.confidence ?? 0;
       primaryExpert = routed.primary_expert ?? primaryExpert;
     }
   }
 
-  if (marginGuard.status === "BLOCKED" || tilt?.level?.toLowerCase() === "block") {
-    action = "WAIT";
-  }
+  const held = oldPrices(input.bars ?? [], input.tf) ?? (marginGuard.status === "BLOCKED" ? marginGuard.note : null);
+  const noView =
+    closed.length < 60
+      ? `I have only ${closed.length} finished candles and need 60 to judge it.`
+      : primaryExpert === "abstain_cash"
+        ? (specialists ?? []).some((s) => s.available && s.expert_name !== "abstain_cash")
+          ? "conditions are too poor for the tested models to call a direction."
+          : "there is no tested model for this market, so I can't call a direction."
+        : confidence <= 0
+          ? "the models could not run, so I can't call a direction."
+          : null;
+  if (held || noView) action = "WAIT";
 
   const lastBar = input.bars && input.bars.length > 0 ? input.bars[input.bars.length - 1] : null;
   const causal = input.bars ? computeCausalChartLevels(input.bars, localAtr) : null;
@@ -580,7 +596,7 @@ export async function runOnDeviceRoute(input: {
 
   if (intent === "clear_drawings") {
     chartActions.push({ type: "clear_ai_drawings" });
-  } else if (intent === "draw_entry" && causal) {
+  } else if (intent === "draw_entry" && causal && !held) {
     chartActions.push({ type: "clear_ai_drawings" });
     if (action === "BUY" || action === "SELL") {
       const stopDist = causal.atr14 * 1.25;
@@ -632,13 +648,14 @@ export async function runOnDeviceRoute(input: {
   const sellPct = Math.round((probs[1] ?? 0.25) * 100);
   const flatPct = Math.round((probs[2] ?? 0.5) * 100);
   const confPct = Math.round(confidence * 100);
-  const execStyle = exec?.style ?? "normal";
-  const macroRegime = macro?.regime ?? "balanced";
+  const waitWhy = noView ? `: ${noView.replace(/\.$/, "")}` : ` (Buy ${buyPct}% / Sell ${sellPct}% / Flat ${flatPct}%)`;
   const trendDir = causal ? (causal.lastClose >= causal.ema20 ? "above" : "below") : "near";
 
   let groundedAnswer: string;
   if (intent === "clear_drawings") {
     groundedAnswer = `Cleared all AI lines from your ${input.symbol} ${input.tf} chart.`;
+  } else if (held && (intent === "draw_entry" || intent === "why_signal")) {
+    groundedAnswer = `WAIT on ${input.symbol} ${input.tf}. ${held}${intent === "draw_entry" ? " I have not drawn an entry." : ""}`;
   } else if (intent === "draw_entry" && causal) {
     if (action === "BUY" || action === "SELL") {
       const stopDist = causal.atr14 * 1.25;
@@ -647,7 +664,7 @@ export async function runOnDeviceRoute(input: {
       const tp2 = action === "BUY" ? causal.lastClose + stopDist * 2.5 : causal.lastClose - stopDist * 2.5;
       groundedAnswer = `Drawn ${action} plan on ${input.symbol} ${input.tf}: Entry ${fmtPrice(causal.lastClose)}, SL ${fmtPrice(sl)} (1.25×ATR), TP1 ${fmtPrice(tp1)} (1.8R), TP2 ${fmtPrice(tp2)} (2.5R). Signal confidence is ${confPct}% via ${primaryExpert} with ${marginGuard.status} Margin Shield.`;
     } else {
-      groundedAnswer = `Drawn conditional triggers on ${input.symbol} ${input.tf}. Current signal is WAIT (${confPct}% · Buy ${buyPct}% / Sell ${sellPct}% / Flat ${flatPct}%, ExecCost ${execStyle}). Watch Long breakout above ${fmtPrice(causal.longEntry)} (SL ${fmtPrice(causal.longSl)} · TP ${fmtPrice(causal.longTp1)}) or Short breakdown below ${fmtPrice(causal.shortEntry)} (SL ${fmtPrice(causal.shortSl)} · TP ${fmtPrice(causal.shortTp1)}).`;
+      groundedAnswer = `Drawn conditional triggers on ${input.symbol} ${input.tf}. Current signal is WAIT${waitWhy}. Watch Long breakout above ${fmtPrice(causal.longEntry)} (SL ${fmtPrice(causal.longSl)} · TP ${fmtPrice(causal.longTp1)}) or Short breakdown below ${fmtPrice(causal.shortEntry)} (SL ${fmtPrice(causal.shortSl)} · TP ${fmtPrice(causal.shortTp1)}).`;
     }
   } else if (intent === "support_resistance" && causal) {
     const res2 = Math.max(causal.swingHigh60, causal.swingHigh20 + causal.atr14 * 0.5);
@@ -660,29 +677,23 @@ export async function runOnDeviceRoute(input: {
     const riskCash = typeof eq === "number" && eq > 0 ? eq * (cap / 100) : null;
     groundedAnswer =
       riskCash !== null
-        ? `Margin Shield is ${marginGuard.status} (safe risk cap ${cap.toFixed(2)}% = $${riskCash.toFixed(2)} max risk on $${eq!.toFixed(0)} equity).${stopDist > 0 ? ` With 1.25×ATR stop distance of ${fmtPrice(stopDist)}, size so stop-out stays under $${riskCash.toFixed(2)}.` : ""} Macro ${macroRegime}, Tilt ${tilt?.level ?? "low"}.`
-        : `Margin Shield is ${marginGuard.status} with a safe risk cap of ${cap.toFixed(2)}% per trade (${marginGuard.note}).${stopDist > 0 ? ` Current 1.25×ATR stop distance is ${fmtPrice(stopDist)}.` : ""}`;
+        ? `Margin Shield is ${marginGuard.status} (safe risk cap ${cap.toFixed(2)}% = $${riskCash.toFixed(2)} max risk on $${eq!.toFixed(0)} equity).${stopDist > 0 ? ` With 1.25×ATR stop distance of ${fmtPrice(stopDist)}, size so stop-out stays under $${riskCash.toFixed(2)}.` : ""}${SIZE_NOTE}`
+        : `Margin Shield is ${marginGuard.status} with a safe risk cap of ${cap.toFixed(2)}% per trade (${marginGuard.note}).${stopDist > 0 ? ` Current 1.25×ATR stop distance is ${fmtPrice(stopDist)}.` : ""}${SIZE_NOTE}`;
   } else if (causal) {
     groundedAnswer =
       action === "WAIT"
-        ? `${input.symbol} ${input.tf} is WAIT (${confPct}% · Buy ${buyPct}% / Sell ${sellPct}% / Flat ${flatPct}%): price (${fmtPrice(causal.lastClose)}) sits ${trendDir} EMA20 (${fmtPrice(causal.ema20)}) while ExecCost is ${execStyle} and Macro is ${macroRegime}. Wait for a clean break above ${fmtPrice(causal.longEntry)} (Long) or below ${fmtPrice(causal.shortEntry)} (Short) — say "draw entry lines" to plot them.`
-        : `${action} bias on ${input.symbol} ${input.tf} at ${confPct}% confidence (Buy ${buyPct}% / Sell ${sellPct}% via ${primaryExpert}). Price is ${trendDir} EMA20 (${fmtPrice(causal.ema20)}) with ATR14 ${fmtPrice(causal.atr14)}, Macro ${macroRegime}, ExecCost ${execStyle}.`;
+        ? `${input.symbol} ${input.tf} is WAIT${waitWhy}. Price (${fmtPrice(causal.lastClose)}) sits ${trendDir} EMA20 (${fmtPrice(causal.ema20)}). Wait for a clean break above ${fmtPrice(causal.longEntry)} (Long) or below ${fmtPrice(causal.shortEntry)} (Short) — say "draw entry lines" to plot them.`
+        : `${action} bias on ${input.symbol} ${input.tf} at ${confPct}% confidence (Buy ${buyPct}% / Sell ${sellPct}% via ${primaryExpert}). Price is ${trendDir} EMA20 (${fmtPrice(causal.ema20)}) with ATR14 ${fmtPrice(causal.atr14)}.`;
   } else {
-    groundedAnswer = `${action} on ${input.symbol} (${input.tf}) at ${confPct}% confidence via ${primaryExpert}. ${marginGuard.note}`;
+    groundedAnswer = `WAIT on ${input.symbol} ${input.tf}: ${noView ?? "I don't have enough price history to judge it."}`;
   }
 
-  // Only invoke TradeLM for free-form non-command questions AND strictly sanitize against tiny-BPE gibberish.
-  let explanation = groundedAnswer;
-  if (intent === "why_signal" && headline) {
-    const lmCtx = `symbol ${input.symbol.toLowerCase()} tf ${input.tf.toLowerCase()} action ${action.toLowerCase()} conf ${confPct}% margin ${marginGuard.status.toLowerCase()}`;
-    const lmReply = await chatTradeLmOnDevice(input.prompt.trim(), lmCtx, 48).catch(() => null);
-    if (isCoherentLmReply(lmReply?.reply)) {
-      explanation = `${groundedAnswer} ${lmReply!.reply.trim()}`;
-    }
-  }
+  // TradeLM is not asked for words here: on real headlines it wrote broken text such as
+  // "ons and eng5 eng and engers", and no check on the words can make its claims true.
+  const explanation = groundedAnswer;
 
   const bullets: string[] = [
-    `On-device verdict: ${action} on ${input.symbol} (${input.tf} · ${input.track}) at ${confPct}% (Buy ${buyPct}% / Sell ${sellPct}% / Flat ${flatPct}%) via ${primaryExpert}.`,
+    `On-device verdict: ${action} on ${input.symbol} (${input.tf} · ${input.track})${held ?? noView ? ` — ${held ?? noView}` : ` (Buy ${buyPct}% / Sell ${sellPct}% / Flat ${flatPct}%) via ${primaryExpert}.`}`,
     `Margin Shield: ${marginGuard.status} — ${marginGuard.note}`,
   ];
   if (causal) {
@@ -690,11 +701,8 @@ export async function runOnDeviceRoute(input: {
       `Structure: Last ${fmtPrice(causal.lastClose)} · EMA20 ${fmtPrice(causal.ema20)} · ATR14 ${fmtPrice(causal.atr14)} · 20-bar range ${fmtPrice(causal.swingLow20)}–${fmtPrice(causal.swingHigh20)}.`,
     );
   }
-  if (macro || tilt || exec || tail) {
-    bullets.push(
-      `Guards: Macro ${macro?.regime ?? "—"} (×${(macro?.heat_multiplier ?? 1).toFixed(2)}) · Tilt ${tilt?.level ?? "—"} · Exec ${exec?.style ?? "—"} · Tail ${Math.round((tail?.tail_stress_prob ?? 0) * 100)}%`,
-    );
-  }
+  const tiltKnown = typeof input.account?.consecutiveLosses === "number";
+  bullets.push(`Guards: Tilt ${tiltKnown ? (tilt?.level ?? "not checked") : "not checked"} · Macro, Tail, Exec and the news calendar not checked`);
   if (news) {
     bullets.push(`NewsPulse: ${news.sentiment} (vol shock ${Math.round(news.vol_shock_prob * 100)}%, half-life ${news.half_life_hours.toFixed(1)}h)`);
   }
@@ -720,10 +728,10 @@ export async function runOnDeviceRoute(input: {
     news_note: null,
     margin_guard: marginGuard,
     non_decision: {
-      macro_regime: macro,
-      tilt_guard: tilt,
-      tail_risk: tail,
-      exec_cost: exec,
+      macro_regime: null,
+      tilt_guard: tiltKnown ? tilt : null,
+      tail_risk: null,
+      exec_cost: null,
       news_pulse: news,
     },
     specialists,

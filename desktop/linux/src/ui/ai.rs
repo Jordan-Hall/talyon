@@ -99,8 +99,8 @@ fn local_router_card() -> gtk::Widget {
                             _ => "● WAIT",
                         };
                         out_c.append(&strong(&format!(
-                            "{glyph} · {:.0}% ({} {} · {})",
-                            v.confidence * 100.0,
+                            "{glyph}{} ({} {} · {})",
+                            if v.action == "WAIT" { String::new() } else { format!(" · {:.0}%", v.confidence * 100.0) },
                             v.symbol,
                             v.timeframe,
                             v.expert

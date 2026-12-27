@@ -372,13 +372,13 @@ public sealed partial class MainWindow : Window
                     output.Children.Clear();
                     if (!string.IsNullOrWhiteSpace(q))
                         output.Children.Add(Make.Text($"“{q.Trim()}”", "KReason"));
-                    output.Children.Add(Make.Text($"{glyph} · {(int)Math.Round(local.Confidence * 100)}% ({local.Symbol} {local.Timeframe} · {local.PrimaryExpert})", "KSectionTitle"));
+                    output.Children.Add(Make.Text($"{glyph}{(local.Action == "WAIT" ? "" : $" · {(int)Math.Round(local.Confidence * 100)}%")} ({local.Symbol} {local.Timeframe} · {local.PrimaryExpert})", "KSectionTitle"));
                     output.Children.Add(Make.Text($"{local.Source} · {local.LatencyMs} ms · Margin Shield: {local.MarginStatus} — {local.MarginNote}", "KReason"));
                     output.Children.Add(Make.Text(local.Answer));
                     foreach (var b in local.Bullets)
                         output.Children.Add(Make.Text("• " + b, "KReason"));
                     if (speakOut && speakReplies)
-                        _ = LocalVoiceService.SpeakAsync($"{local.Action} on {local.Symbol} at {(int)Math.Round(local.Confidence * 100)} percent. {local.Answer}");
+                        _ = LocalVoiceService.SpeakAsync(local.Action == "WAIT" ? local.Answer : $"{local.Action} on {local.Symbol} at {(int)Math.Round(local.Confidence * 100)} percent. {local.Answer}");
                     return;
                 }
                 var body = new JsonObject
@@ -401,7 +401,7 @@ public sealed partial class MainWindow : Window
                 var hGlyph = action == "BUY" ? "▲ BUY" : action == "SELL" ? "▼ SELL" : "● WAIT";
 
                 output.Children.Clear();
-                output.Children.Add(Make.Text($"{hGlyph} · {conf}% ({J.S(raw, "symbol")} {J.S(raw, "timeframe")} · {expert})", "KSectionTitle"));
+                output.Children.Add(Make.Text($"{hGlyph}{(action == "WAIT" ? "" : $" · {conf}%")} ({J.S(raw, "symbol")} {J.S(raw, "timeframe")} · {expert})", "KSectionTitle"));
                 output.Children.Add(Make.Text($"Hub Route · Margin Shield: {mgStatus} — {mgNote}", "KReason"));
                 if (!string.IsNullOrWhiteSpace(answer)) output.Children.Add(Make.Text(answer));
                 foreach (var b in J.Words(raw, "bullets").Take(4))

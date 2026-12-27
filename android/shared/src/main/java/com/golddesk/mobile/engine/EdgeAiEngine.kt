@@ -9,9 +9,11 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -532,6 +534,7 @@ object EdgeAiEngine {
         freeMargin: Double? = null,
     ): LocalRoutedVerdict {
         val t0 = System.nanoTime()
+        val nowSec = System.currentTimeMillis() / 1000L
         val sym = symbol.trim().uppercase().ifEmpty { "XAUUSD" }
         val tf = timeframe.trim().uppercase().ifEmpty { "M15" }
         val track = if (tf == "D1" || tf == "W1" || tf == "MN1") "daily" else "intraday"
@@ -541,6 +544,8 @@ object EdgeAiEngine {
         val utcCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
         val hourUtc = utcCal.get(java.util.Calendar.HOUR_OF_DAY) + utcCal.get(java.util.Calendar.MINUTE) / 60.0
 
+        // No live VIX, yields, spread or trade history reach this: these are ordinary values that
+        // keep the risk cap steady. They describe no real day, so they are never shown as a reading.
         val macro = runCatching {
             evaluateMacroRegime(buildJsonObject {
                 put("vix_level", 17.0); put("vix_z60", 0.0); put("vix_chg5", 0.0)
@@ -562,15 +567,9 @@ object EdgeAiEngine {
                 put("vix_chg5", 0.0); put("yield_curve_10y2y", 0.25); put("dd20_pct", 0.0)
             })
         }.getOrNull()
-        val exec = runCatching {
-            evaluateExecCost(buildJsonObject {
-                put("hour_utc", hourUtc); put("spread_to_atr", 0.08); put("bar_range_z", 0.0)
-                put("vol_z", 0.0); put("tick_rate_z", 0.0); put("spread_z", 0.0); put("h1_range_z", 0.0)
-            })
-        }.getOrNull()
 
         val pTrim = prompt.trim()
-        val isHeadline = pTrim.length >= 24 && Regex("\\b(fed|cpi|eps|fomc|guidance|tariff|yield|inflation|rate|earnings|gdp|nfp)\\b", RegexOption.IGNORE_CASE).containsMatchIn(pTrim)
+        val isHeadline = pTrim.length >= 24 && Regex("\\b(fed|cpi|eps|fomc|guidance|tariffs?|yields?|inflation|rates?|cfo|earnings|gdp|payrolls?|nfp|sec)\\b", RegexOption.IGNORE_CASE).containsMatchIn(pTrim)
         val news = if (isHeadline) runCatching { scoreNewsPulse(pTrim) }.getOrNull() else null
 
         val eq = equity?.takeIf { it.isFinite() && it > 0.0 }
@@ -581,12 +580,14 @@ object EdgeAiEngine {
             eq != null && eq < 5000.0 -> 0.75
             else -> 1.0
         }
-        val tiltMult = tilt?.get("size_cap_mult")?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0.0 } ?: 1.0
+        val tiltMult = tilt?.get("size_cap_mult")?.jsonPrimitive?.doubleOrNull ?: 1.0
         val macroMult = macro?.get("heat_multiplier")?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0.0 } ?: 1.0
         val tailMult = tail?.get("portfolio_heat_scale")?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0.0 } ?: 1.0
-        val maxSafe = kotlin.math.round(baseCap * (tiltMult * macroMult * tailMult).coerceIn(0.15, 1.25) * 100.0) / 100.0
+        val blockedNow = tiltMult <= 0.0 || (headroom != null && headroom < 35.0)
+        val maxSafe = if (blockedNow) 0.0 else kotlin.math.round(baseCap * (tiltMult * macroMult * tailMult).coerceIn(0.15, 1.25) * 100.0) / 100.0
 
         val (marginStatus, marginNote) = when {
+            tiltMult <= 0.0 -> "BLOCKED" to "Recent losses look like revenge trading. Take a break before any new trade."
             headroom != null && headroom < 35.0 -> "BLOCKED" to String.format(java.util.Locale.US, "Free margin headroom %.1f%% (< 35%%). Margin Shield blocks new risk.", headroom)
             headroom != null && headroom < 60.0 -> "CAUTION" to String.format(java.util.Locale.US, "Margin headroom %.1f%%. Cap risk at %.2f%% per trade.", headroom, maxSafe)
             headroom != null -> "PASS" to String.format(java.util.Locale.US, "Margin headroom %.1f%% healthy. Safe risk cap: %.2f%%.", headroom, maxSafe)
@@ -594,21 +595,27 @@ object EdgeAiEngine {
         }
 
         var action = "WAIT"
-        var confidence = 0.5
+        var confidence = 0.0
         var primaryExpert = "trade_lm_edge"
         var atr14 = 0.0
 
-        if (bars.size >= 60) {
-            val v9 = runCatching { decideV9Bars(sym, bars, track) }.getOrNull()
+        var testedModel = false
+        val closed = closedBars(bars, tf, nowSec)
+        if (closed.size >= 60) {
+            val v9 = runCatching { decideV9Bars(sym, closed, track) }.getOrNull()
             val routed = runCatching {
-                routeDecide(sym, bars, context = buildJsonObject { put("equity", eq ?: 10_000.0); put("lot_step", 0.01) })
+                routeDecide(sym, closed, context = buildJsonObject { put("equity", eq ?: 10_000.0); put("lot_step", 0.01) })
             }.getOrNull()
             if (v9 != null && v9.atr14.isFinite() && v9.atr14 > 0.0) atr14 = v9.atr14
+            testedModel = (routed?.get("specialists") as? JsonArray).orEmpty().any {
+                val s = it as? JsonObject ?: return@any false
+                s["available"]?.jsonPrimitive?.booleanOrNull == true && s["expert_name"]?.jsonPrimitive?.content != "abstain_cash"
+            }
             val rExpert = routed?.get("primary_expert")?.jsonPrimitive?.content ?: ""
             val abstainW = routed?.get("abstain_weight")?.jsonPrimitive?.doubleOrNull ?: 0.0
             if (rExpert == "abstain_cash" && abstainW >= 0.55) {
                 action = "WAIT"
-                confidence = routed?.get("confidence")?.jsonPrimitive?.doubleOrNull ?: 0.6
+                confidence = routed?.get("confidence")?.jsonPrimitive?.doubleOrNull ?: 0.0
                 primaryExpert = "abstain_cash"
             } else if (v9 != null) {
                 action = v9.action
@@ -616,14 +623,19 @@ object EdgeAiEngine {
                 primaryExpert = v9.modelName.ifBlank { "nexus_v92_$track" }
             } else if (routed != null) {
                 action = routed["action"]?.jsonPrimitive?.content ?: "WAIT"
-                confidence = routed["confidence"]?.jsonPrimitive?.doubleOrNull ?: 0.5
+                confidence = routed["confidence"]?.jsonPrimitive?.doubleOrNull ?: 0.0
                 primaryExpert = rExpert.ifBlank { "nexus_router" }
             }
         }
-        val tiltLevel = tilt?.get("level")?.jsonPrimitive?.content ?: "low"
-        if (marginStatus == "BLOCKED" || tiltLevel.equals("block", ignoreCase = true)) {
-            action = "WAIT"
+        val held = oldPrices(bars, tf, nowSec) ?: marginNote.takeIf { marginStatus == "BLOCKED" }
+        val noView = when {
+            closed.size < 60 -> "I have only ${closed.size} finished candles and need 60 to judge it."
+            primaryExpert == "abstain_cash" && testedModel -> "conditions are too poor for the tested models to call a direction."
+            primaryExpert == "abstain_cash" -> "there is no tested model for this market, so I can't call a direction."
+            confidence <= 0.0 -> "the models could not run, so I can't call a direction."
+            else -> null
         }
+        if (held != null || noView != null) action = "WAIT"
 
         val lastClose = bars.lastOrNull()?.close?.takeIf { it.isFinite() && it > 0.0 }
         val causal = computeCausalLevels(bars, atr14)
@@ -636,21 +648,10 @@ object EdgeAiEngine {
             if (action == "BUY") entryPx + effectiveAtr * 1.25 * 1.8 else entryPx - effectiveAtr * 1.25 * 1.8
         } else null
 
-        val macroLabel = macro?.let {
-            val reg = it["regime"]?.jsonPrimitive?.content ?: "—"
-            val mult = it["heat_multiplier"]?.jsonPrimitive?.doubleOrNull ?: 1.0
-            String.format(java.util.Locale.US, "%s (×%.2f)", reg, mult)
-        } ?: "—"
-        val tiltLabel = tilt?.let {
-            val lvl = it["level"]?.jsonPrimitive?.content ?: "—"
-            val prob = ((it["tilt_prob"]?.jsonPrimitive?.doubleOrNull ?: 0.0) * 100.0).toInt()
-            "$lvl ($prob%)"
-        } ?: "—"
-        val tailLabel = tail?.let {
-            val prob = ((it["tail_stress_prob"]?.jsonPrimitive?.doubleOrNull ?: 0.0) * 100.0).toInt()
-            "$prob% stress"
-        } ?: "—"
-        val execLabel = exec?.get("style")?.jsonPrimitive?.content ?: "—"
+        val macroLabel = "not checked"
+        val tiltLabel = "not checked"
+        val tailLabel = "not checked"
+        val execLabel = "not checked"
         val newsLabel = news?.let {
             val sent = it["sentiment"]?.jsonPrimitive?.content ?: "neutral"
             val shock = ((it["vol_shock_prob"]?.jsonPrimitive?.doubleOrNull ?: 0.0) * 100.0).toInt()
@@ -661,7 +662,7 @@ object EdgeAiEngine {
         val chartActions = mutableListOf<ChartAction>()
         if (intent == "clear_drawings") {
             chartActions.add(ChartAction.ClearAiDrawings)
-        } else if (intent == "draw_entry" && causal != null) {
+        } else if (intent == "draw_entry" && causal != null && held == null) {
             chartActions.add(ChartAction.ClearAiDrawings)
             if (action == "BUY" || action == "SELL") {
                 val stopDist = causal.atr14 * 1.25
@@ -691,10 +692,12 @@ object EdgeAiEngine {
         }
 
         val confPct = (confidence * 100.0).toInt()
-        val macroReg = macro?.get("regime")?.jsonPrimitive?.content ?: "balanced"
+        val waitWhy = noView?.let { ": ${it.removeSuffix(".")}" } ?: " (no direction is likely enough)"
         val trendDir = if (causal != null && causal.lastClose >= causal.ema20) "above" else "below"
         val groundedAnswer = when {
             intent == "clear_drawings" -> "Cleared all AI lines from your $sym $tf chart."
+            held != null && (intent == "draw_entry" || intent == "why_signal") ->
+                "WAIT on $sym $tf. $held" + if (intent == "draw_entry") " I have not drawn an entry." else ""
             intent == "draw_entry" && causal != null -> {
                 if (action == "BUY" || action == "SELL") {
                     val stopDist = causal.atr14 * 1.25
@@ -703,7 +706,7 @@ object EdgeAiEngine {
                     val tp2 = if (action == "BUY") causal.lastClose + stopDist * 2.5 else causal.lastClose - stopDist * 2.5
                     "Drawn $action plan on $sym $tf: Entry ${fmtLevel(causal.lastClose)}, SL ${fmtLevel(sl)} (1.25×ATR), TP1 ${fmtLevel(tp1)} (1.8R), TP2 ${fmtLevel(tp2)} (2.5R). Confidence $confPct% via $primaryExpert."
                 } else {
-                    "Drawn conditional triggers on $sym $tf. Current signal is WAIT ($confPct%, ExecCost $execLabel). Watch Long breakout above ${fmtLevel(causal.longEntry)} (SL ${fmtLevel(causal.longSl)} · TP ${fmtLevel(causal.longTp1)}) or Short breakdown below ${fmtLevel(causal.shortEntry)} (SL ${fmtLevel(causal.shortSl)} · TP ${fmtLevel(causal.shortTp1)})."
+                    "Drawn conditional triggers on $sym $tf. Current signal is WAIT$waitWhy. Watch Long breakout above ${fmtLevel(causal.longEntry)} (SL ${fmtLevel(causal.longSl)} · TP ${fmtLevel(causal.longTp1)}) or Short breakdown below ${fmtLevel(causal.shortEntry)} (SL ${fmtLevel(causal.shortSl)} · TP ${fmtLevel(causal.shortTp1)})."
                 }
             }
             intent == "support_resistance" && causal != null -> {
@@ -714,27 +717,20 @@ object EdgeAiEngine {
             intent == "sizing_risk" -> {
                 val stopNote = causal?.let { " Current 1.25×ATR stop distance is ${fmtLevel(it.atr14 * 1.25)}." }.orEmpty()
                 if (eq != null) {
-                    String.format(java.util.Locale.US, "Margin Shield is %s (safe cap %.2f%% = $%.2f max risk on $%.0f equity).%s Macro %s, Tilt %s.", marginStatus, maxSafe, eq * (maxSafe / 100.0), eq, stopNote, macroReg, tiltLevel)
+                    String.format(java.util.Locale.US, "Margin Shield is %s (safe cap %.2f%% = $%.2f max risk on $%.0f equity).%s", marginStatus, maxSafe, eq * (maxSafe / 100.0), eq, stopNote) + SIZE_NOTE
                 } else {
-                    String.format(java.util.Locale.US, "Margin Shield is %s with safe risk cap %.2f%% per trade (%s).%s", marginStatus, maxSafe, marginNote, stopNote)
+                    String.format(java.util.Locale.US, "Margin Shield is %s with safe risk cap %.2f%% per trade (%s).%s", marginStatus, maxSafe, marginNote, stopNote) + SIZE_NOTE
                 }
             }
             causal != null && action == "WAIT" ->
-                "$sym $tf is WAIT ($confPct%): price (${fmtLevel(causal.lastClose)}) sits $trendDir EMA20 (${fmtLevel(causal.ema20)}) while ExecCost is $execLabel and Macro is $macroReg. Watch a break above ${fmtLevel(causal.longEntry)} (Long) or below ${fmtLevel(causal.shortEntry)} (Short) — tap Draw levels to plot them."
+                "$sym $tf is WAIT$waitWhy. Price (${fmtLevel(causal.lastClose)}) sits $trendDir EMA20 (${fmtLevel(causal.ema20)}). Watch a break above ${fmtLevel(causal.longEntry)} (Long) or below ${fmtLevel(causal.shortEntry)} (Short) — tap Draw levels to plot them."
             causal != null ->
-                "$action bias on $sym $tf at $confPct% via $primaryExpert. Price is $trendDir EMA20 (${fmtLevel(causal.ema20)}) with ATR14 ${fmtLevel(causal.atr14)}, Macro $macroReg, ExecCost $execLabel."
-            else -> "$action on $sym ($tf) at $confPct% via $primaryExpert. $marginNote"
+                "$action bias on $sym $tf at $confPct% via $primaryExpert. Price is $trendDir EMA20 (${fmtLevel(causal.ema20)}) with ATR14 ${fmtLevel(causal.atr14)}."
+            else -> "WAIT on $sym $tf: ${noView ?: "I don't have enough price history to judge it."}"
         }
 
-        // Guard against broken subword fragments (e.g., "al zero exit") from tiny v9.2 TradeLM.
-        val finalAnswer = if (intent == "why_signal" && isHeadline) {
-            val lmCtx = "symbol ${sym.lowercase()} tf ${tf.lowercase()} action ${action.lowercase()} conf $confPct% margin ${marginStatus.lowercase()}"
-            val lmRaw = runCatching { chatTradeLm(pTrim, lmCtx, 48).reply.trim() }.getOrNull()
-            if (isCoherentLmReply(lmRaw)) "$groundedAnswer $lmRaw" else groundedAnswer
-        } else {
-            groundedAnswer
-        }
-
+        // TradeLM is not asked for words here: on real headlines it wrote broken text such as
+        // "ons and eng5 eng and engers", and no check on the words can make its claims true.
         val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
         return LocalRoutedVerdict(
             symbol = sym,
@@ -757,7 +753,7 @@ object EdgeAiEngine {
             takeProfit = tpPx,
             intent = intent,
             chartActions = chartActions,
-            answer = finalAnswer,
+            answer = groundedAnswer,
         )
     }
 
@@ -773,21 +769,38 @@ object EdgeAiEngine {
         if (has("draw", "mark", "plot", "put a line", "add a line")) return "draw_entry"
         if (has("lot", "lots", "size", "sizing", "margin", "leverage", "how much", "risk per trade", "tilt")) return "sizing_risk"
         if (has("go into", "go in", "get in", "where should i enter", "where to enter", "where do i enter", "entry", "entries", "trigger", "triggers", "stop loss", "take profit", "sl", "tp", "trade plan", "level", "levels")) return "draw_entry"
+        if (p.substringAfter(" where ", "").split(' ').any { it in setOf("enter", "buy", "sell", "trade") }) return "draw_entry"
         return "why_signal"
     }
 
-    internal fun isCoherentLmReply(raw: String?): Boolean {
-        val clean = raw?.trim().orEmpty()
-        if (clean.length < 32 || "##" in clean || "<|" in clean) return false
-        val words = clean.split(Regex("\\s+")).filter { it.isNotEmpty() }
-        if (words.size < 6) return false
-        val realWords = words.count { w -> w.count { it.isLetter() } >= 3 }
-        if (realWords < 5) return false
-        val first = words.first().trim { !it.isLetter() }.lowercase()
-        val allowedShort = setOf("a", "i", "we", "if", "on", "at", "in", "no", "so", "to", "do", "it", "is", "be")
-        if (first.length <= 2 && first !in allowedShort) return false
-        val uniqRatio = words.map { it.lowercase() }.toSet().size.toDouble() / words.size.toDouble()
-        return uniqRatio >= 0.45
+    /** Said with every risk figure: neither the person's own cap nor their broker's smallest trade is known here. */
+    private const val SIZE_NOTE = " If your own limit is lower, use that. If your broker's smallest lot would risk more, skip the trade."
+
+    private fun tfSeconds(tf: String): Long = when (tf) {
+        "M1" -> 60L
+        "M5" -> 300L
+        "M30" -> 1_800L
+        "H1" -> 3_600L
+        "H4" -> 14_400L
+        "D1" -> 86_400L
+        "W1" -> 604_800L
+        "MN1" -> 31L * 86_400L
+        else -> 900L
+    }
+
+    /** The finished candles. The chart ends with the one still being drawn; the models learned from finished ones. */
+    internal fun closedBars(bars: List<BarInput>, tf: String, nowSec: Long): List<BarInput> {
+        val last = bars.lastOrNull() ?: return bars
+        return if (last.time + tfSeconds(tf) > nowSec) bars.dropLast(1) else bars
+    }
+
+    /** Why no trade can be called on these candles now, if it cannot (the hub's `no_price_now`). */
+    internal fun oldPrices(bars: List<BarInput>, tf: String, nowSec: Long): String? {
+        val last = bars.lastOrNull() ?: return null
+        val secs = tfSeconds(tf)
+        return if (nowSec - last.time > secs + (2 * secs).coerceIn(1_800L, 21_600L)) {
+            "The newest candle is old, so the market is closed or its prices have stopped."
+        } else null
     }
 
     internal fun computeCausalLevels(bars: List<BarInput>, fallbackAtr: Double = 0.0): CausalLevels? {
@@ -853,10 +866,12 @@ object EdgeAiEngine {
         )
     }
 
-    private fun fmtLevel(v: Double): String = when {
+    internal fun fmtLevel(v: Double): String = when {
         !v.isFinite() || v <= 0.0 -> "—"
         v >= 1000.0 -> String.format(java.util.Locale.US, "%,.2f", v)
         v >= 20.0 -> String.format(java.util.Locale.US, "%.3f", v)
-        else -> String.format(java.util.Locale.US, "%.5f", v)
+        v >= 0.01 -> String.format(java.util.Locale.US, "%.5f", v)
+        // A coin at 0.00001234 keeps four figures, or its entry and stop read the same.
+        else -> String.format(java.util.Locale.US, "%.${(3 - kotlin.math.floor(kotlin.math.log10(v)).toInt()).coerceIn(5, 15)}f", v)
     }
 }

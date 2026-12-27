@@ -3,13 +3,18 @@ import { Hub } from "../api/hub";
 import {
   askTalyonAi,
   classifyAiIntent,
+  closedBars,
+  fmtPrice,
+  oldPrices,
   computeLocalMarginGuard,
   detectSymbolInText,
-  isCoherentLmReply,
   looksLikeHeadline,
   normalizeTfAndTrack,
   publishActiveChartContext,
 } from "./talyon-ai";
+
+/** The open of the 15-minute candle being drawn now. */
+const openNow = () => Math.floor(Date.now() / 900_000) * 900;
 
 vi.mock("../wasm/edge-ai", () => ({
   bootEdgeAi: vi.fn(async () => ({
@@ -105,7 +110,7 @@ describe("talyon-ai unified facade", () => {
     const barsSpy = vi.spyOn(hub, "bars");
     const pubSpy = vi.spyOn(hub, "publicBars");
     const chartBars = Array.from({ length: 70 }, (_, i) => ({
-      time: 1730000000 + i * 900,
+      time: openNow() - (69 - i) * 900,
       open: 2600 + i * 0.5,
       high: 2602 + i * 0.5,
       low: 2599 + i * 0.5,
@@ -127,10 +132,7 @@ describe("talyon-ai unified facade", () => {
     expect(pubSpy).not.toHaveBeenCalled();
   });
 
-  it("classifies 5 intents, rejects TradeLM v9.2 gibberish, and emits chart_actions for draw_entry and clear_drawings", async () => {
-    expect(isCoherentLmReply("al zero exit")).toBe(false);
-    expect(isCoherentLmReply("Wait wait wait wait wait wait")).toBe(false);
-    expect(isCoherentLmReply("Price sits below EMA20 with tight spread; wait for a clean breakout.")).toBe(true);
+  it("classifies 5 intents and emits chart_actions for draw_entry and clear_drawings", async () => {
     expect(classifyAiIntent("Can we draw a line where you think I should go into on the trade?")).toBe("draw_entry");
     expect(classifyAiIntent("Mark support and resistance zones")).toBe("support_resistance");
     expect(classifyAiIntent("Clear all AI lines")).toBe("clear_drawings");
@@ -138,7 +140,7 @@ describe("talyon-ai unified facade", () => {
 
     const hub = new Hub("tfg");
     const bars = Array.from({ length: 70 }, (_, i) => ({
-      time: 1730000000 + i * 900,
+      time: openNow() - (69 - i) * 900,
       open: 49200 + i * 5,
       high: 49260 + i * 5,
       low: 49160 + i * 5,
@@ -197,7 +199,7 @@ describe("talyon-ai unified facade", () => {
     const hub = new Hub("tfg");
     const callSpy = vi.spyOn(hub, "call");
     const bars = Array.from({ length: 65 }, (_, i) => ({
-      time: 1730000000 + i * 900,
+      time: openNow() - (64 - i) * 900,
       open: 100 + i,
       high: 102 + i,
       low: 99 + i,
@@ -233,7 +235,7 @@ describe("talyon-ai unified facade", () => {
   it("defaults to 100% on-device local WASM by hydrating OHLCV bars and calls Hub /v1/ai/route only when preferLocal is false", async () => {
     const hub = new Hub("tfg");
     const sampleBars = Array.from({ length: 65 }, (_, i) => ({
-      time: 1730000000 + i * 900,
+      time: openNow() - (64 - i) * 900,
       open: 2600 + i,
       high: 2605 + i,
       low: 2595 + i,
@@ -298,5 +300,73 @@ describe("talyon-ai unified facade", () => {
     );
     expect(res.source).toBe("hub-route");
     expect(res.symbol).toBe("XAUUSD");
+  });
+
+  const candles = (n: number, lastOpen: number) =>
+    Array.from({ length: n }, (_, i) => ({ time: lastOpen - (n - 1 - i) * 900, open: 100, high: 101, low: 99, close: 100, volume: 5 }));
+
+  it("gives the models finished candles only, with the chart's own volume", async () => {
+    const edge = await import("../wasm/edge-ai");
+    await askTalyonAi({ hub: new Hub("tfg"), signedIn: true, symbol: "BTCUSD", timeframe: "M15", bars: candles(70, openNow()) });
+    const sent = vi.mocked(edge.decideV9BarsOnDevice).mock.calls[0]![0].bars;
+    expect(sent).toHaveLength(69);
+    expect(sent.at(-1)!.volume).toBe(5);
+    expect(closedBars(candles(70, 900_000), "M15", 900_900_000)).toHaveLength(70);
+  });
+
+  it("calls no trade and draws no entry on old candles", async () => {
+    const bars = candles(70, openNow() - 86_400);
+    const res = await askTalyonAi({ hub: new Hub("tfg"), signedIn: true, symbol: "BTCUSD", timeframe: "M15", bars, prompt: "Draw my entry" });
+    expect(res.action).toBe("WAIT");
+    expect(res.levels).toBeNull();
+    expect(res.chart_actions).toEqual([]);
+    expect(res.answer).toContain("market is closed or its prices have stopped");
+    expect(oldPrices(candles(70, openNow()), "M15")).toBeNull();
+  });
+
+  it("stops at a revenge-trading lock", async () => {
+    const edge = await import("../wasm/edge-ai");
+    vi.mocked(edge.evaluateTiltOnDevice).mockResolvedValueOnce({
+      tilt_prob: 0.81, level: "high_tilt_lock", recommended_cooldown_mins: 45, size_cap_mult: 0, reason: "",
+    });
+    const res = await askTalyonAi({
+      hub: new Hub("tfg"), signedIn: true, symbol: "BTCUSD", timeframe: "M15", bars: candles(70, openNow()),
+      account: { equity: 10000, freeMargin: 9900, consecutiveLosses: 5, dailyDdPct: 5 },
+    });
+    expect([res.action, res.margin_guard.status, res.margin_guard.max_safe_risk_pct]).toEqual(["WAIT", "BLOCKED", 0]);
+  });
+
+  it("says plainly when it has no tested model or no history, and shows no invented readings", async () => {
+    const edge = await import("../wasm/edge-ai");
+    vi.mocked(edge.routeDecideOnDevice).mockResolvedValueOnce({ action: "WAIT", probs: [0, 0, 1], confidence: 0, abstain_weight: 1, primary_expert: "abstain_cash", specialists: [] });
+    const ask = { hub: new Hub("tfg"), signedIn: true, symbol: "XAUUSD", timeframe: "M15" };
+    const none = await askTalyonAi({ ...ask, bars: candles(70, openNow()) });
+    expect(none.answer).toContain("no tested model for this market");
+    expect(none.answer).not.toMatch(/\d+%|Macro|ExecCost/);
+    expect(none.non_decision.macro_regime).toBeNull();
+    expect(none.non_decision.tilt_guard).toBeNull();
+    vi.spyOn(ask.hub, "bars").mockResolvedValue([] as never);
+    vi.spyOn(ask.hub, "publicBars").mockResolvedValue([] as never);
+    const empty = await askTalyonAi({ ...ask, symbol: "GBPUSD" });
+    expect([empty.action, empty.confidence]).toEqual(["WAIT", 0]);
+    expect(empty.answer).toContain("need 60");
+  });
+
+  it("keeps the 30-minute chart and the figures of a very small price", () => {
+    expect(normalizeTfAndTrack("M30", "")).toEqual({ tf: "M30", track: "intraday" });
+    expect(fmtPrice(0.00001234)).toBe("0.00001234");
+  });
+
+  it("never adds the small language model's words to an answer about a headline", async () => {
+    const edge = await import("../wasm/edge-ai");
+    vi.mocked(edge.chatTradeLmOnDevice).mockResolvedValue({
+      reply: "ons and eng5 eng and engers and daily and tech using tr sell tom", version: 5, vocab: 2048, bpe: true, int8_quantized: true,
+    });
+    const res = await askTalyonAi({
+      hub: new Hub("tfg"), signedIn: true, symbol: "XAUUSD", timeframe: "M15", bars: candles(70, openNow()),
+      prompt: "Why did gold drop after the inflation rate news today?",
+    });
+    expect(res.non_decision.news_pulse).not.toBeNull();
+    expect(res.answer).not.toContain("engers");
   });
 });

@@ -852,8 +852,8 @@ fn show_quick_ai_popover(anchor: &gtk::Button) {
                                 "On-device Local".to_string()
                             };
                             out_d.append(&strong(&format!(
-                                "{glyph} · {:.0}% ({} {} · {})",
-                                v.confidence * 100.0,
+                                "{glyph}{} ({} {} · {})",
+                                if v.action == "WAIT" { String::new() } else { format!(" · {:.0}%", v.confidence * 100.0) },
                                 v.symbol,
                                 v.timeframe,
                                 v.expert

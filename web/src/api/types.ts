@@ -264,8 +264,10 @@ export const barDecoder = object({
   high: num,
   low: num,
   close: num,
+  // The chart's AI reads it. Bars built on this device may not have it.
+  volume: withDefault(num, 0),
 });
-export type Bar = Infer<typeof barDecoder>;
+export type Bar = Omit<Infer<typeof barDecoder>, "volume"> & { volume?: number };
 
 export const errorDecoder = object({ error: str });
 

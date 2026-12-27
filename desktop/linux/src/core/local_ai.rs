@@ -13,6 +13,7 @@ use super::json::{num, text};
 #[derive(Default)]
 struct BootState {
     booted: bool,
+    manifest: Value,
     loaded_markets: HashSet<String>,
 }
 
@@ -85,13 +86,14 @@ pub fn ensure_booted(site_url: &str, symbol: Option<&str>) {
         let manifest = read_or_fetch(&dir, site_url, "manifest.json", "manifest.json")
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
             .unwrap_or(Value::Null);
+        let mut loaded = 0;
 
         let router_url = manifest
             .get("router")
             .and_then(Value::as_str)
             .unwrap_or("nexus_router.json");
         if let Some(raw) = read_or_fetch(&dir, site_url, router_url, "nexus_router.json") {
-            let _ = call_edge(json!({"op": "load_router", "router_json": raw}));
+            loaded += usize::from(call_edge(json!({"op": "load_router", "router_json": raw})).is_some());
         }
 
         let lm_url = manifest
@@ -108,7 +110,7 @@ pub fn ensure_booted(site_url: &str, symbol: Option<&str>) {
             .and_then(Value::as_str)
             .unwrap_or("nexus_v92_intraday.json");
         if let Some(raw) = read_or_fetch(&dir, site_url, intra_url, "nexus_v92_intraday.json") {
-            let _ = call_edge(json!({"op": "load_v9_model", "track": "intraday", "model_json": raw}));
+            loaded += usize::from(call_edge(json!({"op": "load_v9_model", "track": "intraday", "model_json": raw})).is_some());
         }
 
         let daily_url = manifest
@@ -117,7 +119,7 @@ pub fn ensure_booted(site_url: &str, symbol: Option<&str>) {
             .and_then(Value::as_str)
             .unwrap_or("nexus_v92_daily.json");
         if let Some(raw) = read_or_fetch(&dir, site_url, daily_url, "nexus_v92_daily.json") {
-            let _ = call_edge(json!({"op": "load_v9_model", "track": "daily", "model_json": raw}));
+            loaded += usize::from(call_edge(json!({"op": "load_v9_model", "track": "daily", "model_json": raw})).is_some());
         }
 
         for kind in ["macro_regime", "tilt_guard", "tail_risk", "exec_cost", "news_pulse"] {
@@ -131,17 +133,25 @@ pub fn ensure_booted(site_url: &str, symbol: Option<&str>) {
                 let _ = call_edge(json!({"op": "load_aux_model", "kind": kind, "model_json": raw}));
             }
         }
-        guard.booted = true;
+        // Started offline: the next question tries again.
+        guard.booted = loaded == 3;
+        guard.manifest = manifest;
     }
 
     if let Some(sym) = symbol {
         let norm = sym.trim().to_ascii_uppercase();
         if !norm.is_empty() && !guard.loaded_markets.contains(&norm) {
             let rel = format!("markets/{norm}.json");
-            if let Some(raw) = read_or_fetch(&dir, site_url, &rel, &rel) {
-                let _ = call_edge(json!({"op": "load_market_model", "symbol": norm, "model_json": raw}));
+            let done = match listed(&guard.manifest, &norm) {
+                Some(false) => true,
+                Some(true) => read_or_fetch(&dir, site_url, &rel, &rel)
+                    .and_then(|raw| call_edge(json!({"op": "load_market_model", "symbol": norm, "model_json": raw})))
+                    .is_some(),
+                None => false,
+            };
+            if done {
+                guard.loaded_markets.insert(norm);
             }
-            guard.loaded_markets.insert(norm);
         }
     }
 }
@@ -230,57 +240,37 @@ pub fn route_local_with_bars(
         }
         _ => fetch_public_bars(hub_url, &sym, &tf),
     };
-    let macro_out = call_edge(json!({
-        "op": "evaluate_macro_regime",
-        "input": {
-            "vix_level": 17.0, "vix_z60": 0.0, "vix_chg5": 0.0,
-            "yield_curve_10y2y": 0.25, "dgs10_chg20": 0.0, "dgs2_chg20": 0.0,
-            "fed_minus_10y": 0.1, "unemp_chg60": 0.0
-        }
-    }));
-    let tilt_out = call_edge(json!({
-        "op": "evaluate_tilt",
-        "input": {
-            "loss_streak": 0, "mins_since_last_loss": 180.0, "lot_escalation_ratio": 1.0,
-            "sl_widened_count": 0, "trades_last_2h": 1, "daily_dd_pct": 0.0,
-            "off_session": false, "recent_wr_10": 0.5
-        }
-    }));
-    let tail_out = call_edge(json!({
-        "op": "evaluate_tail_risk",
-        "input": {
-            "rv5": 0.14, "rv20": 0.15, "rv60": 0.15,
-            "corr_spy_qqq": 0.85, "corr_spy_gld": 0.05, "vix_level": 17.0,
-            "vix_chg5": 0.0, "yield_curve_10y2y": 0.25, "dd20_pct": 0.0
-        }
-    }));
-    let exec_out = call_edge(json!({
-        "op": "evaluate_exec_cost",
-        "input": {
-            "hour_utc": 12.0, "spread_to_atr": 0.08, "bar_range_z": 0.0,
-            "vol_z": 0.0, "tick_rate_z": 0.0, "spread_z": 0.0, "h1_range_z": 0.0
-        }
-    }));
+    let now_sec = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let closed = closed_bars(&bars, &tf, now_sec);
 
     let (margin_status, margin_note) = compute_margin_shield(equity, free_margin);
 
     let mut action = "WAIT".to_string();
-    let mut confidence = 0.5;
+    let mut confidence = 0.0;
+    let mut tested_model = false;
     let mut expert = "trade_lm_edge".to_string();
-    if bars.len() >= 60 {
+    if closed.len() >= 60 {
         let v9 = call_edge(json!({
             "op": "decide_v9_bars",
             "symbol": sym,
             "track": track,
-            "bars": bars,
+            "bars": closed,
         }));
         let routed = call_edge(json!({
             "op": "route_decide",
             "symbol": sym,
-            "bars": bars,
+            "bars": closed,
             "context": { "equity": equity.unwrap_or(10_000.0), "lot_step": 0.01 },
         }));
         if let Some(ref r) = routed {
+            tested_model = r.get("specialists").and_then(Value::as_array).is_some_and(|list| {
+                list.iter().any(|s| {
+                    s.get("available").and_then(Value::as_bool) == Some(true)
+                        && text(s, "expert_name") != "abstain_cash"
+                })
+            });
             if text(r, "primary_expert") == "abstain_cash" && num(r, "abstain_weight") >= 0.55 {
                 action = "WAIT".into();
                 confidence = num(r, "confidence");
@@ -300,7 +290,22 @@ pub fn route_local_with_bars(
             expert = text(d, "model_name");
         }
     }
-    if margin_status == "BLOCKED" {
+    let held = old_prices(&bars, &tf, now_sec)
+        .or_else(|| (margin_status == "BLOCKED").then(|| margin_note.clone()));
+    let no_view = if closed.len() < 60 {
+        Some(format!("I have only {} finished candles and need 60 to judge it.", closed.len()))
+    } else if expert == "abstain_cash" {
+        Some(if tested_model {
+            "conditions are too poor for the tested models to call a direction.".to_string()
+        } else {
+            "there is no tested model for this market, so I can't call a direction.".to_string()
+        })
+    } else if confidence <= 0.0 {
+        Some("the models could not run, so I can't call a direction.".to_string())
+    } else {
+        None
+    };
+    if held.is_some() || no_view.is_some() {
         action = "WAIT".into();
     }
 
@@ -309,7 +314,7 @@ pub fn route_local_with_bars(
     let mut chart_actions: Vec<LocalChartAction> = Vec::new();
     if intent == "clear_drawings" {
         chart_actions.push(LocalChartAction::ClearAiDrawings);
-    } else if intent == "draw_entry" {
+    } else if intent == "draw_entry" && held.is_none() {
         if let Some(ref c) = causal {
             chart_actions.push(LocalChartAction::ClearAiDrawings);
             if action == "BUY" || action == "SELL" {
@@ -343,10 +348,17 @@ pub fn route_local_with_bars(
     }
 
     let conf_pct = (confidence * 100.0).round() as i64;
-    let macro_reg = macro_out.as_ref().map(|v| text(v, "regime")).unwrap_or_else(|| "balanced".into());
-    let exec_style = exec_out.as_ref().map(|v| text(v, "style")).unwrap_or_else(|| "normal".into());
+    let wait_why = match &no_view {
+        Some(why) => format!(": {}", why.trim_end_matches('.')),
+        None => " (no direction is likely enough)".to_string(),
+    };
     let grounded_answer = match (intent, causal.as_ref()) {
         ("clear_drawings", _) => format!("Cleared all AI lines from your {sym} {tf} chart."),
+        ("draw_entry" | "why_signal", _) if held.is_some() => format!(
+            "WAIT on {sym} {tf}. {}{}",
+            held.as_deref().unwrap_or_default(),
+            if intent == "draw_entry" { " I have not drawn an entry." } else { "" }
+        ),
         ("draw_entry", Some(c)) if action == "BUY" || action == "SELL" => {
             let stop_dist = c.atr14 * 1.25;
             let sl = if action == "BUY" { c.last_close - stop_dist } else { c.last_close + stop_dist };
@@ -355,7 +367,7 @@ pub fn route_local_with_bars(
             format!("Drawn {action} plan on {sym} {tf}: Entry {}, SL {} (1.25×ATR), TP1 {} (1.8R), TP2 {} (2.5R). Confidence {conf_pct}% via {expert}.", fmt_px(c.last_close), fmt_px(sl), fmt_px(tp1), fmt_px(tp2))
         }
         ("draw_entry", Some(c)) => format!(
-            "Drawn conditional triggers on {sym} {tf}. Signal is WAIT ({conf_pct}%, ExecCost {exec_style}). Watch Long > {} (SL {} · TP {}) or Short < {} (SL {} · TP {}).",
+            "Drawn conditional triggers on {sym} {tf}. Signal is WAIT{wait_why}. Watch Long > {} (SL {} · TP {}) or Short < {} (SL {} · TP {}).",
             fmt_px(c.long_entry), fmt_px(c.long_sl), fmt_px(c.long_tp1), fmt_px(c.short_entry), fmt_px(c.short_sl), fmt_px(c.short_tp1)
         ),
         ("support_resistance", Some(c)) => {
@@ -366,26 +378,24 @@ pub fn route_local_with_bars(
         }
         ("sizing_risk", c_opt) => {
             let stop_note = c_opt.map(|c| format!(" Current 1.25×ATR stop distance is {}.", fmt_px(c.atr14 * 1.25))).unwrap_or_default();
-            format!("Margin Shield: {margin_status} — {margin_note}{stop_note} Macro {macro_reg}.")
+            format!("Margin Shield: {margin_status} — {margin_note}{stop_note}{SIZE_NOTE}")
         }
         (_, Some(c)) if action == "WAIT" => {
             let side = if c.last_close >= c.ema20 { "above" } else { "below" };
-            format!("{sym} {tf} is WAIT ({conf_pct}%): price ({}) is {side} EMA20 ({}) with ExecCost {exec_style} and Macro {macro_reg}. Watch Long > {} or Short < {}.", fmt_px(c.last_close), fmt_px(c.ema20), fmt_px(c.long_entry), fmt_px(c.short_entry))
+            format!("{sym} {tf} is WAIT{wait_why}. Price ({}) is {side} EMA20 ({}). Watch Long > {} or Short < {}.", fmt_px(c.last_close), fmt_px(c.ema20), fmt_px(c.long_entry), fmt_px(c.short_entry))
         }
         (_, Some(c)) => {
             let side = if c.last_close >= c.ema20 { "above" } else { "below" };
-            format!("{action} bias on {sym} {tf} at {conf_pct}% via {expert}. Price is {side} EMA20 ({}) with ATR14 {}, Macro {macro_reg}.", fmt_px(c.ema20), fmt_px(c.atr14))
+            format!("{action} bias on {sym} {tf} at {conf_pct}% via {expert}. Price is {side} EMA20 ({}) with ATR14 {}.", fmt_px(c.ema20), fmt_px(c.atr14))
         }
-        _ => format!("{action} on {sym} ({tf}) at {conf_pct}% via {expert}. {margin_note}"),
+        _ => format!(
+            "WAIT on {sym} {tf}: {}",
+            no_view.as_deref().unwrap_or("I don't have enough price history to judge it.")
+        ),
     };
 
-    let guards_line = format!(
-        "Macro {} · Tilt {} · Tail {:.0}% · Exec {}",
-        macro_out.as_ref().map(|v| text(v, "regime")).unwrap_or_else(|| "—".into()),
-        tilt_out.as_ref().map(|v| text(v, "level")).unwrap_or_else(|| "—".into()),
-        tail_out.as_ref().map(|v| num(v, "tail_stress_prob") * 100.0).unwrap_or(0.0),
-        exec_out.as_ref().map(|v| text(v, "style")).unwrap_or_else(|| "—".into()),
-    );
+    // Nothing on this PC knows today's VIX, yields, spread or the person's recent trades.
+    let guards_line = "Macro, Tilt, Tail, Exec and the news calendar not checked".to_string();
 
     LocalVerdict {
         symbol: sym,
@@ -427,8 +437,12 @@ fn fmt_px(v: f64) -> String {
         format!("{v:.2}")
     } else if v >= 20.0 {
         format!("{v:.3}")
-    } else {
+    } else if v >= 0.01 {
         format!("{v:.5}")
+    } else {
+        // A coin at 0.00001234 keeps four figures, or its entry and stop read the same.
+        let places = (3.0 - v.log10().floor()).clamp(5.0, 15.0) as usize;
+        format!("{v:.places$}")
     }
 }
 
@@ -458,7 +472,53 @@ fn classify_intent(prompt: &str) -> &'static str {
     if has(&["go into", "go in", "get in", "where should i enter", "where to enter", "where do i enter", "entry", "entries", "trigger", "triggers", "stop loss", "take profit", "sl", "tp", "trade plan", "level", "levels"]) {
         return "draw_entry";
     }
+    if let Some((_, after)) = p.split_once(" where ") {
+        if after.split(' ').any(|w| matches!(w, "enter" | "buy" | "sell" | "trade")) {
+            return "draw_entry";
+        }
+    }
     "why_signal"
+}
+
+/// Said with every risk figure: neither the person's own cap nor their broker's smallest
+/// trade is known here.
+const SIZE_NOTE: &str = " If your own limit is lower, use that. If your broker's smallest lot would risk more, skip the trade.";
+
+fn tf_secs(tf: &str) -> i64 {
+    match tf {
+        "M1" => 60,
+        "M5" => 300,
+        "M30" => 1_800,
+        "H1" => 3_600,
+        "H4" => 14_400,
+        "D1" => 86_400,
+        "W1" => 604_800,
+        "MN1" => 31 * 86_400,
+        _ => 900,
+    }
+}
+
+/// The finished candles. The chart ends with the one still being drawn; the models learned
+/// from finished ones.
+fn closed_bars<'a>(bars: &'a [Value], tf: &str, now_sec: i64) -> &'a [Value] {
+    match bars.last() {
+        Some(b) if num(b, "time") as i64 + tf_secs(tf) > now_sec => &bars[..bars.len() - 1],
+        _ => bars,
+    }
+}
+
+/// Why no trade can be called on these candles now, if it cannot (the hub's `no_price_now`).
+fn old_prices(bars: &[Value], tf: &str, now_sec: i64) -> Option<String> {
+    let secs = tf_secs(tf);
+    let age = now_sec - num(bars.last()?, "time") as i64;
+    (age > secs + (2 * secs).clamp(1_800, 21_600))
+        .then(|| "The newest candle is old, so the market is closed or its prices have stopped.".into())
+}
+
+/// Whether the site has a tested model for this market. An unread manifest says nothing.
+fn listed(manifest: &Value, norm: &str) -> Option<bool> {
+    let list = manifest.get("verified_markets")?.as_array()?;
+    Some(list.iter().any(|m| m.as_str() == Some(norm)))
 }
 
 fn compute_causal_levels(bars: &[Value]) -> Option<CausalBarLevels> {
@@ -583,6 +643,34 @@ pub fn compute_margin_shield(equity: Option<f64>, free_margin: Option<f64>) -> (
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn candles(n: i64, last_open: i64) -> Vec<Value> {
+        (0..n)
+            .map(|i| json!({"time": last_open - (n - 1 - i) * 900, "open": 1.0, "high": 1.1, "low": 0.9, "close": 1.0, "volume": 5.0}))
+            .collect()
+    }
+
+    #[test]
+    fn only_finished_and_recent_candles_make_a_call() {
+        let b = candles(70, 900_000);
+        assert_eq!(closed_bars(&b, "M15", 900_020).len(), 69);
+        assert_eq!(closed_bars(&b, "M15", 900_900).len(), 70);
+        assert_eq!(old_prices(&b, "M15", 900_600), None);
+        assert!(old_prices(&b, "M15", 986_400).is_some());
+    }
+
+    #[test]
+    fn a_model_that_could_not_be_read_is_tried_again() {
+        assert_eq!(listed(&Value::Null, "BTCUSD"), None);
+        let m = json!({"verified_markets": ["BTCUSD"]});
+        assert_eq!((listed(&m, "BTCUSD"), listed(&m, "XAUUSD")), (Some(true), Some(false)));
+    }
+
+    #[test]
+    fn small_prices_and_where_to_buy_are_read_like_the_other_apps() {
+        assert_eq!(fmt_px(0.00001234), "0.00001234");
+        assert_eq!(classify_intent("Where should I buy gold?"), "draw_entry");
+    }
 
     #[test]
     fn margin_shield_blocks_low_headroom() {
