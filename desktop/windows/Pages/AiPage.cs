@@ -21,8 +21,11 @@ internal sealed partial class AiPage : Page
 {
     private static readonly string[] Quick =
     {
-        "Should I scalp XAUUSD right now?", "Check NAS100 and USDJPY setups and market structure targets", "Teach me how to code the GER40 strategy with structure exits",
-        "Which AI strategies work best on data they had not seen?", "How should I size my risk and avoid revenge trading?",
+        "What is XAUUSD doing right now?",
+        "Mark support and resistance on NAS100",
+        "What size fits a $1,000 account?",
+        "I lost three trades in a row. What should I do?",
+        "How do I test a strategy properly?",
     };
 
     private readonly AiLimits _limits = new();
@@ -32,7 +35,7 @@ internal sealed partial class AiPage : Page
     private string _symbol = "GER40", _mode = "auto";
     private int _asked;
 
-    public AiPage() : base("What the AI makes of a market, how it did on data it had not seen, and answers to your questions. It can be wrong, and it never places a trade.")
+    public AiPage() : base("What a market is doing, where its levels are, what size fits your account, and answers to your questions. It can be wrong, and it never places a trade.")
     {
         if (NeedsSignIn("Ask AI opens once you are signed in.") is { } none) { Body.Children.Add(none); return; }
         Body.Children.Add(Loader.Hub("the AI’s markets", "/v1/ai/models", Desk));
@@ -46,7 +49,7 @@ internal sealed partial class AiPage : Page
         _view.Content = Make.Text("Choose a market, then ask for its view.", "KReason");
         var market = Make.Pick("Market", symbols.Select(s => (s, MarketNames.WithSymbol(s))), _symbol, v => _symbol = v, 220);
         var mode = Make.Pick("How long to hold", new[] { ("auto", "Auto (15 minutes)"), ("scalp", "Scalp (5 minutes)"), ("swing", "Swing (1 hour)") }, _mode, v => _mode = v, 200);
-        var question = Make.Field("Your question", "", hint: "Should I buy GER40 now?", width: 420);
+        var question = Make.Field("Your question", "", hint: "What is GER40 doing?", width: 420);
         question.AcceptsReturn = false;
         async Task Ask(string words)
         {
@@ -89,11 +92,11 @@ internal sealed partial class AiPage : Page
         var call = Make.Text($"{MarketNames.WithSymbol(d.Symbol)}: {d.Call}", "KRowTitle");
         var blocks = J.Words(limits, "blocks");
         return Make.Stack(10, call, Make.Text(J.S(d.Raw, "explanation")),
-            Make.Figures(("Chance: buy / sell / flat", d.Chances, null), ("Entry", AiView.Price(d.Entry), null), ("Stop", AiView.Price(d.Stop), null), ($"Target ({d.Rr:0.00} R)", AiView.Price(d.Target), null),
-                ("Discipline", $"{J.D(limits, "score"):0} of 100", null), ("Profit factor on unseen data", J.D(d.Raw, "model_unseen_pf") is > 0 and var pf ? pf.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) : "—", null)),
+            d.Action is not ("BUY" or "SELL") ? null : Make.Figures(("Chance: buy / sell / flat", d.Chances, null), ("Entry", AiView.Price(d.Entry), null), ("Stop", AiView.Price(d.Stop), null), ($"Target ({d.Rr:0.00} R)", AiView.Price(d.Target), null),
+                ("Discipline", $"{J.D(limits, "score"):0} of 100", null)),
             plan is null ? null : Make.Stack(4, Make.Text("Where it would get out", "KRowTitle"), Make.Text("Stop: " + Level("sl", "", "sl_reason")), Make.Text("First target: " + Level("tp1", "tp1_rr", "tp1_reason")), Make.Text("Second target: " + Level("tp2", "tp2_rr", "tp2_reason")),
                 Make.Text("Breakeven: " + J.S(plan, "breakeven_trigger")), Make.Text("Trailing: " + J.S(plan, "trailing_rule"))),
-            J.S(d.Raw, "matched_rule") is { Length: > 0 } rule ? Make.Text("Rule it matched: " + rule) : null,
+            J.S(d.Raw, "matched_rule") is { Length: > 0 } rule ? Make.Text("Rule that fits now: " + rule) : null,
             blocks.Count == 0 ? null : Make.Notice(Make.Stack(4, Make.Text("▲ Why it holds back", "KRowTitle"), Bullets(blocks))),
             J.List(d.Raw, "top_drivers") is { Count: > 0 } why ? new Expander { Header = "What moved it most", HorizontalAlignment = HorizontalAlignment.Stretch, Content = Bullets(why.Select(w => $"{J.S(w, "feature")} ({J.D(w, "value"):+0.###;−0.###;0}): {J.S(w, "note")}")) } : null,
             Try(d));
@@ -149,12 +152,14 @@ internal sealed partial class AiPage : Page
         {
             Header = $"{title} ({rows.Count})", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = Make.Stack(0, rows.Select(row).ToArray()),
         };
-        static string Unseen(JsonObject o) => $"On unseen data: profit factor {J.D(o, "unseen_pf"):0.00}, {J.D(o, "unseen_net_r"):+0.0;−0.0;0} R.";
+        static string Tested(JsonObject o) => J.S(o, "tested") is { Length: > 0 } t ? $"It {t}." : "";
         static string Way(JsonObject o) => J.S(o, "side").ToLowerInvariant() is "buy" or "long" ? "▲ Buy" : "▼ Sell";
-        return Make.Card(Make.Heading("How it was tested"), Make.Text("Past results do not promise future ones.", "KReason"),
-            Part("Models", J.List(n, "models"), m => Make.Row($"{J.S(m, "symbol")}, {J.S(m, "horizon")}", $"{Unseen(m)} {J.D(m, "params"):0} settings.")),
-            Part("Rules it found", J.List(n, "rules"), r => Make.Row($"{J.S(r, "symbol")} {Way(r)}, {J.S(r, "horizon_tag")}", $"{J.S(r, "rule_text")} {Unseen(r)}")),
-            Part("Strategies to learn from", J.List(n, "teachings"), t => Make.Row(Make.Stack(4, Make.Text($"{J.S(t, "symbol")} {Way(t)}, {J.S(t, "horizon")}", "KRowTitle"), Make.Text(J.S(t, "plain_english")), Make.Text(Unseen(t), "KReason"),
+        if (J.List(n, "models").Count + J.List(n, "rules").Count == 0)
+            return Make.Card(Make.Heading("Models and rules that may make calls"), Make.Text("None of its models or rules has proven that it makes money, so none of them gives buy or sell calls. It still describes markets, levels, risk and size."));
+        return Make.Card(Make.Heading("Models and rules that may make calls"), Make.Text("Past results do not promise future ones.", "KReason"),
+            Part("Models", J.List(n, "models"), m => Make.Row($"{J.S(m, "symbol")}, {J.S(m, "horizon")}", $"{Tested(m)} {J.D(m, "params"):0} settings.")),
+            Part("Rules it found", J.List(n, "rules"), r => Make.Row($"{J.S(r, "symbol")} {Way(r)}, {J.S(r, "horizon_tag")}", $"{J.S(r, "rule_text")} {Tested(r)}")),
+            Part("Strategies to learn from", J.List(n, "teachings"), t => Make.Row(Make.Stack(4, Make.Text($"{J.S(t, "symbol")} {Way(t)}, {J.S(t, "horizon")}", "KRowTitle"), Make.Text(J.S(t, "plain_english")), Make.Text(Tested(t), "KReason"),
                 Make.Wrapped(J.S(t, "pine_script") is { Length: > 0 } pine ? Make.Button("Copy its Pine script", () => { Clipping.Copy(pine); Say("Copied. Paste it in Pine Studio to run it."); }, $"Copy the Pine script for {J.S(t, "symbol")}") : null,
                     J.S(t, "rust_code") is { Length: > 0 } rust ? Make.Button("Copy its Rust code", () => { Clipping.Copy(rust); Say("Copied."); }, $"Copy the Rust code for {J.S(t, "symbol")}") : null)))));
     }

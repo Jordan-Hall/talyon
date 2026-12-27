@@ -48,7 +48,7 @@ public sealed record AiView(JsonObject Raw)
     public double Rr => J.D(Raw, "rr");
 
     /// <summary>Its call in the app's own words: never colour alone.</summary>
-    public string Call => Action switch { "BUY" => "▲ Buy", "SELL" => "▼ Sell", _ => "Wait" };
+    public string Call => Action switch { "BUY" => "▲ Buy", "SELL" => "▼ Sell", _ => "No buy or sell call" };
     public string Chances => $"{J.D(Raw, "p_buy") * 100:0}% / {J.D(Raw, "p_sell") * 100:0}% / {J.D(Raw, "p_flat") * 100:0}%";
     public bool Allowed => Action is "BUY" or "SELL" && J.B(J.O(Raw, "discipline"), "allow_execution");
 
@@ -147,11 +147,15 @@ public static class AiRecord
     {
         var ended = J.S(c, "state") switch { "open" => "Still open", "target" => "Reached its target", "stop" => "Hit its stop", "time" => "Ran out of time", _ => "Not known: the price feed stopped" };
         return ($"{(J.S(c, "side") == "buy" ? "▲ Buy" : "▼ Sell")} {J.S(c, "symbol")}{(J.N(c, "r") is { } r ? ": " + R(r) : "")}",
-            $"{ended}. In at {AiView.Price(J.D(c, "entry"))}, stop {AiView.Price(J.D(c, "stop"))}, target {AiView.Price(J.D(c, "target"))}.");
+            $"{ended}. In at {AiView.Price(J.D(c, "entry"))}, stop {AiView.Price(J.D(c, "stop"))}, target {AiView.Price(J.D(c, "target"))}." + (J.B(c, "withdrawn") ? $" Called by {By(c)}." : ""));
     }
 
+    /// <summary>What made a call, and whether it may still make them.</summary>
+    private static string By(JsonNode? c) =>
+        (J.S(c, "made_by") is "rule" ? "a rule" : J.S(c, "made_by")) + (J.B(c, "withdrawn") ? ", since withdrawn" : "");
+
     public static (string Title, string Detail) Group(JsonNode? g) =>
-        ($"{J.S(g, "symbol")}, called by {(J.S(g, "made_by") is "rule" ? "a tested rule" : J.S(g, "made_by"))}", $"{J.L(g, "won")} won, {J.L(g, "lost")} lost, total {R(J.D(g, "net_r"))}. {J.S(g, "verdict")}");
+        ($"{J.S(g, "symbol")}, called by {By(g)}", $"{J.L(g, "won")} won, {J.L(g, "lost")} lost, total {R(J.D(g, "net_r"))}. {J.S(g, "verdict")}");
 }
 
 /// <summary>The limits the AI is asked to keep to. They bind the AI's own ideas, not the member's orders.</summary>

@@ -4,8 +4,7 @@ import SwiftUI
 /// What the brand's AI makes of a market, and questions to it. It never places
 /// anything: an idea is drawn on the chart, where the trader checks and sends it.
 struct AskAIView: View {
-    private static let quick = ["Should I scalp XAUUSD right now?", "Check NAS100 and USDJPY setups and market structure targets", "Teach me how to code the GER40 strategy with structure exits",
-                                "Which AI strategies work best on data they had not seen?", "How should I size my risk and avoid revenge trading?"]
+    private static let quick = ["What is XAUUSD doing right now?", "Mark support and resistance on NAS100", "What size fits a $1,000 account?", "I lost three trades in a row. What should I do?", "How do I test a strategy properly?"]
     @EnvironmentObject private var hub: HubModel
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var router: Router
@@ -80,13 +79,14 @@ struct AskAIView: View {
     @ViewBuilder private func idea(_ v: AiView) -> some View {
         Text("\(marketName(v.symbol)): \(v.call)").textRole(.titleM)
         Text(v.explanation).textRole(.bodyL).fixedSize(horizontal: false, vertical: true)
-        KeyValueRow(key: "Chances", value: v.chances)
-        KeyValueRow(key: "Entry", value: AiView.price(v.entry))
-        KeyValueRow(key: "Its stop", value: AiView.price(v.stop))
-        KeyValueRow(key: "Its target", value: "\(AiView.price(v.target)) (\(Format.number(v.reward))R)")
-        KeyValueRow(key: "Discipline", value: "\(Format.number(v.score, digits: 0)) of 100")
-        KeyValueRow(key: "Profit factor on unseen data", value: v.unseenFactor > 0 ? Format.number(v.unseenFactor) : "\u{2014}")
-        if !v.rule.isEmpty { Text("Rule it matched: \(v.rule)").textRole(.bodyM) }
+        if v.action == "BUY" || v.action == "SELL" {
+            KeyValueRow(key: "Chances", value: v.chances)
+            KeyValueRow(key: "Entry", value: AiView.price(v.entry))
+            KeyValueRow(key: "Its stop", value: AiView.price(v.stop))
+            KeyValueRow(key: "Its target", value: "\(AiView.price(v.target)) (\(Format.number(v.reward))R)")
+            KeyValueRow(key: "Discipline", value: "\(Format.number(v.score, digits: 0)) of 100")
+        }
+        if !v.rule.isEmpty { Text("Rule that fits now: \(v.rule)").textRole(.bodyM) }
         if let e = v.exit {
             DisclosureGroup("Where it would get out") { bullets(["Stop: \(e.stop)", "First target: \(e.first)", "Second target: \(e.second)", "Breakeven: \(e.breakeven)", "Trailing: \(e.trailing)"]) }
         }
@@ -145,7 +145,10 @@ struct AskAIView: View {
     }
 
     private func tested(_ r: AiRecord) -> some View {
-        Card("How it was tested", note: "Past results do not promise future ones.") {
+        Card("Models and rules that may make calls", note: "Past results do not promise future ones.") {
+            if r.models.isEmpty && r.rules.isEmpty {
+                Text("None of its models or rules has proven that it makes money, so none of them gives buy or sell calls. It still describes markets, levels, risk and size.").textRole(.bodyM).fixedSize(horizontal: false, vertical: true)
+            }
             part("Models", r.models)
             part("Rules it found", r.rules)
             part("Strategies to learn from", r.lessons)

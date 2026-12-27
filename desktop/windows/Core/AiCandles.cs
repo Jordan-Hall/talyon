@@ -8,9 +8,6 @@ namespace Kedge.Desktop.Windows.Core;
 /// <summary>What the on-device AI may be told and may say, the same as the hub and the other apps.</summary>
 public static class AiCandles
 {
-    /// <summary>Said with every risk figure: neither the person's own cap nor their broker's smallest trade is known here.</summary>
-    public const string SizeNote = " If your own limit is lower, use that. If your broker's smallest lot would risk more, skip the trade.";
-
     public static long Seconds(string timeframe) => timeframe switch
     {
         "M1" => 60,
@@ -52,6 +49,30 @@ public static class AiCandles
             text,
             @"\b(fed|cpi|eps|fomc|guidance|tariffs?|yields?|inflation|rates?|cfo|earnings|gdp|payrolls?|nfp|sec)\b",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>What the account tells Ask AI: the open trades and the owner's own daily limit. It stays on this PC.</summary>
+    public static void AddAccount(JsonObject ask, EngineSnapshot? now)
+    {
+        if (now is null) return;
+        var trades = new JsonArray();
+        foreach (var p in now.Positions)
+            trades.Add(new JsonObject { ["symbol"] = p.Symbol, ["side"] = p.IsBuy ? "buy" : "sell", ["price_open"] = p.PriceOpen, ["sl"] = p.Sl, ["tp"] = p.Tp, ["profit"] = p.Net });
+        ask["trades"] = trades;
+        ask["currency"] = now.Currency;
+        if (now.Today is { } day)
+            ask["limits"] = new JsonObject
+            {
+                ["losses_in_a_row"] = Math.Max(0, day.LossStreak), ["max_daily_loss_pct"] = day.LossLimitPct,
+                ["daily_loss_pct"] = day.StartEquity > 0 ? Math.Max(0, (day.StartEquity - now.Equity) / day.StartEquity * 100) : 0,
+            };
+    }
+
+    /// <summary>Tells Ask AI the time and how long ago the newest of these prices came, so old ones are said to be old.</summary>
+    public static void AddPriceAge(JsonObject ask, long nowMs, params long?[] quoteMs)
+    {
+        ask["now"] = nowMs / 1000;
+        if (quoteMs.Where(q => q > 0).Max() is { } newest) ask["price_age_secs"] = Math.Max(0, (nowMs - newest) / 1000);
+    }
 
     public static string Price(double v)
     {

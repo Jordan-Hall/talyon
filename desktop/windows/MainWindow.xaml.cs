@@ -349,10 +349,12 @@ public sealed partial class MainWindow : Window
         var speakReplies = true;
         var listening = false;
         var output = new StackPanel { Spacing = 8 };
-        output.Children.Add(Make.Text(startVoice ? "Listening… speak your question now." : "Running instant on-device local AI on your chart's live candles…", "KReason"));
+        output.Children.Add(Make.Text(startVoice ? "Listening… speak your question now." : "Ask about the trend, the price, support and resistance, or how much to risk.", "KReason"));
 
         async Task RunRoute(string q, bool useHub = false, bool speakOut = false)
         {
+            // Nothing asked, nothing answered.
+            if (string.IsNullOrWhiteSpace(q)) return;
             output.Children.Clear();
             output.Children.Add(Make.Text(useHub ? "Routing via Hub server…" : "Running on-device local AI…", "KReason"));
             try
@@ -366,18 +368,19 @@ public sealed partial class MainWindow : Window
                         && Chart.LoadedBars.Count >= 60
                         ? Chart.LoadedBars
                         : null;
-                    var local = await LocalEdgeAiService.RouteLocalAsync(activeSym, tf, q, snap, preloadedBars: chartBars);
+                    var local = await LocalEdgeAiService.RouteLocalAsync(activeSym, tf, q, snap, preloadedBars: chartBars,
+                        chartQuoteMs: activeSym.Equals(Chart.Symbol, StringComparison.OrdinalIgnoreCase) ? Chart.LatestQuote?.UpdatedMs : null);
                     ApplyLocalAiChartActions(local.Symbol, local.ChartActions);
-                    var glyph = local.Action == "BUY" ? "▲ BUY" : local.Action == "SELL" ? "▼ SELL" : "● WAIT";
+                    var glyph = local.Action == "BUY" ? "▲ BUY" : local.Action == "SELL" ? "▼ SELL" : "No buy or sell call";
                     output.Children.Clear();
                     if (!string.IsNullOrWhiteSpace(q))
                         output.Children.Add(Make.Text($"“{q.Trim()}”", "KReason"));
-                    output.Children.Add(Make.Text($"{glyph}{(local.Action == "WAIT" ? "" : $" · {(int)Math.Round(local.Confidence * 100)}%")} ({local.Symbol} {local.Timeframe} · {local.PrimaryExpert})", "KSectionTitle"));
-                    output.Children.Add(Make.Text($"{local.Source} · {local.LatencyMs} ms · Margin Shield: {local.MarginStatus} — {local.MarginNote}", "KReason"));
+                    if (local.AboutATrade) output.Children.Add(Make.Text($"{glyph}{(local.Action == "WAIT" ? "" : $" · {(int)Math.Round(local.Confidence * 100)}%")} ({local.Symbol} {local.Timeframe} · {local.PrimaryExpert})", "KSectionTitle"));
+                    if (local.AboutATrade) output.Children.Add(Make.Text($"{local.Source} · {local.LatencyMs} ms · Margin Shield: {local.MarginStatus} — {local.MarginNote}", "KReason"));
                     output.Children.Add(Make.Text(local.Answer));
                     foreach (var b in local.Bullets)
                         output.Children.Add(Make.Text("• " + b, "KReason"));
-                    if (speakOut && speakReplies)
+                    if (speakOut && speakReplies && local.Intent != "unclear")
                         _ = LocalVoiceService.SpeakAsync(local.Action == "WAIT" ? local.Answer : $"{local.Action} on {local.Symbol} at {(int)Math.Round(local.Confidence * 100)} percent. {local.Answer}");
                     return;
                 }
@@ -398,11 +401,12 @@ public sealed partial class MainWindow : Window
                 var mgStatus = J.S(mg, "status");
                 var mgNote = J.S(mg, "note");
                 var answer = J.S(raw, "answer");
-                var hGlyph = action == "BUY" ? "▲ BUY" : action == "SELL" ? "▼ SELL" : "● WAIT";
+                var hGlyph = action == "BUY" ? "▲ BUY" : action == "SELL" ? "▼ SELL" : "No buy or sell call";
 
                 output.Children.Clear();
-                output.Children.Add(Make.Text($"{hGlyph}{(action == "WAIT" ? "" : $" · {conf}%")} ({J.S(raw, "symbol")} {J.S(raw, "timeframe")} · {expert})", "KSectionTitle"));
-                output.Children.Add(Make.Text($"Hub Route · Margin Shield: {mgStatus} — {mgNote}", "KReason"));
+                var aboutATrade = J.S(raw, "intent") is "why_signal" or "draw_entry";
+                if (aboutATrade) output.Children.Add(Make.Text($"{hGlyph}{(action == "WAIT" ? "" : $" · {conf}%")} ({J.S(raw, "symbol")} {J.S(raw, "timeframe")} · {expert})", "KSectionTitle"));
+                if (aboutATrade) output.Children.Add(Make.Text($"Hub Route · Margin Shield: {mgStatus} — {mgNote}", "KReason"));
                 if (!string.IsNullOrWhiteSpace(answer)) output.Children.Add(Make.Text(answer));
                 foreach (var b in J.Words(raw, "bullets").Take(4))
                     output.Children.Add(Make.Text("• " + b, "KReason"));
@@ -489,7 +493,6 @@ public sealed partial class MainWindow : Window
         {
             prompt.Focus(FocusState.Programmatic);
             if (startVoice) _ = RunVoiceAsync();
-            else _ = RunRoute("", useHub: false);
         };
     }
 

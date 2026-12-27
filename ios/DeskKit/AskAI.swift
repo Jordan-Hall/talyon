@@ -8,7 +8,7 @@ public struct AiView: Equatable, Identifiable {
     public struct Exit: Equatable { public var stop, first, second, breakeven, trailing: String }
 
     public var symbol, action, explanation, rule: String
-    public var buy, sell, flat, entry, stop, target, reward, score, unseenFactor: Double
+    public var buy, sell, flat, entry, stop, target, reward, score: Double
     public var allowed: Bool
     public var blocks, drivers: [String]
     public var exit: Exit?
@@ -19,7 +19,7 @@ public struct AiView: Equatable, Identifiable {
         guard !symbol.isEmpty else { return nil }
         action = Doc.str(d["action"]); explanation = Doc.str(d["explanation"]); rule = Doc.str(d["matched_rule"])
         buy = Doc.num(d["p_buy"]); sell = Doc.num(d["p_sell"]); flat = Doc.num(d["p_flat"])
-        entry = Doc.num(d["entry"]); stop = Doc.num(d["stop_loss"]); target = Doc.num(d["take_profit"]); reward = Doc.num(d["rr"]); unseenFactor = Doc.num(d["model_unseen_pf"])
+        entry = Doc.num(d["entry"]); stop = Doc.num(d["stop_loss"]); target = Doc.num(d["take_profit"]); reward = Doc.num(d["rr"])
         let limits = Doc.obj(d["discipline"])
         score = Doc.num(limits["score"]); blocks = Doc.words(limits["blocks"])
         allowed = (action == "BUY" || action == "SELL") && Doc.isTrue(limits["allow_execution"])
@@ -36,7 +36,7 @@ public struct AiView: Equatable, Identifiable {
 
     public var isBuy: Bool { action == "BUY" }
     /// Its call in words, never the colour alone.
-    public var call: String { action == "BUY" ? "\u{25B2} Buy" : action == "SELL" ? "\u{25BC} Sell" : "\u{25CB} Wait" }
+    public var call: String { action == "BUY" ? "\u{25B2} Buy" : action == "SELL" ? "\u{25BC} Sell" : "\u{25CB} No buy or sell call" }
     public var chances: String { "\(Self.share(buy)) buy, \(Self.share(sell)) sell, \(Self.share(flat)) neither" }
     private static func share(_ v: Double) -> String { "\(Format.number(v * 100, digits: 0))%" }
     public static func price(_ v: Double) -> String { v == 0 || !v.isFinite ? "\u{2014}" : Format.number(v, digits: v >= 500 ? 2 : v >= 20 ? 3 : 5) }
@@ -96,12 +96,12 @@ public struct AiRecord: Equatable {
 
     static func parse(_ data: Data) throws -> AiRecord {
         let d = try RawJSON.object(data)
-        func unseen(_ o: JSONDoc) -> String { "On unseen data: profit factor \(Format.number(Doc.num(o["unseen_pf"]))), \(BacktestWords.r(Doc.num(o["unseen_net_r"])))." }
+        func tested(_ o: JSONDoc) -> String { let t = Doc.str(o["tested"]); return t.isEmpty ? "" : "It \(t)." }
         func way(_ o: JSONDoc) -> String { ["buy", "long"].contains(Doc.str(o["side"]).lowercased()) ? "\u{25B2} Buy" : "\u{25BC} Sell" }
         return AiRecord(symbols: Doc.words(d["supported_symbols"]),
-                        models: Doc.docs(d["models"]).map { Line(title: "\(Doc.str($0["symbol"])), \(Doc.str($0["horizon"]))", words: "\(unseen($0)) \(Doc.count($0["params"])) settings.", pine: "", rust: "") },
-                        rules: Doc.docs(d["rules"]).map { Line(title: "\(Doc.str($0["symbol"])) \(way($0)), \(Doc.str($0["horizon_tag"]))", words: "\(Doc.str($0["rule_text"])) \(unseen($0))", pine: "", rust: "") },
-                        lessons: Doc.docs(d["teachings"]).map { Line(title: "\(Doc.str($0["symbol"])) \(way($0)), \(Doc.str($0["horizon"]))", words: "\(Doc.str($0["plain_english"])) \(unseen($0))", pine: Doc.str($0["pine_script"]), rust: Doc.str($0["rust_code"])) })
+                        models: Doc.docs(d["models"]).map { Line(title: "\(Doc.str($0["symbol"])), \(Doc.str($0["horizon"]))", words: "\(tested($0)) \(Doc.count($0["params"])) settings.", pine: "", rust: "") },
+                        rules: Doc.docs(d["rules"]).map { Line(title: "\(Doc.str($0["symbol"])) \(way($0)), \(Doc.str($0["horizon_tag"]))", words: "\(Doc.str($0["rule_text"])) \(tested($0))", pine: "", rust: "") },
+                        lessons: Doc.docs(d["teachings"]).map { Line(title: "\(Doc.str($0["symbol"])) \(way($0)), \(Doc.str($0["horizon"]))", words: "\(Doc.str($0["plain_english"])) \(tested($0))", pine: Doc.str($0["pine_script"]), rust: Doc.str($0["rust_code"])) })
     }
 }
 

@@ -92,6 +92,9 @@ public class MemberFormsTests
         var (title, detail) = AiRecord.Call(JsonNode.Parse("""{"side":"sell","symbol":"GER40","state":"stop","r":-1.2,"entry":20000,"stop":20010,"target":19980}"""));
         Assert.Equal("▼ Sell GER40: −1.2 R", title);
         Assert.StartsWith("Hit its stop. In at 20000.00", detail);
+        // A withdrawn rule's calls stay, and say so.
+        Assert.EndsWith("Called by a rule, since withdrawn.", AiRecord.Call(JsonNode.Parse("""{"side":"buy","symbol":"GER40","state":"open","made_by":"rule","withdrawn":true}""")).Detail);
+        Assert.Equal("GER40, called by a rule, since withdrawn", AiRecord.Group(JsonNode.Parse("""{"symbol":"GER40","made_by":"rule","withdrawn":true}""")).Title);
     }
 
     [Fact]
