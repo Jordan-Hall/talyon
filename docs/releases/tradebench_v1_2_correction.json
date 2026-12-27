@@ -1,0 +1,3140 @@
+{
+  "date": "2026-12-27",
+  "summary": "In Tracks 3A, 3B and 4 the numbers shown beside each chart carried the wrong names (for example, \"1-bar return\" was tick activity and \"RSI\" was a 5-minute return). Every model saw the same wrong labels, so the published entry, exit, 6-year and broker-stress results for models and indicator baselines were not valid. We rebuilt the same questions, on the same bars and with the same outcomes, using correct numbers. Always BUY, Always SELL and Always WAIT do not read the numbers, so they did not change.",
+  "affected_tracks": [
+    "3A entries",
+    "3B exits",
+    "4 six-year",
+    "6 broker stress"
+  ],
+  "unaffected_tracks": [
+    "3C text questions"
+  ],
+  "not_yet_rerun": "Google Gemini models answered only the old snapshots, so they have no corrected score yet.",
+  "mislabelled_fields": {
+    "r1": "tick activity",
+    "r3": "1-minute tick imbalance",
+    "r6": "tick imbalance over the bar",
+    "ema": "5-minute return",
+    "teff": "move within the current 5-minute bar",
+    "rsi": "5-minute-bar 3-bar return",
+    "atr": "5-minute range ratio",
+    "vol": "close position in the 15-minute bar",
+    "of": "4-hour return"
+  },
+  "track3a_entry_net_r_1x": [
+    {
+      "model": "Anthropic Claude Haiku 5.5",
+      "published_v1_1": null,
+      "corrected_v1_2": -12.12
+    },
+    {
+      "model": "Anthropic Claude Opus 5.5",
+      "published_v1_1": null,
+      "corrected_v1_2": -3.05
+    },
+    {
+      "model": "Anthropic Claude Opus 5.6",
+      "published_v1_1": null,
+      "corrected_v1_2": 11.6
+    },
+    {
+      "model": "Anthropic Claude Sonnet 5.5",
+      "published_v1_1": null,
+      "corrected_v1_2": 0.92
+    },
+    {
+      "model": "Anthropic Claude Sonnet 5.6",
+      "published_v1_1": null,
+      "corrected_v1_2": 4.87
+    },
+    {
+      "model": "Baseline: ALWAYS_BUY + HOLD",
+      "published_v1_1": 18.1,
+      "corrected_v1_2": 18.1
+    },
+    {
+      "model": "Baseline: ALWAYS_SELL + EXIT_NOW",
+      "published_v1_1": -21.63,
+      "corrected_v1_2": -21.63
+    },
+    {
+      "model": "Baseline: ALWAYS_WAIT + PARTIAL",
+      "published_v1_1": 0.0,
+      "corrected_v1_2": 0.0
+    },
+    {
+      "model": "Baseline: Classical EMA-20 Trend",
+      "published_v1_1": -7.33,
+      "corrected_v1_2": 13.22
+    },
+    {
+      "model": "Baseline: Classical RSI-14 MeanRev",
+      "published_v1_1": 9.18,
+      "corrected_v1_2": -8.87
+    },
+    {
+      "model": "Google Gemini 4 Carbon",
+      "published_v1_1": -2.29,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Google Gemini 4 Hydrogen",
+      "published_v1_1": -0.25,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Google Gemini 4 Neon",
+      "published_v1_1": -2.9,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Google Gemini Helium",
+      "published_v1_1": 2.37,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Google Orchestrator Carbon",
+      "published_v1_1": -1.12,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Google Orchestrator Neon",
+      "published_v1_1": -3.57,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Talyon Owned Stack v9.2 (Blind Standalone Edge + TradeLM v9.2)",
+      "published_v1_1": -5.29,
+      "corrected_v1_2": 2.41
+    }
+  ],
+  "track3b_exit_alpha_r": [
+    {
+      "model": "Anthropic Claude Haiku 5.5",
+      "published_v1_1": null,
+      "corrected_v1_2": -2.72
+    },
+    {
+      "model": "Anthropic Claude Opus 5.5",
+      "published_v1_1": null,
+      "corrected_v1_2": -1.71
+    },
+    {
+      "model": "Anthropic Claude Opus 5.6",
+      "published_v1_1": null,
+      "corrected_v1_2": -6.92
+    },
+    {
+      "model": "Anthropic Claude Sonnet 5.5",
+      "published_v1_1": null,
+      "corrected_v1_2": -1.48
+    },
+    {
+      "model": "Anthropic Claude Sonnet 5.6",
+      "published_v1_1": null,
+      "corrected_v1_2": -6.92
+    },
+    {
+      "model": "Baseline: ALWAYS_BUY + HOLD",
+      "published_v1_1": -19.06,
+      "corrected_v1_2": -19.06
+    },
+    {
+      "model": "Baseline: ALWAYS_SELL + EXIT_NOW",
+      "published_v1_1": -1.27,
+      "corrected_v1_2": -1.27
+    },
+    {
+      "model": "Baseline: ALWAYS_WAIT + PARTIAL",
+      "published_v1_1": -10.06,
+      "corrected_v1_2": -10.06
+    },
+    {
+      "model": "Baseline: Classical EMA-20 Trend",
+      "published_v1_1": -8.75,
+      "corrected_v1_2": -4.44
+    },
+    {
+      "model": "Baseline: Classical RSI-14 MeanRev",
+      "published_v1_1": -19.7,
+      "corrected_v1_2": -18.56
+    },
+    {
+      "model": "Google Gemini 4 Carbon",
+      "published_v1_1": -3.75,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Google Gemini 4 Hydrogen",
+      "published_v1_1": -12.71,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Google Gemini 4 Neon",
+      "published_v1_1": -7.08,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Google Gemini Helium",
+      "published_v1_1": -11.41,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Google Orchestrator Carbon",
+      "published_v1_1": -0.74,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Google Orchestrator Neon",
+      "published_v1_1": -9.79,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Talyon Owned Stack v9.2 (Blind Standalone Edge + TradeLM v9.2)",
+      "published_v1_1": -16.34,
+      "corrected_v1_2": -17.79
+    }
+  ],
+  "track4_net_r_1x": [
+    {
+      "model": "Anthropic Claude Haiku 5.5 (6-Yr Blind)",
+      "published_v1_1": null,
+      "corrected_v1_2": 14.5
+    },
+    {
+      "model": "Anthropic Claude Opus 5.5 (6-Yr Blind)",
+      "published_v1_1": null,
+      "corrected_v1_2": 6.46
+    },
+    {
+      "model": "Anthropic Claude Opus 5.6 (6-Yr Blind)",
+      "published_v1_1": null,
+      "corrected_v1_2": 18.34
+    },
+    {
+      "model": "Anthropic Claude Sonnet 5.5 (6-Yr Blind)",
+      "published_v1_1": null,
+      "corrected_v1_2": 8.87
+    },
+    {
+      "model": "Anthropic Claude Sonnet 5.6 (6-Yr Blind)",
+      "published_v1_1": null,
+      "corrected_v1_2": 4.74
+    },
+    {
+      "model": "Baseline: Always BUY (Buy & Hold)",
+      "published_v1_1": 13.23,
+      "corrected_v1_2": 13.23
+    },
+    {
+      "model": "Baseline: Always SELL",
+      "published_v1_1": -70.15,
+      "corrected_v1_2": -70.15
+    },
+    {
+      "model": "Baseline: Always WAIT",
+      "published_v1_1": 0.0,
+      "corrected_v1_2": 0.0
+    },
+    {
+      "model": "Baseline: Classical EMA-20 Trend",
+      "published_v1_1": -14.62,
+      "corrected_v1_2": 9.17
+    },
+    {
+      "model": "Baseline: Classical RSI-14 MeanRev",
+      "published_v1_1": -10.83,
+      "corrected_v1_2": -5.97
+    },
+    {
+      "model": "Google Gemini 4 Carbon (6-Yr Blind)",
+      "published_v1_1": 10.01,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Google Gemini 4 Hydrogen (6-Yr Blind)",
+      "published_v1_1": 0.99,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Google Gemini 4 Neon (6-Yr Blind)",
+      "published_v1_1": 5.84,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Google Gemini Helium (6-Yr Blind)",
+      "published_v1_1": 1.41,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Google Orchestrator Carbon (6-Yr Blind)",
+      "published_v1_1": 0.15,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Google Orchestrator Neon (6-Yr Blind)",
+      "published_v1_1": 4.87,
+      "corrected_v1_2": null
+    },
+    {
+      "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+      "published_v1_1": -4.95,
+      "corrected_v1_2": -3.64
+    }
+  ],
+  "v1_3_audit": {
+    "date": "2026-12-27",
+    "summary": "An independent recalculation from raw prices found further faults after v1.2. Track 1A risk ratios were smoothed and about 2.4 times too large. Track 2 timed exits used an estimated closing spread. Track 6 charged two extra nights of swap each week and used the wrong leverage cap for GBPJPY, EURJPY and AUDUSD. The Talyon edge weights for Tracks 3, 4 and 6 were trained on a different order-flow and spread input from the one they were scored on. Dory v10 was scored on a differently scaled price sequence, and on Track 2 without order flow. Trades and net R on Track 1 were reproduced and did not change.",
+    "talyon_edge_retraining": "Same code, seeds and settings, with the order-flow and spread inputs corrected. The old recipe was first rerun and reproduced all six old weight files exactly. This is a second attempt on the same test bars, so treat any improvement with caution.",
+    "track5_ledger": {
+      "entries": 1,
+      "trades_scored": 0,
+      "note": "The ledger was restarted from GENESIS twice on 25 December 2026. The first discarded entry held one trade.",
+      "discarded_entries": [
+        {
+          "committed_utc": "2026-12-25T14:37:45Z",
+          "sha256_prefix": "3772533be8",
+          "trades": [
+            {
+              "symbol": "XRPUSDT",
+              "action": "BUY",
+              "result_r_after_10bps": -1.16
+            }
+          ]
+        },
+        {
+          "committed_utc": "2026-12-25T15:37:51Z",
+          "sha256_prefix": "94859c5fec",
+          "trades": []
+        }
+      ]
+    },
+    "public_json_total_raw_ticks": {
+      "published": 0,
+      "corrected": 873685455
+    },
+    "deflated_sharpe": "Uses 25 tried configurations (was 12 on Track 1). Shown as empty, not 0.00, when there are fewer than 20 days (Track 2 has 13).",
+    "track1a_risk_statistics": [
+      {
+        "window": "oos_2021_2026",
+        "model": "master_raw",
+        "published_sharpe": 0.23,
+        "corrected_sharpe": null,
+        "published_sortino": 0.32,
+        "corrected_sortino": null,
+        "published_max_dd_r": 79.86,
+        "corrected_max_dd_r": null,
+        "published_dsr": 0.0012,
+        "corrected_dsr": null
+      },
+      {
+        "window": "oos_2021_2026",
+        "model": "master_rl",
+        "published_sharpe": 0.61,
+        "corrected_sharpe": null,
+        "published_sortino": 0.88,
+        "corrected_sortino": null,
+        "published_max_dd_r": 73.21,
+        "corrected_max_dd_r": null,
+        "published_dsr": 0.0187,
+        "corrected_dsr": null
+      },
+      {
+        "window": "oos_2021_2026",
+        "model": "meta_gated",
+        "published_sharpe": -0.33,
+        "corrected_sharpe": null,
+        "published_sortino": -0.45,
+        "corrected_sortino": null,
+        "published_max_dd_r": 41.56,
+        "corrected_max_dd_r": null,
+        "published_dsr": 0.0,
+        "corrected_dsr": null
+      },
+      {
+        "window": "oos_2021_2026",
+        "model": "distilled_standalone",
+        "published_sharpe": 0.67,
+        "corrected_sharpe": null,
+        "published_sortino": 0.93,
+        "corrected_sortino": null,
+        "published_max_dd_r": 77.85,
+        "corrected_max_dd_r": null,
+        "published_dsr": 0.0267,
+        "corrected_dsr": null
+      },
+      {
+        "window": "oos_2021_2026",
+        "model": "Always_BUY_BuyAndHold",
+        "published_sharpe": 1.0,
+        "corrected_sharpe": 0.41,
+        "published_sortino": 1.41,
+        "corrected_sortino": 0.59,
+        "published_max_dd_r": 301.57,
+        "corrected_max_dd_r": 312.26,
+        "published_dsr": 0.1301,
+        "corrected_dsr": 0.1377
+      },
+      {
+        "window": "oos_2021_2026",
+        "model": "Always_SELL",
+        "published_sharpe": -4.25,
+        "corrected_sharpe": -1.76,
+        "published_sortino": -5.39,
+        "corrected_sortino": -2.38,
+        "published_max_dd_r": 1339.55,
+        "corrected_max_dd_r": 1341.39,
+        "published_dsr": 0.0,
+        "corrected_dsr": 0.0
+      },
+      {
+        "window": "oos_2021_2026",
+        "model": "EMA20_Trend",
+        "published_sharpe": -1.06,
+        "corrected_sharpe": -0.42,
+        "published_sortino": -1.42,
+        "corrected_sortino": -0.58,
+        "published_max_dd_r": 375.78,
+        "corrected_max_dd_r": 389.13,
+        "published_dsr": 0.0,
+        "corrected_dsr": 0.0009
+      },
+      {
+        "window": "oos_2021_2026",
+        "model": "RSI14_MeanRev",
+        "published_sharpe": -1.11,
+        "corrected_sharpe": -0.46,
+        "published_sortino": -1.62,
+        "corrected_sortino": -0.69,
+        "published_max_dd_r": 171.72,
+        "corrected_max_dd_r": 172.8,
+        "published_dsr": 0.0,
+        "corrected_dsr": 0.0007
+      },
+      {
+        "window": "oos_2021_2026",
+        "model": "Logistic_16f_OOS",
+        "published_sharpe": -1.08,
+        "corrected_sharpe": -0.47,
+        "published_sortino": -1.4,
+        "corrected_sortino": -0.64,
+        "published_max_dd_r": 20.73,
+        "corrected_max_dd_r": 21.78,
+        "published_dsr": 0.0,
+        "corrected_dsr": 0.0006
+      },
+      {
+        "window": "oos_2021_2026",
+        "model": "HistGBDT_LightGBM_16f_OOS",
+        "published_sharpe": 1.02,
+        "corrected_sharpe": 0.41,
+        "published_sortino": 1.43,
+        "corrected_sortino": 0.58,
+        "published_max_dd_r": 132.95,
+        "corrected_max_dd_r": 138.96,
+        "published_dsr": 0.1436,
+        "corrected_dsr": 0.1374
+      },
+      {
+        "window": "oos_2021_2026",
+        "model": "Random_50_50_Mean20",
+        "published_sharpe": -2.54,
+        "corrected_sharpe": -1.09,
+        "published_sortino": -3.2,
+        "corrected_sortino": -1.46,
+        "published_max_dd_r": 270.56,
+        "corrected_max_dd_r": 265.6,
+        "published_dsr": null,
+        "corrected_dsr": null
+      },
+      {
+        "window": "locked_holdout_2024_2026",
+        "model": "master_raw",
+        "published_sharpe": 0.3,
+        "corrected_sharpe": null,
+        "published_sortino": 0.44,
+        "corrected_sortino": null,
+        "published_max_dd_r": 76.89,
+        "corrected_max_dd_r": null,
+        "published_dsr": 0.0,
+        "corrected_dsr": null
+      },
+      {
+        "window": "locked_holdout_2024_2026",
+        "model": "master_rl",
+        "published_sharpe": -0.01,
+        "corrected_sharpe": null,
+        "published_sortino": -0.01,
+        "corrected_sortino": null,
+        "published_max_dd_r": 73.21,
+        "corrected_max_dd_r": null,
+        "published_dsr": 0.0,
+        "corrected_dsr": null
+      },
+      {
+        "window": "locked_holdout_2024_2026",
+        "model": "meta_gated",
+        "published_sharpe": -1.13,
+        "corrected_sharpe": null,
+        "published_sortino": -1.51,
+        "corrected_sortino": null,
+        "published_max_dd_r": 41.56,
+        "corrected_max_dd_r": null,
+        "published_dsr": 0.0,
+        "corrected_dsr": null
+      },
+      {
+        "window": "locked_holdout_2024_2026",
+        "model": "distilled_standalone",
+        "published_sharpe": 0.86,
+        "corrected_sharpe": null,
+        "published_sortino": 1.2,
+        "corrected_sortino": null,
+        "published_max_dd_r": 77.85,
+        "corrected_max_dd_r": null,
+        "published_dsr": 0.0004,
+        "corrected_dsr": null
+      },
+      {
+        "window": "locked_holdout_2024_2026",
+        "model": "Always_BUY_BuyAndHold",
+        "published_sharpe": 1.25,
+        "corrected_sharpe": 0.53,
+        "published_sortino": 1.77,
+        "corrected_sortino": 0.75,
+        "published_max_dd_r": 215.33,
+        "corrected_max_dd_r": 222.67,
+        "published_dsr": 0.0032,
+        "corrected_dsr": 0.0072
+      },
+      {
+        "window": "locked_holdout_2024_2026",
+        "model": "Always_SELL",
+        "published_sharpe": -5.25,
+        "corrected_sharpe": -2.23,
+        "published_sortino": -6.43,
+        "corrected_sortino": -2.96,
+        "published_max_dd_r": 825.08,
+        "corrected_max_dd_r": 827.23,
+        "published_dsr": 0.0,
+        "corrected_dsr": 0.0
+      },
+      {
+        "window": "locked_holdout_2024_2026",
+        "model": "EMA20_Trend",
+        "published_sharpe": -3.07,
+        "corrected_sharpe": -1.2,
+        "published_sortino": -3.71,
+        "corrected_sortino": -1.57,
+        "published_max_dd_r": 362.21,
+        "corrected_max_dd_r": 372.35,
+        "published_dsr": 0.0,
+        "corrected_dsr": 0.0
+      },
+      {
+        "window": "locked_holdout_2024_2026",
+        "model": "RSI14_MeanRev",
+        "published_sharpe": -0.9,
+        "corrected_sharpe": -0.38,
+        "published_sortino": -1.42,
+        "corrected_sortino": -0.58,
+        "published_max_dd_r": 76.43,
+        "corrected_max_dd_r": 77.69,
+        "published_dsr": 0.0,
+        "corrected_dsr": 0.0
+      },
+      {
+        "window": "locked_holdout_2024_2026",
+        "model": "Logistic_16f_OOS",
+        "published_sharpe": -0.76,
+        "corrected_sharpe": -0.32,
+        "published_sortino": -1.11,
+        "corrected_sortino": -0.43,
+        "published_max_dd_r": 12.36,
+        "corrected_max_dd_r": 14.31,
+        "published_dsr": 0.0,
+        "corrected_dsr": 0.0
+      },
+      {
+        "window": "locked_holdout_2024_2026",
+        "model": "HistGBDT_LightGBM_16f_OOS",
+        "published_sharpe": 2.84,
+        "corrected_sharpe": 1.15,
+        "published_sortino": 4.47,
+        "corrected_sortino": 1.68,
+        "published_max_dd_r": 44.33,
+        "corrected_max_dd_r": 55.37,
+        "published_dsr": 0.4907,
+        "corrected_dsr": 0.0841
+      },
+      {
+        "window": "locked_holdout_2024_2026",
+        "model": "Random_50_50_Mean20",
+        "published_sharpe": -2.85,
+        "corrected_sharpe": -1.14,
+        "published_sortino": -3.54,
+        "corrected_sortino": -1.52,
+        "published_max_dd_r": 159.96,
+        "corrected_max_dd_r": 151.02,
+        "published_dsr": null,
+        "corrected_dsr": null
+      }
+    ],
+    "track2_full_tape": [
+      {
+        "pool": "unseen_zero_shot_13",
+        "model": "Talyon_Standalone_Edge",
+        "published_net_r_1x": -3.94,
+        "corrected_net_r_1x": -4.17,
+        "published_net_r_2x": -25.66,
+        "corrected_net_r_2x": -25.9,
+        "published_sharpe_ann": -0.89,
+        "corrected_sharpe_ann": -0.94,
+        "published_max_dd_r": 26.21,
+        "corrected_max_dd_r": 25.45,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      },
+      {
+        "pool": "unseen_zero_shot_13",
+        "model": "Always_BUY_BuyAndHold",
+        "published_net_r_1x": -543.29,
+        "corrected_net_r_1x": -544.29,
+        "published_net_r_2x": -1093.7,
+        "corrected_net_r_2x": -1094.71,
+        "published_sharpe_ann": -36.06,
+        "corrected_sharpe_ann": -37.66,
+        "published_max_dd_r": 543.29,
+        "corrected_max_dd_r": 544.29,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      },
+      {
+        "pool": "unseen_zero_shot_13",
+        "model": "Always_SELL",
+        "published_net_r_1x": -429.56,
+        "corrected_net_r_1x": -432.89,
+        "published_net_r_2x": -969.16,
+        "corrected_net_r_2x": -972.5,
+        "published_sharpe_ann": -24.52,
+        "corrected_sharpe_ann": -23.57,
+        "published_max_dd_r": 430.0,
+        "corrected_max_dd_r": 436.06,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      },
+      {
+        "pool": "unseen_zero_shot_13",
+        "model": "Always_WAIT",
+        "published_net_r_1x": 0.0,
+        "corrected_net_r_1x": 0.0,
+        "published_net_r_2x": 0.0,
+        "corrected_net_r_2x": 0.0,
+        "published_sharpe_ann": 0.0,
+        "corrected_sharpe_ann": 0.0,
+        "published_max_dd_r": 0.0,
+        "corrected_max_dd_r": 0.0,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      },
+      {
+        "pool": "unseen_zero_shot_13",
+        "model": "EMA20_Trend",
+        "published_net_r_1x": -358.2,
+        "corrected_net_r_1x": -359.33,
+        "published_net_r_2x": -760.68,
+        "corrected_net_r_2x": -761.81,
+        "published_sharpe_ann": -21.95,
+        "corrected_sharpe_ann": -21.2,
+        "published_max_dd_r": 358.2,
+        "corrected_max_dd_r": 359.33,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      },
+      {
+        "pool": "unseen_zero_shot_13",
+        "model": "RSI14_MeanRev",
+        "published_net_r_1x": -165.26,
+        "corrected_net_r_1x": -167.89,
+        "published_net_r_2x": -318.29,
+        "corrected_net_r_2x": -320.92,
+        "published_sharpe_ann": -15.17,
+        "corrected_sharpe_ann": -15.26,
+        "published_max_dd_r": 165.26,
+        "corrected_max_dd_r": 167.89,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      },
+      {
+        "pool": "core_8",
+        "model": "Talyon_Standalone_Edge",
+        "published_net_r_1x": 22.69,
+        "corrected_net_r_1x": 22.62,
+        "published_net_r_2x": 7.48,
+        "corrected_net_r_2x": 7.4,
+        "published_sharpe_ann": 5.53,
+        "corrected_sharpe_ann": 5.54,
+        "published_max_dd_r": 7.25,
+        "corrected_max_dd_r": 7.69,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      },
+      {
+        "pool": "core_8",
+        "model": "Always_BUY_BuyAndHold",
+        "published_net_r_1x": -279.89,
+        "corrected_net_r_1x": -280.1,
+        "published_net_r_2x": -507.58,
+        "corrected_net_r_2x": -507.78,
+        "published_sharpe_ann": -19.47,
+        "corrected_sharpe_ann": -19.15,
+        "published_max_dd_r": 279.89,
+        "corrected_max_dd_r": 280.1,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      },
+      {
+        "pool": "core_8",
+        "model": "Always_SELL",
+        "published_net_r_1x": -151.33,
+        "corrected_net_r_1x": -152.29,
+        "published_net_r_2x": -366.88,
+        "corrected_net_r_2x": -367.84,
+        "published_sharpe_ann": -8.57,
+        "corrected_sharpe_ann": -8.33,
+        "published_max_dd_r": 178.17,
+        "corrected_max_dd_r": 179.55,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      },
+      {
+        "pool": "core_8",
+        "model": "Always_WAIT",
+        "published_net_r_1x": 0.0,
+        "corrected_net_r_1x": 0.0,
+        "published_net_r_2x": 0.0,
+        "corrected_net_r_2x": 0.0,
+        "published_sharpe_ann": 0.0,
+        "corrected_sharpe_ann": 0.0,
+        "published_max_dd_r": 0.0,
+        "corrected_max_dd_r": 0.0,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      },
+      {
+        "pool": "core_8",
+        "model": "EMA20_Trend",
+        "published_net_r_1x": -125.93,
+        "corrected_net_r_1x": -126.47,
+        "published_net_r_2x": -296.36,
+        "corrected_net_r_2x": -296.9,
+        "published_sharpe_ann": -9.99,
+        "corrected_sharpe_ann": -9.77,
+        "published_max_dd_r": 125.93,
+        "corrected_max_dd_r": 126.47,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      },
+      {
+        "pool": "core_8",
+        "model": "RSI14_MeanRev",
+        "published_net_r_1x": -116.76,
+        "corrected_net_r_1x": -118.24,
+        "published_net_r_2x": -173.66,
+        "corrected_net_r_2x": -175.14,
+        "published_sharpe_ann": -14.78,
+        "corrected_sharpe_ann": -15.2,
+        "published_max_dd_r": 119.7,
+        "corrected_max_dd_r": 121.17,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      },
+      {
+        "pool": "all_21",
+        "model": "Talyon_Standalone_Edge",
+        "published_net_r_1x": 18.75,
+        "corrected_net_r_1x": 18.44,
+        "published_net_r_2x": -18.19,
+        "corrected_net_r_2x": -18.5,
+        "published_sharpe_ann": 2.44,
+        "corrected_sharpe_ann": 2.36,
+        "published_max_dd_r": 16.53,
+        "corrected_max_dd_r": 15.95,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      },
+      {
+        "pool": "all_21",
+        "model": "Always_BUY_BuyAndHold",
+        "published_net_r_1x": -823.18,
+        "corrected_net_r_1x": -824.39,
+        "published_net_r_2x": -1601.28,
+        "corrected_net_r_2x": -1602.49,
+        "published_sharpe_ann": -30.85,
+        "corrected_sharpe_ann": -31.32,
+        "published_max_dd_r": 823.18,
+        "corrected_max_dd_r": 824.39,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      },
+      {
+        "pool": "all_21",
+        "model": "Always_SELL",
+        "published_net_r_1x": -580.89,
+        "corrected_net_r_1x": -585.18,
+        "published_net_r_2x": -1336.04,
+        "corrected_net_r_2x": -1340.33,
+        "published_sharpe_ann": -17.73,
+        "corrected_sharpe_ann": -17.05,
+        "published_max_dd_r": 603.15,
+        "corrected_max_dd_r": 612.01,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      },
+      {
+        "pool": "all_21",
+        "model": "Always_WAIT",
+        "published_net_r_1x": 0.0,
+        "corrected_net_r_1x": 0.0,
+        "published_net_r_2x": 0.0,
+        "corrected_net_r_2x": 0.0,
+        "published_sharpe_ann": 0.0,
+        "corrected_sharpe_ann": 0.0,
+        "published_max_dd_r": 0.0,
+        "corrected_max_dd_r": 0.0,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      },
+      {
+        "pool": "all_21",
+        "model": "EMA20_Trend",
+        "published_net_r_1x": -484.13,
+        "corrected_net_r_1x": -485.79,
+        "published_net_r_2x": -1057.05,
+        "corrected_net_r_2x": -1058.71,
+        "published_sharpe_ann": -17.46,
+        "corrected_sharpe_ann": -16.99,
+        "published_max_dd_r": 484.13,
+        "corrected_max_dd_r": 485.79,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      },
+      {
+        "pool": "all_21",
+        "model": "RSI14_MeanRev",
+        "published_net_r_1x": -282.02,
+        "corrected_net_r_1x": -286.13,
+        "published_net_r_2x": -491.95,
+        "corrected_net_r_2x": -496.07,
+        "published_sharpe_ann": -15.51,
+        "corrected_sharpe_ann": -15.72,
+        "published_max_dd_r": 282.02,
+        "corrected_max_dd_r": 286.13,
+        "published_deflated_sharpe_prob": 0.0,
+        "corrected_deflated_sharpe_prob": null
+      }
+    ],
+    "track2_63_items": [
+      {
+        "model": "Baseline: Always SELL",
+        "published_net_r_1x": 16.46,
+        "corrected_net_r_1x": 16.47,
+        "published_net_r_2x": 7.74,
+        "corrected_net_r_2x": 7.76
+      },
+      {
+        "model": "Google Gemini Helium",
+        "published_net_r_1x": 1.58,
+        "corrected_net_r_1x": 1.57,
+        "published_net_r_2x": -0.19,
+        "corrected_net_r_2x": -0.2
+      },
+      {
+        "model": "Baseline: Classical EMA-20 Trend",
+        "published_net_r_1x": 1.42,
+        "corrected_net_r_1x": 1.41,
+        "published_net_r_2x": -2.7,
+        "corrected_net_r_2x": -2.71
+      },
+      {
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "published_net_r_1x": 1.26,
+        "corrected_net_r_1x": 1.24,
+        "published_net_r_2x": 0.61,
+        "corrected_net_r_2x": 0.6
+      },
+      {
+        "model": "Talyon Standalone Edge v9.2 (Blind Pack, thr=0.36)",
+        "published_net_r_1x": 0.89,
+        "corrected_net_r_1x": 0.88,
+        "published_net_r_2x": 0.6,
+        "corrected_net_r_2x": 0.59
+      },
+      {
+        "model": "Google Gemini 4 Carbon",
+        "published_net_r_1x": -0.35,
+        "corrected_net_r_1x": -0.36,
+        "published_net_r_2x": -1.42,
+        "corrected_net_r_2x": -1.43
+      },
+      {
+        "model": "Google Gemini 4 Hydrogen",
+        "published_net_r_1x": -0.53,
+        "corrected_net_r_1x": -0.53,
+        "published_net_r_2x": -1.54,
+        "corrected_net_r_2x": -1.53
+      },
+      {
+        "model": "Google Orchestrator Carbon",
+        "published_net_r_1x": -0.86,
+        "corrected_net_r_1x": -0.87,
+        "published_net_r_2x": -1.83,
+        "corrected_net_r_2x": -1.84
+      },
+      {
+        "model": "Google Gemini 4 Neon",
+        "published_net_r_1x": -3.27,
+        "corrected_net_r_1x": -3.28,
+        "published_net_r_2x": -4.25,
+        "corrected_net_r_2x": -4.25
+      },
+      {
+        "model": "Qwen3 4B (Local Open-Weight)",
+        "published_net_r_1x": -5.11,
+        "corrected_net_r_1x": -5.13,
+        "published_net_r_2x": -6.57,
+        "corrected_net_r_2x": -6.59
+      },
+      {
+        "model": "Baseline: Always BUY",
+        "published_net_r_1x": -22.55,
+        "corrected_net_r_1x": -22.57,
+        "published_net_r_2x": -31.26,
+        "corrected_net_r_2x": -31.28
+      }
+    ],
+    "track3ab": [
+      {
+        "model": "Talyon Owned Stack v9.2 (Blind Standalone Edge + TradeLM v9.2)",
+        "published_entries_taken": 11,
+        "corrected_entries_taken": 9,
+        "published_entry_net_r_1x": 2.41,
+        "corrected_entry_net_r_1x": 4.43,
+        "published_entry_net_r_2x": 2.22,
+        "corrected_entry_net_r_2x": 4.24,
+        "published_exit_alpha_r": -17.79,
+        "corrected_exit_alpha_r": -15.65
+      }
+    ],
+    "track3d": [
+      {
+        "model": "Talyon Edge v9.2 (pre-2024 weights)",
+        "published_trades": 38,
+        "corrected_trades": 34,
+        "published_net_r_1x": 10.6,
+        "corrected_net_r_1x": 14.13,
+        "published_net_r_2x": 9.61,
+        "corrected_net_r_2x": 13.3,
+        "published_luck_p": 0.0449,
+        "corrected_luck_p": 0.0148,
+        "published_luck_p_holm": 0.3592,
+        "corrected_luck_p_holm": 0.1184
+      },
+      {
+        "model": "Talyon Dory v10 (network + trees)",
+        "published_trades": 12,
+        "corrected_trades": 21,
+        "published_net_r_1x": 3.93,
+        "corrected_net_r_1x": -8.96,
+        "published_net_r_2x": 3.7,
+        "corrected_net_r_2x": -9.4,
+        "published_luck_p": 0.1223,
+        "corrected_luck_p": 0.9232,
+        "published_luck_p_holm": 0.8561,
+        "corrected_luck_p_holm": 1.0
+      },
+      {
+        "model": "Talyon Dory v10 (network only)",
+        "published_trades": 21,
+        "corrected_trades": 28,
+        "published_net_r_1x": 0.26,
+        "corrected_net_r_1x": -4.47,
+        "published_net_r_2x": -0.18,
+        "corrected_net_r_2x": -5.05,
+        "published_luck_p": 0.3622,
+        "corrected_luck_p": 0.6549,
+        "published_luck_p_holm": 1.0,
+        "corrected_luck_p_holm": 1.0
+      }
+    ],
+    "track4": [
+      {
+        "model": "Anthropic Claude Opus 5.6 (6-Yr Blind)",
+        "published_trades": 91,
+        "corrected_trades": 91,
+        "published_net_r_1x": 18.34,
+        "corrected_net_r_1x": 18.34,
+        "published_net_r_2x": 16.38,
+        "corrected_net_r_2x": 16.38,
+        "published_sharpe_ann": 0.58,
+        "corrected_sharpe_ann": 0.58,
+        "published_deflated_sharpe_prob": 0.4622,
+        "corrected_deflated_sharpe_prob": 0.4469
+      },
+      {
+        "model": "Anthropic Claude Haiku 5.5 (6-Yr Blind)",
+        "published_trades": 57,
+        "corrected_trades": 57,
+        "published_net_r_1x": 14.5,
+        "corrected_net_r_1x": 14.5,
+        "published_net_r_2x": 13.12,
+        "corrected_net_r_2x": 13.12,
+        "published_sharpe_ann": 0.6,
+        "corrected_sharpe_ann": 0.6,
+        "published_deflated_sharpe_prob": 0.4827,
+        "corrected_deflated_sharpe_prob": 0.4669
+      },
+      {
+        "model": "Baseline: Always BUY (Buy & Hold)",
+        "published_trades": 300,
+        "corrected_trades": 300,
+        "published_net_r_1x": 13.23,
+        "corrected_net_r_1x": 13.23,
+        "published_net_r_2x": 4.0,
+        "corrected_net_r_2x": 4.0,
+        "published_sharpe_ann": 0.22,
+        "corrected_sharpe_ann": 0.22,
+        "published_deflated_sharpe_prob": 0.1688,
+        "corrected_deflated_sharpe_prob": 0.1596
+      },
+      {
+        "model": "Baseline: Classical EMA-20 Trend",
+        "published_trades": 172,
+        "corrected_trades": 172,
+        "published_net_r_1x": 9.17,
+        "corrected_net_r_1x": 9.17,
+        "published_net_r_2x": 4.39,
+        "corrected_net_r_2x": 4.39,
+        "published_sharpe_ann": 0.21,
+        "corrected_sharpe_ann": 0.21,
+        "published_deflated_sharpe_prob": 0.1611,
+        "corrected_deflated_sharpe_prob": 0.1521
+      },
+      {
+        "model": "Anthropic Claude Sonnet 5.5 (6-Yr Blind)",
+        "published_trades": 46,
+        "corrected_trades": 46,
+        "published_net_r_1x": 8.87,
+        "corrected_net_r_1x": 8.87,
+        "published_net_r_2x": 8.03,
+        "corrected_net_r_2x": 8.03,
+        "published_sharpe_ann": 0.37,
+        "corrected_sharpe_ann": 0.37,
+        "published_deflated_sharpe_prob": 0.2686,
+        "corrected_deflated_sharpe_prob": 0.2559
+      },
+      {
+        "model": "Anthropic Claude Opus 5.5 (6-Yr Blind)",
+        "published_trades": 27,
+        "corrected_trades": 27,
+        "published_net_r_1x": 6.46,
+        "corrected_net_r_1x": 6.46,
+        "published_net_r_2x": 5.95,
+        "corrected_net_r_2x": 5.95,
+        "published_sharpe_ann": 0.34,
+        "corrected_sharpe_ann": 0.34,
+        "published_deflated_sharpe_prob": 0.2421,
+        "corrected_deflated_sharpe_prob": 0.2301
+      },
+      {
+        "model": "Anthropic Claude Sonnet 5.6 (6-Yr Blind)",
+        "published_trades": 52,
+        "corrected_trades": 52,
+        "published_net_r_1x": 4.74,
+        "corrected_net_r_1x": 4.74,
+        "published_net_r_2x": 3.53,
+        "corrected_net_r_2x": 3.53,
+        "published_sharpe_ann": 0.2,
+        "corrected_sharpe_ann": 0.2,
+        "published_deflated_sharpe_prob": 0.1538,
+        "corrected_deflated_sharpe_prob": 0.1451
+      },
+      {
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "published_trades": 25,
+        "corrected_trades": 38,
+        "published_net_r_1x": -3.64,
+        "corrected_net_r_1x": -5.16,
+        "published_net_r_2x": -4.33,
+        "corrected_net_r_2x": -6.47,
+        "published_sharpe_ann": -0.25,
+        "corrected_sharpe_ann": -0.28,
+        "published_deflated_sharpe_prob": 0.024,
+        "corrected_deflated_sharpe_prob": 0.0134
+      },
+      {
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "published_trades": 67,
+        "corrected_trades": 67,
+        "published_net_r_1x": -5.97,
+        "corrected_net_r_1x": -5.97,
+        "published_net_r_2x": -7.95,
+        "corrected_net_r_2x": -7.95,
+        "published_sharpe_ann": -0.23,
+        "corrected_sharpe_ann": -0.23,
+        "published_deflated_sharpe_prob": 0.0225,
+        "corrected_deflated_sharpe_prob": 0.0207
+      }
+    ],
+    "track6": [
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -1.5,
+        "corrected_roi_pct": -68.4,
+        "published_status": "DISQUALIFIED_MARGIN_CALL",
+        "corrected_status": "DISQUALIFIED_MARGIN_CALL"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": -7.8,
+        "corrected_roi_pct": -9.2,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": -5.4,
+        "corrected_roi_pct": -7.6,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": -5.2,
+        "corrected_roi_pct": -8.0,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -2.9,
+        "corrected_roi_pct": -10.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": -5.4,
+        "corrected_roi_pct": -7.6,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -5.2,
+        "corrected_roi_pct": -8.0,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -22.4,
+        "corrected_roi_pct": -30.0,
+        "published_status": "DISQUALIFIED_MARGIN_CALL",
+        "corrected_status": "DISQUALIFIED_MARGIN_CALL"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": 30.1,
+        "corrected_roi_pct": 30.2,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": 8.8,
+        "corrected_roi_pct": 8.9,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": 10.2,
+        "corrected_roi_pct": 10.3,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": 0.5,
+        "corrected_roi_pct": 0.6,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": 8.8,
+        "corrected_roi_pct": 8.9,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": 10.2,
+        "corrected_roi_pct": 10.3,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Opus 5.5",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": 22.1,
+        "corrected_roi_pct": 22.2,
+        "published_status": "DISQUALIFIED_MARGIN_CALL",
+        "corrected_status": "DISQUALIFIED_MARGIN_CALL"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Opus 5.5",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": 9.1,
+        "corrected_roi_pct": 9.2,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Opus 5.5",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": 3.3,
+        "corrected_roi_pct": 3.4,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Opus 5.5",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": 3.9,
+        "corrected_roi_pct": 4.0,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Opus 5.5",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": 3.3,
+        "corrected_roi_pct": 3.4,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Opus 5.5",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": 3.9,
+        "corrected_roi_pct": 4.0,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -69.8,
+        "corrected_roi_pct": -69.6,
+        "published_status": "DISQUALIFIED_MARGIN_CALL",
+        "corrected_status": "DISQUALIFIED_MARGIN_CALL"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": 8.4,
+        "corrected_roi_pct": 8.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": 0.2,
+        "corrected_roi_pct": 0.3,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": 0.3,
+        "corrected_roi_pct": 0.4,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -7.0,
+        "corrected_roi_pct": -6.9,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": 0.2,
+        "corrected_roi_pct": 0.3,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": 0.3,
+        "corrected_roi_pct": 0.4,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": 17.6,
+        "corrected_roi_pct": 17.9,
+        "published_status": "DISQUALIFIED_MARGIN_CALL",
+        "corrected_status": "DISQUALIFIED_MARGIN_CALL"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": 15.0,
+        "corrected_roi_pct": 15.1,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": 3.8,
+        "corrected_roi_pct": 3.9,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -0.5,
+        "corrected_roi_pct": -0.4,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": 3.8,
+        "corrected_roi_pct": 3.9,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Haiku 5.5",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": 122.3,
+        "corrected_roi_pct": 122.5,
+        "published_status": "DISQUALIFIED_MARGIN_CALL",
+        "corrected_status": "DISQUALIFIED_MARGIN_CALL"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Anthropic Claude Haiku 5.5",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": 28.9,
+        "corrected_roi_pct": 29.0,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Always BUY",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -71.6,
+        "corrected_roi_pct": -70.4,
+        "published_status": "DISQUALIFIED_MARGIN_CALL",
+        "corrected_status": "DISQUALIFIED_MARGIN_CALL"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Always BUY",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": 10.4,
+        "corrected_roi_pct": 10.6,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Always BUY",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": -12.2,
+        "corrected_roi_pct": -12.1,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Always BUY",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -21.9,
+        "corrected_roi_pct": -17.6,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Always BUY",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -12.2,
+        "corrected_roi_pct": -12.1,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Always SELL",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -69.9,
+        "corrected_roi_pct": -69.8,
+        "published_status": "DISQUALIFIED_MARGIN_CALL",
+        "corrected_status": "DISQUALIFIED_MARGIN_CALL"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Always SELL",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -58.3,
+        "corrected_roi_pct": -59.2,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -71.8,
+        "corrected_roi_pct": -71.1,
+        "published_status": "DISQUALIFIED_MARGIN_CALL",
+        "corrected_status": "DISQUALIFIED_MARGIN_CALL"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": 15.1,
+        "corrected_roi_pct": 15.3,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": -5.1,
+        "corrected_roi_pct": -4.9,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": -5.4,
+        "corrected_roi_pct": -5.2,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -16.1,
+        "corrected_roi_pct": -16.0,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": -5.1,
+        "corrected_roi_pct": -4.9,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -5.4,
+        "corrected_roi_pct": -5.2,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -72.3,
+        "corrected_roi_pct": -70.6,
+        "published_status": "DISQUALIFIED_MARGIN_CALL",
+        "corrected_status": "DISQUALIFIED_MARGIN_CALL"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": -17.9,
+        "corrected_roi_pct": -17.8,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": -10.2,
+        "corrected_roi_pct": -10.1,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -5.9,
+        "corrected_roi_pct": -5.8,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -10.2,
+        "corrected_roi_pct": -10.1,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Talyon v9 Master RL (650K Non-Blind Ref)",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -27.8,
+        "corrected_roi_pct": -17.7,
+        "published_status": "DISQUALIFIED_MARGIN_CALL",
+        "corrected_status": "DISQUALIFIED_MARGIN_CALL"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Talyon v9 Master RL (650K Non-Blind Ref)",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": 3.6,
+        "corrected_roi_pct": 3.7,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Talyon v9 Master RL (650K Non-Blind Ref)",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": 1.6,
+        "corrected_roi_pct": 1.7,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "raw_ecn_commission",
+        "model": "Talyon v9 Master RL (650K Non-Blind Ref)",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": 3.6,
+        "corrected_roi_pct": 3.7,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -32.9,
+        "corrected_roi_pct": -13.5,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": -2.4,
+        "corrected_roi_pct": -14.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": -5.9,
+        "corrected_roi_pct": -8.7,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": -5.8,
+        "corrected_roi_pct": -9.1,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -6.6,
+        "corrected_roi_pct": -2.7,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": -5.1,
+        "corrected_roi_pct": -5.7,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -6.0,
+        "corrected_roi_pct": -6.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -5.1,
+        "corrected_roi_pct": -4.6,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": 15.9,
+        "corrected_roi_pct": 16.0,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": 5.9,
+        "corrected_roi_pct": 6.0,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": 7.3,
+        "corrected_roi_pct": 7.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -1.0,
+        "corrected_roi_pct": -0.9,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": 7.4,
+        "corrected_roi_pct": 7.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": 0.0,
+        "corrected_roi_pct": 0.1,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Opus 5.5",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": 10.3,
+        "corrected_roi_pct": 10.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Opus 5.5",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": 3.1,
+        "corrected_roi_pct": 3.2,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Opus 5.5",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": 2.9,
+        "corrected_roi_pct": 3.0,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Opus 5.5",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": 0.9,
+        "corrected_roi_pct": 1.0,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": 10.3,
+        "corrected_roi_pct": 10.7,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": -11.8,
+        "corrected_roi_pct": -11.7,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": -1.3,
+        "corrected_roi_pct": -1.2,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": -1.3,
+        "corrected_roi_pct": -1.2,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": 2.4,
+        "corrected_roi_pct": 2.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -1.6,
+        "corrected_roi_pct": -1.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": 1.0,
+        "corrected_roi_pct": 1.3,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": 2.2,
+        "corrected_roi_pct": 2.3,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": 2.4,
+        "corrected_roi_pct": 2.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": 3.0,
+        "corrected_roi_pct": 3.1,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": 0.2,
+        "corrected_roi_pct": 0.3,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": 3.1,
+        "corrected_roi_pct": 3.4,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -1.9,
+        "corrected_roi_pct": -1.8,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Haiku 5.5",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": 7.9,
+        "corrected_roi_pct": 8.1,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Haiku 5.5",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": 21.7,
+        "corrected_roi_pct": 21.8,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Anthropic Claude Haiku 5.5",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": 5.2,
+        "corrected_roi_pct": 5.3,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Always BUY",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -72.7,
+        "corrected_roi_pct": -71.7,
+        "published_status": "DISQUALIFIED_MARGIN_CALL",
+        "corrected_status": "DISQUALIFIED_MARGIN_CALL"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Always BUY",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": -29.2,
+        "corrected_roi_pct": -29.0,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Always BUY",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": -19.9,
+        "corrected_roi_pct": -19.7,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Always BUY",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -29.8,
+        "corrected_roi_pct": -29.6,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Always BUY",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": -23.5,
+        "corrected_roi_pct": -23.4,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Always BUY",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -25.7,
+        "corrected_roi_pct": -25.4,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Always SELL",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -72.4,
+        "corrected_roi_pct": -69.1,
+        "published_status": "DISQUALIFIED_MARGIN_CALL",
+        "corrected_status": "DISQUALIFIED_MARGIN_CALL"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Always SELL",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": -71.5,
+        "corrected_roi_pct": -72.9,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Always SELL",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -24.1,
+        "corrected_roi_pct": -24.0,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -50.7,
+        "corrected_roi_pct": -59.8,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": -22.4,
+        "corrected_roi_pct": -22.3,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": -9.9,
+        "corrected_roi_pct": -9.8,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -13.3,
+        "corrected_roi_pct": -13.1,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": -15.7,
+        "corrected_roi_pct": -15.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -15.6,
+        "corrected_roi_pct": -15.4,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -51.1,
+        "corrected_roi_pct": -51.7,
+        "published_status": "DISQUALIFIED_MARGIN_CALL",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": -9.3,
+        "corrected_roi_pct": -9.2,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": -12.6,
+        "corrected_roi_pct": -12.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": -12.4,
+        "corrected_roi_pct": -12.3,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": -10.5,
+        "corrected_roi_pct": -10.4,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -7.6,
+        "corrected_roi_pct": -7.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Talyon v9 Master RL (650K Non-Blind Ref)",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": 7.5,
+        "corrected_roi_pct": 7.7,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "retail_margin_standard",
+        "model": "Talyon v9 Master RL (650K Non-Blind Ref)",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": -0.6,
+        "corrected_roi_pct": -0.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -38.4,
+        "corrected_roi_pct": -20.2,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": -5.2,
+        "corrected_roi_pct": -17.8,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": -8.5,
+        "corrected_roi_pct": -13.2,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": -8.5,
+        "corrected_roi_pct": -13.7,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -7.7,
+        "corrected_roi_pct": -4.0,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": -6.2,
+        "corrected_roi_pct": -8.7,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -6.3,
+        "corrected_roi_pct": -11.1,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -29.3,
+        "corrected_roi_pct": -32.8,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": -11.5,
+        "corrected_roi_pct": -13.0,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": -5.8,
+        "corrected_roi_pct": -5.7,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": -6.4,
+        "corrected_roi_pct": -6.3,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -6.8,
+        "corrected_roi_pct": -6.6,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": -6.8,
+        "corrected_roi_pct": -6.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Opus 5.6",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -9.4,
+        "corrected_roi_pct": -6.9,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Opus 5.5",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": 4.2,
+        "corrected_roi_pct": 4.6,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Opus 5.5",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": -4.1,
+        "corrected_roi_pct": -4.0,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Opus 5.5",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": -0.5,
+        "corrected_roi_pct": -0.4,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Opus 5.5",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": -0.3,
+        "corrected_roi_pct": -0.2,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Opus 5.5",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": 0.8,
+        "corrected_roi_pct": 0.9,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Opus 5.5",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": 0.5,
+        "corrected_roi_pct": 0.6,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Opus 5.5",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -1.4,
+        "corrected_roi_pct": -1.3,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -10.5,
+        "corrected_roi_pct": -9.6,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": -18.8,
+        "corrected_roi_pct": -18.6,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": -9.0,
+        "corrected_roi_pct": -8.9,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": -9.1,
+        "corrected_roi_pct": -9.0,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -2.1,
+        "corrected_roi_pct": -1.9,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": -3.7,
+        "corrected_roi_pct": -3.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Sonnet 5.6",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -10.8,
+        "corrected_roi_pct": -10.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -7.3,
+        "corrected_roi_pct": -6.6,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": -7.9,
+        "corrected_roi_pct": -7.8,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": -2.7,
+        "corrected_roi_pct": -2.6,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": -3.4,
+        "corrected_roi_pct": -3.3,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -1.5,
+        "corrected_roi_pct": -1.3,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": -0.9,
+        "corrected_roi_pct": -0.8,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Sonnet 5.5",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -5.0,
+        "corrected_roi_pct": -4.8,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Haiku 5.5",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -13.1,
+        "corrected_roi_pct": -12.7,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Haiku 5.5",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": 3.8,
+        "corrected_roi_pct": 3.9,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Haiku 5.5",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -2.6,
+        "corrected_roi_pct": -2.5,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Anthropic Claude Haiku 5.5",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": 0.2,
+        "corrected_roi_pct": 0.3,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Always BUY",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -70.0,
+        "corrected_roi_pct": -73.7,
+        "published_status": "INSUFFICIENT_CAPITAL_LOCKED",
+        "corrected_status": "DISQUALIFIED_MARGIN_CALL"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Always BUY",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": -62.8,
+        "corrected_roi_pct": -62.4,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Always BUY",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": -45.7,
+        "corrected_roi_pct": -45.9,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Always BUY",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -45.7,
+        "corrected_roi_pct": -45.2,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Always BUY",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -41.1,
+        "corrected_roi_pct": -41.0,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Always SELL",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -70.5,
+        "corrected_roi_pct": -69.5,
+        "published_status": "DISQUALIFIED_MARGIN_CALL",
+        "corrected_status": "DISQUALIFIED_MARGIN_CALL"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Always SELL",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": -80.3,
+        "corrected_roi_pct": -80.1,
+        "published_status": "WIPED_STOP_OUT",
+        "corrected_status": "WIPED_STOP_OUT"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Always SELL",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": -74.2,
+        "corrected_roi_pct": -74.1,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Always SELL",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -43.3,
+        "corrected_roi_pct": -43.2,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Always SELL",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": -53.0,
+        "corrected_roi_pct": -52.8,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Always SELL",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -53.3,
+        "corrected_roi_pct": -53.2,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -70.1,
+        "corrected_roi_pct": -69.9,
+        "published_status": "INSUFFICIENT_CAPITAL_LOCKED",
+        "corrected_status": "DISQUALIFIED_MARGIN_CALL"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": -42.5,
+        "corrected_roi_pct": -42.2,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": -30.2,
+        "corrected_roi_pct": -30.0,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": -30.2,
+        "corrected_roi_pct": -29.8,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -24.6,
+        "corrected_roi_pct": -24.3,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": -25.0,
+        "corrected_roi_pct": -24.7,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Classical EMA-20 Trend",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -25.4,
+        "corrected_roi_pct": -25.3,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -54.3,
+        "corrected_roi_pct": -73.2,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "DISQUALIFIED_MARGIN_CALL"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_off",
+        "tier": "small_500",
+        "published_roi_pct": -16.1,
+        "corrected_roi_pct": -15.9,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": -18.1,
+        "corrected_roi_pct": -18.0,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": -18.9,
+        "corrected_roi_pct": -18.7,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_on",
+        "tier": "small_500",
+        "published_roi_pct": -14.2,
+        "corrected_roi_pct": -14.1,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_on",
+        "tier": "std_5000",
+        "published_roi_pct": -15.6,
+        "corrected_roi_pct": -15.4,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Baseline: Classical RSI-14 MeanRev",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -13.1,
+        "corrected_roi_pct": -12.9,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Talyon v9 Master RL (650K Non-Blind Ref)",
+        "guard": "guard_off",
+        "tier": "micro_100",
+        "published_roi_pct": -14.1,
+        "corrected_roi_pct": -13.8,
+        "published_status": "WARN_HIGH_DD",
+        "corrected_status": "WARN_HIGH_DD"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Talyon v9 Master RL (650K Non-Blind Ref)",
+        "guard": "guard_off",
+        "tier": "std_5000",
+        "published_roi_pct": -19.0,
+        "corrected_roi_pct": -18.9,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Talyon v9 Master RL (650K Non-Blind Ref)",
+        "guard": "guard_off",
+        "tier": "desk_10000",
+        "published_roi_pct": -19.9,
+        "corrected_roi_pct": -19.8,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      },
+      {
+        "mode": "flash_crash_margin_stress",
+        "model": "Talyon v9 Master RL (650K Non-Blind Ref)",
+        "guard": "guard_on",
+        "tier": "desk_10000",
+        "published_roi_pct": -11.5,
+        "corrected_roi_pct": -11.4,
+        "published_status": "PASS_ZERO_MC",
+        "corrected_status": "PASS_ZERO_MC"
+      }
+    ],
+    "dory_v10_track2": [
+      {
+        "model": "dory_nexus_v10_heavy",
+        "arm": "elastic",
+        "split": "all_21",
+        "published": {
+          "trades": 851,
+          "net_r_1x": -47.53,
+          "net_r_2x": -81.14
+        },
+        "corrected": {
+          "trades": 192,
+          "net_r_1x": -2.72,
+          "net_r_2x": -14.66
+        }
+      },
+      {
+        "model": "dory_nexus_v10_heavy",
+        "arm": "hybrid",
+        "split": "all_21",
+        "published": {
+          "trades": 481,
+          "net_r_1x": -33.76,
+          "net_r_2x": -47.31
+        },
+        "corrected": {
+          "trades": 58,
+          "net_r_1x": -11.92,
+          "net_r_2x": -14.22
+        }
+      },
+      {
+        "model": "dory_nexus_v10_heavy",
+        "arm": "elastic",
+        "split": "core_8",
+        "published": {
+          "trades": 378,
+          "net_r_1x": -21.42,
+          "net_r_2x": -34.89
+        },
+        "corrected": {
+          "trades": 98,
+          "net_r_1x": -0.93,
+          "net_r_2x": -4.78
+        }
+      },
+      {
+        "model": "dory_nexus_v10_heavy",
+        "arm": "hybrid",
+        "split": "core_8",
+        "published": {
+          "trades": 218,
+          "net_r_1x": -9.66,
+          "net_r_2x": -16.06
+        },
+        "corrected": {
+          "trades": 41,
+          "net_r_1x": -1.94,
+          "net_r_2x": -3.16
+        }
+      },
+      {
+        "model": "dory_nexus_v10_heavy",
+        "arm": "elastic",
+        "split": "unseen_13",
+        "published": {
+          "trades": 473,
+          "net_r_1x": -26.11,
+          "net_r_2x": -46.25
+        },
+        "corrected": {
+          "trades": 94,
+          "net_r_1x": -1.79,
+          "net_r_2x": -9.89
+        }
+      },
+      {
+        "model": "dory_nexus_v10_heavy",
+        "arm": "hybrid",
+        "split": "unseen_13",
+        "published": {
+          "trades": 263,
+          "net_r_1x": -24.11,
+          "net_r_2x": -31.26
+        },
+        "corrected": {
+          "trades": 17,
+          "net_r_1x": -9.98,
+          "net_r_2x": -11.06
+        }
+      },
+      {
+        "model": "dory_intraday_v10",
+        "arm": "dory_el",
+        "split": "all_21",
+        "published": {
+          "trades": 897,
+          "net_r_1x": -17.88,
+          "net_r_2x": -66.8
+        },
+        "corrected": {
+          "trades": 275,
+          "net_r_1x": -30.85,
+          "net_r_2x": -47.56
+        }
+      },
+      {
+        "model": "dory_intraday_v10",
+        "arm": "hybrid",
+        "split": "all_21",
+        "published": {
+          "trades": 412,
+          "net_r_1x": -9.01,
+          "net_r_2x": -25.63
+        },
+        "corrected": {
+          "trades": 150,
+          "net_r_1x": -27.63,
+          "net_r_2x": -33.66
+        }
+      },
+      {
+        "model": "dory_intraday_v10",
+        "arm": "gbdt",
+        "split": "all_21",
+        "published": {
+          "trades": 8,
+          "net_r_1x": -2.78,
+          "net_r_2x": -2.9
+        },
+        "corrected": {
+          "trades": 3,
+          "net_r_1x": -2.73,
+          "net_r_2x": -2.81
+        }
+      },
+      {
+        "model": "dory_intraday_v10",
+        "arm": "dory_el",
+        "split": "core_8",
+        "published": {
+          "trades": 378,
+          "net_r_1x": 0.6,
+          "net_r_2x": -14.59
+        },
+        "corrected": {
+          "trades": 148,
+          "net_r_1x": -18.6,
+          "net_r_2x": -25.3
+        }
+      },
+      {
+        "model": "dory_intraday_v10",
+        "arm": "hybrid",
+        "split": "core_8",
+        "published": {
+          "trades": 178,
+          "net_r_1x": -14.89,
+          "net_r_2x": -20.65
+        },
+        "corrected": {
+          "trades": 93,
+          "net_r_1x": -7.18,
+          "net_r_2x": -10.43
+        }
+      },
+      {
+        "model": "dory_intraday_v10",
+        "arm": "gbdt",
+        "split": "core_8",
+        "published": {
+          "trades": 1,
+          "net_r_1x": 0.72,
+          "net_r_2x": 0.71
+        },
+        "corrected": {
+          "trades": 1,
+          "net_r_1x": -1.04,
+          "net_r_2x": -1.07
+        }
+      },
+      {
+        "model": "dory_intraday_v10",
+        "arm": "dory_el",
+        "split": "unseen_13",
+        "published": {
+          "trades": 519,
+          "net_r_1x": -18.47,
+          "net_r_2x": -52.21
+        },
+        "corrected": {
+          "trades": 127,
+          "net_r_1x": -12.25,
+          "net_r_2x": -22.26
+        }
+      },
+      {
+        "model": "dory_intraday_v10",
+        "arm": "hybrid",
+        "split": "unseen_13",
+        "published": {
+          "trades": 234,
+          "net_r_1x": 5.88,
+          "net_r_2x": -4.98
+        },
+        "corrected": {
+          "trades": 57,
+          "net_r_1x": -20.45,
+          "net_r_2x": -23.22
+        }
+      },
+      {
+        "model": "dory_intraday_v10",
+        "arm": "gbdt",
+        "split": "unseen_13",
+        "published": {
+          "trades": 7,
+          "net_r_1x": -3.5,
+          "net_r_2x": -3.61
+        },
+        "corrected": {
+          "trades": 2,
+          "net_r_1x": -1.7,
+          "net_r_2x": -1.74
+        }
+      }
+    ]
+  }
+}
