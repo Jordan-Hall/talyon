@@ -271,7 +271,18 @@ pub fn route_local_with_bars(
                         && text(s, "expert_name") != "abstain_cash"
                 })
             });
-            if text(r, "primary_expert") == "abstain_cash" && num(r, "abstain_weight") >= 0.55 {
+            // The daily model speaks for a market whose own model is tested, on other candles.
+            let proven_elsewhere = !tested_model
+                && r.get("specialists").and_then(Value::as_array).is_some_and(|list| {
+                    list.iter().any(|s| {
+                        s.get("evidence_pass").and_then(Value::as_bool) == Some(true)
+                            && text(s, "expert_name") != "abstain_cash"
+                    })
+                });
+            if text(r, "primary_expert") == "abstain_cash"
+                && num(r, "abstain_weight") >= 0.55
+                && !(v9.is_some() && proven_elsewhere)
+            {
                 action = "WAIT".into();
                 confidence = num(r, "confidence");
                 expert = "abstain_cash".into();
@@ -298,7 +309,7 @@ pub fn route_local_with_bars(
         Some(if tested_model {
             "conditions are too poor for the tested models to call a direction.".to_string()
         } else {
-            "there is no tested model for this market, so I can't call a direction.".to_string()
+            "no tested model covers this market or timeframe, so I can't call a direction.".to_string()
         })
     } else if confidence <= 0.0 {
         Some("the models could not run, so I can't call a direction.".to_string())
@@ -657,6 +668,16 @@ mod tests {
         assert_eq!(closed_bars(&b, "M15", 900_900).len(), 70);
         assert_eq!(old_prices(&b, "M15", 900_600), None);
         assert!(old_prices(&b, "M15", 986_400).is_some());
+    }
+
+    #[test]
+    fn v92_intraday_gets_a_plain_no_from_the_shared_core() {
+        let raw = std::fs::read_to_string("../../web/public/models/nexus_v92_intraday.json").unwrap();
+        assert!(call_edge(json!({"op": "load_v9_model", "track": "intraday", "model_json": raw})).is_some());
+        let ask = json!({"op": "decide_v9_bars", "symbol": "BTCUSD", "track": "intraday", "bars": candles(70, 900_000)});
+        let reply = talyon_desktop_ffi::evaluate_edge_ai_json(&ask.to_string());
+        assert!(reply.contains("No tested model covers this market or timeframe."), "{reply}");
+        assert!(call_edge(ask).is_none());
     }
 
     #[test]

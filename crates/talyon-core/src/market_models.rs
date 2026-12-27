@@ -325,6 +325,11 @@ pub fn evidence_gate(
 }
 
 impl PerMarketModel {
+    /// Whether these are the candles it was trained and tested on. It says nothing about others.
+    pub fn fits(&self, bars: &[Bar]) -> bool {
+        crate::nexus_v9_use::candle_secs(bars) == Some(i64::from(self.decision_tf_min) * 60)
+    }
+
     pub fn gate(&self) -> EvidenceGate {
         evidence_gate(
             self.unseen_calls,
@@ -2264,7 +2269,7 @@ pub fn decide_trade(
     // 2) Use the dedicated per-market 7-TF model when it passed the unseen-data gate,
     //    otherwise the global swing/scalp TradeModel. A failing market model is kept
     //    only when the global model fails too, so the gate then answers WAIT.
-    let market_model = load_per_market_model(models_dir, &sym);
+    let market_model = load_per_market_model(models_dir, &sym).filter(|m| m.fits(bars));
     let (
         probs,
         drivers,
@@ -2477,7 +2482,7 @@ pub fn decide_trade(
         }
     } else if model_used == "none" {
         format!(
-            "WAIT on {sym}: there is no trained model for this market yet, so it gives no calls. The chart levels below are for information."
+            "WAIT on {sym}: no tested model covers this market or timeframe, so it gives no calls. The chart levels below are for information."
         )
     } else if !model_gate.pass {
         format!(
@@ -2983,6 +2988,7 @@ mod tests {
         let m = serde_json::json!({
             "symbol": sym, "mean": vec![0.0; MTF_FEATURES], "std": vec![1.0; MTF_FEATURES],
             "weights": weights, "bias": [4.0, 0.0, 0.0], "model_name": "test",
+            "decision_tf_min": 15,
             "unseen_calls": calls, "unseen_pf": pf, "unseen_net_r": net_r,
             "unseen_months_pos": [6, 10],
         });
@@ -3029,6 +3035,22 @@ mod tests {
         let blind = hold_for_news(call("XAUUSD"), None, 1_000.0);
         assert_eq!(blind.action, "BUY");
         assert!(blind.explanation.contains("could not be read"));
+    }
+
+    #[test]
+    fn a_market_model_answers_only_on_its_own_candles() {
+        let tmp = std::env::temp_dir().join(format!("mm-fits-{}", std::process::id()));
+        write_model(&tmp, "USDCAD", 66, 1.13, 5.1);
+        let cfg = DisciplineConfig::default();
+        let mut bars = synth_bars(240);
+        assert_eq!(decide_trade(&tmp, "USDCAD", "auto", &bars, None, &cfg).raw_signal, "BUY");
+        for (i, b) in bars.iter_mut().enumerate() {
+            b.time = 1_750_000_000 + i as i64 * 300;
+        }
+        let d = decide_trade(&tmp, "USDCAD", "scalp", &bars, None, &cfg);
+        assert_eq!(d.raw_signal, "WAIT");
+        assert!(d.explanation.contains("no tested model covers this market or timeframe"), "{}", d.explanation);
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

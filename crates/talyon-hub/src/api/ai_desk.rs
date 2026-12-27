@@ -830,7 +830,7 @@ pub async fn route(
             bundle.v9_intraday.as_ref()
         };
         let v9_dec = v9_model.and_then(|m| {
-            m.decide_bars(&sym, closed, None, spread_price)
+            talyon_core::nexus_v9_use::decide(m, &sym, closed, None, spread_price)
                 .ok()
         });
 
@@ -894,9 +894,17 @@ pub async fn route(
             tail_out.portfolio_heat_scale,
         );
 
+        // The daily model speaks for a market whose own model is tested, on other candles.
+        let own = |ready: bool| {
+            routed.specialists.iter().any(|s| {
+                s.expert_name != "abstain_cash" && s.evidence_pass && (s.available || !ready)
+            })
+        };
+        let daily_view = v9_dec.is_some() && own(false) && !own(true);
+
         // Fuse NexusRouter abstain/regime with Nexus v9.2 standalone edge:
         let (mut action, probs, confidence, primary_expert) =
-            if routed.primary_expert == "abstain_cash" && routed.abstain_weight >= 0.55 {
+            if routed.primary_expert == "abstain_cash" && routed.abstain_weight >= 0.55 && !daily_view {
                 (
                     "WAIT".to_string(),
                     routed.probs,
@@ -936,7 +944,7 @@ pub async fn route(
             Some(if routed.specialists.iter().any(|s| s.available && s.expert_name != "abstain_cash") {
                 "conditions are too poor for the tested models to call a direction.".into()
             } else {
-                "there is no tested model for this market, so I can't call a direction.".into()
+                "no tested model covers this market or timeframe, so I can't call a direction.".into()
             })
         } else {
             None

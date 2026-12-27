@@ -11499,8 +11499,17 @@ async fn the_ai_route_waits_on_old_prices_a_loss_limit_and_markets_with_no_teste
         .call("POST", "/v1/ai/route", Some(&token), Some(json!({"symbol": "XAUUSD", "timeframe": "M15"})))
         .await;
     assert_eq!(r["action"], "WAIT", "{r}");
-    assert!(r["answer"].as_str().unwrap().contains("no tested model for this market"), "{r}");
+    assert!(r["answer"].as_str().unwrap().contains("no tested model covers this market or timeframe"), "{r}");
     assert_eq!(r["non_decision"]["macro_regime"], Value::Null);
+
+    // Bitcoin has its own tested model, on hourly candles: a quarter-hour chart is not covered,
+    // and v9.2 makes no intraday call.
+    put("BTCUSD", open, true);
+    let (_, b) = t
+        .call("POST", "/v1/ai/route", Some(&token), Some(json!({"symbol": "BTCUSD", "timeframe": "M15"})))
+        .await;
+    assert_eq!(b["action"], "WAIT", "{b}");
+    assert!(b["answer"].as_str().unwrap().contains("no tested model covers this market or timeframe"), "{b}");
 
     // The public feeds have no weekly candles and sent 15-minute ones in their place.
     let (_, w) = t

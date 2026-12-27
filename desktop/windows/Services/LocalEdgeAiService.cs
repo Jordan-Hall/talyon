@@ -351,7 +351,10 @@ internal static class LocalEdgeAiService
             testedModel = routed?["specialists"] is JsonArray votes && votes.Any(v =>
                 v?["available"]?.GetValue<bool>() == true && J.S(v, "expert_name") != "abstain_cash");
             var rExpert = J.S(routed, "primary_expert");
-            if (rExpert == "abstain_cash" && J.D(routed, "abstain_weight") >= 0.55)
+            // The daily model speaks for a market whose own model is tested, on other candles.
+            var provenElsewhere = !testedModel && routed?["specialists"] is JsonArray all && all.Any(v =>
+                v?["evidence_pass"]?.GetValue<bool>() == true && J.S(v, "expert_name") != "abstain_cash");
+            if (rExpert == "abstain_cash" && J.D(routed, "abstain_weight") >= 0.55 && !(v9 is not null && provenElsewhere))
             {
                 action = "WAIT";
                 conf = J.D(routed, "confidence");
@@ -373,7 +376,7 @@ internal static class LocalEdgeAiService
         var held = AiCandles.OldPrices(bars, tf, nowSec) ?? (marginStatus == "BLOCKED" ? marginNote : null);
         var noView = closedCount < 60 ? $"I have only {closedCount} finished candles and need 60 to judge it."
             : expert == "abstain_cash" && testedModel ? "conditions are too poor for the tested models to call a direction."
-            : expert == "abstain_cash" ? "there is no tested model for this market, so I can't call a direction."
+            : expert == "abstain_cash" ? "no tested model covers this market or timeframe, so I can't call a direction."
             : conf <= 0 ? "the models could not run, so I can't call a direction."
             : null;
         if (held is not null || noView is not null) action = "WAIT";

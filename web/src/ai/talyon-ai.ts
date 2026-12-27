@@ -547,7 +547,10 @@ export async function runOnDeviceRoute(input: {
     if (typeof routed?.abstain_weight === "number") abstainWeight = routed.abstain_weight;
     if (v9 && Number.isFinite(v9.atr14) && v9.atr14 > 0) localAtr = v9.atr14;
 
-    if (routed?.primary_expert === "abstain_cash" && (routed.abstain_weight ?? 0) >= 0.55) {
+    // The daily model speaks for a market whose own model is tested, on other candles.
+    const own = (routed?.specialists ?? []).filter((s) => s.expert_name !== "abstain_cash" && s.evidence_pass);
+    const dailyView = Boolean(v9) && own.length > 0 && !own.some((s) => s.available);
+    if (routed?.primary_expert === "abstain_cash" && (routed.abstain_weight ?? 0) >= 0.55 && !dailyView) {
       action = "WAIT";
       probs = routed.probs ?? probs;
       confidence = routed.confidence ?? 0;
@@ -572,7 +575,7 @@ export async function runOnDeviceRoute(input: {
       : primaryExpert === "abstain_cash"
         ? (specialists ?? []).some((s) => s.available && s.expert_name !== "abstain_cash")
           ? "conditions are too poor for the tested models to call a direction."
-          : "there is no tested model for this market, so I can't call a direction."
+          : "no tested model covers this market or timeframe, so I can't call a direction."
         : confidence <= 0
           ? "the models could not run, so I can't call a direction."
           : null;

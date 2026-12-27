@@ -459,7 +459,7 @@ pub fn decide_with_meta(
             unseen,
             blocks,
             summary: format!(
-                "{} has no trained trading model yet. Train it on this market's closed candles.",
+                "{}: No tested model covers this market or timeframe. You can train one on its closed candles.",
                 sight.symbol
             ),
             caution: CAUTION,
@@ -545,7 +545,7 @@ pub fn decide_with_meta(
             call.p_sell * 100.0,
             call.p_flat * 100.0
         ),
-        Stance::Untrained => format!("{} has no trained trading model yet.", sight.symbol),
+        Stance::Untrained => format!("{}: {}", sight.symbol, crate::nexus_v9_use::NOT_COVERED),
     };
     Decision {
         symbol: sight.symbol.clone(),

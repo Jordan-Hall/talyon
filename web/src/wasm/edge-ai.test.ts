@@ -80,17 +80,18 @@ describe('actual shared Rust Edge AI v9.2 WASM + auto-boot loader', () => {
 
       const bars = makeBars(72, 90_000);
 
-      // Score via Nexus v9.2 Standalone Edge (Track 1B Intraday + Track 1A Daily)
-      const v9Intraday = await decideV9BarsOnDevice({ symbol: 'EURUSD', bars, track: 'intraday' });
-      expect(v9Intraday.symbol).toBe('EURUSD');
-      expect(v9Intraday.track).toBe('intraday');
-      expect(v9Intraday.version).toBe('nexus-v9.2-standalone-edge');
-      expect(['BUY', 'SELL', 'WAIT']).toContain(v9Intraday.action);
-      expect(v9Intraday.features).toHaveLength(16);
-      expect(v9Intraday.probs[0] + v9Intraday.probs[1] + v9Intraday.probs[2]).toBeCloseTo(1.0, 2);
+      // v9.2 intraday makes no call anywhere, its four currency pairs included; daily still answers.
+      const refused = 'No tested model covers this market or timeframe.';
+      for (const symbol of ['EURUSD', 'BTCUSD', 'XAUUSD']) {
+        await expect(decideV9BarsOnDevice({ symbol, bars, track: 'intraday' })).rejects.toThrow(refused);
+      }
+      // Bitcoin's own model was tested on hourly candles and answers on no others.
+      const quarterHours = bars.map((b, i) => ({ ...b, time: 1_730_000_000 + i * 900 }));
+      await expect(decideBarsOnDevice({ symbol: 'BTCUSD', bars: quarterHours })).rejects.toThrow(refused);
 
       const v9Daily = await decideV9BarsOnDevice({ symbol: 'SPX500', bars, track: 'daily' });
       expect(v9Daily.track).toBe('daily');
+      expect(v9Daily.model_name).toBe('Talyon Nexus v9.2 daily');
       expect(['BUY', 'SELL', 'WAIT']).toContain(v9Daily.action);
 
       // Evaluate all 5 Non-Decision AI models natively in WASM
@@ -160,7 +161,8 @@ describe('actual shared Rust Edge AI v9.2 WASM + auto-boot loader', () => {
 
       // Microsoft's model reads 28 daily stock features that are not built here. An older build
       // fed it currency features and took the answer as a tested vote.
-      await expect(decideBarsOnDevice({ symbol: 'MSFT', bars })).rejects.toThrow('daily stock features');
+      const days = bars.map((b, i) => ({ ...b, time: 1_730_000_000 + i * 86_400 }));
+      await expect(decideBarsOnDevice({ symbol: 'MSFT', bars: days })).rejects.toThrow('daily stock features');
 
       // Route through Nexus-MoE Router natively in WASM
       const routed = await routeDecideOnDevice({

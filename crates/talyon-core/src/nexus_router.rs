@@ -520,6 +520,8 @@ impl NexusRouterWeights {
 
         let mut avail = [false; NUM_EXPERTS];
         let mut pass_flags = [false; NUM_EXPERTS];
+        // Passed its own test, whether or not these are the candles it was tested on.
+        let mut evidence = [false; NUM_EXPERTS];
         let mut exp_probs = [[1.0 / 3.0; 3]; NUM_EXPERTS];
         let mut exp_vols = [1.0f64; NUM_EXPERTS];
         let mut model_ids = vec![String::new(); NUM_EXPERTS];
@@ -529,7 +531,9 @@ impl NexusRouterWeights {
         if let Some(mm) = pool.native_model {
             let g = mm.gate();
             if let Some((p, _, out)) = mm.predict_bars_with_cross_context(bars, None, Some(&cross)) {
-                let effective_pass = g.pass && drift_scale > 0.0;
+                let proven = g.pass && drift_scale > 0.0;
+                let effective_pass = proven && mm.fits(bars);
+                evidence[0] = proven;
                 avail[0] = effective_pass;
                 pass_flags[0] = effective_pass;
                 exp_probs[0] = p;
@@ -539,6 +543,8 @@ impl NexusRouterWeights {
                     format!("Verified PASS ({}t, PF {:.2}, {:+.1}R)", mm.unseen_calls, mm.unseen_pf, mm.unseen_net_r)
                 } else if drift_scale == 0.0 {
                     drift.reason.clone()
+                } else if proven {
+                    format!("Tested on {}-minute candles only", mm.decision_tf_min)
                 } else {
                     g.reason
                 };
@@ -550,8 +556,9 @@ impl NexusRouterWeights {
             let g = pm.gate();
             if g.pass && drift_scale > 0.0 {
                 if let Some((p, _, out)) = pm.predict_bars_with_cross_context(bars, None, Some(&cross)) {
-                    avail[1] = true;
-                    pass_flags[1] = true;
+                    evidence[1] = true;
+                    avail[1] = pm.fits(bars);
+                    pass_flags[1] = avail[1];
                     exp_probs[1] = p;
                     exp_vols[1] = out.pred_vol.max(0.25);
                     model_ids[1] = format!("peer:{}:{}", pm.symbol, pm.model_name);
@@ -696,7 +703,7 @@ impl NexusRouterWeights {
                 },
                 gate_weight: (weights[i] * 1000.0).round() / 1000.0,
                 available: avail[i],
-                evidence_pass: pass_flags[i],
+                evidence_pass: pass_flags[i] || evidence[i],
                 probs: [
                     (exp_probs[i][0] * 10000.0).round() / 10000.0,
                     (exp_probs[i][1] * 10000.0).round() / 10000.0,
@@ -796,6 +803,26 @@ mod tests {
         let dec_tox = router.route("BTCUSD", &bars, &toxic_ctx, &SpecialistPool::default());
         assert_eq!(dec_tox.action, "WAIT");
         assert_eq!(dec_tox.regime_label, "toxic_l2_flow");
+    }
+
+    #[test]
+    fn a_markets_own_model_votes_only_on_the_candles_it_was_tested_on() {
+        let raw = std::fs::read_to_string(crate::market_models::resolve_models_dir().join("markets/BTCUSD.json")).unwrap();
+        let model: PerMarketModel = serde_json::from_str(&raw).unwrap();
+        let pool = SpecialistPool { native_model: Some(&model), ..Default::default() };
+        let hourly = synth_bars(120, 60000.0, 40.0);
+        let mut quarter = hourly.clone();
+        for (i, b) in quarter.iter_mut().enumerate() {
+            b.time = 1_700_000_000 + i as i64 * 900;
+        }
+        let vote = |bars: &[Bar]| {
+            let r = NexusRouterWeights::default().route("BTCUSD", bars, &RouterContext::default(), &pool);
+            (r.specialists[0].available, r.action)
+        };
+        assert!(vote(&hourly).0);
+        let r = NexusRouterWeights::default().route("BTCUSD", &quarter, &RouterContext::default(), &pool);
+        assert!(r.specialists[0].evidence_pass);
+        assert_eq!(vote(&quarter), (false, "WAIT".to_string()));
     }
 
     #[test]

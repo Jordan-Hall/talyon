@@ -613,7 +613,12 @@ object EdgeAiEngine {
             }
             val rExpert = routed?.get("primary_expert")?.jsonPrimitive?.content ?: ""
             val abstainW = routed?.get("abstain_weight")?.jsonPrimitive?.doubleOrNull ?: 0.0
-            if (rExpert == "abstain_cash" && abstainW >= 0.55) {
+            // The daily model speaks for a market whose own model is tested, on other candles.
+            val provenElsewhere = !testedModel && (routed?.get("specialists") as? JsonArray).orEmpty().any {
+                val s = it as? JsonObject ?: return@any false
+                s["evidence_pass"]?.jsonPrimitive?.booleanOrNull == true && s["expert_name"]?.jsonPrimitive?.content != "abstain_cash"
+            }
+            if (rExpert == "abstain_cash" && abstainW >= 0.55 && !(v9 != null && provenElsewhere)) {
                 action = "WAIT"
                 confidence = routed?.get("confidence")?.jsonPrimitive?.doubleOrNull ?: 0.0
                 primaryExpert = "abstain_cash"
@@ -631,7 +636,7 @@ object EdgeAiEngine {
         val noView = when {
             closed.size < 60 -> "I have only ${closed.size} finished candles and need 60 to judge it."
             primaryExpert == "abstain_cash" && testedModel -> "conditions are too poor for the tested models to call a direction."
-            primaryExpert == "abstain_cash" -> "there is no tested model for this market, so I can't call a direction."
+            primaryExpert == "abstain_cash" -> "no tested model covers this market or timeframe, so I can't call a direction."
             confidence <= 0.0 -> "the models could not run, so I can't call a direction."
             else -> null
         }

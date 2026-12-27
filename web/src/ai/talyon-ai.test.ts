@@ -339,9 +339,11 @@ describe("talyon-ai unified facade", () => {
   it("says plainly when it has no tested model or no history, and shows no invented readings", async () => {
     const edge = await import("../wasm/edge-ai");
     vi.mocked(edge.routeDecideOnDevice).mockResolvedValueOnce({ action: "WAIT", probs: [0, 0, 1], confidence: 0, abstain_weight: 1, primary_expert: "abstain_cash", specialists: [] });
+    // What the shared core answers for v9.2 on any intraday chart.
+    vi.mocked(edge.decideV9BarsOnDevice).mockRejectedValueOnce(new Error("No tested model covers this market or timeframe."));
     const ask = { hub: new Hub("tfg"), signedIn: true, symbol: "XAUUSD", timeframe: "M15" };
     const none = await askTalyonAi({ ...ask, bars: candles(70, openNow()) });
-    expect(none.answer).toContain("no tested model for this market");
+    expect(none.answer).toContain("no tested model covers this market or timeframe");
     expect(none.answer).not.toMatch(/\d+%|Macro|ExecCost/);
     expect(none.non_decision.macro_regime).toBeNull();
     expect(none.non_decision.tilt_guard).toBeNull();

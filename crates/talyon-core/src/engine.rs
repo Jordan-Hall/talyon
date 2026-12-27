@@ -2682,7 +2682,9 @@ impl Engine {
         let norm_sym = crate::market_models::normalize_symbol(symbol);
         let mut nexus_pick: Option<(crate::decision::ModelView, crate::decision::ModelGateMeta)> =
             None;
-        if let Some(mm) = crate::market_models::load_per_market_model(&models_dir, &norm_sym) {
+        if let Some(mm) = crate::market_models::load_per_market_model(&models_dir, &norm_sym)
+            .filter(|m| m.fits(&bars))
+        {
             let mut gate = mm.gate();
             let drift = self.drift_report_for(&norm_sym);
             if drift.status == crate::portfolio_risk::DriftStatus::DemotedWait {
@@ -2747,15 +2749,14 @@ impl Engine {
                     .spread_frac
                     .filter(|&f| f > 0.0 && sight.price > 0.0)
                     .map(|f| f * sight.price);
-                if let Ok(d9) = m.decide_bars(&norm_sym, &bars, None, spread_opt) {
+                if let Ok(d9) = crate::nexus_v9_use::decide(&m, &norm_sym, &bars, None, spread_opt) {
+                    let gate = crate::nexus_v9_use::evidence(&m);
                     let meta = crate::decision::ModelGateMeta {
-                        model_name: format!("nexus-v9.2:{track}"),
+                        model_name: d9.model_name.clone(),
                         gate_prob: m.entry_thr,
                         gate_gap: m.entry_gap,
-                        evidence_pass: true,
-                        evidence_reason: format!(
-                            "TradeBench v1.0 verified Nexus v9.2 {track} standalone edge"
-                        ),
+                        evidence_pass: gate.pass,
+                        evidence_reason: gate.reason,
                     };
                     let mv = crate::decision::ModelView {
                         p_buy: d9.probs[0],
@@ -3112,8 +3113,7 @@ impl Engine {
             .filter(|q| q.ask >= q.bid && q.bid > 0.0)
             .map(|q| q.ask - q.bid);
         let norm_sym = crate::market_models::normalize_symbol(symbol);
-        model
-            .decide_bars(&norm_sym, &bars, None, real_spread)
+        crate::nexus_v9_use::decide(&model, &norm_sym, &bars, None, real_spread)
             .map_err(EngineError::Invalid)
     }
 

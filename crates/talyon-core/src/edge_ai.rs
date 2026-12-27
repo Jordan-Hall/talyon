@@ -334,7 +334,7 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
         } => {
             let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
             let m = v9_for(&guard, &track)?;
-            let dec = m.decide_bars(&symbol, &bars, cost_atr, spread)?;
+            let dec = crate::nexus_v9_use::decide(m, &symbol, &bars, cost_atr, spread)?;
             serde_json::to_value(dec).map_err(|e| e.to_string())
         }
         EdgeAiRequest::LoadAuxModel { kind, model_json } => {
@@ -412,6 +412,9 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
                 .get_mut(&sym)
                 .ok_or_else(|| format!("market model '{sym}' not loaded in edge AI"))?;
             let mm = &entry.model;
+            if !mm.fits(&bars) {
+                return Err(crate::nexus_v9_use::NOT_COVERED.into());
+            }
             let fdim = mm.mean.len();
             let cross = CrossAssetContext {
                 peer1_bars: peer1_bars.as_deref(),
@@ -664,8 +667,12 @@ mod tests {
                     .to_string(),
             );
             let d9v: serde_json::Value = serde_json::from_str(&dec_v9).unwrap();
-            assert_eq!(d9v["ok"], true, "{dec_v9}");
-            assert_eq!(d9v["result"]["track"], track);
+            if track == "daily" {
+                assert_eq!(d9v["ok"], true, "{dec_v9}");
+                assert_eq!(d9v["result"]["track"], track);
+            } else {
+                assert_eq!(d9v["error"], crate::nexus_v9_use::NOT_COVERED, "{dec_v9}");
+            }
         }
 
         // 5. Verify status reports loaded v9_tracks & aux_models
