@@ -134,6 +134,12 @@ internal fun TradeCard(
                         listOfNotNull("${TradeMath.format(trade.volume)} lots", symbolLabel.takeIf { it != marketName(it) }, "#${trade.ticket}".takeIf { trade.ticket != 0L }).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
+                    // The price this card works from, so it can be checked against the broker's own app.
+                    if (!trade.pending && current > 0) Text(
+                        "${tradePrice(trade.entry, digits)} → ${tradePrice(current, digits)}",
+                        Modifier.testTag("prices-${trade.ticket}"),
+                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1,
+                    )
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     val unit = moveUnit(trade.symbol)
@@ -146,10 +152,13 @@ internal fun TradeCard(
                     } else {
                         MoneyText(liveNet ?: trade.net, currency)
                         Text(
-                            if (fresh) formatMove(movePips, unit) else "price not live",
+                            if (fresh) formatMove(movePips, unit) else TradeCardWords.lastPrice(quote?.timeMs ?: 0, now),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (fresh) scheme.onSurfaceVariant else WarnAmber,
                         )
+                        TradeCardWords.split(liveNet ?: trade.net, trade.swapAndCommission)?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
+                        }
                     }
                 }
             }
@@ -158,17 +167,22 @@ internal fun TradeCard(
             val levels = tradeLevels(trade, spec, plan, currency)
             val locked = if (!trade.pending && (TradeView.pips(trade.buy, trade.entry, trade.sl, pip) ?: 0.0) > 0.05) trade.sl else 0.0
             LevelBar(levels, now = current, entry = trade.entry, buy = trade.buy, locked = locked)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                val stop = levels.firstOrNull { it.kind == Rail.Kind.STOP }
-                Text(if (stop == null) "No stop" else listOf("Stop " + tradePrice(stop.price, digits), stop.detail).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.labelMedium, color = if (stop == null) WarnAmber else if (stop.tone == Rail.Tone.UP) ProfitGreen else LossRed, maxLines = 1)
-                val from = if (trade.pending) trade.entry else (current.takeIf { it > 0 } ?: trade.entry)
-                val next = levels.filter { it.kind == Rail.Kind.TARGET && (it.price - from) * (if (trade.buy) 1 else -1) > 0 }
-                    .minByOrNull { kotlin.math.abs(it.price - from) }
-                Text(next?.let { t -> listOf((if (t.name == "target") "Target " else "${t.name} ") + tradePrice(t.price, digits), t.detail).filter { it.isNotBlank() }.joinToString(" · ") }
-                    ?: if (levels.any { it.kind == Rail.Kind.TARGET }) "Past the targets" else "No target",
-                    style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1)
-            }
+            val from = if (trade.pending) trade.entry else (current.takeIf { it > 0 } ?: trade.entry)
+            val next = levels.filter { it.kind == Rail.Kind.TARGET && (it.price - from) * (if (trade.buy) 1 else -1) > 0 }
+                .minByOrNull { kotlin.math.abs(it.price - from) }
+            val severalTargets = levels.count { it.kind == Rail.Kind.TARGET } > 1
+            fun ending(label: String, price: Double) = TradeCardWords.ending(
+                label, TradeView.cashAt(trade.buy, trade.entry, price, trade.volume, spec)?.plus(trade.swapAndCommission), currency,
+                tradePrice(price, digits), TradeView.pips(true, from, price, pip), moveUnit(trade.symbol), fromEntry = trade.pending)
+            Endings(
+                stop = if (trade.sl > 0) ending(if (trade.pending) "If it fills, then stops" else "If the stop hits", trade.sl) else null,
+                target = next?.let {
+                    ending(when { severalTargets -> "If all closes at ${it.name}"; trade.pending -> "If it reaches target"; else -> "If the target hits" }, it.price)
+                },
+                noTarget = if (levels.any { it.kind == Rail.Kind.TARGET }) "Past the targets" else "No target",
+                explain = expanded && !trade.pending,
+                swapCounted = kotlin.math.abs(trade.swapAndCommission) >= 0.005,
+            )
             if (!expanded) return@Column
 
             DeskLine(trade, plan, current, pip, digits)
@@ -219,6 +233,72 @@ internal fun TradeCard(
             }
         }
     }
+}
+
+/** Words on a trade's card that are tested without Compose. */
+internal object TradeCardWords {
+    /**
+     * When the price on the card arrived, once it has stopped moving: a closed
+     * market and a lost connection both leave an old price on screen.
+     */
+    fun lastPrice(quoteMs: Long, nowMs: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): String {
+        if (quoteMs <= 0) return "No price yet"
+        val age = nowMs - quoteMs
+        val pattern = when {
+            age < 20 * 3_600_000L -> "HH:mm"
+            age < 6 * 86_400_000L -> "EEE HH:mm"
+            else -> "d MMM HH:mm"
+        }
+        return "Last price " + java.text.SimpleDateFormat(pattern, java.util.Locale.UK).apply { timeZone = zone }.format(java.util.Date(quoteMs))
+    }
+
+    /**
+     * What the trade comes to in all if it ends at one level: "−$2.42 loss",
+     * "161.515 · 34.8 pips away". [move] is the signed distance to the level.
+     */
+    fun ending(label: String, total: Double?, currency: String, price: String, move: Double?, unit: String, fromEntry: Boolean = false): Ending {
+        val gain = when { total == null -> null; total > 0.004 -> true; total < -0.004 -> false; else -> null }
+        val money = when {
+            total == null -> "—"
+            gain == null -> "No gain or loss"
+            else -> com.golddesk.mobile.data.Money.format(total, currency, signed = true) + if (gain) " profit" else " loss"
+        }
+        val away = move?.let { formatMove(kotlin.math.abs(it), unit).removePrefix("+") + if (fromEntry) " from entry" else " away" }
+        return Ending(label, money, gain, listOfNotNull(price, away).joinToString(" · "))
+    }
+
+    /** MetaTrader's row leaves the swap out and its total counts it, so both parts are shown. Null when there is none. */
+    fun split(net: Double, swapAndFees: Double): String? =
+        if (kotlin.math.abs(swapAndFees) < 0.005) null else "Price ${signed(net - swapAndFees)} · swap ${signed(swapAndFees)}"
+}
+
+/** One way a trade can end: what it would come to in all, and how far off it is. */
+internal data class Ending(val label: String, val money: String, val gain: Boolean?, val detail: String)
+
+/**
+ * The two ways the trade can end, side by side and worded alike, so neither
+ * reads as what will happen.
+ */
+@Composable
+private fun Endings(stop: Ending?, target: Ending?, noStop: String = "No stop", noTarget: String, explain: Boolean, swapCounted: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.m)) {
+        listOf(stop to noStop, target to noTarget).forEachIndexed { i, (end, none) ->
+            Column(Modifier.weight(1f), horizontalAlignment = if (i == 0) Alignment.Start else Alignment.End) {
+                if (end == null) Text(none, style = MaterialTheme.typography.labelMedium, color = if (i == 0) WarnAmber else scheme.onSurfaceVariant)
+                else {
+                    Text(end.label, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(end.money, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        color = when (end.gain) { true -> ProfitGreen; false -> LossRed; null -> scheme.onSurface })
+                    Text(end.detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+    if (explain && (stop != null || target != null)) Text(
+        "Price can go either way." + (if (swapCounted) " Totals count the swap so far." else "") + if (stop != null) " A fast market can close past the stop." else "",
+        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+    )
 }
 
 /** One row of the manage sheet: an action the card can take now. */
@@ -326,7 +406,8 @@ internal fun formatMove(move: Double?, unit: String): String {
 }
 
 internal fun tradeLevels(trade: ManagedTrade, spec: CoreSpec?, plan: DeskPlan?, currency: String): List<Rail.Level> = buildList {
-    fun cash(p: Double) = TradeView.cashAt(trade.buy, trade.entry, p, trade.volume, spec)
+    // The same total the card's headline counts: price and the swap so far.
+    fun cash(p: Double) = TradeView.cashAt(trade.buy, trade.entry, p, trade.volume, spec)?.plus(trade.swapAndCommission)
     fun fmtCash(v: Double) = if (currency.isNotBlank()) com.golddesk.mobile.data.Money.format(v, currency, signed = true) else signed(v)
     add(Rail.Level(trade.entry, Rail.Kind.ENTRY, "entry",
         if (trade.pending) "waits here" else if (trade.buy) "bought here" else "sold here", Rail.Tone.MUTED))
@@ -480,6 +561,10 @@ internal fun GroupCard(
                         "${filled.size} of ${layers.size} ${word}s filled · ${TradeMath.format(openLots)} lots open",
                         style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                     )
+                    Text(
+                        "Average ${tradePrice(average, digits)}" + if (current > 0 && filled.isNotEmpty()) " → ${tradePrice(current, digits)}" else "",
+                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1,
+                    )
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     if (filled.isNotEmpty()) MoneyText(net, currency)
@@ -491,6 +576,13 @@ internal fun GroupCard(
                         "${kotlin.math.round(awayPips).toInt()} pips away",
                         style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                     )
+                    if (filled.isNotEmpty()) {
+                        if (quote == null || !TradeMath.fresh(now, quote.timeMs, 60_000))
+                            Text(TradeCardWords.lastPrice(quote?.timeMs ?: 0, now), style = MaterialTheme.typography.bodySmall, color = WarnAmber)
+                        TradeCardWords.split(net, filled.sumOf { it.swapAndCommission })?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
+                        }
+                    }
                 }
             }
 
@@ -507,12 +599,29 @@ internal fun GroupCard(
                 }
             }
             LevelBar(groupLevels, now = current, entry = average, buy = buy)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                val st = groupLevels.firstOrNull { it.kind == Rail.Kind.STOP }
-                Text(if (stopsDiffer) "Stops differ" else if (st == null) "No stop" else ("Stop " + tradePrice(st.price, digits) + " " + st.detail).trim(), style = MaterialTheme.typography.labelMedium,
-                    color = if (st == null) WarnAmber else if (st.tone == Rail.Tone.UP) ProfitGreen else LossRed, maxLines = 1)
-                Text("Average " + tradePrice(average, digits), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1)
-            }
+            val swaps = filled.sumOf { it.swapAndCommission }
+            // Stops that differ still add up to one worst case, as long as every leg has one.
+            val stopTotal = filled.takeIf { it.isNotEmpty() && noStop == 0 }
+                ?.mapNotNull { TradeView.cashAt(it.buy, it.entry, it.sl, it.volume, spec) }?.takeIf { it.size == filled.size }?.sum()?.plus(swaps)
+            val from = current.takeIf { it > 0 } ?: average
+            val next = targets.filter { (it - from) * (if (buy) 1 else -1) > 0 }.minByOrNull { kotlin.math.abs(it - from) }
+            val nextTotal = next?.let { t -> filled.mapNotNull { TradeView.cashAt(it.buy, it.entry, t, it.volume, spec) }.takeIf { it.isNotEmpty() }?.sum()?.plus(swaps) }
+            val unit = moveUnit(trades.first().symbol)
+            Endings(
+                stop = when {
+                    stopsDiffer && stopTotal != null -> TradeCardWords.ending("If every stop hits", stopTotal, currency, "stops differ", null, unit)
+                    stop > 0 -> TradeCardWords.ending("If the stop hits", stopTotal, currency, tradePrice(stop, digits), TradeView.pips(true, from, stop, pip), unit)
+                    else -> null
+                },
+                target = next?.let {
+                    TradeCardWords.ending(if (targets.size > 1) "If all closes at TP${targets.indexOf(it) + 1}" else "If the target hits", nextTotal, currency,
+                        tradePrice(it, digits), TradeView.pips(true, from, it, pip), unit)
+                },
+                noStop = if (stopsDiffer) "Stops differ" else "No stop",
+                noTarget = if (targets.isNotEmpty()) "Past the targets" else "No target",
+                explain = false,
+                swapCounted = false,
+            )
             if (noStop > 0) Text(if (noStop == filled.size) "No stop: nothing limits the loss." else "$noStop of ${filled.size} have no stop: nothing limits their loss.", style = MaterialTheme.typography.bodySmall, color = WarnAmber)
 
             if (filled.isNotEmpty() && (onOverallBe != null || onBulkClose != null)) {
