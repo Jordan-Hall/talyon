@@ -1,5 +1,6 @@
 package com.golddesk.mobile.engine
 
+import com.golddesk.mobile.data.CoreState
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -200,6 +201,8 @@ object EdgeAiEngine {
         val intent: String = "unclear",
         val topic: String = "",
         val answer: String = "",
+        /** How old the prices are, "about 12 hours ago". Null when they are live. */
+        @SerialName("as_of") val asOf: String? = null,
         val lines: List<AnswerLine> = emptyList(),
     )
 
@@ -522,6 +525,22 @@ object EdgeAiEngine {
         return callRaw(payload) as JsonObject
     }
 
+    /** What the account tells Ask AI: the open trades and the owner's own daily limit. It stays on this phone. */
+    internal fun accountFacts(state: CoreState): JsonObject = buildJsonObject {
+        put("trades", json.parseToJsonElement(json.encodeToString(state.positions)))
+        put("currency", state.currency)
+        state.today?.let { day ->
+            put("limits", buildJsonObject {
+                put("losses_in_a_row", day.lossStreak.coerceAtLeast(0))
+                put("max_daily_loss_pct", day.lossLimitPct)
+                put("daily_loss_pct", if (day.startEquity > 0.0) ((day.startEquity - state.equity) / day.startEquity * 100.0).coerceAtLeast(0.0) else 0.0)
+            })
+        }
+    }
+
+    /** What the shared core answers by itself: no model runs and nothing about taking a trade is said. */
+    private val PLAIN = setOf("unclear", "price", "trend", "my_trades", "info")
+
     /** The answer every app gives to a question, from the shared core. It never says buy or sell. */
     suspend fun answerQuestion(
         prompt: String,
@@ -531,8 +550,14 @@ object EdgeAiEngine {
         equity: Double? = null,
         riskPct: Double? = null,
         held: String? = null,
+        account: CoreState? = null,
+        nowSec: Long = System.currentTimeMillis() / 1000L,
+        priceAgeSec: Long? = null,
     ): Answer = json.decodeFromJsonElement(callRaw(buildJsonObject {
         put("op", "answer_question")
+        put("now", nowSec)
+        if (priceAgeSec != null) put("price_age_secs", priceAgeSec)
+        account?.let { accountFacts(it).forEach { (name, fact) -> put(name, fact) } }
         put("prompt", prompt)
         put("symbol", symbol)
         put("timeframe", timeframe)
@@ -570,6 +595,7 @@ object EdgeAiEngine {
         equity: Double? = null,
         freeMargin: Double? = null,
         priceAgeSec: Long? = null,
+        account: CoreState? = null,
     ): LocalRoutedVerdict {
         val t0 = System.nanoTime()
         val nowSec = System.currentTimeMillis() / 1000L
@@ -577,8 +603,11 @@ object EdgeAiEngine {
         val tf = timeframe.trim().uppercase().ifEmpty { "M15" }
         val track = if (tf == "D1" || tf == "W1" || tf == "MN1") "daily" else "intraday"
 
-        // Answered from the candles alone, or not answerable here: no model runs and no trade call is made.
-        plainAnswer(sym, tf, bars, prompt, nowSec, priceAgeSec)?.let { (asked, words) ->
+        // Answered without a model, or not answerable here. The shared core answers first; where it cannot run, this app's own words do.
+        val shared = runCatching { answerQuestion(prompt.trim(), sym, tf, bars, equity, null, null, account, nowSec, priceAgeSec) }.getOrNull()
+        val plain = if (shared != null) shared.takeIf { it.intent in PLAIN }?.let { it.intent to it.answer }
+        else plainAnswer(sym, tf, bars, prompt, nowSec, priceAgeSec)
+        plain?.let { (asked, words) ->
             return LocalRoutedVerdict(
                 symbol = sym, timeframe = tf, track = track, barsUsed = bars.size,
                 latencyMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L),
@@ -712,13 +741,13 @@ object EdgeAiEngine {
             "$sent · shock $shock%"
         }
 
-        val intent = classifyPromptIntent(pTrim)
         val chartActions = mutableListOf<ChartAction>()
         val calls = action == "BUY" || action == "SELL"
         // With no call to make, every app answers from the same shared place.
         val reply = runCatching {
-            answerQuestion(pTrim, sym, tf, bars, eq, maxSafe.takeIf { it > 0.0 }, held)
+            answerQuestion(pTrim, sym, tf, bars, eq, maxSafe.takeIf { it > 0.0 }, held, account, nowSec, priceAgeSec)
         }.getOrNull()
+        val intent = reply?.intent ?: classifyPromptIntent(pTrim)
         if (intent == "clear_drawings") {
             chartActions.add(ChartAction.ClearAiDrawings)
         } else if (intent == "draw_entry" && causal != null && calls) {
@@ -792,6 +821,10 @@ object EdgeAiEngine {
             has("line", "lines", "drawing", "drawings", "level", "levels", "zone", "zones", "ai", "clear chart", "clear the chart", "clear my chart")
         ) return "clear_drawings"
         if (has("support", "supports", "resistance", "resistances", "s&r", "s/r", "supply", "demand", "fvg", "fvgs", "key zone", "key zones", "key level", "key levels", "swing high", "swing highs", "swing low", "swing lows")) return "support_resistance"
+        // "Mark the levels" is not about an entry.
+        if (has("draw", "mark", "plot", "show") && has("level", "levels", "zones", "highs and lows") &&
+            !has("entry", "stop loss", "take profit", "sl", "tp", "trade", "buy", "sell")
+        ) return "support_resistance"
         if (has("draw", "mark", "plot", "put a line", "add a line")) return "draw_entry"
         if (has("price", "quote", "how much is") && !has("why", "will", "go", "going", "target") &&
             (has("what", "whats", "what s", "current", "now", "latest", "tell", "how much is") || p.trim().split(' ').size <= 3)

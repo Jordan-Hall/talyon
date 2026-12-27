@@ -1088,6 +1088,8 @@ fun DeskApp(activity: FragmentActivity) {
                     digits = trading?.state?.specs?.get(activeSym)?.digits ?: 2,
                     equity = trading?.state?.equity,
                     freeMargin = trading?.state?.marginFree,
+                    priceAgeMs = { trading?.state?.quotes?.get(activeSym)?.timeMs?.takeIf { it > 0 }?.let { (System.currentTimeMillis() - it).coerceAtLeast(0L) } },
+                    account = { trading?.state },
                     onOpenFullDesk = {
                         localAiOpen = false
                         go(Screen.AiDesk)

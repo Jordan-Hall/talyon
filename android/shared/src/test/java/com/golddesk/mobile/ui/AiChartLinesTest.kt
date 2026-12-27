@@ -35,6 +35,25 @@ class AiChartLinesTest {
         for ((asked, intent) in expected) assertEquals(asked, intent, EdgeAiEngine.classifyPromptIntent(asked))
     }
 
+    /** The list every app is held to. This is the fallback for a phone without the native core, so general help and misheard words are left to that. */
+    @Test fun theSharedQuestionsAreNamedTheSameHere() {
+        val list = kotlinx.serialization.json.Json.parseToJsonElement(java.io.File("../../crates/talyon-core/src/ask_questions.json").readText()) as kotlinx.serialization.json.JsonArray
+        fun field(o: kotlinx.serialization.json.JsonElement, k: String) = ((o as kotlinx.serialization.json.JsonObject)[k] as? kotlinx.serialization.json.JsonPrimitive)?.content
+        val mine = list.filter { field(it, "intent") != "info" && field(it, "misheard") == null }
+        assertTrue(mine.size > 30)
+        for (q in mine) assertEquals(field(q, "ask"), field(q, "intent"), EdgeAiEngine.classifyPromptIntent(field(q, "ask")!!))
+    }
+
+    @Test fun theAccountTellsItsTradesAndItsOwnDailyLimit() {
+        val state = com.golddesk.mobile.data.CoreState(
+            currency = "GBP", equity = 980.0,
+            positions = listOf(com.golddesk.mobile.data.CorePosition(ticket = 7, symbol = "XAUUSD.r", side = "sell", priceOpen = 4_069.0, sl = 4_089.0, profit = -9.0)),
+            today = com.golddesk.mobile.data.TodayState(startEquity = 1_000.0, lossLimitPct = 2.0, lossStreak = 3),
+        )
+        val told = EdgeAiEngine.accountFacts(state).toString()
+        for (part in listOf("\"side\":\"sell\"", "\"price_open\":4069.0", "\"currency\":\"GBP\"", "\"losses_in_a_row\":3", "\"max_daily_loss_pct\":2.0", "\"daily_loss_pct\":2.0")) assertTrue("$part: $told", part in told)
+    }
+
     @Test fun wordsThatAskNothingNeverGetATradeAnswer() {
         for (said in listOf("", "you", "Thank you.")) {
             val (intent, words) = EdgeAiEngine.plainAnswer("BTCUSD", "M15", candles(70, 900_000L), said, 900_600L)!!

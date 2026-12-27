@@ -2560,6 +2560,7 @@ fun ChartScreen(
             equity = session.state?.equity,
             freeMargin = session.state?.marginFree,
             priceAgeMs = { if (model.quoteMs > 0) (System.currentTimeMillis() - model.quoteMs).coerceAtLeast(0L) else null },
+            account = { session.state },
             initialPrompt = localAiPrompt,
             spokenStart = localAiSpoken,
             onChartActions = ::applyAiActions,
@@ -2633,6 +2634,8 @@ internal fun ChartLocalAiSheet(
     freeMargin: Double?,
     /** How long ago the last price came, as the chart's own badge counts it. Null when only the candles are known. */
     priceAgeMs: () -> Long? = { null },
+    /** The account, for questions about the person's own trades and limits. Null when none is open. */
+    account: () -> com.golddesk.mobile.data.CoreState? = { null },
     initialPrompt: String? = null,
     spokenStart: Boolean = false,
     onChartActions: ((List<com.golddesk.mobile.engine.EdgeAiEngine.ChartAction>) -> Unit)? = null,
@@ -2668,6 +2671,7 @@ internal fun ChartLocalAiSheet(
                     equity = equity,
                     freeMargin = freeMargin,
                     priceAgeSec = priceAgeMs()?.div(1_000L),
+                    account = account(),
                 )
             }.onSuccess { v ->
                 verdict = v
@@ -2788,7 +2792,7 @@ internal fun ChartLocalAiSheet(
                 val glyph = when (v.action.uppercase()) {
                     "BUY" -> "▲ BUY"
                     "SELL" -> "▼ SELL"
-                    else -> "● WAIT"
+                    else -> "No buy or sell call"
                 }
                 val actionColor = when (v.action.uppercase()) {
                     "BUY" -> ProfitGreen
