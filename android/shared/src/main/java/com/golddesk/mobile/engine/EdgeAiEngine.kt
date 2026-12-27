@@ -569,12 +569,24 @@ object EdgeAiEngine {
         prompt: String = "",
         equity: Double? = null,
         freeMargin: Double? = null,
+        priceAgeSec: Long? = null,
     ): LocalRoutedVerdict {
         val t0 = System.nanoTime()
         val nowSec = System.currentTimeMillis() / 1000L
         val sym = symbol.trim().uppercase().ifEmpty { "XAUUSD" }
         val tf = timeframe.trim().uppercase().ifEmpty { "M15" }
         val track = if (tf == "D1" || tf == "W1" || tf == "MN1") "daily" else "intraday"
+
+        // Answered from the candles alone, or not answerable here: no model runs and no trade call is made.
+        plainAnswer(sym, tf, bars, prompt, nowSec, priceAgeSec)?.let { (asked, words) ->
+            return LocalRoutedVerdict(
+                symbol = sym, timeframe = tf, track = track, barsUsed = bars.size,
+                latencyMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L),
+                action = "WAIT", confidence = 0.0, primaryExpert = "", marginStatus = "", marginNote = "",
+                macroLabel = "", tiltLabel = "", tailLabel = "", execLabel = "", newsLabel = null,
+                entry = null, stopLoss = null, takeProfit = null, intent = asked, answer = words,
+            )
+        }
 
         bootFromAssets(context, preloadMarkets = listOf(sym))
 
@@ -606,7 +618,7 @@ object EdgeAiEngine {
         }.getOrNull()
 
         val pTrim = prompt.trim()
-        val isHeadline = pTrim.length >= 24 && Regex("\\b(fed|cpi|eps|fomc|guidance|tariffs?|yields?|inflation|rates?|cfo|earnings|gdp|payrolls?|nfp|sec)\\b", RegexOption.IGNORE_CASE).containsMatchIn(pTrim)
+        val isHeadline = pTrim.length >= 24 && NEWS_WORDS.containsMatchIn(pTrim)
         val news = if (isHeadline) runCatching { scoreNewsPulse(pTrim) }.getOrNull() else null
 
         val eq = equity?.takeIf { it.isFinite() && it > 0.0 }
@@ -775,15 +787,67 @@ object EdgeAiEngine {
         val p = " " + prompt.lowercase().map { if (it.isLetterOrDigit() || it == '&' || it == '/') it else ' ' }
             .joinToString("").split(' ').filter { it.isNotEmpty() }.joinToString(" ") + " "
         fun has(vararg keys: String) = keys.any { " $it " in p }
+        if (p.isBlank()) return "unclear"
         if (has("clear", "remove", "delete", "erase", "hide", "wipe") &&
             has("line", "lines", "drawing", "drawings", "level", "levels", "zone", "zones", "ai", "clear chart", "clear the chart", "clear my chart")
         ) return "clear_drawings"
         if (has("support", "supports", "resistance", "resistances", "s&r", "s/r", "supply", "demand", "fvg", "fvgs", "key zone", "key zones", "key level", "key levels", "swing high", "swing highs", "swing low", "swing lows")) return "support_resistance"
         if (has("draw", "mark", "plot", "put a line", "add a line")) return "draw_entry"
+        if (has("price", "quote", "how much is") && !has("why", "will", "go", "going", "target") &&
+            (has("what", "whats", "what s", "current", "now", "latest", "tell", "how much is") || p.trim().split(' ').size <= 3)
+        ) return "price"
         if (has("lot", "lots", "size", "sizing", "margin", "leverage", "how much", "risk per trade", "tilt")) return "sizing_risk"
+        if (has("my trade", "my trades", "my position", "my positions", "my order", "my orders", "my profit", "my loss", "my account", "my balance", "open trades", "open positions")) return "my_trades"
         if (has("go into", "go in", "get in", "where should i enter", "where to enter", "where do i enter", "entry", "entries", "trigger", "triggers", "stop loss", "take profit", "sl", "tp", "trade plan", "level", "levels")) return "draw_entry"
         if (p.substringAfter(" where ", "").split(' ').any { it in setOf("enter", "buy", "sell", "trade") }) return "draw_entry"
-        return "why_signal"
+        if (has("trend", "trending", "bullish", "bearish", "momentum", "direction", "up or down", "going up", "going down", "ranging", "sideways")) return "trend"
+        if (has("why", "wait", "signal", "signals", "buy", "sell", "long", "short", "bias", "market", "markets", "looking", "look", "looks", "outlook", "setup", "setups", "trade", "trading", "think", "view",
+                "analysis", "analyse", "analyze", "chart", "breakout", "break", "forecast", "predict", "move", "moving", "happening", "going on", "doing", "heading", "should i", "how is", "how s", "hows", "what about", "price", "up", "down") ||
+            NEWS_WORDS.containsMatchIn(prompt)
+        ) return "why_signal"
+        // Never a guess: stray words from the microphone used to come back as a trade call.
+        return "unclear"
+    }
+
+    private val NEWS_WORDS = Regex("\\b(fed|cpi|eps|fomc|guidance|tariffs?|yields?|inflation|rates?|cfo|earnings|gdp|payrolls?|nfp|sec)\\b", RegexOption.IGNORE_CASE)
+
+    /** "12h", "45m", "90s", as the chart's old-price badge says it. */
+    private fun ageWords(sec: Long): String = when {
+        sec >= 7_200L -> "${sec / 3_600L}h"
+        sec >= 120L -> "${sec / 60L}m"
+        else -> "${sec}s"
+    }
+
+    /** Whether an answer is a view on taking a trade, so the BUY, SELL or WAIT heading belongs over it. */
+    internal fun isTradeCall(intent: String): Boolean = intent == "why_signal" || intent == "draw_entry"
+
+    /** What was asked and the reply, for questions that need no model. Null when the models should answer. */
+    internal fun plainAnswer(sym: String, tf: String, bars: List<BarInput>, prompt: String, nowSec: Long, priceAgeSec: Long? = null): Pair<String, String>? {
+        val intent = classifyPromptIntent(prompt)
+        val levels = computeCausalLevels(bars)
+        // The last price's own age where it is known; otherwise how long ago the newest candle finished.
+        val age = priceAgeSec ?: bars.lastOrNull()?.let { nowSec - it.time - tfSeconds(tf) } ?: 0L
+        val old = if (age > 60L) " That price is ${ageWords(age)} old: the market is closed or prices have stopped." else ""
+        val words = when (intent) {
+            "unclear" -> (if (prompt.isBlank()) "I didn't hear a question." else "I can't answer “${prompt.trim().take(80)}”.") +
+                " Try “what's the trend”, “what's the price”, “mark support and resistance” or “what size should I trade”."
+            "my_trades" -> "I can't see your trades from here. They are on the Trades tab, with what each one makes or loses at its stop and target."
+            "price" -> if (levels == null) "I have no $sym prices yet." else "$sym was ${fmtLevel(levels.lastClose)} on the newest $tf candle.$old"
+            "trend" -> if (levels == null) "I don't have enough $sym candles yet to say." else {
+                val from = bars[(bars.size - 20).coerceAtLeast(0)].open
+                val pct = if (from > 0.0) (levels.lastClose - from) / from * 100.0 else 0.0
+                val span = minOf(20, bars.size)
+                val moved = when {
+                    kotlin.math.abs(levels.lastClose - from) < levels.atr14 * 0.5 -> "has barely moved"
+                    pct > 0 -> String.format(java.util.Locale.US, "is up %.2f%%", pct)
+                    else -> String.format(java.util.Locale.US, "is down %.2f%%", -pct)
+                }
+                val side = if (levels.lastClose >= levels.ema20) "above" else "below"
+                "$sym $moved over the last $span $tf candles. At ${fmtLevel(levels.lastClose)} it is $side its 20-candle average of ${fmtLevel(levels.ema20)}. That is where it has been, not where it will go.$old"
+            }
+            else -> return null
+        }
+        return intent to words
     }
 
     private fun tfSeconds(tf: String): Long = when (tf) {

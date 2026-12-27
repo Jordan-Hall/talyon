@@ -22,8 +22,47 @@ class AiChartLinesTest {
             "Mark support and resistance zones" to "support_resistance",
             "Clear AI lines" to "clear_drawings",
             "Clear the chart" to "clear_drawings",
+            "What's the price?" to "price",
+            "Why is the price dropping?" to "why_signal",
+            "What's the trend?" to "trend",
+            "Is bitcoin going up or down" to "trend",
+            "How is my trade doing?" to "my_trades",
+            "Should I buy now" to "why_signal",
+            "How's bitcoin doing?" to "why_signal",
+            // What a microphone makes of an empty room.
+            "" to "unclear", "you" to "unclear", "Thank you." to "unclear", "um" to "unclear", "Okay" to "unclear",
         )
         for ((asked, intent) in expected) assertEquals(asked, intent, EdgeAiEngine.classifyPromptIntent(asked))
+    }
+
+    @Test fun wordsThatAskNothingNeverGetATradeAnswer() {
+        for (said in listOf("", "you", "Thank you.")) {
+            val (intent, words) = EdgeAiEngine.plainAnswer("BTCUSD", "M15", candles(70, 900_000L), said, 900_600L)!!
+            assertEquals("unclear", intent)
+            assertFalse(EdgeAiEngine.isTradeCall(intent))
+            for (call in listOf("WAIT", "BUY", "SELL", "break above")) assertFalse("$said: $words", call in words)
+        }
+    }
+
+    @Test fun differentQuestionsNeverGetTheSameReply() {
+        val asked = listOf("hello", "tell me a joke", "what's the price", "what's the trend", "how is my trade doing")
+        val replies = asked.map { EdgeAiEngine.plainAnswer("BTCUSD", "M15", candles(70, 900_000L), it, 900_600L)!!.second }
+        assertEquals(replies.size, replies.toSet().size)
+    }
+
+    @Test fun priceAndTrendAreAnsweredAndSayWhenPricesAreOld() {
+        val bars = (0 until 70).map { EdgeAiEngine.BarInput(900_000L - (69 - it) * 900L, 100.0 + it, 101.5 + it, 99.5 + it, 101.0 + it, 5.0) }
+        val now = EdgeAiEngine.plainAnswer("BTCUSD", "M15", bars, "what's the price", 900_600L)!!.second
+        assertTrue(now, "170.000" in now && "old" !in now)
+        val trend = EdgeAiEngine.plainAnswer("BTCUSD", "M15", bars, "what's the trend", 986_400L)!!.second
+        assertTrue(trend, "is up" in trend && "above" in trend && "old" in trend)
+        assertEquals(null, EdgeAiEngine.plainAnswer("BTCUSD", "M15", bars, "should I buy now", 900_600L))
+        // The badge's own age wins: a daily candle is still forming twelve hours after the last price.
+        val daily = EdgeAiEngine.plainAnswer("BTCUSD", "D1", bars, "what's the price", 900_600L, priceAgeSec = 43_300L)!!.second
+        assertTrue(daily, "12h old" in daily)
+        // From the candles alone: the last one finished at 900,900.
+        val finished = EdgeAiEngine.plainAnswer("BTCUSD", "M15", bars, "what's the price", 900_900L + 43_300L)!!.second
+        assertTrue(finished, "12h old" in finished)
     }
 
     @Test fun drawingAgainNeverReusesTheIdBeingDeleted() {

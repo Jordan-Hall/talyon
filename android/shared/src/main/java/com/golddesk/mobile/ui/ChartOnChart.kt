@@ -1,6 +1,9 @@
 package com.golddesk.mobile.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.FilterChip
@@ -114,6 +118,58 @@ internal fun OnChartList(rows: List<OnChart>, open: Boolean, onOpen: (Boolean) -
                 }
                 TextButton(onClick = onAdd, modifier = Modifier.heightIn(min = MinTap)) { Text("+ Add a script or study") }
             }
+        }
+    }
+}
+
+/**
+ * While you talk to the chart: what has been heard, Cancel to drop it and Stop to send it. A row above the chart,
+ * never over it, so no price, level or warning is hidden at any text size.
+ */
+@Composable
+internal fun ChartVoiceBar(heard: String, working: Boolean, market: String, onCancel: () -> Unit, onStop: () -> Unit, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(modifier.fillMaxWidth().testTag("chart-voice-banner"), color = scheme.surfaceVariant) {
+        Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when {
+                    working -> "Working out what you said…"
+                    heard.isNotBlank() -> heard
+                    else -> "Listening. Ask about $market"
+                },
+                style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+            )
+            TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = MinTap).testTag("chart-voice-cancel")) { Text("Cancel") }
+            if (!working) TextButton(onClick = onStop, modifier = Modifier.heightIn(min = MinTap).testTag("chart-voice-stop")) {
+                Icon(Icons.Filled.Stop, null, tint = scheme.error)
+                Text("Stop", color = scheme.error)
+            }
+        }
+    }
+}
+
+/**
+ * The row above the chart: [status] on the left, which slides sideways when there is not room for it, then Talk and AI,
+ * which always keep their size. [onTalk] is null where the phone cannot listen; [onClearAi] where the AI has drawn nothing.
+ */
+@Composable
+internal fun ChartTalkRow(onTalk: (() -> Unit)?, onAi: () -> Unit, onClearAi: (() -> Unit)?, modifier: Modifier = Modifier, status: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(modifier.fillMaxWidth().heightIn(min = MinTap).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            status()
+            onClearAi?.let { TextButton(onClick = it, modifier = Modifier.heightIn(min = MinTap).testTag("chart-clear-ai-lines-button")) { Text("Clear AI lines", maxLines = 1, softWrap = false) } }
+        }
+        onTalk?.let {
+            TextButton(onClick = it, modifier = Modifier.heightIn(min = MinTap).testTag("chart-talk-ai-button")) {
+                Icon(Icons.Filled.Mic, null, tint = scheme.primary)
+                Text("Talk", maxLines = 1, softWrap = false)
+            }
+        }
+        TextButton(onClick = onAi, modifier = Modifier.heightIn(min = MinTap).testTag("chart-fast-ai-button")) {
+            Icon(Icons.Filled.AutoAwesome, null, tint = scheme.primary)
+            Text("AI", maxLines = 1, softWrap = false)
         }
     }
 }

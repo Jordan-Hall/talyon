@@ -49,6 +49,14 @@ class EndOfSpeechTest {
         assertEquals(EndOfSpeech.State.WAITING, state)
     }
 
+    /** Stopped by hand: a recogniser given only the room makes words up. */
+    @Test fun stoppingBeforeAnyoneSpeaksIsNotSpeech() {
+        val quiet = EndOfSpeech(rate).also { it.feed(noise(1_500)) }
+        assertFalse(quiet.heardSpeech)
+        val spoken = EndOfSpeech(rate).also { it.feed(join(noise(400), tone(600))) }
+        assertTrue(spoken.heardSpeech)
+    }
+
     @Test fun speechThenAPauseEndsAfterThePause() {
         val sound = join(noise(500), tone(1_000), noise(2_000, seed = 9))
         val (state, fed) = run(sound, chunk = 320)

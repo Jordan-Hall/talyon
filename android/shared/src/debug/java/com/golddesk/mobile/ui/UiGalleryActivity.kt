@@ -53,6 +53,8 @@ class UiGalleryActivity : FragmentActivity() {
                         )
                         // `--es screen chart [--ez script true] [--es handles @volume]`: the price chart with studies to place on it.
                         "chart" -> ChartGallery(script = intent.getBooleanExtra("script", false), handles = intent.getStringExtra("handles"))
+                        // `--es screen talk --es state listening|heard|working|sheet [--es ask "hello"]`: talking to the chart.
+                        "talk" -> TalkGallery(intent.getStringExtra("state") ?: "listening", intent.getStringExtra("ask"))
                         "trades", "trades-disarmed" -> {
                             DeskStatusStrip(deskIssues(true, true, f.state, f.quotes, now, ::marketName), onClick = {})
                             PositionsContent(

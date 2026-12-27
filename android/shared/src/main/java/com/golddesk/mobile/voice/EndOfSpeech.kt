@@ -47,6 +47,9 @@ class EndOfSpeech(
     /** True once listening should stop ([State.ENDED] or [State.NO_SPEECH]). */
     val done: Boolean get() = state == State.ENDED || state == State.NO_SPEECH
 
+    /** True once somebody has spoken. Without it the recording is only the room, and a recogniser makes words up from that. */
+    val heardSpeech: Boolean get() = state == State.SPEAKING || state == State.ENDED
+
     /** Adds the first [count] samples of [chunk]; returns the state after them. Once done, more sound changes nothing. */
     fun feed(chunk: ShortArray, count: Int = chunk.size): State {
         val n = minOf(count.coerceAtLeast(0), chunk.size)

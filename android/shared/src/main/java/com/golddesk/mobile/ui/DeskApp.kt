@@ -1076,10 +1076,15 @@ fun DeskApp(activity: FragmentActivity) {
             if (localAiOpen) {
                 val activeSym = trading?.state?.positions?.firstOrNull()?.symbol
                     ?: prefs.chartSymbol.ifBlank { "XAUUSD" }
+                // Off the chart there are no candles to hand, and with none every question had the same answer.
+                val aiBars by androidx.compose.runtime.produceState(emptyList<com.golddesk.mobile.engine.EdgeAiEngine.BarInput>(), activeSym, trading) {
+                    value = runCatching { trading?.client?.bars(activeSym, "M15", 240) }.getOrNull().orEmpty()
+                        .map { com.golddesk.mobile.engine.EdgeAiEngine.BarInput(it.time, it.open, it.high, it.low, it.close, it.volume.toDouble()) }
+                }
                 ChartLocalAiSheet(
                     symbol = activeSym,
                     timeframe = "M15",
-                    bars = emptyList(),
+                    bars = aiBars,
                     digits = trading?.state?.specs?.get(activeSym)?.digits ?: 2,
                     equity = trading?.state?.equity,
                     freeMargin = trading?.state?.marginFree,
