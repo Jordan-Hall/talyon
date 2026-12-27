@@ -182,12 +182,13 @@ export function looksLikeHeadline(text: string): boolean {
 export function classifyAiIntent(prompt: string): AiPromptIntent {
   const p = prompt.trim().toLowerCase();
   if (!p) return "why_signal";
-  if (/\b(clear|remove|delete|erase|hide|wipe)\b/.test(p) && /\b(line|lines|drawing|drawings|level|levels|zone|zones|ai|chart)\b/.test(p)) {
+  if (/\b(clear|remove|delete|erase|hide|wipe)\b/.test(p) && /\b(line|lines|drawing|drawings|level|levels|zone|zones|ai|clear\s+(?:the\s+|my\s+)?chart)\b/.test(p)) {
     return "clear_drawings";
   }
   if (/\b(support|resistance|s&r|s\/r|supply|demand|fvg|key\s+zones?|key\s+levels?|swing\s+high|swing\s+low)\b/.test(p)) {
     return "support_resistance";
   }
+  if (/\b(draw|mark|plot|put\s+a\s+line|add\s+a\s+line)\b/.test(p)) return "draw_entry";
   if (/\b(lot|lots|size|sizing|position\s+size|how\s+much|margin|leverage|risk\s+per\s+trade|tilt)\b/.test(p)) {
     return "sizing_risk";
   }

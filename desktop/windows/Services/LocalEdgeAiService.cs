@@ -519,16 +519,18 @@ internal static class LocalEdgeAiService
 
     private static string ClassifyIntent(string prompt)
     {
-        var p = (prompt ?? "").Trim().ToLowerInvariant();
-        if (p.Length == 0) return "why_signal";
-        var hasClear = new[] { "clear", "remove", "delete", "erase", "hide", "wipe" }.Any(p.Contains);
-        var hasLine = new[] { "line", "drawing", "level", "zone", "ai", "chart" }.Any(p.Contains);
-        if (hasClear && hasLine) return "clear_drawings";
-        if (new[] { "support", "resistance", "s&r", "s/r", "supply", "demand", "fvg", "key zone", "key level", "swing high", "swing low" }.Any(p.Contains))
+        // Whole words only: "plot" is not "lot", and "market" is not "mark".
+        var chars = (prompt ?? "").ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) || c is '&' or '/' ? c : ' ').ToArray();
+        var p = " " + string.Join(' ', new string(chars).Split(' ', StringSplitOptions.RemoveEmptyEntries)) + " ";
+        bool Has(params string[] keys) => keys.Any(k => p.Contains($" {k} ", StringComparison.Ordinal));
+        if (Has("clear", "remove", "delete", "erase", "hide", "wipe") &&
+            Has("line", "lines", "drawing", "drawings", "level", "levels", "zone", "zones", "ai", "clear chart", "clear the chart", "clear my chart"))
+            return "clear_drawings";
+        if (Has("support", "supports", "resistance", "resistances", "s&r", "s/r", "supply", "demand", "fvg", "fvgs", "key zone", "key zones", "key level", "key levels", "swing high", "swing highs", "swing low", "swing lows"))
             return "support_resistance";
-        if (new[] { "lot", "size", "sizing", "margin", "leverage", "how much", "risk per trade", "tilt" }.Any(p.Contains))
-            return "sizing_risk";
-        if (new[] { "draw", "mark", "plot", "go into", "go in", "where should i enter", "where to enter", "entry", "trigger", "stop loss", "take profit", "trade plan", "levels" }.Any(p.Contains))
+        if (Has("draw", "mark", "plot", "put a line", "add a line")) return "draw_entry";
+        if (Has("lot", "lots", "size", "sizing", "margin", "leverage", "how much", "risk per trade", "tilt")) return "sizing_risk";
+        if (Has("go into", "go in", "get in", "where should i enter", "where to enter", "where do i enter", "entry", "entries", "trigger", "triggers", "stop loss", "take profit", "sl", "tp", "trade plan", "level", "levels"))
             return "draw_entry";
         return "why_signal";
     }

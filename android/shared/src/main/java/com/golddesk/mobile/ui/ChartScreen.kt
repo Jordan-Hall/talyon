@@ -1484,9 +1484,10 @@ fun ChartScreen(
                                 val toDelete = model.drawings.filter { it.source == "ai" || it.id.startsWith("ai-") }
                                 model.drawings = model.drawings.filterNot { it.source == "ai" || it.id.startsWith("ai-") }
                                 model.touch()
-                                for (d in toDelete) {
-                                    sharedCharts?.localDeleted(d.symbol, d.id)
-                                    scope.launch { runCatching { session.client.deleteDrawing(d.id) } }
+                                for (d in toDelete) sharedCharts?.localDeleted(d.symbol, d.id)
+                                scope.launch {
+                                    for (d in toDelete) runCatching { session.client.deleteDrawing(d.id) }
+                                    drawingsChanged++
                                 }
                                 onInfo("Cleared AI lines on ${markets.label(model.symbol)}")
                             },
@@ -2638,47 +2639,18 @@ fun ChartScreen(
                 )
             }
         }
-        fun parseHexColor(hex: String): Long {
-            val clean = hex.trim().removePrefix("#")
-            val rgb = clean.toLongOrNull(16) ?: 0xD9A441L
-            return if (clean.length <= 6) (0xFF000000L or rgb) else rgb
-        }
         fun applyAiActions(actions: List<com.golddesk.mobile.engine.EdgeAiEngine.ChartAction>) {
             if (actions.isEmpty()) return
-            val nowSec = System.currentTimeMillis() / 1000L
-            var drawn = 0
-            var clearedOnly = false
-            for (act in actions) {
-                when (act) {
-                    com.golddesk.mobile.engine.EdgeAiEngine.ChartAction.ClearAiDrawings -> {
-                        val toDelete = model.drawings.filter { it.source == "ai" || it.id.startsWith("ai-") }
-                        model.drawings = model.drawings.filterNot { it.source == "ai" || it.id.startsWith("ai-") }
-                        for (d in toDelete) {
-                            sharedCharts?.localDeleted(d.symbol, d.id)
-                            scope.launch { runCatching { session.client.deleteDrawing(d.id) } }
-                        }
-                        clearedOnly = true
-                    }
-                    is com.golddesk.mobile.engine.EdgeAiEngine.ChartAction.DrawHLine -> {
-                        if (act.price.isFinite() && act.price > 0.0) {
-                            val id = if (act.id.startsWith("ai-")) act.id else "ai-${act.id}"
-                            val line = Drawing(
-                                id = id,
-                                symbol = model.symbol,
-                                kind = DrawKind.HLine,
-                                points = listOf(Pt(nowSec, act.price)),
-                                color = parseHexColor(act.colorHex),
-                                width = if (act.dashed) 2f else 2.5f,
-                                text = act.label,
-                                source = "ai",
-                            )
-                            model.drawings = model.drawings.filterNot { it.id == id } + line
-                            persist(line)
-                            drawn++
-                            clearedOnly = false
-                        }
-                    }
-                }
+            val plan = planAiLines(model.drawings, model.symbol, actions, System.currentTimeMillis())
+            val drawn = plan.added.size
+            val clearedOnly = drawn == 0
+            model.drawings = model.drawings.filterNot { it in plan.removed } + plan.added
+            for (d in plan.removed) sharedCharts?.localDeleted(d.symbol, d.id)
+            // One after the other, and the chart is read again only once all of it is saved.
+            scope.launch {
+                for (d in plan.removed) runCatching { session.client.deleteDrawing(d.id) }
+                for (d in plan.added) runCatching { session.client.putDrawing(d.toCore()) }.onFailure(onError)
+                drawingsChanged++
             }
             model.touch()
             if (drawn > 0) onInfo("AI drew $drawn line${if (drawn == 1) "" else "s"} on ${markets.label(model.symbol)}")
@@ -2715,6 +2687,41 @@ fun ChartScreen(
             }
         }
     }
+}
+
+internal class AiLinePlan(val removed: List<Drawing>, val added: List<Drawing>)
+
+/**
+ * What the AI's answer changes on this chart. Saved drawings are told apart by
+ * id alone, across every market, so each new line gets an id of its own: a
+ * fixed one would move another market's line here, and a redraw could be
+ * deleted by the clearing before it. The lines stay off a shared chart until
+ * the user shares them.
+ */
+internal fun planAiLines(
+    current: List<Drawing>,
+    symbol: String,
+    actions: List<com.golddesk.mobile.engine.EdgeAiEngine.ChartAction>,
+    nowMs: Long,
+): AiLinePlan {
+    val clears = actions.any { it is com.golddesk.mobile.engine.EdgeAiEngine.ChartAction.ClearAiDrawings }
+    val removed = if (clears) current.filter { it.source == "ai" || it.id.startsWith("ai-") } else emptyList()
+    val added = actions.filterIsInstance<com.golddesk.mobile.engine.EdgeAiEngine.ChartAction.DrawHLine>()
+        .filter { it.price.isFinite() && it.price > 0.0 }
+        .map { act ->
+            Drawing(
+                id = "ai-${act.id.removePrefix("ai-")}-${java.util.UUID.randomUUID()}",
+                symbol = symbol,
+                kind = DrawKind.HLine,
+                points = listOf(Pt(nowMs / 1000L, act.price)),
+                color = 0xFF000000L or (act.colorHex.trim().removePrefix("#").toLongOrNull(16) ?: 0xD9A441L),
+                width = if (act.dashed) 2f else 2.5f,
+                text = act.label,
+                source = "ai",
+                keepPrivate = true,
+            )
+        }
+    return AiLinePlan(removed, added)
 }
 
 /** Fast 100% on-device local AI bottom sheet launched in place over the Chart or any screen — with press-and-talk voice. */

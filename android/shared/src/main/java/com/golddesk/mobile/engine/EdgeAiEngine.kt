@@ -762,20 +762,17 @@ object EdgeAiEngine {
     }
 
     internal fun classifyPromptIntent(prompt: String): String {
-        val p = prompt.trim().lowercase()
-        if (p.isEmpty()) return "why_signal"
-        val hasClear = listOf("clear", "remove", "delete", "erase", "hide", "wipe").any { it in p }
-        val hasLineWord = listOf("line", "drawing", "level", "zone", "ai", "chart").any { it in p }
-        if (hasClear && hasLineWord) return "clear_drawings"
-        if (listOf("support", "resistance", "s&r", "s/r", "supply", "demand", "fvg", "key zone", "key level", "swing high", "swing low").any { it in p }) {
-            return "support_resistance"
-        }
-        if (listOf("lot", "size", "sizing", "margin", "leverage", "how much", "risk per trade", "tilt").any { it in p }) {
-            return "sizing_risk"
-        }
-        if (listOf("draw", "mark", "plot", "go into", "go in", "where should i enter", "where to enter", "entry", "trigger", "stop loss", "take profit", "trade plan", "levels").any { it in p }) {
-            return "draw_entry"
-        }
+        // Whole words only: "plot" is not "lot", and "market" is not "mark".
+        val p = " " + prompt.lowercase().map { if (it.isLetterOrDigit() || it == '&' || it == '/') it else ' ' }
+            .joinToString("").split(' ').filter { it.isNotEmpty() }.joinToString(" ") + " "
+        fun has(vararg keys: String) = keys.any { " $it " in p }
+        if (has("clear", "remove", "delete", "erase", "hide", "wipe") &&
+            has("line", "lines", "drawing", "drawings", "level", "levels", "zone", "zones", "ai", "clear chart", "clear the chart", "clear my chart")
+        ) return "clear_drawings"
+        if (has("support", "supports", "resistance", "resistances", "s&r", "s/r", "supply", "demand", "fvg", "fvgs", "key zone", "key zones", "key level", "key levels", "swing high", "swing highs", "swing low", "swing lows")) return "support_resistance"
+        if (has("draw", "mark", "plot", "put a line", "add a line")) return "draw_entry"
+        if (has("lot", "lots", "size", "sizing", "margin", "leverage", "how much", "risk per trade", "tilt")) return "sizing_risk"
+        if (has("go into", "go in", "get in", "where should i enter", "where to enter", "where do i enter", "entry", "entries", "trigger", "triggers", "stop loss", "take profit", "sl", "tp", "trade plan", "level", "levels")) return "draw_entry"
         return "why_signal"
     }
 

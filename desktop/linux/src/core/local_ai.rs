@@ -433,22 +433,29 @@ fn fmt_px(v: f64) -> String {
 }
 
 fn classify_intent(prompt: &str) -> &'static str {
-    let p = prompt.trim().to_ascii_lowercase();
-    if p.is_empty() {
-        return "why_signal";
-    }
-    let has_clear = ["clear", "remove", "delete", "erase", "hide", "wipe"].iter().any(|k| p.contains(k));
-    let has_line = ["line", "drawing", "level", "zone", "ai", "chart"].iter().any(|k| p.contains(k));
-    if has_clear && has_line {
+    // Whole words only: "plot" is not "lot", and "market" is not "mark".
+    let words: String = prompt
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '&' || c == '/' { c } else { ' ' })
+        .collect();
+    let p = format!(" {} ", words.split_whitespace().collect::<Vec<_>>().join(" "));
+    let has = |keys: &[&str]| keys.iter().any(|k| p.contains(&format!(" {k} ")));
+    if has(&["clear", "remove", "delete", "erase", "hide", "wipe"])
+        && has(&["line", "lines", "drawing", "drawings", "level", "levels", "zone", "zones", "ai", "clear chart", "clear the chart", "clear my chart"])
+    {
         return "clear_drawings";
     }
-    if ["support", "resistance", "s&r", "s/r", "supply", "demand", "fvg", "key zone", "key level", "swing high", "swing low"].iter().any(|k| p.contains(k)) {
+    if has(&["support", "supports", "resistance", "resistances", "s&r", "s/r", "supply", "demand", "fvg", "fvgs", "key zone", "key zones", "key level", "key levels", "swing high", "swing highs", "swing low", "swing lows"]) {
         return "support_resistance";
     }
-    if ["lot", "size", "sizing", "margin", "leverage", "how much", "risk per trade", "tilt"].iter().any(|k| p.contains(k)) {
+    if has(&["draw", "mark", "plot", "put a line", "add a line"]) {
+        return "draw_entry";
+    }
+    if has(&["lot", "lots", "size", "sizing", "margin", "leverage", "how much", "risk per trade", "tilt"]) {
         return "sizing_risk";
     }
-    if ["draw", "mark", "plot", "go into", "go in", "where should i enter", "where to enter", "entry", "trigger", "stop loss", "take profit", "trade plan", "levels"].iter().any(|k| p.contains(k)) {
+    if has(&["go into", "go in", "get in", "where should i enter", "where to enter", "where do i enter", "entry", "entries", "trigger", "triggers", "stop loss", "take profit", "sl", "tp", "trade plan", "level", "levels"]) {
         return "draw_entry";
     }
     "why_signal"
