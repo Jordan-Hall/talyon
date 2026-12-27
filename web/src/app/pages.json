@@ -71,12 +71,12 @@
     },
     {
       "path": "/benchmarks",
-      "title": "Open AI trading benchmarks (Talyon-TradeBench) | {name}",
-      "description": "Unseen 2021-2026 walk-forward benchmarks under 1x and 2x spreads, a 150-trade blind gauntlet vs cloud LLMs, and open GGUF/Safetensors weights.",
-      "heading": "Every {name} AI model, tested blindly on unseen markets.",
+      "title": "AI trading benchmarks: a correction | {name}",
+      "description": "We found mistakes in our AI trading benchmark and withdrew the affected results. See what went wrong and the corrected scores.",
+      "heading": "We got our AI benchmark wrong.",
       "text": [
-        "Strictly causal walk-forward folds with zero lookahead, 1x and 2x stressed spreads, and a 150-trade blind multi-asset gauntlet against cloud LLMs.",
-        "Past simulated or out-of-sample results never guarantee future trading profits."
+        "Some numbers shown to the models had the wrong labels, so we withdrew the results. No model we have tested, ours included, has a proven trading edge.",
+        "These are tests on past prices, not live trading. Trading can lose you money."
       ],
       "image": "home",
       "image_alt": "Talyon-TradeBench open AI trading benchmark results and latency figures.",
