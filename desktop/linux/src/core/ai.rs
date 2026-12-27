@@ -8,11 +8,11 @@ use super::money::{plain, typed};
 
 /// Asked at a press.
 pub const QUICK: [&str; 5] = [
-    "Should I scalp XAUUSD right now?",
-    "Check NAS100 and USDJPY setups and market structure targets",
-    "Teach me how to code the GER40 strategy with structure exits",
-    "Which AI strategies work best on data they had not seen?",
-    "How should I size my risk and avoid revenge trading?",
+    "What is XAUUSD doing right now?",
+    "Mark support and resistance on NAS100",
+    "What size fits a $1,000 account?",
+    "I lost three trades in a row. What should I do?",
+    "How do I test a strategy properly?",
 ];
 pub const MODES: [(&str, &str); 3] = [
     ("auto", "Auto (15 minutes)"),
@@ -56,7 +56,7 @@ impl View {
         match self.buy {
             Some(true) => "▲ Buy",
             Some(false) => "▼ Sell",
-            None => "Wait",
+            None => "No buy or sell call",
         }
     }
 
@@ -103,20 +103,27 @@ pub fn step(plan: &Value, label: &str, at: &str, rr: &str, why: &str) -> String 
     )
 }
 
-pub fn unseen(v: &Value) -> String {
-    let r = num(v, "unseen_net_r");
-    let sign = if r.abs() < 0.05 {
-        ""
-    } else if r > 0.0 {
-        "+"
+/// How a model or rule did in the test that lets it make calls.
+pub fn tested(v: &Value) -> String {
+    let t = text(v, "tested");
+    if t.is_empty() {
+        t
     } else {
-        "−"
+        format!("It {t}.")
+    }
+}
+
+/// What made a call, and whether it may still make them.
+pub fn made_by(v: &Value) -> String {
+    let by = match text(v, "made_by").as_str() {
+        "rule" => "a rule".to_string(),
+        m => m.to_string(),
     };
-    format!(
-        "On unseen data: profit factor {:.2}, {sign}{:.1} R.",
-        num(v, "unseen_pf"),
-        r.abs()
-    )
+    if flag(v, "withdrawn") {
+        format!("{by}, since withdrawn")
+    } else {
+        by
+    }
 }
 
 pub fn way(v: &Value) -> &'static str {
@@ -184,11 +191,16 @@ pub fn called(c: &Value) -> (String, String) {
     (
         format!("{} {}{result}", way(c), text(c, "symbol")),
         format!(
-            "{}. In at {}, stop {}, target {}.",
+            "{}. In at {}, stop {}, target {}.{}",
             ended,
             price(num(c, "entry")),
             price(num(c, "stop")),
-            price(num(c, "target"))
+            price(num(c, "target")),
+            if flag(c, "withdrawn") {
+                format!(" Called by {}.", made_by(c))
+            } else {
+                String::new()
+            }
         ),
     )
 }
@@ -284,7 +296,7 @@ mod tests {
         );
         assert_eq!(
             (v("SELL", true).call(), v("odd", true).call()),
-            ("▼ Sell", "Wait")
+            ("▼ Sell", "No buy or sell call")
         );
         assert_eq!(v("BUY", true).chances(), "62% / 20% / 18%");
         assert!(View::read(&Value::Null).is_none());
@@ -292,10 +304,9 @@ mod tests {
             (price(0.0), price(1.085), price(4010.0)),
             ("—".into(), "1.08500".into(), "4010.00".into())
         );
-        assert_eq!(
-            unseen(&json!({"unseen_pf": 1.4, "unseen_net_r": -3.21})),
-            "On unseen data: profit factor 1.40, −3.2 R."
-        );
+        assert_eq!(tested(&json!({"unseen_pf": 1.4, "unseen_net_r": 3.21})), "", "old figures are not shown");
+        assert_eq!(tested(&json!({"tested": "made +0.1R a trade"})), "It made +0.1R a trade.");
+        assert_eq!(made_by(&json!({"made_by": "rule", "withdrawn": true})), "a rule, since withdrawn");
         assert_eq!(
             step(
                 &json!({"tp1": 30.0, "tp1_rr": 1.5, "why": "At the high"}),

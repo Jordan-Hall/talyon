@@ -1746,6 +1746,32 @@ mod view_only_tests;
 mod tests {
     use super::*;
 
+    /// The Windows app asks through this C function, so it is held to the same list.
+    #[test]
+    fn the_shared_list_of_questions_is_understood_through_the_windows_door() {
+        let all: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../talyon-core/src/ask_questions.json")).unwrap();
+        let bars: Vec<_> = (0..70)
+            .map(|i| {
+                let c = 4_000.0 + f64::from(i);
+                serde_json::json!({"time": 1_760_000_000 + i * 900, "open": c - 1.0, "high": c + 4.0, "low": c - 4.0, "close": c, "volume": 5.0})
+            })
+            .collect();
+        for l in &all {
+            let ask = serde_json::json!({"op": "answer_question", "prompt": l["ask"], "symbol": "XAUUSD", "timeframe": "M15",
+                "bars": bars, "equity": 500.0, "risk_pct": 0.5,
+                "now": 1_760_000_000 + 70 * 900 + l["hours_old"].as_i64().unwrap_or(0) * 3_600});
+            let text = CString::new(ask.to_string()).unwrap();
+            let out = gd_edge_ai(text.as_ptr());
+            assert!(!out.is_null(), "{l}");
+            let said = unsafe { CStr::from_ptr(out) }.to_str().unwrap().to_owned();
+            gd_desktop_string_free(out);
+            let r: serde_json::Value = serde_json::from_str(&said).unwrap();
+            assert_eq!(r["result"]["intent"], l["intent"], "{l}");
+            assert!(r["result"]["answer"].as_str().unwrap().contains(l["says"].as_str().unwrap()), "{l}: {said}");
+        }
+    }
+
     #[test]
     fn direct_instanced_quads_and_inprocess_demo_host_work_end_to_end() {
         let _only = ONE_HOST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());

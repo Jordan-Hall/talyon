@@ -13,7 +13,7 @@ use super::app::app;
 use super::kit::*;
 use super::ticket::{start_from, Idea};
 use crate::core::ai::{
-    called, price, step, tally, unseen, way, Limits, View, LIMITS, MODES, QUICK,
+    called, made_by, price, step, tally, tested, way, Limits, View, LIMITS, MODES, QUICK,
 };
 use crate::core::json::{list, num, text as json_text, words};
 use crate::core::markets::with_symbol;
@@ -82,11 +82,14 @@ fn local_router_card() -> gtk::Widget {
         let now = app().desk.now();
         let eq = now.as_ref().map(|x| x.state.equity);
         let fm = now.as_ref().map(|x| x.state.margin_free);
+        let account = now.as_ref().map(|x| x.state.clone());
         b.set_sensitive(false);
         b.set_label("Routing…");
+        let market = s.trim().to_ascii_uppercase();
+        let quote_ms = crate::core::local_ai::newest_quote_ms(&market, account.as_ref(), d.0.feed.quote(&market));
         let (b, out_c) = (b.clone(), out_c.clone());
         work(
-            move || Ok::<_, String>(crate::core::local_ai::route_local(&site_url, &hub_url, &s, &t, &q, eq, fm)),
+            move || Ok::<_, String>(crate::core::local_ai::route_local(&site_url, &hub_url, &s, &t, &q, eq, fm, account.as_ref(), quote_ms)),
             move |res| {
                 b.set_sensitive(true);
                 b.set_label("Route Local");
@@ -96,20 +99,22 @@ fn local_router_card() -> gtk::Widget {
                         let glyph = match v.action.as_str() {
                             "BUY" => "▲ BUY",
                             "SELL" => "▼ SELL",
-                            _ => "● WAIT",
+                            _ => "No buy or sell call",
                         };
-                        out_c.append(&strong(&format!(
-                            "{glyph}{} ({} {} · {})",
-                            if v.action == "WAIT" { String::new() } else { format!(" · {:.0}%", v.confidence * 100.0) },
-                            v.symbol,
-                            v.timeframe,
-                            v.expert
-                        )));
-                        out_c.append(&quiet(&format!(
-                            "On-device Local · {} ms · Margin Shield: {} — {}",
-                            v.latency_ms, v.margin_status, v.margin_note
-                        )));
-                        out_c.append(&quiet(&v.guards_line));
+                        if v.about_a_trade() {
+                            out_c.append(&strong(&format!(
+                                "{glyph}{} ({} {} · {})",
+                                if v.action == "WAIT" { String::new() } else { format!(" · {:.0}%", v.confidence * 100.0) },
+                                v.symbol,
+                                v.timeframe,
+                                v.expert
+                            )));
+                            out_c.append(&quiet(&format!(
+                                "On-device Local · {} ms · Margin Shield: {} — {}",
+                                v.latency_ms, v.margin_status, v.margin_note
+                            )));
+                            out_c.append(&quiet(&v.guards_line));
+                        }
                         out_c.append(&text(&v.answer));
                     }
                     Err(e) => problem(&e),
@@ -316,29 +321,22 @@ impl Ai {
 
     fn built(&self, d: &View) -> gtk::Box {
         let (plan, limits) = (&d.raw["exit_plan"], &d.raw["discipline"]);
-        let pf = num(&d.raw, "model_unseen_pf");
         let b = stack(
             10,
             &[
                 &strong(&format!("{}: {}", with_symbol(&d.symbol), d.call())),
                 &text(&json_text(&d.raw, "explanation")),
-                &figures(&[
+            ],
+        );
+        if d.buy.is_some() {
+            b.append(&figures(&[
                     ("Chance: buy / sell / flat", d.chances()),
                     ("Entry", price(d.entry)),
                     ("Stop", price(d.stop)),
                     (&format!("Target ({:.2} R)", d.rr), price(d.target)),
                     ("Discipline", format!("{:.0} of 100", num(limits, "score"))),
-                    (
-                        "Profit factor on unseen data",
-                        if pf > 0.0 {
-                            format!("{pf:.2}")
-                        } else {
-                            "—".into()
-                        },
-                    ),
-                ]),
-            ],
-        );
+            ]));
+        }
         if plan.is_object() {
             b.append(&stack(
                 4,
@@ -357,7 +355,7 @@ impl Ai {
         }
         let rule = json_text(&d.raw, "matched_rule");
         if !rule.is_empty() {
-            b.append(&text(&format!("Rule it matched: {rule}")));
+            b.append(&text(&format!("Rule that fits now: {rule}")));
         }
         let blocks = words(limits, "blocks");
         if !blocks.is_empty() {
@@ -568,10 +566,7 @@ fn track_record() -> gtk::Widget {
                 list(&v, "groups")
                     .into_iter()
                     .map(|g| {
-                        let by = match json_text(g, "made_by").as_str() {
-                            "rule" => "a tested rule".to_string(),
-                            m => m.to_string(),
-                        };
+                        let by = made_by(g);
                         (
                             format!("{}, called by {by}", json_text(g, "symbol")),
                             format!(
@@ -595,8 +590,14 @@ fn track_record() -> gtk::Widget {
 }
 
 fn record(v: &Value) -> gtk::Box {
+    if list(v, "models").is_empty() && list(v, "rules").is_empty() {
+        return card(&[
+            &heading("Models and rules that may make calls"),
+            &text("None of its models or rules has proven that it makes money, so none of them gives buy or sell calls. It still describes markets, levels, risk and size."),
+        ]);
+    }
     let c = card(&[
-        &heading("How it was tested"),
+        &heading("Models and rules that may make calls"),
         &quiet("Past results do not promise future ones."),
     ]);
     let part = |title: &str, key: &str, show: fn(&Value) -> gtk::Box| {
@@ -620,7 +621,7 @@ fn record(v: &Value) -> gtk::Box {
             &format!("{}, {}", json_text(m, "symbol"), json_text(m, "horizon")),
             &format!(
                 "{} {} settings.",
-                unseen(m),
+                tested(m),
                 crate::core::money::grouped(num(m, "params"), 0)
             ),
         )
@@ -633,7 +634,7 @@ fn record(v: &Value) -> gtk::Box {
                 way(r),
                 json_text(r, "horizon_tag")
             ),
-            &format!("{} {}", json_text(r, "rule_text"), unseen(r)),
+            &format!("{} {}", json_text(r, "rule_text"), tested(r)),
         )
     });
     part("Strategies to learn from", "teachings", |t| {
@@ -643,7 +644,7 @@ fn record(v: &Value) -> gtk::Box {
             &[
                 &strong(&format!("{symbol} {}, {}", way(t), json_text(t, "horizon"))),
                 &text(&json_text(t, "plain_english")),
-                &quiet(&unseen(t)),
+                &quiet(&tested(t)),
             ],
         );
         let acts = wrapped(&[]);

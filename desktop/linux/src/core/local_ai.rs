@@ -179,9 +179,16 @@ pub struct LocalVerdict {
     pub margin_status: &'static str,
     pub margin_note: String,
     pub guards_line: String,
-    pub intent: &'static str,
+    pub intent: String,
     pub chart_actions: Vec<LocalChartAction>,
     pub answer: String,
+}
+
+impl LocalVerdict {
+    /// Whether it is a view on taking a trade, so a heading about one belongs over it.
+    pub fn about_a_trade(&self) -> bool {
+        matches!(self.intent.as_str(), "why_signal" | "draw_entry")
+    }
 }
 
 pub fn route_local(
@@ -192,8 +199,10 @@ pub fn route_local(
     prompt: &str,
     equity: Option<f64>,
     free_margin: Option<f64>,
+    account: Option<&super::engine_state::Snapshot>,
+    quote_ms: Option<i64>,
 ) -> LocalVerdict {
-    route_local_with_bars(site_url, hub_url, symbol, timeframe, prompt, equity, free_margin, None)
+    route_local_with_bars(site_url, hub_url, symbol, timeframe, prompt, equity, free_margin, None, account, quote_ms)
 }
 
 pub fn route_local_with_bars(
@@ -205,6 +214,9 @@ pub fn route_local_with_bars(
     equity: Option<f64>,
     free_margin: Option<f64>,
     preloaded_bars: Option<&[super::markets::Bar]>,
+    account: Option<&super::engine_state::Snapshot>,
+    // When this market's last price came, in milliseconds.
+    quote_ms: Option<i64>,
 ) -> LocalVerdict {
     let started = Instant::now();
     let sym = if symbol.trim().is_empty() {
@@ -320,12 +332,17 @@ pub fn route_local_with_bars(
         action = "WAIT".into();
     }
 
-    let intent = classify_intent(prompt);
+    // What was asked, and the answer when there is no call: the same shared place for every app.
+    let price_age = quote_ms.filter(|q| *q > 0).map(|q| (now_sec - q / 1_000).max(0));
+    let reply = shared_answer(prompt, &sym, &tf, &bars, equity, held.as_deref(), account, (now_sec, price_age));
+    let intent = reply.as_ref().map(|r| text(r, "intent")).unwrap_or_else(|| "unclear".into());
+    let intent = intent.as_str();
     let causal = compute_causal_levels(&bars);
     let mut chart_actions: Vec<LocalChartAction> = Vec::new();
+    let calls = action == "BUY" || action == "SELL";
     if intent == "clear_drawings" {
         chart_actions.push(LocalChartAction::ClearAiDrawings);
-    } else if intent == "draw_entry" && held.is_none() {
+    } else if intent == "draw_entry" && calls {
         if let Some(ref c) = causal {
             chart_actions.push(LocalChartAction::ClearAiDrawings);
             if action == "BUY" || action == "SELL" {
@@ -338,74 +355,39 @@ pub fn route_local_with_bars(
                 chart_actions.push(LocalChartAction::DrawHLine { id: "ai-sl".into(), price: sl, label: format!("AI SL {}", fmt_px(sl)), colour: "#EC635E".into(), dashed: true });
                 chart_actions.push(LocalChartAction::DrawHLine { id: "ai-tp1".into(), price: tp1, label: format!("AI TP1 (1.8R) {}", fmt_px(tp1)), colour: "#3FBF7F".into(), dashed: true });
                 chart_actions.push(LocalChartAction::DrawHLine { id: "ai-tp2".into(), price: tp2, label: format!("AI TP2 (2.5R) {}", fmt_px(tp2)), colour: "#3FBF7F".into(), dashed: true });
-            } else {
-                chart_actions.push(LocalChartAction::DrawHLine { id: "ai-long-trigger".into(), price: c.long_entry, label: format!("AI Long > {} (TP {})", fmt_px(c.long_entry), fmt_px(c.long_tp1)), colour: "#3FBF7F".into(), dashed: true });
-                chart_actions.push(LocalChartAction::DrawHLine { id: "ai-long-sl".into(), price: c.long_sl, label: format!("AI Long SL {}", fmt_px(c.long_sl)), colour: "#D9A441".into(), dashed: true });
-                chart_actions.push(LocalChartAction::DrawHLine { id: "ai-short-trigger".into(), price: c.short_entry, label: format!("AI Short < {} (TP {})", fmt_px(c.short_entry), fmt_px(c.short_tp1)), colour: "#EC635E".into(), dashed: true });
-                chart_actions.push(LocalChartAction::DrawHLine { id: "ai-short-sl".into(), price: c.short_sl, label: format!("AI Short SL {}", fmt_px(c.short_sl)), colour: "#D9A441".into(), dashed: true });
             }
-        }
-    } else if intent == "support_resistance" {
-        if let Some(ref c) = causal {
-            let res2 = c.swing_high_60.max(c.swing_high_20 + c.atr14 * 0.5);
-            let sup2 = c.swing_low_60.min(c.swing_low_20 - c.atr14 * 0.5);
-            chart_actions.push(LocalChartAction::ClearAiDrawings);
-            chart_actions.push(LocalChartAction::DrawHLine { id: "ai-res-2".into(), price: res2, label: format!("AI Res 2 {}", fmt_px(res2)), colour: "#EC635E".into(), dashed: true });
-            chart_actions.push(LocalChartAction::DrawHLine { id: "ai-res-1".into(), price: c.swing_high_20, label: format!("AI Res 1 {}", fmt_px(c.swing_high_20)), colour: "#EC635E".into(), dashed: false });
-            chart_actions.push(LocalChartAction::DrawHLine { id: "ai-ema20".into(), price: c.ema20, label: format!("AI EMA20 {}", fmt_px(c.ema20)), colour: "#D9A441".into(), dashed: true });
-            chart_actions.push(LocalChartAction::DrawHLine { id: "ai-sup-1".into(), price: c.swing_low_20, label: format!("AI Sup 1 {}", fmt_px(c.swing_low_20)), colour: "#3FBF7F".into(), dashed: false });
-            chart_actions.push(LocalChartAction::DrawHLine { id: "ai-sup-2".into(), price: sup2, label: format!("AI Sup 2 {}", fmt_px(sup2)), colour: "#3FBF7F".into(), dashed: true });
         }
     }
 
     let conf_pct = (confidence * 100.0).round() as i64;
-    let wait_why = match &no_view {
-        Some(why) => format!(": {}", why.trim_end_matches('.')),
-        None => " (no direction is likely enough)".to_string(),
-    };
     let grounded_answer = match (intent, causal.as_ref()) {
-        ("clear_drawings", _) => format!("Cleared all AI lines from your {sym} {tf} chart."),
-        ("draw_entry" | "why_signal", _) if held.is_some() => format!(
-            "WAIT on {sym} {tf}. {}{}",
-            held.as_deref().unwrap_or_default(),
-            if intent == "draw_entry" { " I have not drawn an entry." } else { "" }
-        ),
-        ("draw_entry", Some(c)) if action == "BUY" || action == "SELL" => {
-            let stop_dist = c.atr14 * 1.25;
-            let sl = if action == "BUY" { c.last_close - stop_dist } else { c.last_close + stop_dist };
-            let tp1 = if action == "BUY" { c.last_close + stop_dist * 1.8 } else { c.last_close - stop_dist * 1.8 };
-            let tp2 = if action == "BUY" { c.last_close + stop_dist * 2.5 } else { c.last_close - stop_dist * 2.5 };
-            format!("Drawn {action} plan on {sym} {tf}: Entry {}, SL {} (1.25×ATR), TP1 {} (1.8R), TP2 {} (2.5R). Confidence {conf_pct}% via {expert}.", fmt_px(c.last_close), fmt_px(sl), fmt_px(tp1), fmt_px(tp2))
+        ("draw_entry", Some(c)) if calls => {
+            let stop = c.atr14 * 1.25 * if action == "BUY" { 1.0 } else { -1.0 };
+            let at = c.last_close;
+            format!(
+                "Drawn {action} plan on {sym} {tf}: entry {}, stop {}, first target {} (1.8 times the risk), second {} (2.5 times). {conf_pct}% via {expert}.",
+                fmt_px(at), fmt_px(at - stop), fmt_px(at + stop * 1.8), fmt_px(at + stop * 2.5)
+            )
         }
-        ("draw_entry", Some(c)) => format!(
-            "Drawn conditional triggers on {sym} {tf}. Signal is WAIT{wait_why}. Watch Long > {} (SL {} · TP {}) or Short < {} (SL {} · TP {}).",
-            fmt_px(c.long_entry), fmt_px(c.long_sl), fmt_px(c.long_tp1), fmt_px(c.short_entry), fmt_px(c.short_sl), fmt_px(c.short_tp1)
-        ),
-        ("support_resistance", Some(c)) => {
-            let res2 = c.swing_high_60.max(c.swing_high_20 + c.atr14 * 0.5);
-            let sup2 = c.swing_low_60.min(c.swing_low_20 - c.atr14 * 0.5);
-            let side = if c.last_close >= c.ema20 { "above" } else { "below" };
-            format!("Marked {sym} {tf} structure: Resistance {} & {}, Support {} & {}. Price ({}) is {side} EMA20 ({}).", fmt_px(c.swing_high_20), fmt_px(res2), fmt_px(c.swing_low_20), fmt_px(sup2), fmt_px(c.last_close), fmt_px(c.ema20))
-        }
-        ("sizing_risk", c_opt) => {
-            let stop_note = c_opt.map(|c| format!(" Current 1.25×ATR stop distance is {}.", fmt_px(c.atr14 * 1.25))).unwrap_or_default();
-            format!("Margin Shield: {margin_status} — {margin_note}{stop_note}{SIZE_NOTE}")
-        }
-        (_, Some(c)) if action == "WAIT" => {
-            let side = if c.last_close >= c.ema20 { "above" } else { "below" };
-            format!("{sym} {tf} is WAIT{wait_why}. Price ({}) is {side} EMA20 ({}). Watch Long > {} or Short < {}.", fmt_px(c.last_close), fmt_px(c.ema20), fmt_px(c.long_entry), fmt_px(c.short_entry))
-        }
-        (_, Some(c)) => {
+        ("why_signal", Some(c)) if calls => {
             let side = if c.last_close >= c.ema20 { "above" } else { "below" };
             format!("{action} bias on {sym} {tf} at {conf_pct}% via {expert}. Price is {side} EMA20 ({}) with ATR14 {}.", fmt_px(c.ema20), fmt_px(c.atr14))
         }
-        _ => format!(
-            "WAIT on {sym} {tf}: {}",
-            no_view.as_deref().unwrap_or("I don't have enough price history to judge it.")
-        ),
+        _ => {
+            if let Some(lines) = reply.as_ref().and_then(|r| r["lines"].as_array()).filter(|l| !l.is_empty()) {
+                chart_actions = vec![LocalChartAction::ClearAiDrawings];
+                chart_actions.extend(lines.iter().map(|l| LocalChartAction::DrawHLine {
+                    id: text(l, "id"),
+                    price: num(l, "price"),
+                    label: text(l, "label"),
+                    colour: text(l, "color"),
+                    dashed: l["dashed"].as_bool() == Some(true),
+                }));
+            }
+            reply.as_ref().map(|r| text(r, "answer")).unwrap_or_else(|| "I couldn't work that out on this device. Try again in a moment.".into())
+        }
     };
 
-    // Nothing on this PC knows today's VIX, yields, spread or the person's recent trades.
     let guards_line = "Macro, Tilt, Tail, Exec and the news calendar not checked".to_string();
 
     LocalVerdict {
@@ -418,7 +400,7 @@ pub fn route_local_with_bars(
         margin_status,
         margin_note,
         guards_line,
-        intent,
+        intent: intent.to_string(),
         chart_actions,
         answer: grounded_answer,
     }
@@ -428,16 +410,6 @@ struct CausalBarLevels {
     last_close: f64,
     atr14: f64,
     ema20: f64,
-    swing_high_20: f64,
-    swing_low_20: f64,
-    swing_high_60: f64,
-    swing_low_60: f64,
-    long_entry: f64,
-    long_sl: f64,
-    long_tp1: f64,
-    short_entry: f64,
-    short_sl: f64,
-    short_tp1: f64,
 }
 
 fn fmt_px(v: f64) -> String {
@@ -457,43 +429,62 @@ fn fmt_px(v: f64) -> String {
     }
 }
 
-fn classify_intent(prompt: &str) -> &'static str {
-    // Whole words only: "plot" is not "lot", and "market" is not "mark".
-    let words: String = prompt
-        .to_ascii_lowercase()
-        .chars()
-        .map(|c| if c.is_alphanumeric() || c == '&' || c == '/' { c } else { ' ' })
-        .collect();
-    let p = format!(" {} ", words.split_whitespace().collect::<Vec<_>>().join(" "));
-    let has = |keys: &[&str]| keys.iter().any(|k| p.contains(&format!(" {k} ")));
-    if has(&["clear", "remove", "delete", "erase", "hide", "wipe"])
-        && has(&["line", "lines", "drawing", "drawings", "level", "levels", "zone", "zones", "ai", "clear chart", "clear the chart", "clear my chart"])
-    {
-        return "clear_drawings";
+/// The answer every app gives to a question, from the shared core. It never says buy or sell.
+fn shared_answer(
+    prompt: &str,
+    symbol: &str,
+    timeframe: &str,
+    bars: &[Value],
+    equity: Option<f64>,
+    held: Option<&str>,
+    account: Option<&super::engine_state::Snapshot>,
+    // The time now and how long ago the last price came, in seconds.
+    (now, price_age): (i64, Option<i64>),
+) -> Option<Value> {
+    let risk = match equity {
+        Some(e) if e < 1_000.0 => 0.5,
+        Some(e) if e < 5_000.0 => 0.75,
+        _ => 1.0,
+    };
+    let mut ask = json!({
+        "op": "answer_question", "prompt": prompt, "symbol": symbol, "timeframe": timeframe,
+        "bars": bars, "equity": equity, "risk_pct": risk, "held": held,
+        "now": now, "price_age_secs": price_age,
+    });
+    if let Some(a) = account {
+        add_account(&mut ask, a);
     }
-    if has(&["support", "supports", "resistance", "resistances", "s&r", "s/r", "supply", "demand", "fvg", "fvgs", "key zone", "key zones", "key level", "key levels", "swing high", "swing highs", "swing low", "swing lows"]) {
-        return "support_resistance";
-    }
-    if has(&["draw", "mark", "plot", "put a line", "add a line"]) {
-        return "draw_entry";
-    }
-    if has(&["lot", "lots", "size", "sizing", "margin", "leverage", "how much", "risk per trade", "tilt"]) {
-        return "sizing_risk";
-    }
-    if has(&["go into", "go in", "get in", "where should i enter", "where to enter", "where do i enter", "entry", "entries", "trigger", "triggers", "stop loss", "take profit", "sl", "tp", "trade plan", "level", "levels"]) {
-        return "draw_entry";
-    }
-    if let Some((_, after)) = p.split_once(" where ") {
-        if after.split(' ').any(|w| matches!(w, "enter" | "buy" | "sell" | "trade")) {
-            return "draw_entry";
-        }
-    }
-    "why_signal"
+    call_edge(ask)
 }
 
-/// Said with every risk figure: neither the person's own cap nor their broker's smallest
-/// trade is known here.
-const SIZE_NOTE: &str = " If your own limit is lower, use that. If your broker's smallest lot would risk more, skip the trade.";
+/// When this market's newest known price came: the broker's, or the public feed's.
+pub fn newest_quote_ms(
+    symbol: &str,
+    account: Option<&super::engine_state::Snapshot>,
+    public: Option<super::markets::Quote>,
+) -> Option<i64> {
+    let broker = account.and_then(|a| a.quote(symbol));
+    broker.into_iter().chain(public).map(|q| q.updated_ms).filter(|t| *t > 0).max()
+}
+
+/// What the account tells Ask AI: the open trades and the owner's own daily limit. It stays
+/// on this PC.
+fn add_account(ask: &mut Value, a: &super::engine_state::Snapshot) {
+    ask["trades"] = a
+        .positions
+        .iter()
+        .map(|t| {
+            json!({ "symbol": t.symbol, "side": if t.buy() { "buy" } else { "sell" }, "price_open": t.entry,
+                "sl": t.sl, "tp": t.tp, "profit": t.net })
+        })
+        .collect();
+    ask["currency"] = json!(a.currency);
+    if let Some(day) = &a.today {
+        let down = (day.start_equity - a.equity) / day.start_equity.max(1e-9) * 100.0;
+        ask["limits"] = json!({ "losses_in_a_row": day.loss_streak.max(0), "max_daily_loss_pct": day.loss_limit_pct,
+            "daily_loss_pct": if day.start_equity > 0.0 { down.max(0.0) } else { 0.0 } });
+    }
+}
 
 fn tf_secs(tf: &str) -> i64 {
     match tf {
@@ -565,36 +556,10 @@ fn compute_causal_levels(bars: &[Value]) -> Option<CausalBarLevels> {
     for r in &rows[(start60 + 1)..n] {
         ema20 = alpha * r.2 + (1.0 - alpha) * ema20;
     }
-    let start20 = n.saturating_sub(20);
-    let mut sh20 = f64::NEG_INFINITY;
-    let mut sl20 = f64::INFINITY;
-    for r in &rows[start20..n] {
-        sh20 = sh20.max(r.0);
-        sl20 = sl20.min(r.1);
-    }
-    let mut sh60 = sh20;
-    let mut sl60 = sl20;
-    for r in &rows[start60..n] {
-        sh60 = sh60.max(r.0);
-        sl60 = sl60.min(r.1);
-    }
-    let stop_dist = atr14 * 1.25;
-    let long_entry = sh20.max(last_close + atr14 * 0.35);
-    let short_entry = sl20.min(last_close - atr14 * 0.35);
     Some(CausalBarLevels {
         last_close,
         atr14,
         ema20,
-        swing_high_20: sh20,
-        swing_low_20: sl20,
-        swing_high_60: sh60,
-        swing_low_60: sl60,
-        long_entry,
-        long_sl: long_entry - stop_dist,
-        long_tp1: long_entry + stop_dist * 1.8,
-        short_entry,
-        short_sl: short_entry + stop_dist,
-        short_tp1: short_entry - stop_dist * 1.8,
     })
 }
 
@@ -672,12 +637,54 @@ mod tests {
 
     #[test]
     fn v92_intraday_gets_a_plain_no_from_the_shared_core() {
+        let bars = candles(70, 900_000);
+        let said = shared_answer("Mark support and resistance", "XAUUSD", "M15", &bars, None, None, None, (0, None)).unwrap();
+        assert_eq!((text(&said, "intent").as_str(), said["lines"].as_array().unwrap().len()), ("support_resistance", 3));
+        for nothing in ["", "hello", "tell me a joke"] {
+            let r = shared_answer(nothing, "XAUUSD", "M15", &bars, None, None, None, (0, None)).unwrap();
+            assert_eq!(text(&r, "intent"), "unclear", "{nothing}");
+            assert!(!text(&r, "answer").contains("XAUUSD"));
+        }
         let raw = std::fs::read_to_string("../../web/public/models/nexus_v92_intraday.json").unwrap();
         assert!(call_edge(json!({"op": "load_v9_model", "track": "intraday", "model_json": raw})).is_some());
         let ask = json!({"op": "decide_v9_bars", "symbol": "BTCUSD", "track": "intraday", "bars": candles(70, 900_000)});
         let reply = talyon_desktop_ffi::evaluate_edge_ai_json(&ask.to_string());
         assert!(reply.contains("No tested model covers this market or timeframe."), "{reply}");
         assert!(call_edge(ask).is_none());
+    }
+
+    /// The list every app is held to (crates/talyon-core/src/ask_questions.json).
+    #[test]
+    fn the_shared_list_of_questions_is_understood_here() {
+        let all: Vec<Value> = serde_json::from_str(include_str!("../../../../crates/talyon-core/src/ask_questions.json")).unwrap();
+        let bars = candles(70, 900_000);
+        for l in &all {
+            let now = 900_900 + l["hours_old"].as_i64().unwrap_or(0) * 3_600;
+            let r = shared_answer(l["ask"].as_str().unwrap(), "XAUUSD", "M15", &bars, Some(500.0), None, None, (now, None)).unwrap();
+            assert_eq!(text(&r, "intent"), l["intent"].as_str().unwrap(), "{l}");
+            assert!(text(&r, "answer").contains(l["says"].as_str().unwrap()), "{l}: {r}");
+        }
+    }
+
+    #[test]
+    fn my_trade_is_answered_from_the_account() {
+        use super::super::engine_state::{Snapshot, Today, Trade};
+        let a = Snapshot {
+            currency: "GBP".into(),
+            equity: 980.0,
+            positions: vec![Trade { symbol: "XAUUSD.r".into(), direction: "sell".into(), entry: 1.05, sl: 1.15, tp: 0.8, net: 12.5, ..Trade::default() }],
+            today: Some(Today { start_equity: 1_000.0, loss_limit_pct: 2.0, loss_streak: 3, ..Today::default() }),
+            ..Snapshot::default()
+        };
+        let say = |q: &str| text(&shared_answer(q, "XAUUSD", "M15", &candles(70, 900_000), None, None, Some(&a), (900_900, Some(5))).unwrap(), "answer");
+        assert!(say("Should I close my trade?").starts_with("Your sell on XAUUSD from 1.05000 is at GBP 12.50. That is up 0.5 times"), "{}", say("Should I close my trade?"));
+        let feed = super::super::markets::Quote { updated_ms: 9_000, ..super::super::markets::Quote::new("XAUUSD", 1.0, 1.1) };
+        assert_eq!(newest_quote_ms("XAUUSD", Some(&a), Some(feed)), Some(9_000));
+        assert_eq!(newest_quote_ms("XAUUSD", None, None), None);
+        // The candle is still open, but no price has come for two hours.
+        let quiet = shared_answer("What's the price?", "XAUUSD", "H4", &candles(70, 900_000), None, None, None, (907_300, Some(7_200))).unwrap();
+        assert!(text(&quiet, "answer").contains("about 2 hours ago"), "{quiet}");
+        assert!(say("I lost three in a row").contains("lost 2.0% today and your limit is 2.0%"));
     }
 
     #[test]
@@ -690,7 +697,6 @@ mod tests {
     #[test]
     fn small_prices_and_where_to_buy_are_read_like_the_other_apps() {
         assert_eq!(fmt_px(0.00001234), "0.00001234");
-        assert_eq!(classify_intent("Where should I buy gold?"), "draw_entry");
     }
 
     #[test]

@@ -786,7 +786,7 @@ fn show_quick_ai_popover(anchor: &gtk::Button) {
     ask.set_hexpand(true);
 
     let out = column(6);
-    out.append(&quiet("Running instant on-device local AI…"));
+    out.append(&quiet("Ask about the trend, the price, support and resistance, or how much to risk."));
 
     let go = gtk::Button::with_label("Route Local");
     go.add_css_class("suggested-action");
@@ -800,6 +800,10 @@ fn show_quick_ai_popover(anchor: &gtk::Button) {
             live_bars_rc.clone(),
         );
         Rc::new(move |q: String| {
+            // Nothing asked, nothing answered.
+            if q.trim().is_empty() {
+                return;
+            }
             let s = sym_c.text().to_string();
             let t = tf_c.borrow().clone();
             let d = super::accounts::app_desk();
@@ -808,6 +812,9 @@ fn show_quick_ai_popover(anchor: &gtk::Button) {
             let now = app().desk.now();
             let eq = now.as_ref().map(|x| x.state.equity);
             let fm = now.as_ref().map(|x| x.state.margin_free);
+            let account = now.as_ref().map(|x| x.state.clone());
+            let market = s.trim().to_ascii_uppercase();
+            let quote_ms = crate::core::local_ai::newest_quote_ms(&market, account.as_ref(), d.0.feed.quote(&market));
             let preloaded = bars_c.as_ref().as_ref().and_then(|(cs, ct, cb)| {
                 if cs.eq_ignore_ascii_case(s.trim()) && ct.eq_ignore_ascii_case(t.trim()) && cb.len() >= 60 {
                     Some(cb.clone())
@@ -830,6 +837,8 @@ fn show_quick_ai_popover(anchor: &gtk::Button) {
                         eq,
                         fm,
                         preloaded.as_deref(),
+                        account.as_ref(),
+                        quote_ms,
                     ))
                 },
                 move |res| {
@@ -844,25 +853,27 @@ fn show_quick_ai_popover(anchor: &gtk::Button) {
                             let glyph = match v.action.as_str() {
                                 "BUY" => "▲ BUY",
                                 "SELL" => "▼ SELL",
-                                _ => "● WAIT",
+                                _ => "No buy or sell call",
                             };
                             let src = if bar_count >= 60 {
                                 format!("On-device Local · {bar_count} live chart bars")
                             } else {
                                 "On-device Local".to_string()
                             };
-                            out_d.append(&strong(&format!(
-                                "{glyph}{} ({} {} · {})",
-                                if v.action == "WAIT" { String::new() } else { format!(" · {:.0}%", v.confidence * 100.0) },
-                                v.symbol,
-                                v.timeframe,
-                                v.expert
-                            )));
-                            out_d.append(&quiet(&format!(
-                                "{src} · {} ms · Margin Shield: {} — {}",
-                                v.latency_ms, v.margin_status, v.margin_note
-                            )));
-                            out_d.append(&quiet(&v.guards_line));
+                            if v.about_a_trade() {
+                                out_d.append(&strong(&format!(
+                                    "{glyph}{} ({} {} · {})",
+                                    if v.action == "WAIT" { String::new() } else { format!(" · {:.0}%", v.confidence * 100.0) },
+                                    v.symbol,
+                                    v.timeframe,
+                                    v.expert
+                                )));
+                                out_d.append(&quiet(&format!(
+                                    "{src} · {} ms · Margin Shield: {} — {}",
+                                    v.latency_ms, v.margin_status, v.margin_note
+                                )));
+                                out_d.append(&quiet(&v.guards_line));
+                            }
                             out_d.append(&text(&v.answer));
                         }
                         Err(e) => problem(&e),
@@ -922,7 +933,6 @@ fn show_quick_ai_popover(anchor: &gtk::Button) {
         pop_unparent.unparent();
     });
     pop.popup();
-    run_query(String::new());
 }
 
 /// Icon themes have no chart, so that one is drawn: two candles.

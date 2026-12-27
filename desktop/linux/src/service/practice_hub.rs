@@ -539,7 +539,7 @@ fn decision(symbol: &str, action: &str, may: bool) -> Value {
     let (bid, ask) = price(symbol, now() as f64 / 1000.0);
     let (up, r) = (if action == "SELL" { -1.0 } else { 1.0 }, bid * 0.002);
     json!({
-        "symbol": symbol, "mode": "auto", "action": action, "p_buy": 0.61, "p_sell": 0.17, "p_flat": 0.22, "model_unseen_pf": 1.31, "matched_rule": "Close above the last hour’s high in the London morning",
+        "symbol": symbol, "mode": "auto", "action": action, "p_buy": 0.61, "p_sell": 0.17, "p_flat": 0.22, "matched_rule": "Close above the last hour’s high in the London morning",
         "entry": ask, "stop_loss": ask - up * r, "take_profit": ask + up * r * 2.0, "rr": 2.0,
         "exit_plan": { "sl": ask - up * r, "sl_reason": "Under the last low.", "tp1": ask + up * r, "tp1_rr": 1.0, "tp1_reason": "At the middle of the range.", "tp2": ask + up * r * 2.0, "tp2_rr": 2.0, "tp2_reason": "At yesterday’s high.", "breakeven_trigger": "Once the first target is reached.", "trailing_rule": "Under each new low." },
         "top_drivers": [{ "feature": "Trend over an hour", "value": 0.42, "contribution": 0.2, "note": "Rising since the open." }, { "feature": "Spread", "value": -0.05, "contribution": -0.01, "note": "Normal for the time of day." }],
@@ -636,9 +636,9 @@ fn sample(path: &str, past: &str) -> Option<Value> {
         "/v1/traders/4" => json!({ "trader": trader, "path": trader["path"] }),
         "/v1/ai/models" => json!({
             "supported_symbols": ["GER40", "XAUUSD", "US100"],
-            "models": [{ "symbol": "GER40", "horizon": "1 hour", "params": 48_210, "unseen_pf": 1.31, "unseen_net_r": 42.5 }],
-            "rules": [{ "symbol": "XAUUSD", "side": "sell", "horizon_tag": "15 minutes", "rule_text": "A close back under yesterday’s high.", "unseen_pf": 1.12, "unseen_net_r": -3.2 }],
-            "teachings": [{ "symbol": "GER40", "side": "long", "horizon": "1 hour", "plain_english": "Buy the first close above the morning range.", "unseen_pf": 1.2, "unseen_net_r": 11.0, "pine_script": "//@version=5", "rust_code": "fn signal() {}" }],
+            "models": [{ "symbol": "GER40", "horizon": "1 hour", "params": 48_210, "tested": "made +0.12R a trade over 400 practice trades" }],
+            "rules": [{ "symbol": "XAUUSD", "side": "sell", "horizon_tag": "15 minutes", "rule_text": "A close back under yesterday’s high.", "tested": "made +0.08R a trade over 220 practice trades" }],
+            "teachings": [{ "symbol": "GER40", "side": "long", "horizon": "1 hour", "plain_english": "Buy the first close above the morning range.", "tested": "made +0.10R a trade over 300 practice trades", "pine_script": "//@version=5", "rust_code": "fn signal() {}" }],
         }),
         "/v1/ai/record" => {
             let call = |symbol: &str, side: &str, state: &str, r: Option<f64>| json!({ "symbol": symbol, "mode": "auto", "side": side, "made_by": "rule", "entry": 20_000.0, "stop": 19_980.0, "target": 20_040.0, "state": state, "opened_ms": now() - 3_600_000, "r": r });
