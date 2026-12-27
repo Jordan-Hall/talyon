@@ -34,7 +34,7 @@ export function resolveRouteSeo(pathname: string, site: Pick<ReturnType<typeof s
   const host = hostname.trim().toLowerCase();
   let path = clean(pathname);
   if (path === "/" && host.startsWith("training.")) path = "/training";
-  const has: Record<string, boolean> = { training: site.training, partners: site.partners };
+  const has: Record<string, boolean> = { training: site.training, partners: site.partners, house: site.name === "Talyon" };
   const page = PAGES.find((p) => p.path === path && (!p.needs || has[p.needs]));
   const shown = page ?? PAGES[0]!;
   const text = (s: string) => s.replaceAll("{name}", site.name);

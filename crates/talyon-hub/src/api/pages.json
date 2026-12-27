@@ -79,8 +79,9 @@
         "These are tests on past prices, not live trading. Trading can lose you money."
       ],
       "image": "home",
-      "image_alt": "Talyon-TradeBench open AI trading benchmark results and latency figures.",
-      "index": true
+      "image_alt": "Talyon on a phone and a computer.",
+      "index": true,
+      "needs": "house"
     },
     {
       "path": "/chart",

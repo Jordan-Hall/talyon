@@ -317,7 +317,11 @@ impl SiteView<'_> {
     }
 
     fn offers(&self, page: &SitePage) -> bool {
-        page.needs.as_deref().is_none_or(|part| self.has(part))
+        page.needs.as_deref().is_none_or(|part| match part {
+            // About Talyon's own models, so no other brand's site shows it.
+            "house" => self.house(),
+            part => self.has(part),
+        })
     }
 
     fn page(&self, path: &str) -> Option<&'static SitePage> {
@@ -958,6 +962,7 @@ mod tests {
             );
         }
         assert!(!all.contains("/sign-in"));
+        assert!(!all.contains("/benchmarks"), "Talyon's own page");
         let few = map(Value::Null);
         assert!(few.contains("/app<") && !few.contains("/training") && !few.contains("/partners"));
 

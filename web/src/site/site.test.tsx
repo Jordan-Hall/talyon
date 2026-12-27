@@ -95,7 +95,7 @@ describe("each brand's pages", () => {
   it("offer training, white label and the code only where the brand has them", async () => {
     at("/", { ...plain, registration: "open", site });
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Training", "AI Benchmarks", "Download", "For communities", "Sign in"]);
+    expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Training", "Download", "For communities", "Sign in"]);
     expect(screen.getByText("Do you sell signals?")).toBeTruthy();
   });
 
@@ -106,6 +106,15 @@ describe("each brand's pages", () => {
     for (const gone of ["github.com", "/partners", "/training", "Do you sell signals?", "Who else is using it?", "Traders pay nothing", "Talyon", "Sign up"]) expect(html).not.toContain(gone);
     expect(document.title).toBe("Acme Gold: the MT5 trading desk that enforces your rules");
     expect([...document.querySelectorAll(".st-thirds .st-num")].map((n) => n.textContent)).toEqual(["1", "2", "3"]);
+  });
+
+  it("show Talyon's AI benchmarks on Talyon's own site only", async () => {
+    at("/benchmarks", { ...plain, name: "Talyon", site: { ...site, name: "Talyon" } });
+    expect(await screen.findByRole("heading", { name: "We got our AI benchmark wrong." })).toBeTruthy();
+    cleanup();
+    at("/benchmarks", { ...plain, site });
+    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Talyon");
   });
 
   it("show a visitor the training page, with all nine tracks", async () => {

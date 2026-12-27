@@ -2,7 +2,11 @@
 // Figures come from docs/releases: tradebench_v1_extended600_report.json, edge_input_mismatch_report.json,
 // tradelm_clean_claude_scores.json and tradebench_v1_2_correction.json.
 
+import { useApp } from "../app/context";
+import { Link } from "../app/router";
+import { isHouse } from "../brand/house";
 import { SitePage } from "../site/SitePage";
+import { Page } from "../ui/ui";
 import "./benchmarks.css";
 
 const TRADING = [
@@ -28,6 +32,17 @@ const ADVICE = [
 const r = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}R`;
 
 export function BenchmarksPage() {
+  const { brand } = useApp();
+  // These are Talyon's own models, so no other brand's site shows them.
+  if (!isHouse(brand))
+    return (
+      <Page title="Page not found">
+        <p>There is nothing at this address.</p>
+        <p>
+          <Link to="/">Go to the start</Link>
+        </p>
+      </Page>
+    );
   return (
     <SitePage>
       <section className="st-wrap st-top st-stack">
