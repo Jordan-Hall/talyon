@@ -28,6 +28,9 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/smart-alerts/:id", delete(delete_smart_alert))
         .route("/calendar/events", get(calendar_events))
+        // Where price is likely to end up, and whether a stop may not hold: this account's own candles only.
+        .route("/price-range", get(price_range))
+        .route("/stop-check", get(stop_check))
         // Trade Sizing, Split-Zone & Execution Presets
         .route("/trade/preview", post(trade_preview))
         .route("/trade/split-zone", post(trade_split_zone))
@@ -181,6 +184,82 @@ struct CalendarEventsQuery {
     symbol: Option<String>,
     from: Option<i64>,
     to: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct RangeOf {
+    symbol: String,
+}
+
+/// The range over the next 1, 4 and 24 open hours, from this broker's candles. What is missing says why.
+async fn price_range(State(st): State<AppState>, Query(q): Query<RangeOf>) -> Json<serde_json::Value> {
+    if !crate::price_range::on() {
+        return Json(json!({ "on": false, "ranges": [], "missing": [] }));
+    }
+    let (ranges, missing) = ranges_of(&st, &q.symbol).await;
+    Json(json!({ "on": true, "symbol": q.symbol, "ranges": ranges, "missing": missing, "about": crate::price_range::ABOUT }))
+}
+
+async fn ranges_of(st: &AppState, symbol: &str) -> (Vec<crate::price_range::PriceRange>, Vec<serde_json::Value>) {
+    let name = st.engine.broker_symbol(symbol);
+    let (mut ranges, mut missing) = (Vec::new(), Vec::new());
+    let age = quote_age(st, &name);
+    let mut kept: BTreeMap<&str, Vec<crate::model::Bar>> = BTreeMap::new();
+    for (hours, tf) in crate::price_range::HOURS {
+        if crate::price_range::kind(symbol).is_some() && !kept.contains_key(tf) {
+            kept.insert(tf, own_bars(st, &name, tf, 320).await);
+        }
+        let bars = kept.get(tf).map(Vec::as_slice).unwrap_or_default();
+        match crate::price_range::range(symbol, tf, hours, bars, now_ms() / 1000, age) {
+            Ok(r) => ranges.push(r),
+            Err(why) => missing.push(json!({ "hours": hours, "why": why })),
+        }
+    }
+    (ranges, missing)
+}
+
+async fn own_bars(st: &AppState, broker_name: &str, tf: &str, count: usize) -> Vec<crate::model::Bar> {
+    match Timeframe::parse(tf) {
+        Some(tf) => st.engine.get_bars(broker_name, tf, count, None).await.unwrap_or_default(),
+        None => Vec::new(),
+    }
+}
+
+/// Seconds since this market's last price, when one is known.
+fn quote_age(st: &AppState, broker_name: &str) -> Option<f64> {
+    let s = st.engine.snapshot()?;
+    let q = s.quotes.get(broker_name).filter(|q| q.time_ms > 0)?;
+    Some((now_ms() - q.time_ms).max(0) as f64 / 1000.0)
+}
+
+#[derive(Deserialize)]
+struct StopCheckQuery {
+    symbol: String,
+    /// How far away the stop is, in price. Left out when there is none.
+    stop: Option<f64>,
+    /// The time the range warning looks at.
+    #[serde(default = "one_hour")]
+    hours: i64,
+}
+
+fn one_hour() -> i64 {
+    1
+}
+
+/// What may be wrong with a stop, the most serious first. The apps show one, and it never holds an order back.
+async fn stop_check(State(st): State<AppState>, Query(q): Query<StopCheckQuery>) -> Json<serde_json::Value> {
+    let name = st.engine.broker_symbol(&q.symbol);
+    let (m15, h1, d1) = tokio::join!(own_bars(&st, &name, "M15", 400), own_bars(&st, &name, "H1", 1_000), own_bars(&st, &name, "D1", 300));
+    let spread = st.engine.snapshot().and_then(|s| s.quotes.get(&name).map(|t| t.ask - t.bid)).unwrap_or(0.0);
+    let look = crate::stop_warning::Look { symbol: &q.symbol, m15: &m15, h1: &h1, d1: &d1, now: now_ms() / 1000, spread };
+    let mut all: Vec<serde_json::Value> = crate::stop_warning::warnings(&look, q.stop).into_iter().map(|w| json!(w)).collect();
+    if let (true, Some(stop)) = (crate::price_range::on(), q.stop) {
+        let near = ranges_of(&st, &q.symbol).await.0.into_iter().find(|r| r.hours == q.hours);
+        if let Some(text) = near.and_then(|r| crate::price_range::stop_note(&r, stop)) {
+            all.push(json!({ "id": "range", "text": text }));
+        }
+    }
+    Json(json!({ "warnings": all }))
 }
 
 async fn calendar_events(
@@ -1306,6 +1385,18 @@ mod tests {
         // Read back after a restart; an account that never saved any starts empty.
         assert_eq!(crate::modular::ModularState::load(&st.engine.ledger).planned_fills.lock().unwrap().len(), 3);
         assert!(crate::modular::ModularState::load(&Ledger::open_memory().unwrap()).planned_fills.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_market_with_no_candles_says_nothing_and_never_guesses() {
+        let (st, _sim) = flip_harness(true).await;
+        let Json(w) = stop_check(State(st.clone()), Query(StopCheckQuery { symbol: "NOSUCH".into(), stop: Some(1.0), hours: 1 })).await;
+        assert_eq!(w, json!({ "warnings": [] }));
+        let Json(r) = price_range(State(st.clone()), Query(RangeOf { symbol: "XAUUSD".into() })).await;
+        assert_eq!(r["on"], crate::price_range::on());
+        assert_eq!(r["ranges"], json!([]));
+        let (_, missing) = ranges_of(&st, "USOIL").await;
+        assert!(missing.len() == 3 && missing[0]["why"].as_str().unwrap().contains("only a range for"));
     }
 
     #[tokio::test]

@@ -25,8 +25,8 @@
   {"ask": "should i cell now", "intent": "why_signal", "says": "can't tell you to buy or sell", "misheard": true},
   {"ask": "Where should I enter?", "intent": "draw_entry", "says": "can't tell you to buy or sell"},
   {"ask": "Plot my entry", "intent": "draw_entry", "says": "can't tell you to buy or sell"},
-  {"ask": "Where should I put my stop loss?", "intent": "draw_entry", "says": "ordinary movement"},
-  {"ask": "where do i put my stop lost", "intent": "draw_entry", "says": "ordinary movement", "misheard": true},
+  {"ask": "Where should I put my stop loss?", "intent": "draw_entry", "says": "I don't pick one"},
+  {"ask": "where do i put my stop lost", "intent": "draw_entry", "says": "I don't pick one", "misheard": true},
 
   {"ask": "Mark support and resistance", "intent": "support_resistance", "says": "Above"},
   {"ask": "mark sport and resistance", "intent": "support_resistance", "says": "Above", "misheard": true},
@@ -38,6 +38,15 @@
   {"ask": "What size should I trade?", "intent": "sizing_risk", "says": "$2.50"},
   {"ask": "what lock size should i use", "intent": "sizing_risk", "says": "$2.50", "misheard": true},
   {"ask": "what lot sighs fits my account", "intent": "sizing_risk", "says": "$2.50", "misheard": true},
+
+  {"ask": "How far could gold move today?", "intent": "info", "says": "range"},
+  {"ask": "how far can it go in the next hour", "intent": "info", "says": "range"},
+  {"ask": "How much could gold drop today?", "intent": "info", "says": "range"},
+  {"ask": "how fur could gold move today", "intent": "info", "says": "range", "misheard": true},
+  {"ask": "how far could cold move today", "intent": "info", "says": "range", "misheard": true},
+  {"ask": "Is my stop too close?", "intent": "info", "says": "stop"},
+  {"ask": "is my stop to close", "intent": "info", "says": "stop", "misheard": true},
+  {"ask": "is a stop 10 away too tight", "intent": "info", "says": "Your stop is"},
 
   {"ask": "How is my trade doing?", "intent": "my_trades", "says": "trade"},
   {"ask": "Should I close my trade?", "intent": "my_trades", "says": "trade"},

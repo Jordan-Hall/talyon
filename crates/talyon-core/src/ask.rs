@@ -3,6 +3,7 @@
 //! passed [`crate::evidence::judge`] may, and that is decided before this is asked.
 
 use crate::model::Bar;
+use crate::price_range::{self, PriceRange};
 use serde::{Deserialize, Serialize};
 
 const NO_CALL: &str = "I can't tell you to buy or sell: none of our models has proven that it makes money.";
@@ -33,6 +34,10 @@ pub struct Question {
     /// How long ago the last price came, in seconds. A 4-hour or daily candle still being drawn
     /// can hide a feed that stopped. Left out, the newest candle's finish is used.
     pub price_age_secs: Option<f64>,
+    /// Where price is likely to end up ([`crate::price_range`]), from the person's own broker's candles.
+    pub ranges: Vec<PriceRange>,
+    /// Why there is no range, when it was asked for and refused.
+    pub no_range: Option<String>,
 }
 
 /// An open trade, by the names the engine uses. Other fields are ignored.
@@ -364,6 +369,105 @@ fn usual_contract(symbol: &str) -> Option<f64> {
     }
 }
 
+const EDGE: &str = "The edge of that range is not a safe place for a stop: price often reaches it and comes back.";
+const SHOCK: &str = "On the first day of a shock it can go much further.";
+
+fn range_for(q: &Question, hours: i64) -> Option<&PriceRange> {
+    q.ranges.iter().find(|r| r.hours == hours && same_market(&r.symbol, &q.symbol))
+}
+
+fn hours_from_now(hours: i64) -> String {
+    if hours == 1 { "the next hour".into() } else { format!("the next {hours} hours") }
+}
+
+/// "How far could gold move today?"
+fn how_far(q: &Question, p: &str, c: Option<&Chart>) -> String {
+    let asked = if has(p, &["4 hours", "four hours", "few hours", "this afternoon", "this morning", "this evening"]) {
+        4
+    } else if has(p, &["hour", "1 hour", "one hour", "soon"]) {
+        1
+    } else {
+        24
+    };
+    let Some(r) = range_for(q, asked) else {
+        let why = q.no_range.as_deref().unwrap_or(price_range::NOT_HERE);
+        let usual = c.map_or_else(String::new, |c| {
+            format!(" A usual {} candle on {} moves about {}. That says nothing about how far it can go.", candles(&q.timeframe), q.symbol, distance(c.usual, c.price))
+        });
+        return format!("{why}{usual}");
+    };
+    format!(
+        "Over {} the market is open, {} is likely to end within {} of {}, about half the time, and within {} nineteen times in twenty. It can go further on the way. {SHOCK}",
+        hours_from_now(asked), q.symbol, distance(r.half_50, r.price), price(r.price), distance(r.half_95, r.price)
+    )
+}
+
+/// How far away the stop is: as the question says it, or that of the open trade here.
+fn stop_of(q: &Question, c: Option<&Chart>) -> Option<f64> {
+    if let Some(said) = said_distance(&q.prompt, &q.symbol) {
+        return Some(said);
+    }
+    let t = q.trades.as_ref()?.iter().find(|t| same_market(&t.symbol, &q.symbol) && t.sl > 0.0)?;
+    Some((c?.price - t.sl).abs()).filter(|d| *d > 0.0)
+}
+
+/// "a stop 10 away", "a 25 pip stop". None for a price, a share or a time.
+fn said_distance(prompt: &str, symbol: &str) -> Option<f64> {
+    let p = prompt.to_lowercase();
+    if !p.contains("stop") {
+        return None;
+    }
+    let all: Vec<&str> = p.split_whitespace().collect();
+    let pip = match price_range::kind(symbol) {
+        Some("fx") if symbol.to_uppercase().contains("JPY") => 0.01,
+        Some("fx") => 0.0001,
+        Some("metal") if symbol.to_uppercase().starts_with("XAU") => 0.1,
+        _ => return all.iter().enumerate().find_map(|(i, w)| plain(w, all.get(i + 1), None)),
+    };
+    all.iter().enumerate().find_map(|(i, w)| plain(w, all.get(i + 1), Some(pip)))
+}
+
+fn plain(word: &str, next: Option<&&str>, pip: Option<f64>) -> Option<f64> {
+    let digits = word.trim_start_matches(['$', '£', '€']).trim_end_matches(['?', ',', '.', '!']);
+    let (number, joined) = digits.split_at(digits.find(|c: char| c.is_alphabetic()).unwrap_or(digits.len()));
+    let v: f64 = number.replace(',', "").parse().ok().filter(|v: &f64| v.is_finite() && *v > 0.0)?;
+    let unit = if joined.is_empty() { next.copied().unwrap_or_default().trim_end_matches(['?', ',', '.']) } else { joined };
+    match unit {
+        "pip" | "pips" => pip.map(|one| v * one),
+        "away" | "point" | "points" | "dollar" | "dollars" | "stop" => Some(v),
+        _ => None,
+    }
+}
+
+/// "Is my stop too close?" in facts. The person decides.
+fn my_stop(q: &Question, c: Option<&Chart>) -> String {
+    let Some(stop) = stop_of(q, c) else {
+        return "I can't see a stop on this market. Ask with how far away it is, like “is a stop 10 away too close”.".into();
+    };
+    let Some(c) = c else {
+        return format!("I don't have enough {} price history for {} to compare it with.", candles(&q.timeframe), q.symbol);
+    };
+    let near = range_for(q, 1).or_else(|| range_for(q, 4));
+    let (Some(near), Some(day)) = (near, range_for(q, 24)) else {
+        return format!(
+            "Your stop is {} away. A usual {} candle on {} moves about {}, so that is {:.1} usual candles. Whether that is enough is for your plan to say. {SHOCK}",
+            distance(stop, c.price), candles(&q.timeframe), q.symbol, distance(c.usual, c.price), stop / c.usual
+        );
+    };
+    let where_ = if stop < near.half_50 { "inside both" } else if stop < day.half_50 { "between the two" } else { "outside both" };
+    format!(
+        "Your stop is {} away. After {} price usually ends within {} of here, and after 24 hours within {}, so it is {where_}. {} {SHOCK} Your plan decides.",
+        distance(stop, c.price), price_range::hours_words(near.hours), distance(near.half_50, near.price), distance(day.half_50, day.price),
+        EDGE.replace("that range", "a range")
+    )
+}
+
+fn for_scale(q: &Question) -> String {
+    range_for(q, 4).or_else(|| range_for(q, 24)).map_or_else(String::new, |r| {
+        format!(" For scale, after {} price usually ends within {} of here.", price_range::hours_words(r.hours), distance(r.half_50, r.price))
+    })
+}
+
 fn size(q: &Question, c: Option<&Chart>) -> String {
     let pct = q.risk_pct.filter(|p| p.is_finite() && *p > 0.0).unwrap_or(0.5);
     let known = q.equity.filter(|e| e.is_finite() && *e > 0.0);
@@ -371,25 +475,21 @@ fn size(q: &Question, c: Option<&Chart>) -> String {
     let risk = equity * pct / 100.0;
     let whose = if known.is_some() { "your" } else { "a" };
     let start = format!("Risk at most ${risk:.2} on one trade: that is {pct:.2}% of {whose} ${} account.", whole(equity));
-    let fits = match c {
-        Some(c) => {
-            let stop = c.usual * 1.25;
-            let away = format!("A stop {} away is just outside a usual candle.", distance(stop, c.price));
-            match usual_contract(&q.symbol) {
-                Some(contract) if risk / (stop * contract) >= 0.01 => format!(
-                    "{away} With that, about {:.2} lots fits at most brokers.",
-                    (risk / (stop * contract) * 100.0).floor() / 100.0
-                ),
-                Some(contract) => format!(
-                    "{away} With that, even 0.01 lots risks ${:.2} at most brokers, so this trade is too big for the account.",
-                    stop * contract * 0.01
-                ),
-                None => format!("{away} Lots are that money divided by the stop distance and by what one lot gains when price moves by 1."),
+    // Only the person's own stop: one we made up would be a stop we chose.
+    let fits = match (stop_of(q, c), usual_contract(&q.symbol)) {
+        (Some(stop), Some(contract)) => {
+            let away = distance(stop, c.map_or(stop, |c| c.price));
+            if risk / (stop * contract) >= 0.01 {
+                format!("With your stop {away} away, about {:.2} lots fits at most brokers.", (risk / (stop * contract) * 100.0).floor() / 100.0)
+            } else {
+                format!("With your stop {away} away, even 0.01 lots risks ${:.2} at most brokers, so this trade is too big for the account.", stop * contract * 0.01)
             }
         }
-        None => "Lots are that money divided by your stop distance and by what one lot gains when price moves by 1.".into(),
+        (Some(_), None) => "Lots are that money divided by your stop distance and by what one lot gains when price moves by 1.".into(),
+        (None, _) => "Lots are that money divided by your stop distance and by what one lot gains when price moves by 1. Tell me the distance, like “what size with a stop 10 away”.".into(),
     };
-    format!("{start} {fits} {SIZE_NOTE}")
+    let scale = for_scale(q);
+    format!("{start} {fits}{scale} {SIZE_NOTE}")
 }
 
 /// Whether two names are the same market: brokers add endings, as in XAUUSD.r.
@@ -501,7 +601,17 @@ fn after_losses(q: &Question, p: &str) -> String {
 
 /// Speech gets common words wrong. Only whole phrases that make no sense in a trading
 /// question are put right.
-const MISHEARD: [(&str, &str); 24] = [
+const MISHEARD: [(&str, &str); 34] = [
+    ("how fur", "how far"),
+    ("how for could", "how far could"),
+    ("how far good", "how far could"),
+    ("could cold move", "could gold move"),
+    ("stop to close", "stop too close"),
+    ("stop two close", "stop too close"),
+    ("stop too clothes", "stop too close"),
+    ("stop to tight", "stop too tight"),
+    ("stops too close", "stop too close"),
+    ("away to close", "away too close"),
     ("sport and resistance", "support and resistance"),
     ("sports and resistance", "support and resistance"),
     ("support in resistance", "support and resistance"),
@@ -648,6 +758,17 @@ fn topic(p: &str, intent: &'static str) -> &'static str {
     if has(p, &["revenge", "tilt", "i lost", "ive lost", "losing", "losing streak", "losses in a row", "in a row", "win it back", "make it back", "blew"]) {
         return "losses";
     }
+    if has(p, &["stop", "stops", "stop loss", "sl"])
+        && has(p, &["too close", "too tight", "too near", "too far", "too wide", "close enough", "far enough", "wide enough", "tight", "safe"])
+    {
+        return "my_stop";
+    }
+    if has(p, &["how far", "how much could", "how much can", "how much will", "how much might", "how big", "expected", "likely", "range", "how volatile"])
+        && has(p, &["move", "moves", "moved", "go", "travel", "swing", "drop", "fall", "rise", "climb", "range", "volatile"])
+        && !has(p, &["stop", "stops", "my trade", "draw", "mark", "plot"])
+    {
+        return "range";
+    }
     if has(p, &["model", "models", "strategy", "strategies", "win rate", "accurate", "accuracy", "track record", "trust you", "proven", "performing"])
         && !has(p, &["my strategy", "a strategy", "teach", "code", "pine", "write", "test"])
     {
@@ -697,14 +818,14 @@ pub fn answer(q: &Question, bars: &[Bar]) -> Reply {
     let intent = intent(&p);
     let topic = topic(&p, intent);
     let topic = if q.symbol.is_empty()
-        && matches!(topic, "why_signal" | "direction" | "support_resistance" | "stop" | "open_trade" | "price" | "trend")
+        && matches!(topic, "why_signal" | "direction" | "support_resistance" | "stop" | "open_trade" | "price" | "trend" | "range" | "my_stop")
     {
         "help"
     } else {
         topic
     };
     let intent = match topic {
-        "meaning" | "losses" | "models" | "learn" | "help" | "news" => "info",
+        "meaning" | "losses" | "models" | "learn" | "help" | "news" | "range" | "my_stop" => "info",
         "open_trade" => "my_trades",
         "stop" => "draw_entry",
         "sizing_risk" => "sizing_risk",
@@ -763,10 +884,14 @@ pub fn answer(q: &Question, bars: &[Bar]) -> Reply {
         "learn" => "Write the idea as exact rules: when to enter, where the stop goes, when to get out. Build it on the Strategies page and test it on prices you didn't use when writing it, at double the usual spread. Don't trust fewer than 50 trades, and try it on a paper account first.".into(),
         "sizing_risk" => size(q, c),
         "open_trade" => my_trade(q, c, old, true),
+        "range" => how_far(q, &p, c),
+        "my_stop" => my_stop(q, c),
         "stop" => match c {
             Some(c) => format!(
-                "If your plan sets a stop, use that. A usual {} candle on {sym} moves about {}, so a stop closer than about {} is likely to be hit by ordinary movement. Under a buy, traders often look below {}, the 20-candle low. Over a sell, above {}, the high.",
-                candles(tf), distance(c.usual, c.price), distance(c.usual * 1.25, c.price), price(c.low), price(c.high)
+                "Put it where your plan says you are wrong: I don't pick one.{} {}A usual {} candle on {sym} moves about {}. Its 20-candle low is {} and its high is {}.",
+                for_scale(q),
+                if q.ranges.is_empty() { String::new() } else { format!("{EDGE} {SHOCK} ") },
+                candles(tf), distance(c.usual, c.price), price(c.low), price(c.high)
             ),
             None => none(),
         },
@@ -796,7 +921,7 @@ pub fn answer(q: &Question, bars: &[Bar]) -> Reply {
     };
     let about_now = matches!(topic, "why_signal" | "direction" | "support_resistance" | "stop" | "sizing_risk" | "news");
     // A trade says it for itself, and only when there is one to give figures for.
-    let quotes = c.is_some() && matches!(topic, "price" | "trend" | "why_signal" | "direction" | "support_resistance" | "stop" | "sizing_risk");
+    let quotes = c.is_some() && matches!(topic, "price" | "trend" | "why_signal" | "direction" | "support_resistance" | "stop" | "sizing_risk" | "my_stop");
     let note = old.filter(|_| quotes).map(|o| o.note.as_str());
     // The note says it better than the app's own "the newest candle is old".
     let held = q.held.as_deref().filter(|h| about_now && !(note.is_some() && h.starts_with("The newest candle is old")));
@@ -873,7 +998,7 @@ mod tests {
     #[test]
     fn different_questions_get_different_answers() {
         let mut seen = std::collections::HashMap::new();
-        for q in ["Should I buy gold right now?", "Where should I enter?", "What's the trend?", "What's the price?", "Where should I put my stop loss?", "What lot size fits my account?", "Mark support and resistance", "I lost three in a row, what now?", "Which of your strategies works best?", "Should I close my trade?", "Is there any news?", "What is a spread?", "What is leverage?", "How's gold doing?", "How do I test a strategy properly?"] {
+        for q in ["Should I buy gold right now?", "Where should I enter?", "What's the trend?", "What's the price?", "Where should I put my stop loss?", "What lot size fits my account?", "Mark support and resistance", "I lost three in a row, what now?", "Which of your strategies works best?", "Should I close my trade?", "Is there any news?", "How far could gold move today?", "Is my stop too close?", "What is a spread?", "What is leverage?", "How's gold doing?", "How do I test a strategy properly?"] {
             if let Some(other) = seen.insert(ask(q).answer, q) {
                 panic!("{q:?} and {other:?} get the same answer");
             }
@@ -994,12 +1119,76 @@ mod tests {
 
     #[test]
     fn the_size_answer_does_the_sum_and_says_when_it_does_not_fit() {
-        // Usual candle 8, stop 10, 100 ounces a lot: 0.01 lots risks $10 against $2.50.
+        // A stop 10 away, 100 ounces a lot: 0.01 lots risks $10 against $2.50.
+        let a = ask("What lot size with a stop 10 away?").answer;
+        assert!(a.contains("With your stop 10.00 away, even 0.01 lots risks $10.00"), "{a}");
+        // No stop known: none is made up.
         let a = ask("What lot size?").answer;
-        assert!(a.contains("even 0.01 lots risks $10.00"), "{a}");
-        let big = Question { prompt: "size".into(), symbol: "XAUUSD".into(), equity: Some(10_000.0), risk_pct: Some(1.0), ..Default::default() };
+        assert!(a.contains("$2.50") && a.contains("Tell me the distance") && !a.contains("lots fits") && !a.contains("A stop"), "{a}");
+        let big = Question { prompt: "size with a stop 10 away".into(), symbol: "XAUUSD".into(), equity: Some(10_000.0), risk_pct: Some(1.0), ..Default::default() };
         let a = answer(&big, &bars(4_000.0, 1.0)).answer;
         assert!(a.contains("about 0.10 lots") || a.contains("about 0.09 lots"), "{a}");
+    }
+
+    fn with_ranges(prompt: &str, trades: Option<serde_json::Value>) -> String {
+        let q = Question {
+            prompt: prompt.into(),
+            symbol: "XAUUSD".into(),
+            timeframe: "M15".into(),
+            equity: Some(10_000.0),
+            risk_pct: Some(1.0),
+            trades: trades.map(|t| serde_json::from_value(t).unwrap()),
+            ranges: [1, 4, 24].map(crate::price_range::tests::sample).to_vec(),
+            ..Default::default()
+        };
+        let a = answer(&q, &bars(4_000.0, 1.0)).answer;
+        assert!(a.len() <= 480, "{} long: {a}", a.len());
+        for no in ["safe place for your", "proven", "verified", "will be hit", "chance", "%.", "put your stop at"] {
+            assert!(!a.to_lowercase().contains(no), "{no}: {a}");
+        }
+        a
+    }
+
+    #[test]
+    fn how_far_it_could_move_is_about_where_it_ends() {
+        let a = with_ranges("How far could gold move today?", None);
+        assert_eq!(a, "Over the next 24 hours the market is open, XAUUSD is likely to end within 48.99 of 4,079.00, about half the time, and within 166.57 nineteen times in twenty. It can go further on the way. On the first day of a shock it can go much further.");
+        assert!(with_ranges("how far can it go in the next hour", None).starts_with("Over the next hour the market is open, XAUUSD is likely to end within 10.00"));
+        assert!(with_ranges("How much could gold drop in the next four hours?", None).contains("next 4 hours the market is open, XAUUSD is likely to end within 20.00"));
+        assert!(!a.to_lowercase().contains("down") && !a.to_lowercase().contains(" up "));
+        // None here: plainly so, with the reason when there is one.
+        let none = ask("How far could gold move today?").answer;
+        assert!(none.starts_with("There is no range for this market here. A usual 15-minute candle"), "{none}");
+        let q = Question { prompt: "how far could it move today".into(), symbol: "XAUUSD".into(), no_range: Some("A public holiday is near.".into()), ..Default::default() };
+        assert_eq!(answer(&q, &[]).answer, "A public holiday is near.");
+        // Another market's range is never used for this one.
+        let q = Question { prompt: "how far could it move today".into(), symbol: "EURUSD".into(), ranges: vec![crate::price_range::tests::sample(24)], ..Default::default() };
+        assert!(answer(&q, &[]).answer.starts_with("There is no range"));
+    }
+
+    #[test]
+    fn a_stop_is_compared_and_never_chosen_or_called_safe() {
+        let trade = |sl: f64| Some(serde_json::json!([{"symbol": "XAUUSD", "side": "buy", "price_open": 4_060.0, "sl": sl}]));
+        for (sl, where_) in [(4_074.0, "inside both"), (4_050.0, "between the two"), (3_990.0, "outside both")] {
+            let a = with_ranges("Is my stop too close?", trade(sl));
+            assert!(a.contains(&format!("so it is {where_}.")), "{a}");
+            assert!(a.contains("The edge of a range is not a safe place for a stop: price often reaches it and comes back.") && a.ends_with("Your plan decides."), "{a}");
+        }
+        assert!(with_ranges("is a stop 12 away too tight", None).starts_with("Your stop is 12.00 away. After 1 hour price usually ends within 10.00"));
+        assert!(with_ranges("is a 50 pip stop too close", None).starts_with("Your stop is 5.00 away."));
+        assert!(with_ranges("Is my stop too close?", None).starts_with("I can't see a stop on this market."));
+        assert!(ask("is a stop 12 away too close").answer.contains("so that is 1.5 usual candles"));
+        let a = with_ranges("Where should I put my stop loss?", None);
+        assert!(a.starts_with("Put it where your plan says you are wrong: I don't pick one. For scale, after 4 hours price usually ends within 20.00 of here. The edge of that range is not a safe place for a stop"), "{a}");
+        let a = with_ranges("What size with a stop 10 away?", None);
+        assert!(a.contains("about 0.10 lots fits") && a.contains("For scale, after 4 hours price usually ends within 20.00 of here."), "{a}");
+        // Prices, shares and times are not distances.
+        for p in ["is my stop at 4,050 too close", "risk 1% with my stop", "is my stop too close for 4 hours"] {
+            assert_eq!(said_distance(p, "XAUUSD"), None, "{p}");
+        }
+        assert_eq!(said_distance("is a 25 pip stop too tight", "EURUSD"), Some(0.0025));
+        assert_eq!(said_distance("is a 25 pip stop too tight", "USDJPY"), Some(0.25));
+        assert_eq!(said_distance("25 pips stop", "NAS100"), None);
     }
 
     #[test]

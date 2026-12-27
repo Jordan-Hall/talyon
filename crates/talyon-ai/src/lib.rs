@@ -67,6 +67,7 @@ pub mod nexus_kernel;
 pub mod nexus_v9;
 pub mod non_decision_ai;
 pub mod portfolio_risk;
+pub mod risk_bands;
 pub mod trade_lm;
 
 #[cfg(not(target_arch = "wasm32"))]

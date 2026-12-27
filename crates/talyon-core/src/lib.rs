@@ -59,6 +59,8 @@ pub mod nexus_router;
 pub mod nexus_v9_use;
 pub mod evidence;
 pub mod ask;
+pub mod price_range;
+pub mod stop_warning;
 pub use talyon_ai::{
     nexus_exit, nexus_fast, nexus_kernel, nexus_v9, non_decision_ai, portfolio_risk, trade_lm,
 };

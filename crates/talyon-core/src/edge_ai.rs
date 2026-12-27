@@ -154,6 +154,19 @@ enum EdgeAiRequest {
         #[serde(default)]
         bars: Vec<Bar>,
     },
+    /// Where price is likely to end up (see [`crate::price_range`]). `check` answers while the switch is off, for
+    /// tests that every app gives the same numbers; no app sends it.
+    PriceRange {
+        symbol: String,
+        timeframe: String,
+        hours: i64,
+        bars: Vec<Bar>,
+        now: i64,
+        #[serde(default)]
+        price_age_secs: Option<f64>,
+        #[serde(default)]
+        check: bool,
+    },
     ChatLm {
         prompt: String,
         #[serde(default)]
@@ -528,6 +541,12 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
         }
         EdgeAiRequest::AnswerQuestion { question, bars } => {
             serde_json::to_value(crate::ask::answer(&question, &bars)).map_err(|e| e.to_string())
+        }
+        EdgeAiRequest::PriceRange { symbol, timeframe, hours, bars, now, price_age_secs, check } => {
+            if !check && !crate::price_range::on() {
+                return Err(crate::price_range::NOT_HERE.into());
+            }
+            crate::price_range::range(&symbol, &timeframe, hours, &bars, now, price_age_secs).and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string()))
         }
         EdgeAiRequest::ChatLm {
             prompt,
