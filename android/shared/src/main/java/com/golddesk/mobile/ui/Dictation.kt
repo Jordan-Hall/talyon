@@ -211,6 +211,15 @@ internal class OnDeviceMic(
             }
         }
 
+    /** What to say when the mic is tapped before it can listen: that its files are being fetched. Null when it can. */
+    val notYet: String?
+        get() {
+            if (engine != SpeechEngine.OFFLINE_NEEDS_DOWNLOAD) return null
+            val id = ModelCatalog.MOONSHINE.id
+            return if (sync.progress[id] != null || sync.errors[id] != null) downloadLine
+            else "Downloading offline voice input (${ModelConfig.sizeWords(MoonshineConfig.TOTAL_BYTES)}, on Wi-Fi). Tap again when it has finished."
+        }
+
     internal var askPermission: (() -> Unit)? = null
 
     internal fun begin() {

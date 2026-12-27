@@ -234,11 +234,10 @@ internal fun onChartRows(
     }
 }
 
-/** The list over the chart. Open from the start where there is room for it. */
+/** What is on the chart, listed from the row above it. */
 @Composable
 internal fun ChartOnChart(model: ChartModel, parts: ChartParts, rows: List<OnChart>, onAdd: () -> Unit, modifier: Modifier = Modifier) {
-    val wide = LocalConfiguration.current.screenWidthDp >= 700
-    var open by remember { mutableStateOf(wide) }
+    var open by remember { mutableStateOf(false) }
     // Taken off the chart by any road, a study forgets that it was hidden: put back on, it is drawn.
     val keys = rows.map { it.key }.toSet()
     var before by remember(model) { mutableStateOf<Set<String>?>(null) }

@@ -1,6 +1,8 @@
 package com.golddesk.mobile.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.foundation.horizontalScroll
@@ -85,39 +87,34 @@ internal object OnChartWords {
     }
 }
 
-/** "N on the chart ▾": everything added, each with its own controls, and the way to add more. */
+/** "N on the chart ▾", in the row above the chart: opens the list of everything added, each with its own controls. */
 @Composable
 internal fun OnChartList(rows: List<OnChart>, open: Boolean, onOpen: (Boolean) -> Unit, onAdd: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    Surface(modifier.testTag("on-chart"), color = scheme.background.copy(alpha = if (open) 0.94f else 0.8f), shape = RoundedCornerShape(Radius.control),
-        border = if (open) BorderStroke(1.dp, scheme.outline) else null) {
-        Column(if (open) Modifier.widthIn(max = 330.dp) else Modifier) {
-            Text(
-                OnChartWords.title(rows) + if (open) " ▴" else " ▾", style = MaterialTheme.typography.labelLarge, color = scheme.onSurface, maxLines = 1,
-                modifier = Modifier.clickable(onClickLabel = if (open) "Close the list" else "Show what is on the chart", role = Role.Button) { onOpen(!open) }
-                    .heightIn(min = 32.dp).padding(horizontal = 8.dp, vertical = 7.dp).testTag("on-chart-title"),
-            )
-            if (open) {
-                Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
-                    for (r in rows) Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                r.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                color = if (r.hidden) scheme.onSurfaceVariant else r.colour ?: scheme.onSurface,
-                            )
-                            val under = listOfNotNull(if (r.script) "script" else null, if (r.hidden) "hidden" else null, r.problem?.let { "▲ $it" }).joinToString(", ")
-                            if (under.isNotEmpty()) Text(under, style = MaterialTheme.typography.labelSmall, color = if (r.problem != null) WarnAmber else scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        r.onPlace?.takeIf { !r.hidden }?.let { place ->
-                            IconButton(onClick = place) { Icon(Icons.Filled.OpenInFull, (if (r.placed) r.placedWords else "Place on the chart") + ": ${r.name}", tint = if (r.placed) scheme.primary else scheme.onSurfaceVariant) }
-                        }
-                        r.onHide?.let { hide -> IconButton(onClick = hide) { Icon(if (r.hidden) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, (if (r.hidden) "Show " else "Hide ") + r.name) } }
-                        r.onSettings?.let { IconButton(onClick = it) { Icon(Icons.Filled.Settings, "${r.name} settings") } }
-                        IconButton(onClick = r.onRemove) { Icon(Icons.Filled.Close, "Remove ${r.name}") }
-                    }
+    Box(modifier.testTag("on-chart")) {
+        TextButton(onClick = { onOpen(!open) }, modifier = Modifier.heightIn(min = MinTap).testTag("on-chart-title")) {
+            Text(OnChartWords.title(rows) + " ▾", color = scheme.onSurface, maxLines = 1, softWrap = false)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { onOpen(false) }) {
+            Column(Modifier.width(330.dp)) {
+            for (r in rows) Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        r.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (r.hidden) scheme.onSurfaceVariant else r.colour ?: scheme.onSurface,
+                    )
+                    val under = listOfNotNull(if (r.script) "script" else null, if (r.hidden) "hidden" else null, r.problem?.let { "▲ $it" }).joinToString(", ")
+                    if (under.isNotEmpty()) Text(under, style = MaterialTheme.typography.labelSmall, color = if (r.problem != null) WarnAmber else scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                TextButton(onClick = onAdd, modifier = Modifier.heightIn(min = MinTap)) { Text("+ Add a script or study") }
+                r.onPlace?.takeIf { !r.hidden }?.let { place ->
+                    IconButton(onClick = place) { Icon(Icons.Filled.OpenInFull, (if (r.placed) r.placedWords else "Place on the chart") + ": ${r.name}", tint = if (r.placed) scheme.primary else scheme.onSurfaceVariant) }
+                }
+                r.onHide?.let { hide -> IconButton(onClick = hide) { Icon(if (r.hidden) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, (if (r.hidden) "Show " else "Hide ") + r.name) } }
+                r.onSettings?.let { IconButton(onClick = it) { Icon(Icons.Filled.Settings, "${r.name} settings") } }
+                IconButton(onClick = r.onRemove) { Icon(Icons.Filled.Close, "Remove ${r.name}") }
             }
+            }
+            TextButton(onClick = { onOpen(false); onAdd() }, modifier = Modifier.heightIn(min = MinTap)) { Text("+ Add a script or study") }
         }
     }
 }
@@ -151,25 +148,25 @@ internal fun ChartVoiceBar(heard: String, working: Boolean, market: String, onCa
 
 /**
  * The row above the chart: [status] on the left, which slides sideways when there is not room for it, then Talk and AI,
- * which always keep their size. [onTalk] is null where the phone cannot listen; [onClearAi] where the AI has drawn nothing.
+ * which always keep their size. [onTalk] is null where the phone cannot listen. [iconsOnly] drops the words where the
+ * row is shared with Sell and Buy and the text is large.
  */
 @Composable
-internal fun ChartTalkRow(onTalk: (() -> Unit)?, onAi: () -> Unit, onClearAi: (() -> Unit)?, modifier: Modifier = Modifier, status: @Composable () -> Unit) {
+internal fun ChartTalkRow(onTalk: (() -> Unit)?, onAi: () -> Unit, modifier: Modifier = Modifier, iconsOnly: Boolean = false, status: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(modifier.fillMaxWidth().heightIn(min = MinTap).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            status()
-            onClearAi?.let { TextButton(onClick = it, modifier = Modifier.heightIn(min = MinTap).testTag("chart-clear-ai-lines-button")) { Text("Clear AI lines", maxLines = 1, softWrap = false) } }
-        }
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { status() }
+        val button = Modifier.heightIn(min = MinTap).widthIn(min = MinTap)
+        val inside = PaddingValues(horizontal = 8.dp)
         onTalk?.let {
-            TextButton(onClick = it, modifier = Modifier.heightIn(min = MinTap).testTag("chart-talk-ai-button")) {
-                Icon(Icons.Filled.Mic, null, tint = scheme.primary)
-                Text("Talk", maxLines = 1, softWrap = false)
+            TextButton(onClick = it, modifier = button.testTag("chart-talk-ai-button"), contentPadding = inside) {
+                Icon(Icons.Filled.Mic, if (iconsOnly) "Talk to the AI" else null, tint = scheme.primary)
+                if (!iconsOnly) Text("Talk", maxLines = 1, softWrap = false)
             }
         }
-        TextButton(onClick = onAi, modifier = Modifier.heightIn(min = MinTap).testTag("chart-fast-ai-button")) {
-            Icon(Icons.Filled.AutoAwesome, null, tint = scheme.primary)
-            Text("AI", maxLines = 1, softWrap = false)
+        TextButton(onClick = onAi, modifier = button.testTag("chart-fast-ai-button"), contentPadding = inside) {
+            Icon(Icons.Filled.AutoAwesome, if (iconsOnly) "Ask the AI" else null, tint = scheme.primary)
+            if (!iconsOnly) Text("AI", maxLines = 1, softWrap = false)
         }
     }
 }
