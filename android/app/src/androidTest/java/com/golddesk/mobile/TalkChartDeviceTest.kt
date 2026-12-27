@@ -54,7 +54,8 @@ class TalkChartDeviceTest {
 
     private fun tap(pattern: String) = waitFor(pattern).visibleBounds.let { device.click(it.centerX(), it.centerY()) }
 
-    @Test fun theChartKeepsItsLabelsAndAskAiAnswersFromTheTrade() = runBlocking<Unit> {
+    /** The simulated account with one open buy on BTCUSD, or the test is skipped. */
+    private suspend fun simulatedTrade(): CoreClient {
         val base = InstrumentationRegistry.getArguments().getString("verificationUrl")
         assumeTrue("Needs the simulated broker", base != null)
         val account = TradingAccount("verification", "Simulated verification", base!!, "local-verification-only",
@@ -72,9 +73,63 @@ class TalkChartDeviceTest {
             put("type", "market"); put("symbol", "BTCUSD"); put("side", "buy"); put("volume", 0.01)
             put("sl", 59_000.0); put("tp", 61_000.0); put("comment", "talk-test")
         }, "talk-${UUID.randomUUID()}").ok)
+        return client
+    }
+
+    /** At every text size and both ways up: nothing over the X that closes a trade, and no label over another. */
+    @Test fun nothingCoversTheCloseButton() = runBlocking<Unit> {
+        val client = simulatedTrade()
+        val entry = client.state().positions.first { it.symbol == "BTCUSD" }.priceOpen
+        // A line at the entry itself, which used to run through its label.
+        val line = com.golddesk.mobile.chart.Drawing(id = "ai-entry-check", symbol = "BTCUSD", kind = com.golddesk.mobile.chart.DrawKind.HLine,
+            points = listOf(com.golddesk.mobile.chart.Pt(System.currentTimeMillis() / 1000, entry)), color = 0xFFD9A441L, source = "ai", keepPrivate = true)
+        client.putDrawing(line.toCore())
+        val problems = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+        val seen = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+        var setting = ""
+        com.golddesk.mobile.chart.ChartLabels.onFrame = { labels ->
+            for (l in labels) seen += "$setting ${l.kind}"
+            for ((i, a) in labels.withIndex()) for (b in labels.drop(i + 1)) {
+                // An X is part of its own trade's label.
+                val own = setOf(a.kind, b.kind) == setOf("trade", "close") && maxOf(a.box.right, b.box.right) == minOf(a.box.right, b.box.right) && a.box.top == b.box.top
+                if (!own && a.box.touches(b.box)) problems += "$setting: ${a.kind} over ${b.kind}"
+            }
+        }
+        try {
+            for (upright in listOf(true, false)) for (scale in listOf("1.0", "1.5", "2.0")) {
+                setting = "${if (upright) "portrait" else "landscape"} $scale"
+                device.executeShellCommand("settings put system font_scale $scale")
+                if (upright) device.setOrientationNatural() else device.setOrientationLeft()
+                ActivityScenario.launch(MainActivity::class.java).use {
+                    // On its side the chart has no tabs: the page is opened upright and turned.
+                    if (!upright) { device.setOrientationNatural(); Thread.sleep(1_500) }
+                    tap("Chart")
+                    waitFor("AI|1 on the chart.*|\\d+ on the chart.*|Nothing added.*")
+                    if (!upright) device.setOrientationLeft()
+                    // Long enough for the price to swing across the entry and back.
+                    Thread.sleep(16_000)
+                    capture("labels-${setting.replace(' ', '-')}")
+                }
+                assertTrue("$setting: no close button was drawn. Saw $seen", "$setting close" in seen)
+            }
+        } finally {
+            com.golddesk.mobile.chart.ChartLabels.onFrame = null
+            device.executeShellCommand("settings put system font_scale 1.0")
+            device.setOrientationNatural()
+            device.unfreezeRotation()
+            runCatching { client.deleteDrawing(line.id) }
+        }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+        assertTrue("The trade is still open", client.state().positions.any { it.symbol == "BTCUSD" })
+    }
+
+    @Test fun theChartKeepsItsLabelsAndAskAiAnswersFromTheTrade() = runBlocking<Unit> {
+        val client = simulatedTrade()
         ActivityScenario.launch(MainActivity::class.java).use {
             tap("Chart")
-            waitFor("AI")
+            val ai = waitFor("AI").let { word -> generateSequence(word) { it.parent }.first { it.isClickable }.visibleBounds }
+            val least = 48 * instrumentation.targetContext.resources.displayMetrics.density - 1
+            assertTrue("AI is ${ai.width()} by ${ai.height()} px, needs $least", ai.width() >= least && ai.height() >= least)
             Thread.sleep(4_000)
             capture("chart")
             tap("AI")

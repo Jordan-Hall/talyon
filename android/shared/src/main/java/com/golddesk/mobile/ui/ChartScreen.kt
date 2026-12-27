@@ -1283,56 +1283,84 @@ fun ChartScreen(
             confirmButton = { TextButton(onClick = { showTradeSettings = true }) { Text("Set them up") } },
             dismissButton = { TextButton(onClick = { prefs.quickTradeChangeRead(); quickChangeUnread = false }) { Text("Trade without") } },
         )
-        if (orderBarPosition == "top") tradeBar()
-        // The row above the chart: a stopped price, what the market is doing, then Talk and AI. While you talk it is the
-        // listening bar instead. None of it is drawn over the chart, where it hid price labels and the X that closes a trade.
-        if (chartMic.listening || chartMic.working) ChartVoiceBar(
-            heard = chartVoicePartial, working = chartMic.working, market = markets.label(model.symbol),
-            onCancel = { chartVoicePartial = ""; chartMic.cancel() }, onStop = { chartMic.toggle() },
-        ) else ChartTalkRow(
-            onTalk = if (chartMic.available) ({ chartMic.toggle() }) else null,
-            onAi = { localAiPrompt = null; localAiSpoken = false; localAiOpen = true },
-            onClearAi = if (model.drawings.any { it.source == "ai" || it.id.startsWith("ai-") }) ({
-                val toDelete = model.drawings.filter { it.source == "ai" || it.id.startsWith("ai-") }
-                model.drawings = model.drawings.filterNot { it.source == "ai" || it.id.startsWith("ai-") }
-                model.touch()
-                for (d in toDelete) sharedCharts?.localDeleted(d.symbol, d.id)
-                scope.launch {
-                    for (d in toDelete) runCatching { session.client.deleteDrawing(d.id) }
-                    drawingsChanged++
+        // The row above the chart: a stopped price, what the market is doing, what is on the chart, then Talk and AI. While
+        // you talk it is the listening bar instead. None of it is drawn over the chart, where it hid the X that closes a trade.
+        // On its side a phone has no height to spare, so it shares the Sell and Buy row.
+        val shared = fullScreen && orderBarPosition == "top"
+        val largeText = LocalDensity.current.fontScale > 1.2f
+        val aboveChart: @Composable (Modifier) -> Unit = { place ->
+            if (chartMic.listening || chartMic.working) ChartVoiceBar(
+                heard = chartVoicePartial, working = chartMic.working, market = markets.label(model.symbol),
+                onCancel = { chartVoicePartial = ""; chartMic.cancel() }, onStop = { chartMic.toggle() }, modifier = place,
+            ) else ChartTalkRow(
+                onTalk = if (chartMic.available) ({ chartMic.notYet?.let(onInfo); chartMic.toggle() }) else null,
+                onAi = { localAiPrompt = null; localAiSpoken = false; localAiOpen = true },
+                modifier = place, iconsOnly = shared && largeText,
+            ) {
+                // Where the view is, is not state of its own: read again whenever the chart is touched.
+                @Suppress("UNUSED_VARIABLE") val moved = model.version
+                val d = model.spec.digits
+                // The price is on Sell and Buy; it is only repeated where they are hidden and there is no toolbar.
+                if (fullScreen && !showOrderBar) Text(
+                    (if (model.bid > 0) String.format(Locale.UK, "%.${d}f", model.bid) else "—") +
+                        (if (model.ask > 0) " / " + String.format(Locale.UK, "%.${d}f", model.ask) else ""),
+                    style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false,
+                )
+                // Say whether this price is current. Without it a feed that
+                // has stopped is indistinguishable from a market that has.
+                val ageMs = if (model.quoteMs > 0) model.nowMs - model.quoteMs else 0L
+                val bias = model.markup?.bias?.takeIf { Overlay.STRUCTURE in model.overlays }
+                val brief = bias?.let { b ->
+                    b.direction.replaceFirstChar { ch -> ch.uppercase() } +
+                        (Regex("(BOS|CHOCH|MSS)[↑↓]").find(b.summary.uppercase())?.value?.let { " · $it" } ?: "")
                 }
-                onInfo("Cleared AI lines on ${markets.label(model.symbol)}")
-            }) else null,
-        ) {
-            val d = model.spec.digits
-            // Landscape has no toolbar and no trade bar, so the price sits here.
-            if (fullScreen) Text(
-                (if (model.bid > 0) String.format(Locale.UK, "%.${d}f", model.bid) else "—") +
-                    (if (model.ask > 0) " / " + String.format(Locale.UK, "%.${d}f", model.ask) else ""),
-                style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false,
-            )
-            // Say whether this price is current. Without it a feed that
-            // has stopped is indistinguishable from a market that has.
-            val ageMs = if (model.quoteMs > 0) model.nowMs - model.quoteMs else 0L
-            val bias = model.markup?.bias?.takeIf { Overlay.STRUCTURE in model.overlays }
-            val brief = bias?.let { b ->
-                b.direction.replaceFirstChar { ch -> ch.uppercase() } +
-                    (Regex("(BOS|CHOCH|MSS)[↑↓]").find(b.summary.uppercase())?.value?.let { " · $it" } ?: "")
+                val flowShown = orderFlow.eligible && orderFlow.prefs.show
+                val pill = listOfNotNull(model.studyStatus, brief, if (flowShown) "Order flow" else null).joinToString(" · ").ifBlank { null }
+                ChartStatusRow(
+                    staleWords = if (ageMs > 60_000) "Price " + stale(ageMs) + " old" else null,
+                    pill = pill,
+                    detail = { close ->
+                        model.studyStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = WarnAmber) }
+                        bias?.let { Text(it.summary, style = MaterialTheme.typography.bodySmall) }
+                        TextButton(onClick = { close(); readOpen = true }) { Text("What the chart is showing") }
+                        if (flowShown) com.golddesk.mobile.orderflow.OrderFlowChartBar(orderFlow, onSettings = { close(); orderFlowSettingsOpen = true }, onFootprint = { close(); footprintOpen = true })
+                        TextButton(onClick = { close(); toolsTab = "View" }) { Text("Chart settings") }
+                    },
+                )
+                // Offered once the price scale is far from where it would fit itself, not after every nudge.
+                if (model.state.priceFarFromAuto) TextButton(onClick = { model.state.unlockPrice(); model.touch() }, modifier = Modifier.heightIn(min = MinTap)) {
+                    Text("Auto fit", maxLines = 1, softWrap = false)
+                }
+                ChartOnChart(model, parts, onChartRows(
+                    model, prefs, parts, activePineScripts, failedScripts, compareSymbol, compareFailed,
+                    onCompareOff = { compareSymbol = null; prefs.chartCompare = "" },
+                    saveBox = ::saveBox, turnOff = ::turnOffStudy,
+                    onSettings = { key -> studyTarget = key; toolsTab = "Studies" },
+                    onScript = onOpenPineStudio?.let { open -> { sc -> open(sc) } },
+                ), onAdd = { studyTarget = null; toolsTab = "Studies" })
+                if (model.drawings.any { it.source == "ai" || it.id.startsWith("ai-") }) TextButton(onClick = {
+                    val toDelete = model.drawings.filter { it.source == "ai" || it.id.startsWith("ai-") }
+                    model.drawings = model.drawings.filterNot { it.source == "ai" || it.id.startsWith("ai-") }
+                    model.touch()
+                    for (d in toDelete) sharedCharts?.localDeleted(d.symbol, d.id)
+                    scope.launch {
+                        for (d in toDelete) runCatching { session.client.deleteDrawing(d.id) }
+                        drawingsChanged++
+                    }
+                    onInfo("Cleared AI lines on ${markets.label(model.symbol)}")
+                }, modifier = Modifier.heightIn(min = MinTap).testTag("chart-clear-ai-lines-button")) { Text("Clear AI lines", maxLines = 1, softWrap = false) }
             }
-            val flowShown = orderFlow.eligible && orderFlow.prefs.show
-            val pill = listOfNotNull(model.studyStatus, brief, if (flowShown) "Order flow" else null).joinToString(" · ").ifBlank { null }
-            ChartStatusRow(
-                staleWords = if (ageMs > 60_000) "Price " + stale(ageMs) + " old" else null,
-                pill = pill,
-                detail = { close ->
-                    model.studyStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = WarnAmber) }
-                    bias?.let { Text(it.summary, style = MaterialTheme.typography.bodySmall) }
-                    TextButton(onClick = { close(); readOpen = true }) { Text("What the chart is showing") }
-                    if (flowShown) com.golddesk.mobile.orderflow.OrderFlowChartBar(orderFlow, onSettings = { close(); orderFlowSettingsOpen = true }, onFootprint = { close(); footprintOpen = true })
-                    TextButton(onClick = { close(); toolsTab = "View" }) { Text("Chart settings") }
-                },
-            )
         }
+        // Large text leaves no room for the listening bar's words beside Sell and Buy, so there it goes under them.
+        val beside = shared && !(largeText && (chartMic.listening || chartMic.working))
+        // Sell and Buy keep one place in this layout whatever is beside them: moved, they would forget an order on its way.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Wide enough that a price on Sell or Buy is never cut short.
+            val bar = if (!beside) 1f else if (largeText) 0.63f else 0.55f
+            Column(Modifier.weight(bar)) { if (orderBarPosition == "top") tradeBar() }
+            if (beside) aboveChart(Modifier.weight(1f - bar))
+        }
+        if (!beside) aboveChart(Modifier)
 
         ChartPanes(split, Modifier.weight(1f).fillMaxWidth(), onResize = { i, f -> split = split.resized(i, f) }) { index, paneModifier ->
             if (index != split.focus) WatchPane(
@@ -1488,51 +1516,17 @@ fun ChartScreen(
                 // Sell and Buy over the chart, bottom left, clear of the price
                 // axis and the time axis: the candles keep the screen.
                 if (orderBarPosition == "chart") Column(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, end = axisInset, bottom = 30.dp)) { tradeBar() }
-                // What is on the chart, top left.
-                Column(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(start = 6.dp, top = 4.dp, end = axisInset)) {
-                    ChartOnChart(model, parts, onChartRows(
-                        model, prefs, parts, activePineScripts, failedScripts, compareSymbol, compareFailed,
-                        onCompareOff = { compareSymbol = null; prefs.chartCompare = "" },
-                        saveBox = ::saveBox, turnOff = ::turnOffStudy,
-                        onSettings = { key -> studyTarget = key; toolsTab = "Studies" },
-                        onScript = onOpenPineStudio?.let { open -> { sc -> open(sc) } },
-                    ), onAdd = { studyTarget = null; toolsTab = "Studies" }, modifier = Modifier.padding(top = 4.dp))
-                }
-                // Scrolled back through time: one small arrow, bottom right,
+                // Scrolled back through time: one small arrow, bottom left (the trades' labels are on the right),
                 // returns to the forming candle. Following live, it is gone.
                 // Older candles load on their own as you reach the left edge.
                 val timeAxisDp = with(LocalDensity.current) { model.state.timeAxisPx.toDp() }
                 if (model.state.farFromLatest && model.crosshair == null && model.pendingEdit == null && !noPrices && model.series.size > 0) {
                     JumpToLatestButton(
                         onClick = { model.state.snapToLatest(); model.touch() },
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = axisInset, bottom = timeAxisDp + 6.dp),
+                        modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = timeAxisDp + if (orderBarPosition == "chart") 90.dp else 6.dp),
                     )
                 }
                 if (loadingOlder) HistoryLoadingEdge(Modifier.align(Alignment.TopStart).padding(bottom = timeAxisDp))
-                // The price window keeps a size you set by hand — that is the point —
-                // so this is the way back to letting it fit itself. It appears only
-                // once the view is *far* from where it would auto-fit, so a small
-                // nudge does not leave a badge sitting there. (It is also on the
-                // chart menu, top-right, whenever the scale is locked at all.)
-                if (model.state.priceFarFromAuto) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                        shape = RoundedCornerShape(14.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(end = axisInset, top = 8.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable(onClickLabel = "Auto fit price scale") { model.state.unlockPrice(); model.touch() },
-                    ) {
-                        Text(
-                            "Auto fit",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                }
                 // A level moved but not yet sent. It sits on the chart, above the bottom
                 // bar and clear of the price axis, so the candles and the new level stay
                 // visible while you decide -- which is the whole point of dragging it
@@ -1885,7 +1879,8 @@ fun ChartScreen(
                     com.golddesk.mobile.orderflow.OrderFlowLadder(
                         orderFlow,
                         onRow = { ladderPick = it },
-                        modifier = Modifier.align(Alignment.TopEnd).padding(end = axisInset, top = 56.dp),
+                        // On the left: the trades' labels and their X are on the right.
+                        modifier = Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 8.dp),
                     )
                 }
             }
@@ -2704,12 +2699,13 @@ internal fun ChartLocalAiSheet(
         runLocal(initialPrompt?.trim().orEmpty(), speakOut = spokenStart)
     }
 
-    ModalBottomSheet(onDismissRequest = { speaker.stop(); onDismiss() }) {
+    // Open in full: half open, its last lines were under the phone's own buttons.
+    ModalBottomSheet(onDismissRequest = { speaker.stop(); onDismiss() }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -3139,7 +3135,7 @@ private fun OrderBar(
             style = MaterialTheme.typography.bodySmall, color = WarnAmber, maxLines = 2, modifier = noteBack.padding(start = if (floating) 6.dp else 12.dp, end = 12.dp, bottom = 2.dp))
     }
     note?.takeIf { !compact || sending }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis, modifier = noteBack.padding(start = if (floating) 6.dp else 12.dp, end = 12.dp, bottom = 4.dp)) }
-    if (top && !floating) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+    if (top && !floating && !compact) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
 }
 
 /** Under the size: what the number is, and what a tap will do that cannot be seen from the prices. */

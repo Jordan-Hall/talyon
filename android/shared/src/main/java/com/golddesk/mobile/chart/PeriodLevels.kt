@@ -182,8 +182,7 @@ fun DrawScope.drawLevels(model: ChartModel, levels: List<DrawnLevel>, paint: Pai
         drawLine(color, Offset(0f, y), Offset(st.plotWidth, y), line.width, pathEffect = line.style.effect())
         if (line.label.isEmpty()) continue
         // Labels that would sit on top of each other: the first one wins.
-        if (!lastLabelY.isNaN() && kotlin.math.abs(lastLabelY - y) < paint.textSize * 1.4f) continue
-        lastLabelY = y
+        if (!lastLabelY.isNaN() && kotlin.math.abs(lastLabelY - y) < maxOf(paint.textSize * 1.4f, paint.textSize + 11f)) continue
         val text = "${line.label} ${"%.${digits}f".format(java.util.Locale.UK, line.price)}" + if (line.taken) " · taken" else ""
         val w = paint.measureText(text)
         val padH = 7f
@@ -191,8 +190,11 @@ fun DrawScope.drawLevels(model: ChartModel, levels: List<DrawnLevel>, paint: Pai
         val h = paint.textSize + padV * 2f
         val accentW = 3f
         val pillW = accentW + padH + w + padH
-        val left = (st.plotWidth - pillW - 6f).coerceAtLeast(4f)
+        val wanted = (st.plotWidth - pillW - 6f).coerceAtLeast(4f)
         val top = y - h / 2f
+        // A trade's stop, target and entry labels win: this one moves left of them, or is not drawn.
+        val left = (model.labels.fit("level", LabelBox(wanted, top, wanted + pillW, top + h)) ?: continue).left
+        lastLabelY = y
         // Sleek dark translucent tag with a coloured left accent bar + hairline border
         // instead of a harsh solid yellow/orange slab.
         val pillBg = Color(0xD910141C)

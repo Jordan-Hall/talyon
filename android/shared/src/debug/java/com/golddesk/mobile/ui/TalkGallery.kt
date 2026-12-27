@@ -18,12 +18,12 @@ internal fun TalkGallery(state: String, asked: String?) {
     Column { if (state == "listening" || state == "heard" || state == "working") ChartVoiceBar(
         heard = if (state == "heard") "where would you put support and resistance on bitcoin for the rest of today" else "",
         working = state == "working", market = "BTCUSD", onCancel = {}, onStop = {},
-    ) else ChartTalkRow(onTalk = {}, onAi = {}, onClearAi = {}) { ChartStatusRow(staleWords = "Price 12h old", pill = null) }
+    ) else ChartTalkRow(onTalk = {}, onAi = {}) {
+        ChartStatusRow(staleWords = "Price 12h old", pill = null)
+        OnChartList(emptyList(), open = false, onOpen = {}, onAdd = {})
+    }
     Box(Modifier.weight(1f)) {
         ChartGallery(script = false, handles = null)
-        Column(Modifier.fillMaxWidth().padding(start = 6.dp, top = 4.dp, end = 76.dp)) {
-            OnChartList(emptyList(), open = false, onOpen = {}, onAdd = {}, modifier = Modifier.padding(top = 4.dp))
-        }
         if (state == "sheet") {
             val now = System.currentTimeMillis() / 1000L / 900L * 900L
             val bars = (0 until 120).map { i ->
