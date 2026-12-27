@@ -7,7 +7,7 @@
 //! missing, a few sums, and a check on what the model says before anyone sees it.
 
 mod read;
-pub use read::read_plain;
+pub use read::{read_plain, side_said};
 
 use crate::ask::{self, Question};
 use crate::model::Bar;
@@ -81,6 +81,9 @@ pub struct Form {
     pub unsure: Vec<String>,
     /// Read, and in the message, but not surely right. Shown back for one tap.
     pub check: Vec<String>,
+    /// Set once the figures were held against what the person typed or said.
+    #[serde(skip)]
+    pub typed: bool,
     /// The figures as a model writes them, beside "kind". [`Form::settle`] moves them to `n`.
     #[serde(flatten)]
     pub more: BTreeMap<String, serde_json::Value>,
@@ -183,6 +186,25 @@ impl Form {
         w.extend(self.parts.iter().map(|p| format!("{} closed at {}", p.pct.map_or("the rest".into(), |x| format!("{x}%")), p.price.unwrap_or(0.0))));
         w.join("; ")
     }
+    /// What was read, in one short line: "Short, 2.8 lots, opened Tuesday, 6 days."
+    fn brief(&self) -> String {
+        const ORDER: [(&str, &str, &str); 30] = [
+            ("equity", "account $", ""), ("balance", "balance $", ""), ("start", "started at $", ""), ("peak", "highest $", ""), ("day_open", "opened today at $", ""), ("total_pct", "overall limit ", "%"), ("day_pct", "daily limit ", "%"), ("open_loss", "open trades can lose $", ""),
+            ("lots", "", " lots"), ("entry", "in at ", ""), ("stop", "stop ", ""), ("price", "at ", ""), ("stop_pips", "stop ", " pips"), ("risk_pct", "risk ", "%"), ("spread_pips", "spread ", " pips"), ("pip_value", "$", " a pip a lot"), ("rate", "rate ", ""), ("commission", "commission $", " a lot"),
+            ("step", "steps of ", ""), ("min_lots", "at least ", " lots"), ("max_lots", "at most ", " lots"), ("days", "", " days"), ("long_rate", "long swap ", ""), ("short_rate", "short swap ", ""), ("contract", "", " ounces a lot"), ("leverage", "leverage 1:", ""), ("level_pct", "closed at ", "% margin"),
+            ("age", "price ", " seconds old"), ("max_age", "limit ", " seconds"), ("max_diff_pct", "at most ", "% apart"),
+        ];
+        let mut w: Vec<String> = self.side.iter().filter(|_| !self.unsure.iter().any(|u| u.contains("long or short"))).map(|s| if s == "buy" { "long".into() } else { "short".to_string() }).collect();
+        w.extend(ORDER.iter().filter_map(|(k, a, b)| self.get(k).map(|v| format!("{a}{v}{b}"))));
+        w.extend(self.get("feed_a").zip(self.get("feed_b")).map(|(a, b)| format!("prices {a} and {b}")));
+        w.extend(self.day.iter().map(|d| format!("opened {}{}", d[..1].to_uppercase(), &d[1..])));
+        for r in &self.rules {
+            let name = r.metric.replace("_pct", " %").replace('_', " ");
+            w.push(if r.metric == "has_stop" { "every trade needs a stop".into() } else { format!("{name} {}, your limit {}", r.now.map_or("not said".into(), |v| v.to_string()), r.limit) });
+        }
+        w.extend(self.parts.iter().map(|p| format!("{} out at {}", p.pct.map_or("the rest".into(), |x| format!("{x}%")), p.price.unwrap_or(0.0))));
+        if w.is_empty() { String::new() } else { format!("I read: {}.", w.join(", ")) }
+    }
     fn get(&self, k: &str) -> Option<f64> {
         self.n.get(k).copied().flatten().filter(|v| v.is_finite())
     }
@@ -195,6 +217,14 @@ impl Form {
     /// Takes out every number that is not in what the person typed, so a model can't make one up.
     pub fn keep_only_numbers_in(&mut self, typed: &str) {
         self.settle();
+        self.typed = true;
+        // The side is the person's word, never the model's.
+        if matches!(self.kind.as_str(), "swap" | "partial") {
+            let said = side_said(typed);
+            if said.is_none() || self.side.as_deref() != said {
+                self.unsure.push("whether you are long or short".into());
+            }
+        }
         let said = numbers_in(typed);
         let mut unsure = vec![];
         let mut known = |v: &mut Option<f64>, what: &str| {
@@ -295,6 +325,13 @@ pub fn decide(form: &Form, question: Option<(&Question, &[Bar])>) -> Decision {
     if !form.check.is_empty() && !matches!(d.verdict, Verdict::Missing | Verdict::NotCoded) {
         let sentence = format!("I read this as: {}. Is that right?", form.words());
         d = Decision { verdict: Verdict::Confirm, kind, numbers: BTreeMap::new(), missing: vec![], sentence, after_tap: Some(Box::new(d)) };
+    }
+    // What was read comes first, so a wrong reading is seen or heard at once.
+    if form.typed && d.verdict != Verdict::Confirm {
+        let read = form.brief();
+        if !read.is_empty() {
+            d.sentence = format!("{read} {}", d.sentence);
+        }
     }
     match question.and_then(|(q, _)| q.held.as_deref()) {
         Some(held) if matches!(d.kind, "size" | "rules") && d.verdict != Verdict::Block => Decision {
@@ -845,6 +882,41 @@ mod tests {
         for t in ["I have 5000 and risk 1, stop 20, how many lots", "Stop is 20 pips, or a stop of 30 pips. $10 a pip a lot, 1% risk, $900 account. Lots?", "Max 3 trades a day. I've had 2. Can I trade?", "What do you think of gold?"] {
             assert!(read_plain(t).is_none(), "{t}");
         }
+    }
+
+    #[test]
+    fn the_side_is_the_persons_word_and_a_doubt_about_it_is_asked() {
+        for (t, want) in [
+            ("i was lonng 2.96 ltos, opened friiday. logn swap $-4.13 a lot, shorrt $-0.7", Some("buy")),
+            ("I held 2.8 lots short from Tuesday. Swap is -9.29 long and -0.91 short", Some("sell")),
+            ("I bought at 1.2 and sold off half at 1.3", Some("buy")),
+            ("went shirt at 1.2, long swap 1, short swap 2", None),
+            ("I sodl EURUSD at 1.1", Some("sell")),
+            ("gold is cold and all is well", None),
+            ("long swap -4, short swap 1, 2 lots", None),
+        ] {
+            assert_eq!(side_said(t), want, "{t}");
+        }
+        let mut f = form(serde_json::json!({"kind": "swap", "side": "short", "lots": 2.96, "long_rate": -4.13, "short_rate": -0.7, "days": 4, "day": "Friday"}));
+        f.keep_only_numbers_in("i was lonng 2.96 ltos, opened friiday, closed 4 dys latre on tuesday. logn swap $-4.13 a lot a night, shorrt $-0.7, triple on wednesday");
+        let d = decide(&f, None);
+        assert_eq!((d.verdict, d.missing), (Verdict::Missing, vec!["whether you are long or short".to_string()]));
+        // Left out, the side is asked for too.
+        let mut f = form(serde_json::json!({"kind": "swap", "side": "long", "lots": 2, "long_rate": -4, "short_rate": 1, "days": 1, "day": "Friday"}));
+        f.keep_only_numbers_in("2 lots, long swap -4, short swap 1, opened Friday, 1 day");
+        assert_eq!(decide(&f, None).verdict, Verdict::Missing);
+    }
+
+    #[test]
+    fn every_typed_answer_starts_with_what_was_read() {
+        let t = "I risk 1%, my account is $5,000, stop 20 pips, $10 a pip a lot. Size?";
+        let mut f = form(serde_json::json!({"kind": "size", "equity": 5000, "risk_pct": 1, "stop_pips": 20, "pip_value": 10}));
+        f.keep_only_numbers_in(t);
+        let d = decide(&f, None);
+        assert!(d.sentence.starts_with("I read: account $5000, stop 20 pips, risk 1%, $10 a pip a lot. The most you may use is 0.25 lots."), "{}", d.sentence);
+        let mut f = form(serde_json::json!({"kind": "size", "equity": 5000, "risk_pct": 1, "pip_value": 10}));
+        f.keep_only_numbers_in("I risk 1%, my account is $5,000, $10 a pip a lot. Size?");
+        assert!(decide(&f, None).sentence.starts_with("I read: account $5000, risk 1%, $10 a pip a lot. Before I answer"));
     }
 
     #[test]

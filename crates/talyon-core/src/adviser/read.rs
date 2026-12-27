@@ -27,7 +27,7 @@ const KEYS: [&str; 46] = [
 ];
 
 /// Whether two words differ by one slip: a letter missing, doubled, or two swapped.
-fn slip(a: &str, b: &str) -> bool {
+pub(super) fn slip(a: &str, b: &str) -> bool {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let i = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
     if a.len() == b.len() {
@@ -376,4 +376,53 @@ fn partial(t: &[Tok]) -> Option<Form> {
     set(&mut f, "entry", entry?)?;
     let ends = f.parts.last().is_some_and(|p| p.pct.is_none()) && f.parts.iter().filter(|p| p.pct.is_none()).count() == 1;
     (pct.is_none() && ends && f.n.len() == 2).then_some(f)
+}
+
+/// Which way the trade goes, from the person's own words. A word within one slip of long, short,
+/// buy or sell counts. When both sides are named ("long swap -4, short 1"), only a word that
+/// belongs to the trade decides: by its size, or after "I was", "I went". `None` when it is not
+/// plain, and then the person is asked: everything after a wrong side looks right.
+pub fn side_said(text: &str) -> Option<&'static str> {
+    // Real words one letter away from a side.
+    const NOT: [&str; 26] = [
+        "well", "tell", "cell", "fell", "bell", "hell", "yell", "hold", "told", "cold", "gold", "bold", "fold", "loan", "along", "lung", "song", "shot", "sort", "shirt", "shore", "lots", "stop", "solid", "brought", "thought",
+    ];
+    let which = |w: &str| -> Option<&'static str> {
+        const BUY: [&str; 6] = ["long", "longs", "buy", "bought", "buying", "buys"];
+        const SELL: [&str; 7] = ["short", "shorts", "sell", "sold", "selling", "sells", "shorted"];
+        let near = |k: &&str| w == *k || (k.len() >= 4 && w.len() >= 4 && !NOT.contains(&w) && one_off(w, k));
+        match (BUY.iter().any(|k| near(&k)), SELL.iter().any(|k| near(&k))) {
+            (true, false) => Some("buy"),
+            (false, true) => Some("sell"),
+            _ => None,
+        }
+    };
+    let t: Vec<Tok> = tokens(text);
+    let all: Vec<(usize, &'static str)> = t
+        .iter()
+        .enumerate()
+        // "Sold off 40%" closes a trade; it does not say which way it went.
+        .filter(|(i, _)| !t.get(i + 1).is_some_and(|x| x.w == "off" || x.w == "out"))
+        .filter_map(|(i, x)| Some((i, which(&x.w)?)))
+        .collect();
+    let one = |v: &[(usize, &'static str)]| v.first().filter(|f| v.iter().all(|x| x.1 == f.1)).map(|f| f.1);
+    if let Some(s) = one(&all) {
+        return Some(s);
+    }
+    let word = |i: usize| t.get(i).map_or("", |x| x.w.as_str());
+    let size_at = |i: usize| t.get(i).is_some_and(|x| x.n.is_some() && !x.money) && word(i + 1) == "lots";
+    let own: Vec<(usize, &'static str)> = all
+        .into_iter()
+        .filter(|(i, _)| {
+            let i = *i;
+            // "Long swap -4" is a rate, whatever stands before it.
+            !matches!(word(i + 1), "swap" | "swaps" | "rate" | "rates") && ((i >= 2 && size_at(i - 2)) || size_at(i + 1) || (i >= 1 && matches!(word(i - 1), "was" | "went" | "am" | "i'm" | "im" | "position" | "in" | "i" | "had")))
+        })
+        .collect();
+    one(&own)
+}
+
+/// One letter wrong, missing, doubled or swapped.
+fn one_off(a: &str, b: &str) -> bool {
+    slip(a, b) || (a.chars().count() == b.chars().count() && a.chars().zip(b.chars()).filter(|(x, y)| x != y).count() == 1)
 }
