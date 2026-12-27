@@ -58,6 +58,7 @@ pub mod edge_ai;
 pub mod nexus_router;
 pub mod nexus_v9_use;
 pub mod evidence;
+pub mod adviser;
 pub mod ask;
 pub use talyon_ai::{
     nexus_exit, nexus_fast, nexus_kernel, nexus_v9, non_decision_ai, portfolio_risk, trade_lm,
