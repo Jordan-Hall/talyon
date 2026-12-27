@@ -279,7 +279,9 @@ fn room(f: &Form) -> Result<Decision, Vec<String>> {
         balance: now, equity: now, day_start_equity: day, high_water_mark: peak, day_end_high: peak,
         open_risk_cash: f.get("open_loss").unwrap_or(0.0), utc_hour: 12, nearest_news_abs_secs: None,
     };
-    let left = talyon_propguard::evaluate_pre_trade(&rules, &health, 0.0).max_safe_risk_cash;
+    // The guard's own floor. Its pre-trade room leaves today's profit out, which is safe for an
+    // order but is not the answer to "how much is left".
+    let left = talyon_propguard::evaluate_status(&rules, &health).floor.map_or(0.0, |floor| now - floor - health.open_risk_cash);
     let left = (left * 100.0 + 1e-6).floor() / 100.0;
     Ok(if left <= 0.0 {
         done(Verdict::Block, "room", &[("room", 0.0)], "There is no room for another trade: a limit would be reached if the stops are hit.".into())
@@ -483,9 +485,19 @@ fn spoken_number(c: &[char], at: usize) -> (usize, Option<f64>) {
         if n == "point" {
             let (mut s, mut to) = (String::new(), j);
             while let Some((k, x)) = next(to) {
-                let Some(v) = digit(&x).or_else(|| value(&x).filter(|v| *v >= 10.0 && *v < 100.0)) else { break };
+                // "Point four five" is digit by digit, "point forty-five" is one figure. After single
+                // digits a "twenty" begins the next number.
+                let tens = value(&x).filter(|v| *v >= 10.0 && *v < 100.0 && s.is_empty());
+                let Some(v) = digit(&x).or(tens) else { break };
                 s.push_str(&format!("{v}"));
                 to = k;
+                if let Some(t) = tens {
+                    if let Some((k, d)) = next(to).and_then(|(k, x)| Some((k, digit(&x)?))).filter(|(_, d)| t >= 20.0 && *d >= 1.0) {
+                        s = format!("{}", t + d);
+                        to = k;
+                    }
+                    break;
+                }
             }
             if let Ok(f) = format!("0.{s}").parse::<f64>() {
                 if !s.is_empty() {
@@ -655,6 +667,12 @@ mod tests {
     }
 
     #[test]
+    fn todays_profit_is_room_too() {
+        let d = decide(&form(serde_json::json!({"kind": "room", "n": {"start": 10000, "total_pct": 10, "day_pct": 5, "peak": 10000, "day_open": 10000, "equity": 10200, "open_loss": 50}})), None);
+        assert_eq!(d.numbers["room"], 650.0);
+    }
+
+    #[test]
     fn a_number_the_person_did_not_type_is_dropped() {
         let mut f = form(serde_json::json!({"kind": "size", "n": {"equity": 5000, "risk_pct": 1, "stop_pips": 20, "pip_value": 10}}));
         f.keep_only_numbers_in("I have $5,000, a 20 pip stop and a lot is $10 a pip. How big?");
@@ -676,6 +694,8 @@ mod tests {
         one("thirty-five pips", 35.0);
         one("seventeen thousand", 17000.0);
         one("one point twenty five", 1.25);
+        assert_eq!(numbers_in("at one point one three six six twenty five percent"), [1.1366, 25.0]);
+        assert_eq!(numbers_in("one point oh four seven ten percent"), [1.047, 10.0]);
         assert_eq!(numbers_in("two trades and three losses, one of twenty"), [2.0, 3.0, 1.0, 20.0]);
     }
 
