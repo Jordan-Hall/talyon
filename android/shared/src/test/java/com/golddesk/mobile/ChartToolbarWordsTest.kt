@@ -130,9 +130,8 @@ class ChartToolbarWordsTest {
     fun sizeMenuOffersOnlyWhatTheBrokerAccepts() {
         assertEquals(listOf(0.1, 0.2, 0.5, 1.0), sizePresets("lots", 0.1, 1.0))
         val d = QuickTradeDefaults(mode = "lots", lots = 0.01)
-        assertEquals(0.07, withSize(d, 0.0712, 0.01, 0.01, 100.0).lots, 1e-9)
-        assertEquals(0.01, withSize(d, 0.0001, 0.01, 0.01, 100.0).lots, 1e-9)
-        assertEquals(1.5, withSize(d.copy(mode = "percent"), 1.5, 0.01, 0.01, 100.0).riskPct, 1e-9)
+        assertEquals(0.07, withSize(d, 0.07).lots, 1e-9)
+        assertEquals(1.5, withSize(d.copy(mode = "percent"), 1.5).riskPct, 1e-9)
     }
 
     @Test

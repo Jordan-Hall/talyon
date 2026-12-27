@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.golddesk.mobile.data.CoreCommands
 import com.golddesk.mobile.data.CoreSession
 import com.golddesk.mobile.data.CoreSpec
+import com.golddesk.mobile.data.OrderSize
 import com.golddesk.mobile.data.TypedNumber
 import com.golddesk.mobile.data.MarketCatalog
 import com.golddesk.mobile.data.TicketRuleLine
@@ -78,6 +79,10 @@ private const val MINUS = "\u2212"
  * for [OrderTicketScreen]. Uses `CoreSpec` so Gold, Forex, Indices, and Crypto size identically.
  */
 object OrderTicketMath {
+
+    /** The slider ends here, and nothing saved or preset goes past it. */
+    const val MOST_RISK_PCT = 5.0
+    const val LEAST_RISK_PCT = 0.05
 
     enum class SizingMode { RISK_PCT, RISK_PCT_BALANCE, RISK_CASH, FIXED_LOTS }
 
@@ -110,6 +115,8 @@ object OrderTicketMath {
         val validStop: Boolean,
         val validTarget: Boolean,
         val error: String?,
+        /** What is wrong with the size alone, for under its box. */
+        val sizeProblem: String? = null,
     )
 
     fun roundVolume(raw: Double, spec: CoreSpec): Double {
@@ -142,6 +149,9 @@ object OrderTicketMath {
         /** The trader's rule that asks for a stop on this market, if they have one. */
         stopRule: String? = null,
         splitEntry: Boolean = false,
+        currency: String = "",
+        /** Why the saved size is not used, when it is not. */
+        lotsCleared: String? = null,
     ): Plan {
         val entry = when (orderKind) {
             "market" -> if (isBuy) ask else bid
@@ -167,19 +177,28 @@ object OrderTicketMath {
         val rawLots = when (sizingMode) {
             SizingMode.FIXED_LOTS -> fixedLotsInput
             SizingMode.RISK_PCT -> {
-                val targetRisk = equity * (riskPctInput.coerceIn(0.05, 25.0) / 100.0)
-                if (cashPerLotAtSl > 0.0) targetRisk / cashPerLotAtSl else spec.volumeMin
+                val targetRisk = equity * (riskPctInput / 100.0)
+                if (cashPerLotAtSl > 0.0) targetRisk / cashPerLotAtSl else 0.0
             }
             SizingMode.RISK_PCT_BALANCE -> {
                 val base = if (balance > 0.0) balance else equity
-                val targetRisk = base * (riskPctInput.coerceIn(0.05, 25.0) / 100.0)
-                if (cashPerLotAtSl > 0.0) targetRisk / cashPerLotAtSl else spec.volumeMin
+                val targetRisk = base * (riskPctInput / 100.0)
+                if (cashPerLotAtSl > 0.0) targetRisk / cashPerLotAtSl else 0.0
             }
             SizingMode.RISK_CASH -> {
-                if (cashPerLotAtSl > 0.0) riskCashInput.coerceAtLeast(0.0) / cashPerLotAtSl else spec.volumeMin
+                if (cashPerLotAtSl > 0.0) riskCashInput.coerceAtLeast(0.0) / cashPerLotAtSl else 0.0
             }
         }
-        val lots = roundVolume(rawLots, spec)
+        // Refused as it was set, never moved into the market's range: a price typed as lots would become the largest order there is.
+        val byPercent = sizingMode == SizingMode.RISK_PCT || sizingMode == SizingMode.RISK_PCT_BALANCE
+        val sized = when {
+            sizingMode == SizingMode.FIXED_LOTS -> OrderSize.ByRisk(rawLots, lotsCleared ?: OrderSize.problem(rawLots, spec))
+            byPercent && riskPctInput > MOST_RISK_PCT -> OrderSize.ByRisk(0.0, "The most you can risk here is ${com.golddesk.mobile.trading.TradeMath.format(MOST_RISK_PCT)}%")
+            byPercent && !(riskPctInput >= LEAST_RISK_PCT) -> OrderSize.ByRisk(0.0, "The least you can risk here is ${com.golddesk.mobile.trading.TradeMath.format(LEAST_RISK_PCT)}%")
+            sizingMode == SizingMode.RISK_CASH && !(riskCashInput > 0.0) -> OrderSize.ByRisk(0.0, "Enter how much to risk")
+            else -> OrderSize.byRisk(rawLots, spec, cashPerLotAtSl, currency)
+        }
+        val lots = if (sized.problem == null) OrderSize.exact(sized.lots) else 0.0
 
         val riskCash = cashPerLotAtSl * lots
         val rewardCash = if (tpDist > 0.0) (tpDist / tickSize) * tickValue * lots else 0.0
@@ -225,6 +244,8 @@ object OrderTicketMath {
             sl != 0.0 && !validStop -> if (isBuy) "Stop must sit below entry" else "Stop must sit above entry"
             !validTarget -> if (isBuy) "Target must sit above entry" else "Target must sit below entry"
             !moneyKnown && sizingMode != SizingMode.FIXED_LOTS -> "Waiting for this market's details from the broker: use fixed lots"
+            sized.problem != null -> sized.problem
+            splitTarget && !OrderSize.limitsKnown(spec) -> "Waiting for this market's details from the broker: turn the split off"
             splitTarget && !canSplit -> "Too small to split: each half must be at least ${spec.volumeMin} lots"
             moneyKnown && estMargin > freeMargin && freeMargin > 0.0 -> "Not enough free margin for $lots lots"
             else -> null
@@ -250,6 +271,7 @@ object OrderTicketMath {
             validStop = validStop,
             validTarget = validTarget,
             error = err,
+            sizeProblem = sized.problem,
         )
     }
 
@@ -291,7 +313,7 @@ fun OrderTicketScreen(
     val scope = rememberCoroutineScope()
     val state = session.state
     val tick = session.quotes[symbol] ?: state?.quotes?.get(symbol)
-    val spec = state?.specs?.get(symbol) ?: CoreSpec(symbol = symbol, tickValue = 0.0)
+    val spec = state?.specs?.get(symbol) ?: OrderSize.undescribed(symbol)
     val digits = spec.digits.coerceIn(0, 6)
     // The account's own currency; blank until the broker has said, never a guess.
     val currency = state?.currency.orEmpty()
@@ -304,9 +326,13 @@ fun OrderTicketScreen(
         "cash" -> OrderTicketMath.SizingMode.RISK_CASH
         else -> OrderTicketMath.SizingMode.FIXED_LOTS
     }) }
-    var riskPct by remember { mutableDoubleStateOf((if (sizing.mode == "percent") sizing.riskPct else defaultRiskPct).coerceIn(0.1, 5.0)) }
+    var riskPct by remember { mutableDoubleStateOf((if (sizing.mode == "percent") sizing.riskPct else defaultRiskPct)) }
     var riskCashText by remember { mutableStateOf(com.golddesk.mobile.trading.TradeMath.format(sizing.riskCash)) }
-    var lotsText by remember { mutableStateOf(com.golddesk.mobile.trading.TradeMath.format(sizing.lots.coerceAtLeast(spec.volumeMin))) }
+    var lotsText by remember { mutableStateOf(com.golddesk.mobile.trading.TradeMath.format(sizing.lots)) }
+    // Where the size in the box came from: the trader just now, or saved (and a preset is kept too), which may be what the old typing fault left.
+    var lotsSet by remember { mutableStateOf(sizing.lotsSet) }
+    var lotsPreset by remember { mutableStateOf(false) }
+    val lotsWere = OrderSize.typed(lotsText).takeIf { !lotsSet && (if (lotsPreset) OrderSize.isMost(it, spec) else OrderSize.mayBeSpoiled(it, state?.specs?.get(symbol))) } ?: 0.0
     var entryText by remember { mutableStateOf("") }
     var slText by remember { mutableStateOf("") }
     var tpText by remember { mutableStateOf("") }
@@ -337,7 +363,7 @@ fun OrderTicketScreen(
 
     val plan = remember(
         isBuy, orderKind, bid, ask, entryText, slText, tpText,
-        sizingMode, riskPct, riskCashText, lotsText, state?.equity, state?.marginFree, spec, splitTarget, stopRule, splitEntryZone,
+        sizingMode, riskPct, riskCashText, lotsText, state?.equity, state?.marginFree, spec, splitTarget, stopRule, splitEntryZone, lotsWere,
     ) {
         OrderTicketMath.calculate(
             isBuy = isBuy,
@@ -350,7 +376,7 @@ fun OrderTicketScreen(
             sizingMode = sizingMode,
             riskPctInput = riskPct,
             riskCashInput = TypedNumber.read(riskCashText) ?: 0.0,
-            fixedLotsInput = TypedNumber.read(lotsText)?.takeIf { it > 0 } ?: spec.volumeMin,
+            fixedLotsInput = OrderSize.typed(lotsText),
             equity = state?.equity ?: 0.0,
             freeMargin = state?.marginFree ?: 0.0,
             spec = spec,
@@ -358,6 +384,8 @@ fun OrderTicketScreen(
             balance = state?.balance?.takeIf { it > 0.0 } ?: (state?.equity ?: 0.0),
             stopRule = stopRule,
             splitEntry = orderKind != "market" && splitEntryZone,
+            currency = currency,
+            lotsCleared = if (lotsWere > 0) OrderSize.spoiledWords(lotsWere, spec) else null,
         )
     }
 
@@ -397,8 +425,8 @@ fun OrderTicketScreen(
             val modeDto = when (sizingMode) {
                 OrderTicketMath.SizingMode.RISK_PCT -> com.golddesk.mobile.data.SizeModeDto("risk_pct_equity", riskPct)
                 OrderTicketMath.SizingMode.RISK_PCT_BALANCE -> com.golddesk.mobile.data.SizeModeDto("risk_pct_balance", riskPct)
-                OrderTicketMath.SizingMode.RISK_CASH -> com.golddesk.mobile.data.SizeModeDto("fixed_cash", riskCashText.toDoubleOrNull() ?: 50.0)
-                OrderTicketMath.SizingMode.FIXED_LOTS -> com.golddesk.mobile.data.SizeModeDto("fixed_lots", lotsText.toDoubleOrNull() ?: spec.volumeMin)
+                OrderTicketMath.SizingMode.RISK_CASH -> com.golddesk.mobile.data.SizeModeDto("fixed_cash", TypedNumber.read(riskCashText) ?: 0.0)
+                OrderTicketMath.SizingMode.FIXED_LOTS -> com.golddesk.mobile.data.SizeModeDto("fixed_lots", plan.lots)
             }
             val tps = if (plan.targetPrice > 0.0) listOf(plan.targetPrice to 100.0) else emptyList()
             runCatching {
@@ -506,7 +534,7 @@ fun OrderTicketScreen(
                                     when (atm.sizingMode) {
                                         "risk_pct" -> {
                                             sizingMode = OrderTicketMath.SizingMode.RISK_PCT
-                                            riskPct = atm.sizingValue.coerceIn(0.25, 5.0)
+                                            riskPct = atm.sizingValue
                                         }
                                         "risk_cash" -> {
                                             sizingMode = OrderTicketMath.SizingMode.RISK_CASH
@@ -514,7 +542,7 @@ fun OrderTicketScreen(
                                         }
                                         "fixed_lots" -> {
                                             sizingMode = OrderTicketMath.SizingMode.FIXED_LOTS
-                                            lotsText = String.format(Locale.UK, "%.2f", atm.sizingValue)
+                                            lotsText = com.golddesk.mobile.trading.TradeMath.format(atm.sizingValue); lotsSet = false; lotsPreset = true
                                         }
                                     }
                                     splitTarget = atm.usesSplitTarget
@@ -555,7 +583,7 @@ fun OrderTicketScreen(
                                     }
                                     "fixed_lots" -> {
                                         sizingMode = OrderTicketMath.SizingMode.FIXED_LOTS
-                                        lotsText = String.format(Locale.UK, "%.2f", preset.sizeMode.value)
+                                        lotsText = com.golddesk.mobile.trading.TradeMath.format(preset.sizeMode.value); lotsSet = false; lotsPreset = true
                                     }
                                 }
                                 cancelIfTp1Hit = preset.cancelPendingIfTp1Hit
@@ -712,7 +740,7 @@ fun OrderTicketScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Position size", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "${String.format(Locale.UK, "%.2f", plan.lots)} lots",
+                            if (plan.lots > 0.0) OrderSize.words(plan.lots) else "No size yet",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
@@ -754,6 +782,8 @@ fun OrderTicketScreen(
                                 value = riskCashText,
                                 onValueChange = { riskCashText = it; resetConfirm() },
                                 label = { Text(if (currency.isBlank()) "Maximum loss" else "Maximum loss ($currency)") },
+                                isError = plan.sizeProblem != null,
+                                supportingText = plan.sizeProblem?.let { { Text("$it.") } },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.fillMaxWidth(),
@@ -761,9 +791,11 @@ fun OrderTicketScreen(
                         }
                         OrderTicketMath.SizingMode.FIXED_LOTS -> {
                             OutlinedTextField(
-                                value = lotsText,
-                                onValueChange = { lotsText = it; resetConfirm() },
+                                value = if (lotsWere > 0) "" else lotsText,
+                                onValueChange = { lotsText = it; lotsSet = true; resetConfirm() },
                                 label = { Text("Volume (lots)") },
+                                isError = plan.sizeProblem != null,
+                                supportingText = plan.sizeProblem?.let { { Text("$it.") } },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.fillMaxWidth(),
@@ -899,6 +931,7 @@ fun OrderTicketScreen(
             plan.error?.let { err ->
                 Text("▲ $err", style = MaterialTheme.typography.bodySmall, color = LossRed)
             }
+            if (plan.error == null && !OrderSize.limitsKnown(spec)) Text(OrderSize.NOT_KNOWN, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         // Sticky bottom action bar with safe 2-step confirmation (never accidental 1-tap)
@@ -916,14 +949,14 @@ fun OrderTicketScreen(
                         color = if (plan.validStop) LossRed else MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        if (plan.rewardCash > 0) "Target ▲ +${formatTicketMoney(plan.rewardCash, currency)}" else "${String.format(Locale.UK, "%.2f", plan.lots)} lots",
+                        if (plan.rewardCash > 0) "Target ▲ +${formatTicketMoney(plan.rewardCash, currency)}" else if (plan.lots > 0.0) OrderSize.words(plan.lots) else "",
                         style = MaterialTheme.typography.labelMedium,
                         color = if (plan.rewardCash > 0) ProfitGreen else MaterialTheme.colorScheme.onSurface,
                     )
                 }
 
                 val canAct = armed && session.connected && plan.error == null && !submitting && plan.lots > 0.0
-                val actionLabel = "${if (isBuy) "Buy" else "Sell"} ${String.format(Locale.UK, "%.2f", plan.lots)} $symbol at ${fmtP(plan.entryPrice)}"
+                val actionLabel = "${if (isBuy) "Buy" else "Sell"} ${if (plan.lots > 0.0) com.golddesk.mobile.trading.TradeMath.format(plan.lots) + " " else ""}$symbol at ${fmtP(plan.entryPrice)}"
 
                 if (!confirming) {
                     Button(

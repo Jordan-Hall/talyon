@@ -549,15 +549,8 @@ class Prefs(context: Context) {
         set(value) = prefs.edit().putString(KEY_QUICK_LOTS, value.toString()).apply()
 
     fun quickTrade(symbol: String): QuickTradeDefaults {
-        val prefix = "quick_trade_${symbol}_"
         val fallback = if (symbol == "GLOBAL") QuickTradeDefaults(lots = quickLots, riskPct = riskPct) else quickTrade("GLOBAL")
-        fun number(key: String, fallback: Double) = prefs.getString(prefix + key, null)?.toDoubleOrNull() ?: fallback
-        return QuickTradeDefaults(
-            mode = prefs.getString(prefix + "mode", fallback.mode).orEmpty(),
-            lots = number("lots", fallback.lots), riskPct = number("risk_pct", fallback.riskPct), riskCash = number("risk_cash", fallback.riskCash),
-            distanceUnit = prefs.getString(prefix + "unit", fallback.distanceUnit).orEmpty(),
-            stopDistance = number("sl", fallback.stopDistance), targetDistance = number("tp", fallback.targetDistance),
-        )
+        return QuickTradeStore.read(prefs, symbol, fallback)
     }
 
     /**
@@ -625,20 +618,12 @@ class Prefs(context: Context) {
 
     fun hasQuickTradeOverride(symbol: String): Boolean = prefs.contains("quick_trade_${symbol}_mode")
 
-    fun clearQuickTradeOverride(symbol: String) {
-        val edit = prefs.edit()
-        for (key in listOf("mode", "unit", "lots", "risk_pct", "risk_cash", "sl", "tp")) edit.remove("quick_trade_${symbol}_$key")
-        edit.apply()
-    }
+    fun clearQuickTradeOverride(symbol: String) = QuickTradeStore.clear(prefs, symbol)
 
-    fun saveQuickTrade(symbol: String, value: QuickTradeDefaults) {
-        require(value.valid)
-        val prefix = "quick_trade_${symbol}_"
-        prefs.edit().putString(prefix + "mode", value.mode).putString(prefix + "unit", value.distanceUnit)
-            .putString(prefix + "lots", value.lots.toString()).putString(prefix + "risk_pct", value.riskPct.toString())
-            .putString(prefix + "risk_cash", value.riskCash.toString()).putString(prefix + "sl", value.stopDistance.toString())
-            .putString(prefix + "tp", value.targetDistance.toString()).apply()
-    }
+    fun saveQuickTrade(symbol: String, value: QuickTradeDefaults) = QuickTradeStore.save(prefs, symbol, value)
+
+    fun mostSizeOk(symbol: String, lots: Double): Boolean = QuickTradeStore.mostOk(prefs, symbol, lots)
+    fun allowMostSize(symbol: String, lots: Double) = QuickTradeStore.allowMost(prefs, symbol, lots)
 
     /** How much of the chart each sub-pane takes, as dragged by the divider. */
     var subChartFraction: Float

@@ -22,7 +22,7 @@ internal class MemoryPrefs : SharedPreferences {
     override fun getInt(k: String?, d: Int) = d
     override fun getLong(k: String?, d: Long) = d
     override fun getFloat(k: String?, d: Float) = d
-    override fun getBoolean(k: String?, d: Boolean) = d
+    override fun getBoolean(k: String?, d: Boolean) = held[k] as? Boolean ?: d
     override fun contains(k: String?) = k in held
     override fun registerOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
     override fun unregisterOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
@@ -32,7 +32,7 @@ internal class MemoryPrefs : SharedPreferences {
         override fun putInt(k: String, v: Int) = this
         override fun putLong(k: String, v: Long) = this
         override fun putFloat(k: String, v: Float) = this
-        override fun putBoolean(k: String, v: Boolean) = this
+        override fun putBoolean(k: String, v: Boolean) = also { held[k] = v }
         override fun remove(k: String) = also { held.remove(k) }
         override fun clear() = also { held.clear() }
         override fun commit() = true

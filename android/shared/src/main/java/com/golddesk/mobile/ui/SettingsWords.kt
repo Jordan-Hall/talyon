@@ -35,7 +35,7 @@ internal object SettingsWords {
     fun size(d: QuickTradeDefaults): String = when (d.mode) {
         "percent" -> "Risk ${plainNumber(d.riskPct)}% a trade"
         "cash" -> "Risk ${plainNumber(d.riskCash)} a trade"
-        else -> "${plainNumber(d.lots)} lots"
+        else -> if (d.forMarket(null).lots > 0) "${plainNumber(d.lots)} lots" else "Size not set"
     }
 
     fun riskCap(p: Protections): String =
