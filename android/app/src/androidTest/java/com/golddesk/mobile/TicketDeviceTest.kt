@@ -51,6 +51,17 @@ class TicketDeviceTest {
 
     private fun size(id: String) = instrumentation.targetContext.resources.run { getDimensionPixelSize(getIdentifier(id, "dimen", "android")) }
 
+    /** Turns the phone and waits until the screen has turned: a slow emulator was measured while still the other way up. */
+    private fun turn(sideways: Boolean) {
+        if (sideways) device.setOrientationLeft() else device.setOrientationNatural()
+        val deadline = System.currentTimeMillis() + 15_000
+        while ((device.displayWidth > device.displayHeight) != sideways) {
+            check(System.currentTimeMillis() < deadline) { "The screen did not turn" }
+            Thread.sleep(200)
+        }
+        Thread.sleep(1_500)
+    }
+
     /** Where the phone's own buttons or the keyboard begin. */
     private fun free(sideways: Boolean): Rect {
         val area = if (sideways) Rect(0, 0, device.displayWidth - size("navigation_bar_width"), device.displayHeight)
@@ -101,10 +112,10 @@ class TicketDeviceTest {
             for (scale in (InstrumentationRegistry.getArguments().getString("scales") ?: "1.0,1.5,2.0").split(",")) for (sideways in listOf(false, true)) {
                 val name = "${if (sideways) "landscape" else "portrait"}-$scale"
                 device.executeShellCommand("settings put system font_scale $scale")
-                device.setOrientationNatural(); Thread.sleep(1_500)
+                turn(sideways = false)
                 ActivityScenario.launch(MainActivity::class.java).use {
                     tap("Chart"); waitFor("[▲] Buy")
-                    if (sideways) { device.setOrientationLeft(); Thread.sleep(2_500) }
+                    if (sideways) turn(sideways = true)
                     for (type in listOf("Now", "Limit", "Stop", "Stop limit")) {
                         tap(if (type == "Limit") "[▼] Sell" else "[▲] Buy")
                         waitFor(send); Thread.sleep(1_200)
