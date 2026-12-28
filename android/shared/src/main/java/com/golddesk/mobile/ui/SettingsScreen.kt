@@ -940,6 +940,7 @@ internal fun ProtectionsEditor(
     if (d.maxTradeRiskPct > 0) StepperLine("Most on one trade", d.maxTradeRiskPct, step = 0.5, min = 0.5, max = 100.0, unit = "%", enabled = editable) {
         lastTradePct = it; edit(d.copy(maxTradeRiskPct = it))
     }
+    if (d.maxTradeRiskPct > 0) Hint(CAP_NOTE)
 
     SwitchLine("Max risk per trade (cash)", "Blocks wide-stop strategies, signals, or manual entries above this cash loss before they reach the broker.", d.maxTradeRiskCash > 0, editable) { on ->
         if (!on && d.maxTradeRiskCash > 0) lastTradeCash = d.maxTradeRiskCash
@@ -948,6 +949,7 @@ internal fun ProtectionsEditor(
     if (d.maxTradeRiskCash > 0) StepperLine("Ceiling per trade", d.maxTradeRiskCash, step = 1.0, min = 1.0, max = 10_000.0, unit = if (currency.isBlank()) "" else " $currency", enabled = editable) {
         lastTradeCash = it; edit(d.copy(maxTradeRiskCash = it))
     }
+    if (d.maxTradeRiskCash > 0) Hint(CAP_NOTE)
 
     SwitchLine("Daily loss stop", "No new signal or strategy trades once the day is down this much.", d.signalDailyLossPct > 0, editable) { on ->
         if (!on && d.signalDailyLossPct > 0) lastLoss = d.signalDailyLossPct
@@ -1082,3 +1084,6 @@ internal fun TradeSoundsFold(prefs: Prefs) {
         WhyLink("Silent mode and Do Not Disturb keep them quiet.", "Trade sounds")
     }
 }
+
+/** Said wherever a most-per-trade is set: it is measured at the stop, before costs and jumps. */
+internal const val CAP_NOTE = "This limits the planned loss at your stop. Costs and price jumps can take it further."
