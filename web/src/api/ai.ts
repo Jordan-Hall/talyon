@@ -405,14 +405,6 @@ export interface TradeLmChatResponse {
   loss: number;
 }
 
-export interface FredMacroSnapshot {
-  yield_curve_10y2y?: number | null;
-  fed_funds_rate?: number | null;
-  unemployment_rate?: number | null;
-  hy_credit_spread?: number | null;
-  source: string;
-}
-
 export interface LiveResearchBrief {
   symbol: string;
   asset_class: string;
@@ -429,7 +421,6 @@ export interface LiveResearchBrief {
   forecast_vol_ratio: number;
   vix_level?: number | null;
   tnx_level?: number | null;
-  fred_macro?: FredMacroSnapshot | null;
   levy_lead_lag_vs_bench?: number;
   fracdiff_trend?: number;
   lm_context?: string;

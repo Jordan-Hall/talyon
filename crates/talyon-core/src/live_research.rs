@@ -68,8 +68,6 @@ pub struct LiveResearchBrief {
     pub forecast_vol_ratio: f64,
     pub vix_level: Option<f64>,
     pub tnx_level: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fred_macro: Option<crate::data_providers::FredMacroSnapshot>,
     pub levy_lead_lag_vs_bench: f64,
     pub fracdiff_trend: f64,
     pub lm_context: String,
@@ -483,7 +481,6 @@ pub fn analyze_from_bars(
         forecast_vol_ratio: (pred_vol * 1000.0).round() / 1000.0,
         vix_level: vix_bars.last().map(|b| (b.close * 100.0).round() / 100.0),
         tnx_level: tnx_bars.last().map(|b| (b.close * 100.0).round() / 100.0),
-        fred_macro: None,
         levy_lead_lag_vs_bench: (levy_bench * 1000.0).round() / 1000.0,
         fracdiff_trend: (fd40 * 1000.0).round() / 1000.0,
         lm_context,
@@ -577,7 +574,7 @@ pub async fn analyze_live_symbol(
     );
     let sym_bars = sym_r?;
 
-    // Optional live Finnhub fundamental & FRED macro enrichment using Brand -> BYOK -> Free fallback waterfall
+    // Optional live Finnhub fundamental enrichment using Brand -> BYOK -> Free fallback waterfall
     let cfg = provider_keys.cloned().unwrap_or_default();
     let mut enriched: Option<CompanyFundamentals> = fundamentals.cloned();
     if !is_fut && enriched.is_none() {
@@ -586,19 +583,8 @@ pub async fn analyze_live_symbol(
             enriched = crate::data_providers::fetch_finnhub_fundamentals(&client, &stem, key).await;
         }
     }
-    let fred_resolved = cfg.resolve(crate::data_providers::DataProviderId::Fred);
-    let fred_macro = if let Some(key) = fred_resolved.api_key.as_deref() {
-        let label = match &fred_resolved.source {
-            crate::data_providers::KeyResolutionSource::Brand { brand_id } => format!("fred:brand:{brand_id}"),
-            crate::data_providers::KeyResolutionSource::UserByok => "fred:byok".into(),
-            crate::data_providers::KeyResolutionSource::FreePublicFallback => "fred:public".into(),
-        };
-        crate::data_providers::fetch_fred_macro(&client, key, &label).await
-    } else {
-        None
-    };
 
-    let mut brief = analyze_from_bars(
+    let brief = analyze_from_bars(
         raw_symbol,
         question,
         enriched.as_ref(),
@@ -613,7 +599,6 @@ pub async fn analyze_live_symbol(
         lm,
     )
     .ok_or_else(|| format!("Insufficient daily history (<210 bars) for {yf_sym}"))?;
-    brief.fred_macro = fred_macro;
     Ok(brief)
 }
 

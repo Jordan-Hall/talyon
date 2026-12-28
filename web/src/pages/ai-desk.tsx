@@ -1142,46 +1142,6 @@ export function AiDeskPage() {
                       </span>
                     </div>
                   </div>
-                  {researchBrief.fred_macro ? (
-                    <div className="ai-metrics">
-                      <div className="ai-metric">
-                        <span className="ai-metric-label">FRED 10Y-2Y Curve</span>
-                        <span className="ai-metric-val">
-                          {researchBrief.fred_macro.yield_curve_10y2y != null
-                            ? `${researchBrief.fred_macro.yield_curve_10y2y >= 0 ? "+" : ""}${researchBrief.fred_macro.yield_curve_10y2y.toFixed(2)}%`
-                            : "—"}
-                        </span>
-                      </div>
-                      <div className="ai-metric">
-                        <span className="ai-metric-label">FRED Fed Funds</span>
-                        <span className="ai-metric-val">
-                          {researchBrief.fred_macro.fed_funds_rate != null
-                            ? `${researchBrief.fred_macro.fed_funds_rate.toFixed(2)}%`
-                            : "—"}
-                        </span>
-                      </div>
-                      <div className="ai-metric">
-                        <span className="ai-metric-label">FRED Unemployment</span>
-                        <span className="ai-metric-val">
-                          {researchBrief.fred_macro.unemployment_rate != null
-                            ? `${researchBrief.fred_macro.unemployment_rate.toFixed(1)}%`
-                            : "—"}
-                        </span>
-                      </div>
-                      <div className="ai-metric">
-                        <span className="ai-metric-label">FRED HY Credit Spread</span>
-                        <span className="ai-metric-val">
-                          {researchBrief.fred_macro.hy_credit_spread != null
-                            ? `${researchBrief.fred_macro.hy_credit_spread.toFixed(2)}%`
-                            : "—"}
-                        </span>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="ai-muted">
-                      FRED macro (T10Y2Y, FEDFUNDS, UNRATE, HY credit spread): add a free FRED key in Brand/BYOK Keys below to enrich live macro context.
-                    </div>
-                  )}
                   {researchBrief.evidence_reason && (
                     <div className="ai-muted">Evidence Gate: {researchBrief.evidence_reason}</div>
                   )}
@@ -1265,7 +1225,7 @@ export function AiDeskPage() {
             <span className="ai-badge ai-badge-ok">100% Functional With 0 Keys</span>
           </div>
           <p className="ai-muted">
-            White-label brands can inject their own Finnhub/FRED/AlphaVantage keys for all clients; individual traders can optionally bring their own free keys (BYOK).
+            White-label brands can inject their own Finnhub/AlphaVantage keys for all clients; individual traders can optionally bring their own free keys (BYOK).
           </p>
           {keysNotice && <div className="ai-ok-box">{keysNotice}</div>}
           <form onSubmit={(e) => void saveProviderKeys(e)}>
