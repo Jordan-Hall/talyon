@@ -94,6 +94,7 @@ pub fn router_with(
         .route("/rulebook/clarify", post(clarify_rulebook))
         .route("/assistant/read", post(read_assistant))
         .route("/rulebook/status", post(rulebook_status))
+        .route("/rulebook/advice", post(rulebook_advice))
         .route("/trade-groups", post(merge_trades))
         .route("/trade-groups/split", post(split_trades))
         .route("/arm", post(arm))
@@ -1360,6 +1361,21 @@ async fn rulebook_status(
 ) -> Json<serde_json::Value> {
     let buy = !b.side.eq_ignore_ascii_case("sell");
     Json(json!({ "lines": st.engine.rule_status(&b.symbol, buy, b.lots, b.sl, b.tp, true) }))
+}
+
+#[derive(Deserialize)]
+struct RuleAdviceBody {
+    symbol: String,
+    side: String,
+    lots: f64,
+    /// How far away the stop is, in price. 0: none.
+    #[serde(default)]
+    stop: f64,
+}
+
+/// The adviser's answer on the owner's saved rules for a trade not placed yet. Read-only.
+async fn rulebook_advice(State(st): State<AppState>, Json(b): Json<RuleAdviceBody>) -> Json<crate::adviser::Decision> {
+    Json(st.engine.rule_advice(&b.symbol, !b.side.eq_ignore_ascii_case("sell"), b.lots, b.stop))
 }
 
 async fn add_rule(State(st): State<AppState>, Json(rule): Json<crate::rulebook::Rule>) -> Response {

@@ -673,6 +673,42 @@ impl Engine {
         lines
     }
 
+    /// The adviser's answer on the owner's saved rules, for a trade not placed yet with its stop `stop` away in price.
+    /// A rule whose figure is not known is never called kept. Read-only.
+    pub fn rule_advice(&self, symbol: &str, buy: bool, lots: f64, stop: f64) -> crate::adviser::Decision {
+        use crate::adviser::saved_rules;
+        let book = self.rulebook();
+        let nothing_known = || {
+            let all: Vec<Metric> = book.rules.iter().map(|r| r.limit.metric).collect();
+            saved_rules(&book.rules, &Facts { own: true, symbol: symbol.to_string(), ..Default::default() }, &all)
+        };
+        let Some(snap) = self.snapshot().filter(|s| s.equity > 0.0) else { return nothing_known() };
+        let Some(q) = snap.quotes.get(symbol) else { return nothing_known() };
+        let side = if buy { Side::Buy } else { Side::Sell };
+        let price = if buy { q.ask } else { q.bid };
+        let sl = if stop > 0.0 { price - side.sign() * stop } else { 0.0 };
+        let cmd = BrokerCommand::Market { symbol: symbol.to_string(), side, volume: lots, sl, tp: 0.0, comment: String::new() };
+        let (Some(order), Ok((risk, bare))) = (rule_facts::order_shape(&cmd, &snap), crate::entry_preflight::entry_risk(&cmd, &snap, None, true)) else { return nothing_known() };
+        let facts = self.rule_entry_facts(&book, &snap, true, order, risk, bare, false);
+        let mut unknown = vec![];
+        if self.days_wait() {
+            unknown.extend([Metric::DayPnlPct, Metric::WeekPnlPct, Metric::LossesDay, Metric::LossStreak, Metric::WinStreak, Metric::MinutesSinceLoss, Metric::MinutesSinceLossSymbol]);
+        }
+        if self.days_wait() || self.peak_waits() {
+            unknown.push(Metric::DrawdownPct);
+        }
+        // No target was given, so how far it is against the stop is not known.
+        unknown.push(Metric::RewardRisk);
+        if self.news.snapshot().calendar.is_none() {
+            unknown.extend([Metric::MinutesToNews, Metric::MinutesToAllNews]);
+        }
+        if let Some((until, message)) = self.latch() && now_ms() < until {
+            return crate::adviser::blocked_by_rule(&message);
+        }
+        let rules: Vec<Rule> = book.rules.iter().filter(|r| !self.chain_started(r)).cloned().collect();
+        saved_rules(&rules, &facts, &unknown)
+    }
+
     /// Why the owner's rules would refuse this order of theirs on [snap], or None. Read-only.
     pub(crate) fn rule_refusal(
         &self,

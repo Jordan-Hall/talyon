@@ -216,7 +216,7 @@ pub fn allowed(method: &str, path: &str) -> bool {
             | ["trade-groups"]
             | ["trade-groups", "split"]
             | ["ranker", "train"]
-            | ["rulebook", "rules" | "read" | "clarify" | "status"]
+            | ["rulebook", "rules" | "read" | "clarify" | "status" | "advice"]
             | ["orders", "batch" | "oco" | "plan"]
             | ["strategies", "sweep"]
             | ["strategies", "sweep", "choices"],
@@ -295,6 +295,7 @@ mod tests {
             ("POST", "rulebook/read"),
             ("POST", "rulebook/clarify"),
             ("POST", "rulebook/status"),
+            ("POST", "rulebook/advice"),
             ("GET", "propguard"),
             ("PUT", "propguard"),
             ("GET", "propguard/status"),

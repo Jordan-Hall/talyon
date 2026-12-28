@@ -55,6 +55,8 @@ fun TrainingScreen(
     contentPadding: PaddingValues,
     onSignIn: () -> Unit,
     onInfo: (String) -> Unit,
+    /** The account in use, for the size card. Null: every box starts empty. */
+    session: com.golddesk.mobile.data.CoreSession? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -216,7 +218,8 @@ fun TrainingScreen(
         if (loading) {
             Text("Loading training curriculum…", style = MaterialTheme.typography.bodyMedium)
         } else if (activeTab == "tools") {
-            NativeRiskCalculatorCard()
+            SizeCard(session, symbol = null, savedRiskPct = null)
+            ExpectancyCard()
         } else if (activeTab == "coach") {
             val c = coach
             if (c == null || c.recommendations.isEmpty()) {
@@ -464,21 +467,10 @@ private fun GateCheck(label: String, checked: Boolean, onChange: (Boolean) -> Un
 }
 
 @Composable
-private fun NativeRiskCalculatorCard() {
-    var balance by remember { mutableStateOf("10000") }
-    var riskPct by remember { mutableStateOf("1.0") }
-    var entry by remember { mutableStateOf("2650.0") }
-    var stop by remember { mutableStateOf("2642.0") }
+private fun ExpectancyCard() {
     var winRate by remember { mutableStateOf("45") }
     var rr by remember { mutableStateOf("2.0") }
 
-    val pos = TrainingLogic.calculatePositionSize(
-        balance = balance.toDoubleOrNull() ?: 0.0,
-        riskPct = riskPct.toDoubleOrNull() ?: 0.0,
-        entryPrice = entry.toDoubleOrNull() ?: 0.0,
-        stopPrice = stop.toDoubleOrNull() ?: 0.0,
-        contractSize = 100.0,
-    )
     val expR = TrainingLogic.calculateExpectancyR(
         winRatePct = winRate.toDoubleOrNull() ?: 0.0,
         rewardToRisk = rr.toDoubleOrNull() ?: 1.0,
@@ -486,22 +478,8 @@ private fun NativeRiskCalculatorCard() {
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Gold (XAU/USD) Position Sizer & Expectancy", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(balance, { balance = it }, label = { Text("Balance ($)") }, modifier = Modifier.weight(1f), singleLine = true)
-                OutlinedTextField(riskPct, { riskPct = it }, label = { Text("Risk (%)") }, modifier = Modifier.weight(1f), singleLine = true)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(entry, { entry = it }, label = { Text("Entry") }, modifier = Modifier.weight(1f), singleLine = true)
-                OutlinedTextField(stop, { stop = it }, label = { Text("Stop Loss") }, modifier = Modifier.weight(1f), singleLine = true)
-            }
-            Text(
-                "Recommended Size: ${"%.2f".format(pos.lots)} lots · Effective Risk: $${"%.2f".format(pos.effectiveRiskMoney)} (${"%.2f".format(pos.effectiveRiskPct)}%)",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            pos.warning?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-
+            Text("Average result of a trade", style = MaterialTheme.typography.titleMedium)
+            Text("An example to change. It says nothing about your own trades.", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(winRate, { winRate = it }, label = { Text("Win Rate %") }, modifier = Modifier.weight(1f), singleLine = true)
                 OutlinedTextField(rr, { rr = it }, label = { Text("Reward : Risk") }, modifier = Modifier.weight(1f), singleLine = true)

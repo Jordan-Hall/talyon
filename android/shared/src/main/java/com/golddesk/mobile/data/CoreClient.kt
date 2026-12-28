@@ -524,6 +524,12 @@ class CoreClient(
     catch (_: kotlinx.serialization.SerializationException) { SizeAnswer(null) }
     catch (_: Exception) { SizeAnswer.UNKNOWN }
 
+    /** Whether the saved rules let this trade go, in fixed words. [stop]: how far away it is, in price. */
+    suspend fun ruleAdvice(symbol: String, buy: Boolean, lots: Double, stop: Double): AdviserDecision =
+        json.decodeFromString(AdviserDecision.serializer(), post("/rulebook/advice", buildJsonObject {
+            put("symbol", symbol); put("side", if (buy) "buy" else "sell"); put("lots", lots); put("stop", stop)
+        }.toString()))
+
     suspend fun executionQuality(): ExecutionQualityResponse =
         json.decodeFromString(ExecutionQualityResponse.serializer(), get("/diagnostics/execution-quality"))
     suspend fun aiTest(ai: com.golddesk.mobile.engine.AiProviderSettings): String = call(

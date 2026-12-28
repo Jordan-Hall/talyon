@@ -1098,6 +1098,7 @@ fun DeskApp(activity: FragmentActivity) {
                     priceAgeMs = { trading?.state?.quotes?.get(activeSym)?.timeMs?.takeIf { it > 0 }?.let { (System.currentTimeMillis() - it).coerceAtLeast(0L) } },
                     account = { trading?.state },
                     ranges = { trading?.client?.priceRange(activeSym) },
+                    sizeCard = trading?.let { t -> { SizeCard(t, activeSym, savedRiskPct = prefs.quickTrade(activeSym).let { q -> q.riskPct.takeIf { q.mode == "percent" } }) } },
                     onOpenFullDesk = {
                         localAiOpen = false
                         go(Screen.AiDesk)
@@ -1256,6 +1257,7 @@ fun DeskApp(activity: FragmentActivity) {
                     contentPadding = padding,
                     onSignIn = { screen = Screen.HubAccount },
                     onInfo = ::notify,
+                    session = coreSession,
                 )
                 current is Screen.AiDesk -> AiDeskScreen(
                     hub = hub,

@@ -970,4 +970,33 @@ mod tests {
             }
         }
     }
+
+    #[tokio::test]
+    async fn the_adviser_never_calls_a_rule_kept_that_it_could_not_check() {
+        if just_after_midnight() { return }
+        use crate::adviser::Verdict;
+        let sim = lost_four_percent().await;
+        sim.deals_time_out(true);
+        let e = engine(&sim, &memory(), Some((Metric::DayPnlPct, Op::Min, -3.0))).await;
+        let ask = |lots: f64, stop: f64| e.rule_advice("XAUUSD", true, lots, stop);
+        let d = ask(0.1, 5.0);
+        assert!(d.verdict == Verdict::Missing && d.sentence.starts_with("I can't say yet"), "{}", d.sentence);
+        sim.deals_time_out(false);
+        settled(&e).await;
+        let d = ask(0.1, 5.0);
+        assert!(d.verdict == Verdict::Block && d.sentence.contains("the day is down 4.0%"), "{}", d.sentence);
+        // A market with no price, and an account with no rules.
+        assert_eq!(e.rule_advice("EURUSD", true, 0.1, 0.0).verdict, Verdict::Missing);
+        let e = engine(&sim, &memory(), None).await;
+        assert_eq!(e.rule_advice("XAUUSD", true, 0.1, 5.0).verdict, Verdict::NotCoded);
+        // One that is kept, and one it breaks.
+        for (most, verdict) in [(2.0, Verdict::Allow), (0.1, Verdict::Block)] {
+            let e = engine(&sim, &memory(), Some((Metric::RiskPct, Op::Max, most))).await;
+            settled(&e).await;
+            let d = e.rule_advice("XAUUSD", false, 0.1, 5.0);
+            assert_eq!(d.verdict, verdict, "{}", d.sentence);
+        }
+        // Nothing was sent by asking.
+        assert!(sim.snapshot_sync().positions.is_empty());
+    }
 }

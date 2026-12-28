@@ -8,8 +8,6 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlin.math.abs
-import kotlin.math.floor
 
 data class TrainingLessonUi(
     val id: String,
@@ -68,56 +66,8 @@ data class TrainingCoachUi(
     val recommendations: List<CoachRecUi> = emptyList(),
 )
 
-data class NativePositionSizeResult(
-    val lots: Double,
-    val riskMoney: Double,
-    val effectiveRiskMoney: Double,
-    val effectiveRiskPct: Double,
-    val propSafe: Boolean,
-    val warning: String?,
-)
-
 object TrainingLogic {
     private val json = Json { ignoreUnknownKeys = true }
-
-    fun calculatePositionSize(
-        balance: Double,
-        riskPct: Double,
-        entryPrice: Double,
-        stopPrice: Double,
-        contractSize: Double = 100.0,
-        minLot: Double = 0.01,
-        lotStep: Double = 0.01,
-    ): NativePositionSizeResult {
-        val safeBal = balance.coerceAtLeast(0.0)
-        val safeRisk = riskPct.coerceIn(0.0, 100.0)
-        val stopDist = abs(entryPrice - stopPrice)
-        val riskMoney = (safeBal * safeRisk) / 100.0
-        if (safeBal <= 0.0 || stopDist <= 0.0 || riskMoney <= 0.0) {
-            return NativePositionSizeResult(0.0, 0.0, 0.0, 0.0, true, "Enter positive balance and distinct entry/stop prices.")
-        }
-        val moneyPerUnit = if (contractSize == 100_000.0 && entryPrice > 20.0) contractSize / entryPrice else contractSize
-        val lossPerLot = stopDist * moneyPerUnit
-        val rawLots = if (lossPerLot > 0.0) riskMoney / lossPerLot else 0.0
-        val floored = floor(rawLots / lotStep) * lotStep
-        val lots = if (floored >= minLot) Math.round(floored * 100.0) / 100.0 else 0.0
-        val effRisk = lots * lossPerLot
-        val effPct = if (safeBal > 0.0) (effRisk / safeBal) * 100.0 else 0.0
-        val warning = when {
-            lots <= 0.0 -> "Stop is too wide for ${"%.2f".format(safeRisk)}% risk on this balance."
-            safeRisk > 2.0 -> "Risking above 2% per trade sharply increases drawdown ruin risk."
-            safeRisk > 1.0 -> "Above 1.0% risk — stay tight on prop daily drawdown limits."
-            else -> null
-        }
-        return NativePositionSizeResult(
-            lots = lots,
-            riskMoney = riskMoney,
-            effectiveRiskMoney = effRisk,
-            effectiveRiskPct = effPct,
-            propSafe = effPct <= 1.0 && lots > 0.0,
-            warning = warning,
-        )
-    }
 
     fun calculateExpectancyR(winRatePct: Double, rewardToRisk: Double): Double {
         val p = (winRatePct / 100.0).coerceIn(0.0, 1.0)

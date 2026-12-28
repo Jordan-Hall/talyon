@@ -262,6 +262,10 @@ object EdgeAiEngine {
         env.result
     }
 
+    /** The adviser's answer to a filled-in form (see SizeBoxes). No language model, and nothing leaves the phone. */
+    suspend fun adviser(form: JsonObject): com.golddesk.mobile.data.AdviserAnswer =
+        json.decodeFromJsonElement(com.golddesk.mobile.data.AdviserAnswer.serializer(), callRaw(JsonObject(mapOf("op" to kotlinx.serialization.json.JsonPrimitive("adviser_answer"), "form" to form))))
+
     private fun assetPathFor(manifestUrl: String): String =
         manifestUrl.trim().removePrefix("/")
 

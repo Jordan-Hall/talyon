@@ -2572,6 +2572,17 @@ fun ChartScreen(
             initialPrompt = localAiPrompt,
             spokenStart = localAiSpoken,
             onChartActions = ::applyAiActions,
+            sizeCard = {
+                SizeCard(
+                    session, model.symbol,
+                    // Only a percentage they chose to trade by. The other quick-trade modes keep a preset nobody set.
+                    savedRiskPct = tradeDefaults.riskPct.takeIf { tradeDefaults.mode == "percent" },
+                    onUse = { buy, lots, stopPips ->
+                        localAiOpen = false; localAiPrompt = null; localAiSpoken = false
+                        ticket = TicketPrefill(buy = buy, type = "market", assistant = true, lots = lots, slPips = stopPips)
+                    },
+                )
+            },
             onDismiss = {
                 localAiOpen = false
                 localAiPrompt = null
@@ -2650,6 +2661,8 @@ internal fun ChartLocalAiSheet(
     initialPrompt: String? = null,
     spokenStart: Boolean = false,
     onChartActions: ((List<com.golddesk.mobile.engine.EdgeAiEngine.ChartAction>) -> Unit)? = null,
+    /** The card that works out a size from the account's figures. Null where there is no market for it. */
+    sizeCard: (@Composable () -> Unit)? = null,
     onOpenFullDesk: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
@@ -2661,6 +2674,7 @@ internal fun ChartLocalAiSheet(
     var error by remember { mutableStateOf<String?>(null) }
     var verdict by remember { mutableStateOf<com.golddesk.mobile.engine.EdgeAiEngine.LocalRoutedVerdict?>(null) }
     var speakReplies by remember { mutableStateOf(true) }
+    var sizing by remember { mutableStateOf(false) }
     val speaker = remember { AssistantSpeaker(ctx) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { speaker.shutdown() } }
 
@@ -2775,7 +2789,7 @@ internal fun ChartLocalAiSheet(
                     FilterChip(
                         selected = false,
                         enabled = !busy,
-                        onClick = { runLocal("What lot size fits my margin?", speakOut = false) },
+                        onClick = { if (sizeCard != null) sizing = !sizing else runLocal("What lot size fits my margin?", speakOut = false) },
                         label = { Text("Sizing") },
                     )
                     FilterChip(
@@ -2786,6 +2800,9 @@ internal fun ChartLocalAiSheet(
                     )
                 }
             }
+            // The chart's own row has a Sizing chip for this.
+            if (onChartActions == null && sizeCard != null) TextButton(onClick = { sizing = !sizing }) { Text(if (sizing) "Close the size card" else "Work out a size") }
+            if (sizing) sizeCard?.invoke()
             if (sheetMic.panel.covers) {
                 ListeningPanel(sheetMic, tag = "chart-ai")
             }

@@ -66,6 +66,8 @@ data class TicketPrefill(
     /** The assistant's request: size, stop and target are exactly these, and a field it did not give opens empty, never from the quick-trade defaults. */
     val assistant: Boolean = false,
     val lots: Double? = null, val sl: Double? = null, val tp: Double? = null, val riskPct: Double? = null,
+    /** With [assistant]: the stop as a distance, which follows the price. A size worked out for that distance then keeps its risk. */
+    val slPips: Double? = null,
 )
 
 /** The trader's rule that asks for a stop on this market, or null. Read again each minute, as a rule can start or end. */
@@ -142,10 +144,10 @@ fun TicketSheet(
     var lotsSet by remember { mutableStateOf(spoken || defaults.lotsSet) }
     val lotsWere = if (lotsSet) 0.0 else OrderSize.typed(lots).takeIf { OrderSize.mayBeSpoiled(it, state?.specs?.get(symbol)) } ?: 0.0
     val initialEntry = prefill.price ?: if (buy) ask else bid
-    var slMode by remember { mutableStateOf(if (spoken) "price" else if (defaults.distanceUnit == "pips") "pips" else "price") }
-    var sl by remember { mutableStateOf(if (spoken) prefill.sl?.let { AssistantModels.num(it) }.orEmpty() else if (!presetStops) "" else if (defaults.distanceUnit == "pips") defaults.stopDistance.toString()
+    var slMode by remember { mutableStateOf(if (prefill.slPips != null) "pips" else if (spoken) "price" else if (defaults.distanceUnit == "pips") "pips" else "price") }
+    var sl by remember { mutableStateOf(if (prefill.slPips != null) AssistantModels.num(prefill.slPips) else if (spoken) prefill.sl?.let { AssistantModels.num(it) }.orEmpty() else if (!presetStops) "" else if (defaults.distanceUnit == "pips") defaults.stopDistance.toString()
         else (initialEntry + (if (buy) -1 else 1) * defaults.stopDistance).toString()) }
-    var tpMode by remember { mutableStateOf(if (spoken) "price" else if (defaults.distanceUnit == "pips") "pips" else "price") }
+    var tpMode by remember { mutableStateOf(if (prefill.slPips != null) "pips" else if (spoken) "price" else if (defaults.distanceUnit == "pips") "pips" else "price") }
     var tp by remember { mutableStateOf(if (spoken) prefill.tp?.let { AssistantModels.num(it) }.orEmpty() else if (!presetStops) "" else if (defaults.distanceUnit == "pips" || defaults.targetDistance == 0.0) defaults.targetDistance.toString()
         else (initialEntry + (if (buy) 1 else -1) * defaults.targetDistance).toString()) }
     var comment by remember { mutableStateOf("") }

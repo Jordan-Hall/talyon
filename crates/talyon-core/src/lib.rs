@@ -58,6 +58,7 @@ pub mod edge_ai;
 pub mod nexus_router;
 pub mod nexus_v9_use;
 pub mod evidence;
+pub mod adviser;
 pub mod ask;
 pub mod price_range;
 pub mod stop_warning;

@@ -8,30 +8,6 @@ import org.junit.Test
 class TrainingTest {
 
     @Test
-    fun calculatesExactGoldPositionSizeAndPropGuardFlag() {
-        val res = TrainingLogic.calculatePositionSize(
-            balance = 10_000.0,
-            riskPct = 1.0,
-            entryPrice = 2650.0,
-            stopPrice = 2642.0,
-            contractSize = 100.0,
-        )
-        assertEquals(0.12, res.lots, 0.001)
-        assertEquals(96.0, res.effectiveRiskMoney, 0.01)
-        assertTrue(res.propSafe)
-
-        val reckless = TrainingLogic.calculatePositionSize(
-            balance = 10_000.0,
-            riskPct = 3.5,
-            entryPrice = 2650.0,
-            stopPrice = 2645.0,
-            contractSize = 100.0,
-        )
-        assertFalse(reckless.propSafe)
-        assertTrue(reckless.warning?.contains("2%") == true)
-    }
-
-    @Test
     fun parsesTrainingCatalogueStateAndCoachJson() {
         val sample = """
             {
