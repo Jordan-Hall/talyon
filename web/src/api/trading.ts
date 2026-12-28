@@ -79,6 +79,26 @@ export const engineDecoder = object({
   uncertain: withDefault(array(str), []),
   find_only: withDefault(bool, false),
 });
+/** An order that stopped half-way (gd-core order_plan.rs): what is in place, what is not, and the two buttons. */
+const unfinishedDecoder = object({
+  id: str,
+  title: str,
+  in_place: withDefault(array(str), []),
+  missing: withDefault(array(str), []),
+  finish: withDefault(nullable(str), null),
+  finish_note: withDefault(str, ""),
+  cancel: withDefault(nullable(str), null),
+  cancel_note: withDefault(str, ""),
+});
+export type UnfinishedOrder = Infer<typeof unfinishedDecoder>;
+/** What came of sending an order in parts. */
+export const planAnswerDecoder = object({
+  ok: bool,
+  placed: withDefault(num, 0),
+  stopped: withDefault(nullable(str), null),
+  unknown: withDefault(bool, false),
+  missing: withDefault(array(str), []),
+});
 export const stateDecoder = object({
   login: coreIdentifier,
   account_mode: withDefault(str, "unknown"),
@@ -93,6 +113,7 @@ export const stateDecoder = object({
   orders: array(orderDecoder),
   /** Trades the owner merged into one, as lists of tickets. */
   trade_groups: withDefault(array(array(coreIdentifier)), []),
+  unfinished: withDefault(array(unfinishedDecoder), []),
   specs: dictionary(specDecoder),
   quotes: dictionary(quoteDecoder),
   engine: withDefault(engineDecoder, {

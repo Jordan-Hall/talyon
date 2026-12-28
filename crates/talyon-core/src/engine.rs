@@ -417,6 +417,9 @@ pub struct StateResponse {
     /// The merged trades still open, checked against this account's tickets.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub trade_groups: Vec<Vec<i64>>,
+    /// Orders that stopped half-way, for the trader to finish or cancel.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unfinished: Vec<crate::order_plan::Unfinished>,
 }
 
 /// Where the day stands, for the Today screen: what the account was worth
@@ -649,6 +652,11 @@ pub struct Engine {
     daily_latch: Mutex<DailyTargetLatch>,
     pub(crate) day_watch: Mutex<crate::day_start::Watch>,
     pub(crate) day_settling: tokio::sync::Mutex<()>,
+    /// Orders in several parts (see `order_plan`): one writer at a time, and those being sent now.
+    pub(crate) plans_lock: Mutex<()>,
+    pub(crate) plans_working: Mutex<std::collections::HashSet<String>>,
+    /// Linked orders whose other half has gone, and since when.
+    pub(crate) links_gone: Mutex<HashMap<String, i64>>,
     /// When "close all when in profit" last fired (ms), until its basket is gone.
     close_in_profit_fired: Mutex<Option<i64>>,
     builders: Mutex<HashMap<String, LiveBarBuilder>>,
@@ -793,6 +801,9 @@ impl Engine {
             daily_latch: Mutex::new(daily_latch),
             day_watch: Default::default(),
             day_settling: Default::default(),
+            plans_lock: Default::default(),
+            plans_working: Default::default(),
+            links_gone: Default::default(),
             close_in_profit_fired: Mutex::new(None),
             builders: Mutex::new(HashMap::new()),
             levels: RwLock::new(HashMap::new()),
@@ -1091,6 +1102,7 @@ impl Engine {
             daily_target: self.daily_target_state(),
             today: self.today_state(),
             trade_groups: self.trade_groups(),
+            unfinished: self.unfinished_plans(),
         }
     }
 

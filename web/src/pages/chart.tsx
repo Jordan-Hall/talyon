@@ -18,7 +18,7 @@ import type { Hub } from "../api/hub";
 import { liveQuote as livePublicQuote } from "../api/anonPaper";
 import { subscribePublicTicks, type PaperSymbolQuote } from "../api/paper";
 import { array, unknownValue } from "../api/decode";
-import { friendlyError } from "../api/http";
+import { friendlyError, HubError } from "../api/http";
 import { Link, navigate, usePath } from "../app/router";
 import { useApp, useSwitch } from "../app/context";
 import { useDark } from "../app/theme";
@@ -30,6 +30,7 @@ import { NO_RANGES, readRanges, sizeAgreed, type PriceRanges } from "../chart/pr
 import { deliverOrder, type OrderIntentHeld, type OrderOutcome } from "../trading/deliver";
 import { stopRuleFor, stopRules, type StopRule } from "../trading/rules";
 import { intentKey, pendingIntent } from "../trading/intent";
+import { UnfinishedOrders } from "../trading/UnfinishedOrders";
 import { DEFAULT_ATM_TEMPLATES, planAtmOrder } from "../chart/atm";
 import {
   UnifiedChart,
@@ -71,6 +72,7 @@ import {
   resultDecoder,
   reviewedTrade,
   statusDecoder,
+  planAnswerDecoder,
 } from "../api/trading";
 import { watchMarkupStream } from "../api/markup-stream";
 import { pollChartClose } from "../orderflow/feed";
@@ -915,6 +917,38 @@ export function ChartPage() {
         setTradeNotice("An earlier order has had no answer. Nothing new was sent.");
         return;
       }
+      const command = (leg: (typeof legs)[number]) => ({
+        type: "market",
+        symbol,
+        side,
+        volume: leg.volume,
+        sl: Number(sl.toFixed(terms.digits)),
+        tp: Number(leg.tpPrice.toFixed(terms.digits)),
+        comment: `atm:${tpl.id}:${leg.label}`,
+      });
+      const whole = `${plan.totalVolume.toFixed(2)} lots, ${tpl.name}`;
+      if (legs.length > 1 && !sendingOrder.current) {
+        // The parts are written down together first, so one that is missing is said when the page is opened again.
+        const id = `web-atm-${crypto.randomUUID()}`;
+        sendingOrder.current = true;
+        try {
+          const a = await trading.core("/orders/plan", planAnswerDecoder, "POST", { id, legs: legs.map((leg, i) => ({ id: `${id}-${i + 1}`, command: command(leg) })) });
+          setTradeNotice(a.ok ? `Placed ${a.placed} of ${legs.length}, ${whole}.`
+            : a.unknown ? `${a.placed} of ${legs.length} placed. Your broker has not answered for the next one yet. The rest were not sent.`
+            : `${a.placed} of ${legs.length} placed. ${a.stopped ?? "The next was refused."} The rest were not sent.`);
+          return;
+        } catch (e) {
+          // An engine from before this has sent nothing, and takes them one by one below.
+          if (!(e instanceof HubError && e.status === 404)) {
+            setTradeNotice(e instanceof HubError && e.status >= 400 && e.status < 500 && e.message !== "uncertain" ? friendlyError(e)
+              : "No answer yet. Check your trades before trying again: any part that is missing is shown there.");
+            return;
+          }
+        } finally {
+          sendingOrder.current = false;
+          void refreshCore();
+        }
+      }
       let placed = 0;
       for (const leg of legs) {
         const outcome = await sendOrder({
@@ -922,15 +956,7 @@ export function ChartPage() {
           endpoint: "/mutate",
           request: {
             client_mutation_id: `web-atm:${crypto.randomUUID()}`,
-            command: {
-              type: "market",
-              symbol,
-              side,
-              volume: leg.volume,
-              sl: Number(sl.toFixed(terms.digits)),
-              tp: Number(leg.tpPrice.toFixed(terms.digits)),
-              comment: `atm:${tpl.id}:${leg.label}`,
-            },
+            command: command(leg),
           },
         });
         if (outcome.state !== "placed") {
@@ -1423,8 +1449,11 @@ export function ChartPage() {
       onCloseTrade={connectedHere ? handleCloseTrade : undefined}
       accountCurrency={coreState?.currency}
       tradePanel={connectedHere && coreState ? (
-        <MergedTrades api={trading} state={coreState} ready={coreState.engine.armed} refresh={refreshCore}
-          report={(e) => setTradeNotice(friendlyError(e))} symbol={symbol} />
+        <>
+          <UnfinishedOrders api={trading} orders={coreState.unfinished} refresh={refreshCore} />
+          <MergedTrades api={trading} state={coreState} ready={coreState.engine.armed} refresh={refreshCore}
+            report={(e) => setTradeNotice(friendlyError(e))} symbol={symbol} />
+        </>
       ) : undefined}
       onBatchAction={connectedHere ? handleBatchAction : undefined}
       onPlaceFromBox={connectedHere ? (s, en, sl, tp) => void handlePlaceFromBox(s, en, sl, tp) : undefined}

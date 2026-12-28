@@ -21,7 +21,7 @@ it("counts entries, losses and runs, one for each trade", () => {
 });
 
 it("knows a deposit, credit and a fee from a trade", () => {
-  expect([[0, 5], [1, 5], [2, 5], [2, -5], [3, 5], [6, 5], [4, -5], [12, 5], [5, 5], [5, -5], [2, 0]].map(([kind, amount]) => moneyKind(kind, amount)))
+  expect(([[0, 5], [1, 5], [2, 5], [2, -5], [3, 5], [6, 5], [4, -5], [12, 5], [5, 5], [5, -5], [2, 0]] as [number, number][]).map(([kind, amount]) => moneyKind(kind, amount)))
     .toEqual([null, null, "deposit", "deposit", "credit", "credit", "cost", "cost", "deposit", "cost", null]);
 });
 

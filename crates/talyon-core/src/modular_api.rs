@@ -4,7 +4,7 @@
 
 use crate::api::AppState;
 use crate::candles::Timeframe;
-use crate::engine::{MutateRequest, now_ms};
+use crate::engine::{EngineError, MutateRequest, now_ms};
 use crate::model::{BrokerCommand, DealEntry, Side, SymbolSpec};
 use crate::modular::{from_sizing_side, to_sizing_side, to_sizing_terms, to_study_bars};
 use axum::extract::{Path, Query, State};
@@ -51,6 +51,10 @@ pub fn routes() -> Router<AppState> {
         .route("/orders/guards", get(list_guards).post(create_guard))
         .route("/orders/guards/:ticket", delete(delete_guard))
         .route("/orders/batch", post(orders_batch))
+        // An order in several parts, and what is left of one that stopped half-way
+        .route("/orders/plan", post(place_plan))
+        .route("/orders/plan/:id/finish", post(finish_plan))
+        .route("/orders/plan/:id/cancel", post(cancel_plan))
         // Position Flip & 5-Mode Trailing Stop
         .route("/positions/:ticket/flip", post(position_flip))
         .route(
@@ -591,6 +595,27 @@ async fn delete_guard(
     Json(json!({ "ok": true }))
 }
 
+async fn place_plan(State(st): State<AppState>, Json(plan): Json<crate::order_plan::Plan>) -> Response {
+    match st.engine.place_plan(plan).await {
+        Ok(a) => Json(a).into_response(),
+        Err(e) => crate::api::err(e),
+    }
+}
+
+async fn finish_plan(State(st): State<AppState>, Path(id): Path<String>) -> Response {
+    match st.engine.finish_plan(&id).await {
+        Ok(a) => Json(a).into_response(),
+        Err(e) => crate::api::err(e),
+    }
+}
+
+async fn cancel_plan(State(st): State<AppState>, Path(id): Path<String>) -> Response {
+    match st.engine.cancel_plan(&id).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => crate::api::err(e),
+    }
+}
+
 async fn orders_batch(
     State(st): State<AppState>,
     Json(req): Json<talyon_orders::BatchRequest>,
@@ -818,17 +843,40 @@ async fn position_flip(
                 .into_response();
         }
     }
-    let close_res = st
-        .engine
-        .mutate(MutateRequest {
-            client_mutation_id: format!("flip-close-{}-{}", ticket, now_ms()),
-            command: BrokerCommand::ClosePosition {
-                ticket,
-                volume: None,
-            },
-            risk_cash: None,
-        })
-        .await;
+    let close = MutateRequest {
+        client_mutation_id: format!("flip-close-{}-{}", ticket, now_ms()),
+        command: BrokerCommand::ClosePosition {
+            ticket,
+            volume: None,
+        },
+        risk_cash: None,
+    };
+    let open = MutateRequest {
+        client_mutation_id: format!("flip-open-{}-{}", ticket, now_ms()),
+        command: BrokerCommand::Market {
+            symbol: pos.symbol.clone(),
+            side: new_side,
+            volume: plan.new_volume,
+            sl: plan.new_sl,
+            tp: plan.new_tp,
+            comment: "flip".into(),
+        },
+        risk_cash: Some(plan.new_risk_cash),
+    };
+    // Both halves are written down first: if the app stops between them, the trader is told on opening it.
+    let both = format!("reverse-{ticket}-{}", now_ms());
+    if let Err(e) = st.engine.note_reverse(&both, close.clone(), open.clone()) {
+        return crate::api::err(e);
+    }
+    let close_res = st.engine.mutate(close).await;
+    // A close with no answer yet may still go through, and then it is only half of what was asked for.
+    let in_doubt = matches!(
+        &close_res,
+        Err(EngineError::Uncertain(_) | EngineError::Transport(_) | EngineError::Ledger(_))
+    );
+    if !matches!(&close_res, Ok(r) if r.ok) {
+        if in_doubt { st.engine.reverse_in_doubt(&both) } else { st.engine.reverse_came_to(&both, false, false, None) }
+    }
     match close_res {
         Err(e) => {
             return (
@@ -875,6 +923,7 @@ async fn position_flip(
         }
     }
     if !close_confirmed {
+        st.engine.reverse_came_to(&both, true, false, Some("The account still showed the first trade as open".into()));
         return (
             StatusCode::CONFLICT,
             Json(json!({
@@ -887,21 +936,14 @@ async fn position_flip(
         )
             .into_response();
     }
-    let open_res = st
-        .engine
-        .one_click(MutateRequest {
-            client_mutation_id: format!("flip-open-{}-{}", ticket, now_ms()),
-            command: BrokerCommand::Market {
-                symbol: pos.symbol.clone(),
-                side: new_side,
-                volume: plan.new_volume,
-                sl: plan.new_sl,
-                tp: plan.new_tp,
-                comment: "flip".into(),
-            },
-            risk_cash: Some(plan.new_risk_cash),
-        })
-        .await;
+    let open_res = st.engine.one_click(open).await;
+    let why = match &open_res {
+        Ok(r) => Some(crate::signals::words::reason(&r.error)),
+        // No answer is not a no.
+        Err(EngineError::Uncertain(_) | EngineError::Transport(_) | EngineError::Ledger(_)) => None,
+        Err(e) => Some(crate::signals::words::reason(&e.to_string())),
+    };
+    st.engine.reverse_came_to(&both, true, matches!(&open_res, Ok(r) if r.ok), why);
     match open_res {
         Ok(r) => {
             let _ = st.engine.refresh_snapshot().await;

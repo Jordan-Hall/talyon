@@ -110,6 +110,46 @@ describe("where the day started", () => {
   });
 });
 
+describe("an order in several parts", () => {
+  const legs = ["a", "b"].map((id, i) => ({ id, command: { type: "market", symbol: "XAUUSD", side: "buy", volume: 0.1, sl: 2590, tp: 2610 + i } }));
+  const place = (t: ReturnType<typeof setUp>) => t.desk.request("/core/orders/plan", any, "POST", { id: "p", legs }) as Promise<any>;
+  const left = async (t: ReturnType<typeof setUp>) => (await t.desk.request("/core/state", any, "GET") as any).unfinished;
+
+  it("goes whole, once", async () => {
+    const t = setUp();
+    expect(await place(t)).toMatchObject({ ok: true, placed: 2 });
+    expect(t.sent).toHaveLength(2);
+    expect(await left(t)).toEqual([]);
+  });
+
+  it("says what is missing after the page is opened again, and waits to be told", async () => {
+    for (const press of ["finish", "cancel"]) {
+      localStorage.clear();
+      const t = setUp();
+      t.answer(() => t.sent.length === 1 ? placed({ order: "70" }) : placed({ status: 10019, order: "0", deal: "0" }));
+      expect(await place(t)).toMatchObject({ ok: false, placed: 1, unknown: false });
+      t.desk = t.make();
+      const [u] = await left(t);
+      expect(u.in_place).toHaveLength(1);
+      expect(u.missing[0]).toMatch(/Buy 0\.1 lots of XAUUSD at the market, stop 2590, target 2611: not done/);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(t.sent).toHaveLength(2);
+      t.answer(() => placed({ order: "71" }));
+      expect(await t.desk.request(`/core/orders/plan/p/${press}`, any, "POST", {})).toMatchObject({ ok: true });
+      expect(t.sent).toHaveLength(press === "finish" ? 3 : 2);
+      expect(await left(t)).toEqual([]);
+    }
+  });
+
+  it("leaves nothing behind when the first is refused, and takes no linked orders", async () => {
+    const t = setUp();
+    t.answer(() => placed({ status: 10019, order: "0", deal: "0" }));
+    expect(await place(t)).toMatchObject({ ok: false, placed: 0 });
+    expect(await left(t)).toEqual([]);
+    expect((await refusal(t.desk.request("/core/orders/plan", any, "POST", { id: "q", legs, link: true }))).detail).toMatch(/phone and desktop/);
+  });
+});
+
 describe("orders", () => {
   it("sends an order with no stop when no rule asks for one, and adds none", async () => {
     const t = setUp();

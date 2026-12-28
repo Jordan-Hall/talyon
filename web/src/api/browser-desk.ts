@@ -47,7 +47,10 @@ type Memory = {
   highs?: [number, number][];
   /** The account when its history last explained it, and since when (ms) it has not, with the second it changed. */
   mark?: Obj & { at: number }; odd?: [number, number];
-  groups?: number[][]; receipts?: Receipt[]; guardDays?: Obj;
+  groups?: number[][];
+  /** Orders in several parts that are not whole yet: every part, written down before the first was sent. */
+  plans?: { id: string; legs: { id: string; command: Command; why?: string }[] }[];
+  receipts?: Receipt[]; guardDays?: Obj;
 };
 type Listener = (event: string, value: unknown) => void;
 
@@ -207,6 +210,7 @@ export class BrowserDesk implements TradingRuntime {
       ...s, specs: this.specs,
       quotes: { ...Object.fromEntries(this.quotes), ...s.quotes },
       trade_groups: (memory.groups ?? []).map(g => g.filter(t => open.has(t))).filter(g => g.length > 1),
+      unfinished: this.unfinished(s),
       engine: {
         armed: this.armed, transport_up: this.o.session.connected, lease_mine: true,
         uncertain: (memory.receipts ?? []).filter(r => !r.result).map(r => r.id), find_only: this.o.session.account.read_only,
@@ -228,7 +232,7 @@ export class BrowserDesk implements TradingRuntime {
     const m = this.memory(), worth = s.balance + Number(s.credit ?? 0);
     // Money may have come in. Highs seen from here on are kept apart until the history says so.
     const jumped = !m.cash || Math.abs(s.balance - m.cash[0]) > 0.005 || Math.abs(worth - m.cash[1]) > Math.max(worth * 0.005, 1);
-    const high = m.highs?.length ? m.highs[m.highs.length - 1][1] : m.peak ?? 0;
+    const high = m.highs?.at(-1)?.[1] ?? m.peak ?? 0;
     if (m.dayFirst?.[0] === day && m.weekFirst?.[0] === week && !jumped && high >= s.equity) return;
     try {
       this.keep(old => {
@@ -236,7 +240,8 @@ export class BrowserDesk implements TradingRuntime {
         const last = highs[highs.length - 1];
         if (last) last[1] = Math.max(last[1], s.equity);
         // Two that were never looked into become one, which began at the first: its peak can only be too high.
-        if (highs.length > 40) highs.splice(0, 2, [highs[0][0], Math.max(highs[0][1], highs[1][1])]);
+        const [oldest, next] = highs;
+        if (highs.length > 40 && oldest && next) highs.splice(0, 2, [oldest[0], Math.max(oldest[1], next[1])]);
         return {
           ...old, cash: [s.balance, worth], highs, ...(last ? {} : { peak: Math.max(old.peak ?? 0, s.equity) }),
           ...(old.dayFirst?.[0] === day ? {} : { dayFirst: [day, s.equity, at, now - day * DAY < 60] as First }),
@@ -280,7 +285,7 @@ export class BrowserDesk implements TradingRuntime {
       }
       if (wanted.length) { a = ask(); if (typeof a.unexplained === 'number') continue; }
       const peak = Number(a.peak);
-      this.keep(({ odd: _odd, ...m }) => ({ ...m, mark: a.mark as Memory['mark'], peak, highs: [], ...(a.guard_days ? { guardDays: a.guard_days as Obj } : {}) }));
+      this.keep(({ odd: _odd, ...m }) => ({ ...m, mark: a.mark as NonNullable<Memory['mark']>, peak, highs: [], ...(a.guard_days ? { guardDays: a.guard_days as Obj } : {}) }));
       return { day_start: Number(a.day_start), week_start: Number(a.week_start), peak, guard_days: a.guard_days ? a.guard_days as Obj : null };
     }
   }
@@ -291,7 +296,7 @@ export class BrowserDesk implements TradingRuntime {
     const key = `${symbol} ${at}`, known = this.pricesAt.get(key);
     if (known !== undefined) return known;
     try {
-      for (const [count, on] of [[16, 7_200], [600, 2 * DAY]]) {
+      for (const [count, on] of [[16, 7_200], [600, 2 * DAY]] as const) {
         const bars = await this.bars.bars(symbol, 'M15', count, Math.min(at + on, Math.floor(this.now() / 1000) + 60), true);
         const price = this.o.rules({ op: 'price_at', bars: bars.map(b => ({ ...b, volume: b.volume ?? 0 })), at });
         if (typeof price === 'number') { this.pricesAt.set(key, price); return price; }
@@ -480,6 +485,85 @@ export class BrowserDesk implements TradingRuntime {
     });
   }
 
+  // Orders in several parts (gd-core order_plan.rs) --------------------------
+
+  private readonly planning = new Set<string>();
+  /** What became of one part. Sends nothing. */
+  private part(leg: { id: string }): 'in' | 'sent' | 'refused' | 'waiting' {
+    const r = this.memory().receipts?.find(r => r.id === leg.id);
+    return !r ? 'waiting' : !r.result ? 'sent' : r.result.ok ? 'in' : 'refused';
+  }
+
+  private unfinished(s: Snapshot): Obj[] {
+    return (this.memory().plans ?? []).filter(p => !this.planning.has(p.id)).flatMap(p => {
+      const parts = p.legs.map(l => ({ l, is: this.part(l) }));
+      if (parts.every(x => x.is === 'in') || parts.every(x => x.is === 'waiting' || x.is === 'refused')) return [];
+      const words = (c: Command) => `${c.side === 'buy' ? 'Buy' : 'Sell'} ${Number(c.volume)} lots of ${String(c.symbol)} at the market${Number(c.sl) > 0 ? `, stop ${Number(c.sl)}` : ', no stop'}${Number(c.tp) > 0 ? `, target ${Number(c.tp)}` : ''}`;
+      const out = parts.some(x => x.is === 'sent');
+      return [{
+        id: p.id, title: `Your order on ${String(p.legs[0]?.command.symbol ?? '')} is only partly in place`,
+        in_place: parts.filter(x => x.is === 'in').map(({ l }) => {
+          const r = this.memory().receipts?.find(r => r.id === l.id)?.result, ticket = r?.position ?? r?.order, open = s.positions.find(t => t.ticket === ticket);
+          return open ? `${words(l.command)}, is open (#${ticket})` : `${words(l.command)}, went in as #${ticket} and is no longer open`;
+        }),
+        missing: parts.filter(x => x.is !== 'in').map(({ l, is }) => `${words(l.command)}: ${is === 'sent' ? 'your broker has not said yet whether it went in' : l.why ? `not done. ${l.why}` : 'not sent'}`),
+        finish: out ? null : 'Send the rest', finish_note: out ? 'This is checked with your broker by itself, within a few minutes.' : 'The rest goes at today’s price and is checked against your limits again.',
+        cancel: out ? null : 'Leave it as it is', cancel_note: out ? '' : 'Nothing more is sent. Open trades stay as they are.',
+      }];
+    });
+  }
+
+  private async plan(body: unknown): Promise<Obj> {
+    const b = obj(body), id = String(b.id ?? ''), legs = (Array.isArray(b.legs) ? b.legs : []).map(l => ({ id: String(obj(l).id ?? ''), command: obj(obj(l).command) as Command }));
+    if (!id || !legs.length || legs.length > 6 || legs.some(l => !l.id || l.command.type !== 'market') || b.link || b.guard || b.partials) throw invalid('Linked orders and partial closes work in the phone and desktop apps, not in the browser.');
+    this.ready();
+    if (!this.memory().plans?.some(p => p.id === id)) this.keep(m => ({ ...m, plans: [...(m.plans ?? []), { id, legs }].slice(-20) }));
+    return this.runPlan(id, false);
+  }
+
+  private async runPlan(id: string, again: boolean): Promise<Obj> {
+    if (this.planning.has(id)) throw invalid('This is already being sent. Wait for it to finish.');
+    const change = (at: number, leg: { id?: string; why?: string }) => this.keep(m => ({ ...m, plans: (m.plans ?? []).map(p => p.id === id ? { ...p, legs: p.legs.map((l, i) => i === at ? { ...l, ...leg } : l) } : p) }));
+    const forget = () => this.keep(m => ({ ...m, plans: (m.plans ?? []).filter(p => p.id !== id) }));
+    this.planning.add(id);
+    try {
+      const plan = this.memory().plans?.find(p => p.id === id);
+      if (!plan) throw invalid('This order is already settled.');
+      if (again && plan.legs.some(l => this.part(l) === 'sent')) throw invalid('Your broker has not answered for part of this yet. Nothing was sent.');
+      let placed = 0;
+      for (const [i, leg] of plan.legs.entries()) {
+        const is = this.part(leg);
+        if (is === 'in') { placed++; continue; }
+        // A refusal is what its old name answers with from now on.
+        const name = again && is === 'refused' ? `${leg.id.split('.')[0]}.${this.now()}` : leg.id;
+        if (name !== leg.id) change(i, { id: name });
+        let stopped: string | null = null, unknown = false;
+        try {
+          const r = await this.order({ client_mutation_id: name, command: leg.command }, !(Number(leg.command.sl) > 0));
+          if (!r.ok) stopped = r.error || 'Refused by the broker.';
+        } catch (e) {
+          unknown = !(e instanceof HubError && e.status >= 400 && e.status < 500 && e.message !== 'uncertain');
+          stopped = e instanceof HubError ? e.detail || e.message : e instanceof Error ? e.message : 'No answer.';
+        }
+        if (stopped === null) { placed++; continue; }
+        if (!unknown) change(i, { why: stopped });
+        if (placed === 0 && !unknown) forget();
+        return { ok: false, placed, results: [], stopped, unknown, missing: [] };
+      }
+      forget();
+      return { ok: true, placed, results: [], stopped: null, unknown: false, missing: [] };
+    } finally { this.planning.delete(id); this.emit('snapshot', {}); }
+  }
+
+  private cancelPlan(id: string): Obj {
+    const plan = this.memory().plans?.find(p => p.id === id);
+    if (!plan) throw invalid('This order is already settled.');
+    if (this.planning.has(id) || plan.legs.some(l => this.part(l) === 'sent')) throw invalid('Your broker has not answered for part of this yet, so it cannot be cancelled yet.');
+    this.keep(m => ({ ...m, plans: (m.plans ?? []).filter(p => p.id !== id) }));
+    this.emit('snapshot', {});
+    return { ok: true };
+  }
+
   private async tradeAction(body: unknown): Promise<Result> {
     const b = obj(body), id = String(b.mutation_id ?? ''), ticket = Number(b.ticket);
     if (!id) throw invalid('That change has no reference.');
@@ -605,6 +689,12 @@ export class BrowserDesk implements TradingRuntime {
     if (this.closed || !this.o.session.connected) throw new Problem('Your broker is not connected. Log in again.');
     const path = url.pathname.replace(/^\/core/, '');
     if (path.startsWith('/rulebook')) return this.rulebook(path, method, body);
+    const [, planned, press] = /^\/orders\/plan\/([\w.-]+)\/(finish|cancel)$/.exec(method === 'POST' ? path : '') ?? [];
+    if (planned) {
+      if (press === 'cancel') return this.cancelPlan(planned);
+      this.ready();
+      return this.runPlan(planned, true);
+    }
     switch (`${method} ${path}`) {
       case 'GET /state': return this.state();
       case 'POST /watch': {
@@ -648,6 +738,7 @@ export class BrowserDesk implements TradingRuntime {
       case 'POST /orders/batch':
         if (b.kind !== 'emergency_flatten_and_disarm') break;
         return this.closeEverything();
+      case 'POST /orders/plan': return this.plan(body);
       case 'POST /mutate': return this.order(body, false);
       case 'POST /one-click': return this.order(body, true);
       case 'POST /execution/trade-action': return this.tradeAction(body);

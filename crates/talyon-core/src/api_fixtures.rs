@@ -173,6 +173,7 @@ fn state() -> StateResponse {
         daily_target,
         today: None,
         trade_groups: Vec::new(),
+        unfinished: Vec::new(),
     }
 }
 

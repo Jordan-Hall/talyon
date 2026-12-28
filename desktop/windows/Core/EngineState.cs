@@ -39,6 +39,8 @@ public sealed record EngineSnapshot(
 
     /// <summary>Trades the owner merged into one, as lists of tickets.</summary>
     public IReadOnlyList<IReadOnlyList<long>> TradeGroups { get; init; } = Array.Empty<IReadOnlyList<long>>();
+    /// <summary>Orders that stopped half-way, for the trader to finish or cancel.</summary>
+    public IReadOnlyList<UnfinishedOrder> Unfinished { get; init; } = Array.Empty<UnfinishedOrder>();
 
     /// <summary>The day so far: what the account was worth when it began and since. Null until the engine has it.</summary>
     public DaySoFar? Today { get; init; }
@@ -118,6 +120,7 @@ public sealed record EngineSnapshot(
                         .Select(x => (IReadOnlyList<long>)x.EnumerateArray().Where(n => n.TryGetInt64(out _)).Select(n => n.GetInt64()).ToList()).ToList()
                     : Array.Empty<IReadOnlyList<long>>(),
                 Today = DaySoFar.Read(root),
+                Unfinished = UnfinishedOrder.Read(root),
             };
         }
         catch (JsonException)
@@ -210,6 +213,29 @@ public sealed record EngineSnapshot(
 
     private static long Long(JsonElement o, string name) =>
         o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
+}
+
+/// <summary>An order that stopped half-way (gd-core order_plan.rs): what is in place, what is not, and the two buttons.</summary>
+public sealed record UnfinishedOrder(string Id, string Title, IReadOnlyList<string> InPlace, IReadOnlyList<string> Missing, string? Finish, string FinishNote, string? Cancel, string CancelNote)
+{
+    internal static IReadOnlyList<UnfinishedOrder> Read(JsonElement root)
+    {
+        if (!root.TryGetProperty("unfinished", out var all) || all.ValueKind != JsonValueKind.Array) return Array.Empty<UnfinishedOrder>();
+        static string S(JsonElement o, string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+        static List<string> L(JsonElement o, string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Array
+            ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : new();
+        static string? Button(JsonElement o, string k) => S(o, k) is { Length: > 0 } words ? words : null;
+        return all.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object && S(x, "id").Length > 0)
+            .Select(x => new UnfinishedOrder(S(x, "id"), S(x, "title"), L(x, "in_place"), L(x, "missing"), Button(x, "finish"), S(x, "finish_note"), Button(x, "cancel"), S(x, "cancel_note"))).ToList();
+    }
+
+    /// <summary>What a finish came to: whole, or why not.</summary>
+    public static string Came(System.Text.Json.Nodes.JsonNode? answer)
+    {
+        if (answer?["ok"]?.GetValue<bool>() == true) return "Done. Everything is in place.";
+        var why = answer?["stopped"]?.GetValue<string>() ?? string.Join(". ", (answer?["missing"] as System.Text.Json.Nodes.JsonArray ?? new()).Select(x => x?.GetValue<string>()));
+        return $"Still not finished. {(why.Length > 0 ? why.TrimEnd('.') + "." : "Check your trades.")}";
+    }
 }
 
 /// <summary>Where the day stands: the account's worth when it began (UTC), through it, and the loss limit in force.</summary>

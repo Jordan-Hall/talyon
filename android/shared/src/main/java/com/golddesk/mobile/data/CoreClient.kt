@@ -585,6 +585,11 @@ class CoreClient(
     suspend fun placeByHand(command: JsonObject, riskCash: Double? = null, id: String = UUID.randomUUID().toString()): BrokerResult =
         if (CoreCommands.withoutStop(command)) oneClick(command, id) else mutate(command, id, riskCash)
 
+    /** An order in several parts (see [OrderPlans]). An engine older than this answers 404, and has then sent nothing. */
+    suspend fun placePlan(plan: JsonObject): PlanAnswer = json.decodeFromString(PlanAnswer.serializer(), post("/orders/plan", plan.toString()))
+    suspend fun finishPlan(id: String): PlanAnswer = json.decodeFromString(PlanAnswer.serializer(), post("/orders/plan/$id/finish", "{}"))
+    suspend fun cancelPlan(id: String) { post("/orders/plan/$id/cancel", "{}") }
+
     suspend fun oneClick(command: JsonObject, id: String = UUID.randomUUID().toString()): BrokerResult {
         val body = buildJsonObject { put("client_mutation_id", id); put("command", command) }
         return timed { json.decodeFromString(BrokerResult.serializer(), post("/one-click", body.toString())) }

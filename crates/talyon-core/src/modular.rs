@@ -691,7 +691,8 @@ impl Engine {
             let me = Arc::clone(self);
             if let Ok(rt) = tokio::runtime::Handle::try_current() {
                 rt.spawn(async move {
-                    let _ = me.execute_order_actions(guard_actions).await;
+                    let done = me.execute_order_actions(guard_actions).await;
+                    me.note_failed_cancels(&done, "It should have come off by itself at the time or price you set");
                 });
             }
         }
@@ -714,7 +715,21 @@ impl Engine {
         };
         if !oco_actions.is_empty() {
             self.persist_modular_oco();
-            let _ = self.execute_order_actions(oco_actions).await;
+            let done = self.execute_order_actions(oco_actions).await;
+            self.note_failed_cancels(&done, "It should have come off when the order it was linked to filled");
+        }
+        if crate::supervision::transport::complete(snap) {
+            self.watch_links(snap);
+        }
+    }
+
+    /// A cancel that did not go through is told to the trader, never dropped.
+    fn note_failed_cancels(&self, done: &[serde_json::Value], meant: &str) {
+        for r in done.iter().filter(|r| r["action"] == "cancel_order" && r["ok"] == false) {
+            if let Some(ticket) = r["ticket"].as_i64() {
+                let why = r["error"].as_str().map(crate::signals::words::reason).unwrap_or_default();
+                self.note_not_taken_off(ticket, format!("{meant}, and that did not work. {why}").trim_end().to_string());
+            }
         }
     }
 

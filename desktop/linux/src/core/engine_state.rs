@@ -124,6 +124,31 @@ impl Trade {
     }
 }
 
+/// An order that stopped half-way (gd-core order_plan.rs): what is in place, what is not, and the two buttons.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Unfinished {
+    pub id: String,
+    pub title: String,
+    pub in_place: Vec<String>,
+    pub missing: Vec<String>,
+    /// Empty while the broker's answer is still out.
+    pub finish: String,
+    pub finish_note: String,
+    pub cancel: String,
+    pub cancel_note: String,
+}
+
+impl Unfinished {
+    /// What a finish came to: whole, or why not.
+    pub fn came(answer: &Value) -> Result<String, String> {
+        if answer.get("ok").and_then(Value::as_bool) == Some(true) {
+            return Ok("Done. Everything is in place.".into());
+        }
+        let why = Some(text(answer, "stopped")).filter(|s| !s.is_empty()).unwrap_or_else(|| words(answer, "missing").join(". "));
+        Err(format!("Still not finished. {}", if why.is_empty() { "Check your trades.".into() } else { format!("{}.", why.trim_end_matches('.')) }))
+    }
+}
+
 /// The day so far, as the engine keeps it.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Today {
@@ -158,6 +183,8 @@ pub struct Snapshot {
     pub uncertain: Vec<String>,
     pub groups: Vec<Vec<i64>>,
     pub today: Option<Today>,
+    /// Orders that stopped half-way, for the trader to finish or cancel.
+    pub unfinished: Vec<Unfinished>,
 }
 
 fn tick(v: &Value, name: &str) -> Option<Quote> {
@@ -263,6 +290,19 @@ impl Snapshot {
                         .collect()
                 })
                 .unwrap_or_default(),
+            unfinished: list(&root, "unfinished")
+                .into_iter()
+                .map(|u| Unfinished {
+                    id: text(u, "id"),
+                    title: text(u, "title"),
+                    in_place: words(u, "in_place"),
+                    missing: words(u, "missing"),
+                    finish: text(u, "finish"),
+                    finish_note: text(u, "finish_note"),
+                    cancel: text(u, "cancel"),
+                    cancel_note: text(u, "cancel_note"),
+                })
+                .collect(),
             today: at(&root, "today").filter(|t| t.is_object()).map(|t| Today {
                 start_equity: num(t, "start_equity"),
                 start_note: text(t, "start_note"),
@@ -381,6 +421,16 @@ pub mod tests {
         assert!(s.is_of(7) && !s.is_of(8) && !s.is_of(0));
         assert_eq!(s.uncertain, ["desktop:1"]);
         assert!(Snapshot::parse("[]").is_none() && Snapshot::parse("").is_none());
+    }
+
+    #[test]
+    fn an_order_that_stopped_half_way_is_read_whole() {
+        assert!(sample().unfinished.is_empty());
+        let s = Snapshot::parse(&json!({ "login": 7, "unfinished": [{ "id": "p", "title": "Partly in place", "in_place": ["one"], "missing": ["two"], "finish": null, "finish_note": "wait", "cancel": "Leave it", "cancel_note": "n" }] }).to_string()).unwrap();
+        let u = &s.unfinished[0];
+        assert_eq!((u.in_place.len(), u.missing.len(), u.finish.as_str(), u.cancel.as_str()), (1, 1, "", "Leave it"));
+        assert_eq!(Unfinished::came(&json!({ "ok": true })), Ok("Done. Everything is in place.".into()));
+        assert_eq!(Unfinished::came(&json!({ "ok": false, "stopped": "No money." })), Err("Still not finished. No money.".into()));
     }
 
     #[test]

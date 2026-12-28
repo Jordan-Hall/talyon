@@ -217,7 +217,7 @@ pub fn allowed(method: &str, path: &str) -> bool {
             | ["trade-groups", "split"]
             | ["ranker", "train"]
             | ["rulebook", "rules" | "read" | "clarify" | "status"]
-            | ["orders", "batch" | "oco"]
+            | ["orders", "batch" | "oco" | "plan"]
             | ["strategies", "sweep"]
             | ["strategies", "sweep", "choices"],
         ) => true,
@@ -236,6 +236,7 @@ pub fn allowed(method: &str, path: &str) -> bool {
             valid_id(id)
         }
         ("DELETE", ["drawings" | "alerts", id]) => valid_id(id),
+        ("POST", ["orders", "plan", id, "finish" | "cancel"]) => valid_id(id),
         _ => false,
     }
 }
@@ -304,6 +305,9 @@ mod tests {
             ("POST", "strategies/orb/group_backtest"),
             ("POST", "orders/batch"),
             ("POST", "orders/oco"),
+            ("POST", "orders/plan"),
+            ("POST", "orders/plan/plan-1/finish"),
+            ("POST", "orders/plan/plan-1/cancel"),
             ("GET", "scanner/matrix"),
             ("GET", "analytics/excursion"),
             ("GET", "analytics/heatmap"),
@@ -319,6 +323,8 @@ mod tests {
         assert!(!allowed("PUT", "rulebook/pending/daily-loss_1"));
         assert!(!allowed("DELETE", "rulebook/rules/a/b"));
         assert!(!allowed("POST", "orders/guards"));
+        assert!(!allowed("POST", "orders/plan/a.b/finish"));
+        assert!(!allowed("POST", "orders/plan/plan-1"));
         assert!(!allowed("PUT", "copier/rules"));
     }
 }

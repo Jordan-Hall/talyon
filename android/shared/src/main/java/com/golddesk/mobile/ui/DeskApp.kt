@@ -864,6 +864,7 @@ fun DeskApp(activity: FragmentActivity) {
     }
 
     SizeAsk.Host()
+    UnfinishedHost(coreSession, ::notify, ::report)
     if (showTabChooser) {
         // Tick what lives on the bar. The bar is how you navigate, so it is
         // never allowed to end up empty: the last one cannot be unticked.

@@ -407,6 +407,30 @@ fun TicketSheet(
                         // refused (with the reason) or not confirmed yet. Never
                         // "sent" for a trade the broker has not taken.
                         val what = "${if (buy) "Buy" else "Sell"} $name ${OrderSize.words(volume)}"
+                        // With partials the engine holds the whole of it, so a trade whose partials did not take is said later too.
+                        if (partialsOn) {
+                            val cmd = if (type == "market") CoreCommands.market(symbol, buy, volume, slPrice, tpPrice, orderComment)
+                            else CoreCommands.pending(symbol, kind, volume, entry, slPrice, tpPrice, stopLimit = limit, expiry = expirySeconds, comment = orderComment)
+                            val points = kotlinx.serialization.json.Json.encodeToJsonElement(PartialPointsRequest.serializer(), PartialPointsRequest(PartialLines.toSend(entry, partialRows), partialBreakeven)) as kotlinx.serialization.json.JsonObject
+                            val sent = runCatching { session.client.placePlan(com.golddesk.mobile.data.OrderPlans.request(listOf(cmd to (riskCash.takeIf { moneyKnown && it > 0 } ?: 0.0)), partials = points)) }
+                            sent.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
+                            // An engine from before this has sent nothing, and takes the two steps below.
+                            if ((sent.exceptionOrNull() as? com.golddesk.mobile.data.CoreError)?.code != 404) {
+                                val a = sent.getOrNull()
+                                val failed = sent.exceptionOrNull()?.let { com.golddesk.mobile.data.SendState.of(it) }
+                                when {
+                                    a?.ok == true -> onInfo("$what: ${com.golddesk.mobile.data.SendState.of(a.results.first()).words()}")
+                                    a != null && a.placed > 0 -> onError(IllegalStateException(PartialLines.attachFailure("see what is missing on Home")))
+                                    a != null && !a.unknown -> onError(IllegalStateException("$what: refused. ${a.stopped.orEmpty()}"))
+                                    else -> onError(IllegalStateException("$what: ${failed?.words() ?: "not confirmed yet. ${a?.stopped.orEmpty()}"}"))
+                                }
+                                if (a?.ok == true) session.notifyPartialsChanged()
+                                session.refresh()
+                                sending = false
+                                if (a != null && (a.placed > 0 || a.unknown) || failed is com.golddesk.mobile.data.SendState.Unknown) onDone()
+                                return@launch
+                            }
+                        }
                         var answer: com.golddesk.mobile.data.BrokerResult? = null
                         val state = runCatching {
                             val cmd = if (type == "market") CoreCommands.market(symbol, buy, volume, slPrice, tpPrice, orderComment)

@@ -223,6 +223,8 @@ data class CoreState(
     val today: TodayState? = null,
     /** Tickets the owner merged to act as one; the engine keeps only open ones. */
     @SerialName("trade_groups") val tradeGroups: List<List<Long>> = emptyList(),
+    /** Orders that stopped half-way, for the trader to finish or cancel. */
+    val unfinished: List<UnfinishedOrder> = emptyList(),
 )
 
 /** Where the day stands (gd-core engine.rs TodayState); the day is the UTC day. */

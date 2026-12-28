@@ -16,6 +16,8 @@ internal sealed partial class HomePage : Page
 {
     private readonly StackPanel _standing = new() { Spacing = 14 };
     private readonly StackPanel _open = new();
+    private readonly StackPanel _unfinished = new() { Spacing = 14 };
+    private string _halfway = "";
     private readonly StackPanel _news = new() { Spacing = 8 };
     private readonly StackPanel _armed = new();
     private NewsCalendar? _calendar;
@@ -24,6 +26,7 @@ internal sealed partial class HomePage : Page
 
     public HomePage() : base(every: 60)
     {
+        Body.Children.Add(_unfinished);
         Body.Children.Add(_standing);
         Body.Children.Add(_armed);
         var columns = new Columns { Least = 380 };
@@ -45,6 +48,7 @@ internal sealed partial class HomePage : Page
     {
         var a = Account.Active;
         var s = Account.Now?.State;
+        Unfinished(s?.Unfinished ?? Array.Empty<UnfinishedOrder>());
         // Home is about the account in use: on paper, what a broker's account does elsewhere is under Accounts.
         IReadOnlyList<ArmedAccount> armed = a is { Paper: true } ? Array.Empty<ArmedAccount>() : Account.Armed;
         var shape = string.Join("|", a?.Id, a?.Name, Account.Status?.Title, s?.Equity, s?.Today?.StartEquity, ActualTheme, armed.Count, string.Join(",", armed.Select(x => $"{x.Login}{x.Words}")),
@@ -57,6 +61,27 @@ internal sealed partial class HomePage : Page
         if (armed.Count > 0)
             _armed.Children.Add(Make.Card(Make.Row(Make.Heading("Trading now"), Make.Link("Accounts", () => DesktopSession.Go("/settings/accounts", "Trading now")), line: false),
                 Make.Stack(0, armed.Select(x => (UIElement?)Make.Row(x.Login.ToString(), x.Words)).ToArray())));
+    }
+
+    /// <summary>An order that stopped half-way comes first. Nothing more is sent until a button is pressed.</summary>
+    private void Unfinished(IReadOnlyList<UnfinishedOrder> orders)
+    {
+        var shape = string.Join("|", orders.Select(o => $"{o.Id}{string.Join(";", o.InPlace)}{string.Join(";", o.Missing)}{o.Finish}{o.Cancel}"));
+        if (shape == _halfway) return;
+        _halfway = shape;
+        _unfinished.Children.Clear();
+        var on = Account.Now;
+        foreach (var o in orders)
+        {
+            static UIElement? Lines(string title, IReadOnlyList<string> words) => words.Count == 0 ? null : Make.Stack(2, new UIElement?[] { Make.Text(title, "KRowTitle") }.Concat(words.Select(w => (UIElement?)Make.Text($"{w.TrimEnd('.')}."))).ToArray());
+            var buttons = new List<UIElement?>();
+            if (o.Finish is { } finish) buttons.Add(Make.Work(finish, async () => Say(UnfinishedOrder.Came(await CoreAsync(HttpMethod.Post, $"/orders/plan/{Uri.EscapeDataString(o.Id)}/finish", new System.Text.Json.Nodes.JsonObject(), on))), Say, primary: true));
+            if (o.Cancel is { } cancel) buttons.Add(Make.Work(cancel, async () => { await CoreAsync(HttpMethod.Post, $"/orders/plan/{Uri.EscapeDataString(o.Id)}/cancel", new System.Text.Json.Nodes.JsonObject(), on); Say("Done. Nothing more is sent."); }, Say));
+            _unfinished.Children.Add(Make.Card(Make.Heading(o.Title), Lines("In place", o.InPlace), Lines("Not in place", o.Missing),
+                o.FinishNote.Length > 0 ? Make.Text(o.Finish is null ? o.FinishNote : $"{o.Finish}: {o.FinishNote}", "KReason") : null,
+                o.Cancel is null ? null : Make.Text($"{o.Cancel}: {o.CancelNote}", "KReason"),
+                buttons.Count == 0 ? null : Make.Wrapped(buttons.ToArray())));
+        }
     }
 
     private static string Greeting() => DateTime.Now.Hour switch { >= 5 and < 12 => "Good morning", >= 12 and < 18 => "Good afternoon", _ => "Good evening" };

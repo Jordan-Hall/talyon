@@ -1032,6 +1032,34 @@ fun OrderTicketScreen(
                                                 listOf(buildTicketCommand(symbol, isBuy, orderKind, p.lots, p.entryPrice, p.stopPrice, p.targetPrice, comment) to p.riskCash)
                                             }
                                         }
+                                        val said = "${side.replaceFirstChar { it.uppercase() }} ${String.format(Locale.UK, "%.2f", p.lots)} $symbol"
+                                        // More than one part: the engine writes them all down first, so one that is missing is
+                                        // said on opening the app, whatever stopped it.
+                                        val tied = orderKind != "market" && (cancelIfTp1Hit || expiryHours > 0)
+                                        if (session.paper == null && (orders.size > 1 || tied)) {
+                                            val sent = runCatching {
+                                                session.client.placePlan(com.golddesk.mobile.data.OrderPlans.request(
+                                                    orders, link = ocoStraddle && orders.size == 2,
+                                                    offAt = if (tied && expiryHours > 0) System.currentTimeMillis() + expiryHours * 3_600_000L else null,
+                                                    offPrice = p.targetPrice.takeIf { tied && cancelIfTp1Hit && it > 0.0 },
+                                                ))
+                                            }
+                                            sent.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
+                                            // An engine from before this has sent nothing, and takes them one by one below.
+                                            if ((sent.exceptionOrNull() as? com.golddesk.mobile.data.CoreError)?.code != 404) {
+                                                val answer = sent.getOrNull()
+                                                val failed = sent.exceptionOrNull()?.let { com.golddesk.mobile.data.SendState.of(it) }
+                                                when {
+                                                    answer?.ok == true -> { onInfo("$said: confirmed by the broker"); onDone() }
+                                                    answer != null && answer.placed == 0 && !answer.unknown -> { confirming = false; onError(IllegalStateException("$said: refused. ${answer.stopped.orEmpty()}")) }
+                                                    answer != null -> { onError(IllegalStateException("$said: ${com.golddesk.mobile.data.OrderPlans.left(answer, orders.size)}.")); onDone() }
+                                                    failed is com.golddesk.mobile.data.SendState.Refused -> { confirming = false; onError(IllegalStateException("$said: ${failed.words()}")) }
+                                                    else -> { onError(IllegalStateException("$said: ${failed?.words().orEmpty()} Check your trades before trying again.")); onDone() }
+                                                }
+                                                session.refresh()
+                                                return@launch
+                                            }
+                                        }
                                         // Only the broker's answer says placed. A refusal stops here; a leg
                                         // already in is reported so it is never sent twice.
                                         var placed = 0

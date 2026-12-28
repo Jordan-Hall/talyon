@@ -161,7 +161,58 @@ pub fn page() -> gtk::Widget {
             }),
         ));
     }
-    super::kit::page(&[&super::orders::waiting_card(), &standing, &armed, &cards])
+    super::kit::page(&[&super::orders::waiting_card(), &unfinished(), &standing, &armed, &cards])
+}
+
+/// Orders that stopped half-way come first. Nothing more is sent until a button is pressed.
+fn unfinished() -> gtk::Widget {
+    live(
+        || format!("{:?}", app().desk.now().map(|t| t.state.unfinished.clone())),
+        || {
+            let host = super::kit::column(12);
+            for u in app().desk.now().map(|t| t.state.unfinished.clone()).unwrap_or_default() {
+                let c = card(&[&heading(&u.title)]);
+                for (title, lines) in [("In place", &u.in_place), ("Not in place", &u.missing)] {
+                    if !lines.is_empty() {
+                        c.append(&super::kit::strong(title));
+                        lines.iter().for_each(|w| c.append(&text(&format!("{}.", w.trim_end_matches('.')))));
+                    }
+                }
+                for (button, note) in [(&u.finish, &u.finish_note), (&u.cancel, &u.cancel_note)] {
+                    if !note.is_empty() {
+                        c.append(&quiet(&if button.is_empty() { note.clone() } else { format!("{button}: {note}") }));
+                    }
+                }
+                let buttons = wrapped(&[]);
+                for (label, press) in [(&u.finish, "finish"), (&u.cancel, "cancel")] {
+                    if label.is_empty() {
+                        continue;
+                    }
+                    let path = format!("/orders/plan/{}/{press}", u.id);
+                    let b = super::kit::work_button(
+                        label,
+                        move || {
+                            let on = app().desk.now()?;
+                            let (d, path) = (app_desk(), path.clone());
+                            Some(super::kit::job(move || {
+                                let answer = d.0.core(&on, "POST", &path, Some(&serde_json::json!({})))?;
+                                if press == "finish" { crate::core::engine_state::Unfinished::came(&answer) } else { Ok("Done. Nothing more is sent.".into()) }
+                            }))
+                        },
+                        || app().again(),
+                    );
+                    if press == "finish" {
+                        b.add_css_class("suggested-action");
+                    }
+                    buttons.append(&b);
+                }
+                c.append(&buttons);
+                host.append(&c);
+            }
+            host.upcast()
+        },
+    )
+    .upcast()
 }
 
 fn section(title: &str, to: &str, body: impl IsA<gtk::Widget>) -> gtk::Box {

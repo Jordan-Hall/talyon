@@ -364,7 +364,7 @@ async fn auth(
     }
 }
 
-fn err(e: EngineError) -> Response {
+pub(crate) fn err(e: EngineError) -> Response {
     let (code, body) = match &e {
         EngineError::NotArmed => (StatusCode::CONFLICT, json!({"error": "not_armed"})),
         EngineError::LeaseHeldBy(id) => (

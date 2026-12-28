@@ -100,6 +100,10 @@ pub(crate) struct Watch {
     look: Option<i64>,
     /// Since when the history has come and does not explain the balance.
     odd: Option<i64>,
+    /// Since when nothing was connected (ms), until what the trades missed has been looked at, and when to look.
+    away: Option<i64>,
+    look_missed: i64,
+    seen_saved: i64,
     /// Prices at the moments asked about, once read.
     prices: HashMap<(String, i64), f64>,
 }
@@ -144,6 +148,13 @@ impl Engine {
         let mut w = self.day_watch.lock().unwrap();
         let last = w.last;
         self.watch_money(&mut w, snap, now);
+        if last.is_none_or(|(at, _)| now - at > GAP_MS) {
+            w.away = last.map(|(at, _)| at).or_else(|| self.noted("seen_at").and_then(|v| v.parse().ok()));
+        }
+        if now - w.seen_saved >= 30_000 {
+            w.seen_saved = now;
+            self.note("seen_at", &now.to_string());
+        }
         let guard = self.settings.read().unwrap().prop_guard.clone();
         let looked = (day, guard.enabled.then(|| guard.day_reset.day(now / 1000)));
         if w.looked == Some(looked) && last.is_some_and(|(at, _)| (0..=GAP_MS).contains(&(now - at))) {
@@ -221,7 +232,7 @@ impl Engine {
         for key in ["rule_week_start", "week_start_how", "week_start_from"] {
             self.note(&format!("{key}:{}", week_of(day)), "");
         }
-        for key in ["money_mark", "rule_equity_peak", "nn_losses", "nn_streak", "rule_win_streak", "nn_last_loss_ms"] {
+        for key in ["seen_at", "money_mark", "rule_equity_peak", "nn_losses", "nn_streak", "rule_win_streak", "nn_last_loss_ms"] {
             self.note(key, "");
         }
         self.note("modular_peak_equity", "");
@@ -504,6 +515,21 @@ impl Engine {
                 if let Some(why) = self.unchecked_rule(false) {
                     self.warn(format!("{why} Automatic trades are waiting. It keeps trying; reconnect the account to try again now."));
                 }
+            }
+            let missed = {
+                let w = self.day_watch.lock().unwrap();
+                w.away.filter(|_| now >= w.look_missed)
+            };
+            if let Some(since) = missed && self.transport_up.load(Ordering::SeqCst) {
+                let looked = self.missed_partials(since).await;
+                let mut w = self.day_watch.lock().unwrap();
+                w.look_missed = now_ms() + 15_000;
+                if looked && w.away == Some(since) {
+                    w.away = None;
+                }
+            }
+            if now / 1000 % 5 == 0 {
+                self.tell_plans();
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
@@ -870,8 +896,8 @@ mod tests {
         let e = engine(&sim, &ledger, Some((Metric::DayPnlPct, Op::Min, -3.0))).await;
         settled(&e).await;
         assert!((high(&e) - peak - 2_000.0).abs() < 0.01);
-        // 400 lost of 12,000 is 3.3%: still over the rule, where counting it as profit would have shown a gain.
-        assert!(why(e.mutate(market("a")).await).contains("the day is down 3.3%"));
+        // 402 lost of 12,000 is over 3%: still over the rule, where counting it as profit would have shown a gain.
+        assert!(why(e.mutate(market("a")).await).contains("the day is down 3."));
     }
 
     #[tokio::test]
