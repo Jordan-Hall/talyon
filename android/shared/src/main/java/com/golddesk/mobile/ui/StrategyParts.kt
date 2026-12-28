@@ -2,6 +2,8 @@ package com.golddesk.mobile.ui
 
 import com.golddesk.mobile.data.RunMode
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -231,10 +233,24 @@ internal fun <T> Segments(options: List<Pair<T, String>>, selected: T?, enabled:
                 selected = value == selected, onClick = { onSelect(value) }, enabled = enabled,
                 shape = SegmentedButtonDefaults.itemShape(i, options.size), modifier = Modifier.heightIn(min = MinTap).fillMaxHeight(),
                 // Two lines: at large text one cut "Stop limit" to "Stop", the name of another order.
-            ) { Text(label, maxLines = 2, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium) }
+            ) { WholeWords(label) }
         }
     }
 }
+
+/** Up to two lines, broken only between words: a word too wide for its place is drawn smaller, not split or cut. */
+@Composable
+private fun WholeWords(label: String) {
+    val style = MaterialTheme.typography.labelMedium
+    val fontScale = LocalDensity.current.fontScale
+    var share by remember(label, fontScale) { mutableFloatStateOf(1f) }
+    Text(label, maxLines = 2, textAlign = TextAlign.Center, style = style.copy(fontSize = style.fontSize * share, lineHeight = style.lineHeight * share),
+        onTextLayout = { if (share > 0.5f && (it.hasVisualOverflow || splitsAWord(label, (0 until it.lineCount - 1).map { n -> it.getLineEnd(n) }))) share -= 0.1f })
+}
+
+/** Whether any of the line [ends] falls inside a word of [text]. */
+internal fun splitsAWord(text: String, ends: List<Int>): Boolean =
+    ends.any { it in 1 until text.length && !text[it - 1].isWhitespace() && !text[it].isWhitespace() && text[it - 1] != '-' && text[it - 1] != '/' }
 
 /** Step n of [count]: a dot per step, the current one in the accent and wider, done ones filled. */
 @Composable
