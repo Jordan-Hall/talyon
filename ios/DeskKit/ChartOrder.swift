@@ -146,6 +146,16 @@ public enum ChartOrder {
         return at(max(min(steps * step, spec.volumeMax), spec.volumeMin), 8)
     }
 
+    /// Why a size someone set cannot be sent, or nil. It is never moved into the broker's range: a price typed
+    /// as lots would become the largest order there is.
+    public static func sizeProblem(_ lots: Double, _ spec: CoreSpec) -> String? {
+        guard lots.isFinite, lots > 0 else { return "Enter a size in lots." }
+        if lots > spec.volumeMax + 1e-9 { return "The most you can enter is \(Format.volume(spec.volumeMax)) lots." }
+        if lots < spec.volumeMin - 1e-9 { return "The least you can enter is \(Format.volume(spec.volumeMin)) lots." }
+        let steps = lots / (spec.volumeStep > 0 ? spec.volumeStep : 0.01)
+        return abs(steps - steps.rounded()) > 1e-6 ? "The size must go up in steps of \(Format.volume(spec.volumeStep)) lots." : nil
+    }
+
     /// Why this order cannot be sent as it is drawn, in words, or nil when it can.
     public static func problem(_ d: OrderDraft, bid: Double, ask: Double, spec: CoreSpec, stopRule: String?) -> String? {
         guard bid > 0, ask > 0 else { return "Waiting for a live price." }
@@ -162,10 +172,7 @@ public enum ChartOrder {
         guard d.tp >= 0 else { return "Enter the target, or remove it." }
         if d.sl > 0 && (d.buy ? d.sl >= entry : d.sl <= entry) { return "The stop must be \(d.buy ? "below" : "above") the entry." }
         if d.tp > 0 && (d.buy ? d.tp <= entry : d.tp >= entry) { return "The target must be \(d.buy ? "above" : "below") the entry." }
-        guard d.lots > 0, abs(brokerLots(d.lots, spec) - d.lots) <= 1e-8 else {
-            return "Size must be \(Format.volume(spec.volumeMin)) to \(Format.volume(spec.volumeMax)) lots, in steps of \(Format.volume(spec.volumeStep))."
-        }
-        return nil
+        return sizeProblem(d.lots, spec)
     }
 
     /// What the order is, in words: "Buy limit".

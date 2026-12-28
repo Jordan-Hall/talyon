@@ -11,6 +11,7 @@ import {
   orderDecoder,
 } from "../api/trading";
 import { object, num, str } from "../api/decode";
+import { riskOverMost, sizeProblem } from "../chart/chartOrder";
 export type OrderIntent = {
   client_mutation_id: string;
   command: { [key: string]: Json };
@@ -203,10 +204,16 @@ export function sizedVolume({
       risk: 0,
       error: "Use a percent between 0 and 100 with positive equity.",
     };
-  const raw = mode === "lots" ? value : budget / perLot,
-    volume =
-      Math.floor(Math.min(raw, spec.volume_max) / spec.volume_step + 1e-9) *
-      spec.volume_step;
+  const raw = mode === "lots" ? value : budget / perLot;
+  // Outside the broker's range is refused, never moved into it.
+  const wrong =
+    mode === "lots"
+      ? sizeProblem(value, { volumeMin: spec.volume_min, volumeStep: spec.volume_step, volumeMax: spec.volume_max })
+      : raw > spec.volume_max + 1e-9
+        ? riskOverMost(raw, spec.volume_max)
+        : null;
+  if (wrong) return { volume: 0, risk: 0, error: wrong };
+  const volume = Math.floor(raw / spec.volume_step + 1e-9) * spec.volume_step;
   if (volume + 1e-9 < spec.volume_min)
     return {
       volume: 0,

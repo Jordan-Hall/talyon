@@ -98,7 +98,10 @@ public enum RiskSize {
         let loses = abs(entry - stop) / spec.tickSize * spec.tickValue
         guard loses.isFinite, loses > 0 else { return .failure(TradeProblem("The stop is at the entry.")) }
         // Down, never up: rounding must not add risk.
-        let steps = (min(budget / loses, spec.volumeMax) / spec.volumeStep + 1e-9).rounded(.down)
+        guard budget / loses <= spec.volumeMax + 1e-9 else {
+            return .failure(TradeProblem("That risk works out at \(Format.volume(ChartOrder.at(budget / loses, 2))) lots. The most you can enter is \(Format.volume(spec.volumeMax)) lots."))
+        }
+        let steps = (budget / loses / spec.volumeStep + 1e-9).rounded(.down)
         let lots = ChartOrder.at(steps * spec.volumeStep, 8)
         guard lots + 1e-9 >= spec.volumeMin else {
             return .failure(TradeProblem("That risk is less than your broker\u{2019}s smallest size, \(Format.volume(spec.volumeMin)) lots, would lose at this stop."))
@@ -129,7 +132,9 @@ public struct TradePreset: Equatable, Identifiable {
     public func applied(to d: OrderDraft, equity: Double, balance: Double, spec: CoreSpec) -> Result<OrderDraft, TradeProblem> {
         var next = d
         switch mode {
-        case "fixed_lots": next.lots = ChartOrder.brokerLots(value, spec)
+        case "fixed_lots":
+            if let why = ChartOrder.sizeProblem(value, spec) { return .failure(TradeProblem(why)) }
+            next.lots = value
         case "fixed_cash", "risk_pct_equity", "risk_pct_balance":
             let budget = mode == "fixed_cash" ? value : (mode == "risk_pct_equity" ? equity : balance) * value / 100
             switch RiskSize.lots(budget: budget, entry: d.entry, stop: d.sl, spec: spec) {

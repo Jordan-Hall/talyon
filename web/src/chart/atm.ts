@@ -2,6 +2,8 @@
 // Mirrors `crates/talyon-orders/src/atm.rs` and `android/.../AtmPresets.kt`
 // so traders use the exact same reusable multi-target presets across Web, Android, and Desktop.
 
+import { riskOverMost, sizeProblem } from "./chartOrder";
+
 export type AtmSizingMode = "risk_pct" | "fixed_cash" | "fixed_lots";
 
 export interface AtmTakeProfitLeg {
@@ -122,7 +124,7 @@ export function planAtmOrder(
   equity: number,
   terms: AtmBrokerTerms,
   overrideTp?: number,
-): PlannedAtmOrder | null {
+): PlannedAtmOrder | string | null {
   if (!(Number.isFinite(entry) && Number.isFinite(sl) && entry > 0 && sl > 0)) return null;
   const sign = side === "buy" ? 1 : -1;
   const stopDist = (entry - sl) * sign;
@@ -134,11 +136,17 @@ export function planAtmOrder(
 
   let rawVol = template.sizingValue;
   if (template.sizingMode === "risk_pct") {
-    rawVol = equity > 0 ? (equity * (template.sizingValue / 100)) / cashPerLot : terms.volumeMin;
+    rawVol = equity > 0 ? (equity * (template.sizingValue / 100)) / cashPerLot : 0;
   } else if (template.sizingMode === "fixed_cash") {
     rawVol = template.sizingValue / cashPerLot;
   }
 
+  // Words for a size the broker does not take: it is never moved into the range.
+  if (template.sizingMode === "fixed_lots") {
+    const wrong = sizeProblem(rawVol, terms);
+    if (wrong) return wrong;
+  } else if (rawVol > terms.volumeMax + 1e-9) return riskOverMost(rawVol, terms.volumeMax);
+  else if (rawVol < terms.volumeMin - 1e-9) return `That risk is too small for the smallest size, ${terms.volumeMin} lots.`;
   const totalVolume = roundStep(rawVol, terms.volumeMin, terms.volumeStep, terms.volumeMax);
   const srcLegs =
     template.legs.length > 0

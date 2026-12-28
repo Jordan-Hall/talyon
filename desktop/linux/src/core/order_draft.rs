@@ -228,15 +228,7 @@ impl Draft {
         {
             return Some(format!("The target must be {} the entry.", side(!self.buy)));
         }
-        if !(self.lots > 0.0) || (broker_lots(self.lots, t) - self.lots).abs() > 1e-8 {
-            return Some(format!(
-                "Size must be {} to {} lots, in steps of {}.",
-                plain(t.volume_min),
-                plain(t.volume_max),
-                plain(t.volume_step)
-            ));
-        }
-        None
+        size_problem(self.lots, t)
     }
 
     /// "▲ Buy limit", "▼ Sell now".
@@ -311,6 +303,32 @@ pub fn broker_lots(lots: f64, t: &Spec) -> f64 {
     round8(t.volume_max.min(steps * step).max(t.volume_min))
 }
 
+/// Why a size someone set cannot be sent, or none. It is never moved into the broker's range: a price
+/// typed as lots would become the largest order there is.
+pub fn size_problem(lots: f64, t: &Spec) -> Option<String> {
+    let step = if t.volume_step > 0.0 { t.volume_step } else { 0.01 };
+    let steps = lots / step;
+    if !lots.is_finite() || lots <= 0.0 {
+        Some("Enter a size in lots.".into())
+    } else if lots > t.volume_max + 1e-9 {
+        Some(format!("The most you can enter is {} lots.", plain(t.volume_max)))
+    } else if lots < t.volume_min - 1e-9 {
+        Some(format!("The least you can enter is {} lots.", plain(t.volume_min)))
+    } else if (steps - steps.round()).abs() > 1e-6 {
+        Some(format!("The size must go up in steps of {} lots.", plain(step)))
+    } else {
+        None
+    }
+}
+
+/// The size a press of plus or minus gives. From a size the broker does not take, it starts again at the smallest.
+pub fn stepped(lots: f64, by: f64, t: &Spec) -> f64 {
+    if size_problem(lots, t).is_some() {
+        return t.volume_min;
+    }
+    broker_lots(lots + by * if t.volume_step > 0.0 { t.volume_step } else { 0.01 }, t)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SizeBy {
     Lots,
@@ -359,7 +377,17 @@ pub fn sized(
         SizeBy::Cash => value / per_lot,
         SizeBy::Percent => equity * value / 100.0 / per_lot,
     };
-    let lots = down_to_step(raw.min(t.volume_max), t.volume_step);
+    if let (SizeBy::Lots, Some(wrong)) = (by, size_problem(raw, t)) {
+        return Err(wrong);
+    }
+    if raw > t.volume_max + 1e-9 {
+        return Err(format!(
+            "That risk works out at {} lots. The most you can enter is {} lots.",
+            plain((raw * 100.0).round() / 100.0),
+            plain(t.volume_max)
+        ));
+    }
+    let lots = down_to_step(raw, t.volume_step);
     if lots + 1e-9 < t.volume_min {
         return Err(format!(
             "That is less than the smallest size this account takes, {} lots.",
@@ -479,13 +507,24 @@ pub mod tests {
             "The target must be below the entry."
         );
         d.tp = 0.0;
-        d.lots = 0.015;
-        assert_eq!(
-            d.problem(&q(), &gold(), None).unwrap(),
-            "Size must be 0.01 to 50 lots, in steps of 0.01."
-        );
-        d.lots = f64::NAN;
-        assert!(d.problem(&q(), &gold(), None).is_some());
+        for (lots, why) in [
+            (59990.29, "The most you can enter is 50 lots."),
+            (500.0, "The most you can enter is 50 lots."),
+            (0.001, "The least you can enter is 0.01 lots."),
+            (0.015, "The size must go up in steps of 0.01 lots."),
+            (0.0, "Enter a size in lots."),
+            (f64::NAN, "Enter a size in lots."),
+        ] {
+            d.lots = lots;
+            assert_eq!(d.problem(&q(), &gold(), None).as_deref(), Some(why), "{lots}");
+        }
+        for lots in [0.01, 0.07, 0.29, 50.0] {
+            d.lots = lots;
+            assert_eq!(d.problem(&q(), &gold(), None), None, "{lots}");
+        }
+        // A size kept from another market starts again at the smallest: it never lands on the largest.
+        let t = gold();
+        assert_eq!([(59990.29, -1.0), (0.015, 1.0), (0.1, 1.0), (50.0, 1.0)].map(|(l, by)| stepped(l, by, &t)), [0.01, 0.01, 0.11, 50.0]);
     }
 
     #[test]
@@ -504,6 +543,10 @@ pub mod tests {
         assert!(sized(SizeBy::Cash, 5.0, 0.0, 4000.0, 3990.0, Some(&t))
             .unwrap_err()
             .contains("smallest size"));
+        assert_eq!(
+            sized(SizeBy::Cash, 100_000.0, 0.0, 4000.0, 3990.0, Some(&t)).unwrap_err(),
+            "That risk works out at 100 lots. The most you can enter is 50 lots."
+        );
         assert!(sized(SizeBy::Cash, 5.0, 0.0, 4000.0, 0.0, Some(&t))
             .unwrap_err()
             .contains("needs a stop"));

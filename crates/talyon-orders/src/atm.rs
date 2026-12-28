@@ -219,6 +219,9 @@ pub fn plan_atm_execution(
         AtmSizingMode::FixedLots => template.sizing_value,
     };
 
+    if raw_volume > terms.volume_max + 1e-9 {
+        return Err("calculated volume is above broker maximum");
+    }
     let total_volume = terms.floor_volume(raw_volume);
     if total_volume < terms.volume_min {
         return Err("calculated volume is below broker minimum");

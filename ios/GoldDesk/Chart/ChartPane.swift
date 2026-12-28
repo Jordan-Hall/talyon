@@ -545,7 +545,8 @@ enum ChartLots {
         let kept = UserDefaults.standard.double(forKey: "chartLots:\(symbol)")
         let least = spec?.volumeMin ?? 0.01
         guard kept > 0 else { return least }
-        return spec.map { ChartOrder.brokerLots(kept, $0) } ?? kept
+        // As it was kept: one this broker does not take is refused when it is used, not moved into its range.
+        return kept
     }
     static func keep(_ lots: Double, _ symbol: String) { UserDefaults.standard.set(lots, forKey: "chartLots:\(symbol)") }
 }

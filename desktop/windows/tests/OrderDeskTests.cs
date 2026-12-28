@@ -45,7 +45,16 @@ public class OrderDraftTests
         var d = OrderDraft.New("XAUUSD+", true, null, Q, 0.1, 2);
         Assert.Equal("The stop must be below the entry.", (d with { Sl = 4100 }).Problem(Q, Gold));
         Assert.Equal("The target must be above the entry.", (d with { Tp = 3900 }).Problem(Q, Gold));
-        Assert.Equal("Size must be 0.01 to 50 lots, in steps of 0.01.", (d with { Lots = 0.015 }).Problem(Q, Gold));
+        string? Size(string typed) => (d with { Lots = OrderDraft.Typed(typed) ?? double.NaN }).Problem(Q, Gold);
+        Assert.Equal("The size must go up in steps of 0.01 lots.", Size("0.015"));
+        Assert.Equal("The most you can enter is 50 lots.", Size("59990.29"));
+        Assert.Equal("The most you can enter is 50 lots.", Size("500"));
+        Assert.Equal("The least you can enter is 0.01 lots.", Size("0.001"));
+        Assert.Equal("Enter a size in lots.", Size(""));
+        foreach (var fine in new[] { "0,1", "0.10", "0.07", "0.29", "50" }) Assert.Null(Size(fine));
+        Assert.Equal("That risk works out at 100 lots. The most you can enter is 50 lots.", OrderDraft.Sized("cash", 100_000, 10_000, 4000.5, 3990.5, Gold).Error);
+        // A size kept from another market starts again at the smallest: it never lands on the largest.
+        Assert.Equal((0.01, 0.01, 0.11, 50.0), (OrderDraft.Stepped(59990.29, -1, Gold), OrderDraft.Stepped(0.015, 1, Gold), OrderDraft.Stepped(0.1, 1, Gold), OrderDraft.Stepped(50, 1, Gold)));
         Assert.Contains("passed your entry", (OrderDraft.New("X", true, 3990, Q, 0.1, 2)).Problem(new Quote("X", 3980, 3980.5, 1), Gold));
         Assert.Equal("Enter the stop, or remove it.", (d with { Sl = double.NaN }).Problem(Q, Gold));
     }

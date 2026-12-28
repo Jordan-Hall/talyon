@@ -191,7 +191,7 @@ pub fn plan_copy(
             }
         }
     };
-    let volume = follower_terms.floor_volume(raw_lots);
+    let volume = follower_terms.lots_for_risk(raw_lots)?;
     if volume < follower_terms.volume_min - 1e-9 {
         return Err("scaled lot size below follower broker minimum".into());
     }

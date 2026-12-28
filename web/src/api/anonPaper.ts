@@ -2,6 +2,7 @@
 // Mirrors gd-hub `paper.rs` math (Bid/Ask execution, risk-based lot sizing, 1:1-1:2000 leverage
 // & margin checks, PropGuard DD limits, and live tick-by-tick SL/TP auto-execution).
 
+import { riskOverMost, sizeProblem } from "../chart/chartOrder";
 import type { PaperAccount, PaperPosition, PaperSymbolQuote, PaperTrade } from "../api/paper";
 
 // v2: practice before 30 Nov 2026 could fill at made-up prices, so it starts again from real ones.
@@ -57,7 +58,7 @@ export function marginFor(perUnit: number, volume: number, entry: number, levera
 export function lotsForRisk(perUnit: number, equity: number, riskPct: number, entry: number, sl: number): number {
   const lossPerLot = Math.abs(entry - sl) * perUnit;
   if (equity <= 0 || riskPct <= 0 || !(lossPerLot > 0)) return 0;
-  return Math.min(100, Math.floor(((equity * riskPct) / 100 / lossPerLot) * 100) / 100);
+  return Math.floor(((equity * riskPct) / 100 / lossPerLot) * 100) / 100;
 }
 
 /** The live quote and money per unit, or the plain reason there is none. */
@@ -454,15 +455,18 @@ export const AnonPaperStore = {
           : "For a sell, the stop goes above the price and the target below it.",
       );
     }
-    let volume = Math.min(100, Math.floor((input.volume ?? 0) * 100 + 1e-6) / 100);
+    // As it was sent, or refused: never moved into the range.
+    let volume = input.volume ?? 0;
+    const wrong = input.volume ? sizeProblem(volume, { volumeMin: 0.01, volumeStep: 0.01, volumeMax: 100 }) : null;
+    if (wrong) throw new Error(wrong);
     if (!input.volume) {
       if (!(sl > 0)) throw new Error("Sizing by risk needs a stop. Add one, or choose a size in lots.");
       volume = lotsForRisk(perUnit, acct.equity, input.risk_pct ?? 0, fill, sl);
       if (volume < 0.01) {
         throw new Error("Stop distance is too wide for that risk % on this balance (minimum 0.01 lots).");
       }
+      if (volume > 100) throw new Error(riskOverMost(volume, 100));
     }
-    if (!(volume >= 0.01)) throw new Error("The smallest size is 0.01 lots.");
     const marginRequired = marginFor(perUnit, volume, fill, acct.leverage || 100);
     if (marginRequired > acct.free_margin) {
       throw new Error(

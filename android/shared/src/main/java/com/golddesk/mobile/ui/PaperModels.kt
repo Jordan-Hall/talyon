@@ -16,7 +16,6 @@ import kotlinx.serialization.json.put
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.round
 
 data class PaperPositionUi(
@@ -282,7 +281,7 @@ object PaperLogic {
     fun lotsForRisk(perUnit: Double, equity: Double, riskPct: Double, entry: Double, sl: Double): Double {
         val lossPerLot = abs(entry - sl) * perUnit
         if (equity <= 0.0 || riskPct <= 0.0 || lossPerLot <= 0.0) return 0.0
-        return min(100.0, floor(equity * riskPct / 100.0 / lossPerLot * 100.0) / 100.0)
+        return floor(equity * riskPct / 100.0 / lossPerLot * 100.0) / 100.0
     }
 
     /** How many decimals a market is priced in. */
@@ -686,10 +685,11 @@ class AnonymousPaperStore(private val prefs: SharedPreferences) {
         require(at.isFinite() && at > 0.0) { "The order needs a price." }
         require(price == null || price != market) { "That is the price now. Buy or sell at market instead." }
         PaperLogic.checkLevels(buy, at, sl, tp)
-        // The small addition keeps 0.29 from becoming 0.28.
-        val vol = if (volume > 0.0) floor(volume * 100.0 + 1e-6) / 100.0 else PaperLogic.lotsForRisk(perUnit, acct.equity, riskPct, at, sl)
-        require(vol >= 0.01) { if (volume > 0.0) "The smallest size is 0.01 lots." else "Stop distance too wide for that risk % on this balance." }
-        require(vol <= 100.0) { "The largest size is 100 lots." }
+        // As it was sent, or refused: never moved into the range.
+        require(volume <= 0.0 || volume < 0.01 || abs(volume * 100.0 - round(volume * 100.0)) < 1e-6) { "The size must go up in steps of 0.01 lots." }
+        val vol = if (volume > 0.0) (if (volume < 0.01 - 1e-9) volume else round(volume * 100.0) / 100.0) else PaperLogic.lotsForRisk(perUnit, acct.equity, riskPct, at, sl)
+        require(vol >= 0.01) { if (volume > 0.0) "The least you can enter is 0.01 lots." else "Stop distance too wide for that risk % on this balance." }
+        require(vol <= 100.0) { if (volume > 0.0) "The most you can enter is 100 lots." else "That risk works out at ${"%.2f".format(vol)} lots. The most you can enter is 100 lots." }
         val marginReq = PaperLogic.marginFor(perUnit, vol, at, acct.leverage)
         require(marginReq <= acct.freeMargin) { "Insufficient free margin (${"%.2f".format(marginReq)} needed, ${"%.2f".format(acct.freeMargin)} free)." }
         val made: Made

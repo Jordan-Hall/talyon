@@ -45,9 +45,7 @@ struct QuickOrderSheet: View {
         if let why = typed.problem { return why }
         guard now.size == .lots else { return nil }
         guard let n = number(lots), n > 0 else { return "Type a size in lots." }
-        if let spec, abs(ChartOrder.brokerLots(n, spec) - n) >= 1e-8 {
-            return "Your broker takes \(Format.volume(spec.volumeMin)) to \(Format.volume(spec.volumeMax)) lots, in steps of \(Format.volume(spec.volumeStep))."
-        }
+        if let spec, let why = ChartOrder.sizeProblem(n, spec) { return why }
         return nil
     }
 

@@ -149,6 +149,13 @@ describe("mobile-compatible cash and equity sizing", () => {
       }),
     ).toEqual({ volume: 0.03, risk: 30, error: null });
   });
+  it("refuses a size outside the broker's range rather than moving it in", () => {
+    const at = (mode: "lots" | "cash", value: number) => sizedVolume({ mode, value, equity: 1000, entry: 2500, stop: 2490, spec: { ...spec, volume_max: 50 } });
+    expect(at("lots", 59990.29)).toEqual({ volume: 0, risk: 0, error: "The most you can enter is 50 lots." });
+    expect(at("lots", 0.015).error).toBe("The size must go up in steps of 0.01 lots.");
+    expect(at("cash", 100_000)).toEqual({ volume: 0, risk: 0, error: "That risk works out at 100 lots. The most you can enter is 50 lots." });
+    expect(at("lots", 50).error).toBeNull();
+  });
   it("refuses budgets below minimum rather than rounding risk upward", () => {
     expect(
       sizedVolume({

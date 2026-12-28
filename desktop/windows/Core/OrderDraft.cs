@@ -89,9 +89,7 @@ public sealed record OrderDraft(string Symbol, bool Buy, string Kind, double Ent
         if (!(Tp >= 0)) return "Enter the target, or remove it.";
         if (Sl > 0 && (Buy ? Sl >= entry : Sl <= entry)) return $"The stop must be {(Buy ? "below" : "above")} the entry.";
         if (Tp > 0 && (Buy ? Tp <= entry : Tp >= entry)) return $"The target must be {(Buy ? "above" : "below")} the entry.";
-        if (!(Lots > 0) || Math.Abs(BrokerLots(Lots, t) - Lots) > 1e-8)
-            return $"Size must be {Plain(t.VolumeMin)} to {Plain(t.VolumeMax)} lots, in steps of {Plain(t.VolumeStep)}.";
-        return null;
+        return SizeProblem(Lots, t);
     }
 
     /// <summary>What the order is, in words: "▲ Buy limit".</summary>
@@ -131,6 +129,23 @@ public sealed record OrderDraft(string Symbol, bool Buy, string Kind, double Ent
     /// </summary>
     public string Endpoint => Sl == 0 ? "/one-click" : "/mutate";
 
+    /// <summary>Why a size someone set cannot be sent, or null. It is never moved into the broker's range: a price typed as lots would become the largest order there is.</summary>
+    public static string? SizeProblem(double lots, EngineSpec t)
+    {
+        if (!double.IsFinite(lots) || lots <= 0) return "Enter a size in lots.";
+        if (lots > t.VolumeMax + 1e-9) return $"The most you can enter is {Plain(t.VolumeMax)} lots.";
+        if (lots < t.VolumeMin - 1e-9) return $"The least you can enter is {Plain(t.VolumeMin)} lots.";
+        var steps = lots / (t.VolumeStep > 0 ? t.VolumeStep : 0.01);
+        return Math.Abs(steps - Math.Round(steps)) > 1e-6 ? $"The size must go up in steps of {Plain(t.VolumeStep)} lots." : null;
+    }
+
+    /// <summary>The size a press of plus or minus gives. From a size the broker does not take, it starts again at the smallest.</summary>
+    public static double Stepped(double lots, int by, EngineSpec t)
+    {
+        if (SizeProblem(lots, t) is not null) return t.VolumeMin;
+        return BrokerLots(lots + by * (t.VolumeStep > 0 ? t.VolumeStep : 0.01), t);
+    }
+
     /// <summary>Lots for a risk in money or in percent of equity, never rounded up past the risk asked for.</summary>
     /// <param name="mode">"lots", "cash" or "percent".</param>
     public static (double Lots, double Risk, string? Error) Sized(string mode, double value, double equity, double entry, double stop, EngineSpec? t)
@@ -145,7 +160,9 @@ public sealed record OrderDraft(string Symbol, bool Buy, string Kind, double Ent
         if (mode == "percent" && (value > 100 || !Good(equity))) return No("Use a percent between 0 and 100.");
         var perLot = Math.Abs(entry - stop) / t.TickSize * t.TickValue;
         var raw = mode == "lots" ? value : (mode == "percent" ? equity * value / 100 : value) / perLot;
-        var lots = Math.Round(Math.Floor(Math.Min(raw, t.VolumeMax) / t.VolumeStep + 1e-9) * t.VolumeStep, 8);
+        if (mode == "lots" && SizeProblem(raw, t) is { } wrong) return No(wrong);
+        if (raw > t.VolumeMax + 1e-9) return No($"That risk works out at {Plain(Math.Round(raw, 2))} lots. The most you can enter is {Plain(t.VolumeMax)} lots.");
+        var lots = Math.Round(Math.Floor(raw / t.VolumeStep + 1e-9) * t.VolumeStep, 8);
         return lots + 1e-9 < t.VolumeMin
             ? No($"That is less than the smallest size this account takes, {Plain(t.VolumeMin)} lots.")
             : (lots, perLot * lots, null);

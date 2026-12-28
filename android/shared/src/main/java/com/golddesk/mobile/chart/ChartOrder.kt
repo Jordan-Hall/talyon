@@ -92,12 +92,8 @@ object ChartOrder {
         if (!(d.tp >= 0)) return "Enter the target, or remove it."
         if (d.sl > 0 && (if (d.buy) d.sl >= d.entry else d.sl <= d.entry)) return "The stop must be ${if (d.buy) "below" else "above"} the entry."
         if (d.tp > 0 && (if (d.buy) d.tp <= d.entry else d.tp >= d.entry)) return "The target must be ${if (d.buy) "above" else "below"} the entry."
-        if (!(d.lots > 0) || abs(brokerLots(d.lots, spec) - d.lots) > 1e-8)
-            return "Size must be ${plain(spec.volumeMin)} to ${plain(spec.volumeMax)} lots, in steps of ${plain(spec.volumeStep)}."
-        return null
+        return com.golddesk.mobile.data.OrderSize.problem(d.lots, spec)?.let { "$it." }
     }
-
-    private fun plain(v: Double) = if (v == Math.rint(v)) v.toLong().toString() else java.math.BigDecimal.valueOf(v).stripTrailingZeros().toPlainString()
 
     /** What the order is, in words: "Buy limit". */
     fun words(d: OrderDraft): String = "${if (d.buy) "Buy" else "Sell"} ${d.kind}"

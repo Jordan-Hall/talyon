@@ -73,6 +73,18 @@ export function brokerLots(lots: number, t: OrderTerms): number {
   return Number(Math.max(t.volumeMin, Math.min(t.volumeMax, steps * step)).toFixed(8));
 }
 
+/** Why a size someone set cannot be sent, or null. It is never moved into the broker's range: a price typed as lots would become the largest order there is. */
+export function sizeProblem(lots: number, t: Pick<OrderTerms, "volumeMin" | "volumeStep" | "volumeMax">): string | null {
+  if (!(Number.isFinite(lots) && lots > 0)) return "Enter a size in lots.";
+  if (lots > t.volumeMax + 1e-9) return `The most you can enter is ${t.volumeMax} lots.`;
+  if (lots < t.volumeMin - 1e-9) return `The least you can enter is ${t.volumeMin} lots.`;
+  const steps = lots / (t.volumeStep > 0 ? t.volumeStep : 0.01);
+  return Math.abs(steps - Math.round(steps)) > 1e-6 ? `The size must go up in steps of ${t.volumeStep} lots.` : null;
+}
+
+/** What a risk that is over the broker's largest size says. */
+export const riskOverMost = (lots: number, most: number) => `That risk works out at ${Number(lots.toFixed(2))} lots. The most you can enter is ${most} lots.`;
+
 /** Why this order cannot be sent as it is drawn, in words, or null when it can. */
 export function draftProblem(d: OrderDraft, q: Quote, t: OrderTerms, stopRule: string | null = null): string | null {
   const entry = entryOf(d, q);
@@ -84,9 +96,7 @@ export function draftProblem(d: OrderDraft, q: Quote, t: OrderTerms, stopRule: s
   const buy = d.side === "buy";
   if (d.sl > 0 && (buy ? d.sl >= entry : d.sl <= entry)) return `The stop must be ${buy ? "below" : "above"} the entry.`;
   if (d.tp > 0 && (buy ? d.tp <= entry : d.tp >= entry)) return `The target must be ${buy ? "above" : "below"} the entry.`;
-  if (!(d.lots > 0) || Math.abs(brokerLots(d.lots, t) - d.lots) > 1e-8)
-    return `Size must be ${t.volumeMin} to ${t.volumeMax} lots, in steps of ${t.volumeStep}.`;
-  return null;
+  return sizeProblem(d.lots, t);
 }
 
 /** What the order is, in words: "Buy limit". */

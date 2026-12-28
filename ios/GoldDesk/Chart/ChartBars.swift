@@ -230,10 +230,7 @@ struct SizeSheet: View {
     private var problem: String? {
         guard let typed, typed > 0 else { return "Type a size in lots." }
         guard let spec else { return nil }
-        guard abs(ChartOrder.brokerLots(typed, spec) - typed) < 1e-8 else {
-            return "Your broker takes \(Format.volume(spec.volumeMin)) to \(Format.volume(spec.volumeMax)) lots, in steps of \(Format.volume(spec.volumeStep))."
-        }
-        return nil
+        return ChartOrder.sizeProblem(typed, spec)
     }
 
     var body: some View {

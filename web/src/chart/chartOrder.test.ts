@@ -48,7 +48,11 @@ describe("an order drawn on the chart", () => {
     expect(draftProblem({ ...d, sl: NaN }, q, t)).toBe("Enter the stop, or remove it.");
     expect(draftProblem({ ...d, tp: NaN }, q, t)).toBe("Enter the target, or remove it.");
     expect(draftProblem({ ...d, entry: NaN }, q, t)).toBe("Enter the price.");
-    for (const lots of [0, 0.005, 0.015, 51, NaN]) expect(draftProblem({ ...d, lots }, q, t)).toMatch(/^Size must be/);
+    const size = (lots: number) => draftProblem({ ...d, lots }, q, t);
+    expect([59990.29, 51, 0.005, 0.015, 0, NaN].map(size)).toEqual([
+      "The most you can enter is 50 lots.", "The most you can enter is 50 lots.", "The least you can enter is 0.01 lots.",
+      "The size must go up in steps of 0.01 lots.", "Enter a size in lots.", "Enter a size in lots."]);
+    expect([0.01, 0.07, 0.1, 0.29, 50].map(size)).toEqual([null, null, null, null, null]);
     expect(draftProblem(draft("buy", null), { bid: 0, ask: 0 }, t)).toBe("Waiting for a live price.");
   });
 

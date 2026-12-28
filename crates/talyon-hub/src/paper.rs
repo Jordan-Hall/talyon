@@ -351,7 +351,7 @@ pub fn lots_for_risk(per_unit: f64, equity: f64, risk_pct: f64, entry: f64, sl: 
         return 0.0;
     }
     let raw = equity * (risk_pct / 100.0) / loss_per_lot;
-    ((raw * 100.0).floor() / 100.0).clamp(0.0, 100.0)
+    ((raw * 100.0).floor() / 100.0).max(0.0)
 }
 
 /// Required margin in account currency for `volume` lots at `entry_price` and `1:leverage`.
@@ -1188,6 +1188,21 @@ fn check_levels(side: &str, from: f64, sl: f64, tp: f64) -> std::result::Result<
     Ok(())
 }
 
+/// A size as it was sent, or why it cannot go. It is never moved into the range: a price typed as lots would
+/// become the largest order there is.
+fn sent_size(lots: f64) -> std::result::Result<f64, String> {
+    let steps = lots * 100.0;
+    if !lots.is_finite() || lots > 100.0 + 1e-9 {
+        Err("The most you can enter is 100 lots.".into())
+    } else if lots < 0.01 - 1e-9 {
+        Err("The least you can enter is 0.01 lots.".into())
+    } else if (steps - steps.round()).abs() > 1e-6 {
+        Err("The size must go up in steps of 0.01 lots.".into())
+    } else {
+        Ok(steps.round() / 100.0)
+    }
+}
+
 pub fn open_position(
     c: &Connection,
     tenant_id: &str,
@@ -1230,17 +1245,17 @@ pub fn open_position(
     }
     check_levels(side, fill, input.sl, input.tp)?;
     let volume = if input.volume > 0.0 {
-        ((input.volume * 100.0).floor() / 100.0).clamp(0.01, 100.0)
+        sent_size(input.volume)?
     } else if input.risk_pct > 0.0 && input.sl <= 0.0 {
         return Err("Sizing by risk needs a stop. Add one, or choose a size in lots.".into());
     } else if input.risk_pct > 0.0 {
-        let v = lots_for_risk(
-            per_unit,
-            acct.equity,
-            input.risk_pct.clamp(0.05, 5.0),
-            fill,
-            input.sl,
-        );
+        if !(0.05..=5.0).contains(&input.risk_pct) {
+            return Err("Risk can be from 0.05% to 5% here.".into());
+        }
+        let v = lots_for_risk(per_unit, acct.equity, input.risk_pct, fill, input.sl);
+        if v > 100.0 {
+            return Err(format!("That risk works out at {v:.2} lots. The most you can enter is 100 lots."));
+        }
         if v < 0.01 {
             return Err(
                 "Stop distance is too wide for that risk % on this balance (minimum 0.01 lots)."
@@ -2136,6 +2151,21 @@ mod tests {
                 .remove(0)
         };
         let market = json!({"symbol": "EURUSD", "side": "buy", "volume": 0.1});
+
+        // A size is taken as it was sent, or refused with the reason. A price typed as lots once became 100.
+        for (volume, why) in [
+            (59990.29, "The most you can enter is 100 lots."),
+            (0.001, "The least you can enter is 0.01 lots."),
+            (0.015, "The size must go up in steps of 0.01 lots."),
+        ] {
+            let mut odd = market.clone();
+            odd["volume"] = json!(volume);
+            assert_eq!(place(odd, &live).unwrap_err(), why);
+        }
+        assert_eq!(sent_size(0.29), Ok(0.29));
+        let risk = |risk_pct: f64, sl: f64| place(json!({"symbol": "EURUSD", "side": "buy", "risk_pct": risk_pct, "sl": sl}), &live).unwrap_err();
+        assert_eq!(risk(10.0, 1.09), "Risk can be from 0.05% to 5% here.");
+        assert!(risk(5.0, 1.10019).contains("The most you can enter is 100 lots."));
 
         // No stop, no target: opened, and closed with no made-up R.
         let id = place(market.clone(), &live).unwrap()["position_id"]

@@ -61,7 +61,8 @@ class ChartOrderTest {
         assertEquals("Enter the target, or remove it.", problem(d.copy(tp = Double.NaN)))
         assertEquals("The stop must be below the entry.", problem(d.copy(sl = 3995.0)))
         assertEquals("The target must be above the entry.", problem(d.copy(tp = 3985.0)))
-        for (lots in listOf(0.0, Double.NaN, 0.015, 51.0)) assertTrue("$lots", problem(d.copy(lots = lots))!!.startsWith("Size must be 0.01 to 50 lots"))
+        for ((lots, why) in listOf(0.0 to "Enter a size in lots.", Double.NaN to "The size isn’t a number.", 0.015 to "The size must go up in steps of 0.01 lots.", 51.0 to "The most you can enter is 50 lots.", 59990.29 to "The most you can enter is 50 lots."))
+            assertEquals("$lots", why, problem(d.copy(lots = lots)))
     }
 
     @Test fun `size, money and what is sent`() {

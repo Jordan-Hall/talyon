@@ -84,6 +84,33 @@ impl SymbolTerms {
         (v * 1e6).round() / 1e6
     }
 
+    /// Why a size someone set cannot be sent, or none. It is never moved into the broker's range: a price typed
+    /// as lots would become the largest order there is.
+    pub fn size_problem(&self, lots: f64) -> Option<String> {
+        if !lots.is_finite() || lots <= 0.0 {
+            Some("Enter a size in lots.".into())
+        } else if lots > self.volume_max + 1e-9 {
+            Some(format!("The most you can enter is {} lots.", self.volume_max))
+        } else if lots < self.volume_min - 1e-9 {
+            Some(format!("The least you can enter is {} lots.", self.volume_min))
+        } else if self.volume_step > 0.0 && (lots / self.volume_step - (lots / self.volume_step).round()).abs() > 1e-6 {
+            Some(format!("The size must go up in steps of {} lots.", self.volume_step))
+        } else {
+            None
+        }
+    }
+
+    /// Lots a risk works out at, rounded down to the step; refused above the broker's largest size rather than cut to it.
+    pub fn lots_for_risk(&self, raw: f64) -> Result<f64, String> {
+        if raw > self.volume_max + 1e-9 {
+            return Err(format!(
+                "That risk works out at {:.2} lots. The most you can enter is {} lots.",
+                raw, self.volume_max
+            ));
+        }
+        Ok(self.floor_volume(raw))
+    }
+
     pub fn cash_for_distance(&self, distance_price: f64, volume: f64) -> f64 {
         if self.tick_size <= 0.0
             || self.tick_value <= 0.0
@@ -267,14 +294,10 @@ pub fn preview_ticket(
 
     let volume = match input.size_mode {
         SizeMode::FixedLots(lots) => {
-            let v = terms.floor_volume(lots);
-            if v < terms.volume_min - 1e-9 {
-                return Err(format!(
-                    "lot size below broker minimum ({})",
-                    terms.volume_min
-                ));
+            if let Some(why) = terms.size_problem(lots) {
+                return Err(why);
             }
-            v
+            lots
         }
         SizeMode::RiskPctEquity(pct) | SizeMode::RiskPctBalance(pct) => {
             if !pct.is_finite() || pct <= 0.0 || pct > 100.0 {
@@ -290,7 +313,7 @@ pub fn preview_ticket(
                     input.equity
                 };
             let budget = base * (pct / 100.0);
-            let raw = terms.floor_volume(budget / per_lot_risk);
+            let raw = terms.lots_for_risk(budget / per_lot_risk)?;
             if raw < terms.volume_min - 1e-9 {
                 if input.allow_min_lot_overrisk {
                     terms.volume_min
@@ -308,7 +331,7 @@ pub fn preview_ticket(
             if per_lot_risk <= 0.0 {
                 return Err("set a stop loss to calculate cash-risk lot size".into());
             }
-            let raw = terms.floor_volume(cash / per_lot_risk);
+            let raw = terms.lots_for_risk(cash / per_lot_risk)?;
             if raw < terms.volume_min - 1e-9 {
                 if input.allow_min_lot_overrisk {
                     terms.volume_min
@@ -455,7 +478,7 @@ pub fn split_zone_entries(
             return Err("every zone entry must sit on the valid side of SL".into());
         }
         let per_lot = terms.cash_for_distance((e - sl).abs(), 1.0);
-        let vol = terms.floor_volume(per_leg_budget / per_lot);
+        let vol = terms.lots_for_risk(per_leg_budget / per_lot)?;
         if vol < terms.volume_min - 1e-9 {
             return Err("zone split budget too small for broker minimum lot".into());
         }
@@ -577,5 +600,47 @@ mod tests {
         assert_eq!(legs.len(), 3);
         let total: f64 = legs.iter().map(|l| l.risk_cash).sum();
         assert!(total <= 150.0 + 1e-6);
+    }
+
+    #[test]
+    fn a_size_outside_the_brokers_range_is_refused_and_never_moved_into_it() {
+        let t = xau();
+        let ask = |mode: SizeMode, over: bool| {
+            preview_ticket(
+                &TicketInput {
+                    symbol: "XAUUSD".into(),
+                    side: Side::Buy,
+                    entry_price: None,
+                    sl: 3595.0,
+                    tp_legs: vec![],
+                    size_mode: mode,
+                    equity: 10_000_000.0,
+                    balance: 10_000_000.0,
+                    free_margin: 10_000_000.0,
+                    allow_min_lot_overrisk: over,
+                    market_tolerance_pips: 2.0,
+                },
+                &t,
+                Quote { bid: 3599.8, ask: 3600.0 },
+            )
+            .map(|p| p.volume)
+        };
+        for (lots, why) in [
+            (59990.29, "The most you can enter is 50 lots."),
+            (0.001, "The least you can enter is 0.01 lots."),
+            (0.015, "The size must go up in steps of 0.01 lots."),
+            (0.0, "Enter a size in lots."),
+            (f64::NAN, "Enter a size in lots."),
+        ] {
+            assert_eq!(ask(SizeMode::FixedLots(lots), true), Err(why.to_string()), "{lots}");
+        }
+        for lots in [0.01, 0.07, 0.29, 50.0] {
+            assert_eq!(ask(SizeMode::FixedLots(lots), false), Ok(lots));
+        }
+        // 5.00 away is 500 a lot, so a tenth of the account is 2,000 lots.
+        for mode in [SizeMode::RiskPctEquity(10.0), SizeMode::FixedCash(1_000_000.0)] {
+            assert_eq!(ask(mode, true), Err("That risk works out at 2000.00 lots. The most you can enter is 50 lots.".to_string()));
+        }
+        assert!(split_zone_entries(Side::Buy, &[3600.0], 3595.0, 1_000_000.0, &t).is_err());
     }
 }

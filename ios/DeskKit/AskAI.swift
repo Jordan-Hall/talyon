@@ -214,7 +214,7 @@ public enum AiOrder {
             return .failure(ConnectionProblem("This account does not offer \(r.symbol)."))
         }
         guard let quote = state.quotes[symbol], quote.bid > 0, quote.ask > 0 else { return .failure(ConnectionProblem("There is no price for \(symbol) yet. Open its chart and try again.")) }
-        let lots = r.lots.map { ChartOrder.brokerLots($0, spec) } ?? usual(symbol, spec)
+        let lots = r.lots ?? usual(symbol, spec)
         var d = ChartOrder.new(symbol: symbol, buy: r.buy, price: r.price ?? (r.buy ? quote.ask : quote.bid), bid: quote.bid, ask: quote.ask, lots: lots, digits: spec.digits, account: account)
         if r.price == nil { d.kind = "market" }
         d.sl = r.stop.map { ChartOrder.at($0, spec.digits) } ?? 0
