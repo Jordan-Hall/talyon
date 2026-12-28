@@ -52,11 +52,11 @@ public sealed record ChartView
 
     /// <summary>What can be switched off, by the names every app saves it under (web liveChart.ts SHOWN).</summary>
     public static readonly string[] Kinds = { "switches", "tools", "trades", "alerts", "drawings", "quotes", "grid", "countdown", "crosshair",
-        "range", "warn_stuck", "warn_shuts", "warn_tiny", "warn_range", "warn_range_4", "warn_range_24" };
+        "range", "warn_stuck", "warn_shuts", "warn_size", "warn_tiny", "warn_range" };
     /// <summary>Shown only when turned on: kept in <see cref="Off"/> with a plus, so a view saved before they existed leaves them off.</summary>
-    public static readonly string[] OptIn = { "range", "warn_tiny", "warn_range", "warn_range_4", "warn_range_24" };
+    public static readonly string[] OptIn = { "range", "warn_tiny", "warn_range" };
     /// <summary>Only where the range may be shown at all.</summary>
-    public static readonly string[] NeedsRange = { "range", "warn_range", "warn_range_4", "warn_range_24" };
+    public static readonly string[] NeedsRange = { "range", "warn_range" };
     public static readonly string[] TradeBarPlaces = { "top", "bottom", "chart", "hidden" };
     public static readonly string[] VolumePlaces = { "right", "left", "bottom", "off" };
 

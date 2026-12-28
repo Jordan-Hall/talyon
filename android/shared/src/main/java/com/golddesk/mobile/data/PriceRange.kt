@@ -42,3 +42,15 @@ data class StopWarnings(val warnings: List<StopWarning> = emptyList()) {
         fun first(all: List<StopWarning>, off: Set<String>): StopWarning? = all.firstOrNull { ChartShown.WARN + it.id !in off && it.text.isNotBlank() }
     }
 }
+
+/** One more question before a size far above the usual, or above what the account can carry (gd-core size_question.rs). */
+@Serializable
+data class SizeQuestion(val question: String? = null)
+
+/** The engine's answer about a size: what to ask, or nothing. */
+class SizeAnswer(val question: String?) {
+    companion object {
+        /** It did not answer. A reviewed order goes all the same; one tap asks instead. */
+        val UNKNOWN = SizeAnswer("The size could not be checked against your usual one.")
+    }
+}

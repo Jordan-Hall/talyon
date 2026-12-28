@@ -21,7 +21,7 @@ use crate::core::engine_state::Trade;
 use crate::core::json::text as json_text;
 use crate::core::markets::{friendly, plain as plain_symbol, same_market, Quote};
 use crate::core::money::{self, plain};
-use crate::core::order_draft::{at_digits, broker_lots, money_at_level, Draft, Kind, Line, Spec};
+use crate::core::order_draft::{at_digits, money_at_level, size_problem, stepped, Draft, Kind, Line, Spec};
 use crate::core::orders::{Held, State};
 use crate::core::price_axis::format_price;
 use crate::core::scene::{LineId, PriceLine, Tone};
@@ -90,6 +90,8 @@ pub struct Orders {
     symbol: RefCell<String>,
     /// Trades are not placed in the past.
     past: Cell<bool>,
+    /// The size the engine was last asked to look up.
+    sized: RefCell<String>,
     pub bar: gtk::Box,
     pub host: gtk::Box,
     b: Bar,
@@ -212,6 +214,7 @@ impl Orders {
             chart: chart.clone(),
             symbol: RefCell::default(),
             past: Cell::new(false),
+            sized: RefCell::new(String::new()),
             bar,
             host,
             b: Bar {
@@ -283,7 +286,7 @@ impl Orders {
         press(&self.c.cancel, |m| {
             m.clear();
         });
-        press(&self.c.send, |m| m.send());
+        press(&self.c.send, |m| m.send(false));
         let typed = |f: &Figure, set: fn(&Rc<Self>, f64)| {
             let me = Rc::downgrade(self);
             f.changed(move |v| {
@@ -404,19 +407,14 @@ impl Orders {
             .borrow()
             .lots
             .get(&self.market())
-            .copied()
-            .unwrap_or(0.01);
-        self.spec().map_or(kept, |t| broker_lots(kept, &t))
+            .copied();
+        // A size kept from before is shown as it is. One this broker does not take is refused, not moved into its range.
+        kept.unwrap_or_else(|| self.spec().map_or(0.01, |t| t.volume_min))
     }
 
     fn step(&self, by: f64) {
         let Some(t) = self.spec() else { return };
-        let step = if t.volume_step > 0.0 {
-            t.volume_step
-        } else {
-            0.01
-        };
-        let (market, lots) = (self.market(), broker_lots(self.lots() + by * step, &t));
+        let (market, lots) = (self.market(), stepped(self.lots(), by, &t));
         app().change(|s| {
             s.lots.insert(market, lots);
         });
@@ -522,7 +520,7 @@ impl Orders {
             (s.on, s.draft) = (Some(on), Some(d));
         }
         if ready {
-            self.send()
+            self.send(true)
         } else {
             self.refresh()
         }
@@ -572,7 +570,22 @@ impl Orders {
         }
     }
 
-    fn send(self: &Rc<Self>) {
+    /// `at_once` is 1-click: nobody has looked it over.
+    fn send(self: &Rc<Self>, at_once: bool) {
+        if self.problem().is_some() {
+            return self.refresh();
+        }
+        let (Some(on), Some(d)) = (self.s.borrow().on.clone(), self.s.borrow().draft.clone()) else { return };
+        let (me, lots, buy) = (self.clone(), d.lots, d.buy);
+        orders::size_agreed(&on, &d.symbol, lots, at_once, move || {
+            // Only the order that was asked about goes.
+            if me.s.borrow().draft.as_ref().is_some_and(|d| d.lots == lots && d.buy == buy) {
+                me.send_now()
+            }
+        });
+    }
+
+    fn send_now(self: &Rc<Self>) {
         if self.problem().is_some() {
             return self.refresh();
         }
@@ -954,6 +967,10 @@ impl Orders {
         }
         let busy = self.s.borrow().busy;
         let on = why.is_none() && !busy;
+        // The size can still be put right with plus and minus.
+        let size = spec.as_ref().filter(|_| quote.is_some()).and_then(|t| size_problem(self.lots(), t));
+        let odd = size.is_some();
+        why = why.or(size);
         let b = &self.b;
         let digits = spec.as_ref().map_or(2, |t| t.digits);
         let price = |p: Option<f64>| p.map_or("—".to_string(), |p| format_price(p, digits));
@@ -962,17 +979,24 @@ impl Orders {
         let lots = self.lots();
         b.lots.set_text(&plain(lots));
         b.less
-            .set_sensitive(on && spec.as_ref().is_some_and(|t| lots > t.volume_min));
+            .set_sensitive(on && spec.as_ref().is_some_and(|t| odd || lots > t.volume_min));
         b.more
-            .set_sensitive(on && spec.as_ref().is_some_and(|t| lots < t.volume_max));
+            .set_sensitive(on && spec.as_ref().is_some_and(|t| odd || lots < t.volume_max));
         let one = self.one_click();
+        if let (true, Some(on), Some(market)) = (one && on && !odd, app().desk.now(), self.broker_symbol()) {
+            let key = format!("{}|{market}|{lots}", on.account.id);
+            if *self.sized.borrow() != key {
+                self.sized.replace(key);
+                orders::size_ready(&on, &market, lots);
+            }
+        }
         let how = if one {
             "It is sent at once."
         } else {
             "You confirm before it is sent."
         };
         for (w, side) in [(&b.sell, "sell"), (&b.buy, "buy")] {
-            w.set_sensitive(on);
+            w.set_sensitive(on && !odd);
             let words = why.as_ref().map_or_else(
                 || {
                     format!(

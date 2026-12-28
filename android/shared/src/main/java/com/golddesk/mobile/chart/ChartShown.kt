@@ -25,11 +25,13 @@ object ChartShown {
     const val RANGE = "range"
     /** "warn_" and the engine's name for the warning. */
     const val WARN = "warn_"
+    /** One more question before an order far larger than usual. On until it is turned off. */
+    const val WARN_SIZE = "warn_size"
 
     /** Shown only when turned on. The rest are shown unless turned off. */
-    val OPT_IN: Set<String> = setOf(RANGE, "warn_tiny", "warn_range", "warn_range_4", "warn_range_24")
+    val OPT_IN: Set<String> = setOf(RANGE, "warn_tiny", "warn_range")
     /** Only where the range may be shown at all. */
-    val NEEDS_RANGE: Set<String> = setOf(RANGE, "warn_range", "warn_range_4", "warn_range_24")
+    val NEEDS_RANGE: Set<String> = setOf(RANGE, "warn_range")
 
     /** Each switch as the Layout sheet names it, and what it is about where the name alone does not say. */
     val WORDS: List<Triple<String, String, String?>> = listOf(
@@ -45,10 +47,9 @@ object ChartShown {
         Triple(RANGE, "Where price is likely to end up", "Shaded behind the candles for the next 1, 4 and 24 hours the market is open. It can go further on the way"),
         Triple("warn_stuck", "Warn when a market has stopped moving", "On the order ticket. It never holds an order back"),
         Triple("warn_shuts", "Warn when a market shuts soon", "Where it has opened again further away than your stop before"),
+        Triple(WARN_SIZE, "Ask again before an unusually large order", "10 times your usual size or more, or more than your account can carry"),
         Triple("warn_tiny", "Warn when a stop is very close", null),
         Triple("warn_range", "Warn when a stop is closer than price usually ends after 1 hour", null),
-        Triple("warn_range_4", "The same for 4 hours", null),
-        Triple("warn_range_24", "The same for 24 hours", null),
     )
     val ALL: List<String> = WORDS.map { it.first }
 

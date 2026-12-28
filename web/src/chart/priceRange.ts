@@ -79,7 +79,7 @@ export function keptWarning(kind: string): boolean {
   } catch {
     // Not readable: the usual ones show.
   }
-  return kind === "warn_stuck" || kind === "warn_shuts";
+  return kind === "warn_stuck" || kind === "warn_shuts" || kind === "warn_size";
 }
 
 /**
@@ -101,4 +101,55 @@ export function useStopWarning(ask: ((path: string) => Promise<unknown>) | undef
     };
   }, [ask, symbol, about]);
   return firstWarning(answer, shows);
+}
+
+export const sizeCheckPath = (symbol: string, lots: number) => `/size-check?symbol=${encodeURIComponent(symbol)}&lots=${lots}`;
+
+const UNKNOWN = "The size could not be checked against your usual one.";
+const FRESH = 120_000;
+type Ask = (path: string) => Promise<unknown>;
+/** Answers looked up ahead of a press, by account (its own `ask`), market and size. */
+const ready = new WeakMap<Ask, Map<string, { at: number; question: string }>>();
+
+async function lookUpSize(ask: Ask, symbol: string, lots: number): Promise<string> {
+  // An engine that answers no has no such check; one that does not answer is not known.
+  const refused = (e: unknown) => (typeof (e as { status?: unknown } | null)?.status === "number" && (e as { status: number }).status > 0 ? {} : null);
+  const answer = await Promise.race([ask(sizeCheckPath(symbol, lots)).then((a) => a ?? {}, refused), new Promise<null>((done) => setTimeout(() => done(null), 3_000))]);
+  if (answer === null) return UNKNOWN;
+  const said = (answer as Record<string, unknown>).question;
+  const question = typeof said === "string" ? said : "";
+  const kept = ready.get(ask) ?? new Map<string, { at: number; question: string }>();
+  if (kept.size > 200) kept.clear();
+  ready.set(ask, kept.set(`${symbol}|${lots}`, { at: Date.now(), question }));
+  return question;
+}
+
+/** Looks a size up before it is pressed, and again while it stands, so 1-click is neither slowed nor sent unchecked. */
+export function useSizeReady(ask: Ask | undefined, symbol: string, lots: number): void {
+  useEffect(() => {
+    if (!ask || !(lots > 0) || !keptWarning("warn_size")) return;
+    const look = () => void lookUpSize(ask, symbol, lots);
+    const wait = window.setTimeout(look, 300);
+    const again = window.setInterval(look, 45_000);
+    return () => {
+      window.clearTimeout(wait);
+      window.clearInterval(again);
+    };
+  }, [ask, symbol, lots]);
+}
+
+/**
+ * True when an order this large may go: nothing to ask, or the trader said yes. The engine decides whether to ask
+ * (gd-core size_question.rs). It never changes a size. `atOnce` is an order nobody has reviewed: it uses the answer
+ * looked up before, and asks when the engine gave none.
+ */
+export async function sizeAgreed(
+  ask: Ask, symbol: string, lots: number, atOnce = false,
+  shows: (kind: string) => boolean = keptWarning, confirm: (words: string) => boolean = (w) => window.confirm(w),
+): Promise<boolean> {
+  if (!shows("warn_size")) return true;
+  const before = atOnce ? ready.get(ask)?.get(`${symbol}|${lots}`) : undefined;
+  const question = before && Date.now() - before.at < FRESH ? before.question : await lookUpSize(ask, symbol, lots);
+  if (!question || (question === UNKNOWN && !atOnce)) return true;
+  return confirm(`Send ${lots} ${lots === 1 ? "lot" : "lots"}?\n\n${question}`);
 }

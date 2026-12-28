@@ -321,13 +321,8 @@ fn draw(host: &gtk::Box, t: &Rc<RefCell<T>>) {
                 .borrow()
                 .lots
                 .get(&plain_symbol(&t.symbol))
-                .copied()
-                .unwrap_or(0.01);
-            t.size = on
-                .state
-                .specs
-                .get(&t.symbol)
-                .map_or(kept, |s| broker_lots(kept, s));
+                .copied();
+            t.size = kept.unwrap_or_else(|| on.state.specs.get(&t.symbol).map_or(0.01, |s| s.volume_min));
         }
     }
     let Some(spec) = on.state.specs.get(&t.borrow().symbol).cloned() else {
@@ -711,14 +706,14 @@ fn review(b: &gtk::Button, t: &Rc<RefCell<T>>, one: bool) {
         if d.buy { "▲ Buy" } else { "▼ Sell" },
         plain(d.lots)
     );
-    let shown = (d.symbol.clone(), d.buy, d.kind);
+    let shown = (d.symbol.clone(), d.buy, d.kind, plain(d.lots));
     let send = move || {
         // The price moved on while it was being read: it is checked once more as it leaves.
         let Some(on) = app().desk.now().filter(|n| n.account.id == id) else {
             return problem("The account in use changed. Nothing was sent.");
         };
         let (d, why) = read(&on, &t.borrow());
-        let Some(d) = d.filter(|d| (d.symbol.clone(), d.buy, d.kind) == shown) else {
+        let Some(d) = d.filter(|d| (d.symbol.clone(), d.buy, d.kind, plain(d.lots)) == shown) else {
             return problem("The order changed while it was being read. Nothing was sent.");
         };
         if let Some(w) = why {
@@ -741,9 +736,15 @@ fn review(b: &gtk::Button, t: &Rc<RefCell<T>>, one: bool) {
             },
         );
     };
+    let (asked, market, lots) = (on.clone(), d.symbol.clone(), d.lots);
+    let send = Rc::new(send);
+    let go = move || {
+        let send = send.clone();
+        orders::size_agreed(&asked, &market, lots, one, move || send())
+    };
     if one {
-        send()
+        go()
     } else {
-        ask("Send this order?", &body, &yes, false, send)
+        ask("Send this order?", &body, &yes, false, go)
     }
 }

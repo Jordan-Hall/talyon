@@ -57,4 +57,16 @@ public class PriceRangeTests
         Assert.Equal(2, ask["ranges"]!.AsArray().Count);
         Assert.Equal(4, J.L(ask["missing"]![0], "hours"));
     }
+
+    [Fact]
+    public void An_unusually_large_order_is_asked_about_unless_that_is_turned_off()
+    {
+        Assert.Equal("/size-check?symbol=XAGUSD%2B&lots=30.25", SizeQuestion.Path("XAGUSD+", 30.25));
+        const string odd = "{\"question\":\"30.25 lots is 3,025 times your usual size on this market, 0.01 lots.\"}";
+        var view = new ChartView();
+        Assert.StartsWith("30.25 lots is 3,025 times", SizeQuestion.Of(200, odd, view));
+        Assert.Null(SizeQuestion.Of(200, odd, view.Show("warn_size", false)));
+        foreach (var none in new[] { "{\"question\":null}", "{}", "", "not json" }) Assert.Null(SizeQuestion.Of(200, none, view));
+        Assert.Null(SizeQuestion.Of(404, odd, view));
+    }
 }

@@ -182,7 +182,8 @@ pub fn allowed(method: &str, path: &str) -> bool {
             [
                 "state" | "bars" | "deals" | "events" | "settings" | "markup" | "drawings"
                 | "alerts" | "labels" | "ranker" | "log" | "signals" | "performance" | "standings"
-                | "calendar" | "execution" | "rulebook" | "propguard" | "price-range" | "stop-check",
+                | "calendar" | "execution" | "rulebook" | "propguard" | "price-range" | "stop-check"
+                | "size-check",
             ],
         ) => true,
         (
@@ -309,6 +310,7 @@ mod tests {
             ("GET", "diagnostics/execution-quality"),
             ("GET", "price-range"),
             ("GET", "stop-check"),
+            ("GET", "size-check"),
         ] {
             assert!(allowed(method, path), "{method} {path}");
         }

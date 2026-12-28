@@ -71,7 +71,8 @@ internal sealed class ChartOrders
 
     public double Lots
     {
-        get => Spec is { } t ? OrderDraft.BrokerLots(DesktopSession.State.Lots.GetValueOrDefault(_pane.Symbol, 0.01), t) : DesktopSession.State.Lots.GetValueOrDefault(_pane.Symbol, 0.01);
+        // A size kept from before is shown as it is. One this broker does not take is refused, not moved into its range.
+        get => DesktopSession.State.Lots.TryGetValue(_pane.Symbol, out var kept) ? kept : Spec?.VolumeMin ?? 0.01;
         set
         {
             DesktopSession.State.Lots[_pane.Symbol] = value;
@@ -115,7 +116,7 @@ internal sealed class ChartOrders
         // Where the trader's own rule asks for a stop, one is drawn to be moved. No one else gets one.
         if (StopRule is not null) draft = draft.AddLine(true, q, _chart.PriceSpan, spec.Digits);
         _draft = draft;
-        if (OneClick && !look && StopRule is null && draft.Problem(q, spec) is null) _ = SendAsync();
+        if (OneClick && !look && StopRule is null && draft.Problem(q, spec) is null) _ = SendAsync(atOnce: true);
         else Refresh();
     }
 
@@ -149,7 +150,8 @@ internal sealed class ChartOrders
 
     public string? Problem() => _draft is { } d && Quote is { } q && Spec is { } t ? Blocked().Why ?? d.Problem(q, t, StopRule) : Blocked().Why ?? "Waiting for a live price.";
 
-    public async Task SendAsync()
+    /// <param name="atOnce">1-click: nobody has looked it over.</param>
+    public async Task SendAsync(bool atOnce = false)
     {
         if (_busy || _draft is not { } d || _on is not { } on || Problem() is not null) return;
         _busy = true;
@@ -157,6 +159,11 @@ internal sealed class ChartOrders
         Refresh();
         var about = $"{d.Words}, {OrderDraft.Plain(d.Lots)} lots, {MarketNames.Friendly(EngineSnapshot.Plain(d.Symbol))}, on {TradeActions.On(on.Account)}";
         OrderOutcome o;
+        var agreed = false;
+        try { agreed = await TradeActions.SizeAgreedAsync(_chart.XamlRoot, on, d.Symbol, d.Lots, atOnce); }
+        finally { if (!agreed) { _busy = false; Refresh(); } }
+        // The price may have moved on while it was asked.
+        if (!agreed || Problem() is not null) { _busy = false; Refresh(); return; }
         try { o = await Account.SendAsync(on, OrderDesk.Order(on.Account.Id, d, about)); }
         finally { _busy = false; }
         if (o.State == OrderState.Refused) _refused = o.Words;
@@ -497,7 +504,7 @@ internal sealed partial class TradeBar : UserControl
 
     private void Step(int by)
     {
-        if (_orders.Spec is { } t) _orders.Lots = OrderDraft.BrokerLots(_orders.Lots + by * (t.VolumeStep > 0 ? t.VolumeStep : 0.01), t);
+        if (_orders.Spec is { } t) _orders.Lots = OrderDraft.Stepped(_orders.Lots, by, t);
     }
 
     public void Refresh()
@@ -508,14 +515,18 @@ internal sealed partial class TradeBar : UserControl
         var spec = _orders.Spec;
         why ??= quote is null || spec is null ? "Waiting for a live price." : null;
         var on = why is null && !_orders.Busy;
-        _sell.IsEnabled = _buy.IsEnabled = on;
+        // The size can still be put right with plus and minus.
+        var size = spec is { } t && quote is not null ? OrderDraft.SizeProblem(_orders.Lots, t) : null;
+        why ??= size;
+        if (on && size is null && _orders.OneClick && DesktopSession.Account.Now is { } now && _orders.BrokerSymbol is { } market) TradeActions.SizeReady(now, market, _orders.Lots);
+        _sell.IsEnabled = _buy.IsEnabled = on && size is null;
         var digits = spec?.Digits ?? 2;
         _sellPrice.Text = quote is { } q ? PriceAxis.FormatPrice(q.Bid, digits) : "—";
         _buyPrice.Text = quote is { } p ? PriceAxis.FormatPrice(p.Ask, digits) : "—";
         var lots = _orders.Lots;
         if (_lots.Text != OrderDraft.Plain(lots)) _lots.Text = OrderDraft.Plain(lots);
-        _less.IsEnabled = on && lots > spec!.VolumeMin;
-        _more.IsEnabled = on && lots < spec!.VolumeMax;
+        _less.IsEnabled = on && (size is not null || lots > spec!.VolumeMin);
+        _more.IsEnabled = on && (size is not null || lots < spec!.VolumeMax);
         var how = _orders.OneClick ? "It is sent at once." : "You confirm before it is sent.";
         foreach (var (b, side) in new[] { (_sell, "Sell"), (_buy, "Buy") })
         {

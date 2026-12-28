@@ -371,6 +371,7 @@ internal fun AssistantSheet(
                 val entry = if (b.buy) quote!!.ask else quote!!.bid
                 val risk = Sizing.riskCash(spec, b.lots, entry, b.sl)
                 val what = "${if (b.buy) "Buy" else "Sell"} ${b.market} ${AssistantModels.num(b.lots)} lots"
+                if (!SizeAsk.ok(session, b.symbol, b.lots)) { message = "Nothing was sent."; return@launch }
                 val state = runCatching {
                     session.client.mutate(CoreCommands.market(b.symbol, b.buy, b.lots, b.sl, b.tp ?: 0.0, "mobile"), riskCash = risk)
                 }.fold({ SendState.of(it) }, { SendState.of(it) })

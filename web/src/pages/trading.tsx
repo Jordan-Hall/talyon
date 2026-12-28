@@ -1,4 +1,4 @@
-import { keptWarning, useStopWarning } from "../chart/priceRange";
+import { keptWarning, sizeAgreed, useStopWarning } from "../chart/priceRange";
 import { displayPrice, displayVolume, formatMoney } from "../trading/format";
 import { siteOf } from "../api/types";
 import {
@@ -1052,6 +1052,11 @@ function OrderForm({
     setBusy(true);
     try {
       askedBefore = pendingIntent(identityKey) !== undefined;
+      if (!askedBefore && !(await sizeAgreed(askEngine, String(request.command.symbol), Number(request.command.volume), endpoint === "/one-click" && oneClick))) {
+        setNote("Nothing was sent.");
+        setReview(null);
+        return;
+      }
       rememberIntent(identityKey, { kind: "order", request, endpoint });
       const result = await api.core(endpoint, resultDecoder, "POST", request);
       if (result.ok) {

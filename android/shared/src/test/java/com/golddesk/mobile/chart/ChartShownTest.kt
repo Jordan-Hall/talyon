@@ -10,6 +10,11 @@ class ChartShownTest {
         for (raw in listOf("", "null", "[]", "{", "7")) assertEquals(raw, ChartShown.OPT_IN, ChartShown.off(raw))
     }
 
+    @Test fun `the question before a large order is on until it is turned off`() {
+        assertTrue(ChartShown.WARN_SIZE !in ChartShown.off(""))
+        assertTrue(ChartShown.WARN_SIZE in ChartShown.off(ChartShown.with("", ChartShown.WARN_SIZE, false)))
+    }
+
     @Test fun `flipping one keeps the rest, known here or not`() {
         val out = ChartShown.with("""{"grid":false,"new":1}""", ChartShown.TRADES, false)
         assertEquals(ChartShown.OPT_IN + setOf("grid", "trades"), ChartShown.off(out))
@@ -19,7 +24,7 @@ class ChartShownTest {
     }
 
     @Test fun `the range and the noisier warnings are off until asked for`() {
-        assertEquals(setOf("range", "warn_tiny", "warn_range", "warn_range_4", "warn_range_24"), ChartShown.OPT_IN)
+        assertEquals(setOf("range", "warn_tiny", "warn_range"), ChartShown.OPT_IN)
         val on = ChartShown.with("", ChartShown.RANGE, true)
         assertTrue(ChartShown.RANGE !in ChartShown.off(on))
         assertTrue(ChartShown.RANGE in ChartShown.off(ChartShown.allShown(on)))

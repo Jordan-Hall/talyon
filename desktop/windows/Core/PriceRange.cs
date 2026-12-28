@@ -37,3 +37,20 @@ public static class StopWarning
     public static string First(JsonNode? answer, ChartView view) =>
         J.List(answer, "warnings").Where(w => view.Shows("warn_" + J.S(w, "id"))).Select(w => J.S(w, "text")).FirstOrDefault(t => t.Length > 0) ?? "";
 }
+
+/// <summary>One more question before an order far larger than usual (gd-core size_question.rs). It never changes a size or refuses one.</summary>
+public static class SizeQuestion
+{
+    /// <summary>What 1-click asks when the engine gave no answer. An order that was looked over goes all the same.</summary>
+    public const string Unknown = "The size could not be checked against your usual one.";
+
+    public static string Path(string symbol, double lots) => FormattableString.Invariant($"/size-check?symbol={Uri.EscapeDataString(symbol)}&lots={lots}");
+
+    /// <summary>What to ask, or null: nothing to ask, turned off, or an engine that cannot say.</summary>
+    public static string? Of(int status, string body, ChartView view)
+    {
+        if (status is < 200 or >= 300 || !view.Shows("warn_size")) return null;
+        try { return J.S(JsonNode.Parse(body), "question") is { Length: > 0 } q ? q : null; }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+}

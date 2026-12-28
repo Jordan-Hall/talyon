@@ -31,6 +31,8 @@ pub fn routes() -> Router<AppState> {
         // Where price is likely to end up, and whether a stop may not hold: this account's own candles only.
         .route("/price-range", get(price_range))
         .route("/stop-check", get(stop_check))
+        // One more question before an order far larger than usual.
+        .route("/size-check", get(size_check))
         // Trade Sizing, Split-Zone & Execution Presets
         .route("/trade/preview", post(trade_preview))
         .route("/trade/split-zone", post(trade_split_zone))
@@ -251,14 +253,45 @@ async fn stop_check(State(st): State<AppState>, Query(q): Query<StopCheckQuery>)
     let look = crate::stop_warning::Look { symbol: &q.symbol, m15: &m15, h1: &h1, d1: &d1, now: now_ms() / 1000, spread };
     let mut all: Vec<serde_json::Value> = crate::stop_warning::warnings(&look, q.stop).into_iter().map(|w| json!(w)).collect();
     if let (true, Some(stop)) = (crate::price_range::on(), q.stop) {
-        for r in ranges_of(&st, &q.symbol).await.0 {
-            if let Some(text) = crate::price_range::stop_note(&r, stop) {
-                let id = match r.hours { 1 => "range", 4 => "range_4", _ => "range_24" };
-                all.push(json!({ "id": id, "text": text }));
+        // Only the next hour: most stops sit inside 4 or 24 hours of ordinary movement, so a warning there would nearly always show.
+        for r in ranges_of(&st, &q.symbol).await.0.iter().filter(|r| r.hours == 1) {
+            if let Some(text) = crate::price_range::stop_note(r, stop) {
+                all.push(json!({ "id": "range", "text": text }));
             }
         }
     }
     Json(json!({ "warnings": all }))
+}
+
+#[derive(Deserialize)]
+struct SizeCheckQuery {
+    symbol: String,
+    lots: f64,
+}
+
+/// What to ask before a size this large goes, or null. It never refuses: the app asks, unless the trader turned that off
+/// (`warn_size` in the chart switches the apps share).
+async fn size_check(State(st): State<AppState>, Query(q): Query<SizeCheckQuery>) -> Json<serde_json::Value> {
+    let name = st.engine.broker_symbol(&q.symbol);
+    let own = match st.engine.own_sizes(&name) {
+        Some(s) => s,
+        None => {
+            // Looked up once. An order waits on this, so a slow broker is not waited for: what the account can carry still counts.
+            let now = now_ms() / 1000;
+            let asked = tokio::time::timeout(std::time::Duration::from_secs(2), st.engine.transport.deals(now - 90 * 86_400, now + 60)).await;
+            match asked {
+                Ok(Ok(deals)) => {
+                    let found = crate::size_question::Own::from_deals(&deals, &name);
+                    st.engine.keep_own_sizes(&name, &found);
+                    found
+                }
+                _ => Default::default(),
+            }
+        }
+    };
+    let usual = own.usual();
+    let question = st.engine.size_question(&name, q.lots, &own);
+    Json(json!({ "question": question, "usual": usual }))
 }
 
 async fn calendar_events(
@@ -1384,6 +1417,36 @@ mod tests {
         // Read back after a restart; an account that never saved any starts empty.
         assert_eq!(crate::modular::ModularState::load(&st.engine.ledger).planned_fills.lock().unwrap().len(), 3);
         assert!(crate::modular::ModularState::load(&Ledger::open_memory().unwrap()).planned_fills.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_size_ten_times_the_usual_is_asked_about_and_still_goes() {
+        let (st, _sim) = flip_harness(true).await;
+        let ask = |lots: f64| {
+            let st = st.clone();
+            async move { size_check(State(st), Query(SizeCheckQuery { symbol: "XAUUSD".into(), lots })).await.0 }
+        };
+        let send = |id: &'static str, lots: f64| {
+            st.engine.one_click(MutateRequest {
+                client_mutation_id: id.into(),
+                command: BrokerCommand::Market { symbol: "XAUUSD".into(), side: Side::Buy, volume: lots, sl: 0.0, tp: 0.0, comment: String::new() },
+                risk_cash: None,
+            })
+        };
+        assert_eq!(ask(0.01).await, json!({ "question": null, "usual": null }));
+        for id in ["own-1", "own-2", "own-3"] {
+            assert!(send(id, 0.01).await.unwrap().ok);
+        }
+        assert_eq!(ask(0.09).await["question"], json!(null));
+        assert!(ask(0.1).await["question"].as_str().unwrap().starts_with("0.1 lots is 10 times your usual size on this market, 0.01 lots."));
+        // It only asks: the engine takes the order, and one large trade does not change what is usual.
+        assert!(send("own-4", 0.1).await.unwrap().ok);
+        for id in ["own-5", "own-6", "own-7", "own-8"] {
+            assert!(send(id, 0.1).await.unwrap().ok);
+        }
+        assert_eq!(ask(0.1).await["usual"], 0.01, "said yes to five times in one sitting, and still not usual");
+        assert!(ask(0.1).await["question"].is_string());
+        assert_eq!(ask(f64::NAN).await["question"], json!(null));
     }
 
     #[tokio::test]

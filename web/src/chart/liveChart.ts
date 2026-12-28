@@ -19,12 +19,12 @@ import { DEFAULT_OVERLAYS, type SavedViewOverlays } from "./workspace";
 
 /** What the Layout sheet can turn off. */
 export const SHOWN = ["switches", "tools", "trades", "alerts", "drawings", "quotes", "grid", "countdown", "crosshair",
-  "range", "warn_stuck", "warn_shuts", "warn_tiny", "warn_range", "warn_range_4", "warn_range_24"] as const;
+  "range", "warn_stuck", "warn_shuts", "warn_size", "warn_tiny", "warn_range"] as const;
 export type Shown = (typeof SHOWN)[number];
 /** Shown only when turned on. */
-export const OPT_IN: readonly Shown[] = ["range", "warn_tiny", "warn_range", "warn_range_4", "warn_range_24"];
+export const OPT_IN: readonly Shown[] = ["range", "warn_tiny", "warn_range"];
 /** Only where the range may be shown at all. */
-export const NEEDS_RANGE: readonly Shown[] = ["range", "warn_range", "warn_range_4", "warn_range_24"];
+export const NEEDS_RANGE: readonly Shown[] = ["range", "warn_range"];
 export const SHOW_ALL = Object.fromEntries(SHOWN.map((k) => [k, !OPT_IN.includes(k)])) as Record<Shown, boolean>;
 
 export interface LiveChart {

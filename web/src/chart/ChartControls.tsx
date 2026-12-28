@@ -123,10 +123,9 @@ const SHOW_WORDS: Record<Shown, [string, string?]> = {
   range: ["Where price is likely to end up", "Shaded behind the candles for the next 1, 4 and 24 hours the market is open. It can go further on the way."],
   warn_stuck: ["Warn when a market has stopped moving", "On the order ticket. It never holds an order back."],
   warn_shuts: ["Warn when a market shuts soon", "Where it has opened again further away than your stop before."],
+  warn_size: ["Ask again before an unusually large order", "10 times your usual size or more, or more than your account can carry."],
   warn_tiny: ["Warn when a stop is very close"],
   warn_range: ["Warn when a stop is closer than price usually ends after 1 hour"],
-  warn_range_4: ["The same for 4 hours"],
-  warn_range_24: ["The same for 24 hours"],
 };
 /** The switches of the Layout sheet. */
 export function ShowList({ rail, ranges = false, show, volume, onShow, onVolume, onReset }: {

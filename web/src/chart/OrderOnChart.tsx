@@ -24,7 +24,8 @@ export interface ChartOrders {
   fix?: { label: string; run: () => void } | null;
   /** An order that was sent and has had no answer. */
   waiting: string | null;
-  send: (command: Record<string, string | number>) => Promise<OrderOutcome>;
+  /** `atOnce`: sent by 1-click, with nobody having looked it over. */
+  send: (command: Record<string, string | number>, atOnce?: boolean) => Promise<OrderOutcome>;
   /** Asks again with the same request, which the hub never places twice. */
   check: () => Promise<OrderOutcome>;
   /** Asks the account's own engine something. It only reads. */

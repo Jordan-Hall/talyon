@@ -516,6 +516,14 @@ class CoreClient(
             json.decodeFromString(StopWarnings.serializer(), get("/stop-check?symbol=${component(symbol)}" + (distance?.let { "&stop=$it" } ?: "")))
         }.getOrNull()?.warnings.orEmpty()
 
+    /** What to ask before an order this large goes. [SizeAnswer.UNKNOWN] when the engine did not answer; an engine or account that has no such check asks nothing. */
+    suspend fun sizeQuestion(symbol: String, lots: Double): SizeAnswer = try {
+        SizeAnswer(json.decodeFromString(SizeQuestion.serializer(), get("/size-check?symbol=${component(symbol)}&lots=$lots")).question?.takeIf { it.isNotBlank() })
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+    catch (_: CoreError) { SizeAnswer(null) }
+    catch (_: kotlinx.serialization.SerializationException) { SizeAnswer(null) }
+    catch (_: Exception) { SizeAnswer.UNKNOWN }
+
     suspend fun executionQuality(): ExecutionQualityResponse =
         json.decodeFromString(ExecutionQualityResponse.serializer(), get("/diagnostics/execution-quality"))
     suspend fun aiTest(ai: com.golddesk.mobile.engine.AiProviderSettings): String = call(

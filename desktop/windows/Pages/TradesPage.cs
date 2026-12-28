@@ -409,7 +409,7 @@ internal sealed partial class TicketPage : Page
         if (WaitingCard.Needed) return;
         if (on.State.Specs.Count == 0) { _form.Children.Add(Make.Text("Waiting for the account’s terms for its markets…")); return; }
         var spec = on.State.Specs[_symbol];
-        if (!double.IsFinite(_size)) _size = Math.Max(spec.VolumeMin, DesktopSession.State.Lots.GetValueOrDefault(EngineSnapshot.Plain(_symbol), 0.01));
+        if (!double.IsFinite(_size)) _size = DesktopSession.State.Lots.TryGetValue(EngineSnapshot.Plain(_symbol), out var kept) ? kept : spec.VolumeMin;
         var step = Math.Pow(10, -spec.Digits);
         FigureBox Box(string name, double by, double v, Action<double> set, string hint = "")
         {
@@ -505,9 +505,12 @@ internal sealed partial class TicketPage : Page
             Make.Text($"{(d.Sl > 0 ? $"Stop {P(d.Sl)}" : "No stop")}, {(d.Tp > 0 ? $"target {P(d.Tp)}" : "no target")}{(d.Expiry > 0 ? $", ends {Make.When(d.Expiry)}" : "")}."), Make.Text(_sums.Text, "KReason"),
             on.Account.RealMoney ? Make.Notice($"▲ Real money, on {on.Account.Name}.") : Make.Text($"On {TradeActions.On(on.Account)}."));
         if (!DesktopSession.OneClick(on.Account.Id) && !await Make.AskAsync(XamlRoot, "Send this order?", body, $"{(d.Buy ? "▲ Buy" : "▼ Sell")} {OrderDraft.Plain(d.Lots)} lots", "Not yet")) return;
+        if (!await TradeActions.SizeAgreedAsync(XamlRoot, on, d.Symbol, d.Lots, atOnce: DesktopSession.OneClick(on.Account.Id))) return;
         // The price moved on while it was being read: it is checked once more as it leaves.
         if (Account.Now is not { } now || now.Account.Id != on.Account.Id) { Say("The account in use changed. Nothing was sent."); return; }
-        if (Read(now).Problem is { } late) { Say(late); return; }
+        var (again, late, _) = Read(now);
+        if (late is not null) { Say(late); return; }
+        if (_sending || again.Lots != d.Lots || again.Symbol != d.Symbol || again.Buy != d.Buy) { Say("The order changed while it was being read. Nothing was sent."); return; }
         _sending = true;
         OrderOutcome o;
         try { o = await Account.SendAsync(on, OrderDesk.Order(on.Account.Id, d, about)); }

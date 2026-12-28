@@ -29,7 +29,7 @@ impl Style {
 }
 
 /// What can be switched off on a chart, by the names every app saves it under.
-pub const KINDS: [(&str, &str); 14] = [
+pub const KINDS: [(&str, &str); 13] = [
     ("trades", "My trades and orders"),
     ("alerts", "My alerts"),
     ("drawings", "My drawings"),
@@ -40,15 +40,14 @@ pub const KINDS: [(&str, &str); 14] = [
     ("range", "Where price is likely to end up"),
     ("warn_stuck", "Warn when a market has stopped moving"),
     ("warn_shuts", "Warn when a market shuts soon"),
+    ("warn_size", "Ask again before an unusually large order"),
     ("warn_tiny", "Warn when a stop is very close"),
     ("warn_range", "Warn when a stop is closer than price usually ends after 1 hour"),
-    ("warn_range_4", "The same for 4 hours"),
-    ("warn_range_24", "The same for 24 hours"),
 ];
 /// Shown only when turned on: kept in `off` with a plus, so a view saved before they existed leaves them off.
-pub const OPT_IN: [&str; 5] = ["range", "warn_tiny", "warn_range", "warn_range_4", "warn_range_24"];
+pub const OPT_IN: [&str; 3] = ["range", "warn_tiny", "warn_range"];
 /// Only where the range may be shown at all.
-pub const NEEDS_RANGE: [&str; 4] = ["range", "warn_range", "warn_range_4", "warn_range_24"];
+pub const NEEDS_RANGE: [&str; 2] = ["range", "warn_range"];
 pub const TRADE_BAR: [(&str, &str); 3] = [
     ("top", "At the top"),
     ("bottom", "At the bottom"),

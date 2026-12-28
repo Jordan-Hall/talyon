@@ -66,6 +66,9 @@ internal class ChartOrderSending(private val session: CoreSession) {
         val again = held[order.account]?.id == order.id
         busy = true; refused = null
         try {
+            // Asked about again, it is the same order, already agreed to.
+            fun said(key: String) = (order.command[key] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            if (!again && !SizeAsk.ok(session, said("symbol").orEmpty(), said("volume")?.toDoubleOrNull() ?: 0.0)) return null
             val state = try {
                 SendState.of(session.client.placeByHand(order.command, order.riskCash, order.id))
             } catch (e: CancellationException) {

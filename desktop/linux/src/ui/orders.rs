@@ -42,6 +42,34 @@ pub fn find(s: &Snapshot, ticket: i64) -> Option<Trade> {
     s.trades().find(|t| t.ticket == ticket).cloned()
 }
 
+/// Has the engine look a size up, so 1-click is answered at once.
+pub fn size_ready(on: &Trading, symbol: &str, lots: f64) {
+    let (d, on, path) = (app_desk(), on.clone(), crate::core::price_range::size_path(symbol, lots));
+    work(move || drop(d.0.core(&on, "GET", &path, None)), |_| {});
+}
+
+/// Runs `go` when an order this large may be sent: nothing to ask, or the trader said yes. `at_once` is 1-click, which
+/// nobody has looked over.
+pub fn size_agreed(on: &Trading, symbol: &str, lots: f64, at_once: bool, go: impl Fn() + 'static) {
+    let (d, on, path) = (app_desk(), on.clone(), crate::core::price_range::size_path(symbol, lots));
+    work(
+        // An answer of no, as from a paper account, is an answer: only silence is not known.
+        move || match d.0.ask(&on, "GET", &path, None) {
+            Ok(a) => Some(if a.ok() { serde_json::from_str(&a.body).unwrap_or_default() } else { Value::Null }),
+            Err(_) => None,
+        },
+        move |v| {
+            let view = app().state.borrow().panes[0].view.clone();
+            let question = crate::core::price_range::size_question(v.as_ref(), at_once, &view);
+            if question.is_empty() {
+                go()
+            } else {
+                ask(&format!("Send {} lots?", plain(lots)), &question, "Yes, send it", true, go)
+            }
+        },
+    );
+}
+
 /// Says what became of an order. Only a yes from the account is "done".
 pub fn told(o: &Outcome) {
     match o.state {

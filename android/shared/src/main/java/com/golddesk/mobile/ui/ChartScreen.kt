@@ -1801,6 +1801,7 @@ fun ChartScreen(
                                 if (com.golddesk.mobile.data.OrderSize.isMost(plan.volume, model.spec) && !prefs.mostSizeOk(model.symbol, plan.volume)) { ticket = TicketPrefill(price = at, buy = isBuy); return@launch }
                                 // The trader's rule wants a stop and none is set up: the ticket asks for it, at this price.
                                 if (stopRule != null && plan.stop <= 0.0) { ticket = TicketPrefill(price = at, buy = isBuy); return@launch }
+                                if (!SizeAsk.ok(session, model.symbol, plan.volume, oneTap = true)) return@launch
                                 runCatching { session.client.placeByHand(CoreCommands.pending(model.symbol, kind, plan.volume, at, plan.stop, plan.target, comment = "dom")) }
                                     .onSuccess { r -> if (r.ok) onInfo("${kind.replace('_', ' ')} placed at ${String.format(Locale.UK, "%.${model.spec.digits}f", px)}") else onError(IllegalStateException(r.error)); session.refresh() }
                                     .onFailure(onError)
@@ -2587,7 +2588,8 @@ fun ChartScreen(
     val t = ticket
     if (t != null) {
         ModalBottomSheet(onDismissRequest = { ticket = null }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            // It scrolls itself, above its own buttons.
+            Column(Modifier.fillMaxWidth()) {
                 TicketSheet(session = session, symbol = model.symbol, prefill = t, defaults = tradeDefaults, presetStops = attachProtection, onRiskPctChanged = { prefs.riskPct = it }, onDone = { ticket = null }, onError = onError, onInfo = onInfo)
             }
         }
@@ -3043,6 +3045,14 @@ private fun OrderBar(
     // Sends on the tap. Otherwise the tap opens the ticket, which asks for a stop when a rule or sizing by risk needs one.
     val direct = oneClick && !changed && (attachProtection || stopRule == null && defaults.mode == "lots")
 
+    if (direct) for (lots in setOf(buyPlan.volume, sellPlan.volume)) androidx.compose.runtime.key(lots) {
+        LaunchedEffect(session, model.symbol, session.connected) {
+            // A size being stepped is looked up once it stands.
+            delay(300)
+            while (session.connected) { SizeAsk.prepare(session, model.symbol, lots); delay(SizeAsk.AGAIN_MS) }
+        }
+    }
+
     var askMost by remember(session, model.symbol) { mutableStateOf<Boolean?>(null) }
     fun send(buy: Boolean) {
         if (asksOneClick()) return
@@ -3056,6 +3066,7 @@ private fun OrderBar(
         sending = true
         scope.launch {
             try {
+                if (!SizeAsk.ok(session, symbol, volume, oneTap = true)) return@launch
                 val what = "${if (buy) "Buy" else "Sell"} $symbol ${com.golddesk.mobile.trading.TradeMath.format(volume)} lots"
                 val state = runCatching { session.client.oneClick(CoreCommands.market(symbol, buy, volume, plan.stop, plan.target, "oneclick")) }
                     .fold({ com.golddesk.mobile.data.SendState.of(it) }, { com.golddesk.mobile.data.SendState.of(it) })

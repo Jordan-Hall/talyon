@@ -69,6 +69,25 @@ pub fn first_warning(answer: &Value, view: &View) -> String {
         .unwrap_or_default()
 }
 
+pub fn size_path(symbol: &str, lots: f64) -> String {
+    format!("/size-check?symbol={}&lots={lots}", super::json::seg(symbol))
+}
+
+/// What 1-click asks when the engine gave no answer. An order that was looked over goes all the same.
+pub const SIZE_UNKNOWN: &str = "The size could not be checked against your usual one.";
+
+/// What to ask before an order far larger than usual (gd-core size_question.rs), or "": nothing to ask, turned off, or
+/// an engine that cannot say. It never changes a size or refuses one.
+/// `at_once` is 1-click, which nobody has looked over; `answer` is none when nothing came back.
+pub fn size_question(answer: Option<&Value>, at_once: bool, view: &View) -> String {
+    match answer {
+        _ if !view.shows("warn_size") => String::new(),
+        Some(a) => text(a, "question"),
+        None if at_once => SIZE_UNKNOWN.into(),
+        None => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,6 +101,18 @@ mod tests {
         let all = read(&answer(true));
         let at: Vec<_> = boxes(&all, 900).iter().map(|b| (b.0, b.1, b.2.hours)).collect();
         assert_eq!(at, [(0.0, 4.0, 1), (4.0, 96.0, 24)]);
+    }
+
+    #[test]
+    fn an_unusually_large_order_is_asked_about_unless_that_is_turned_off() {
+        assert_eq!(size_path("XAGUSD", 30.25), "/size-check?symbol=XAGUSD&lots=30.25");
+        let odd = json!({"question": "30.25 lots is 3,025 times your usual size on this market, 0.01 lots."});
+        let mut v = View::default();
+        assert!(size_question(Some(&odd), false, &v).starts_with("30.25 lots is 3,025 times"));
+        assert_eq!((size_question(Some(&json!({"question": null})), true, &v), size_question(Some(&Value::Null), true, &v)), (String::new(), String::new()));
+        assert_eq!((size_question(None, true, &v).as_str(), size_question(None, false, &v).as_str()), (SIZE_UNKNOWN, ""));
+        v.show("warn_size", false);
+        assert_eq!((size_question(Some(&odd), true, &v), size_question(None, true, &v)), (String::new(), String::new()));
     }
 
     #[test]

@@ -3767,6 +3767,9 @@ impl Engine {
             if let Some(symbol) = cmd.symbol() {
                 self.rule_note_entry(symbol);
             }
+            if let Some((symbol, _, lots)) = entry_side(&cmd) {
+                self.note_own_size(symbol, lots);
+            }
         }
         match &result {
             Ok(r) if r.ok => {
@@ -4019,6 +4022,35 @@ impl Engine {
             &Self::own_entries_key(),
             &(self.own_entries_today() + 1).to_string(),
         );
+    }
+    fn own_sizes_key(&self, symbol: &str) -> String {
+        let login = self.snapshot().map(|s| format!("{}@{}", s.login, s.server)).unwrap_or_default();
+        format!("own_sizes:{login}:{symbol}")
+    }
+    /// The sizes placed by hand on this market, or none when they have never been looked up.
+    pub fn own_sizes(&self, symbol: &str) -> Option<crate::size_question::Own> {
+        let kept = self.ledger.kv_get(&self.own_sizes_key(symbol)).ok().flatten()?;
+        serde_json::from_str(&kept).ok()
+    }
+    pub fn keep_own_sizes(&self, symbol: &str, own: &crate::size_question::Own) {
+        if let Ok(text) = serde_json::to_string(own) {
+            let _ = self.ledger.kv_set(&self.own_sizes_key(symbol), &text);
+        }
+    }
+    /// What to ask before this size goes, or none.
+    pub fn size_question(&self, symbol: &str, lots: f64, own: &crate::size_question::Own) -> Option<String> {
+        let s = self.snapshot()?;
+        let price = s.quotes.get(symbol).map_or(0.0, |t| t.mid());
+        let account = crate::size_question::Account { equity: s.equity, free_margin: s.margin_free, currency: &s.currency };
+        crate::size_question::question(lots, own.usual(), s.specs.get(symbol)?, price, &account)
+    }
+    /// Added only once the older ones are known, or they would never be looked up.
+    fn note_own_size(&self, symbol: &str, lots: f64) {
+        if let Some(mut own) = self.own_sizes(symbol) {
+            let asked = self.size_question(symbol, lots, &own).is_some();
+            own.add(lots, now_ms() / 1000, asked);
+            self.keep_own_sizes(symbol, &own);
+        }
     }
     fn last_loss_ms(&self) -> Option<i64> {
         self.ledger

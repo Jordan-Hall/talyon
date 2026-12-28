@@ -990,13 +990,14 @@ fun OrderTicketScreen(
                                 scope.launch {
                                     val side = if (isBuy) "buy" else "sell"
                                     try {
+                                        if (!SizeAsk.ok(session, symbol, p.lots)) return@launch
                                         val comment = if (splitTarget) "mobile_split" else if (ocoStraddle) "mobile_oco" else if (splitEntryZone) "mobile_zone" else "mobile"
                                         val orders = when {
                                             orderKind != "market" && splitEntryZone -> {
                                                 val e2 = TypedNumber.read(zoneSecondEntryText)
                                                 val entries = if (e2 != null && e2 > 0.0) listOf(p.entryPrice, e2) else listOf(p.entryPrice)
                                                 val zoneLegs = runCatching {
-                                                    session.client.tradeSplitZone(symbol, isBuy, entries, p.stopPrice, p.riskCash.coerceAtLeast(1.0))
+                                                    session.client.tradeSplitZone(symbol, isBuy, entries, p.stopPrice, p.riskCash)
                                                 }.getOrNull().orEmpty()
                                                 if (zoneLegs.isNotEmpty()) {
                                                     zoneLegs.map { leg ->

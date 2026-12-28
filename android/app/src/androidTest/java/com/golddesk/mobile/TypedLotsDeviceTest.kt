@@ -187,4 +187,27 @@ class TypedLotsDeviceTest {
             capture("3-bar-ordinary")
         }
     }
+
+    @Test fun aSizeTenTimesTheUsualIsAskedAboutOnceMoreUnlessThatIsOff() = runBlocking<Unit> {
+        val client = simulated()
+        prefs.oneClick = true
+        prefs.chartShow = com.golddesk.mobile.chart.ChartShown.with(prefs.chartShow, com.golddesk.mobile.chart.ChartShown.WARN_SIZE, true)
+        val had = client.sizes().size
+        repeat(5) { check(client.oneClick(CoreCommands.market("BTCUSD", true, 0.01, 0.0, 0.0, "chart")).ok) }
+        prefs.saveQuickTrade("BTCUSD", QuickTradeDefaults(mode = "lots").withLots(0.3))
+        repeat(40) { if (client.sizes().size < had + 5) Thread.sleep(250) }
+        val before = client.sizes()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            tap("Chart"); waitFor("0.3")
+            tap(".* Buy"); waitFor("Send 0.3 lots\\?"); waitFor("0.3 lots is 30 times your usual size on this market, 0.01 lots.*")
+            capture("4-unusual-size")
+            tap("Go back"); Thread.sleep(2_000)
+            assertEquals("nothing went", before, client.sizes())
+            tap(".* Buy"); tap("Yes, send it")
+            client.oneMoreAt(0.3, before.size)
+            prefs.chartShow = com.golddesk.mobile.chart.ChartShown.with(prefs.chartShow, com.golddesk.mobile.chart.ChartShown.WARN_SIZE, false)
+            tap(".* Buy")
+            client.oneMoreAt(0.3, before.size + 1)
+        }
+    }
 }

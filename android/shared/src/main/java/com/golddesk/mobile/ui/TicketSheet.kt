@@ -372,6 +372,7 @@ fun TicketSheet(
                     if (partialsOn && session.paper != null) { onError(IllegalStateException(PaperWords.NO_PARTIALS)); return@Button }
                     sending = true
                     scope.launch {
+                        if (!SizeAsk.ok(session, symbol, volume)) { sending = false; return@launch }
                         // One truth for the outcome: confirmed (with the ticket),
                         // refused (with the reason) or not confirmed yet. Never
                         // "sent" for a trade the broker has not taken.

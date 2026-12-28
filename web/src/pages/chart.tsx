@@ -26,7 +26,7 @@ import type { Bar } from "../api/types";
 import { cleanBars, type BarSource, type Timeframe } from "../chart/bars";
 import { evalFormulaBars, formulaSymbols, isFormulaExpression, parseFormula } from "../chart/formula";
 import type { ChartOrders } from "../chart/OrderOnChart";
-import { NO_RANGES, readRanges, type PriceRanges } from "../chart/priceRange";
+import { NO_RANGES, readRanges, sizeAgreed, type PriceRanges } from "../chart/priceRange";
 import { deliverOrder, type OrderIntentHeld, type OrderOutcome } from "../trading/deliver";
 import { stopRuleFor, stopRules, type StopRule } from "../trading/rules";
 import { intentKey, pendingIntent } from "../trading/intent";
@@ -896,10 +896,18 @@ export function ChartPage() {
         setTradeNotice("The stop is on the wrong side or too close. Nothing was placed.");
         return;
       }
+      if (typeof plan === "string") {
+        setTradeNotice(`${plan} Nothing was placed.`);
+        return;
+      }
       const legs = plan.legs;
       // The box sends at the market, whatever its entry line says.
       const real = account?.paper ? "pretend money" : coreState.account_mode === "demo" ? "practice money" : "real money";
       if (!window.confirm(`${side === "buy" ? "Buy" : "Sell"} ${plan.totalVolume.toFixed(2)} lots of ${symbol} now, at the market price, in ${legs.length} ${legs.length === 1 ? "order" : "orders"}? Stop ${sl.toFixed(terms.digits)}. ${account ? accountLabel(account) : `Account ${coreState.login}`}, ${real}.`)) {
+        setTradeNotice("Nothing was sent.");
+        return;
+      }
+      if (!(await sizeAgreed((path) => trading.core(path, unknownValue), symbol, plan.totalVolume))) {
         setTradeNotice("Nothing was sent.");
         return;
       }
@@ -934,7 +942,7 @@ export function ChartPage() {
       }
       setTradeNotice(`Placed ${placed} of ${legs.length}, ${plan.totalVolume.toFixed(2)} lots, ${tpl.name}.`);
     },
-    [coreState, account, symbol, workspace.atmTemplates, workspace.activeAtmId, orderKey, sendOrder],
+    [coreState, account, symbol, workspace.atmTemplates, workspace.activeAtmId, orderKey, sendOrder, trading],
   );
 
   const [stopRuleList, setStopRuleList] = useState<StopRule[]>([]);
@@ -1003,13 +1011,14 @@ export function ChartPage() {
       waiting: unanswered?.kind === "order"
         ? `${String(unanswered.request.command.kind ?? unanswered.request.command.side ?? "order").replaceAll("_", " ")}, ${String(unanswered.request.command.volume ?? "")} lots, ${String(unanswered.request.command.symbol ?? "")}.`
         : null,
-      send: async (command) => {
+      send: async (command, atOnce = false) => {
         // Another tab may have switched accounts since this was drawn.
         const [now, status] = await Promise.all([refreshCore(), trading.call("/status", statusDecoder).catch(() => null)]);
         if (!now || !status) return { state: "refused", words: "Your account could not be checked, so nothing was sent." };
         if (now.login !== login || now.server !== coreState.server || status.account_id !== accountId)
           return { state: "refused", words: "The connected account has changed, so nothing was sent. Refresh the page." };
         if (pendingIntent(orderKey)) return { state: "refused", words: "An earlier order has had no answer. Nothing new was sent." };
+        if (!(await sizeAgreed(askEngine, symbol, Number(command.volume), atOnce))) return { state: "refused", words: "Nothing was sent." };
         // The hub takes an order with no stop here only. The trader's own rules are checked on both.
         return sendOrder({ kind: "order", endpoint: command.sl === 0 ? "/one-click" : "/mutate", request: { client_mutation_id: `web-chart:${crypto.randomUUID()}`, command } });
       },

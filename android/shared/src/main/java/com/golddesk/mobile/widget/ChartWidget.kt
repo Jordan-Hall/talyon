@@ -354,6 +354,9 @@ object ChartTrades {
                 if (buy) q.ask else q.bid, buy, attachProtection = prefs.quickTradeProtection,
             )
             plan.error?.let { return result(app, glanceId, "Not sent: $it.", ok = false) }
+            // A widget cannot ask, so a size worth asking about goes from the app.
+            if (com.golddesk.mobile.chart.ChartShown.WARN_SIZE !in com.golddesk.mobile.chart.ChartShown.off(prefs.chartShow))
+                client.sizeQuestion(symbol, plan.volume).question?.let { return result(app, glanceId, "Not sent. $it Send it from the app.", ok = false) }
             SendState.of(client.oneClick(CoreCommands.market(symbol, buy, plan.volume, plan.stop, plan.target, "oneclick"), UUID.randomUUID().toString()))
         } catch (e: CancellationException) {
             throw e

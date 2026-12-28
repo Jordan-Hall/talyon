@@ -430,11 +430,7 @@ fn shared_answer(
     (now, price_age): (i64, Option<i64>),
     range: Option<&Value>,
 ) -> Option<Value> {
-    let risk = match equity {
-        Some(e) if e < 1_000.0 => 0.5,
-        Some(e) if e < 5_000.0 => 0.75,
-        _ => 1.0,
-    };
+    let risk = suggested_risk(equity);
     let mut ask = json!({
         "op": "answer_question", "prompt": prompt, "symbol": symbol, "timeframe": timeframe,
         "bars": bars, "equity": equity, "risk_pct": risk, "held": held,
@@ -594,14 +590,23 @@ fn fetch_public_bars(hub_url: &str, symbol: &str, tf: &str) -> Vec<Value> {
         .collect()
 }
 
+/// The same as `size_guard::CAUTION` in the shared core.
+const CAUTION: f64 = 0.922 * 0.958;
+
+/// The most to risk on one trade that is suggested, in percent: the same in every app.
+fn suggested_risk(equity: Option<f64>) -> f64 {
+    let base = match equity {
+        Some(e) if e < 1_000.0 => 0.5,
+        Some(e) if e < 5_000.0 => 0.75,
+        _ => 1.0,
+    };
+    (base * CAUTION * 100.0).round() / 100.0
+}
+
 pub fn compute_margin_shield(equity: Option<f64>, free_margin: Option<f64>) -> (&'static str, String) {
     let eq = equity.filter(|v| v.is_finite() && *v > 0.0);
     let fm = free_margin.filter(|v| v.is_finite() && *v >= 0.0);
-    let cap = match eq {
-        Some(e) if e < 1000.0 => 0.5,
-        Some(e) if e < 5000.0 => 0.75,
-        _ => 1.0,
-    };
+    let cap = suggested_risk(eq);
     if let (Some(e), Some(f)) = (eq, fm) {
         let hr = (f / e * 100.0).clamp(0.0, 100.0);
         if hr < 35.0 {
@@ -709,6 +714,7 @@ mod tests {
 
     #[test]
     fn margin_shield_blocks_low_headroom() {
+        assert_eq!([Some(999.0), Some(1_000.0), Some(5_000.0), None].map(suggested_risk), [0.44, 0.66, 0.88, 0.88]);
         let (status, _) = compute_margin_shield(Some(500.0), Some(110.0));
         assert_eq!(status, "BLOCKED");
         let (ok, _) = compute_margin_shield(Some(500.0), Some(450.0));

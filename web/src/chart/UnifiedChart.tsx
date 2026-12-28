@@ -58,7 +58,7 @@ import {
   type SavedViewOverlays,
 } from "./workspace";
 import { DEFAULT_LIVE, marketKey, readDrawings, readLive, same, SHOW_ALL, writeDrawings, writeLive, type Extra, type LiveChart, type Shown } from "./liveChart";
-import { keepWarnings, rangeBoxes, type PriceRanges } from "./priceRange";
+import { keepWarnings, rangeBoxes, useSizeReady, type PriceRanges } from "./priceRange";
 import { ScriptTables } from "./ScriptTables";
 import type { PineTable } from "./pineTable";
 import "./chart-terminal.css";
@@ -925,6 +925,7 @@ export function UnifiedChart({
   const maxP = !autoScaleY && manualY ? manualY.max : autoRange.maxP;
 
   const oneClick = Boolean(orders) && oneClickFor === orders?.account;
+  useSizeReady(oneClick ? orders?.ask : undefined, symbol, lots);
   const setOneClick = (account: string) => {
     setOneClickFor(account);
     setAskOneClick(false);
@@ -938,7 +939,7 @@ export function UnifiedChart({
   const sendAtOnce = (d: OrderDraft): boolean => {
     if (!oneClick || !orders?.quote || draftProblem(d, orders.quote, orders.terms, orders.stopRule)) return false;
     setDraft(null);
-    void orders.send(orderCommand(d));
+    void orders.send(orderCommand(d), true);
     return true;
   };
   const startOrder = (side: Side, price: number | null): OrderDraft | undefined => {

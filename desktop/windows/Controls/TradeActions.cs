@@ -72,6 +72,32 @@ internal static class TradeActions
     /// <summary>"Gold trades, Demo" or "10k personal, pretend money": where the change goes.</summary>
     public static string On(TradingAccount a) => $"{a.Name}, {(a.Paper ? "pretend money" : a.RealMoney ? "real money" : "practice money")}";
 
+    private static string _sizeReady = "";
+    /// <summary>Has the engine look a size up when it or the market changes, so 1-click is answered at once.</summary>
+    public static async void SizeReady(Trading on, string symbol, double lots)
+    {
+        var ask = $"{on.Account.Id}|{symbol}|{lots}";
+        if (ask == _sizeReady || !(lots > 0)) return;
+        _sizeReady = ask;
+        try { await DesktopSession.Account.AskAsync(on, HttpMethod.Get, SizeQuestion.Path(symbol, lots)); }
+        catch (Exception) { _sizeReady = ""; }
+    }
+
+    /// <summary>True when an order this large may go: nothing to ask, or the trader said yes.</summary>
+    /// <param name="atOnce">Sent by 1-click, with nobody having looked it over.</param>
+    public static async Task<bool> SizeAgreedAsync(XamlRoot root, Trading on, string symbol, double lots, bool atOnce)
+    {
+        var asks = (DesktopSession.MainView ?? new ChartView()).Shows("warn_size");
+        var question = atOnce && asks ? SizeQuestion.Unknown : null;
+        try
+        {
+            var asked = DesktopSession.Account.AskAsync(on, HttpMethod.Get, SizeQuestion.Path(symbol, lots));
+            if (await Task.WhenAny(asked, Task.Delay(3000)) == asked) { var a = await asked; question = SizeQuestion.Of(a.Status, a.Body, DesktopSession.MainView ?? new ChartView()); }
+        }
+        catch (Exception) { /* No answer: 1-click asks, and an order that was looked over goes. */ }
+        return question is null || await Make.AskAsync(root, $"Send {OrderDraft.Plain(lots)} lots?", question, "Yes, send it", "Go back", danger: true);
+    }
+
     /// <summary>Sends one change and says what became of it.</summary>
     public static async Task<OrderOutcome> SendAsync(Trading on, TradeRow t, JsonObject operation, string about)
     {
