@@ -131,6 +131,14 @@ fun aggregateTrades(deals: List<CoreDeal>): List<Trade> =
         )
     }.sortedByDescending { it.closeTime }
 
+/** "3: opened once, closed in 2 parts". */
+internal fun dealsWords(t: Trade): String {
+    fun times(n: Int) = if (n == 1) "once" else "$n times"
+    val opened = t.deals.count { it.entry == "in" || it.entry == "in_out" }
+    val closed = t.deals.count { it.entry == "out" || it.entry == "in_out" }
+    return "${t.deals.size}: opened ${times(opened)}, closed ${if (closed > 1) "in $closed parts" else "once"}"
+}
+
 private fun fmtN(v: Double, digits: Int): String = String.format(Locale.UK, "%.${digits}f", v)
 
 /** The member's journal on the hub: given only while they are signed in and the brand offers it. */
@@ -846,7 +854,7 @@ private fun TradeTicket(t: Trade, digits: Int, zone: TimeZone, onReview: (() -> 
             balanceAfter?.let { add("Balance after" to String.format(Locale.UK, "%,.2f", it)) }
             add("Ticket" to "#${t.positionId}")
             if (t.openComment.isNotBlank()) add("Opened by" to t.openComment)
-            if (t.deals.size > 2) add("Deals" to "${t.deals.size}, layered")
+            if (t.deals.size > 2) add("Deals" to dealsWords(t))
         }
         for (pair in facts.chunked(2)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             for ((label, value) in pair) Column(Modifier.weight(1f)) {

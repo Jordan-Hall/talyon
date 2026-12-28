@@ -220,7 +220,8 @@ class OrderLifecycleTest {
                 assertEquals(flat.balance, flat.equity, 0.001)
                 assertTrue(flat.engine.uncertain.isEmpty())
                 click("History")
-                val historyRow = waitFor(By.textContains("3 deals"))
+                // One row for the trade, however many deals it took: its whole size, and money that matches the account.
+                val historyRow = waitFor(By.text("▲ Buy Gold 0.02"))
                 capture("05-history")
                 // The redesign shows money with its sign and thousands: "$10,001.49".
                 val displayedBalance = String.format(java.util.Locale.UK, "%,.2f", flat.balance)
@@ -228,7 +229,7 @@ class OrderLifecycleTest {
                 checkNotNull(historyRow) { "Entry and both closes are visible in History" }
                 // The row opens in place; low on the screen its details start
                 // below the bottom edge, where only a scroll brings them in.
-                checkNotNull(waitFor(By.textContains("3 deals"))).click()
+                checkNotNull(waitFor(By.text("▲ Buy Gold 0.02"))).click()
                 var detailsOpen = waitFor(By.text("#$ticket"), 3_000) != null
                 repeat(4) {
                     if (!detailsOpen) {
@@ -238,6 +239,7 @@ class OrderLifecycleTest {
                 }
                 if (!detailsOpen) capture("failure-history-details")
                 assertTrue("History shows this exact position", detailsOpen)
+                shows("3: opened once, closed in 2 parts", "the entry and both closes")
                 capture("06-history-details")
                 // The rulebook card. A rule added now starts at once and is free to
                 // change for its first day, so taking it off is immediate. (The
