@@ -63,6 +63,7 @@ pub mod price_range;
 pub mod stop_warning;
 pub mod size_guard;
 pub mod size_question;
+pub mod day_worth;
 pub use talyon_ai::{
     nexus_exit, nexus_fast, nexus_kernel, nexus_v9, portfolio_risk, trade_lm,
 };

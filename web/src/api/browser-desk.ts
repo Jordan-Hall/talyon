@@ -5,7 +5,7 @@
 import type { DeskRules } from '../wasm/desk';
 import type { Decoder } from './decode';
 import { DeskBars, type DecodeBars } from './desk-bars';
-import { countDeals, DAY, weekStart, type DeskCounts, type DeskDeal } from './desk-counts';
+import { countDeals, DAY, moneyKind, weekStart, type DeskCounts, type DeskDeal, type MoneyMove } from './desk-counts';
 import { HubError, Problem } from './http';
 import { tradeNotSent, type BrowserNativeSession, type NativeTradeCommand, type NativeTradeResult } from './native-session';
 import type { TradingMethod, TradingRuntime } from './trading-worker';
@@ -37,7 +37,18 @@ type Command = Obj & { type: string };
 type Result = { ok: boolean; retcode: number | null; order: number | null; deal: number | null; position: number | null; price: number | null; error: string };
 /** One order or change, written down before it is sent so it is never sent twice. */
 type Receipt = { id: string; command: Command; before?: Position | Order; sent_ms: number; result?: Result };
-type Memory = { held?: unknown; peak?: number; day?: [number, number]; week?: [number, number]; groups?: number[][]; receipts?: Receipt[]; guardDays?: Obj };
+/** A day's or week's start as first seen here: which one, the equity, when (seconds), and whether it was just beginning. */
+type First = [number, number, number, boolean];
+type Memory = {
+  held?: unknown; peak?: number; dayFirst?: First; weekFirst?: First;
+  /** The balance and what the account was worth with credit, when last looked at. */
+  cash?: [number, number];
+  /** The highs since the balance last changed, each with the second it began: they wait to join the peak until it is known what was a deposit. */
+  highs?: [number, number][];
+  /** The account when its history last explained it, and since when (ms) it has not, with the second it changed. */
+  mark?: Obj & { at: number }; odd?: [number, number];
+  groups?: number[][]; receipts?: Receipt[]; guardDays?: Obj;
+};
 type Listener = (event: string, value: unknown) => void;
 
 const WATCH_MS = 90_000;
@@ -65,7 +76,7 @@ export class BrowserDesk implements TradingRuntime {
   private specs: Record<string, Obj> = {};
   private specsMs = 0;
   private readonly bars: DeskCandles;
-  private dealCache: { from: number; to: number; readMs: number; rows: DeskDeal[] } | null = null;
+  private dealCache: { from: number; to: number; readMs: number; rows: DeskDeal[]; moves: MoneyMove[] } | null = null;
   private dealLane: Promise<unknown> = Promise.resolve();
   /** One order at a time: each is checked against the account the last one left. */
   private orders: Promise<unknown> = Promise.resolve();
@@ -213,17 +224,80 @@ export class BrowserDesk implements TradingRuntime {
 
   /** Equity when the day and week were first seen here, and the most ever seen. */
   private remember(s: Snapshot): void {
-    const now = this.now() / 1000, day = Math.floor(now / DAY), week = weekStart(now);
-    const m = this.memory();
-    if (m.day?.[0] === day && m.week?.[0] === week && (m.peak ?? 0) >= s.equity) return;
+    const now = this.now() / 1000, at = Math.floor(now), day = Math.floor(now / DAY), week = weekStart(now);
+    const m = this.memory(), worth = s.balance + Number(s.credit ?? 0);
+    // Money may have come in. Highs seen from here on are kept apart until the history says so.
+    const jumped = !m.cash || Math.abs(s.balance - m.cash[0]) > 0.005 || Math.abs(worth - m.cash[1]) > Math.max(worth * 0.005, 1);
+    const high = m.highs?.length ? m.highs[m.highs.length - 1][1] : m.peak ?? 0;
+    if (m.dayFirst?.[0] === day && m.weekFirst?.[0] === week && !jumped && high >= s.equity) return;
     try {
-      this.keep(old => ({
-        ...old, peak: Math.max(old.peak ?? 0, s.equity),
-        // First seen part-way through is worked out from the deals instead, so only midnight's own value is kept.
-        ...(old.day?.[0] === day ? {} : { day: [day, now - day * DAY < 60 ? s.equity : 0] as [number, number] }),
-        ...(old.week?.[0] === week ? {} : { week: [week, now - week < 60 ? s.equity : 0] as [number, number] }),
-      }));
+      this.keep(old => {
+        const highs = [...(old.highs ?? []), ...(jumped ? [[at, s.equity] as [number, number]] : [])];
+        const last = highs[highs.length - 1];
+        if (last) last[1] = Math.max(last[1], s.equity);
+        // Two that were never looked into become one, which began at the first: its peak can only be too high.
+        if (highs.length > 40) highs.splice(0, 2, [highs[0][0], Math.max(highs[0][1], highs[1][1])]);
+        return {
+          ...old, cash: [s.balance, worth], highs, ...(last ? {} : { peak: Math.max(old.peak ?? 0, s.equity) }),
+          ...(old.dayFirst?.[0] === day ? {} : { dayFirst: [day, s.equity, at, now - day * DAY < 60] as First }),
+          ...(old.weekFirst?.[0] === week ? {} : { weekFirst: [week, s.equity, at, now - week < 60] as First }),
+        };
+      });
     } catch { /* A full store only costs the shortcut. */ }
+  }
+
+  /** The day's and week's start, the peak and the firm's own days, from the broker's history. Null: it does not explain the balance yet. */
+  private async starts(from: number, guard: Obj | null): Promise<Pick<DeskCounts, 'day_start' | 'week_start' | 'peak'> & { guard_days: Obj | null } | null> {
+    const priced = new Map<string, [string, number, number]>();
+    for (let again = false; ; again = true) {
+      const now = Math.floor(this.now() / 1000);
+      const deals = await this.deals(from, now + 60), moves = (this.dealCache?.moves ?? []).filter(m => m.time >= from);
+      const ask = () => {
+        // As it is now, so a trade that closed while the history came is in both.
+        const s = this.snapshot(['', ...new Set(deals.map(d => d.symbol))].filter(n => n === '' || n in this.specs));
+        this.remember(s);
+        const m = this.memory();
+        const first = (f: First | undefined, which: number) => f?.[0] === which ? { equity: f[1], at: f[2], seen: f[3] } : null;
+        return obj(this.o.rules({
+          op: 'day_starts', now_ms: this.now(), snapshot: s, moves,
+          deals: deals.filter(d => d.time >= weekStart(now) - DAY || d.ticket > Number(m.mark?.ticket ?? Infinity)),
+          day: first(m.dayFirst, Math.floor(now / DAY)), week: first(m.weekFirst, weekStart(now)),
+          mark: m.mark ?? null, odd: m.odd ?? null, peak: m.peak ?? 0, highs: m.highs ?? [],
+          guard: guard ? [obj(m.guardDays), guard.day_reset ?? 'utc'] : null, prices: [...priced.values()],
+        }));
+      };
+      this.names();
+      let a = ask();
+      if (typeof a.unexplained === 'number') {
+        if (!again) { this.dealCache = null; continue; }
+        this.keep(m => ({ ...m, odd: m.odd ?? [this.now(), now] }));
+        return null;
+      }
+      const wanted = (a.wanted as [string, number][]).filter(([symbol, at]) => !priced.has(`${symbol} ${at}`));
+      for (const [symbol, at] of wanted) {
+        const price = await this.priceAt(symbol, at);
+        if (price !== null) priced.set(`${symbol} ${at}`, [symbol, at, price]);
+      }
+      if (wanted.length) { a = ask(); if (typeof a.unexplained === 'number') continue; }
+      const peak = Number(a.peak);
+      this.keep(({ odd: _odd, ...m }) => ({ ...m, mark: a.mark as Memory['mark'], peak, highs: [], ...(a.guard_days ? { guardDays: a.guard_days as Obj } : {}) }));
+      return { day_start: Number(a.day_start), week_start: Number(a.week_start), peak, guard_days: a.guard_days ? a.guard_days as Obj : null };
+    }
+  }
+
+  private readonly pricesAt = new Map<string, number>();
+  /** The broker's price at a moment, for a trade that was open then. Null when it cannot be had. */
+  private async priceAt(symbol: string, at: number): Promise<number | null> {
+    const key = `${symbol} ${at}`, known = this.pricesAt.get(key);
+    if (known !== undefined) return known;
+    try {
+      for (const [count, on] of [[16, 7_200], [600, 2 * DAY]]) {
+        const bars = await this.bars.bars(symbol, 'M15', count, Math.min(at + on, Math.floor(this.now() / 1000) + 60), true);
+        const price = this.o.rules({ op: 'price_at', bars: bars.map(b => ({ ...b, volume: b.volume ?? 0 })), at });
+        if (typeof price === 'number') { this.pricesAt.set(key, price); return price; }
+      }
+    } catch { /* The higher of two starts is used instead. */ }
+    return null;
   }
 
   // History ----------------------------------------------------------------
@@ -236,13 +310,17 @@ export class BrowserDesk implements TradingRuntime {
       const readMs = this.now();
       const frame = await this.o.session.read(101, this.o.codec.dealRequest(from + offset, to + offset), undefined, true);
       const { deals } = JSON.parse(this.o.codec.deals(frame.body)) as { deals: Obj[] };
+      const moves = deals.flatMap((d): MoneyMove[] => {
+        const amount = Number(d.profit) + Number(d.swap) + Number(d.commission), kind = moneyKind(Number(d.kind), amount);
+        return kind ? [{ ticket: Number(d.ticket), time: Number(d.server_seconds) - offset, amount, kind }] : [];
+      });
       const rows = deals.filter(d => d.kind === 0 || d.kind === 1).map((d): DeskDeal => ({
         ticket: Number(d.ticket), order: Number(d.order), position_id: Number(d.position), symbol: String(d.symbol),
         side: d.kind === 0 ? 'buy' : 'sell', entry: d.entry === 0 ? 'in' : d.entry === 2 ? 'in_out' : 'out',
         volume: Number(d.volume_units) / 1e8, price: Number(d.price), profit: Number(d.profit), swap: Number(d.swap),
         commission: Number(d.commission), time: Number(d.server_seconds) - offset, comment: String(d.comment ?? ''),
       }));
-      this.dealCache = { from, to, readMs, rows };
+      this.dealCache = { from, to, readMs, rows, moves };
       return rows;
     });
     this.dealLane = run.catch(() => undefined);
@@ -303,7 +381,7 @@ export class BrowserDesk implements TradingRuntime {
   }
 
   /** Everything the rules read about the account now. What no rule asks about is not fetched. */
-  private async facts(symbol: string, snapshot: Snapshot): Promise<Obj> {
+  private async facts(symbol: string, snapshot: Snapshot, entry = true): Promise<Obj> {
     let c: DeskConfig;
     try { c = await this.readConfig(CONFIG_MS); }
     catch (e) {
@@ -312,22 +390,24 @@ export class BrowserDesk implements TradingRuntime {
       c = this.config;
     }
     const book = this.book(c), rules = c.rulebook, guard = obj(c.settings.prop_guard).enabled === true;
-    let counts: Partial<DeskCounts> = {};
+    let counts: Partial<DeskCounts> = {}, guard_days: Obj | null = null;
     const trend: Record<string, number[]> = {};
     const asked = JSON.stringify(rules);
     const news = asked.includes('"minutes_to_') || guard && Number(obj(c.settings.prop_guard).news_blackout_minutes) > 0
       ? await this.o.news?.(symbol).catch(() => null) : null;
     if (rules.length || guard) {
       const now = Math.floor(this.now() / 1000);
-      let deals: DeskDeal[];
-      try { deals = await this.deals(weekStart(now), now + 60); }
-      catch { throw invalid('Today’s trades could not be read from your broker, so your rules could not be checked. Nothing was sent.'); }
-      const m = this.memory();
-      counts = countDeals(deals, new Set(snapshot.positions.map(p => p.ticket)), symbol, this.now(), snapshot.balance + Number(snapshot.credit ?? 0), {
-        peak: Math.max(m.peak ?? 0, snapshot.equity),
-        ...(m.day && m.day[0] === Math.floor(now / DAY) && m.day[1] > 0 ? { day: m.day[1] } : {}),
-        ...(m.week && m.week[0] === weekStart(now) && m.week[1] > 0 ? { week: m.week[1] } : {}),
-      });
+      const mark = this.memory().mark?.at;
+      const from = Math.min(weekStart(now), mark === undefined ? Infinity : Math.max(mark - DAY, now - 365 * DAY));
+      let deals: DeskDeal[] | null = null, starts: Awaited<ReturnType<BrowserDesk['starts']>> = null;
+      try { deals = await this.deals(from, now + 60); starts = await this.starts(from, guard ? obj(c.settings.prop_guard) : null); }
+      // Closing a trade or moving its stop is never held up for this.
+      catch { if (entry) throw invalid('Today’s trades could not be read from your broker, so your rules could not be checked. Nothing was sent.'); }
+      if (!starts && entry) throw invalid('Your balance has changed and your broker’s history does not show why yet, so your loss rules could not be checked. Nothing was sent. Try again in a moment.');
+      if (deals && starts) {
+        guard_days = starts.guard_days;
+        counts = countDeals(deals, new Set(snapshot.positions.map(p => p.ticket)), symbol, this.now(), { day_start: starts.day_start, week_start: starts.week_start, peak: Math.max(starts.peak, snapshot.equity) });
+      }
       if (asked.includes('"with_trend"')) {
         await Promise.all(['H1', 'H4', 'D1'].map(async tf => {
           // A trend that cannot be read is refused by the rule itself.
@@ -335,19 +415,7 @@ export class BrowserDesk implements TradingRuntime {
         }));
       }
     }
-    const guard_days = guard ? this.guardDays(obj(c.settings.prop_guard), snapshot, counts.day_start ?? 0) : null;
     return { now_ms: this.now(), book, snapshot, counts, trend, ...(news ? { news } : {}), ...(guard_days ? { guard_days } : {}), held: this.memory().held ?? {}, limits: c.settings };
-  }
-
-  /** The firm's own days on this account: where today started and the highest balance one ended on. */
-  private guardDays(rules: Obj, s: Snapshot, first_start: number): Obj {
-    const old = obj(this.memory().guardDays);
-    const days = obj(this.o.rules({
-      op: 'guard_days', days: old, reset: rules.day_reset ?? 'utc', now_ms: this.now(),
-      balance: s.balance + Number(s.credit ?? 0), equity: s.equity, first_start,
-    }));
-    if (JSON.stringify(days) !== JSON.stringify(old)) this.keep(m => ({ ...m, guardDays: days }));
-    return days;
   }
 
   // Orders -------------------------------------------------------------------
@@ -423,7 +491,7 @@ export class BrowserDesk implements TradingRuntime {
       const before = all.positions.find(p => p.ticket === ticket) ?? all.orders.find(o => o.ticket === ticket);
       if (!before) throw invalid('This trade is no longer open.');
       const snapshot = await this.priced(before.symbol);
-      const verdict = obj(this.o.rules({ op: 'trade_change', ...await this.facts(before.symbol, snapshot), account: b.account, ticket, expected: b.expected, operation: b.operation }));
+      const verdict = obj(this.o.rules({ op: 'trade_change', ...await this.facts(before.symbol, snapshot, false), account: b.account, ticket, expected: b.expected, operation: b.operation }));
       this.refuse(verdict.refusal);
       return this.send({ id, command: verdict.command as Command, before, sent_ms: this.now() }, snapshot.quotes[before.symbol]);
     });

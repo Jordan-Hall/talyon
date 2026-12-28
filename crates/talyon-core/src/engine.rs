@@ -1277,6 +1277,8 @@ impl Engine {
             }
         };
         self.note_stop_fills(&deals);
+        // A deposit still being looked into would be counted in the peak twice.
+        self.settle_days(Duration::from_secs(45)).await;
         // The balance/credit may have moved while the history came; read it again.
         let balance = self
             .snapshot()
@@ -1381,6 +1383,16 @@ impl Engine {
         Some(fresh)
     }
 
+    /// Money paid in or taken out is neither gain nor loss on the day.
+    pub(crate) fn move_daily_target(&self, moved: f64) {
+        let mut latch = self.daily_latch.lock().unwrap();
+        if moved == 0.0 || !(latch.start_equity > 0.0) || !(latch.start_equity + moved > 0.0) {
+            return;
+        }
+        latch.start_equity += moved;
+        self.persist("daily_target", &serde_json::to_string(&*latch).unwrap_or_default());
+    }
+
     async fn evaluate_daily_target(&self, snap: &AccountSnapshot) -> Option<rules::DailyTarget> {
         let rule = self.settings().daily_target;
         let effective = snap.effective_balance();
@@ -1395,7 +1407,8 @@ impl Engine {
         let latch = self.ensure_day(snap, rule.target_pct).await?;
         let target_cash = latch.start_equity * rule.target_pct / 100.0;
         let gain = snap.equity - latch.start_equity;
-        let hit = latch.hit || gain >= target_cash;
+        // A deposit is not a gain: wait until it is known what a jump in the balance was.
+        let hit = latch.hit || gain >= target_cash && !self.money_in_doubt();
         if hit && !latch.hit {
             let banked = DailyTargetLatch {
                 hit: true,

@@ -235,8 +235,8 @@ impl Engine {
             equity
         });
         // Seen on every read of the account, not only when an order was placed.
-        let peak = self.kv_num("rule_equity_peak").unwrap_or(0.0).max(*self.modular.peak_equity.lock().unwrap());
-        if record && equity > peak {
+        let peak = self.kv_num("rule_equity_peak").unwrap_or(0.0).max(self.modular.peak_seen());
+        if record && equity > peak && !self.modular.peak_is_held() {
             let _ = self.ledger.kv_set("rule_equity_peak", &equity.to_string());
         }
         (start, peak.max(equity))

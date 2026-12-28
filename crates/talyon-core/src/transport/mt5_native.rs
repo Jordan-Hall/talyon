@@ -33,6 +33,9 @@ pub struct Mt5NativeTransport {
     /// Each order's stages, for Diagnostics (3.14).
     #[cfg(feature = "mt5-native-transport")]
     timings: std::sync::Arc<super::timing::OrderTimings>,
+    /// Deposits, credits and charges seen in the history, by ticket.
+    #[cfg(feature = "mt5-native-transport")]
+    moves: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<i64, crate::model::MoneyMove>>>,
     /// The broker's market depth, read on the history session (never the
     /// session orders go on): see `broker_depth`.
     #[cfg(feature = "mt5-native-transport")]
@@ -114,6 +117,7 @@ impl Mt5NativeTransport {
                 receipts: Default::default(),
                 settled: Default::default(),
                 timings: Default::default(),
+                moves: Default::default(),
                 depth: Default::default(),
             }
         }
@@ -476,6 +480,7 @@ impl Transport for Mt5NativeTransport {
         #[cfg(feature = "mt5-native-transport")]
         {
             let mut query = None;
+            let moves = self.moves.clone();
             self.history
                 .call_pending(true, move |c| {
                     let offset = mapping::offset(c)?;
@@ -485,7 +490,10 @@ impl Transport for Mt5NativeTransport {
                     query
                         .advance(c)
                         .map_err(worker::error)?
-                        .map(|rows| mapping::deals(rows, offset))
+                        .map(|rows| {
+                            moves.lock().unwrap().extend(mapping::money(&rows, offset).into_iter().map(|m| (m.ticket, m)));
+                            mapping::deals(rows, offset)
+                        })
                         .transpose()
                 })
                 .await
@@ -494,6 +502,18 @@ impl Transport for Mt5NativeTransport {
         {
             let _ = (from, to);
             Err(disabled())
+        }
+    }
+
+    fn money_moves(&self, from: i64) -> Option<Vec<crate::model::MoneyMove>> {
+        #[cfg(feature = "mt5-native-transport")]
+        {
+            Some(self.moves.lock().unwrap().values().filter(|m| m.time >= from).cloned().collect())
+        }
+        #[cfg(not(feature = "mt5-native-transport"))]
+        {
+            let _ = from;
+            None
         }
     }
 

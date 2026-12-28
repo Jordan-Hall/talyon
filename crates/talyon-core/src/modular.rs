@@ -24,6 +24,9 @@ pub struct ModularState {
     /// The peak last written to the ledger and when (ms). A new high on every tick of a
     /// rising account wrote SQLite on every pass; the live value above stays exact.
     peak_saved: Mutex<(f64, i64)>,
+    /// While money may have moved that is not yet explained, the highs seen, each with the second it began (one for each
+    /// jump). They join the peak once it is known what was a deposit. None: nothing is in doubt.
+    peak_held: Mutex<Option<Vec<(i64, f64)>>>,
     alert_m15_cache: Mutex<HashMap<String, (i64, Vec<talyon_studies::Bar>)>>,
 }
 
@@ -36,6 +39,14 @@ impl ModularState {
     /// Raise the live peak to [equity] if higher, saving it to the ledger only when it moved
     /// enough or the last save is old. Returns the live peak.
     pub fn raise_peak(&self, ledger: &Ledger, equity: f64, now: i64) -> f64 {
+        let held = {
+            let mut held = self.peak_held.lock().unwrap();
+            let last = held.as_mut().and_then(|h| h.last_mut());
+            last.map(|h| h.1 = h.1.max(equity)).is_some()
+        };
+        if held {
+            return self.peak_seen();
+        }
         let mut p = self.peak_equity.lock().unwrap();
         if equity.is_finite() && equity > *p {
             *p = equity;
@@ -50,6 +61,39 @@ impl ModularState {
             }
         }
         *p
+    }
+
+    /// The highest seen, with what is held back.
+    pub fn peak_seen(&self) -> f64 {
+        let held = self.peak_held.lock().unwrap().iter().flatten().fold(0.0, |a: f64, h| a.max(h.1));
+        held.max(*self.peak_equity.lock().unwrap())
+    }
+
+    pub(crate) fn peak_is_held(&self) -> bool {
+        self.peak_held.lock().unwrap().is_some()
+    }
+
+    /// Hold back new highs from `at` (seconds). `jump`: the money changed just now, so what follows is kept apart.
+    pub(crate) fn hold_peak(&self, equity: f64, at: i64, jump: bool) {
+        let mut held = self.peak_held.lock().unwrap();
+        let held = held.get_or_insert_with(Vec::new);
+        if jump || held.is_empty() {
+            held.push((at, equity));
+        }
+    }
+
+    /// All is explained: the peak moves by `moved`, and each high held back by what was paid in after it began.
+    pub(crate) fn release_peak(&self, ledger: &Ledger, moved: f64, after: impl Fn(i64) -> f64) {
+        let held = self.peak_held.lock().unwrap().take().unwrap_or_default();
+        let mut p = self.peak_equity.lock().unwrap();
+        let old = if *p > 0.0 { *p + moved } else { 0.0 };
+        let new = held.into_iter().map(|(at, high)| high + after(at)).fold(old, f64::max).max(0.0);
+        if new != *p {
+            *p = new;
+            if ledger.kv_set("modular_peak_equity", &new.to_string()).is_ok() {
+                *self.peak_saved.lock().unwrap() = (new, crate::engine::now_ms());
+            }
+        }
     }
 
     pub fn load(ledger: &Ledger) -> Self {
@@ -100,6 +144,7 @@ impl ModularState {
             planned_fills: Mutex::new(planned_fills),
             peak_equity: Mutex::new(peak_equity),
             peak_saved: Mutex::new((peak_equity, 0)),
+            peak_held: Mutex::new(None),
             alert_m15_cache: Mutex::new(HashMap::new()),
         }
     }

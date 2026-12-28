@@ -459,6 +459,46 @@ impl Deal {
     }
 }
 
+/// What a line of the broker's history that is not a trade did to the account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MoneyKind {
+    /// Money put in or taken out.
+    Deposit,
+    /// Credit or a bonus the broker gave or took back. Not the trader's own money.
+    Credit,
+    /// A charge, commission, interest, dividend or tax: part of the result.
+    Cost,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MoneyMove {
+    pub ticket: i64,
+    pub time: i64,
+    /// In is above zero, out is below.
+    pub amount: f64,
+    pub kind: MoneyKind,
+}
+
+impl MoneyMove {
+    /// From MetaTrader's own deal types; none for a trade (0 and 1). A correction, or a type not seen before, counts as
+    /// money put in when it adds, which gives no extra room to lose, and as a cost when it takes.
+    pub fn from_mt5(kind: i32, ticket: i64, time: i64, amount: f64) -> Option<Self> {
+        if !amount.is_finite() || amount == 0.0 {
+            return None;
+        }
+        let kind = match kind {
+            0 | 1 => return None,
+            2 => MoneyKind::Deposit,
+            3 | 6 => MoneyKind::Credit,
+            4 | 7..=17 => MoneyKind::Cost,
+            _ if amount > 0.0 => MoneyKind::Deposit,
+            _ => MoneyKind::Cost,
+        };
+        Some(Self { ticket, time, amount, kind })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct AccountSnapshot {
     pub login: i64,

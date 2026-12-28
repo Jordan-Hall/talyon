@@ -55,6 +55,8 @@ struct Shared {
     copy: tokio::sync::Mutex<Copy>,
     stale: Mutex<bool>,
     seen: Mutex<Option<String>>,
+    /// What the account was worth with its credit, which the balance does not show.
+    worth: Mutex<Option<f64>>,
     refreshing: std::sync::atomic::AtomicBool,
 }
 
@@ -126,6 +128,11 @@ impl CachedDeals {
 
 fn now() -> i64 {
     crate::engine::now_ms() / 1000
+}
+
+/// Credit given or taken back. Too small a change may be the account's equity and its trades read a moment apart.
+pub(crate) fn credit_changed(worth: f64, by: f64) -> bool {
+    by.abs() > (worth.abs() * 0.005).max(1.0)
 }
 
 /// What the account shows that a new deal would change.
@@ -237,6 +244,12 @@ impl Transport for CachedDeals {
             }
             *last = Some(seen);
         }
+        drop(last);
+        let worth = s.effective_balance();
+        let was = self.shared.worth.lock().unwrap().replace(worth);
+        if was.is_some_and(|was| credit_changed(worth, worth - was)) {
+            self.mark_stale();
+        }
         Ok(s)
     }
 
@@ -277,6 +290,9 @@ impl Transport for CachedDeals {
             .map_err(|e| TransportError::Unavailable(format!("history task stopped: {e}")))?
     }
 
+    fn money_moves(&self, from: i64) -> Option<Vec<crate::model::MoneyMove>> {
+        self.inner.money_moves(from)
+    }
     async fn ticks(&self, symbols: &[String]) -> Result<TickStream, TransportError> {
         self.inner.ticks(symbols).await
     }

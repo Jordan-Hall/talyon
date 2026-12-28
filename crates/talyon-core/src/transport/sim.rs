@@ -26,6 +26,10 @@ struct SimState {
     fail_with: Option<(i32, String)>,
     /// Time out every deal-history request (for tests): a busy bridge.
     deals_time_out: bool,
+    /// Deposits, credits and charges (for tests).
+    moves: Vec<crate::model::MoneyMove>,
+    /// Candles to answer with in place of made-up ones (for tests).
+    candles: HashMap<String, Vec<Bar>>,
     /// Time out every candle request (for tests): a feed with no older ones.
     history_time_out: bool,
     /// Answer every cancel with a timeout, leaving the order (for tests): a
@@ -73,6 +77,8 @@ impl SimTransport {
                 cancels_time_out: false,
                 cancels_sent: 0,
                 deals_time_out: false,
+                moves: vec![],
+                candles: HashMap::new(),
                 history_time_out: false,
             })),
             ticks: tx,
@@ -105,6 +111,22 @@ impl SimTransport {
 
     pub fn deals_time_out(&self, on: bool) {
         self.lock().deals_time_out = on;
+    }
+
+    /// Money in or out with no trade behind it. `listed` false: the broker's history does not show it.
+    pub fn move_money(&self, amount: f64, kind: crate::model::MoneyKind, time_s: i64, listed: bool) {
+        let mut s = self.lock();
+        s.balance += amount;
+        let ticket = s.next_ticket;
+        s.next_ticket += 1;
+        if listed {
+            s.moves.push(crate::model::MoneyMove { ticket, time: time_s, amount, kind });
+        }
+    }
+
+    /// Candles the broker would answer with (for tests).
+    pub fn set_history(&self, symbol: &str, bars: Vec<Bar>) {
+        self.lock().candles.insert(symbol.to_string(), bars);
     }
 
     /// Move a position's opening (and its entry deal) to `time_s`, as if it
@@ -485,6 +507,12 @@ impl Transport for SimTransport {
         from: i64,
         to: i64,
     ) -> Result<Vec<Bar>, TransportError> {
+        if self.lock().history_time_out {
+            return Err(TransportError::Timeout);
+        }
+        if let Some(bars) = self.lock().candles.get(symbol) {
+            return Ok(bars.iter().filter(|b| b.time >= from && b.time <= to).copied().collect());
+        }
         let count = ((to - from) / tf.seconds()).max(0) as usize;
         Ok(Self::synthetic_bars(symbol, tf, count, to))
     }
@@ -514,6 +542,10 @@ impl Transport for SimTransport {
             .filter(|d| d.time >= from && d.time < to)
             .cloned()
             .collect())
+    }
+
+    fn money_moves(&self, from: i64) -> Option<Vec<crate::model::MoneyMove>> {
+        Some(self.lock().moves.iter().filter(|m| m.time >= from).cloned().collect())
     }
 
     /// Read straight from the simulated book: as of the call.

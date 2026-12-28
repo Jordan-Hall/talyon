@@ -71,6 +71,11 @@ pub trait Transport: Send + Sync {
     ) -> Result<(Vec<Deal>, Option<i64>), TransportError> {
         Ok((self.deals(from, to).await?, None))
     }
+    /// Deposits, credits and charges from `from` (unix seconds), out of the history the last [`Self::deals`] read.
+    /// None: this link cannot show them. A wrapper must forward this.
+    fn money_moves(&self, _from: i64) -> Option<Vec<crate::model::MoneyMove>> {
+        None
+    }
     async fn ticks(&self, symbols: &[String]) -> Result<TickStream, TransportError>;
     /// Ask again for symbols whose prices have stopped arriving.
     ///

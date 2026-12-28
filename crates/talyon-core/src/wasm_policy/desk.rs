@@ -5,8 +5,8 @@
 //! Anything the browser has not measured is said and refused, never waved
 //! through: a rule that cannot be checked must not look as if it passed.
 use crate::{
-    broker_words, clarify, entry_preflight as preflight,
-    model::{AccountSnapshot, BrokerCommand, Side},
+    broker_words, clarify, day_worth, entry_preflight as preflight,
+    model::{AccountSnapshot, BrokerCommand, Deal, MoneyMove, Side},
     rule_facts::{self, Counts, RuleLine},
     rulebook::{self, Action, Book, Event, Facts, Metric, Progress, Rule},
     rules_english,
@@ -94,6 +94,88 @@ struct Desk {
     /// What the browser remembers of the firm's days (`GuardDays` keeps it).
     #[serde(default)]
     guard_days: Option<talyon_propguard::GuardDays>,
+}
+
+/// A day's or week's start as this browser first saw it.
+#[derive(Debug, Clone, Copy, Deserialize)]
+struct First {
+    at: i64,
+    equity: f64,
+    /// It was seen as the day began.
+    seen: bool,
+}
+
+/// What the day and week starts are worked out from.
+#[derive(Deserialize)]
+struct Days {
+    now_ms: i64,
+    snapshot: AccountSnapshot,
+    deals: Vec<Deal>,
+    moves: Vec<MoneyMove>,
+    #[serde(default)]
+    day: Option<First>,
+    #[serde(default)]
+    week: Option<First>,
+    #[serde(default)]
+    mark: Option<day_worth::Mark>,
+    /// Since when the history has not explained the balance (ms), and when that changed (seconds).
+    #[serde(default)]
+    odd: Option<(i64, i64)>,
+    #[serde(default)]
+    peak: f64,
+    /// The highs since the balance last changed, each with the second it began.
+    #[serde(default)]
+    highs: Vec<(i64, f64)>,
+    #[serde(default)]
+    guard: Option<(talyon_propguard::GuardDays, talyon_propguard::DayReset)>,
+    /// (market, second, price).
+    #[serde(default)]
+    prices: Vec<(String, i64, f64)>,
+}
+
+/// The same sums as the engine's `day_start`: where the day and the week started, the peak, and what a change in the
+/// balance was. `unexplained` is money the history does not show yet, with nothing else answered.
+fn day_starts(d: Days) -> Value {
+    let (now, snap) = (d.now_ms.div_euclid(1000), &d.snapshot);
+    let long = d.odd.filter(|(since, _)| d.now_ms - since >= 2 * 60_000).map(|o| o.1);
+    let known = match day_worth::explain(d.mark, snap, &d.deals, &d.moves, now, long) {
+        Ok(known) => known,
+        Err(by) => return json!({"unexplained": by}),
+    };
+    let book = day_worth::Book { snap, deals: &d.deals, moves: &known.moves };
+    let today = now.div_euclid(86_400);
+    let (day, week) = (today * 86_400, (today - (today + 3).rem_euclid(7)) * 86_400);
+    let price = |at: i64| {
+        let prices = &d.prices;
+        move |s: &str| prices.iter().find(|p| p.0 == s && p.1 == at).map(|p| p.2)
+    };
+    let mut wanted: Vec<(String, i64)> = vec![];
+    let mut start = |began: i64, first: Option<First>| {
+        let seen = first.is_some_and(|f| f.seen);
+        if !seen {
+            wanted.extend(day_worth::wanted(book, began).into_iter().map(|s| (s, began)));
+        }
+        let first = first.map_or(day_worth::Start { at: now, equity: snap.equity }, |f| day_worth::Start { at: f.at, equity: f.equity });
+        day_worth::start_of(book, began, now, first, seen.then_some(day_worth::SEEN), price(began)).map_or(snap.equity, |s| s.0)
+    };
+    let (day_start, week_start) = (start(day, d.day), start(week, d.week));
+    let moved = |after: i64| known.new.iter().filter(|m| m.time > after).map(|m| m.amount).sum::<f64>();
+    let old = if d.peak > 0.0 { d.peak + moved(i64::MIN) } else { 0.0 };
+    let peak = d.highs.iter().map(|(at, high)| high + moved(at + 60)).fold(old.max(snap.equity), f64::max);
+    let guard_days = d.guard.map(|(mut days, reset)| {
+        let began = day_worth::guard_day_began(reset, now);
+        let unseen = !(days.day == reset.day(now) && days.reset == reset) && now - began > 120;
+        days.see(reset, now, snap.effective_balance(), snap.equity, day_start);
+        if unseen {
+            wanted.extend(day_worth::wanted(book, began).into_iter().map(|s| (s, began)));
+        }
+        day_worth::move_guard(&mut days, reset, unseen, book, &known.new, now, price(began));
+        days
+    });
+    json!({
+        "day_start": day_start, "week_start": week_start, "peak": peak, "mark": known.mark, "taken": known.taken,
+        "guard_days": guard_days, "wanted": wanted,
+    })
 }
 
 #[derive(Deserialize)]
@@ -203,6 +285,16 @@ enum Request {
         balance: f64,
         equity: f64,
         first_start: f64,
+    },
+    /// Where the day and the week started, from the broker's own history.
+    DayStarts {
+        #[serde(flatten)]
+        days: Days,
+    },
+    /// The market's price at a moment, out of its 15-minute candles.
+    PriceAt {
+        bars: Vec<crate::model::Bar>,
+        at: i64,
     },
     /// The Guardian's rules to save, or why not.
     GuardSave {
@@ -731,6 +823,8 @@ fn answer(request: Request) -> Result<Value, String> {
             days.see(reset, now_ms.div_euclid(1000), balance, equity, first_start);
             json!(days)
         }
+        Request::DayStarts { days } => day_starts(days),
+        Request::PriceAt { bars, at } => json!(day_worth::price_in(&bars, at)),
         Request::GuardSave { saved, sent } => {
             let rules = talyon_propguard::PropRuleSet::merged(&saved.unwrap_or_default(), &sent)
                 .map_err(|e| e.to_string())

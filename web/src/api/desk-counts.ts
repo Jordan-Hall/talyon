@@ -11,11 +11,20 @@ export const weekStart = (nowSec: number) => { const day = Math.floor(nowSec / D
 /** Trades the engine placed by itself are not the trader's own entries. */
 const automatic = (comment: string) => /^(st:|gd:|sig)/i.test(comment);
 
-/** `worth` is the account now: balance with credit, before open profit. `starts` is what this browser saw first. */
-export function countDeals(deals: readonly DeskDeal[], open: ReadonlySet<number>, symbol: string, nowMs: number, worth: number, starts: { day?: number; week?: number; peak: number }): DeskCounts {
-  const now = Math.floor(nowMs / 1000), today = Math.floor(now / DAY) * DAY, week = weekStart(now);
+/** Money that is not a trade: `deposit` (also a withdrawal), `credit`, or a `cost` such as a fee. */
+export type MoneyMove = { ticket: number; time: number; amount: number; kind: 'deposit' | 'credit' | 'cost' };
+/** From MetaTrader's own deal types, as the engine reads them (MoneyMove::from_mt5). */
+export function moneyKind(kind: number, amount: number): MoneyMove['kind'] | null {
+  if (kind === 0 || kind === 1 || !Number.isFinite(amount) || amount === 0) return null;
+  if (kind === 2) return 'deposit';
+  if (kind === 3 || kind === 6) return 'credit';
+  return kind === 4 || kind >= 7 && kind <= 17 || amount < 0 ? 'cost' : 'deposit';
+}
+
+/** `starts`: the day's and week's start and the peak, which the rules module works out. */
+export function countDeals(deals: readonly DeskDeal[], open: ReadonlySet<number>, symbol: string, nowMs: number, starts: Pick<DeskCounts, 'day_start' | 'week_start' | 'peak'>): DeskCounts {
+  const now = Math.floor(nowMs / 1000), today = Math.floor(now / DAY) * DAY;
   const net = (d: DeskDeal) => d.profit + d.swap + d.commission;
-  const since = (from: number) => deals.filter(d => d.time >= from).reduce((sum, d) => sum + net(d), 0);
   const entries = new Map<number, DeskDeal>();
   const trades = new Map<number, { symbol: string; money: number; closed: number }>();
   for (const d of [...deals].sort((a, b) => a.time - b.time || a.ticket - b.ticket)) {
@@ -33,7 +42,7 @@ export function countDeals(deals: readonly DeskDeal[], open: ReadonlySet<number>
   }
   const lost = (of: typeof closed) => { const at = of.findLast(t => t.money < 0)?.closed; return at === undefined ? null : at * 1000; };
   return {
-    day_start: starts.day ?? worth - since(today), week_start: starts.week ?? worth - since(week), peak: starts.peak,
+    ...starts,
     trades_day: entries.size, trades_day_symbol: [...entries.values()].filter(d => d.symbol === symbol).length,
     losses_day: losses, loss_streak: lossRun, win_streak: winRun,
     last_loss_ms: lost(closed), last_loss_symbol_ms: lost(closed.filter(t => t.symbol === symbol)),

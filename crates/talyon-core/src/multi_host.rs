@@ -426,6 +426,9 @@ impl Transport for GatedTransport {
     ) -> Result<(Vec<Deal>, Option<i64>), TransportError> {
         self.inner.deals_checked(from, to).await
     }
+    fn money_moves(&self, from: i64) -> Option<Vec<crate::model::MoneyMove>> {
+        self.inner.money_moves(from)
+    }
     async fn ticks(&self, symbols: &[String]) -> Result<TickStream, TransportError> {
         self.inner.ticks(symbols).await
     }

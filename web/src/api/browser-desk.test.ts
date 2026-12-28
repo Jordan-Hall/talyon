@@ -19,7 +19,7 @@ const position = (extra: object = {}) => ({ ticket: 7, symbol: "XAUUSD", side: "
 const placed = (extra: Partial<NativeTradeResult> = {}): NativeTradeResult => ({ request_id: 1, status: 10009, order: "70", deal: "71", volume_units: "10000000", price: 2600.2, ...extra }) as NativeTradeResult;
 
 function setUp(o: { rulebook?: unknown[]; settings?: Record<string, unknown>; mode?: string; read_only?: boolean; armed?: boolean; paper?: boolean; deals?: object[]; config?: Partial<DeskConfigStore> } = {}) {
-  const account = { positions: [] as object[], orders: [] as object[], connected: true };
+  const account = { positions: [] as object[], orders: [] as object[], connected: true, balance: 10_000, readable: true };
   const sent: NativeTradeCommand[] = [];
   let reply: (command: NativeTradeCommand) => NativeTradeResult | Promise<NativeTradeResult> = () => placed();
   let late: ((row: NativeTradeResult) => void) | undefined;
@@ -28,13 +28,13 @@ function setUp(o: { rulebook?: unknown[]; settings?: Record<string, unknown>; mo
     get connected() { return account.connected; },
     account: { login: "1", server: "Demo", mode: o.mode ?? "demo", read_only: o.read_only ?? false },
     deskSnapshot: () => JSON.stringify({
-      login: 1, server: "Demo", currency: "USD", balance: 10_000, equity: 10_000, margin: 0, margin_free: 10_000, margin_level: 0,
+      login: 1, server: "Demo", currency: "USD", balance: account.balance, equity: account.balance + account.positions.reduce((sum: number, p: any) => sum + (p.profit ?? 0), 0), margin: 0, margin_free: account.balance, margin_level: 0,
       positions: account.positions, orders: account.orders, specs: { XAUUSD: spec }, timestamp_ms: Date.now(), server_utc_offset_seconds: 0,
       quotes: { XAUUSD: { symbol: "XAUUSD", time_ms: Date.now(), bid: 2600, ask: 2600.2 } },
     }),
     deskTicks: () => "[]", followIds: () => [1], follow: async () => undefined,
     subscribe: (f: typeof heard) => { heard = f; return () => undefined; },
-    read: async () => ({ command: 101, body: new Uint8Array() }),
+    read: async () => { if (!account.readable) throw new Problem("No answer."); return { command: 101, body: new Uint8Array() }; },
     sendTrade: async (command: NativeTradeCommand, _b: number, _a: number, _s: unknown, l: typeof late) => { sent.push(command); late = l; return reply(command); },
     close: vi.fn(async () => undefined),
   } as unknown as DeskSession;
@@ -55,6 +55,60 @@ function setUp(o: { rulebook?: unknown[]; settings?: Record<string, unknown>; mo
 }
 const buy = (extra: object = {}) => ({ client_mutation_id: "web-1", command: { type: "market", symbol: "XAUUSD", side: "buy", volume: 0.1, ...extra } });
 const refusal = async (p: Promise<unknown>) => { const e = await p.then(() => null, (e: unknown) => e); expect(e).toBeInstanceOf(HubError); return e as HubError; };
+
+describe("where the day started", () => {
+  const today = Math.floor(NOW / 86_400_000) * 86_400;
+  const rule = (value: number) => [{ id: "day", when: { event: "entry" }, limit: { metric: "day_pnl_pct", op: "min", value }, action: "refuse" }];
+  const row = (ticket: number, kind: number, entry: number, profit: number, at: number, extra: object = {}) => ({ ticket, order: ticket, position: 1, symbol: kind > 1 ? "" : "XAUUSD", kind, entry, volume_units: 10_000_000, price: 2600, profit, swap: 0, commission: 0, server_seconds: at, comment: "", ...extra });
+  const status = async (t: ReturnType<typeof setUp>) => JSON.stringify(await t.desk.request("/core/rulebook/status", any, "POST", { symbol: "XAUUSD", side: "buy", lots: 0.1, sl: 2590 }));
+
+  it("does not take a deposit for profit, however often it is looked at", async () => {
+    // 400 lost, then 1,000 paid in: down 400 of 11,000, which is 3.6%.
+    const deals = [row(1, 0, 0, 0, today + 10), row(2, 1, 1, -400, today + 20), row(3, 2, 0, 1_000, today + 30)];
+    const t = setUp({ rulebook: rule(-3), deals });
+    t.account.balance = 10_600;
+    for (let i = 0; i < 2; i++) expect((await refusal(t.desk.request("/core/one-click", any, "POST", buy()))).detail).toMatch(/the day is down 3\.6%/);
+    expect(t.sent).toHaveLength(0);
+  });
+
+  it("moves the peak with money paid in and out while the page was open or closed", async () => {
+    const deals: object[] = [row(1, 2, 0, 10_000, today - 90_000)];
+    const t = setUp({ rulebook: rule(-50), deals });
+    await status(t);
+    const peak = () => JSON.parse(localStorage.getItem("desk")!).peak;
+    expect(peak()).toBe(10_000);
+    for (const [ticket, amount, open] of [[2, 5_000, true], [3, -2_000, false]] as const) {
+      deals.push(row(ticket, 2, 0, amount, Math.floor(Date.now() / 1000)));
+      const before = peak();
+      t.account.balance += amount;
+      if (open) await t.desk.request("/core/state", any, "GET"); else t.desk = t.make();
+      await vi.advanceTimersByTimeAsync(20_000);
+      await status(t); await status(t);
+      expect(peak()).toBe(before + amount);
+    }
+  });
+
+  it("asks for time when the balance changes with nothing behind it, then takes the safe side", async () => {
+    const t = setUp({ rulebook: rule(-50), deals: [] });
+    await status(t);
+    t.account.balance = 9_000;
+    expect((await refusal(t.desk.request("/core/one-click", any, "POST", buy()))).detail).toMatch(/does not show why yet/);
+    await vi.advanceTimersByTimeAsync(121_000);
+    await status(t);
+    // Not known to be a withdrawal, so it is a loss.
+    expect(JSON.parse(localStorage.getItem("desk")!)).toMatchObject({ peak: 10_000, mark: { unlisted: [[expect.any(Number), -1_000]] } });
+  });
+
+  it("closes a trade when the history cannot be read, and opens none", async () => {
+    const t = setUp({ rulebook: rule(-3) });
+    t.account.positions.push(position());
+    t.account.readable = false;
+    expect((await refusal(t.desk.request("/core/one-click", any, "POST", buy()))).detail).toMatch(/could not be read/);
+    const expected = { symbol: "XAUUSD", direction: "buy", volume: 0.1, entry: 2600, sl: 2590, tp: 0 };
+    await t.desk.request("/core/execution/trade-action", any, "POST", { mutation_id: "c", ticket: 7, account: { login: 1, server: "Demo", currency: "USD" }, expected, operation: { action: "close" } });
+    expect(t.sent).toHaveLength(1);
+  });
+});
 
 describe("orders", () => {
   it("sends an order with no stop when no rule asks for one, and adds none", async () => {

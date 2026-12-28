@@ -15,6 +15,8 @@ use std::collections::HashMap;
 
 pub struct WebTermTransport {
     session: Session,
+    /// Deposits, credits and charges seen in the history, by ticket.
+    moves: std::sync::Mutex<std::collections::BTreeMap<i64, crate::model::MoneyMove>>,
 }
 
 fn default_directory() -> DirectoryConfig {
@@ -31,6 +33,7 @@ impl WebTermTransport {
     pub fn new(login: u64, password: String, server: String) -> Self {
         Self {
             session: Session::with_directory(login, password, server, default_directory()),
+            moves: Default::default(),
         }
     }
 }
@@ -93,6 +96,10 @@ fn their_kind(k: OrderKind) -> session::OrderKind {
         OrderKind::BuyStopLimit => session::OrderKind::BuyStopLimit,
         OrderKind::SellStopLimit => session::OrderKind::SellStopLimit,
     }
+}
+
+fn money(d: &broker_wire_webterm::Deal) -> Option<crate::model::MoneyMove> {
+    crate::model::MoneyMove::from_mt5(d.kind as i32, d.ticket, d.time, d.profit + d.commission + d.swap)
 }
 
 /// A web-terminal deal in the engine's model. Balance, credit and other
@@ -311,7 +318,12 @@ impl Transport for WebTermTransport {
 
     async fn deals(&self, from: i64, to: i64) -> Result<Vec<Deal>, TransportError> {
         let rows = self.session.deals(from, to).await.map_err(err)?;
+        self.moves.lock().unwrap().extend(rows.iter().filter_map(money).map(|m| (m.ticket, m)));
         Ok(rows.into_iter().filter_map(deal).collect())
+    }
+
+    fn money_moves(&self, from: i64) -> Option<Vec<crate::model::MoneyMove>> {
+        Some(self.moves.lock().unwrap().values().filter(|m| m.time >= from).cloned().collect())
     }
 
     async fn ticks(&self, symbols: &[String]) -> Result<TickStream, TransportError> {
@@ -534,6 +546,11 @@ mod tests {
     #[test]
     fn balance_deals_and_unknown_entries_are_not_trades() {
         assert!(deal(wt(2, 0)).is_none(), "a deposit is not a buy");
+        use crate::model::MoneyKind;
+        let mut put_in = wt(2, 0);
+        (put_in.profit, put_in.commission, put_in.swap) = (500.0, 0.0, 0.0);
+        assert!(money(&put_in).is_some_and(|m| m.kind == MoneyKind::Deposit && m.amount == 500.0));
+        assert!(money(&wt(0, 0)).is_none(), "a trade is not a deposit");
         assert!(deal(wt(0, 9)).is_none());
     }
 

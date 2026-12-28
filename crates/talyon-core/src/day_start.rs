@@ -6,12 +6,15 @@
 //! the rule was checked. Closing and reducing trades never comes through here.
 
 use crate::{
+    day_worth::{explain, guard_day_began, move_guard, price_in, start_of, start_words, unexplained, wanted, Book, Explained, Mark, Start, ROUGH, SEEN, SHUT_S, WORKED_OUT},
     engine::{now_ms, Engine, EngineError},
-    model::{AccountSnapshot, BrokerCommand, Deal, DealEntry},
+    model::{AccountSnapshot, BrokerCommand, Deal, DealEntry, MoneyKind, MoneyMove},
     rulebook::{Event as RuleEvent, Metric, Who},
+    transport::cached_deals::credit_changed,
 };
+use serde::Serialize;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::atomic::Ordering,
     time::Duration,
 };
@@ -26,9 +29,10 @@ const TELL_MS: i64 = 2 * 60_000;
 /// One yes covers one order, sent again on the same market within this time and not by a double tap.
 const AGAIN_MS: std::ops::RangeInclusive<i64> = 800..=120_000;
 
-/// How a start is known, as it is kept in the ledger beside it.
-const SEEN: &str = "seen";
-const WORKED_OUT: &str = "worked_out";
+/// How long a price that did not come is left before it is asked for again.
+const PRICE_AGAIN_MS: i64 = 5 * 60_000;
+/// The furthest back the history is read to find money moved while nothing was running.
+const BACK_S: i64 = 365 * 86_400;
 
 /// The equity at `boundary`, when it was seen close enough to it. `last` is the sighting before this one.
 pub(crate) fn seen_start(boundary: i64, now: i64, equity: f64, last: Option<(i64, f64)>) -> Option<f64> {
@@ -39,13 +43,6 @@ pub(crate) fn seen_start(boundary: i64, now: i64, equity: f64, last: Option<(i64
         return Some(before);
     }
     (0..=NEAR_MS).contains(&(now - boundary)).then_some(equity)
-}
-
-/// What the account was worth at `from` (seconds), before open profit: what it is worth now less every trade closed
-/// since. Deposits and withdrawals are not trades, so they are in both and change nothing.
-pub(crate) fn worked_out(worth: f64, deals: &[Deal], from: i64) -> Option<f64> {
-    let start = worth - deals.iter().filter(|d| d.time >= from).map(Deal::net).sum::<f64>();
-    (start.is_finite() && start > 0.0).then_some(start)
 }
 
 /// The trades that ended today: how many lost, and the runs since.
@@ -81,13 +78,6 @@ pub(crate) fn ended_today(deals: &[Deal], open: &HashSet<i64>, today: i64) -> En
     })
 }
 
-/// When `reset`'s day that holds `now` (seconds) began.
-pub(crate) fn guard_day_began(reset: talyon_propguard::DayReset, now: i64) -> i64 {
-    let day = reset.day(now);
-    let minute = now.div_euclid(60) * 60;
-    (0..26 * 60).map(|m| minute - m * 60).find(|t| reset.day(*t - 60) != day).unwrap_or(minute)
-}
-
 #[derive(Debug, Default)]
 pub(crate) struct Watch {
     /// When the account was last read here, and what it was worth.
@@ -102,6 +92,16 @@ pub(crate) struct Watch {
     looked: Option<(i64, Option<i64>)>,
     /// Prop guard's day that began unseen.
     guard_day: Option<i64>,
+    /// The account without its open profit, its balance, and the trades it had.
+    cash: Option<(f64, f64, Vec<(i64, i64)>)>,
+    /// When the balance changed with no trade beside it, until that is explained.
+    jumped: Option<i64>,
+    /// When to compare with the history next, with nobody waiting for it.
+    look: Option<i64>,
+    /// Since when the history has come and does not explain the balance.
+    odd: Option<i64>,
+    /// Prices at the moments asked about, once read.
+    prices: HashMap<(String, i64), f64>,
 }
 
 fn week_of(day: i64) -> i64 {
@@ -115,6 +115,22 @@ impl Engine {
     fn note(&self, key: &str, value: &str) {
         let _ = self.ledger.kv_set(key, value);
     }
+    fn kept<T: serde::de::DeserializeOwned>(&self, key: &str) -> Option<T> {
+        self.noted(key).and_then(|raw| serde_json::from_str(&raw).ok())
+    }
+    fn keep<T: Serialize>(&self, key: &str, value: &T) {
+        if let Ok(raw) = serde_json::to_string(value) {
+            self.note(key, &raw);
+        }
+    }
+    /// The day and the week that hold `day`: where the start is, how it is known, what is kept of it, when it began.
+    fn starts(day: i64) -> [(String, String, String, i64); 2] {
+        let w = week_of(day);
+        [
+            (format!("day_start_equity:{day}"), format!("day_start_how:{day}"), format!("day_start_from:{day}"), day * 86_400),
+            (format!("rule_week_start:{w}"), format!("week_start_how:{w}"), format!("week_start_from:{w}"), week_began(day) * 86_400),
+        ]
+    }
     fn noted(&self, key: &str) -> Option<String> {
         self.ledger.kv_get(key).ok().flatten().filter(|v| !v.is_empty())
     }
@@ -127,6 +143,7 @@ impl Engine {
         let day = now.div_euclid(DAY_MS);
         let mut w = self.day_watch.lock().unwrap();
         let last = w.last;
+        self.watch_money(&mut w, snap, now);
         let guard = self.settings.read().unwrap().prop_guard.clone();
         let looked = (day, guard.enabled.then(|| guard.day_reset.day(now / 1000)));
         if w.looked == Some(looked) && last.is_some_and(|(at, _)| (0..=GAP_MS).contains(&(now - at))) {
@@ -134,13 +151,16 @@ impl Engine {
             return;
         }
         w.looked = Some(looked);
-        for (key, how, began) in [
-            (format!("day_start_equity:{day}"), format!("day_start_how:{day}"), day * DAY_MS),
-            (format!("rule_week_start:{}", week_of(day)), format!("week_start_how:{}", week_of(day)), week_began(day) * DAY_MS),
-        ] {
+        for (key, how, from, began) in Self::starts(day) {
             if self.noted(&key).is_none() {
+                let began = began * 1000;
                 let seen = seen_start(began, now, snap.equity, last);
                 self.note(&key, &seen.unwrap_or(snap.equity).to_string());
+                let at = match last {
+                    Some((at, _)) if seen.is_some() && at < began && began - at <= NEAR_MS => at,
+                    _ => now,
+                };
+                self.keep(&from, &Start { at: at / 1000, equity: seen.unwrap_or(snap.equity) });
                 if seen.is_some() {
                     self.note(&how, SEEN);
                 }
@@ -161,24 +181,52 @@ impl Engine {
         }
         if last.is_none_or(|(at, _)| now - at > GAP_MS) {
             (w.waiting, w.next_try, w.told) = (Some(now), 0, false);
+            self.modular.hold_peak(snap.equity, now / 1000, false);
         }
         w.last = Some((now, snap.equity));
+    }
+
+    /// A change in the balance is a trade, or it is money put in, taken out or charged. Until the history says which, no
+    /// new peak is taken from it, and with no trade beside it the loss rules wait as well.
+    fn watch_money(&self, w: &mut Watch, snap: &AccountSnapshot, now: i64) {
+        let mut trades: Vec<_> = snap.positions.iter().map(|p| (p.ticket, (p.volume * 1e8).round() as i64)).collect();
+        trades.sort_unstable();
+        let worth = snap.effective_balance();
+        let Some((was_worth, was_balance, had)) = w.cash.replace((worth, snap.balance, trades)) else { return };
+        let paid = (snap.balance - was_balance).abs() > 0.005;
+        if !paid && !credit_changed(worth, worth - was_worth) {
+            return;
+        }
+        let alone = w.cash.as_ref().is_some_and(|(_, _, have)| *have == had);
+        if alone {
+            w.waiting.get_or_insert(now);
+            w.next_try = 0;
+            w.jumped.get_or_insert(now / 1000);
+        }
+        w.look = Some(now);
+        self.modular.hold_peak(snap.equity, now / 1000, alone);
+    }
+
+    /// The balance has just changed with no trade beside it, and it is not yet known what that was.
+    pub(crate) fn money_in_doubt(&self) -> bool {
+        self.day_watch.lock().unwrap().jumped.is_some_and(|at| now_ms() - at * 1000 < TELL_MS)
     }
 
     /// Another account in the same records: nothing of the last one's may be measured against this one.
     pub(crate) fn forget_days(&self) {
         let day = now_ms().div_euclid(DAY_MS);
-        for key in ["day_start_equity", "day_start_how"] {
+        for key in ["day_start_equity", "day_start_how", "day_start_from", "day_money"] {
             self.note(&format!("{key}:{day}"), "");
         }
-        for key in ["rule_week_start", "week_start_how"] {
+        for key in ["rule_week_start", "week_start_how", "week_start_from"] {
             self.note(&format!("{key}:{}", week_of(day)), "");
         }
-        for key in ["rule_equity_peak", "nn_losses", "nn_streak", "rule_win_streak", "nn_last_loss_ms"] {
+        for key in ["money_mark", "rule_equity_peak", "nn_losses", "nn_streak", "rule_win_streak", "nn_last_loss_ms"] {
             self.note(key, "");
         }
         self.note("modular_peak_equity", "");
         *self.modular.peak_equity.lock().unwrap() = 0.0;
+        self.modular.release_peak(&self.ledger, 0.0, |_| f64::NEG_INFINITY);
         self.note("peak_from", "0");
         *self.day_watch.lock().unwrap() = Watch::default();
     }
@@ -187,39 +235,147 @@ impl Engine {
         self.day_watch.lock().unwrap().waiting.is_some()
     }
 
-    /// Reads the broker's closed trades and puts right what was not seen. False when they did not come.
+    /// Reads the broker's closed trades, and the money moved, and puts right what was not seen. False when they did not
+    /// come or do not explain the account yet.
     pub(crate) async fn settle_days(&self, within: Duration) -> bool {
         let Ok(_one) = self.day_settling.try_lock() else { return false };
-        if !self.days_wait() {
+        if !self.days_wait() && self.day_watch.lock().unwrap().look.is_none() {
             return true;
         }
+        let ends = tokio::time::Instant::now() + within;
         let now = now_ms();
         let day = now.div_euclid(DAY_MS);
+        let mark: Option<Mark> = self.kept("money_mark");
         let from = (week_began(day) * 86_400).min((day - 1) * 86_400);
+        let from = mark.as_ref().map_or(from, |m| from.min(m.at - 86_400)).max(now / 1000 - BACK_S);
         let got = tokio::time::timeout(within, self.transport.deals(from, now / 1000 + 60)).await;
         let (Ok(Ok(deals)), Some(snap)) = (got, self.snapshot()) else {
-            let mut w = self.day_watch.lock().unwrap();
-            w.next_try = now_ms() + if w.waiting.is_some_and(|at| now_ms() - at > TELL_MS) { 30_000 } else { 5_000 };
+            self.try_later();
             return false;
         };
-        self.put_days_right(&snap, &deals, now);
+        // A link that cannot show them leaves a change with nothing behind it, which is looked into below.
+        let listed = self.transport.money_moves(from).unwrap_or_default();
+        let (odd, at) = {
+            let w = self.day_watch.lock().unwrap();
+            (w.odd, w.jumped.unwrap_or(now / 1000))
+        };
+        // The history can be a moment behind the balance.
+        let long = odd.is_some_and(|since| now - since >= TELL_MS).then_some(at);
+        let known = match explain(mark, &snap, &deals, &listed, now / 1000, long) {
+            Ok(known) => known,
+            Err(_) => {
+                let mut w = self.day_watch.lock().unwrap();
+                if now - *w.odd.get_or_insert(now) >= 4_000 {
+                    w.waiting.get_or_insert(now);
+                }
+                drop(w);
+                self.try_later();
+                return false;
+            }
+        };
+        if let Some(by) = known.taken {
+            self.warn_unlisted(by, &snap.currency);
+        }
+        self.read_prices(&snap, &deals, &known.moves, now, ends).await;
+        // Trades closed while the prices came are not in these deals.
+        let unchanged = self.snapshot().is_some_and(|s| s.login == snap.login && !unexplained(s.effective_balance(), s.balance - snap.balance));
+        if !unchanged {
+            self.try_later();
+            return false;
+        }
+        self.put_days_right(&snap, &deals, known, now);
         true
     }
 
-    pub(crate) fn put_days_right(&self, snap: &AccountSnapshot, deals: &[Deal], now: i64) {
-        let (day, worth) = (now.div_euclid(DAY_MS), snap.effective_balance());
-        for (key, how, began) in [
-            (format!("day_start_equity:{day}"), format!("day_start_how:{day}"), day * 86_400),
-            (format!("rule_week_start:{}", week_of(day)), format!("week_start_how:{}", week_of(day)), week_began(day) * 86_400),
-        ] {
-            // One that was seen stays: with a losing trade held overnight, this sum would start the day too high.
-            if self.noted(&how).is_none()
-                && let Some(start) = worked_out(worth, deals, began)
-            {
-                self.note(&key, &start.to_string());
-                self.note(&how, WORKED_OUT);
+    fn try_later(&self) {
+        let mut w = self.day_watch.lock().unwrap();
+        let now = now_ms();
+        w.next_try = now + if w.waiting.is_some_and(|at| now - at > TELL_MS) { 30_000 } else { 5_000 };
+        w.look = w.look.map(|_| w.next_try);
+    }
+
+    fn warn_unlisted(&self, by: f64, currency: &str) {
+        let (much, went) = (format!("{:.2} {currency}", by.abs()), if by > 0.0 { "rose" } else { "fell" });
+        let then = if by > 0.0 { "It is treated as a deposit: not as profit, and it gives your loss rules no extra room" } else { "It is counted as a loss by your loss rules, in case it was one" };
+        self.warn(format!("Your balance {went} by {much}, and your broker's history shows no trade, deposit or withdrawal for it. {then}. If the broker lists it later, this is put right."));
+    }
+
+    /// The moments whose starts are still wanted, prop guard's own day among them.
+    fn unknown_starts(&self, now: i64) -> Vec<i64> {
+        let day = now.div_euclid(DAY_MS);
+        let mut at: Vec<i64> = Self::starts(day)
+            .into_iter()
+            .filter(|(_, how, from, _)| !matches!(self.noted(how).as_deref(), Some(SEEN)) && !(self.noted(how).as_deref() == Some(WORKED_OUT) && self.noted(from).is_some()))
+            .map(|s| s.3)
+            .collect();
+        if self.day_watch.lock().unwrap().guard_day.is_some() {
+            at.push(guard_day_began(self.settings().prop_guard.day_reset, now / 1000));
+        }
+        at
+    }
+
+    /// The broker's own price at each wanted moment, for the trades that were open then.
+    async fn read_prices(&self, snap: &AccountSnapshot, deals: &[Deal], moves: &[MoneyMove], now: i64, ends: tokio::time::Instant) {
+        let missing: BTreeSet<(i64, String)> = {
+            self.unknown_starts(now).into_iter().flat_map(|at| wanted(Book { snap, deals, moves }, at).into_iter().map(move |s| (at, s))).collect()
+        };
+        for (at, symbol) in missing {
+            let key = (symbol.clone(), at);
+            if self.day_watch.lock().unwrap().prices.contains_key(&key) {
+                continue;
+            }
+            // No price since: the market is shut, and the last one stands.
+            let still = snap.quotes.get(&symbol).filter(|q| q.bid > 0.0 && q.time_ms <= at * 1000 && at * 1000 - q.time_ms <= SHUT_S * 1000).map(|q| q.bid);
+            let mut price = still;
+            for (back, on) in [(3_600, 7_200), (SHUT_S, 2 * 86_400)] {
+                if price.is_some() {
+                    break;
+                }
+                let to = (at + on).min(now / 1000);
+                match tokio::time::timeout_at(ends, self.transport.history(&symbol, crate::candles::Timeframe::M15, at - back, to)).await {
+                    Ok(Ok(bars)) => price = price_in(&bars, at),
+                    _ => break,
+                }
+            }
+            if let Some(price) = price {
+                self.day_watch.lock().unwrap().prices.insert(key, price);
             }
         }
+    }
+
+    fn put_days_right(&self, snap: &AccountSnapshot, deals: &[Deal], known: Explained, now: i64) {
+        let Explained { mark, moves, new, .. } = known;
+        let day = now.div_euclid(DAY_MS);
+        let book = Book { snap, deals, moves: &moves };
+        let prices = self.day_watch.lock().unwrap().prices.clone();
+        let mut again = false;
+        for (key, how, from, began) in Self::starts(day) {
+            let was = self.noted(&how);
+            let kept: Option<Start> = self.kept(&from);
+            // Before 1.3.9 only the figure was kept, and one that was worked out may have a deposit in it.
+            let was = was.filter(|w| w != WORKED_OUT || kept.is_some());
+            let first = kept.unwrap_or_else(|| Start {
+                at: if was.as_deref() == Some(SEEN) { began - 1 } else { now / 1000 },
+                equity: self.noted(&key).and_then(|v| v.parse().ok()).unwrap_or(snap.equity),
+            });
+            let price = |s: &str| prices.get(&(s.to_string(), began)).copied();
+            let Some((start, keep, known)) = start_of(book, began, now / 1000, first, was.as_deref(), price) else { continue };
+            self.note(&key, &start.to_string());
+            self.note(&how, known);
+            self.keep(&from, &keep);
+            again |= known == ROUGH;
+        }
+        let today: Vec<&MoneyMove> = moves.iter().filter(|m| m.time >= day * 86_400 && m.kind != MoneyKind::Cost).collect();
+        self.keep(&format!("day_money:{day}"), &today);
+        let moved: f64 = new.iter().map(|m| m.amount).sum();
+        self.modular.release_peak(&self.ledger, moved, |at| new.iter().filter(|m| m.time > at + 60).map(|m| m.amount).sum());
+        if moved != 0.0 {
+            if let Some(peak) = self.noted("rule_equity_peak").and_then(|v| v.parse::<f64>().ok()) {
+                self.note("rule_equity_peak", &(peak + moved).max(0.0).to_string());
+            }
+            self.move_daily_target(moved);
+        }
+        self.keep("money_mark", &mark);
         let open: HashSet<i64> = snap.positions.iter().map(|p| p.ticket).collect();
         let e = ended_today(deals, &open, day * 86_400);
         let (losses, _) = self.losses_today();
@@ -240,22 +396,22 @@ impl Engine {
         for (symbol, at) in &e.last_loss_on {
             later(&crate::engine::rulebook_engine::last_loss_key(symbol), *at);
         }
-        let mut w = self.day_watch.lock().unwrap();
         let reset = self.settings().prop_guard.day_reset;
-        if w.guard_day.take() == Some(reset.day(now / 1000))
-            && let Some(start) = worked_out(worth, deals, guard_day_began(reset, now / 1000))
-        {
-            let key = Self::guard_days_key(snap);
-            let mut days: talyon_propguard::GuardDays = self.noted(&key).and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or_default();
-            (days.day, days.reset, days.start_equity) = (reset.day(now / 1000), reset, start);
-            if days.balance <= 0.0 {
-                days.balance = worth;
-            }
-            if let Ok(raw) = serde_json::to_string(&days) {
-                self.note(&key, &raw);
-            }
+        let (guard_day, began) = (reset.day(now / 1000), guard_day_began(reset, now / 1000));
+        let key = Self::guard_days_key(snap);
+        let mut days: talyon_propguard::GuardDays = self.kept(&key).unwrap_or_default();
+        let before = days;
+        let unseen = self.day_watch.lock().unwrap().guard_day.take() == Some(guard_day);
+        if !move_guard(&mut days, reset, unseen, book, &new, now / 1000, |s| prices.get(&(s.to_string(), began)).copied()) {
+            self.day_watch.lock().unwrap().guard_day = Some(guard_day);
+            again = true;
         }
-        (w.waiting, w.asked) = (None, None);
+        if days != before {
+            self.keep(&key, &days);
+        }
+        let mut w = self.day_watch.lock().unwrap();
+        (w.waiting, w.asked, w.jumped, w.odd) = (None, None, None, None);
+        w.look = again.then_some(now + PRICE_AGAIN_MS);
     }
 
     /// The highest day's end in the broker's history, for an engine that is new to the account. Never lowers a peak that was seen.
@@ -277,7 +433,9 @@ impl Engine {
 
     /// Why a loss rule of theirs cannot be checked for this order yet, or none. `own`: placed by hand.
     pub(crate) fn unchecked_rule(&self, own: bool) -> Option<String> {
-        let (waits, peak) = (self.days_wait(), self.peak_waits());
+        let waits = self.days_wait();
+        // Money moved since then moves the peak too.
+        let peak = self.peak_waits() || waits;
         if !waits && !peak {
             return None;
         }
@@ -296,6 +454,7 @@ impl Engine {
         let s = self.settings();
         found
             .or_else(|| (waits && s.prop_guard.enabled && s.prop_guard.max_daily_loss_pct > 0.0).then(|| why("Account Guardian daily limit", today)).flatten())
+            .or_else(|| (waits && s.prop_guard.enabled && s.prop_guard.max_total_drawdown_pct > 0.0).then(|| why("Account Guardian drawdown limit", today)).flatten())
             .or_else(|| (waits && !own && s.signal_daily_loss_pct > 0.0).then(|| why("daily loss limit for automatic trades", today)).flatten())
     }
 
@@ -335,7 +494,7 @@ impl Engine {
             let now = now_ms();
             let (due, late) = {
                 let w = self.day_watch.lock().unwrap();
-                (w.waiting.is_some() && now >= w.next_try, !w.told && w.waiting.is_some_and(|at| now - at > TELL_MS))
+                (w.waiting.is_some() && now >= w.next_try || w.look.is_some_and(|at| now >= at), !w.told && w.odd.is_none() && w.waiting.is_some_and(|at| now - at > TELL_MS))
             };
             if due && self.transport_up.load(Ordering::SeqCst) {
                 self.settle_days(Duration::from_secs(45)).await;
@@ -352,11 +511,10 @@ impl Engine {
 
     /// How today's start is known, for beside the figure.
     pub(crate) fn day_start_note(&self) -> String {
-        match self.noted(&format!("day_start_how:{}", now_ms().div_euclid(DAY_MS))).as_deref() {
-            Some(SEEN) => String::new(),
-            Some(_) => "worked out from today's closed trades".into(),
-            None => "first seen part-way through today; closed trades haven't come in".into(),
-        }
+        let day = now_ms().div_euclid(DAY_MS);
+        let moves: Vec<MoneyMove> = self.kept(&format!("day_money:{day}")).unwrap_or_default();
+        let currency = self.snapshot().map(|s| s.currency).unwrap_or_default();
+        start_words(self.noted(&format!("day_start_how:{day}")).as_deref(), &moves, day * 86_400, &currency)
     }
 }
 
@@ -394,19 +552,45 @@ mod tests {
     }
 
     #[test]
-    fn the_start_is_what_is_left_without_the_trades_closed_since() {
-        let from = MIDNIGHT / 1000;
-        let deals = [deal(1, from - 1, DealEntry::Out, -500.0), deal(2, from, DealEntry::Out, -30.0), deal(3, from + 60, DealEntry::Out, -10.0)];
-        // Worth 960 now, 40 lost since midnight. Yesterday's loss is not today's.
-        assert_eq!(worked_out(960.0, &deals, from), Some(1_000.0));
-        // The whole week, whose Monday is in another month or year for some weeks: only the time counts.
-        assert_eq!(worked_out(960.0, &deals, from - 86_400), Some(1_500.0));
-        assert_eq!(worked_out(960.0, &[], from), Some(960.0));
-        assert_eq!((worked_out(0.0, &[], from), worked_out(f64::NAN, &[], from)), (None, None));
+    fn weeks_begin_on_monday() {
         for day in [20_454 /* Thu 1 Jan 2026 */, 20_600, 20_819 /* Fri 1 Jan 2027 */] {
             let monday = week_began(day);
             assert!((0..7).contains(&(day - monday)) && (monday + 3) % 7 == 0 && week_of(monday) == week_of(day) && week_of(monday - 1) != week_of(day));
         }
+    }
+
+    #[test]
+    fn a_change_in_the_balance_is_a_trade_a_listed_payment_or_unexplained() {
+        let t = MIDNIGHT / 1000;
+        let account = |balance: f64, credit: f64| AccountSnapshot { balance, equity: balance + credit, ..Default::default() };
+        let paid = |ticket: i64, amount: f64, kind: MoneyKind| MoneyMove { ticket, time: ticket, amount, kind };
+        let old = [deal(1, t, DealEntry::Out, -30.0)];
+        let mark = explain(None, &account(1_000.0, 0.0), &old, &[paid(t - 5, 700.0, MoneyKind::Deposit)], t, None).ok().unwrap();
+        // The first look explains nothing away: an update does not move an old peak.
+        assert!(mark.new.is_empty() && mark.mark.ticket == t);
+        let mark = mark.mark;
+        let now = [old[0].clone(), deal(2, t + 9, DealEntry::Out, -40.0)];
+        // A trade, a deposit and a fee, all listed.
+        let listed = [paid(t + 10, 500.0, MoneyKind::Deposit), paid(t + 11, -5.0, MoneyKind::Cost)];
+        let e = explain(Some(mark.clone()), &account(1_455.0, 0.0), &now, &listed, t + 20, None).ok().unwrap();
+        assert_eq!(e.new, listed[..1]);
+        // Asked again: nothing is new.
+        assert!(explain(Some(e.mark), &account(1_455.0, 0.0), &now, &listed, t + 30, None).ok().unwrap().new.is_empty());
+        // Credit, apart from the balance or in it.
+        for (balance, credit) in [(960.0, 100.0), (1_060.0, 0.0)] {
+            assert_eq!(explain(Some(mark.clone()), &account(balance, credit), &now, &[paid(t + 10, 100.0, MoneyKind::Credit)], t + 20, None).ok().unwrap().new.len(), 1);
+        }
+        // Not listed.
+        assert_eq!(explain(Some(mark.clone()), &account(1_460.0, 0.0), &now, &[], t + 20, None).err(), Some(500.0));
+        // Long enough: taken as a deposit. Then listed after all, it counts once.
+        let taken = explain(Some(mark.clone()), &account(1_460.0, 0.0), &now, &[], t + 20, Some(t + 10)).ok().unwrap();
+        assert_eq!((taken.taken, taken.new.len(), taken.moves[0].kind), (Some(500.0), 1, MoneyKind::Deposit));
+        let late = taken.mark;
+        // Less than the trades explain is a loss, and moves nothing.
+        let lost = explain(Some(mark.clone()), &account(460.0, 0.0), &now, &[], t + 20, Some(t + 10)).ok().unwrap();
+        assert_eq!((lost.taken, lost.new.len(), lost.moves[0].kind), (Some(-500.0), 0, MoneyKind::Cost));
+        let e = explain(Some(late), &account(1_460.0, 0.0), &now, &[paid(t + 12, 500.0, MoneyKind::Deposit)], t + 40, None).ok().unwrap();
+        assert_eq!((e.new.iter().map(|m| m.amount).sum::<f64>(), e.moves.len(), e.mark.unlisted.len()), (0.0, 1, 0));
     }
 
     #[test]
@@ -632,5 +816,132 @@ mod tests {
         e.refresh_snapshot().await.unwrap();
         assert!(e.today_state().unwrap().start_equity < 10_001.0);
         assert!(e.days_wait() && e.peak_waits());
+    }
+
+    async fn settled(e: &Arc<Engine>) {
+        e.refresh_snapshot().await.unwrap();
+        assert!(e.settle_days(Duration::from_secs(2)).await);
+    }
+    fn high(e: &Engine) -> f64 {
+        e.modular.peak_seen()
+    }
+
+    #[tokio::test]
+    async fn money_paid_in_or_out_moves_the_starts_and_the_peak_and_is_never_a_result() {
+        if just_after_midnight() { return }
+        for (amount, kind, says) in [(1_000.0, MoneyKind::Deposit, "a deposit of 1000.00 USD"), (-1_000.0, MoneyKind::Deposit, "a withdrawal of 1000.00 USD"), (500.0, MoneyKind::Credit, "broker credit of 500.00 USD")] {
+            let sim = lost_four_percent().await;
+            let ledger = memory();
+            let e = engine(&sim, &ledger, None).await;
+            settled(&e).await;
+            let (start, peak) = (e.today_state().unwrap().start_equity, high(&e));
+            sim.move_money(amount, kind, now_ms() / 1000, true);
+            e.refresh_snapshot().await.unwrap();
+            // Until the history has said what it was, the rules wait and no new peak is kept.
+            assert!(e.days_wait() && e.money_in_doubt());
+            assert_eq!(*e.modular.peak_equity.lock().unwrap(), peak);
+            settled(&e).await;
+            for _ in 0..2 {
+                let today = e.today_state().unwrap();
+                assert!((today.start_equity - start - amount).abs() < 0.01, "{says}: {}", today.start_equity);
+                assert!(today.start_note.contains(says), "{}", today.start_note);
+                assert!((high(&e) - peak - amount).abs() < 0.01, "{says}: {}", high(&e));
+                // Looked at again, it is not counted again.
+                e.day_watch.lock().unwrap().look = Some(0);
+                settled(&e).await;
+            }
+            // Nor after a restart.
+            let e = engine(&sim, &ledger, None).await;
+            settled(&e).await;
+            assert!((e.today_state().unwrap().start_equity - start - amount).abs() < 0.01 && (high(&e) - peak - amount).abs() < 0.01, "{says}, after a restart");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_deposit_made_while_the_app_was_off_is_no_profit_either() {
+        if just_after_midnight() { return }
+        let sim = lost_four_percent().await;
+        let ledger = memory();
+        let e = engine(&sim, &ledger, None).await;
+        settled(&e).await;
+        let peak = high(&e);
+        drop(e);
+        sim.move_money(2_000.0, MoneyKind::Deposit, now_ms() / 1000, true);
+        let e = engine(&sim, &ledger, Some((Metric::DayPnlPct, Op::Min, -3.0))).await;
+        settled(&e).await;
+        assert!((high(&e) - peak - 2_000.0).abs() < 0.01);
+        // 400 lost of 12,000 is 3.3%: still over the rule, where counting it as profit would have shown a gain.
+        assert!(why(e.mutate(market("a")).await).contains("the day is down 3.3%"));
+    }
+
+    #[tokio::test]
+    async fn a_change_nobody_lists_is_said_and_taken_on_the_safe_side() {
+        if just_after_midnight() { return }
+        for amount in [1_000.0, -1_000.0] {
+            let sim = lost_four_percent().await;
+            let e = engine(&sim, &memory(), Some((Metric::DayPnlPct, Op::Min, -90.0))).await;
+            settled(&e).await;
+            let (start, peak) = (e.today_state().unwrap().start_equity, high(&e));
+            sim.move_money(amount, MoneyKind::Deposit, now_ms() / 1000, false);
+            e.refresh_snapshot().await.unwrap();
+            assert!(!e.settle_days(Duration::from_secs(1)).await, "it asks again first");
+            assert!(e.unchecked_rule(false).is_some());
+            // Two minutes on.
+            e.day_watch.lock().unwrap().odd = Some(now_ms() - TELL_MS - 1);
+            settled(&e).await;
+            let up = f64::max(amount, 0.0);
+            assert!((e.today_state().unwrap().start_equity - start - up).abs() < 0.01, "{amount}");
+            assert!((high(&e) - peak - up).abs() < 0.01, "{amount}");
+            assert!(!e.days_wait());
+        }
+    }
+
+    #[tokio::test]
+    async fn trades_held_over_midnight_count_from_the_brokers_price_then() {
+        if just_after_midnight() { return }
+        let began = now_ms().div_euclid(DAY_MS) * 86_400;
+        let bar = |time: i64, open: f64| crate::model::Bar { time, open, high: open, low: open, close: open, volume: 1.0 };
+        // Bought or sold yesterday at 2,000; at midnight 20 away; now 10 away. 0.1 lots of gold: 10 for each 1.00.
+        for (side, stop) in [(Side::Buy, 1_900.0), (Side::Sell, 2_100.0)] {
+            for won in [true, false] {
+                for closed in [0.0, 0.05, 0.1] {
+                    let sim = SimTransport::new(10_000.0);
+                    sim.push_tick("XAUUSD", 2_000.0, 2_000.0, now_ms());
+                    let e = engine(&sim, &memory(), None).await;
+                    let mut order = market("seed");
+                    order.command = BrokerCommand::Market { symbol: "XAUUSD".into(), side, volume: 0.1, sl: stop, tp: 0.0, comment: String::new() };
+                    let ticket = { let r = e.mutate(order).await.unwrap(); r.position.or(r.order).unwrap() };
+                    sim.backdate_position(ticket, began - 3_600);
+                    let way = if won { side.sign() } else { -side.sign() };
+                    let price = 2_000.0 + way * 10.0;
+                    sim.push_tick("XAUUSD", price, price, now_ms());
+                    if closed > 0.0 {
+                        e.refresh_snapshot().await.unwrap();
+                        assert!(e.mutate(MutateRequest { client_mutation_id: "out".into(), command: BrokerCommand::ClosePosition { ticket, volume: (closed < 0.1).then_some(closed) }, risk_cash: None }).await.unwrap().ok);
+                    }
+                    sim.set_history("XAUUSD", vec![bar(began - 900, 1.0), bar(began, 2_000.0 + way * 20.0), bar(began + 900, 1.0)]);
+                    let what = format!("{side:?} won {won} closed {closed}");
+                    let fresh = engine(&sim, &memory(), None).await;
+                    settled(&fresh).await;
+                    let today = fresh.today_state().unwrap();
+                    let stood = if won { 200.0 } else { -200.0 };
+                    assert!((today.start_equity - 10_000.0 - stood).abs() < 0.01, "{what}: {}", today.start_equity);
+                    assert_eq!(today.start_note, "worked out from today's closed trades", "{what}");
+                    // The price cannot be had: the higher of the cash and what was seen first, and it is said.
+                    sim.history_time_out(true);
+                    let blind = engine(&sim, &memory(), None).await;
+                    settled(&blind).await;
+                    let today = blind.today_state().unwrap();
+                    let seen = blind.snapshot().unwrap().equity;
+                    assert!((today.start_equity - seen.max(10_000.0)).abs() < 0.01, "{what}: {}", today.start_equity);
+                    assert!(today.start_note.contains("worked out, and set high"), "{what}");
+                    // It comes later.
+                    sim.history_time_out(false);
+                    blind.day_watch.lock().unwrap().look = Some(0);
+                    settled(&blind).await;
+                    assert!((blind.today_state().unwrap().start_equity - 10_000.0 - stood).abs() < 0.01, "{what}, later");
+                }
+            }
+        }
     }
 }
