@@ -1060,7 +1060,8 @@ fun DeskApp(activity: FragmentActivity) {
             if (screen !is Screen.Onboarding && screen !is Screen.FirstRun && screen !is Screen.AiDesk && screen !is Screen.Chart && !hasOrderButtons(screen) && !chartFullScreen) {
                 ExtendedFloatingActionButton(
                     onClick = { localAiOpen = true },
-                    icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null) },
+                    // The button's own words are not read out: without a name here a screen reader says only "button".
+                    icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = "Ask AI") },
                     text = { Text("Ask AI") },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,

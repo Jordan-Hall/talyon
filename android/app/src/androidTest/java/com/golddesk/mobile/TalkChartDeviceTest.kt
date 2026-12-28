@@ -204,7 +204,7 @@ class TalkChartDeviceTest {
                 val box = device.findObject(By.clazz(EditText::class.java)) ?: error("No question box")
                 box.text = question
                 tap("Ask")
-                waitFor(listOf("Your buy on BTCUSD.*", ".*BTCUSD on 15-minute candles.*|.*enough 15-minute.*", "Risk at most.*|.*Risk at most.*")[i])
+                waitFor(listOf("Your buy on BTCUSD.*", ".*BTCUSD on 15-minute candles.*|.*enough 15-minute.*", ".*know how much you risk.*")[i])
                 capture("answer$i")
             }
         }

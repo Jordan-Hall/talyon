@@ -31,7 +31,7 @@ class AskAiDeviceTest {
 
     @Test fun everyKindOfQuestionIsAnsweredByTheNativeCore() {
         val asked = mapOf(
-            "Mark support and resistance" to "Above", "mark sport and resistance" to "Above", "What lot size fits my account?" to "Risk at most",
+            "Mark support and resistance" to "Above", "mark sport and resistance" to "Above", "What lot size fits my account?" to "how much you risk",
             "Should I buy bitcoin right now?" to "can't tell you to buy or sell", "Where should I enter?" to "can't tell you to buy or sell",
             "Where should I put my stop loss?" to "I don't pick one", "How's bitcoin doing?" to "last 20", "What's the price?" to "newest",
             "What's the trend?" to "20-candle average", "What is a spread?" to "gap between", "Is there any news?" to "calendar",

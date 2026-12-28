@@ -22,8 +22,8 @@ import java.util.regex.Pattern
 
 /**
  * The order ticket's Buy or Sell and Cancel: whole, clear of the phone's buttons and the keyboard, and never moved by a
- * warning. Opens tickets only and sends nothing. Runs against examples/mobile_verification (`-e verificationUrl`), which must
- * answer /stop-check for a 20 pip stop with a warning starting "Your stop".
+ * warning. Opens tickets only and sends nothing. Runs against examples/mobile_verification (`-e verificationUrl`), whose
+ * engine says for itself that a 10 pip stop on Bitcoin is very close.
  */
 @RunWith(AndroidJUnit4::class)
 class TicketDeviceTest {
@@ -93,6 +93,8 @@ class TicketDeviceTest {
         prefs.disclaimerAccepted = com.golddesk.mobile.ui.RiskDisclaimer.VERSION
         prefs.accounts = listOf(account); prefs.useAccount(account.id); prefs.chartSymbol = "BTCUSD"
         prefs.quickTradeChangeRead(); prefs.oneClick = false
+        // Off until it is asked for.
+        prefs.chartShow = com.golddesk.mobile.chart.ChartShown.with(prefs.chartShow, "warn_tiny", true)
         client.arm(ArmAck(warningRead = true, realAccount = false))
         var warned = 0
         try {
@@ -114,7 +116,7 @@ class TicketDeviceTest {
                             val shown = button(send)
                             // Each box's name is inside it.
                             fun stopBox() = device.findObjects(By.clazz(EditText::class.java)).firstOrNull { it.findObject(By.text("Stop")) != null }
-                            checkNotNull(reach { find(".*"); stopBox() }) { "No stop box" }.text = "20"
+                            checkNotNull(reach { find(".*"); stopBox() }) { "No stop box" }.text = "10"
                             Thread.sleep(2_500)
                             if (find("▲ Your stop.*") != null) warned++
                             capture("$name-warning")
