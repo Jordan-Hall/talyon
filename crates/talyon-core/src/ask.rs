@@ -477,15 +477,35 @@ fn for_scale(q: &Question) -> String {
     })
 }
 
+/// Money in the account's own currency: $2.50, or 2.50 GBP.
+fn in_words(q: &Question, v: f64, round: bool) -> String {
+    let v = if round { whole(v) } else { format!("{v:.2}") };
+    match q.currency.as_deref().map(str::trim).filter(|c| !c.is_empty() && *c != "USD") {
+        None => format!("${v}"),
+        Some(c) if c.chars().all(char::is_alphabetic) => format!("{v} {c}"),
+        Some(sign) => format!("{sign}{v}"),
+    }
+}
+
 fn size(q: &Question, c: Option<&Chart>) -> String {
-    let pct = q.risk_pct.filter(|p| p.is_finite() && *p > 0.0).unwrap_or(0.5);
-    let known = q.equity.filter(|e| e.is_finite() && *e > 0.0);
-    let equity = known.unwrap_or(1_000.0);
+    let pct = q.risk_pct.filter(|p| p.is_finite() && *p > 0.0);
+    let equity = q.equity.filter(|e| e.is_finite() && *e > 0.0);
+    let ticket = "On the order ticket, choose Risk %, type yours and add your stop: it works out the lots.";
+    // A share or an account nobody gave would be a size nobody chose.
+    let (Some(pct), Some(equity)) = (pct, equity) else {
+        let missing = match (pct, equity) {
+            (None, Some(e)) => format!("I don't know how much you risk on one trade. Each 1% of your {} account is {}.", in_words(q, e, true), in_words(q, e / 100.0, false)),
+            (Some(p), None) => format!("I can't see your account from here. At {p:.2}%, the risk is your account divided by {:.0}.", 100.0 / p),
+            _ => "I don't know how much you risk on one trade, and I can't see your account from here.".into(),
+        };
+        return format!("{missing} {ticket}{}", for_scale(q));
+    };
     let risk = equity * pct / 100.0;
-    let whose = if known.is_some() { "your" } else { "a" };
-    let start = format!("Risk at most ${risk:.2} on one trade: that is {pct:.2}% of {whose} ${} account.", whole(equity));
+    let start = format!("Risk at most {} on one trade: that is {pct:.2}% of your {} account.", in_words(q, risk, false), in_words(q, equity, true));
     // Only the person's own stop: one we made up would be a stop we chose.
-    let fits = match (stop_of(q, c), usual_contract(&q.symbol)) {
+    // One lot's worth is known in dollars only, so it is compared with a dollar account only.
+    let contract = usual_contract(&q.symbol).filter(|_| q.currency.as_deref().is_none_or(|c| matches!(c.trim(), "" | "$" | "USD")));
+    let fits = match (stop_of(q, c), contract) {
         (Some(stop), Some(contract)) => {
             let away = distance(stop, c.map_or(stop, |c| c.price));
             if risk / (stop * contract) >= 0.01 {
@@ -1190,6 +1210,17 @@ mod tests {
         // No stop known: none is made up.
         let a = ask("What lot size?").answer;
         assert!(a.contains("$2.50") && a.contains("Tell me the distance") && !a.contains("lots fits") && !a.contains("A stop"), "{a}");
+        // Nothing is filled in for them.
+        let of = |equity: Option<f64>, risk_pct: Option<f64>, currency: Option<&str>| answer(&Question { prompt: "What lot size with a stop 10 away?".into(), symbol: "XAUUSD".into(), equity, risk_pct, currency: currency.map(Into::into), ..Default::default() }, &bars(4_000.0, 1.0)).answer;
+        let a = of(Some(500.0), None, None);
+        assert!(a.starts_with("I don't know how much you risk on one trade. Each 1% of your $500 account is $5.00. On the order ticket, choose Risk %") && !a.contains("lots fits"), "{a}");
+        for (equity, pct) in [(None, Some(0.5)), (None, None)] {
+            let a = of(equity, pct, None);
+            assert!(a.contains("can't see your account") && !a.contains('$') && !a.contains("1,000"), "{a}");
+        }
+        // A pound account is told pounds, and is not compared with a loss in dollars.
+        let a = of(Some(500.0), Some(0.5), Some("GBP"));
+        assert!(a.starts_with("Risk at most 2.50 GBP on one trade: that is 0.50% of your 500 GBP account.") && !a.contains('$') && !a.contains("fits"), "{a}");
         let big = Question { prompt: "size with a stop 10 away".into(), symbol: "XAUUSD".into(), equity: Some(10_000.0), risk_pct: Some(1.0), ..Default::default() };
         let a = answer(&big, &bars(4_000.0, 1.0)).answer;
         assert!(a.contains("about 0.10 lots") || a.contains("about 0.09 lots"), "{a}");

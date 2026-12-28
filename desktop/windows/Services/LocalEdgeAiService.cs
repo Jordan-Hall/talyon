@@ -339,7 +339,6 @@ internal static class LocalEdgeAiService
         // What was asked, and the answer when there is no call: the same shared place for every app.
         var ask = new JsonObject { ["op"] = "answer_question", ["prompt"] = pTrim, ["symbol"] = sym, ["timeframe"] = tf, ["bars"] = bars.DeepClone() };
         if (eq is not null) ask["equity"] = eq.Value;
-        if (maxSafe > 0) ask["risk_pct"] = maxSafe;
         if (held is not null) ask["held"] = held;
         AiCandles.AddAccount(ask, snap);
         AiCandles.AddRanges(ask, ranges);

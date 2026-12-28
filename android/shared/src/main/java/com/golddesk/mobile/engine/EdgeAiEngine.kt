@@ -672,7 +672,7 @@ object EdgeAiEngine {
         val calls = action == "BUY" || action == "SELL"
         // With no call to make, every app answers from the same shared place.
         val reply = runCatching {
-            answerQuestion(pTrim, sym, tf, bars, eq, maxSafe.takeIf { it > 0.0 }, held, account, nowSec, priceAgeSec, ranges)
+            answerQuestion(pTrim, sym, tf, bars, eq, null, held, account, nowSec, priceAgeSec, ranges)
         }.getOrNull()
         val intent = reply?.intent ?: classifyPromptIntent(pTrim)
         if (intent == "clear_drawings") {

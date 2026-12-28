@@ -430,10 +430,9 @@ fn shared_answer(
     (now, price_age): (i64, Option<i64>),
     range: Option<&Value>,
 ) -> Option<Value> {
-    let risk = suggested_risk(equity);
     let mut ask = json!({
         "op": "answer_question", "prompt": prompt, "symbol": symbol, "timeframe": timeframe,
-        "bars": bars, "equity": equity, "risk_pct": risk, "held": held,
+        "bars": bars, "equity": equity, "held": held,
         "now": now, "price_age_secs": price_age, "utc_offset_mins": super::price_range::utc_offset_mins(),
     });
     if let Some(a) = account {
@@ -666,7 +665,9 @@ mod tests {
             let now = 900_900 + l["hours_old"].as_i64().unwrap_or(0) * 3_600;
             let r = shared_answer(l["ask"].as_str().unwrap(), "XAUUSD", "M15", &bars, Some(500.0), None, None, (now, None), None).unwrap();
             assert_eq!(text(&r, "intent"), l["intent"].as_str().unwrap(), "{l}");
-            assert!(text(&r, "answer").contains(l["says"].as_str().unwrap()), "{l}: {r}");
+            // This app does not know their share, so it does not work out a size.
+            let says = if l["intent"] == "sizing_risk" { "I don't know how much you risk" } else { l["says"].as_str().unwrap() };
+            assert!(text(&r, "answer").contains(says), "{l}: {r}");
         }
     }
 

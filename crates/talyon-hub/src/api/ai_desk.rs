@@ -347,6 +347,8 @@ pub async fn ask(
     }
     let now_ms = hub.now_ms();
     let limits = own_limits(req.discipline.as_ref());
+    // Their own share, or none: a usual one would read as theirs.
+    let own_risk = req.discipline.as_ref().map(|d| d.risk_per_trade_pct);
     let cfg = req.discipline.unwrap_or_default();
 
     // Detect symbol from question or explicit context
@@ -370,7 +372,7 @@ pub async fn ask(
         symbol: sym.clone().unwrap_or_default(),
         timeframe: tf.into(),
         equity: req.account_equity,
-        risk_pct: Some(cfg.risk_per_trade_pct),
+        risk_pct: own_risk,
         held: limit_reached(&cfg),
         limits,
         now: Some(now_ms / 1000),
@@ -949,7 +951,7 @@ pub async fn route(
                 symbol: sym.clone(),
                 timeframe: tf.into(),
                 equity: req.account_equity,
-                risk_pct: Some(margin_guard.max_safe_risk_pct).filter(|p| *p > 0.0),
+                risk_pct: req.risk_pct.or_else(|| req.discipline.as_ref().map(|d| d.risk_per_trade_pct)),
                 held: held.clone(),
                 news: news_says.clone(),
                 limits: own_limits(req.discipline.as_ref()),

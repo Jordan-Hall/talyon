@@ -573,7 +573,8 @@ export async function runOnDeviceRoute(input: {
     timeframe: input.tf,
     bars: input.bars ?? [],
     equity: input.account?.equity ?? null,
-    risk_pct: marginGuard.max_safe_risk_pct > 0 ? marginGuard.max_safe_risk_pct : null,
+    // Their own share, or none: the margin guard's limit is not what they chose.
+    risk_pct: input.account?.riskPct ?? null,
     held,
     trades: input.account?.trades ?? null,
     currency: input.account?.currency ?? null,
