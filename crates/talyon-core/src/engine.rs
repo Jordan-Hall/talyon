@@ -427,6 +427,9 @@ pub struct StateResponse {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TodayState {
     pub start_equity: f64,
+    /// What today's percentage is measured against. The same as `start_equity` unless money was paid in or out today:
+    /// then the percentage is carried over it, where the money made or lost is not.
+    pub share_start: f64,
     /// How that is known when it was not seen at midnight: "worked out from today's closed trades". Empty when it was.
     #[serde(default)]
     pub start_note: String,
@@ -1167,6 +1170,7 @@ impl Engine {
         let (losses, loss_streak) = self.losses_today();
         Some(TodayState {
             start_equity: self.day_start_equity(snap.equity),
+            share_start: self.day_share_start(snap.equity),
             start_note: self.day_start_note(),
             equity,
             equity_ms,
@@ -1307,7 +1311,8 @@ impl Engine {
             &serde_json::to_string(&readings).unwrap_or_default(),
         );
         let days = rebuild_day_closes(balance, &deals, today, PAST_DAYS);
-        self.peak_from_history(days.iter().map(|d| d.equity));
+        let moves = self.transport.money_moves(from).unwrap_or_default();
+        self.peak_from_history([crate::day_worth::highest_close(balance, &deals, &moves, today)]);
         let kept = YearCloses {
             login: snap.login,
             made_day: today,
@@ -1395,17 +1400,17 @@ impl Engine {
         Some(fresh)
     }
 
-    /// Money paid in or taken out is neither gain nor loss on the day.
-    pub(crate) fn move_daily_target(&self, moved: f64) {
+    /// Money paid in or taken out is neither gain nor loss on the day: the target is a percentage, and stays as far away.
+    pub(crate) fn move_daily_target(&self, steps: &[crate::day_worth::Step]) {
         let mut latch = self.daily_latch.lock().unwrap();
-        if moved == 0.0 || !(latch.start_equity > 0.0) || !(latch.start_equity + moved > 0.0) {
+        if steps.is_empty() || !(latch.start_equity > 0.0) {
             return;
         }
-        latch.start_equity += moved;
+        latch.start_equity = crate::day_worth::by_share(latch.start_equity, steps, i64::MIN);
         self.persist("daily_target", &serde_json::to_string(&*latch).unwrap_or_default());
     }
 
-    async fn evaluate_daily_target(&self, snap: &AccountSnapshot) -> Option<rules::DailyTarget> {
+    pub(crate) async fn evaluate_daily_target(&self, snap: &AccountSnapshot) -> Option<rules::DailyTarget> {
         let rule = self.settings().daily_target;
         let effective = snap.effective_balance();
         if !rule.enabled || rule.target_pct <= 0.0 || effective <= 0.0 {
@@ -3553,7 +3558,7 @@ impl Engine {
             if (id.starts_with("bkt-") || id.starts_with("st:"))
                 && settings.signal_daily_loss_pct > 0.0
             {
-                let start = self.day_start_equity(snap.equity);
+                let start = self.day_share_start(snap.equity);
                 preflight::daily_loss(&id, &snap, settings.signal_daily_loss_pct, start)
                     .map_err(EngineError::from)?;
             }
@@ -4178,6 +4183,13 @@ impl Engine {
         }
         let _ = self.ledger.kv_set(&key, &equity.to_string());
         equity
+    }
+
+    /// What today's percentages are measured against: the day's start, carried by share over money paid in or out.
+    pub(crate) fn day_share_start(&self, equity: f64) -> f64 {
+        let start = self.day_start_equity(equity);
+        let share = self.ledger.kv_get(&format!("day_share_start:{}", now_ms() / 86_400_000)).ok().flatten();
+        share.and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(start)
     }
 
     /// What a trade refused at the open-risk cap is told, in money.

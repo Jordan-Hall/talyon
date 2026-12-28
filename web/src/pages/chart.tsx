@@ -30,7 +30,7 @@ import { NO_RANGES, readRanges, sizeAgreed, type PriceRanges } from "../chart/pr
 import { deliverOrder, type OrderIntentHeld, type OrderOutcome } from "../trading/deliver";
 import { stopRuleFor, stopRules, type StopRule } from "../trading/rules";
 import { intentKey, pendingIntent } from "../trading/intent";
-import { UnfinishedOrders } from "../trading/UnfinishedOrders";
+import { BalanceWarning, UnfinishedOrders } from "../trading/UnfinishedOrders";
 import { DEFAULT_ATM_TEMPLATES, planAtmOrder } from "../chart/atm";
 import {
   UnifiedChart,
@@ -1450,6 +1450,7 @@ export function ChartPage() {
       accountCurrency={coreState?.currency}
       tradePanel={connectedHere && coreState ? (
         <>
+          <BalanceWarning api={trading} words={coreState.warning} refresh={refreshCore} />
           <UnfinishedOrders api={trading} orders={coreState.unfinished} refresh={refreshCore} />
           <MergedTrades api={trading} state={coreState} ready={coreState.engine.armed} refresh={refreshCore}
             report={(e) => setTradeNotice(friendlyError(e))} symbol={symbol} />

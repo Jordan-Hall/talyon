@@ -46,7 +46,13 @@ type Memory = {
   /** The highs since the balance last changed, each with the second it began: they wait to join the peak until it is known what was a deposit. */
   highs?: [number, number][];
   /** The account when its history last explained it, and since when (ms) it has not, with the second it changed. */
-  mark?: Obj & { at: number }; odd?: [number, number];
+  mark?: Obj & { at: number }; odd?: number;
+  /** The changes in the balance seen here (when, how much, the equity just before), and what the account stood at before each payment, by ticket. */
+  jumps?: [number, number, number][]; befores?: Record<string, number>;
+  /** The peak by amount, which the Guardian measures from; `peak` is carried by share, for the trader's own rule. */
+  peakMoney?: number;
+  /** Said until it is read: a change in the balance that was taken on the safe side. */
+  warning?: string;
   groups?: number[][];
   /** Orders in several parts that are not whole yet: every part, written down before the first was sent. */
   plans?: { id: string; legs: { id: string; command: Command; why?: string }[] }[];
@@ -210,7 +216,7 @@ export class BrowserDesk implements TradingRuntime {
       ...s, specs: this.specs,
       quotes: { ...Object.fromEntries(this.quotes), ...s.quotes },
       trade_groups: (memory.groups ?? []).map(g => g.filter(t => open.has(t))).filter(g => g.length > 1),
-      unfinished: this.unfinished(s),
+      unfinished: this.unfinished(s), warning: memory.warning ?? '',
       engine: {
         armed: this.armed, transport_up: this.o.session.connected, lease_mine: true,
         uncertain: (memory.receipts ?? []).filter(r => !r.result).map(r => r.id), find_only: this.o.session.account.read_only,
@@ -226,12 +232,18 @@ export class BrowserDesk implements TradingRuntime {
   }
   private keep(change: (memory: Memory) => Memory): void { this.storage.setItem(this.o.storageKey, JSON.stringify(change(this.memory()))); }
 
+  /** The equity last looked at, and when (ms): what it was just before money moved. */
+  private lastSeen: [number, number] | null = null;
+
   /** Equity when the day and week were first seen here, and the most ever seen. */
   private remember(s: Snapshot): void {
     const now = this.now() / 1000, at = Math.floor(now), day = Math.floor(now / DAY), week = weekStart(now);
     const m = this.memory(), worth = s.balance + Number(s.credit ?? 0);
     // Money may have come in. Highs seen from here on are kept apart until the history says so.
     const jumped = !m.cash || Math.abs(s.balance - m.cash[0]) > 0.005 || Math.abs(worth - m.cash[1]) > Math.max(worth * 0.005, 1);
+    const before = this.lastSeen && this.now() - this.lastSeen[0] < 120_000 ? this.lastSeen[1] : null;
+    this.lastSeen = [this.now(), s.equity];
+    const by = m.cash ? Math.abs(s.balance - m.cash[0]) > 0.005 ? s.balance - m.cash[0] : worth - m.cash[1] : 0;
     const high = m.highs?.at(-1)?.[1] ?? m.peak ?? 0;
     if (m.dayFirst?.[0] === day && m.weekFirst?.[0] === week && !jumped && high >= s.equity) return;
     try {
@@ -243,7 +255,7 @@ export class BrowserDesk implements TradingRuntime {
         const [oldest, next] = highs;
         if (highs.length > 40 && oldest && next) highs.splice(0, 2, [oldest[0], Math.max(oldest[1], next[1])]);
         return {
-          ...old, cash: [s.balance, worth], highs, ...(last ? {} : { peak: Math.max(old.peak ?? 0, s.equity) }),
+          ...old, cash: [s.balance, worth], highs, ...(jumped && by && before !== null ? { jumps: [...(old.jumps ?? []), [at, by, before] as [number, number, number]].slice(-40) } : {}), ...(last ? {} : { peak: Math.max(old.peak ?? 0, s.equity) }),
           ...(old.dayFirst?.[0] === day ? {} : { dayFirst: [day, s.equity, at, now - day * DAY < 60] as First }),
           ...(old.weekFirst?.[0] === week ? {} : { weekFirst: [week, s.equity, at, now - week < 60] as First }),
         };
@@ -252,7 +264,7 @@ export class BrowserDesk implements TradingRuntime {
   }
 
   /** The day's and week's start, the peak and the firm's own days, from the broker's history. Null: it does not explain the balance yet. */
-  private async starts(from: number, guard: Obj | null): Promise<Pick<DeskCounts, 'day_start' | 'week_start' | 'peak'> & { guard_days: Obj | null } | null> {
+  private async starts(from: number, guard: Obj | null): Promise<Pick<DeskCounts, 'day_start' | 'week_start' | 'peak'> & { guard_days: Obj | null; guard_peak: number } | null> {
     const priced = new Map<string, [string, number, number]>();
     for (let again = false; ; again = true) {
       const now = Math.floor(this.now() / 1000);
@@ -267,7 +279,7 @@ export class BrowserDesk implements TradingRuntime {
           op: 'day_starts', now_ms: this.now(), snapshot: s, moves,
           deals: deals.filter(d => d.time >= weekStart(now) - DAY || d.ticket > Number(m.mark?.ticket ?? Infinity)),
           day: first(m.dayFirst, Math.floor(now / DAY)), week: first(m.weekFirst, weekStart(now)),
-          mark: m.mark ?? null, odd: m.odd ?? null, peak: m.peak ?? 0, highs: m.highs ?? [],
+          mark: m.mark ?? null, odd: m.odd ?? null, jumps: m.jumps ?? [], befores: m.befores ?? {}, peak: m.peak ?? 0, peak_money: m.peakMoney ?? 0, highs: m.highs ?? [],
           guard: guard ? [obj(m.guardDays), guard.day_reset ?? 'utc'] : null, prices: [...priced.values()],
         }));
       };
@@ -275,7 +287,7 @@ export class BrowserDesk implements TradingRuntime {
       let a = ask();
       if (typeof a.unexplained === 'number') {
         if (!again) { this.dealCache = null; continue; }
-        this.keep(m => ({ ...m, odd: m.odd ?? [this.now(), now] }));
+        this.keep(m => ({ ...m, odd: m.odd ?? this.now() }));
         return null;
       }
       const wanted = (a.wanted as [string, number][]).filter(([symbol, at]) => !priced.has(`${symbol} ${at}`));
@@ -285,8 +297,9 @@ export class BrowserDesk implements TradingRuntime {
       }
       if (wanted.length) { a = ask(); if (typeof a.unexplained === 'number') continue; }
       const peak = Number(a.peak);
-      this.keep(({ odd: _odd, ...m }) => ({ ...m, mark: a.mark as NonNullable<Memory['mark']>, peak, highs: [], ...(a.guard_days ? { guardDays: a.guard_days as Obj } : {}) }));
-      return { day_start: Number(a.day_start), week_start: Number(a.week_start), peak, guard_days: a.guard_days ? a.guard_days as Obj : null };
+      const guard_peak = Number(a.peak_money);
+      this.keep(({ odd: _odd, jumps: _jumps, ...m }) => ({ ...m, peakMoney: guard_peak, befores: a.befores as Record<string, number>, ...(typeof a.warning === 'string' ? { warning: a.warning } : {}), mark: a.mark as NonNullable<Memory['mark']>, peak, highs: [], ...(a.guard_days ? { guardDays: a.guard_days as Obj } : {}) }));
+      return { day_start: Number(a.day_start), week_start: Number(a.week_start), peak, guard_peak, guard_days: a.guard_days ? a.guard_days as Obj : null };
     }
   }
 
@@ -296,8 +309,8 @@ export class BrowserDesk implements TradingRuntime {
     const key = `${symbol} ${at}`, known = this.pricesAt.get(key);
     if (known !== undefined) return known;
     try {
-      for (const [count, on] of [[16, 7_200], [600, 2 * DAY]] as const) {
-        const bars = await this.bars.bars(symbol, 'M15', count, Math.min(at + on, Math.floor(this.now() / 1000) + 60), true);
+      for (const [count, on] of at % 900 ? [[240, 7_200]] as const : [[16, 7_200], [600, 2 * DAY]] as const) {
+        const bars = await this.bars.bars(symbol, at % 900 ? 'M1' : 'M15', count, Math.min(at + on, Math.floor(this.now() / 1000) + 60), true);
         const price = this.o.rules({ op: 'price_at', bars: bars.map(b => ({ ...b, volume: b.volume ?? 0 })), at });
         if (typeof price === 'number') { this.pricesAt.set(key, price); return price; }
       }
@@ -395,7 +408,7 @@ export class BrowserDesk implements TradingRuntime {
       c = this.config;
     }
     const book = this.book(c), rules = c.rulebook, guard = obj(c.settings.prop_guard).enabled === true;
-    let counts: Partial<DeskCounts> = {}, guard_days: Obj | null = null;
+    let counts: Partial<DeskCounts> = {}, guard_days: Obj | null = null, guard_peak: number | null = null;
     const trend: Record<string, number[]> = {};
     const asked = JSON.stringify(rules);
     const news = asked.includes('"minutes_to_') || guard && Number(obj(c.settings.prop_guard).news_blackout_minutes) > 0
@@ -411,6 +424,7 @@ export class BrowserDesk implements TradingRuntime {
       if (!starts && entry) throw invalid('Your balance has changed and your broker’s history does not show why yet, so your loss rules could not be checked. Nothing was sent. Try again in a moment.');
       if (deals && starts) {
         guard_days = starts.guard_days;
+        guard_peak = Math.max(starts.guard_peak, snapshot.equity);
         counts = countDeals(deals, new Set(snapshot.positions.map(p => p.ticket)), symbol, this.now(), { day_start: starts.day_start, week_start: starts.week_start, peak: Math.max(starts.peak, snapshot.equity) });
       }
       if (asked.includes('"with_trend"')) {
@@ -420,7 +434,7 @@ export class BrowserDesk implements TradingRuntime {
         }));
       }
     }
-    return { now_ms: this.now(), book, snapshot, counts, trend, ...(news ? { news } : {}), ...(guard_days ? { guard_days } : {}), held: this.memory().held ?? {}, limits: c.settings };
+    return { now_ms: this.now(), book, snapshot, counts, trend, ...(news ? { news } : {}), ...(guard_days ? { guard_days } : {}), ...(guard_peak === null ? {} : { guard_peak }), held: this.memory().held ?? {}, limits: c.settings };
   }
 
   // Orders -------------------------------------------------------------------
@@ -738,6 +752,7 @@ export class BrowserDesk implements TradingRuntime {
       case 'POST /orders/batch':
         if (b.kind !== 'emergency_flatten_and_disarm') break;
         return this.closeEverything();
+      case 'POST /warning/read': this.keep(({ warning: _read, ...m }) => m); this.emit('snapshot', {}); return { ok: true };
       case 'POST /orders/plan': return this.plan(body);
       case 'POST /mutate': return this.order(body, false);
       case 'POST /one-click': return this.order(body, true);

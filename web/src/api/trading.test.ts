@@ -66,6 +66,7 @@ const snapshot: CoreState = {
   orders: [],
   trade_groups: [],
   unfinished: [],
+  warning: "",
   quotes: {},
   specs: {},
   engine: {

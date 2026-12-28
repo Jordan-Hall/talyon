@@ -49,3 +49,17 @@ export function UnfinishedOrders({ api, orders, refresh }: { api: Pick<Trading, 
     </>
   );
 }
+
+/** A change in the balance the broker's history never explained: what was seen, what was made of it, and what can be done. */
+export function BalanceWarning({ api, words, refresh }: { api: Pick<Trading, "core">; words: string; refresh: () => unknown }) {
+  if (!words) return null;
+  return (
+    <section role="alert" className="trading-alert-banner" aria-label="Your balance changed">
+      <p>{words}</p>
+      <div className="trading-actions">
+        <a className="btn-compact" href="/rules">Open Rules</a>
+        <button className="btn-compact" onClick={() => void api.core("/warning/read", unknownValue, "POST", {}).then(refresh, refresh)}>OK</button>
+      </div>
+    </section>
+  );
+}

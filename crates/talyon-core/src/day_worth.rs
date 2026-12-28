@@ -1,12 +1,15 @@
 //! What an account was worth at a moment in the past, from the broker's own records. The same sums for the engine and
 //! for the browser.
 //!
-//! A start is kept as the worth at a known time. Money put in or taken out since then is added on top each time it is
-//! read, so nothing can be counted twice, and a deposit is neither a profit nor room to lose more.
+//! A start is kept as the worth at a known time. Money put in or taken out since then is added each time it is read, so
+//! nothing can be counted twice. It is added in two ways, for two uses:
+//! - by amount, for money: what was made or lost today, and the limits a prop firm measures from a fixed balance;
+//! - by share, for the trader's own percentages: down 4% before a deposit or a withdrawal is down 4% after it, and only
+//!   what is made or lost from then on counts on the new money.
 
 use crate::model::{AccountSnapshot, Bar, Deal, DealEntry, MoneyKind, MoneyMove, Side};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// How a start is known, as it is kept beside it.
 pub const SEEN: &str = "seen";
@@ -39,6 +42,123 @@ pub fn put_in_since(moves: &[MoneyMove], at: i64) -> f64 {
     moves.iter().filter(|m| m.time > at && m.kind != MoneyKind::Cost).map(|m| m.amount).sum()
 }
 
+/// Below this an account is empty. A share of nothing cannot be carried on, a share of this can.
+const LEAST: f64 = 0.01;
+
+/// Money put in or taken out, and what the account stood at just before.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Step {
+    pub ticket: i64,
+    pub time: i64,
+    pub amount: f64,
+    pub before: f64,
+    /// False: `before` leaves out open trades, because a price or a trade's record is missing.
+    pub whole: bool,
+}
+
+/// A start or a peak carried over one payment, so that the account is as far from it, in percent, as it was.
+pub fn after_step(value: f64, s: &Step) -> f64 {
+    let before = s.before.max(LEAST);
+    let share = value.max(LEAST) * (s.before.max(0.0) + s.amount).max(LEAST) / before;
+    // Not known what it stood at: the higher of the two ways, which allows the smaller loss.
+    if s.whole { share } else { share.max(value + s.amount) }
+}
+
+/// The same over every payment after `at`, in time order.
+pub fn by_share(value: f64, steps: &[Step], at: i64) -> f64 {
+    steps.iter().filter(|s| s.time > at).fold(value, after_step)
+}
+
+/// Every payment with what the account stood at just before it. `seen`: what is known of that already. `price`: the
+/// market's price in that minute.
+pub fn steps_of(book: Book, now: i64, seen: impl Fn(&MoneyMove) -> Option<f64>, price: impl Fn(&str, i64) -> Option<f64>) -> Vec<Step> {
+    let mut moves: Vec<&MoneyMove> = book.moves.iter().collect();
+    moves.sort_by_key(|m| (m.time, m.ticket));
+    let mut steps = vec![];
+    for m in moves.into_iter().filter(|m| m.kind != MoneyKind::Cost) {
+        let (before, whole) = match seen(m) {
+            Some(before) => (before, true),
+            None => {
+                stood_at(book, At { time: m.time, ticket: m.ticket }, now, |s| price(s, minute_of(m.time)))
+            }
+        };
+        if before.is_finite() {
+            steps.push(Step { ticket: m.ticket, time: m.time, amount: m.amount, before, whole });
+        }
+    }
+    steps
+}
+
+pub fn minute_of(at: i64) -> i64 {
+    at.div_euclid(60) * 60
+}
+
+/// The highest a day has ended on, carried over the money moved since: for an account whose peak nobody watched.
+pub fn highest_close(worth: f64, deals: &[Deal], moves: &[MoneyMove], today: i64) -> f64 {
+    let moves = reversals(moves);
+    let mut all: Vec<(i64, i64, f64, bool)> = deals.iter().map(|d| (d.time, d.ticket, d.net(), false)).collect();
+    all.extend(moves.iter().map(|m| (m.time, m.ticket, m.amount, m.kind != MoneyKind::Cost)));
+    all.sort_by_key(|x| (x.0, x.1));
+    let mut cash = worth - all.iter().map(|x| x.2).sum::<f64>();
+    let (mut peak, mut day) = (0.0_f64, None);
+    for (time, ticket, amount, paid) in all {
+        let on = time.div_euclid(DAY_S);
+        if day.is_some_and(|d| d < on) {
+            peak = peak.max(cash);
+        }
+        day = Some(on);
+        if paid && peak > 0.0 {
+            peak = after_step(peak, &Step { ticket, time, amount, before: cash, whole: true });
+        }
+        cash += amount;
+    }
+    if day.is_some_and(|d| d < today) { peak.max(cash) } else { peak }
+}
+
+/// A correction that takes back a deposit to the cent undoes it. It is not a loss.
+pub fn reversals(moves: &[MoneyMove]) -> Vec<MoneyMove> {
+    let mut out = moves.to_vec();
+    out.sort_by_key(|m| (m.time, m.ticket));
+    let mut undone = HashSet::new();
+    for i in 0..out.len() {
+        if out[i].kind != MoneyKind::Cost || out[i].amount >= 0.0 {
+            continue;
+        }
+        let same = (0..i).rev().find(|j| !undone.contains(j) && out[*j].kind != MoneyKind::Cost && (out[*j].amount + out[i].amount).abs() < 0.005);
+        if let Some(j) = same {
+            undone.insert(j);
+            out[i].kind = out[j].kind;
+        }
+    }
+    out
+}
+
+/// A moment in the broker's history. Within one second its tickets give the order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct At {
+    pub time: i64,
+    pub ticket: i64,
+}
+
+impl At {
+    fn then(self, time: i64, ticket: i64) -> bool {
+        At { time, ticket } >= self
+    }
+}
+
+impl From<i64> for At {
+    /// Before everything in that second.
+    fn from(time: i64) -> Self {
+        At { time, ticket: i64::MIN }
+    }
+}
+
+impl From<&MoneyMove> for At {
+    fn from(m: &MoneyMove) -> Self {
+        At { time: m.time, ticket: m.ticket }
+    }
+}
+
 /// A trade, or the part of one, that was open at the moment asked about.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Held {
@@ -55,7 +175,7 @@ pub struct Held {
 }
 
 /// What was open at `at`. None: these records cannot tell.
-pub fn held_at(book: Book, at: i64) -> Option<Vec<Held>> {
+pub fn held_at(book: Book, at: At) -> Option<Vec<Held>> {
     #[derive(Default)]
     struct Parts {
         old: bool,
@@ -67,25 +187,26 @@ pub fn held_at(book: Book, at: i64) -> Option<Vec<Held>> {
     let mut trades: BTreeMap<i64, Parts> = BTreeMap::new();
     for d in book.deals {
         let t = trades.entry(d.position_id).or_default();
-        match (d.time >= at, d.entry) {
+        match (at.then(d.time, d.ticket), d.entry) {
             (false, _) => t.old = true,
             (true, DealEntry::In) => (t.added, t.lots_in) = (true, t.lots_in + d.volume),
             (true, DealEntry::Out) => t.lots_out += d.volume,
             (true, DealEntry::InOut) => t.turned = true,
         }
     }
+    let opened_later = |p: &crate::model::Position| {
+        let opened = book.deals.iter().find(|d| d.position_id == p.ticket && d.entry == DealEntry::In && d.time == p.time_open);
+        at.then(p.time_open, opened.map_or(i64::MAX, |d| d.ticket))
+    };
     for p in &book.snap.positions {
         let t = trades.entry(p.ticket).or_default();
-        t.old |= p.time_open < at;
-        if p.time_open >= at {
-            t.added = true;
-        }
+        if opened_later(p) { t.added = true } else { t.old = true }
     }
     // One position added to or turned round since: its price and size then are not in what is left of it.
     if trades.values().any(|t| t.turned || t.added && (t.old || t.lots_out > t.lots_in + 1e-9 && t.lots_in > 0.0)) {
         return None;
     }
-    let open = book.snap.positions.iter().filter(|p| p.time_open < at).map(|p| Held {
+    let open = book.snap.positions.iter().filter(|p| !opened_later(p)).map(|p| Held {
         symbol: p.symbol.clone(),
         side: p.side,
         lots: p.volume,
@@ -95,7 +216,7 @@ pub fn held_at(book: Book, at: i64) -> Option<Vec<Held>> {
         commission: p.commission,
         until: i64::MAX,
     });
-    let closed = book.deals.iter().filter(|d| d.time >= at && d.entry == DealEntry::Out && !trades[&d.position_id].added).map(|d| Held {
+    let closed = book.deals.iter().filter(|d| at.then(d.time, d.ticket) && d.entry == DealEntry::Out && !trades[&d.position_id].added).map(|d| Held {
         symbol: d.symbol.clone(),
         // A buy is closed by a sell.
         side: d.side.opposite(),
@@ -155,37 +276,63 @@ pub fn price_in(bars: &[Bar], at: i64) -> Option<f64> {
 }
 
 /// The markets whose price at `at` is wanted.
-pub fn wanted(book: Book, at: i64) -> BTreeSet<String> {
-    held_at(book, at).unwrap_or_default().into_iter().map(|h| h.symbol).collect()
+pub fn wanted(book: Book, at: impl Into<At>) -> BTreeSet<String> {
+    held_at(book, at.into()).unwrap_or_default().into_iter().map(|h| h.symbol).collect()
 }
 
-/// The account at `at`, open trades included. False: without them, because a price or a trade's record is missing.
-pub fn worth_at(book: Book, at: i64, now: i64, price: impl Fn(&str) -> Option<f64>) -> Option<(f64, bool)> {
-    let later: f64 = book.deals.iter().filter(|d| d.time >= at).map(Deal::net).sum::<f64>() + book.moves.iter().filter(|m| m.time >= at).map(|m| m.amount).sum::<f64>();
+/// What the account stood at at `at`, open trades included. False: without them, because a price or a trade's record is
+/// missing.
+fn stood_at(book: Book, at: At, now: i64, price: impl Fn(&str) -> Option<f64>) -> (f64, bool) {
+    let later: f64 = book.deals.iter().filter(|d| at.then(d.time, d.ticket)).map(Deal::net).sum::<f64>() + book.moves.iter().filter(|m| at.then(m.time, m.ticket)).map(|m| m.amount).sum::<f64>();
     let cash = book.snap.effective_balance() - later;
-    let open = held_at(book, at).and_then(|held| held.iter().map(|h| h.worth(book.snap, at, price(&h.symbol)?, now)).sum::<Option<f64>>());
-    let worth = cash + open.unwrap_or(0.0);
-    (worth.is_finite() && worth > 0.0).then_some((worth, open.is_some()))
+    let open = held_at(book, at).and_then(|held| held.iter().map(|h| h.worth(book.snap, at.time, price(&h.symbol)?, now)).sum::<Option<f64>>());
+    (cash + open.unwrap_or(0.0), open.is_some())
+}
+
+/// The same, or nothing for an account that was empty.
+pub fn worth_at(book: Book, at: i64, now: i64, price: impl Fn(&str) -> Option<f64>) -> Option<(f64, bool)> {
+    Some(stood_at(book, at.into(), now, price)).filter(|(worth, _)| worth.is_finite() && *worth > 0.0)
+}
+
+/// Where a day or a week started.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Began {
+    /// By amount: what the account is measured against in money.
+    pub money: f64,
+    /// By share: what the trader's percentages are measured against.
+    pub share: f64,
+    pub keep: Start,
+    pub how: &'static str,
+    /// What the account stood at when money moved is not known, so the share is on the safe side.
+    pub rough: bool,
 }
 
 /// Where a day or week that began at `began` started. `first` is what was seen of it here, `how` what was known before.
-/// Answers the start to use, the one to keep, and how it is known.
-pub fn start_of(book: Book, began: i64, now: i64, first: Start, how: Option<&str>, price: impl Fn(&str) -> Option<f64>) -> Option<(f64, Start, &'static str)> {
-    let with = |s: Start| s.equity + put_in_since(book.moves, s.at);
+pub fn start_of(book: Book, began: i64, now: i64, first: Start, how: Option<&str>, steps: &[Step], price: impl Fn(&str) -> Option<f64>) -> Option<Began> {
+    let with = |s: Start| (s.equity + put_in_since(book.moves, s.at), by_share(s.equity, steps, s.at));
     let settled = match how {
         Some(SEEN) => Some((first, SEEN)),
         Some(WORKED_OUT) => Some((first, WORKED_OUT)),
         _ => None,
     };
-    let (value, keep, how) = match settled {
+    let ((money, share), keep, how) = match settled {
         Some((s, how)) => (with(s), s, how),
         None => {
-            let (equity, whole) = worth_at(book, began, now, price)?;
+            let (equity, whole) = stood_at(book, began.into(), now, price);
+            if !equity.is_finite() || equity < -0.5 {
+                return None;
+            }
             let then = Start { at: began - 1, equity };
-            if whole { (with(then), then, WORKED_OUT) } else { (with(then).max(with(first)), first, ROUGH) }
+            if whole {
+                (with(then), then, WORKED_OUT)
+            } else {
+                let (a, b) = (with(then), with(first));
+                ((a.0.max(b.0), a.1.max(b.1)), first, ROUGH)
+            }
         }
     };
-    (value.is_finite() && value > 0.0).then_some((value, keep, how))
+    let rough = steps.iter().any(|s| s.time > keep.at && !s.whole);
+    (money.is_finite() && money > 0.0 && share.is_finite()).then_some(Began { money, share, keep, how, rough })
 }
 
 /// The account when everything about it was last explained. The next change is measured from here.
@@ -198,9 +345,17 @@ pub struct Mark {
     pub ticket: i64,
     /// Unix seconds.
     pub at: i64,
-    /// Changes the broker's history never explained: when, and how much.
+    /// Changes the broker's history never explained.
     #[serde(default)]
-    pub unlisted: Vec<(i64, f64)>,
+    pub unlisted: Vec<Unlisted>,
+}
+
+/// When the balance changed, by how much, and what the account stood at just before.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Unlisted {
+    pub at: i64,
+    pub amount: f64,
+    pub before: f64,
 }
 
 /// What came of comparing the account with its history.
@@ -212,6 +367,8 @@ pub struct Explained {
     pub new: Vec<MoneyMove>,
     /// A change taken on the safe side just now, because the history never showed it.
     pub taken: Option<f64>,
+    /// What the account stood at before those the history never listed, by their ticket.
+    pub befores: BTreeMap<i64, f64>,
 }
 
 /// Smaller than this is rounding, or a swap on its way.
@@ -219,20 +376,25 @@ pub fn unexplained(worth: f64, by: f64) -> bool {
     by.abs() > (worth.abs() * 0.0005).max(0.5)
 }
 
-fn unlisted_move((at, amount): (i64, f64)) -> MoneyMove {
-    // On the safe side: more than the trades explain is money put in, less is a loss.
-    MoneyMove { ticket: 0, time: at, amount, kind: if amount > 0.0 { MoneyKind::Deposit } else { MoneyKind::Cost } }
+impl Unlisted {
+    fn as_move(self) -> MoneyMove {
+        // On the safe side: more than the trades explain is money put in, less is a loss. The broker gives no ticket below zero.
+        MoneyMove { ticket: -self.at, time: self.at, amount: self.amount, kind: if self.amount > 0.0 { MoneyKind::Deposit } else { MoneyKind::Cost } }
+    }
 }
 
 /// Whether the history explains what the account is worth now. Err: by how much it does not. `long`: it has been asked for
-/// long enough, and the change came at this second; what is left is then taken on the safe side.
-pub fn explain(mark: Option<Mark>, snap: &AccountSnapshot, deals: &[Deal], listed: &[MoneyMove], now: i64, long: Option<i64>) -> Result<Explained, f64> {
+/// long enough, and this is when the change came and what the account stood at before; what is left is then taken on the
+/// safe side.
+pub fn explain(mark: Option<Mark>, snap: &AccountSnapshot, deals: &[Deal], listed: &[MoneyMove], now: i64, long: Option<(i64, Option<f64>)>) -> Result<Explained, f64> {
+    let listed = &reversals(listed)[..];
     let newest = deals.iter().map(|d| d.ticket).chain(listed.iter().map(|m| m.ticket)).max().unwrap_or(0);
     let first = mark.is_none();
     let (balance, worth) = (snap.balance, snap.effective_balance());
     let mut mark = mark.unwrap_or(Mark { balance, worth, ticket: newest, at: now, unlisted: vec![] });
     let mut new: Vec<MoneyMove> = listed.iter().filter(|m| m.ticket > mark.ticket).cloned().collect();
     let mut taken = None;
+    let mut befores = BTreeMap::new();
     if !first {
         let paid = |credit: bool| new.iter().filter(|m| credit || m.kind != MoneyKind::Credit).map(|m| m.amount).sum::<f64>();
         let traded = deals.iter().filter(|d| d.ticket > mark.ticket).map(Deal::net).sum::<f64>();
@@ -243,13 +405,15 @@ pub fn explain(mark: Option<Mark>, snap: &AccountSnapshot, deals: &[Deal], liste
         let rest = if rests.iter().any(|r| !unexplained(worth, *r)) { 0.0 } else { rest };
         if unexplained(worth, rest) {
             // One from before that is listed now after all.
-            if let Some(i) = mark.unlisted.iter().position(|(_, was)| !unexplained(worth, rest + was)) {
-                let mut undone = unlisted_move(mark.unlisted.remove(i));
-                undone.amount = -undone.amount;
+            if let Some(i) = mark.unlisted.iter().position(|was| !unexplained(worth, rest + was.amount)) {
+                let was = mark.unlisted.remove(i);
+                let undone = MoneyMove { ticket: i64::MIN + was.at, amount: -was.amount, ..was.as_move() };
+                befores.insert(undone.ticket, was.before + was.amount);
                 new.push(undone);
-            } else if let Some(at) = long {
-                mark.unlisted.push((at, rest));
-                new.push(unlisted_move((at, rest)));
+            } else if let Some((at, before)) = long {
+                let was = Unlisted { at, amount: rest, before: before.unwrap_or(snap.equity - rest) };
+                mark.unlisted.push(was);
+                new.push(was.as_move());
                 taken = Some(rest);
             } else {
                 return Err(rest);
@@ -258,9 +422,10 @@ pub fn explain(mark: Option<Mark>, snap: &AccountSnapshot, deals: &[Deal], liste
     }
     new.retain(|m| m.kind != MoneyKind::Cost);
     (mark.balance, mark.worth, mark.ticket, mark.at) = (balance, worth, mark.ticket.max(newest), now);
-    mark.unlisted.retain(|(at, _)| now - at < 14 * 86_400);
-    let moves = listed.iter().cloned().chain(mark.unlisted.iter().copied().map(unlisted_move)).collect();
-    Ok(Explained { mark, moves, new, taken })
+    mark.unlisted.retain(|u| now - u.at < 14 * 86_400);
+    befores.extend(mark.unlisted.iter().map(|u| (-u.at, u.before)));
+    let moves = listed.iter().cloned().chain(mark.unlisted.iter().map(|u| u.as_move())).collect();
+    Ok(Explained { mark, moves, new, taken, befores })
 }
 
 /// When `reset`'s day that holds `now` (seconds) began.
@@ -295,14 +460,29 @@ pub fn move_guard(days: &mut talyon_propguard::GuardDays, reset: talyon_propguar
     whole
 }
 
+/// What is said when the balance changed and the history never showed why. Changing a rule waits a day once the rule is a
+/// day old, and that is said too: it must not sound like a way out at once.
+pub fn unlisted_words(by: f64, balance: f64, currency: &str) -> String {
+    let saw = format!("Your balance went from {:.2} to {balance:.2} {currency} with no trade, deposit or withdrawal in your broker's history for the difference.", balance - by);
+    let then = if by > 0.0 {
+        "It is treated as a deposit, so it is not counted as profit."
+    } else {
+        "It is counted as a loss, in case it was one. If you took the money out, your loss rules may stop you when they should not."
+    };
+    format!("{saw} {then} If your broker lists it later, this is put right by itself. You can change a rule under Rules; a change to a rule more than a day old starts 24 hours later.")
+}
+
 /// How the day's start is known, in words, for beside the figure.
-pub fn start_words(how: Option<&str>, moves: &[MoneyMove], began: i64, currency: &str) -> String {
+pub fn start_words(how: Option<&str>, rough: bool, moves: &[MoneyMove], began: i64, currency: &str) -> String {
     let mut said = match how {
         Some(SEEN) => vec![],
         Some(ROUGH) => vec!["worked out, and set high because the price at midnight couldn't be read".to_string()],
         Some(_) => vec!["worked out from today's closed trades".into()],
         None => vec!["first seen part-way through today; closed trades haven't come in".into()],
     };
+    if rough {
+        said.push("the percentage from before money moved is worked out, on the safe side".into());
+    }
     for (kind, came, went) in [(MoneyKind::Deposit, "a deposit", "a withdrawal"), (MoneyKind::Credit, "broker credit", "credit taken back")] {
         let today = || moves.iter().filter(move |m| m.kind == kind && m.time >= began).map(|m| m.amount);
         let (came_in, went_out) = (today().filter(|v| *v > 0.0).sum::<f64>(), -today().filter(|v| *v < 0.0).sum::<f64>());
@@ -417,7 +597,9 @@ mod tests {
         let lost = [deal(1, B + 5, Side::Buy, DealEntry::In, 0.1, 2_000.0, 0.0), deal(1, B + 60, Side::Sell, DealEntry::Out, 0.1, 1_990.0, -400.0)];
         let day = |balance: f64, moves: &[MoneyMove], first: Start, how: Option<&str>| {
             let s = snap(balance, vec![]);
-            start_of(Book { snap: &s, deals: &lost, moves }, B, NOW, first, how, |_| None).unwrap()
+            let book = Book { snap: &s, deals: &lost, moves };
+            let b = start_of(book, B, NOW, first, how, &steps_of(book, NOW, |_| None, |_, _| None), |_| None).unwrap();
+            (b.money, b.keep, b.how)
         };
         let none = Start { at: NOW, equity: 1.0 };
         let seen = Start { at: B + 1, equity: 10_000.0 };
@@ -444,6 +626,91 @@ mod tests {
         assert_eq!(day(9_600.0, &[moved(B - 5, 500.0, MoneyKind::Deposit)], seen, Some(SEEN)).0, 10_000.0);
     }
 
+    /// The day's percentage as a rule reads it, with every payment worked out from the deals.
+    fn percent(s: &AccountSnapshot, deals: &[Deal], moves: &[MoneyMove], price: Option<f64>) -> (f64, bool) {
+        let moves = reversals(moves);
+        let book = Book { snap: s, deals, moves: &moves };
+        let steps = steps_of(book, NOW, |_| None, |_, _| price);
+        let b = start_of(book, B, NOW, Start { at: NOW, equity: s.equity }, None, &steps, |_| price).unwrap();
+        (((s.equity / b.share - 1.0) * 1e6).round() / 1e4, b.rough)
+    }
+    fn closed(at: i64, profit: f64) -> [Deal; 2] {
+        [deal(at, at - 1, Side::Buy, DealEntry::In, 0.1, 2_000.0, 0.0), deal(at, at, Side::Sell, DealEntry::Out, 0.1, 2_000.0, profit)]
+    }
+
+    #[test]
+    fn a_percentage_is_the_same_just_after_money_moves_and_counts_on_the_new_money_from_then_on() {
+        use MoneyKind::{Credit, Deposit};
+        let down = closed(B + 60, -400.0);
+        // 10,000 at midnight, 400 lost, then money in, out, and credit.
+        for (amount, kind) in [(10_000.0, Deposit), (-5_000.0, Deposit), (-9_600.0 + 0.5, Deposit), (3_000.0, Credit)] {
+            assert_eq!(percent(&snap(9_600.0 + amount, vec![]), &down, &[moved(B + 100, amount, kind)], None), (-4.0, false), "{amount}");
+        }
+        // Up 2%, 10,000 in, then 1% of the new money lost: 1.02 x 0.99.
+        let deals = [closed(B + 60, 200.0), closed(B + 200, -202.0)].concat();
+        assert_eq!(percent(&snap(19_998.0, vec![]), &deals, &[moved(B + 100, 10_000.0, Deposit)], None).0, 0.98);
+        // Two in a day, with a loss between: 0.96 x 0.95, whichever way they are listed.
+        let deals = [closed(B + 60, -400.0), closed(B + 150, -980.0)].concat();
+        let two = [moved(B + 200, -3_620.0, Deposit), moved(B + 100, 10_000.0, Deposit)];
+        assert_eq!(percent(&snap(15_000.0, vec![]), &deals, &two, None).0, -8.8);
+        // Taken all out and put in again later: still 4% down.
+        assert_eq!(percent(&snap(5_000.0, vec![]), &down, &[moved(B + 100, -9_600.0, Deposit), moved(B + 200, 5_000.0, Deposit)], None).0, -4.0);
+        // Two in the same second.
+        assert_eq!(percent(&snap(10_600.0, vec![]), &down, &[moved(B + 100, 500.0, Deposit), MoneyMove { ticket: 9_999_999_999, ..moved(B + 100, 500.0, Deposit) }], None).0, -4.0);
+        // A new account's first money is where it started.
+        assert_eq!(percent(&snap(9_600.0, vec![]), &closed(B + 160, -400.0), &[moved(B + 100, 10_000.0, Deposit)], None).0, -4.0);
+    }
+
+    #[test]
+    fn a_deposit_taken_back_leaves_the_day_as_it_was() {
+        let down = closed(B + 60, -400.0);
+        // As a withdrawal, and as the broker's own correction, which would otherwise read as a fee.
+        for kind in [MoneyKind::Deposit, MoneyKind::Cost] {
+            let moves = [moved(B + 100, 1_000.0, MoneyKind::Deposit), moved(B + 200, -1_000.0, kind)];
+            assert_eq!(percent(&snap(9_600.0, vec![]), &down, &moves, None), (-4.0, false), "{kind:?}");
+        }
+        // A fee of another size is still a loss, and so is a second correction of the same one.
+        let moves = [moved(B + 100, 1_000.0, MoneyKind::Deposit), moved(B + 200, -1_000.0, MoneyKind::Cost), moved(B + 300, -1_000.0, MoneyKind::Cost)];
+        assert_eq!(reversals(&moves).iter().map(|m| m.kind).collect::<Vec<_>>(), [MoneyKind::Deposit, MoneyKind::Deposit, MoneyKind::Cost]);
+        assert_eq!(reversals(&[moved(B, 1_000.0, MoneyKind::Deposit), moved(B + 1, -999.0, MoneyKind::Cost)])[1].kind, MoneyKind::Cost);
+    }
+
+    #[test]
+    fn money_moved_with_a_trade_open_is_measured_with_the_trade_at_its_price_then() {
+        let k = per_price() * 0.1;
+        // Bought today at 2,000 with 10,000; 4% down at 1,960 when the money came; now at 1,980. Sold: the other way round.
+        for (side, sign) in [(Side::Buy, 1.0), (Side::Sell, -1.0)] {
+            let opened = [deal(1, B + 50, side, DealEntry::In, 0.1, 2_000.0, 0.0)];
+            for amount in [9_600.0, -4_800.0] {
+                let s = snap(10_000.0 + amount, vec![position(1, side, 0.1, 2_000.0, B + 50, -20.0 * k)]);
+                let moves = [moved(B + 100, amount, MoneyKind::Deposit)];
+                // 200 of the 400 has come back, on 9,600 + amount.
+                let want = ((0.96 * (1.0 + 200.0 / (9_600.0 + amount)) - 1.0) * 1e6).round() / 1e4;
+                assert_eq!(percent(&s, &opened, &moves, Some(2_000.0 - sign * 40.0)), (want, false), "{side:?} {amount}");
+                // Without that price: said, and never less strict than with it, nor than by amount.
+                let (blind, rough) = percent(&s, &opened, &moves, None);
+                let by_amount = ((s.equity / (10_000.0 + amount) - 1.0) * 1e6).round() / 1e4;
+                assert!(rough && blind <= by_amount, "{side:?} {amount}: {blind} against {by_amount}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_old_peak_is_carried_over_the_money_moved_since() {
+        let day = |d: i64| B - d * DAY_S;
+        let today = B / DAY_S;
+        // 10,000 in, up to 12,000, down to 10,000, then 10,000 more: 16.7% below the peak before and after.
+        let moves = [moved(day(9), 10_000.0, MoneyKind::Deposit), moved(day(3), 10_000.0, MoneyKind::Deposit)];
+        let deals = [closed(day(8), 2_000.0), closed(day(6), -2_000.0)].concat();
+        assert!((highest_close(20_000.0, &deals, &moves, today) - 24_000.0).abs() < 1e-6);
+        // Taken out instead.
+        let moves = [moves[0].clone(), moved(day(3), -5_000.0, MoneyKind::Deposit)];
+        assert!((highest_close(5_000.0, &deals, &moves, today) - 6_000.0).abs() < 1e-6);
+        // Today's high is not a day's end.
+        assert_eq!(highest_close(10_500.0, &closed(B + 9, 500.0), &[moved(day(2), 10_000.0, MoneyKind::Deposit)], today), 10_000.0);
+        assert_eq!(highest_close(10_000.0, &[], &[], today), 0.0);
+    }
+
     #[test]
     fn without_the_price_the_start_that_allows_the_smaller_loss_is_used() {
         // Held over midnight and closed for 100 more than the cash had: the cash says 10,000.
@@ -451,10 +718,10 @@ mod tests {
         let s = snap(10_100.0, vec![]);
         for (first, start) in [(10_250.0, 10_250.0), (9_700.0, 10_000.0)] {
             let first = Start { at: B + 30, equity: first };
-            let got = start_of(Book { snap: &s, deals: &out, moves: &[] }, B, NOW, first, None, |_| None).unwrap();
-            assert_eq!(got, (start, first, ROUGH));
+            let got = start_of(Book { snap: &s, deals: &out, moves: &[] }, B, NOW, first, None, &[], |_| None).unwrap();
+            assert_eq!(got, Began { money: start, share: start, keep: first, how: ROUGH, rough: false });
             // When the price comes after all, it is put right.
-            assert_eq!(start_of(Book { snap: &s, deals: &out, moves: &[] }, B, NOW, first, Some(ROUGH), |_| Some(2_000.0)).unwrap().2, WORKED_OUT);
+            assert_eq!(start_of(Book { snap: &s, deals: &out, moves: &[] }, B, NOW, first, Some(ROUGH), &[], |_| Some(2_000.0)).unwrap().how, WORKED_OUT);
         }
     }
 
@@ -472,9 +739,9 @@ mod tests {
     #[test]
     fn deposits_and_credit_are_said_apart() {
         let moves = [moved(B + 1, 500.0, MoneyKind::Deposit), moved(B + 2, -200.0, MoneyKind::Deposit), moved(B + 3, 50.0, MoneyKind::Credit), moved(B + 4, -3.0, MoneyKind::Cost), moved(B - 1, 9.0, MoneyKind::Deposit)];
-        assert_eq!(start_words(Some(SEEN), &moves, B, "USD"), "a deposit of 500.00 USD today isn't counted as profit; a withdrawal of 200.00 USD today isn't counted as a loss; broker credit of 50.00 USD today isn't counted as profit");
-        assert_eq!(start_words(Some(WORKED_OUT), &[], B, "USD"), "worked out from today's closed trades");
-        assert_eq!(start_words(Some(SEEN), &[], B, "USD"), "");
-        assert!(start_words(Some(ROUGH), &[], B, "USD").starts_with("worked out"));
+        assert_eq!(start_words(Some(SEEN), false, &moves, B, "USD"), "a deposit of 500.00 USD today isn't counted as profit; a withdrawal of 200.00 USD today isn't counted as a loss; broker credit of 50.00 USD today isn't counted as profit");
+        assert_eq!(start_words(Some(WORKED_OUT), false, &[], B, "USD"), "worked out from today's closed trades");
+        assert_eq!(start_words(Some(SEEN), false, &[], B, "USD"), "");
+        assert!(start_words(Some(ROUGH), false, &[], B, "USD").starts_with("worked out"));
     }
 }

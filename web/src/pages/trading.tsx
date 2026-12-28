@@ -38,7 +38,7 @@ import {
 } from "../trading/intent";
 import { mergedTrades } from "../trading/groups";
 import { MergedTrades } from "../trading/MergedTrades";
-import { UnfinishedOrders } from "../trading/UnfinishedOrders";
+import { BalanceWarning, UnfinishedOrders } from "../trading/UnfinishedOrders";
 import { ConnectCard } from "../components/ConnectCard";
 import { ModularGuardianPanel } from "../trading/ModularDeskPanels";
 import { PageTitle } from "../app/PageTitle";
@@ -207,6 +207,7 @@ function TradingWorkspace({
         <ConnectCard words={SECTION_NEEDS[tab]} />
       ) : (
         <>
+          {state && <BalanceWarning api={api} words={state.warning} refresh={refresh} />}
           {state && <UnfinishedOrders api={api} orders={state.unfinished} refresh={refresh} />}
           {book && state && (
             <dl className="trading-metrics">

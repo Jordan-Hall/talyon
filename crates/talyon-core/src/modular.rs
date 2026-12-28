@@ -20,7 +20,11 @@ pub struct ModularState {
     pub exec_samples: Mutex<VecDeque<talyon_exec_audit::ExecutionSample>>,
     /// Fills of waiting orders, stops and targets. They stay on this device.
     pub planned_fills: Mutex<VecDeque<talyon_exec_audit::PlannedFill>>,
+    /// The highest equity, moved by amount when money is paid in or out: what the Account Guardian measures from.
     pub peak_equity: Mutex<f64>,
+    /// The same, moved by share: what the trader's own rule about falling from the peak measures from.
+    rule_peak: Mutex<f64>,
+    rule_peak_saved: Mutex<(f64, i64)>,
     /// The peak last written to the ledger and when (ms). A new high on every tick of a
     /// rising account wrote SQLite on every pass; the live value above stays exact.
     peak_saved: Mutex<(f64, i64)>,
@@ -35,6 +39,34 @@ const PEAK_SAVE_EVERY_MS: i64 = 30_000;
 /// ...or at once when the high is this far (as a fraction) above what was saved.
 const PEAK_SAVE_STEP: f64 = 0.001;
 
+const PEAK: &str = "modular_peak_equity";
+/// New in 1.3.9. Before it the trader's rule had the higher of "rule_equity_peak" and the one above.
+pub(crate) const RULE_PEAK: &str = "rule_peak";
+
+/// Raise `live` to `equity` if higher, saving it when it moved enough or the last save is old. Returns the live peak.
+fn raise(live: &Mutex<f64>, saved: &Mutex<(f64, i64)>, ledger: &Ledger, key: &str, equity: f64, now: i64) -> f64 {
+    let mut p = live.lock().unwrap();
+    if equity.is_finite() && equity > *p {
+        *p = equity;
+        let mut saved = saved.lock().unwrap();
+        let due = now.saturating_sub(saved.1) >= PEAK_SAVE_EVERY_MS || now < saved.1;
+        if (due || equity > saved.0 * (1.0 + PEAK_SAVE_STEP)) && ledger.kv_set(key, &equity.to_string()).is_ok() {
+            *saved = (equity, now.min(crate::engine::now_ms()));
+        }
+    }
+    *p
+}
+
+fn set_peak(live: &Mutex<f64>, saved: &Mutex<(f64, i64)>, ledger: &Ledger, key: &str, to: f64) {
+    let mut p = live.lock().unwrap();
+    if to != *p {
+        *p = to;
+        if ledger.kv_set(key, &if to > 0.0 { to.to_string() } else { String::new() }).is_ok() {
+            *saved.lock().unwrap() = (to, crate::engine::now_ms());
+        }
+    }
+}
+
 impl ModularState {
     /// Raise the live peak to [equity] if higher, saving it to the ledger only when it moved
     /// enough or the last save is old. Returns the live peak.
@@ -47,30 +79,32 @@ impl ModularState {
         if held {
             return self.peak_seen();
         }
-        let mut p = self.peak_equity.lock().unwrap();
-        if equity.is_finite() && equity > *p {
-            *p = equity;
-            let mut saved = self.peak_saved.lock().unwrap();
-            let due = now - saved.1 >= PEAK_SAVE_EVERY_MS || now < saved.1;
-            if (due || equity > saved.0 * (1.0 + PEAK_SAVE_STEP))
-                && ledger
-                    .kv_set("modular_peak_equity", &equity.to_string())
-                    .is_ok()
-            {
-                *saved = (equity, now);
-            }
-        }
-        *p
+        raise(&self.rule_peak, &self.rule_peak_saved, ledger, RULE_PEAK, equity, now);
+        raise(&self.peak_equity, &self.peak_saved, ledger, PEAK, equity, now)
     }
 
     /// The highest seen, with what is held back.
     pub fn peak_seen(&self) -> f64 {
-        let held = self.peak_held.lock().unwrap().iter().flatten().fold(0.0, |a: f64, h| a.max(h.1));
-        held.max(*self.peak_equity.lock().unwrap())
+        self.held_high().max(*self.peak_equity.lock().unwrap())
     }
 
-    pub(crate) fn peak_is_held(&self) -> bool {
-        self.peak_held.lock().unwrap().is_some()
+    pub(crate) fn rule_peak_seen(&self) -> f64 {
+        self.held_high().max(*self.rule_peak.lock().unwrap())
+    }
+
+    fn held_high(&self) -> f64 {
+        self.peak_held.lock().unwrap().iter().flatten().fold(0.0, |a: f64, h| a.max(h.1))
+    }
+
+    /// A peak out of the broker's history, for the trader's own rule.
+    pub(crate) fn rule_peak_from_history(&self, ledger: &Ledger, equity: f64) {
+        raise(&self.rule_peak, &self.rule_peak_saved, ledger, RULE_PEAK, equity, i64::MAX);
+    }
+
+    pub(crate) fn forget_peaks(&self, ledger: &Ledger) {
+        *self.peak_held.lock().unwrap() = None;
+        set_peak(&self.peak_equity, &self.peak_saved, ledger, PEAK, 0.0);
+        set_peak(&self.rule_peak, &self.rule_peak_saved, ledger, RULE_PEAK, 0.0);
     }
 
     /// Hold back new highs from `at` (seconds). `jump`: the money changed just now, so what follows is kept apart.
@@ -82,18 +116,17 @@ impl ModularState {
         }
     }
 
-    /// All is explained: the peak moves by `moved`, and each high held back by what was paid in after it began.
-    pub(crate) fn release_peak(&self, ledger: &Ledger, moved: f64, after: impl Fn(i64) -> f64) {
+    /// All is explained. Each peak is carried over the money moved, and so is every high held back, by what was paid after
+    /// it began. The two functions answer for a value and the second after which payments count for it (none: all).
+    pub(crate) fn release_peak(&self, ledger: &Ledger, by_amount: impl Fn(f64, Option<i64>) -> f64, by_share: impl Fn(f64, Option<i64>) -> f64) {
         let held = self.peak_held.lock().unwrap().take().unwrap_or_default();
-        let mut p = self.peak_equity.lock().unwrap();
-        let old = if *p > 0.0 { *p + moved } else { 0.0 };
-        let new = held.into_iter().map(|(at, high)| high + after(at)).fold(old, f64::max).max(0.0);
-        if new != *p {
-            *p = new;
-            if ledger.kv_set("modular_peak_equity", &new.to_string()).is_ok() {
-                *self.peak_saved.lock().unwrap() = (new, crate::engine::now_ms());
-            }
-        }
+        let carried = |old: f64, over: &dyn Fn(f64, Option<i64>) -> f64| {
+            let old = if old > 0.0 { over(old, None) } else { 0.0 };
+            held.iter().map(|(at, high)| over(*high, Some(*at))).fold(old, f64::max).max(0.0)
+        };
+        let (peak, rule) = (*self.peak_equity.lock().unwrap(), *self.rule_peak.lock().unwrap());
+        set_peak(&self.peak_equity, &self.peak_saved, ledger, PEAK, carried(peak, &by_amount));
+        set_peak(&self.rule_peak, &self.rule_peak_saved, ledger, RULE_PEAK, carried(rule, &by_share));
     }
 
     pub fn load(ledger: &Ledger) -> Self {
@@ -127,13 +160,9 @@ impl ModularState {
             .flatten()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
-        let peak_equity = ledger
-            .kv_get("modular_peak_equity")
-            .ok()
-            .flatten()
-            .and_then(|s| s.parse::<f64>().ok())
-            .filter(|v| v.is_finite() && *v > 0.0)
-            .unwrap_or(0.0);
+        let peak = |key: &str| ledger.kv_get(key).ok().flatten().and_then(|s| s.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0);
+        let peak_equity = peak(PEAK).unwrap_or(0.0);
+        let rule_peak = peak(RULE_PEAK).unwrap_or_else(|| peak("rule_equity_peak").unwrap_or(0.0).max(peak_equity));
         Self {
             oco_groups: Mutex::new(oco_groups),
             pending_guards: Mutex::new(pending_guards),
@@ -143,6 +172,8 @@ impl ModularState {
             exec_samples: Mutex::new(exec_samples),
             planned_fills: Mutex::new(planned_fills),
             peak_equity: Mutex::new(peak_equity),
+            rule_peak: Mutex::new(rule_peak),
+            rule_peak_saved: Mutex::new((rule_peak, 0)),
             peak_saved: Mutex::new((peak_equity, 0)),
             peak_held: Mutex::new(None),
             alert_m15_cache: Mutex::new(HashMap::new()),

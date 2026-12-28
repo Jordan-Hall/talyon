@@ -114,6 +114,8 @@ export const stateDecoder = object({
   /** Trades the owner merged into one, as lists of tickets. */
   trade_groups: withDefault(array(array(coreIdentifier)), []),
   unfinished: withDefault(array(unfinishedDecoder), []),
+  /** The browser's own engine: a change in the balance taken on the safe side. The phone and desktop engines send theirs as a notice. */
+  warning: withDefault(str, ""),
   specs: dictionary(specDecoder),
   quotes: dictionary(quoteDecoder),
   engine: withDefault(engineDecoder, {

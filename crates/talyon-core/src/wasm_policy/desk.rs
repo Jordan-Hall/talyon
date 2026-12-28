@@ -6,7 +6,7 @@
 //! through: a rule that cannot be checked must not look as if it passed.
 use crate::{
     broker_words, clarify, day_worth, entry_preflight as preflight,
-    model::{AccountSnapshot, BrokerCommand, Deal, MoneyMove, Side},
+    model::{AccountSnapshot, BrokerCommand, Deal, MoneyKind, MoneyMove, Side},
     rule_facts::{self, Counts, RuleLine},
     rulebook::{self, Action, Book, Event, Facts, Metric, Progress, Rule},
     rules_english,
@@ -94,6 +94,9 @@ struct Desk {
     /// What the browser remembers of the firm's days (`GuardDays` keeps it).
     #[serde(default)]
     guard_days: Option<talyon_propguard::GuardDays>,
+    /// The peak by amount, which the Guardian measures from. Absent: the one in `counts`.
+    #[serde(default)]
+    guard_peak: Option<f64>,
 }
 
 /// A day's or week's start as this browser first saw it.
@@ -118,11 +121,21 @@ struct Days {
     week: Option<First>,
     #[serde(default)]
     mark: Option<day_worth::Mark>,
-    /// Since when the history has not explained the balance (ms), and when that changed (seconds).
+    /// Since when the history has not explained the balance (ms).
     #[serde(default)]
-    odd: Option<(i64, i64)>,
+    odd: Option<i64>,
+    /// The changes in the balance seen here: when (seconds), how much, and the equity just before.
+    #[serde(default)]
+    jumps: Vec<(i64, f64, f64)>,
+    /// What the account is known to have stood at before a payment, by its ticket (text: a flattened request takes no
+    /// number for a key).
+    #[serde(default)]
+    befores: HashMap<String, f64>,
+    /// The peak by share, for the trader's own rule, and by amount, for the Guardian.
     #[serde(default)]
     peak: f64,
+    #[serde(default)]
+    peak_money: f64,
     /// The highs since the balance last changed, each with the second it began.
     #[serde(default)]
     highs: Vec<(i64, f64)>,
@@ -137,7 +150,7 @@ struct Days {
 /// balance was. `unexplained` is money the history does not show yet, with nothing else answered.
 fn day_starts(d: Days) -> Value {
     let (now, snap) = (d.now_ms.div_euclid(1000), &d.snapshot);
-    let long = d.odd.filter(|(since, _)| d.now_ms - since >= 2 * 60_000).map(|o| o.1);
+    let long = d.odd.filter(|since| d.now_ms - since >= 2 * 60_000).map(|_| d.jumps.last().map_or((now, None), |j| (j.0, Some(j.2))));
     let known = match day_worth::explain(d.mark, snap, &d.deals, &d.moves, now, long) {
         Ok(known) => known,
         Err(by) => return json!({"unexplained": by}),
@@ -149,23 +162,48 @@ fn day_starts(d: Days) -> Value {
         let prices = &d.prices;
         move |s: &str| prices.iter().find(|p| p.0 == s && p.1 == at).map(|p| p.2)
     };
+    let mut befores: std::collections::BTreeMap<i64, f64> = d.befores.iter().filter_map(|(k, v)| Some((k.parse().ok()?, *v))).collect();
+    befores.extend(&known.befores);
+    let mut jumps = d.jumps;
+    for m in &known.new {
+        let near = if m.kind == MoneyKind::Credit { (m.amount.abs() * 0.05).max(0.011) } else { 0.011 };
+        if !befores.contains_key(&m.ticket) && let Some(i) = jumps.iter().position(|(at, by, _)| (by - m.amount).abs() <= near && (at - m.time).abs() <= 600) {
+            befores.insert(m.ticket, jumps.remove(i).2);
+        }
+    }
+    let steps = day_worth::steps_of(book, now, |m| befores.get(&m.ticket).copied(), |s, at| price(at)(s));
     let mut wanted: Vec<(String, i64)> = vec![];
+    for m in known.moves.iter().filter(|m| m.kind != MoneyKind::Cost && !befores.contains_key(&m.ticket) && (m.time >= week || known.new.iter().any(|n| n.ticket == m.ticket))) {
+        wanted.extend(day_worth::wanted(book, m).into_iter().map(|s| (s, day_worth::minute_of(m.time))));
+    }
     let mut start = |began: i64, first: Option<First>| {
         let seen = first.is_some_and(|f| f.seen);
         if !seen {
             wanted.extend(day_worth::wanted(book, began).into_iter().map(|s| (s, began)));
         }
         let first = first.map_or(day_worth::Start { at: now, equity: snap.equity }, |f| day_worth::Start { at: f.at, equity: f.equity });
-        day_worth::start_of(book, began, now, first, seen.then_some(day_worth::SEEN), price(began)).map_or(snap.equity, |s| s.0)
+        day_worth::start_of(book, began, now, first, seen.then_some(day_worth::SEEN), &steps, price(began)).map_or((snap.equity, snap.equity), |s| (s.money, s.share))
     };
-    let (day_start, week_start) = (start(day, d.day), start(week, d.week));
-    let moved = |after: i64| known.new.iter().filter(|m| m.time > after).map(|m| m.amount).sum::<f64>();
-    let old = if d.peak > 0.0 { d.peak + moved(i64::MIN) } else { 0.0 };
-    let peak = d.highs.iter().map(|(at, high)| high + moved(at + 60)).fold(old.max(snap.equity), f64::max);
+    let ((day_money, day_start), (_, week_start)) = (start(day, d.day), start(week, d.week));
+    let mut fresh: Vec<day_worth::Step> = known.new.iter()
+        .filter_map(|m| steps.iter().find(|s| s.ticket == m.ticket).cloned().or_else(|| befores.get(&m.ticket).map(|b| day_worth::Step { ticket: m.ticket, time: m.time, amount: m.amount, before: *b, whole: true })))
+        .collect();
+    fresh.sort_by_key(|s| (s.time, s.ticket));
+    let by_amount = |v: f64, after: i64| v + known.new.iter().filter(|m| m.time > after).map(|m| m.amount).sum::<f64>();
+    let by_share = |v: f64, after: i64| day_worth::by_share(v, &fresh, after);
+    let carried = |old: f64, over: &dyn Fn(f64, i64) -> f64| {
+        let old = if old > 0.0 { over(old, i64::MIN) } else { 0.0 };
+        d.highs.iter().map(|(at, high)| over(*high, at + 60)).fold(old.max(snap.equity), f64::max)
+    };
+    let (peak, peak_money) = (carried(d.peak, &by_share), carried(if d.peak_money > 0.0 { d.peak_money } else { d.peak }, &by_amount));
+    befores.extend(steps.iter().filter(|s| s.whole).map(|s| (s.ticket, s.before)));
+    while befores.len() > 100 {
+        befores.pop_first();
+    }
     let guard_days = d.guard.map(|(mut days, reset)| {
         let began = day_worth::guard_day_began(reset, now);
         let unseen = !(days.day == reset.day(now) && days.reset == reset) && now - began > 120;
-        days.see(reset, now, snap.effective_balance(), snap.equity, day_start);
+        days.see(reset, now, snap.effective_balance(), snap.equity, day_money);
         if unseen {
             wanted.extend(day_worth::wanted(book, began).into_iter().map(|s| (s, began)));
         }
@@ -173,7 +211,8 @@ fn day_starts(d: Days) -> Value {
         days
     });
     json!({
-        "day_start": day_start, "week_start": week_start, "peak": peak, "mark": known.mark, "taken": known.taken,
+        "day_start": day_start, "week_start": week_start, "peak": peak, "peak_money": peak_money, "mark": known.mark, "befores": befores,
+        "warning": known.taken.map(|by| day_worth::unlisted_words(by, snap.balance, &snap.currency)),
         "guard_days": guard_days, "wanted": wanted,
     })
 }
@@ -476,7 +515,7 @@ impl Desk {
             } else {
                 s.equity
             },
-            high_water_mark: self.counts.peak.max(s.equity).max(s.balance),
+            high_water_mark: self.guard_peak.unwrap_or(self.counts.peak).max(s.equity).max(s.balance),
             open_risk_cash: self.reserved(),
             utc_hour: (self.now_ms.div_euclid(3_600_000)).rem_euclid(24) as u8,
             nearest_news_abs_secs: self

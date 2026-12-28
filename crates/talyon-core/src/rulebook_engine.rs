@@ -224,7 +224,8 @@ impl Engine {
         }
     }
 
-    /// Equity when this week (Monday, UTC) was first seen, and the highest equity seen.
+    /// What this week (from Monday, UTC) and a fall from the peak are measured against, both carried by share over money
+    /// paid in or out: see `day_worth`.
     fn week_start_and_peak(&self, equity: f64, record: bool) -> (f64, f64) {
         // 1 Jan 1970 was a Thursday: +3 puts the week boundary on Monday.
         let week_key = format!("rule_week_start:{}", (day_now() + 3) / 7);
@@ -234,12 +235,9 @@ impl Engine {
             }
             equity
         });
+        let start = self.kv_num(&format!("week_share_start:{}", (day_now() + 3) / 7)).filter(|v| *v > 0.0).unwrap_or(start);
         // Seen on every read of the account, not only when an order was placed.
-        let peak = self.kv_num("rule_equity_peak").unwrap_or(0.0).max(self.modular.peak_seen());
-        if record && equity > peak && !self.modular.peak_is_held() {
-            let _ = self.ledger.kv_set("rule_equity_peak", &equity.to_string());
-        }
-        (start, peak.max(equity))
+        (start, self.modular.rule_peak_seen().max(equity))
     }
 
     /// Minutes to or since the nearest high-impact (red-folder) release that moves [symbol]; None with nothing in the calendar.
@@ -269,9 +267,10 @@ impl Engine {
     ) -> Facts {
         let now = now_ms();
         let day_start = if record {
-            self.day_start_equity(snap.equity)
+            self.day_share_start(snap.equity)
         } else {
-            self.kv_num(&format!("day_start_equity:{}", day_now()))
+            self.kv_num(&format!("day_share_start:{}", day_now())).filter(|v| *v > 0.0)
+                .or_else(|| self.kv_num(&format!("day_start_equity:{}", day_now())))
                 .unwrap_or(snap.equity)
         };
         let (week_start, peak) = self.week_start_and_peak(snap.equity, record);

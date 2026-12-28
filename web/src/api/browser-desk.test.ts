@@ -63,11 +63,11 @@ describe("where the day started", () => {
   const status = async (t: ReturnType<typeof setUp>) => JSON.stringify(await t.desk.request("/core/rulebook/status", any, "POST", { symbol: "XAUUSD", side: "buy", lots: 0.1, sl: 2590 }));
 
   it("does not take a deposit for profit, however often it is looked at", async () => {
-    // 400 lost, then 1,000 paid in: down 400 of 11,000, which is 3.6%.
+    // 400 lost of 10,000, then 1,000 paid in: 4% down before it, and after.
     const deals = [row(1, 0, 0, 0, today + 10), row(2, 1, 1, -400, today + 20), row(3, 2, 0, 1_000, today + 30)];
     const t = setUp({ rulebook: rule(-3), deals });
     t.account.balance = 10_600;
-    for (let i = 0; i < 2; i++) expect((await refusal(t.desk.request("/core/one-click", any, "POST", buy()))).detail).toMatch(/the day is down 3\.6%/);
+    for (let i = 0; i < 2; i++) expect((await refusal(t.desk.request("/core/one-click", any, "POST", buy()))).detail).toMatch(/the day is down 4\.0%/);
     expect(t.sent).toHaveLength(0);
   });
 
@@ -79,12 +79,13 @@ describe("where the day started", () => {
     expect(peak()).toBe(10_000);
     for (const [ticket, amount, open] of [[2, 5_000, true], [3, -2_000, false]] as const) {
       deals.push(row(ticket, 2, 0, amount, Math.floor(Date.now() / 1000)));
-      const before = peak();
+      const before = [peak(), t.account.balance];
       t.account.balance += amount;
       if (open) await t.desk.request("/core/state", any, "GET"); else t.desk = t.make();
       await vi.advanceTimersByTimeAsync(20_000);
       await status(t); await status(t);
-      expect(peak()).toBe(before + amount);
+      // As far below it, in percent, as before.
+      expect(peak() / t.account.balance).toBeCloseTo(before[0] / before[1], 9);
     }
   });
 
@@ -96,7 +97,12 @@ describe("where the day started", () => {
     await vi.advanceTimersByTimeAsync(121_000);
     await status(t);
     // Not known to be a withdrawal, so it is a loss.
-    expect(JSON.parse(localStorage.getItem("desk")!)).toMatchObject({ peak: 10_000, mark: { unlisted: [[expect.any(Number), -1_000]] } });
+    expect(JSON.parse(localStorage.getItem("desk")!)).toMatchObject({ peak: 10_000, mark: { unlisted: [{ amount: -1_000, before: 10_000 }] } });
+    // It says what it saw and what can be done, until it is read.
+    const said = async () => (await t.desk.request("/core/state", any, "GET") as any).warning;
+    expect(await said()).toMatch(/went from 10000\.00 to 9000\.00 USD with no trade.*counted as a loss.*change a rule under Rules.*24 hours later/);
+    await t.desk.request("/core/warning/read", any, "POST", {});
+    expect(await said()).toBe("");
   });
 
   it("closes a trade when the history cannot be read, and opens none", async () => {
