@@ -23,4 +23,11 @@ public sealed class UnfinishedOrderTests
         Assert.Equal("Still not finished. No money.", UnfinishedOrder.Came(JsonNode.Parse("""{"ok":false,"stopped":"No money."}""")));
         Assert.Equal("Still not finished. Its partial closes are not set.", UnfinishedOrder.Came(JsonNode.Parse("""{"ok":false,"stopped":null,"missing":["Its partial closes are not set"]}""")));
     }
+
+    [Fact]
+    public void APercentageIsMeasuredFromTheStartCarriedOverMoneyPaidIn()
+    {
+        Assert.Equal(20_500, EngineSnapshot.Parse("""{"login":7,"today":{"start_equity":20000,"share_start":20500}}""")!.Today!.ForPercent);
+        Assert.Equal(20_000, EngineSnapshot.Parse("""{"login":7,"today":{"start_equity":20000}}""")!.Today!.ForPercent);
+    }
 }

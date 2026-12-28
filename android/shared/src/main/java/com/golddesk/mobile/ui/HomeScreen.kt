@@ -427,13 +427,13 @@ private fun RiskGuardCard(state: CoreState, onClick: () -> Unit) {
         if (t.lossLimitPct <= 0) {
             Hint("Off. Set a daily loss limit in Settings, under Protections, and trading stops for the day when it is reached.")
         } else {
-            val g = LossGuard.guard(HomeWords.todayChange(state), state.equity, t.lossLimitPct)
+            val g = LossGuard.guard(HomeWords.limitChange(state), state.equity, t.lossLimitPct)
             val f = g?.usedPct ?: 0f
-            if (g != null) Text(HomeWords.lossLimitLine(g.used, g.limit, state.currency), style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("today-loss-limit"))
+            if (g != null) Text(if (t.moneyMoved) HomeWords.lossPercentLine(g, t.lossLimitPct) else HomeWords.lossLimitLine(g.used, g.limit, state.currency), style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("today-loss-limit"))
             Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp)).background(scheme.surfaceVariant)) {
                 Box(Modifier.fillMaxWidth(f).fillMaxHeight().clip(RoundedCornerShape(8.dp)).background(if (f >= 1f) LossRed else if (f >= 0.7f) WarnAmber else ProfitGreen))
             }
-            Hint(HomeWords.guardRule(g, t.lossLimitAll, t.lossLimitPct, state.currency))
+            Hint(HomeWords.guardRule(g, t.lossLimitAll, t.lossLimitPct, state.currency, t.moneyMoved))
         }
         HomeWords.lossesLine(t.losses, t.lossStreak)?.let { Hint(it) }
     }

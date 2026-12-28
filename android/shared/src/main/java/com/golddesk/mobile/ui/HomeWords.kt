@@ -26,6 +26,13 @@ object HomeWords {
     fun todayChange(state: CoreState): Double? =
         (state.today?.startEquity?.takeIf { it > 0 } ?: state.dailyTarget?.startEquity?.takeIf { it > 0 })?.let { state.equity - it }
 
+    /** The same for a limit in percent, which is carried over money paid in or out. */
+    fun limitChange(state: CoreState): Double? = state.today?.takeIf { it.moneyMoved }?.let { state.equity - it.forPercent } ?: todayChange(state)
+
+    /** How far down the day is against a limit, in percent: said when money moved today, as an amount would then not be what was lost. */
+    fun lossPercentLine(g: LossGuard.Guard, limitPct: Double): String =
+        String.format(java.util.Locale.UK, "Today's loss limit: down %.1f%% of %s%%", g.used / g.limit * limitPct, if (limitPct % 1.0 == 0.0) limitPct.toInt().toString() else String.format(java.util.Locale.UK, "%.1f", limitPct))
+
     /**
      * The change since the oldest earlier day the engine kept, with that day's
      * start: equity now against that day's close. Null until there is one.
@@ -54,12 +61,13 @@ object HomeWords {
     }
 
     /** What the loss limit does and when it starts again, or that it has been reached. */
-    fun guardRule(g: LossGuard.Guard?, all: Boolean, limitPct: Double, currency: String): String {
+    fun guardRule(g: LossGuard.Guard?, all: Boolean, limitPct: Double, currency: String, moneyMoved: Boolean = false): String {
         val what = if (all) "trades" else "copied and strategy trades"
         val pct = (if (limitPct % 1.0 == 0.0) limitPct.toInt().toString() else String.format(java.util.Locale.UK, "%.1f", limitPct)) + "%"
         return when {
             g == null -> "New $what stop for the day once it is down $pct. Starts again at 00:00 UTC."
             g.usedPct >= 1f -> "Reached. No new $what until 00:00 UTC."
+            moneyMoved -> "New $what stop for the day once it is down $pct. Starts again at 00:00 UTC."
             else -> "New $what stop for the day at ${Money.format(-g.limit, currency)}. Starts again at 00:00 UTC."
         }
     }

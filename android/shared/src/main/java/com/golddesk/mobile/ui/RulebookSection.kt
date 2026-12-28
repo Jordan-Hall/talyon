@@ -37,7 +37,7 @@ internal fun RulebookSection(session: com.golddesk.mobile.data.CoreSession, onEr
     unread?.let { androidx.compose.material3.Text(it, color = WarnAmber, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium) }
     val view = book ?: run { if (paper && unread == null) Hint("Reading this account's rules…"); return }
     val lossPct = state?.today?.lossLimitPct ?: 0.0
-    RulebookCard(view, LossGuard.guard(state?.let { HomeWords.todayChange(it) }, state?.equity ?: 0.0, lossPct), lossPct > 0, nowMs, busy,
+    RulebookCard(view, LossGuard.guard(state?.let { HomeWords.limitChange(it) }, state?.equity ?: 0.0, lossPct), lossPct > 0, nowMs, busy,
         onRemove = { id -> busy = true; scope.launch {
             // The wait is worded from now, not from the last refresh: "24 h 1 min" otherwise.
             try { book = session.client.removeRule(id); nowMs = System.currentTimeMillis(); onInfo("Done") }

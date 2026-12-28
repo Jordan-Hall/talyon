@@ -7,6 +7,7 @@ namespace Kedge.Desktop.Windows.Core;
 public static class GuardianWords
 {
     public const string NoLimit = "No limit set";
+    public const string Moves = "Money paid in or out moves these limits by the same amount, because most firms measure from a fixed balance. Your own percentage rules keep their percentage instead.";
     public const string StartHelp = "The balance the firm gave you, not today’s. The limits are worked out from it.";
 
     /// <summary>"40.0%, £600.00 left", or that there is no such limit: then the engine sends no amount.</summary>

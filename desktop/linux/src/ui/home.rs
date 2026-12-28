@@ -289,13 +289,13 @@ fn standing() -> gtk::Box {
             .today
             .as_ref()
             .filter(|t| t.start_equity > 0.0)
-            .map(|t| (s.equity - t.start_equity, t.start_equity));
+            .map(|t| (s.equity - t.start_equity, t.for_percent()));
         let f = figures(&[("Equity", m(s.equity)), ("Balance", m(s.balance))]);
         let v = text(&today.map_or("Reading…".into(), |(v, from)| {
             format!(
                 "{} ({:.2}%)",
                 money::words(v, &s.currency),
-                (v / from * 100.0).abs()
+                ((s.equity / from - 1.0) * 100.0).abs()
             )
         }));
         v.add_css_class("figure");

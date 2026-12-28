@@ -62,7 +62,7 @@ public static class AiCandles
             ask["limits"] = new JsonObject
             {
                 ["losses_in_a_row"] = Math.Max(0, day.LossStreak), ["max_daily_loss_pct"] = day.LossLimitPct,
-                ["daily_loss_pct"] = day.StartEquity > 0 ? Math.Max(0, (day.StartEquity - now.Equity) / day.StartEquity * 100) : 0,
+                ["daily_loss_pct"] = day.ForPercent > 0 ? Math.Max(0, (day.ForPercent - now.Equity) / day.ForPercent * 100) : 0,
             };
     }
 

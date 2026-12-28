@@ -482,7 +482,7 @@ object EdgeAiEngine {
             put("limits", buildJsonObject {
                 put("losses_in_a_row", day.lossStreak.coerceAtLeast(0))
                 put("max_daily_loss_pct", day.lossLimitPct)
-                put("daily_loss_pct", if (day.startEquity > 0.0) ((day.startEquity - state.equity) / day.startEquity * 100.0).coerceAtLeast(0.0) else 0.0)
+                put("daily_loss_pct", if (day.forPercent > 0.0) ((day.forPercent - state.equity) / day.forPercent * 100.0).coerceAtLeast(0.0) else 0.0)
             })
         }
     }

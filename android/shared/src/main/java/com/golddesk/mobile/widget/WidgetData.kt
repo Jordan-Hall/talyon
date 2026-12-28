@@ -100,7 +100,7 @@ object WidgetData {
     /** The snapshot of [state]: the account, today, the loss guard and the newest open trades. */
     fun fromState(state: CoreState, connected: Boolean, nowMs: Long, wanted: Set<String> = emptySet()): WidgetSnapshot {
         val today = HomeWords.todayChange(state)
-        val guard = LossGuard.guard(today, state.equity, state.today?.lossLimitPct ?: 0.0)
+        val guard = LossGuard.guard(HomeWords.limitChange(state), state.equity, state.today?.lossLimitPct ?: 0.0)
         val newest = state.positions.sortedByDescending { it.timeOpen }
         return WidgetSnapshot(
             equity = state.equity,

@@ -138,4 +138,16 @@ class HomeWordsTest {
         assertEquals("in 1 min", HomeWords.inTime(5_000))
         assertEquals("in 2 d", HomeWords.inTime(2 * 86_400_000L + 1))
     }
+
+    @Test fun aPercentLimitKeepsItsPercentAfterMoneyIsPaidIn() {
+        // 400 lost of 10,000, then 10,000 in: 400 is what was lost, and the day is still 4% down.
+        val s = CoreState(equity = 19_600.0, today = TodayState(startEquity = 20_000.0, shareStart = 19_600.0 / 0.96, lossLimitPct = 3.0))
+        assertEquals(-400.0, HomeWords.todayChange(s)!!, 1e-9)
+        val g = LossGuard.guard(HomeWords.limitChange(s), s.equity, 3.0)!!
+        assertEquals(1f, g.usedPct)
+        assertEquals("Today's loss limit: down 4.0% of 3%", HomeWords.lossPercentLine(g, 3.0))
+        assertEquals("Reached. No new trades until 00:00 UTC.", HomeWords.guardRule(g, true, 3.0, "USD", s.today!!.moneyMoved))
+        // Nothing moved, or an engine from before this: as it was.
+        for (share in listOf(0.0, 20_000.0)) assertEquals(-400.0, HomeWords.limitChange(s.copy(today = s.today!!.copy(shareStart = share)))!!, 1e-9)
+    }
 }

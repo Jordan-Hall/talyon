@@ -153,6 +153,8 @@ impl Unfinished {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Today {
     pub start_equity: f64,
+    /// What today's percentage is measured against: the start, carried over money paid in or out today.
+    pub share_start: f64,
     /// How that is known when the engine was not running at midnight.
     pub start_note: String,
     pub equity: Vec<f64>,
@@ -160,6 +162,13 @@ pub struct Today {
     pub losses: i64,
     pub loss_streak: i64,
     pub days: Vec<(i64, f64)>,
+}
+
+impl Today {
+    /// The day's start for a percentage. An older engine sends no other than the start itself.
+    pub fn for_percent(&self) -> f64 {
+        if self.share_start > 0.0 { self.share_start } else { self.start_equity }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -305,6 +314,7 @@ impl Snapshot {
                 .collect(),
             today: at(&root, "today").filter(|t| t.is_object()).map(|t| Today {
                 start_equity: num(t, "start_equity"),
+                share_start: num(t, "share_start"),
                 start_note: text(t, "start_note"),
                 equity: t
                     .get("equity")
@@ -431,6 +441,12 @@ pub mod tests {
         assert_eq!((u.in_place.len(), u.missing.len(), u.finish.as_str(), u.cancel.as_str()), (1, 1, "", "Leave it"));
         assert_eq!(Unfinished::came(&json!({ "ok": true })), Ok("Done. Everything is in place.".into()));
         assert_eq!(Unfinished::came(&json!({ "ok": false, "stopped": "No money." })), Err("Still not finished. No money.".into()));
+    }
+
+    #[test]
+    fn a_percentage_is_measured_from_the_start_carried_over_money_paid_in() {
+        let t = Today { start_equity: 20_000.0, share_start: 20_500.0, ..Today::default() };
+        assert_eq!((t.for_percent(), Today { share_start: 0.0, ..t.clone() }.for_percent()), (20_500.0, 20_000.0));
     }
 
     #[test]

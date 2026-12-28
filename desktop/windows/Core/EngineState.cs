@@ -244,6 +244,9 @@ public sealed record DaySoFar(double StartEquity, IReadOnlyList<double> Equity, 
 {
     /// <summary>How the start is known when the engine was not running at midnight: "worked out from today's closed trades".</summary>
     public string StartNote { get; init; } = "";
+    /// <summary>What today's percentage is measured against: the start, carried over money paid in or out today.</summary>
+    public double ShareStart { get; init; }
+    public double ForPercent => ShareStart > 0 ? ShareStart : StartEquity;
 
     internal static DaySoFar? Read(JsonElement root)
     {
@@ -257,7 +260,7 @@ public sealed record DaySoFar(double StartEquity, IReadOnlyList<double> Equity, 
             t.TryGetProperty("loss_limit_all", out var all) && all.ValueKind == JsonValueKind.True, (int)N(t, "losses"), (int)N(t, "loss_streak"),
             t.TryGetProperty("days", out var d) && d.ValueKind == JsonValueKind.Array
                 ? d.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object).Select(x => ((long)N(x, "day_ms"), N(x, "equity"))).ToList() : new())
-            { StartNote = t.TryGetProperty("start_note", out var how) && how.ValueKind == JsonValueKind.String ? how.GetString() ?? "" : "" };
+            { ShareStart = N(t, "share_start"), StartNote = t.TryGetProperty("start_note", out var how) && how.ValueKind == JsonValueKind.String ? how.GetString() ?? "" : "" };
     }
 }
 

@@ -231,6 +231,8 @@ data class CoreState(
 @Serializable
 data class TodayState(
     @SerialName("start_equity") val startEquity: Double = 0.0,
+    /** What today's percentage is measured against: [startEquity], carried over money paid in or out today. 0 from an older engine. */
+    @SerialName("share_start") val shareStart: Double = 0.0,
     /** How that is known when the engine was not running at midnight: "worked out from today's closed trades". */
     @SerialName("start_note") val startNote: String = "",
     /** Equity through the day, oldest first, ending with now. */
@@ -245,7 +247,12 @@ data class TodayState(
     @SerialName("loss_streak") val lossStreak: Int = 0,
     /** Each earlier day's close, oldest first, up to a year back (rebuilt from broker history, from the first deal). */
     val days: List<DayClose> = emptyList(),
-)
+) {
+    /** The day's start for a percentage. */
+    val forPercent: Double get() = shareStart.takeIf { it > 0 } ?: startEquity
+    /** Money was paid in or out today, so an amount and a percentage no longer say the same. */
+    val moneyMoved: Boolean get() = startEquity > 0 && kotlin.math.abs(forPercent - startEquity) > startEquity * 1e-6
+}
 
 /** One earlier day's last equity; [dayMs] is the start of that UTC day. */
 @Serializable

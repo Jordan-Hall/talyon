@@ -4,6 +4,7 @@ use super::json::{flag, num, num_opt, text};
 use serde_json::{json, Value};
 
 pub const NO_LIMIT: &str = "No limit set";
+pub const MOVES: &str = "Money paid in or out moves these limits by the same amount, because most firms measure from a fixed balance. Your own percentage rules keep their percentage instead.";
 pub const START_HELP: &str =
     "The balance the firm gave you, not today’s. The limits are worked out from it.";
 

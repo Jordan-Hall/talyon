@@ -132,7 +132,7 @@ fn lost_today(most: f64) -> gtk::Box {
                 on.state
                     .today
                     .as_ref()
-                    .map(|t| (t.start_equity, on.state.equity))
+                    .map(|t| (t.for_percent(), on.state.equity))
             })
             .filter(|t| t.0 > 0.0)
         else {
@@ -1586,6 +1586,7 @@ fn limits_of(on: &Trading, g: &Value, presets: &Value, again: &Reload) -> gtk::W
             n("max_trade_risk_pct")
         )));
     }
+    all.append(&quiet(guardian::MOVES));
     // The figures move with the account.
     let (a, w) = (again.clone(), all.downgrade());
     glib::timeout_add_seconds_local(15, move || match w.upgrade() {

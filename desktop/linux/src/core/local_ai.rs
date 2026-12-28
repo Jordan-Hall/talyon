@@ -474,7 +474,7 @@ fn add_account(ask: &mut Value, a: &super::engine_state::Snapshot) {
         .collect();
     ask["currency"] = json!(a.currency);
     if let Some(day) = &a.today {
-        let down = (day.start_equity - a.equity) / day.start_equity.max(1e-9) * 100.0;
+        let down = (day.for_percent() - a.equity) / day.for_percent().max(1e-9) * 100.0;
         ask["limits"] = json!({ "losses_in_a_row": day.loss_streak.max(0), "max_daily_loss_pct": day.loss_limit_pct,
             "daily_loss_pct": if day.start_equity > 0.0 { down.max(0.0) } else { 0.0 } });
     }

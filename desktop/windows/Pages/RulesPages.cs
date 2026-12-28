@@ -46,7 +46,7 @@ internal sealed partial class RulesPage : Page
         }
         if (on?.State.Today is { StartEquity: > 0 } day && _most is { } most)
         {
-            var lost = Math.Max(0, (day.StartEquity - on.State.Equity) / day.StartEquity * 100);
+            var lost = Math.Max(0, (day.ForPercent - on.State.Equity) / day.ForPercent * 100);
             _lost.Text = $"{lost:0.0}% of {OrderDraft.Plain(most)}%";
             _meter.Maximum = most;
             _meter.Value = Math.Min(most, lost);
@@ -601,6 +601,7 @@ internal sealed partial class GuardianPage : Page
                     catch (Exception e) { Say("Not changed. " + Make.Problem(e)); }
                 });
             }).ToArray()));
+        _limits.Children.Add(Make.Text(GuardianWords.Moves, "KReason"));
         // An engine from before limits in money would ignore them, so they are not offered on one.
         if (J.B(status, "custom_limits")) _limits.Children.Add(Own(on, rules));
         if (active && rules is not null && J.O(rules, "custom") is null)

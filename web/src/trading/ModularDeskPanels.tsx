@@ -131,6 +131,7 @@ export function ModularGuardianPanel({
             <p className="trading-muted">The balance the firm gave you, not today's. The limits are worked out from it.</p>
           </form>
         )}
+        {on && <p className="trading-muted">Money paid in or out moves these limits by the same amount, because most firms measure from a fixed balance. Your own percentage rules keep their percentage instead.</p>}
         {on && !rules.custom && <p className="trading-muted">Loses at most {rules.max_daily_loss_pct}% in a day and {rules.max_total_drawdown_pct}% in total, and risks at most {rules.max_trade_risk_pct}% on a trade. Check these against your firm's current rules.</p>}
         {note && <p role="status">{note}</p>}
       </section>
