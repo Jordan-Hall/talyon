@@ -1,6 +1,14 @@
 package com.golddesk.mobile.ui
 
 
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +81,9 @@ internal fun rememberStopRule(session: CoreSession, symbol: String): String? {
     }
     return com.golddesk.mobile.data.StopRules.forSymbol(book, symbol)
 }
+
+/** How long Buy or Sell has to stand still before it can be tapped. */
+private const val BUTTONS_SETTLE_MS = 350L
 
 /**
  * MT5-parity order ticket: market / limit / stop, lots or risk-% sizing,
@@ -226,137 +237,156 @@ fun TicketSheet(
         ruleLines = runCatching { session.client.ruleStatus(symbol, buy, volume, slPrice, tpPrice) }.getOrDefault(ruleLines)
     }
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            Text(String.format(Locale.UK, "%.${d}f / %.${d}f", bid, ask), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (state?.engine?.armed != true) Text("The account is disarmed. Arm it on the Account page first.", color = WarnAmber)
-        Segments(listOf(true to "▲ Buy", false to "▼ Sell"), buy) { buy = it }
-        Segments(listOf("market" to "Now", "limit" to "Limit", "stop" to "Stop", "stop_limit" to "Stop limit"), type) { type = it }
-        if (type != "market") {
-            OutlinedTextField(
-                value = price, onValueChange = { price = it },
-                label = { Text(if (type == "stop_limit") "Stop price (arms the order)" else "Entry price") },
-                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth(), isError = price.isNotBlank() && !pendingOk,
-            )
-        }
-        if (type == "stop_limit") {
-            OutlinedTextField(
-                value = limitPrice, onValueChange = { limitPrice = it },
-                label = { Text("Limit price (placed when the stop is hit)") },
-                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth(), isError = limitPrice.isNotBlank() && !limitOk,
-            )
-        }
-        if (type != "market") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Expires", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                for ((k, label) in listOf("gtc" to "Never", "day" to "In a day", "week" to "In a week")) {
-                    FilterChip(selected = expiry == k, onClick = { expiry = k }, label = { Text(label) })
-                }
-            }
-        }
-        Segments(listOf("lots" to "Lots", "percent" to "Risk %", "cash" to "Risk ${ccy.ifBlank { "money" }}"), sizeMode) { sizeMode = it }
-        OutlinedTextField(value = when (sizeMode) { "percent" -> riskPct; "cash" -> cashRisk; else -> if (lotsWere > 0) "" else lots },
-            onValueChange = { when (sizeMode) {
-                "percent" -> { riskPct = it; TypedNumber.read(it)?.takeIf { v -> v > 0 }?.let(onRiskPctChanged) }
-                "cash" -> cashRisk = it
-                else -> { lots = it; lotsSet = true }
-            } }, label = { Text(when (sizeMode) { "percent" -> "% of equity"; "cash" -> "Risk (${state?.currency.orEmpty()})"; else -> "Lots" }) },
-            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), isError = sizeProblem != null,
-            // Under the box, where it is seen: the rest of the words are further down than a short screen shows.
-            supportingText = sizeProblem?.let { { Text("$it.") } })
-        // Both in the same unit: a stop in pips beside a target in price is hard to read.
-        Segments(listOf("pips" to "Stop and target in pips", "price" to "As prices"), slMode) { unit ->
-            if (unit != slMode) sl = if (unit == "pips") (if (slPips > 0) slPips.toString() else "") else if (slPrice > 0) String.format(Locale.UK, "%.${d}f", slPrice) else ""
-            if (unit != tpMode) tp = if (unit == "pips") (if (tpPips > 0) tpPips.toString() else "") else if (tpPrice > 0) String.format(Locale.UK, "%.${d}f", tpPrice) else ""
-            slMode = unit; tpMode = unit
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(value = sl, onValueChange = { text ->
-                sl = text
-                // The target keeps its distance in R of the new stop.
-                lockedRatio?.let { ratio ->
-                    val stop = if (slMode == "pips") Sizing.stopFromPips(spec, entry, TypedNumber.read(text) ?: 0.0, buy, true) else (TypedNumber.read(text) ?: 0.0)
-                    val pips = if (stop > 0 && entry > 0) Sizing.pipsBetween(spec, entry, stop) else 0.0
-                    if (pips > 0) tp = if (tpMode == "pips") String.format(Locale.UK, "%.1f", ratio * pips) else String.format(Locale.UK, "%.${d}f", Sizing.stopFromPips(spec, entry, ratio * pips, buy, false))
-                }
-            }, label = { Text("Stop") }, placeholder = { Text("None") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f), isError = !slOk)
-            OutlinedTextField(value = tp, onValueChange = { tp = it }, label = { Text("Target") }, placeholder = { Text("None") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f), isError = !tpOk)
-        }
-        // Keep the reward a set multiple of the risk while the stop moves.
-        val ratioNow = if (slPips > 0 && tpPips > 0) tpPips / slPips else null
-        if (lockedRatio != null || ratioNow != null) FilterChip(
-            selected = lockedRatio != null, enabled = lockedRatio != null || ratioNow != null,
-            onClick = { lockedRatio = if (lockedRatio != null) null else ratioNow },
-            label = { Text(lockedRatio?.let { "✓ Target kept at ${String.format(Locale.UK, "%.1f", it)} × the stop" } ?: "Keep the target at ${String.format(Locale.UK, "%.1f", ratioNow ?: 0.0)} × the stop") },
-        )
-        OutlinedTextField(
-            value = comment,
-            onValueChange = { comment = it.take(31) },
-            label = { Text("Note (optional)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Text(
-            buildString {
-                append(if (entry > 0) "Entry ${String.format(Locale.UK, "%.${d}f", entry)}, " else "No entry price yet, ")
-                append(if (sizeProblem != null) "no size yet\n$sizeProblem." else OrderSize.words(volume))
-                if (slPrice <= 0) append(if (slOk) "\nNo stop" else "\nThe stop is not a price. Correct it, or clear the box for no stop.") else append("\nStop ${String.format(Locale.UK, "%.${d}f", slPrice)} (${String.format(Locale.UK, "%.1f", slPips)} pips), risk ${if (moneyKnown) Money.format(riskCash, ccy) else "not known yet"}")
-                if (tpPrice > 0) append("\nTarget ${String.format(Locale.UK, "%.${d}f", tpPrice)} (${String.format(Locale.UK, "%.1f", tpPips)} pips), reward ${if (moneyKnown) Money.format(rewardCash, ccy) else "not known yet"}, ${String.format(Locale.UK, "%.1f", rr)} × the risk")
-                stopNeeded?.let { append("\n$it") }
-                if (!sizeByRisk && sizeProblem == null && !OrderSize.limitsKnown(spec)) append("\n${OrderSize.NOT_KNOWN}")
-                if (volume <= 0 && sizeByRisk && sizeProblem == null && stopNeeded == null) append(if (moneyKnown) "\nEnter how much to risk." else "\nWaiting for the broker's details for this market, so sizing by risk is not ready yet. Enter lots instead.")
-                if (tpPrice <= 0 && !tpOk) append("\nThe target is not a price. Correct it, or clear the box for no target.")
-                if (!slOk && slPrice > 0) append("\nStop must be on the losing side of the entry.")
-                if (!pendingOk && type != "market") append("\n${pendingSideWords(kind)}")
-                if (!limitOk) append("\nThe limit must be ${if (buy) "at or below" else "at or above"} the stop price.")
-            },
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Column(Modifier.fillMaxWidth().testTag("ticket-partials")) {
-            Row(Modifier.fillMaxWidth().clickable { partialsOpen = !partialsOpen }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Partials", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                Text((if (partialsOn) "${partialRows.size} set" else "Off") + (if (partialsOpen) " · Hide" else " · Show"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (partialsOpen) {
-                SwitchLine("Take partials with this trade", "A share of the trade closes at each price on the way to the target.", partialsOn) { on ->
-                    partialsOn = on
-                    if (on && partialRows.isEmpty() && entry > 0) partialRows = PartialLines.suggestRows(buy, entry, slPrice, tpPrice, spec.pipSize.takeIf { it > 0 } ?: 0.1, d)
-                }
-                if (partialsOn) {
-                    partialRows.forEachIndexed { i, row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(value = row.price, onValueChange = { v -> partialsEdited = true; partialRows = partialRows.mapIndexed { j, r -> if (j == i) r.copy(price = v) else r } },
-                                label = { Text("Price ${i + 1}") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = row.pct, onValueChange = { v -> partialsEdited = true; partialRows = partialRows.mapIndexed { j, r -> if (j == i) r.copy(pct = v) else r } },
-                                label = { Text("Close %") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(0.6f))
-                            TextButton(onClick = { partialsEdited = true; partialRows = partialRows.filterIndexed { j, _ -> j != i } }) { Text("Remove") }
-                        }
-                    }
-                    if (partialRows.size < PartialLines.MAX_POINTS) TextButton(onClick = {
-                        partialsEdited = true
-                        val last = partialRows.lastOrNull()?.price?.toDoubleOrNull() ?: entry
-                        val pip = spec.pipSize.takeIf { it > 0 } ?: 0.1
-                        partialRows = partialRows + PartialRow(String.format(Locale.UK, "%.${d}f", last + (if (buy) 1 else -1) * pip * 100), "10")
-                    }) { Text("+ Add a partial") }
-                    SwitchLine("Move stop to breakeven after the first", "Once the first partial is taken, the rest of the trade cannot lose.", partialBreakeven) { partialBreakeven = it }
-                    partialProblem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = WarnAmber) }
-                }
-                Hint(PartialLines.NOTE)
-            }
-        }
+    // Why this order is risky or will be refused: beside the button that sends it.
+    val notes: @Composable () -> Unit = {
         StopWarningLine(session, symbol, if (slPrice > 0 && entry > 0) kotlin.math.abs(entry - slPrice) else null)
         for (shown in TicketRuleLines.shown(ruleLines)) {
             Text(shown.words, style = MaterialTheme.typography.bodySmall, color = if (shown.blocking) WarnAmber else MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { confirm = true }, enabled = canSend, colors = ButtonDefaults.buttonColors(containerColor = if (buy) ProfitGreen else LossRed), modifier = Modifier.weight(1f).heightIn(min = MinTap)) {
-                Text(if (type == "market") (if (buy) "▲ Buy now" else "▼ Sell now") else (if (buy) "▲ " else "▼ ") + "Place ${kind.replace('_', ' ')}")
+    }
+    // The buttons ride up and down with the keyboard: a tap meant for what was there a moment ago must not be a Buy.
+    val keyboard = WindowInsets.ime
+    val density = LocalDensity.current
+    val buttonsMovedAt = remember { longArrayOf(0L) }
+    LaunchedEffect(keyboard, density) { snapshotFlow { keyboard.getBottom(density) }.collect { buttonsMovedAt[0] = android.os.SystemClock.uptimeMillis() } }
+    // The boxes scroll; the buttons stay at the foot, clear of the keyboard and the phone's own buttons. The sheet stands
+    // on its foot, so a warning coming or going moves the boxes above it and never a button under a finger.
+    BoxWithConstraints(Modifier.fillMaxWidth().imePadding()) {
+        // Sideways with the keyboard up there is room for a box and the buttons only: the warnings then end the scroll.
+        val tight = maxHeight < 320.dp
+        val notesMost = maxHeight * 0.3f
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).testTag("ticket-fields"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Text(String.format(Locale.UK, "%.${d}f / %.${d}f", bid, ask), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (state?.engine?.armed != true) Text("The account is disarmed. Arm it on the Account page first.", color = WarnAmber)
+                Segments(listOf(true to "▲ Buy", false to "▼ Sell"), buy) { buy = it }
+                Segments(listOf("market" to "Now", "limit" to "Limit", "stop" to "Stop", "stop_limit" to "Stop limit"), type) { type = it }
+                if (type != "market") {
+                    OutlinedTextField(
+                        value = price, onValueChange = { price = it },
+                        label = { Text(if (type == "stop_limit") "Stop price (arms the order)" else "Entry price") },
+                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(), isError = price.isNotBlank() && !pendingOk,
+                    )
+                }
+                if (type == "stop_limit") {
+                    OutlinedTextField(
+                        value = limitPrice, onValueChange = { limitPrice = it },
+                        label = { Text("Limit price (placed when the stop is hit)") },
+                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(), isError = limitPrice.isNotBlank() && !limitOk,
+                    )
+                }
+                if (type != "market") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Expires", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        for ((k, label) in listOf("gtc" to "Never", "day" to "In a day", "week" to "In a week")) {
+                            FilterChip(selected = expiry == k, onClick = { expiry = k }, label = { Text(label) })
+                        }
+                    }
+                }
+                Segments(listOf("lots" to "Lots", "percent" to "Risk %", "cash" to "Risk ${ccy.ifBlank { "money" }}"), sizeMode) { sizeMode = it }
+        OutlinedTextField(value = when (sizeMode) { "percent" -> riskPct; "cash" -> cashRisk; else -> if (lotsWere > 0) "" else lots },
+                    onValueChange = { when (sizeMode) {
+                        "percent" -> { riskPct = it; TypedNumber.read(it)?.takeIf { v -> v > 0 }?.let(onRiskPctChanged) }
+                        "cash" -> cashRisk = it
+                else -> { lots = it; lotsSet = true }
+                    } }, label = { Text(when (sizeMode) { "percent" -> "% of equity"; "cash" -> "Risk (${state?.currency.orEmpty()})"; else -> "Lots" }) },
+            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), isError = sizeProblem != null,
+            // Under the box, where it is seen: the rest of the words are further down than a short screen shows.
+            supportingText = sizeProblem?.let { { Text("$it.") } })
+                // Both in the same unit: a stop in pips beside a target in price is hard to read.
+                Segments(listOf("pips" to "Stop and target in pips", "price" to "As prices"), slMode) { unit ->
+                    if (unit != slMode) sl = if (unit == "pips") (if (slPips > 0) slPips.toString() else "") else if (slPrice > 0) String.format(Locale.UK, "%.${d}f", slPrice) else ""
+                    if (unit != tpMode) tp = if (unit == "pips") (if (tpPips > 0) tpPips.toString() else "") else if (tpPrice > 0) String.format(Locale.UK, "%.${d}f", tpPrice) else ""
+                    slMode = unit; tpMode = unit
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(value = sl, onValueChange = { text ->
+                        sl = text
+                        // The target keeps its distance in R of the new stop.
+                        lockedRatio?.let { ratio ->
+                            val stop = if (slMode == "pips") Sizing.stopFromPips(spec, entry, TypedNumber.read(text) ?: 0.0, buy, true) else (TypedNumber.read(text) ?: 0.0)
+                            val pips = if (stop > 0 && entry > 0) Sizing.pipsBetween(spec, entry, stop) else 0.0
+                            if (pips > 0) tp = if (tpMode == "pips") String.format(Locale.UK, "%.1f", ratio * pips) else String.format(Locale.UK, "%.${d}f", Sizing.stopFromPips(spec, entry, ratio * pips, buy, false))
+                        }
+                    }, label = { Text("Stop") }, placeholder = { Text("None") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f), isError = !slOk)
+                    OutlinedTextField(value = tp, onValueChange = { tp = it }, label = { Text("Target") }, placeholder = { Text("None") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f), isError = !tpOk)
+                }
+                // Keep the reward a set multiple of the risk while the stop moves.
+                val ratioNow = if (slPips > 0 && tpPips > 0) tpPips / slPips else null
+                if (lockedRatio != null || ratioNow != null) FilterChip(
+                    selected = lockedRatio != null, enabled = lockedRatio != null || ratioNow != null,
+                    onClick = { lockedRatio = if (lockedRatio != null) null else ratioNow },
+                    label = { Text(lockedRatio?.let { "✓ Target kept at ${String.format(Locale.UK, "%.1f", it)} × the stop" } ?: "Keep the target at ${String.format(Locale.UK, "%.1f", ratioNow ?: 0.0)} × the stop") },
+                )
+                OutlinedTextField(
+                    value = comment,
+                    onValueChange = { comment = it.take(31) },
+                    label = { Text("Note (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    buildString {
+                        append(if (entry > 0) "Entry ${String.format(Locale.UK, "%.${d}f", entry)}, " else "No entry price yet, ")
+                append(if (sizeProblem != null) "no size yet\n$sizeProblem." else OrderSize.words(volume))
+                        if (slPrice <= 0) append(if (slOk) "\nNo stop" else "\nThe stop is not a price. Correct it, or clear the box for no stop.") else append("\nStop ${String.format(Locale.UK, "%.${d}f", slPrice)} (${String.format(Locale.UK, "%.1f", slPips)} pips), risk ${if (moneyKnown) Money.format(riskCash, ccy) else "not known yet"}")
+                        if (tpPrice > 0) append("\nTarget ${String.format(Locale.UK, "%.${d}f", tpPrice)} (${String.format(Locale.UK, "%.1f", tpPips)} pips), reward ${if (moneyKnown) Money.format(rewardCash, ccy) else "not known yet"}, ${String.format(Locale.UK, "%.1f", rr)} × the risk")
+                        stopNeeded?.let { append("\n$it") }
+                if (!sizeByRisk && sizeProblem == null && !OrderSize.limitsKnown(spec)) append("\n${OrderSize.NOT_KNOWN}")
+                if (volume <= 0 && sizeByRisk && sizeProblem == null && stopNeeded == null) append(if (moneyKnown) "\nEnter how much to risk." else "\nWaiting for the broker's details for this market, so sizing by risk is not ready yet. Enter lots instead.")
+                        if (tpPrice <= 0 && !tpOk) append("\nThe target is not a price. Correct it, or clear the box for no target.")
+                        if (!slOk && slPrice > 0) append("\nStop must be on the losing side of the entry.")
+                        if (!pendingOk && type != "market") append("\n${pendingSideWords(kind)}")
+                        if (!limitOk) append("\nThe limit must be ${if (buy) "at or below" else "at or above"} the stop price.")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Column(Modifier.fillMaxWidth().testTag("ticket-partials")) {
+                    Row(Modifier.fillMaxWidth().clickable { partialsOpen = !partialsOpen }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Partials", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                        Text((if (partialsOn) "${partialRows.size} set" else "Off") + (if (partialsOpen) " · Hide" else " · Show"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (partialsOpen) {
+                        SwitchLine("Take partials with this trade", "A share of the trade closes at each price on the way to the target.", partialsOn) { on ->
+                            partialsOn = on
+                            if (on && partialRows.isEmpty() && entry > 0) partialRows = PartialLines.suggestRows(buy, entry, slPrice, tpPrice, spec.pipSize.takeIf { it > 0 } ?: 0.1, d)
+                        }
+                        if (partialsOn) {
+                            partialRows.forEachIndexed { i, row ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedTextField(value = row.price, onValueChange = { v -> partialsEdited = true; partialRows = partialRows.mapIndexed { j, r -> if (j == i) r.copy(price = v) else r } },
+                                        label = { Text("Price ${i + 1}") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                                    OutlinedTextField(value = row.pct, onValueChange = { v -> partialsEdited = true; partialRows = partialRows.mapIndexed { j, r -> if (j == i) r.copy(pct = v) else r } },
+                                        label = { Text("Close %") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(0.6f))
+                                    TextButton(onClick = { partialsEdited = true; partialRows = partialRows.filterIndexed { j, _ -> j != i } }) { Text("Remove") }
+                                }
+                            }
+                            if (partialRows.size < PartialLines.MAX_POINTS) TextButton(onClick = {
+                                partialsEdited = true
+                                val last = partialRows.lastOrNull()?.price?.toDoubleOrNull() ?: entry
+                                val pip = spec.pipSize.takeIf { it > 0 } ?: 0.1
+                                partialRows = partialRows + PartialRow(String.format(Locale.UK, "%.${d}f", last + (if (buy) 1 else -1) * pip * 100), "10")
+                            }) { Text("+ Add a partial") }
+                            SwitchLine("Move stop to breakeven after the first", "Once the first partial is taken, the rest of the trade cannot lose.", partialBreakeven) { partialBreakeven = it }
+                            partialProblem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = WarnAmber) }
+                        }
+                        Hint(PartialLines.NOTE)
+                    }
+                }
+                if (tight) notes()
             }
-            TextButton(onClick = onDone) { Text("Cancel") }
+            if (!tight) Column(Modifier.fillMaxWidth().heightIn(max = notesMost).verticalScroll(rememberScrollState()).testTag("ticket-notes"), verticalArrangement = Arrangement.spacedBy(4.dp)) { notes() }
+            Row(Modifier.padding(top = 8.dp, bottom = 12.dp).testTag("ticket-buttons"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { if (android.os.SystemClock.uptimeMillis() - buttonsMovedAt[0] > BUTTONS_SETTLE_MS) confirm = true }, enabled = canSend, colors = ButtonDefaults.buttonColors(containerColor = if (buy) ProfitGreen else LossRed), modifier = Modifier.weight(1f).heightIn(min = MinTap)) {
+                    Text(if (type == "market") (if (buy) "▲ Buy now" else "▼ Sell now") else (if (buy) "▲ " else "▼ ") + "Place ${kind.replace('_', ' ')}")
+                }
+                TextButton(onClick = onDone, modifier = Modifier.heightIn(min = MinTap)) { Text("Cancel") }
+            }
         }
     }
 
