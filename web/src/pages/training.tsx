@@ -34,10 +34,10 @@ type TrainingTab = "curriculum" | "drills" | "pine" | "tools";
 function FreeSeoTools() {
   const [specId, setSpecId] = useState("XAUUSD");
   const spec = INSTRUMENT_SPECS.find((s) => s.id === specId) ?? INSTRUMENT_SPECS[0]!;
-  const [balance, setBalance] = useState("10000");
-  const [riskPct, setRiskPct] = useState("1.0");
-  const [entry, setEntry] = useState(String(spec.sampleEntry));
-  const [stop, setStop] = useState(String(spec.sampleStop));
+  const [balance, setBalance] = useState("");
+  const [riskPct, setRiskPct] = useState("");
+  const [entry, setEntry] = useState("");
+  const [stop, setStop] = useState("");
 
   const [winRate, setWinRate] = useState("45");
   const [rr, setRr] = useState("2.0");
@@ -53,11 +53,9 @@ function FreeSeoTools() {
 
   const selectInstrument = (nextId: string) => {
     setSpecId(nextId);
-    const next = INSTRUMENT_SPECS.find((s) => s.id === nextId);
-    if (next) {
-      setEntry(String(next.sampleEntry));
-      setStop(String(next.sampleStop));
-    }
+    // Another market's prices are no use for this one.
+    setEntry("");
+    setStop("");
   };
 
   const pos = useMemo(
@@ -134,6 +132,8 @@ function FreeSeoTools() {
             <input type="number" step="any" value={stop} onChange={(e) => setStop(e.target.value)} />
           </label>
         </div>
+        {/* Nothing is called safe before it is filled in. */}
+        {[balance, riskPct, entry, stop].every((v) => v.trim() !== "") && (
         <div className="tr-output-grid">
           <div className="tr-stat-card">
             <span className="tr-stat-val">{pos.lots.toFixed(2)} lots</span>
@@ -152,6 +152,7 @@ function FreeSeoTools() {
             <span className="tr-stat-label">PropGuard check</span>
           </div>
         </div>
+        )}
         {pos.warning && <div className="tr-result tr-result-warn">{pos.warning}</div>}
       </section>
 

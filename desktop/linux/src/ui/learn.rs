@@ -1198,10 +1198,10 @@ fn size() -> gtk::Box {
     let (p, k) = (place.clone(), contract.clone());
     let (inputs, made) = boxes(
         &[
-            ("Balance", "10000".into()),
-            ("Risk, %", "1".into()),
-            ("Entry", plain(train::MARKETS[0].entry)),
-            ("Stop", plain(train::MARKETS[0].stop)),
+            ("Balance", String::new()),
+            ("Risk, %", String::new()),
+            ("Entry", String::new()),
+            ("Stop", String::new()),
         ],
         Rc::new(move |v| {
             let s = train::position_size(v[0], v[1], v[2], v[3], k.get());
@@ -1228,8 +1228,9 @@ fn size() -> gtk::Box {
     let market = pick("Market", &names, "XAUUSD", move |s| {
         if let Some(m) = train::MARKETS.iter().find(|m| m.symbol == s) {
             contract.set(m.contract);
-            made[2].set_text(&plain(m.entry));
-            made[3].set_text(&plain(m.stop));
+            // Another market's prices are no use for this one.
+            made[2].set_text("");
+            made[3].set_text("");
         }
     });
     card(&[

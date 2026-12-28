@@ -471,15 +471,16 @@ internal sealed partial class CalculatorCards : UserControl
             place.Children.Add(Make.Figures(("Size", $"{s.Lots:0.00} lots", null), ("Lost if the stop is reached", $"{s.Money:#,0.00} ({s.Percent:0.00}%)", null), ("Distance to the stop", $"{s.Distance:0.#####}", null)));
             if (s.Warning is { } w) place.Children.Add(Make.Text("▲ " + w));
         }
-        balance = Make.Field("Balance", "10000", _ => Work(), width: 130);
-        risk = Make.Field("Risk, %", "1", _ => Work(), width: 100);
-        entry = Make.Field("Entry", OrderDraft.Plain(market.Entry), _ => Work(), width: 130);
-        stop = Make.Field("Stop", OrderDraft.Plain(market.Stop), _ => Work(), width: 130);
+        balance = Make.Field("Balance", "", _ => Work(), width: 130);
+        risk = Make.Field("Risk, %", "", _ => Work(), width: 100);
+        entry = Make.Field("Entry", "", _ => Work(), width: 130);
+        stop = Make.Field("Stop", "", _ => Work(), width: 130);
         var pick = Make.Pick("Market", Calculators.Markets.Select(m => (m.Symbol, m.Name)), market.Symbol, v =>
         {
             market = Calculators.Markets.First(m => m.Symbol == v);
-            entry.Text = OrderDraft.Plain(market.Entry);
-            stop.Text = OrderDraft.Plain(market.Stop);
+            // Another market's prices are no use for this one.
+            entry.Text = stop.Text = "";
+            Work();
         });
         Work();
         return Make.Card(Make.Heading("Position size"), Make.Text("For an account in dollars and a usual contract size. Your broker’s own contract may differ: the order ticket uses the real one.", "KReason"), Make.Wrapped(pick, balance, risk, entry, stop), place);
