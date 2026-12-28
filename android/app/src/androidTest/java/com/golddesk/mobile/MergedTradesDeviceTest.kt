@@ -104,8 +104,13 @@ class MergedTradesDeviceTest {
             fun outside(s: CoreState) = s.positions.filter { it.ticket !in mine }.associate { it.ticket to it.volume }
             val others = outside(until("four open") { it.positions.size == 4 })
             assertEquals(setOf(sameMarket, otherMarket), others.keys)
-            suspend fun mergeBoth() {
-                tap("Merge trades", scroll = true)
+            suspend fun mergeBoth(name: String) {
+                // The button is above the first trade. A person scrolls back up to it, and so does this.
+                repeat(8) { if (find("Merge trades") == null) { device.swipe(device.displayWidth / 2, device.displayHeight / 2, device.displayWidth / 2, device.displayHeight * 4 / 5, 20); Thread.sleep(400) } }
+                val at = find("Merge trades")?.visibleBounds ?: run { capture("failure"); error("Merge trades cannot be reached") }
+                assertTrue("Merge trades is whole on the screen: $at", at.height() > 0 && at.top > 0 && at.bottom < device.displayHeight * 9 / 10)
+                capture("button-$name")
+                tap("Merge trades")
                 for (t in listOf(a, b)) tap("at .*#$t")
                 waitShown("Merge 2")
                 capture("picker")
@@ -114,7 +119,7 @@ class MergedTradesDeviceTest {
             }
             ActivityScenario.launch(MainActivity::class.java).use {
                 tap("Trades")
-                mergeBoth()
+                mergeBoth("first")
                 delay(1500); capture("group")
                 tap("Close half", scroll = true)
                 waitShown("Close half of 2 positions\\?")
@@ -127,7 +132,7 @@ class MergedTradesDeviceTest {
                 assertEquals("The trades outside the group", others, outside(halved))
                 tap("Split into separate trades", scroll = true)
                 until("split") { it.tradeGroups.isEmpty() && it.positions.size == 4 }
-                mergeBoth()
+                mergeBoth("again")
                 tap("Close all \\(2\\)", scroll = true)
                 tap("Close 2 positions")
                 val after = until("group closed") { s -> s.positions.none { it.ticket in mine } }
