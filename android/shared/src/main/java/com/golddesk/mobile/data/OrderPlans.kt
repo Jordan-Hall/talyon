@@ -70,6 +70,7 @@ object OrderPlans {
         answer.ok -> null
         answer.unknown -> "${answer.placed} of $parts in. Your broker has not answered for the next one yet"
         answer.stopped != null && parts > 1 -> "${answer.placed} of $parts in. The next was refused: ${answer.stopped}"
+        answer.stopped != null -> answer.stopped.trimEnd('.')
         else -> answer.missing.joinToString(". ").ifBlank { "part of it is not in place" }
     }
 }

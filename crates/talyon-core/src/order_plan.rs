@@ -122,6 +122,22 @@ pub struct Answer {
 fn side(s: Side) -> &'static str {
     if s == Side::Buy { "Buy" } else { "Sell" }
 }
+/// Why a part was refused, for a trader to read: never one of the engine's own codes.
+fn plain(error: &str) -> String {
+    let why = crate::signals::words::reason(error);
+    match why.as_str() {
+        "protective_stop_required_on_correct_side" => "The price has passed its stop, or its stop is on the wrong side".into(),
+        "target_on_wrong_side" => "The price has passed its target, or its target is on the wrong side".into(),
+        "stop_inside_broker_minimum" => "Its stop is closer to the price than your broker allows".into(),
+        "invalid_pending_price" | "invalid_stop_limit_price" => "Its price is on the wrong side of the market now".into(),
+        "invalid_quote" => "There is no live price for it".into(),
+        code if code.contains('_') && !code.contains(' ') => "It did not pass the checks made before an order is sent".into(),
+        _ => {
+            let mut c = why.chars();
+            c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+        }
+    }
+}
 fn number(v: f64) -> String {
     let s = format!("{v:.5}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
@@ -337,7 +353,7 @@ impl Engine {
                 None => l.state = State::Waiting,
                 Some((status, Some(r), _)) if status == "succeeded" => l.take(&r),
                 Some((status, r, error)) if status == "rejected" => {
-                    l.state = State::Out(crate::signals::words::reason(&r.map(|r| r.error).filter(|e| !e.is_empty()).or(error).unwrap_or_default()))
+                    l.state = State::Out(plain(&r.map(|r| r.error).filter(|e| !e.is_empty()).or(error).unwrap_or_default()))
                 }
                 _ => {}
             }
@@ -434,7 +450,7 @@ impl Engine {
             for ticket in waiting {
                 let r = self.mutate(MutateRequest { client_mutation_id: format!("plan-off:{}:{ticket}:{}", plan.id, now_ms()), command: BrokerCommand::CancelOrder { ticket }, risk_cash: None }).await?;
                 if !r.ok {
-                    return Err(EngineError::Invalid(format!("#{ticket} could not be taken off: {}", crate::signals::words::reason(&r.error))));
+                    return Err(EngineError::Invalid(format!("#{ticket} could not be taken off: {}", plain(&r.error))));
                 }
             }
         }
@@ -471,11 +487,11 @@ impl Engine {
                 }
                 Ok(r) => {
                     answer.stopped = Some(r.error.clone());
-                    plan.legs[i].state = State::Out(crate::signals::words::reason(&r.error));
+                    plan.legs[i].state = State::Out(plain(&r.error));
                     answer.results.push(r);
                 }
                 Err(EngineError::Transport(crate::transport::TransportError::Rejected { retcode, msg })) => {
-                    let why = crate::signals::words::reason(&format!("rejected {retcode}: {msg}"));
+                    let why = plain(&format!("rejected {retcode}: {msg}"));
                     plan.legs[i].state = State::Out(why.clone());
                     answer.stopped = Some(why);
                 }
@@ -484,7 +500,7 @@ impl Engine {
                     (answer.stopped, answer.unknown) = (Some(e.to_string()), true);
                 }
                 Err(e) => {
-                    let why = if matches!(e, EngineError::RiskCap) { self.risk_cap_detail() } else { crate::signals::words::reason(e.to_string().trim_start_matches("invalid:")) };
+                    let why = if matches!(e, EngineError::RiskCap) { self.risk_cap_detail() } else { plain(e.to_string().trim_start_matches("invalid:")) };
                     plan.legs[i].state = State::Out(why.clone());
                     answer.stopped = Some(why);
                 }
@@ -892,6 +908,14 @@ mod tests {
                 assert!(!e.trade_partials(ticket).unwrap().points[0].done, "it still stands for when the price comes back");
             }
             assert!(e.unfinished_plans().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_refusal_is_never_a_code() {
+        for code in ["invalid:protective_stop_required_on_correct_side", "target_on_wrong_side", "some_new_code", "risk_cap_exceeded", "rejected 10019: No money", "timeout", ""] {
+            let why = plain(code);
+            assert!(!why.contains('_') && why.starts_with(char::is_uppercase), "{code}: {why}");
         }
     }
 

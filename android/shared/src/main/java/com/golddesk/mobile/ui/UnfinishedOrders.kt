@@ -82,14 +82,15 @@ internal fun UnfinishedHost(session: CoreSession?, onInfo: (String) -> Unit, onE
         onDismissRequest = { if (!busy) later = later + order.id },
         modifier = Modifier.testTag("unfinished-order"),
         title = { Text(order.title) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) { UnfinishedWords(order) } },
-        confirmButton = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // The buttons come after the words, in one page: on a short screen they would sit over what is missing.
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                UnfinishedWords(order)
                 order.finish?.let { Button(onClick = { go(true) }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) { Text(if (busy) "Working…" else it) } }
                 order.cancel?.let { OutlinedButton(onClick = { go(false) }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) { Text(it) } }
-                TextButton(onClick = { later = later + order.id }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = MinTap)) { Text("Later") }
             }
         },
+        confirmButton = { TextButton(onClick = { later = later + order.id }, enabled = !busy, modifier = Modifier.heightIn(min = MinTap)) { Text("Later") } },
     )
 }
 

@@ -28,6 +28,7 @@ class OrderPlansTest {
     @Test fun `what is left is said, and nothing is said when it is whole`() {
         assertNull(OrderPlans.left(PlanAnswer(ok = true, placed = 2), 2))
         assertEquals("1 of 2 in. The next was refused: no money", OrderPlans.left(PlanAnswer(placed = 1, stopped = "no money"), 2))
+        assertEquals("no money", OrderPlans.left(PlanAnswer(placed = 1, stopped = "no money."), 1))
         assertTrue(OrderPlans.left(PlanAnswer(placed = 1, stopped = "timeout", unknown = true), 2)!!.contains("has not answered"))
         assertEquals("Filling one does not take the other off", OrderPlans.left(PlanAnswer(placed = 2, missing = listOf("Filling one does not take the other off")), 2))
     }
