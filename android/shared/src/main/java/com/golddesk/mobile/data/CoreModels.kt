@@ -229,6 +229,8 @@ data class CoreState(
 @Serializable
 data class TodayState(
     @SerialName("start_equity") val startEquity: Double = 0.0,
+    /** How that is known when the engine was not running at midnight: "worked out from today's closed trades". */
+    @SerialName("start_note") val startNote: String = "",
     /** Equity through the day, oldest first, ending with now. */
     val equity: List<Double> = emptyList(),
     /** When each equity sample was taken (ms since the epoch); empty from older desks. */

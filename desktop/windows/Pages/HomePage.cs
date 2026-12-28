@@ -73,7 +73,7 @@ internal sealed partial class HomePage : Page
             var today = s.Today is { StartEquity: > 0 } d ? s.Equity - d.StartEquity : (double?)null;
             var line = Make.Wrapped(
                 Make.Stack(2, Make.Text("Equity", "KReason"), Big(Make.Text(Money.Format(s.Equity, s.Currency), "KRowTitle"))),
-                Make.Stack(2, Make.Text("Today", "KReason"), Big(today is { } t ? With(Result(t, s.Currency), $" ({Math.Abs(t / s.Today!.StartEquity * 100):0.00}%)") : Make.Text("Reading…", "KRowTitle"))),
+                Make.Stack(2, Make.Text(s.Today is { StartNote.Length: > 0 } how ? $"Today, {how.StartNote}" : "Today", "KReason"), Big(today is { } t ? With(Result(t, s.Currency), $" ({Math.Abs(t / s.Today!.StartEquity * 100):0.00}%)") : Make.Text("Reading…", "KRowTitle"))),
                 Make.Stack(2, Make.Text("Balance", "KReason"), Big(Make.Text(Money.Format(s.Balance, s.Currency), "KRowTitle"))));
             line.Across = 36;
             figures = Make.Stack(0, line);

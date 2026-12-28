@@ -216,6 +216,9 @@ public sealed record EngineSnapshot(
 public sealed record DaySoFar(double StartEquity, IReadOnlyList<double> Equity, IReadOnlyList<long> TimesMs, double LossLimitPct, bool LossLimitAll, int Losses, int LossStreak,
     IReadOnlyList<(long DayMs, double Equity)> Days)
 {
+    /// <summary>How the start is known when the engine was not running at midnight: "worked out from today's closed trades".</summary>
+    public string StartNote { get; init; } = "";
+
     internal static DaySoFar? Read(JsonElement root)
     {
         if (!root.TryGetProperty("today", out var t) || t.ValueKind != JsonValueKind.Object) return null;
@@ -227,7 +230,8 @@ public sealed record DaySoFar(double StartEquity, IReadOnlyList<double> Equity, 
         return new DaySoFar(N(t, "start_equity"), equity, times.Count == equity.Count ? times : new List<long>(), N(t, "loss_limit_pct"),
             t.TryGetProperty("loss_limit_all", out var all) && all.ValueKind == JsonValueKind.True, (int)N(t, "losses"), (int)N(t, "loss_streak"),
             t.TryGetProperty("days", out var d) && d.ValueKind == JsonValueKind.Array
-                ? d.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object).Select(x => ((long)N(x, "day_ms"), N(x, "equity"))).ToList() : new());
+                ? d.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object).Select(x => ((long)N(x, "day_ms"), N(x, "equity"))).ToList() : new())
+            { StartNote = t.TryGetProperty("start_note", out var how) && how.ValueKind == JsonValueKind.String ? how.GetString() ?? "" : "" };
     }
 }
 

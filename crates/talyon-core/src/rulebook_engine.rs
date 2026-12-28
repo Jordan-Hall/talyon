@@ -39,6 +39,10 @@ fn sym_key(symbol: &str) -> String {
         .to_ascii_uppercase()
 }
 
+pub(crate) fn last_loss_key(symbol: &str) -> String {
+    format!("rule_last_loss_ms:{}", sym_key(symbol))
+}
+
 impl Engine {
     /// The rules in force and the changes waiting, with any wait that is over applied (and said).
     pub fn rulebook(&self) -> Book {
@@ -214,7 +218,7 @@ impl Engine {
                 .ledger
                 .kv_set("rule_win_streak", &format!("{}:0", day_now()));
             let _ = self.ledger.kv_set(
-                &format!("rule_last_loss_ms:{}", sym_key(symbol)),
+                &last_loss_key(symbol),
                 &now_ms().to_string(),
             );
         }
@@ -230,7 +234,8 @@ impl Engine {
             }
             equity
         });
-        let peak = self.kv_num("rule_equity_peak").unwrap_or(0.0);
+        // Seen on every read of the account, not only when an order was placed.
+        let peak = self.kv_num("rule_equity_peak").unwrap_or(0.0).max(*self.modular.peak_equity.lock().unwrap());
         if record && equity > peak {
             let _ = self.ledger.kv_set("rule_equity_peak", &equity.to_string());
         }
@@ -287,7 +292,7 @@ impl Engine {
                 win_streak: self.kv_today("rule_win_streak"),
                 last_loss_ms: self.last_loss_ms(),
                 last_loss_symbol_ms: self
-                    .kv_num(&format!("rule_last_loss_ms:{}", sym_key(symbol)))
+                    .kv_num(&last_loss_key(symbol))
                     .map(|v| v as i64),
             },
         )
@@ -630,6 +635,10 @@ impl Engine {
             .map(|(r, _)| r)
             .unwrap_or(0.0);
         let facts = self.rule_entry_facts(&book, &snap, own, order, risk, false, false);
+        if let Some(why) = self.unchecked_rule(own) {
+            let (text, status) = why.split_once(": ").map_or((why.as_str(), ""), |(a, b)| (a, b));
+            lines.push(RuleLine { rule_id: "unchecked".into(), text: text.to_string(), status: status.to_string(), blocking: false });
+        }
         for r in book
             .rules
             .iter()
@@ -680,6 +689,13 @@ impl Engine {
             && now_ms() < until
         {
             return Some(message);
+        }
+        // Asked before the old trade closes: a trade turned round must not end up closed and not opened.
+        if let Err(held) = self.hold_unchecked(cmd, true, true) {
+            return Some(match held {
+                EngineError::Invalid(why) => why,
+                other => other.to_string(),
+            });
         }
         let order = rule_facts::order_shape(cmd, snap)?;
         let facts = self.rule_entry_facts(&book, snap, true, order, risk, unprotected, false);
@@ -987,12 +1003,6 @@ mod tests {
             "asking never sets the latch"
         );
         assert!(e.ledger.kv_get("rule_equity_peak").unwrap().is_none());
-        assert!(
-            e.ledger
-                .kv_get(&format!("rule_week_start:{}", (day_now() + 3) / 7))
-                .unwrap()
-                .is_none()
-        );
         // A rule that is for the desk's own trades only does not show on an automatic order.
         assert_eq!(
             e.rule_status("XAUUSD", true, 0.1, 1990.0, 0.0, false).len(),

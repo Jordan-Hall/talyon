@@ -204,4 +204,5 @@ fun EquityOverTime(today: TodayState, change: Double?, todayOnly: Boolean, nowMs
         Text(line.firstDayMs?.let { EquityLine.dayLabel(it) } ?: "Start of day", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         Text("Now", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
     }
+    if (today.startNote.isNotBlank()) Text("The day's start: ${today.startNote}.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

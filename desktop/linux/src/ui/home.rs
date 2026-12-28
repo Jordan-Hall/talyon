@@ -252,7 +252,9 @@ fn standing() -> gtk::Box {
         if let Some((v2, _)) = today {
             paint(&v, v2);
         }
-        f.insert_child_after(&stack(2, &[&quiet("Today"), &v]), f.first_child().as_ref());
+        let how = s.today.as_ref().map_or("", |t| t.start_note.as_str());
+        let today_label = if how.is_empty() { "Today".to_string() } else { format!("Today, {how}") };
+        f.insert_child_after(&stack(2, &[&quiet(&today_label), &v]), f.first_child().as_ref());
         c.append(&f);
     }
     if a.is_none() {

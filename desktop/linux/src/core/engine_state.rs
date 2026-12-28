@@ -128,6 +128,8 @@ impl Trade {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Today {
     pub start_equity: f64,
+    /// How that is known when the engine was not running at midnight.
+    pub start_note: String,
     pub equity: Vec<f64>,
     pub loss_limit_pct: f64,
     pub losses: i64,
@@ -263,6 +265,7 @@ impl Snapshot {
                 .unwrap_or_default(),
             today: at(&root, "today").filter(|t| t.is_object()).map(|t| Today {
                 start_equity: num(t, "start_equity"),
+                start_note: text(t, "start_note"),
                 equity: t
                     .get("equity")
                     .and_then(Value::as_array)

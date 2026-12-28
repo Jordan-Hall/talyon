@@ -69,6 +69,8 @@ pub use talyon_ai::{
 #[cfg(not(target_arch = "wasm32"))]
 pub mod data_providers;
 #[cfg(not(target_arch = "wasm32"))]
+mod day_start;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod live_research;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod modular;

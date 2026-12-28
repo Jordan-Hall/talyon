@@ -424,6 +424,9 @@ pub struct StateResponse {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TodayState {
     pub start_equity: f64,
+    /// How that is known when it was not seen at midnight: "worked out from today's closed trades". Empty when it was.
+    #[serde(default)]
+    pub start_note: String,
     /// Equity through the day, oldest first, one sample every five minutes.
     pub equity: Vec<f64>,
     /// When each `equity` sample was taken (ms since the epoch), same order
@@ -630,7 +633,7 @@ pub struct Engine {
     cleared_without_stop: Mutex<Option<String>>,
     /// When a chart or a client last asked for each symbol, unix ms.
     demand: Mutex<HashMap<String, i64>>,
-    transport_up: AtomicBool,
+    pub(crate) transport_up: AtomicBool,
     last_transport_error: Mutex<Option<String>>,
     pub(crate) snapshot: RwLock<Option<AccountSnapshot>>,
     pub(crate) signals: Mutex<crate::signals::store::Store>,
@@ -644,6 +647,8 @@ pub struct Engine {
     day_equity_ms: Mutex<i64>,
     rule_state: Mutex<RuleState>,
     daily_latch: Mutex<DailyTargetLatch>,
+    pub(crate) day_watch: Mutex<crate::day_start::Watch>,
+    pub(crate) day_settling: tokio::sync::Mutex<()>,
     /// When "close all when in profit" last fired (ms), until its basket is gone.
     close_in_profit_fired: Mutex<Option<i64>>,
     builders: Mutex<HashMap<String, LiveBarBuilder>>,
@@ -786,6 +791,8 @@ impl Engine {
             day_equity_ms: Mutex::new(0),
             rule_state: Mutex::new(rule_state),
             daily_latch: Mutex::new(daily_latch),
+            day_watch: Default::default(),
+            day_settling: Default::default(),
             close_in_profit_fired: Mutex::new(None),
             builders: Mutex::new(HashMap::new()),
             levels: RwLock::new(HashMap::new()),
@@ -1148,6 +1155,7 @@ impl Engine {
         let (losses, loss_streak) = self.losses_today();
         Some(TodayState {
             start_equity: self.day_start_equity(snap.equity),
+            start_note: self.day_start_note(),
             equity,
             equity_ms,
             loss_limit_pct,
@@ -1285,6 +1293,7 @@ impl Engine {
             &serde_json::to_string(&readings).unwrap_or_default(),
         );
         let days = rebuild_day_closes(balance, &deals, today, PAST_DAYS);
+        self.peak_from_history(days.iter().map(|d| d.equity));
         let kept = YearCloses {
             login: snap.login,
             made_day: today,
@@ -1772,6 +1781,7 @@ impl Engine {
                     self.save_layer_risk();
                 }
                 self.reset_if_account_changed(&snap)?;
+                self.watch_days(&snap, now_ms());
                 self.auto_add_watched_symbols(&snap);
                 self.ledger
                     .strategy_positions(snap.login, &snap.server, &snap.positions)
@@ -1972,6 +1982,7 @@ impl Engine {
                 seen.map(|l| l.to_string()).unwrap_or_default(), snap.login, snap.server);
             self.disarm("account_changed");
             *self.daily_latch.lock().unwrap() = DailyTargetLatch::default();
+            self.forget_days();
             self.persist("daily_target", "");
             self.rule_state.lock().unwrap().prune(&[]);
             self.save_layer_risk();
@@ -3419,6 +3430,7 @@ impl Engine {
                 return Err(EngineError::Invalid("one_click_requires_new_order".into()));
             }
         }
+        self.wait_for_days(true).await;
         let _guard = self.dispatch_lock.lock().await;
         self.mutate_locked_policy(req, false, false, true).await
     }
@@ -3440,6 +3452,7 @@ impl Engine {
         ignore_cap: bool,
     ) -> Result<BrokerResult, EngineError> {
         if req.command.is_entry() {
+            self.wait_for_days(!automatic_entry(req.client_mutation_id.trim())).await;
             let _guard = self.dispatch_lock.lock().await;
             self.mutate_locked(req, auto, ignore_cap).await
         } else {
@@ -3564,6 +3577,8 @@ impl Engine {
                 preflight::trade_risk_share(&snap, risk, settings.max_trade_risk_pct)
                     .map_err(EngineError::from)?;
             }
+            // A loss rule measured from a start nobody saw would pass whatever was lost before.
+            self.hold_unchecked(&cmd, !automatic_entry(&id), false)?;
             // The rulebook: every rule the owner has added, checked on the same facts.
             self.rule_check_entry(&id, &cmd, &snap, risk, unprotected)?;
             // Prop-Firm Guardian pre-trade drawdown, risk, session-hour & news gate.
@@ -4061,7 +4076,7 @@ impl Engine {
     }
 
     /// Losing closes today and the run of them since the last win, both reset each day.
-    fn losses_today(&self) -> (u32, u32) {
+    pub(crate) fn losses_today(&self) -> (u32, u32) {
         let day = now_ms() / 86_400_000;
         let read = |k: &str| -> u32 {
             self.ledger
@@ -6487,12 +6502,15 @@ impl Engine {
         });
         // Home's year line: rebuilt from broker history after the start-up
         // reads, then checked hourly (it is redone once a day).
+        let day_engine = self.clone();
+        let day_task = tokio::spawn(async move { day_engine.settle_loop().await });
         let year_engine = self.clone();
         let year_task = tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(90)).await;
             loop {
                 year_engine.refresh_year_closes().await;
-                tokio::time::sleep(Duration::from_secs(3_600)).await;
+                // A new engine has no peak to measure from until this has come.
+                tokio::time::sleep(Duration::from_secs(if year_engine.peak_waits() { 60 } else { 3_600 })).await;
             }
         });
         let snap_engine = self.clone();
@@ -6690,6 +6708,7 @@ impl Engine {
         let _ = shutdown.changed().await;
         warm_task.abort();
         year_task.abort();
+        day_task.abort();
         snap_task.abort();
         hb_task.abort();
         upkeep_task.abort();

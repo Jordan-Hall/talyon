@@ -254,7 +254,7 @@ impl Engine {
         }
     }
 
-    fn guard_days_key(snap: &AccountSnapshot) -> String {
+    pub(crate) fn guard_days_key(snap: &AccountSnapshot) -> String {
         format!("guard_days:{}:{}", snap.login, snap.server)
     }
 
