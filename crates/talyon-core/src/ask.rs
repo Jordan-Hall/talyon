@@ -34,6 +34,8 @@ pub struct Question {
     /// How long ago the last price came, in seconds. A 4-hour or daily candle still being drawn
     /// can hide a feed that stopped. Left out, the newest candle's finish is used.
     pub price_age_secs: Option<f64>,
+    /// The person's own clock, in minutes from UTC.
+    pub utc_offset_mins: Option<i64>,
     /// Where price is likely to end up ([`crate::price_range`]), from the person's own broker's candles.
     pub ranges: Vec<PriceRange>,
     /// The times there is no range for, and why.
@@ -499,6 +501,31 @@ fn size(q: &Question, c: Option<&Chart>) -> String {
     format!("{start} {fits}{scale} {SIZE_NOTE}")
 }
 
+/// Whether it is the hour when currency spreads often jump, and what to say about it. None where that does not happen.
+fn roll(q: &Question) -> Option<(bool, String)> {
+    crate::stop_warning::roll_words(&q.symbol, q.now?, q.utc_offset_mins)
+}
+
+fn wide_spread(q: &Question) -> String {
+    let usual = "Spreads widen when few people are trading: around big news, and when a market opens or shuts.";
+    match roll(q) {
+        Some((true, words)) => format!("{words} That is now. A close stop can be hit by the spread alone."),
+        Some((false, words)) => format!("{usual} {words} I can't see from here which it is."),
+        None => format!("{usual} I can't see from here which it is."),
+    }
+}
+
+/// Never yes: only what is known to make a time worse.
+fn good_time(q: &Question) -> String {
+    let news = q.news.as_deref().unwrap_or("I haven't checked the news calendar here, so look at it first.");
+    let start = "I can't say that a time is good: none of our models has proven that it makes money.";
+    match roll(q) {
+        Some((true, words)) => format!("{start} One thing against it: {words} That is now. {news}"),
+        Some((false, words)) => format!("{start} One time to know: {words} {news}"),
+        None => format!("{start} {news}"),
+    }
+}
+
 /// Whether two names are the same market: brokers add endings, as in XAUUSD.r.
 fn same_market(a: &str, b: &str) -> bool {
     let plain = |s: &str| s.to_uppercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
@@ -765,6 +792,12 @@ fn topic(p: &str, intent: &'static str) -> &'static str {
     if has(p, &["revenge", "tilt", "i lost", "ive lost", "losing", "losing streak", "losses in a row", "in a row", "win it back", "make it back", "blew"]) {
         return "losses";
     }
+    if has(p, &["spread", "spreads"]) && has(p, &["why", "wide", "wider", "widen", "widened", "widening", "so big", "so high", "huge", "jump", "jumped"]) {
+        return "spread";
+    }
+    if has(p, &["good time", "bad time", "best time", "right time", "when should i trade", "when to trade"]) {
+        return "timing";
+    }
     if has(p, &["stop", "stops", "stop loss", "sl"])
         && has(p, &["too close", "too tight", "too near", "too far", "too wide", "close enough", "far enough", "wide enough", "tight", "safe"])
     {
@@ -837,7 +870,7 @@ pub fn answer(q: &Question, bars: &[Bar]) -> Reply {
         topic
     };
     let intent = match topic {
-        "meaning" | "losses" | "models" | "learn" | "help" | "news" | "range" | "my_stop" => "info",
+        "meaning" | "losses" | "models" | "learn" | "help" | "news" | "range" | "my_stop" | "spread" | "timing" => "info",
         "open_trade" => "my_trades",
         "stop" => "draw_entry",
         "sizing_risk" => "sizing_risk",
@@ -914,6 +947,8 @@ pub fn answer(q: &Question, bars: &[Bar]) -> Reply {
             "{} Around a big release the spread widens and stops can fill far from their price, so many traders stay out until it settles.",
             q.news.as_deref().unwrap_or("I haven't checked the news calendar here, so look at it before you trade."),
         ),
+        "spread" => wide_spread(q),
+        "timing" => good_time(q),
         // Where to enter, not whether: levels to hold the person's own plan against.
         "direction" if intent == "draw_entry" => c.map_or_else(|| format!("{NO_CALL} {}", none()), |c| {
             format!(
@@ -931,7 +966,7 @@ pub fn answer(q: &Question, bars: &[Bar]) -> Reply {
             None => none(),
         },
     };
-    let about_now = matches!(topic, "why_signal" | "direction" | "support_resistance" | "stop" | "sizing_risk" | "news");
+    let about_now = matches!(topic, "why_signal" | "direction" | "support_resistance" | "stop" | "sizing_risk" | "news" | "timing");
     // A trade says it for itself, and only when there is one to give figures for.
     let quotes = c.is_some() && matches!(topic, "price" | "trend" | "why_signal" | "direction" | "support_resistance" | "stop" | "sizing_risk" | "my_stop");
     let note = old.filter(|_| quotes).map(|o| o.note.as_str());
@@ -1005,6 +1040,24 @@ mod tests {
             // About 25 seconds aloud.
             assert!(r.answer.len() <= 400, "{:?} is {} long: {}", l.ask, r.answer.len(), r.answer);
         }
+    }
+
+    #[test]
+    fn a_wide_spread_and_a_good_time_use_the_hour_currency_spreads_jump() {
+        // Tuesday 31 March 2026, 21:04 UTC: 17:04 in New York and 22:04 in London.
+        let at = |prompt: &str, symbol: &str, hours: i64| {
+            answer(&Question { prompt: prompt.into(), symbol: symbol.into(), timeframe: "M15".into(), now: Some(1_774_991_040 + hours * 3_600), utc_offset_mins: Some(60), ..Default::default() }, &[]).answer
+        };
+        let words = "Around 17:00 New York (22:00 for you), spreads on currencies often jump for about an hour.";
+        assert_eq!(at("Why is the spread so wide?", "EURUSD", 0), format!("{words} That is now. A close stop can be hit by the spread alone."));
+        let later = at("Why is the spread so wide?", "EURUSD", 12);
+        assert!(later.contains(words) && !later.contains("That is now") && later.contains("I can't see from here which it is."));
+        assert!(!at("Why is the spread so wide?", "XAUUSD", 0).contains("New York"));
+        assert!(at("Is now a good time to trade?", "EURUSD", 0).contains(&format!("One thing against it: {words} That is now.")));
+        assert!(at("Is now a good time to trade?", "EURUSD", 12).contains(&format!("One time to know: {words}")));
+        let gold = at("Is now a good time to trade?", "XAUUSD", 0);
+        assert!(gold.starts_with("I can't say that a time is good") && !gold.contains("New York"));
+        assert!(at("What is a spread?", "EURUSD", 0).starts_with("The spread is the gap"));
     }
 
     #[test]

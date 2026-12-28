@@ -33,8 +33,8 @@ describe("where price is likely to end up", () => {
     keepWarnings({ ...DEFAULT_LIVE.show, warn_stuck: false, warn_shuts: false });
     expect(firstWarning(all, keptWarning)).toBe("");
     expect(firstWarning(undefined, keptWarning)).toBe("");
-    expect(stopCheckPath("XAUUSD+", 0.5)).toBe("/stop-check?symbol=XAUUSD%2B&stop=0.5");
-    expect(stopCheckPath("XAUUSD", 0)).toBe("/stop-check?symbol=XAUUSD");
+    expect(stopCheckPath("XAUUSD+", 0.5, 60)).toBe("/stop-check?symbol=XAUUSD%2B&stop=0.5&utc_offset_mins=60");
+    expect(stopCheckPath("XAUUSD", 0, -240)).toBe("/stop-check?symbol=XAUUSD&utc_offset_mins=-240");
   });
 
   it("asks once more before an unusually large order, unless that is turned off", async () => {

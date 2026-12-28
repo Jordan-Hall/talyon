@@ -209,7 +209,7 @@ fn look_at_stop(on: &Trading, symbol: &str, distance: f64, line: &gtk::Label, as
         return;
     }
     asked.replace(wanted.clone());
-    let (d, on, path) = (app_desk(), on.clone(), crate::core::price_range::stop_path(symbol, distance));
+    let (d, on, path) = (app_desk(), on.clone(), crate::core::price_range::stop_path(symbol, distance, read_clock()));
     let (line, asked) = (line.downgrade(), asked.clone());
     work(
         move || d.0.core(&on, "GET", &path, None).unwrap_or_default(),

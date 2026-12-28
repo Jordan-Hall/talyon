@@ -513,7 +513,7 @@ class CoreClient(
     /** What may be wrong with a stop [distance] away in price, or with none. Empty when nothing is, or nothing is known. */
     suspend fun stopWarnings(symbol: String, distance: Double?): List<StopWarning> =
         runCatching {
-            json.decodeFromString(StopWarnings.serializer(), get("/stop-check?symbol=${component(symbol)}" + (distance?.let { "&stop=$it" } ?: "")))
+            json.decodeFromString(StopWarnings.serializer(), get("/stop-check?symbol=${component(symbol)}" + (distance?.let { "&stop=$it" } ?: "") + "&utc_offset_mins=${com.golddesk.mobile.engine.EdgeAiEngine.utcOffsetMins()}"))
         }.getOrNull()?.warnings.orEmpty()
 
     /** What to ask before an order this large goes. [SizeAnswer.UNKNOWN] when the engine did not answer; an engine or account that has no such check asks nothing. */

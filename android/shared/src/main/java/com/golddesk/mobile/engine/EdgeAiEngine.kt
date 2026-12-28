@@ -497,6 +497,9 @@ object EdgeAiEngine {
      * What the suggested size is always multiplied by, as on the hub (gd-core size_guard.rs). Two withdrawn models gave exactly
      * these two numbers every time. Nobody chose them for a reason; they are kept so that no size grew when the models left.
      */
+    /** The reader's own clock, in minutes from UTC. */
+    fun utcOffsetMins(): Int = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
+
     private const val CAUTION = 0.922 * 0.958
 
     /** Whether the range may be shown at all. False where the native core cannot run. */
@@ -519,6 +522,7 @@ object EdgeAiEngine {
         put("op", "answer_question")
         put("now", nowSec)
         if (priceAgeSec != null) put("price_age_secs", priceAgeSec)
+        put("utc_offset_mins", utcOffsetMins())
         account?.let { accountFacts(it).forEach { (name, fact) -> put(name, fact) } }
         if (ranges != null && ranges.on) {
             put("ranges", json.parseToJsonElement(json.encodeToString(ranges.ranges)))

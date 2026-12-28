@@ -434,7 +434,7 @@ fn shared_answer(
     let mut ask = json!({
         "op": "answer_question", "prompt": prompt, "symbol": symbol, "timeframe": timeframe,
         "bars": bars, "equity": equity, "risk_pct": risk, "held": held,
-        "now": now, "price_age_secs": price_age,
+        "now": now, "price_age_secs": price_age, "utc_offset_mins": super::price_range::utc_offset_mins(),
     });
     if let Some(a) = account {
         add_account(&mut ask, a);

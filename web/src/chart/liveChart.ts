@@ -19,7 +19,7 @@ import { DEFAULT_OVERLAYS, type SavedViewOverlays } from "./workspace";
 
 /** What the Layout sheet can turn off. */
 export const SHOWN = ["switches", "tools", "trades", "alerts", "drawings", "quotes", "grid", "countdown", "crosshair",
-  "range", "warn_stuck", "warn_shuts", "warn_size", "warn_tiny", "warn_range"] as const;
+  "range", "warn_stuck", "warn_shuts", "warn_roll", "warn_size", "warn_tiny", "warn_range"] as const;
 export type Shown = (typeof SHOWN)[number];
 /** Shown only when turned on. */
 export const OPT_IN: readonly Shown[] = ["range", "warn_tiny", "warn_range"];

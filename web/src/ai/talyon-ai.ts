@@ -578,6 +578,7 @@ export async function runOnDeviceRoute(input: {
     trades: input.account?.trades ?? null,
     currency: input.account?.currency ?? null,
     price_age_secs: input.priceAgeSecs ?? null,
+    utc_offset_mins: -new Date().getTimezoneOffset(),
     ...(input.ranges?.on ? { ranges: input.ranges.ranges, missing: input.ranges.missing } : {}),
   }).catch(() => null);
   const intent: AiPromptIntent = reply?.intent ?? "unclear";

@@ -54,8 +54,11 @@ export interface StopWarning {
   text: string;
 }
 
-export const stopCheckPath = (symbol: string, distance: number) =>
-  `/stop-check?symbol=${encodeURIComponent(symbol)}${distance > 0 ? `&stop=${distance}` : ""}`;
+/** The reader's own clock, in minutes from UTC. */
+export const utcOffsetMins = () => -new Date().getTimezoneOffset();
+
+export const stopCheckPath = (symbol: string, distance: number, offset = utcOffsetMins()) =>
+  `/stop-check?symbol=${encodeURIComponent(symbol)}${distance > 0 ? `&stop=${distance}` : ""}&utc_offset_mins=${offset}`;
 
 /** The one line a ticket shows: the most serious the person has not turned off. */
 export function firstWarning(answer: unknown, shows: (kind: string) => boolean): string {
@@ -79,7 +82,7 @@ export function keptWarning(kind: string): boolean {
   } catch {
     // Not readable: the usual ones show.
   }
-  return kind === "warn_stuck" || kind === "warn_shuts" || kind === "warn_size";
+  return kind === "warn_stuck" || kind === "warn_shuts" || kind === "warn_roll" || kind === "warn_size";
 }
 
 /**

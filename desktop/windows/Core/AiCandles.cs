@@ -78,6 +78,7 @@ public static class AiCandles
     public static void AddPriceAge(JsonObject ask, long nowMs, params long?[] quoteMs)
     {
         ask["now"] = nowMs / 1000;
+        ask["utc_offset_mins"] = StopWarning.UtcOffsetMins;
         if (quoteMs.Where(q => q > 0).Max() is { } newest) ask["price_age_secs"] = Math.Max(0, (nowMs - newest) / 1000);
     }
 

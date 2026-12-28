@@ -22,13 +22,85 @@ pub struct Look<'a> {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Warning {
-    /// "stuck", "shuts" or "tiny": what the person turns off. The apps add "range".
+    /// "stuck", "shuts", "roll" or "tiny": what the person turns off. The apps add "range".
     pub id: &'static str,
     pub text: String,
 }
 
 fn new_york(utc: i64) -> i64 {
     utc - if us_summer_time(utc) { 4 } else { 5 } * HOUR
+}
+
+/// Brokers' day turns over at 17:00 New York, and spreads on currencies open up around it. TradeBench measured by how
+/// much on another price source, so no figure of its is said.
+const ROLL: i64 = 17 * HOUR;
+
+fn currency(symbol: &str) -> bool {
+    let s: String = symbol.to_ascii_uppercase().chars().filter(char::is_ascii_alphanumeric).collect();
+    const MONEY: [&str; 22] = [
+        "USD", "EUR", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF", "SEK", "NOK", "DKK", "PLN", "HUF", "CZK", "TRY", "ZAR", "MXN", "SGD", "HKD", "CNH", "THB", "ILS",
+    ];
+    matches!((s.get(..3), s.get(3..6)), (Some(a), Some(b)) if a != b && MONEY.contains(&a) && MONEY.contains(&b)) && s.len() <= 12
+}
+
+/// 17:00 New York of the day whose turn it is, when `now` is between 16:55 and 18:15 there and this is a currency pair.
+/// The week shuts at 17:00 on Friday and opens at 17:00 on Sunday.
+fn rolling(symbol: &str, now: i64) -> Option<i64> {
+    let ny = new_york(now);
+    let (second, weekday) = (ny.rem_euclid(DAY), (ny.div_euclid(DAY) + 3).rem_euclid(7));
+    let open = match weekday {
+        4 => second < ROLL,
+        5 => false,
+        6 => second >= ROLL,
+        _ => true,
+    };
+    let near = (ROLL - 5 * 60..=ROLL + 75 * 60).contains(&second);
+    (currency(symbol) && open && near).then_some(now - second + ROLL)
+}
+
+/// "Around 17:00 New York (22:00 for you)". `offset` is the reader's own clock in minutes from UTC, when it is known.
+fn roll_time(at: i64, offset: Option<i64>) -> String {
+    let own = offset.filter(|m| m.abs() <= 14 * 60).map(|m| (at + m * 60).rem_euclid(DAY));
+    match own {
+        Some(s) if s != ROLL => format!("Around 17:00 New York ({:02}:{:02} for you)", s / HOUR, s % HOUR / 60),
+        _ => "Around 17:00 New York".into(),
+    }
+}
+
+/// Why a currency's spread may be wide now, for the questions people ask: and when it usually is, at other times.
+pub fn roll_words(symbol: &str, now: i64, offset: Option<i64>) -> Option<(bool, String)> {
+    if !currency(symbol) {
+        return None;
+    }
+    let ny = new_york(now);
+    let at = rolling(symbol, now);
+    let time = roll_time(at.unwrap_or(now - ny.rem_euclid(DAY) + ROLL), offset);
+    Some((at.is_some(), format!("{time}, spreads on currencies often jump for about an hour.")))
+}
+
+/// The hour around the turn of the broker's day, only while prices are coming in. `quote_age` is in seconds; `spread`
+/// is this broker's own now, and `pip` what it is said in.
+pub fn roll(symbol: &str, now: i64, quote_age: Option<f64>, spread: f64, pip: f64, stop: Option<f64>, offset: Option<i64>) -> Option<Warning> {
+    quote_age.filter(|a| (0.0..60.0).contains(a))?;
+    let time = roll_time(rolling(symbol, now)?, offset);
+    let mut text = format!("{time}, spreads on currencies often jump for about an hour.");
+    if stop.is_some_and(|s| s > 0.0) {
+        text += " A close stop can be hit by the spread alone.";
+    }
+    let pips = spread / pip;
+    if pips.is_finite() && pips > 0.0 {
+        text += &format!(" The spread is {pips:.1} pips now.");
+    }
+    Some(Warning { id: "roll", text })
+}
+
+/// `all` with one more in its place: less serious than a market that shuts, more than a stop that is only close.
+pub fn with(mut all: Vec<Warning>, one: Option<Warning>) -> Vec<Warning> {
+    if let Some(w) = one {
+        let at = all.iter().position(|x| x.id == "tiny").unwrap_or(all.len());
+        all.insert(at, w);
+    }
+    all
 }
 
 fn finished<'a>(bars: &'a [Bar], secs: i64, now: i64) -> &'a [Bar] {
@@ -232,5 +304,59 @@ mod tests {
             assert_eq!(all.iter().map(|w| w.id).collect::<Vec<_>>(), if stop.is_some() { vec!["stuck", "shuts", "tiny"] } else { vec!["stuck", "shuts"] });
             assert!(all.iter().all(|w| w.text.len() <= 100 && !w.text.contains(|c: char| c.is_ascii_digit() || c == '%')), "{all:?}");
         }
+    }
+
+    /// Seconds in UTC of a date and time, by days since 1970.
+    fn utc(day: i64, hour: i64, minute: i64) -> i64 {
+        day * DAY + hour * HOUR + minute * 60
+    }
+    const TUE_10_MAR: i64 = 20_522; // 2026: New York is on summer time, London is not yet.
+    const TUE_31_MAR: i64 = 20_543; // Both are.
+    const TUE_27_OCT: i64 = 20_753; // London has gone back, New York has not.
+    const TUE_3_NOV: i64 = 20_760; // Neither is.
+    fn said(symbol: &str, now: i64, offset: Option<i64>) -> Option<String> {
+        roll(symbol, now, Some(1.0), 0.00032, 0.0001, Some(0.001), offset).map(|w| w.text)
+    }
+
+    #[test]
+    fn the_roll_follows_new_yorks_clock_through_both_changes() {
+        // Five o'clock in New York is 21:00 UTC on its summer time and 22:00 after. London is four hours ahead for a while.
+        for (day, hour, london, for_you) in [(TUE_10_MAR, 21, 0, "21:00"), (TUE_31_MAR, 21, 60, "22:00"), (TUE_27_OCT, 21, 0, "21:00"), (TUE_3_NOV, 22, 0, "22:00")] {
+            assert_eq!(
+                said("EURUSD.r", utc(day, hour, 4), Some(london)).unwrap(),
+                format!("Around 17:00 New York ({for_you} for you), spreads on currencies often jump for about an hour. A close stop can be hit by the spread alone. The spread is 3.2 pips now.")
+            );
+            for (h, m, on) in [(hour - 1, 54, false), (hour - 1, 55, true), (hour + 1, 15, true), (hour + 1, 16, false), (hour - 12, 0, false)] {
+                assert_eq!(said("GBPJPY", utc(day, h, m), None).is_some(), on, "{day} {h}:{m:02}");
+            }
+        }
+        // The other hour is not it: 22:04 in March, 21:04 in November.
+        assert!(said("EURUSD", utc(TUE_31_MAR, 22, 16), None).is_none() && said("EURUSD", utc(TUE_3_NOV, 21, 4), None).is_none());
+    }
+
+    #[test]
+    fn only_currencies_while_open_and_with_prices_coming_in() {
+        let at = utc(TUE_31_MAR, 21, 4);
+        for other in ["XAUUSD", "XAGUSD", "NAS100", "US30", "SPX500", "BTCUSD", "USOIL", "GER40", ""] {
+            assert!(said(other, at, None).is_none(), "{other}");
+        }
+        assert!(["EURUSD+", "usdjpy.pro", "USDMXN", "EURSEK"].iter().all(|s| said(s, at, None).is_some()));
+        // Friday's last five minutes and Sunday's open are in; Friday night and Saturday are not.
+        for (day, h, m, on) in [(3, 20, 56, true), (3, 21, 4, false), (4, 21, 4, false), (5, 20, 56, false), (5, 21, 4, true)] {
+            assert_eq!(said("EURUSD", utc(TUE_31_MAR + day, h, m), None).is_some(), on, "{day} {h}:{m:02}");
+        }
+        for age in [None, Some(60.0), Some(3_600.0), Some(f64::NAN)] {
+            assert!(roll("EURUSD", at, age, 0.0001, 0.0001, None, None).is_none());
+        }
+        // No stop, no spread to say, and a reader in New York.
+        assert_eq!(roll("EURUSD", at, Some(1.0), 0.0, 0.0001, None, Some(-240)).unwrap().text, "Around 17:00 New York, spreads on currencies often jump for about an hour.");
+    }
+
+    #[test]
+    fn it_takes_its_place_among_the_others() {
+        let w = |id: &'static str| Warning { id, text: String::new() };
+        let order = |all: Vec<Warning>| with(all, Some(w("roll"))).iter().map(|w| w.id).collect::<Vec<_>>();
+        assert_eq!(order(vec![w("stuck"), w("shuts"), w("tiny")]), ["stuck", "shuts", "roll", "tiny"]);
+        assert_eq!(order(vec![]), ["roll"]);
     }
 }

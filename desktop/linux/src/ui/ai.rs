@@ -86,6 +86,7 @@ fn local_router_card() -> gtk::Widget {
         b.set_sensitive(false);
         b.set_label("Routing…");
         let market = s.trim().to_ascii_uppercase();
+        super::kit::read_clock();
         let quote_ms = crate::core::local_ai::newest_quote_ms(&market, account.as_deref(), d.0.feed.quote(&market));
         let (b, out_c) = (b.clone(), out_c.clone());
         let on = now.clone();

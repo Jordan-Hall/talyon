@@ -29,7 +29,7 @@ impl Style {
 }
 
 /// What can be switched off on a chart, by the names every app saves it under.
-pub const KINDS: [(&str, &str); 13] = [
+pub const KINDS: [(&str, &str); 14] = [
     ("trades", "My trades and orders"),
     ("alerts", "My alerts"),
     ("drawings", "My drawings"),
@@ -40,6 +40,7 @@ pub const KINDS: [(&str, &str); 13] = [
     ("range", "Where price is likely to end up"),
     ("warn_stuck", "Warn when a market has stopped moving"),
     ("warn_shuts", "Warn when a market shuts soon"),
+    ("warn_roll", "Warn when currency spreads often jump"),
     ("warn_size", "Ask again before an unusually large order"),
     ("warn_tiny", "Warn when a stop is very close"),
     ("warn_range", "Warn when a stop is closer than price usually ends after 1 hour"),

@@ -49,9 +49,16 @@ pub fn boxes(ranges: &[PriceRange], candle: i64) -> Vec<(f64, f64, &PriceRange)>
         .collect()
 }
 
-pub fn stop_path(symbol: &str, distance: f64) -> String {
+/// The reader's own clock, in minutes from UTC. Only the screens can read it, so they set it here before each question.
+pub static UTC_OFFSET_MINS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+pub fn utc_offset_mins() -> i64 {
+    UTC_OFFSET_MINS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn stop_path(symbol: &str, distance: f64, offset: i64) -> String {
     let stop = if distance > 0.0 { format!("&stop={distance}") } else { String::new() };
-    format!("/stop-check?symbol={}{stop}", super::json::seg(symbol))
+    format!("/stop-check?symbol={}{stop}&utc_offset_mins={offset}", super::json::seg(symbol))
 }
 
 /// A distance to two figures: 9.999 and 10.001 are the same question, or a moving price would ask for ever.
@@ -127,8 +134,8 @@ mod tests {
         v.show("warn_range", true);
         assert_eq!(first_warning(&all, &v), "C");
         assert_eq!(first_warning(&Value::Null, &v), "");
-        assert_eq!(stop_path("XAUUSD", 0.5), "/stop-check?symbol=XAUUSD&stop=0.5");
-        assert_eq!(stop_path("XAUUSD", 0.0), "/stop-check?symbol=XAUUSD");
+        assert_eq!(stop_path("XAUUSD", 0.5, 60), "/stop-check?symbol=XAUUSD&stop=0.5&utc_offset_mins=60");
+        assert_eq!(stop_path("XAUUSD", 0.0, -240), "/stop-check?symbol=XAUUSD&utc_offset_mins=-240");
         assert!(about(9.99999) == about(10.0) && about(10.0) == about(10.00001) && about(10.0) != about(12.0));
     }
 }

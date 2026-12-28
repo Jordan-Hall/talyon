@@ -41,8 +41,8 @@ public class PriceRangeTests
         Assert.Equal("", StopWarning.First(all, quiet.Show("warn_shuts", false)));
         Assert.Equal("C", StopWarning.First(all, quiet.Show("warn_shuts", false).Show("warn_range", true)));
         Assert.Equal("", StopWarning.First(null, new ChartView()));
-        Assert.Equal("/stop-check?symbol=XAUUSD%2B&stop=0.5", StopWarning.Path("XAUUSD+", 0.5));
-        Assert.Equal("/stop-check?symbol=XAUUSD", StopWarning.Path("XAUUSD", 0));
+        Assert.Equal("/stop-check?symbol=XAUUSD%2B&stop=0.5&utc_offset_mins=60", StopWarning.Path("XAUUSD+", 0.5, 60));
+        Assert.Equal("/stop-check?symbol=XAUUSD&utc_offset_mins=-240", StopWarning.Path("XAUUSD", 0, -240));
         Assert.Single(new[] { 9.99999, 10, 10.00001 }.Select(StopWarning.About).Distinct());
         Assert.NotEqual(StopWarning.About(10), StopWarning.About(12));
     }

@@ -242,6 +242,8 @@ struct StopCheckQuery {
     symbol: String,
     /// How far away the stop is, in price. Left out when there is none.
     stop: Option<f64>,
+    /// The reader's own clock, in minutes from UTC.
+    utc_offset_mins: Option<i64>,
 }
 
 /// What may be wrong with a stop, the most serious first. The apps show the first one the person has not turned off
@@ -251,7 +253,9 @@ async fn stop_check(State(st): State<AppState>, Query(q): Query<StopCheckQuery>)
     let (m15, h1, d1) = tokio::join!(own_bars(&st, &name, "M15", 400), own_bars(&st, &name, "H1", 1_000), own_bars(&st, &name, "D1", 300));
     let spread = st.engine.snapshot().and_then(|s| s.quotes.get(&name).map(|t| t.ask - t.bid)).unwrap_or(0.0);
     let look = crate::stop_warning::Look { symbol: &q.symbol, m15: &m15, h1: &h1, d1: &d1, now: now_ms() / 1000, spread };
-    let mut all: Vec<serde_json::Value> = crate::stop_warning::warnings(&look, q.stop).into_iter().map(|w| json!(w)).collect();
+    let pip = st.engine.snapshot().and_then(|s| s.specs.get(&name).map(|x| x.pip_size())).unwrap_or(0.0);
+    let roll = crate::stop_warning::roll(&q.symbol, look.now, quote_age(&st, &name), spread, pip, q.stop, q.utc_offset_mins);
+    let mut all: Vec<serde_json::Value> = crate::stop_warning::with(crate::stop_warning::warnings(&look, q.stop), roll).into_iter().map(|w| json!(w)).collect();
     if let (true, Some(stop)) = (crate::price_range::on(), q.stop) {
         // Only the next hour: most stops sit inside 4 or 24 hours of ordinary movement, so a warning there would nearly always show.
         for r in ranges_of(&st, &q.symbol).await.0.iter().filter(|r| r.hours == 1) {
@@ -1452,7 +1456,7 @@ mod tests {
     #[tokio::test]
     async fn a_market_with_no_candles_says_nothing_and_never_guesses() {
         let (st, _sim) = flip_harness(true).await;
-        let Json(w) = stop_check(State(st.clone()), Query(StopCheckQuery { symbol: "NOSUCH".into(), stop: Some(1.0) })).await;
+        let Json(w) = stop_check(State(st.clone()), Query(StopCheckQuery { symbol: "NOSUCH".into(), stop: Some(1.0), utc_offset_mins: None })).await;
         assert_eq!(w, json!({ "warnings": [] }));
         let Json(r) = price_range(State(st.clone()), Query(RangeOf { symbol: "XAUUSD".into() })).await;
         assert_eq!(r["on"], crate::price_range::on());

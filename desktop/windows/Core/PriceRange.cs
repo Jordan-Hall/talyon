@@ -27,8 +27,11 @@ public sealed record PriceRange(int Hours, long At, double Price, double Half50,
 /// <summary>A plain warning beside a stop (gd-core stop_warning.rs). It never holds an order back.</summary>
 public static class StopWarning
 {
-    public static string Path(string symbol, double distance) =>
-        FormattableString.Invariant($"/stop-check?symbol={Uri.EscapeDataString(symbol)}{(distance > 0 ? $"&stop={distance}" : "")}");
+    public static string Path(string symbol, double distance, int? offset = null) =>
+        FormattableString.Invariant($"/stop-check?symbol={Uri.EscapeDataString(symbol)}{(distance > 0 ? FormattableString.Invariant($"&stop={distance}") : "")}&utc_offset_mins={offset ?? UtcOffsetMins}");
+
+    /// <summary>The reader's own clock, in minutes from UTC.</summary>
+    public static int UtcOffsetMins => (int)TimeZoneInfo.Local.GetUtcOffset(DateTimeOffset.UtcNow).TotalMinutes;
 
     /// <summary>A distance to two figures: 9.999 and 10.001 are the same question, or a moving price would ask for ever.</summary>
     public static string About(double distance) => distance > 0 && double.IsFinite(distance) ? distance.ToString("E1", System.Globalization.CultureInfo.InvariantCulture) : "";

@@ -47,6 +47,7 @@ object ChartShown {
         Triple(RANGE, "Where price is likely to end up", "Shaded behind the candles for the next 1, 4 and 24 hours the market is open. It can go further on the way"),
         Triple("warn_stuck", "Warn when a market has stopped moving", "On the order ticket. It never holds an order back"),
         Triple("warn_shuts", "Warn when a market shuts soon", "Where it has opened again further away than your stop before"),
+        Triple("warn_roll", "Warn when currency spreads often jump", "Around 17:00 New York, on the order ticket"),
         Triple(WARN_SIZE, "Ask again before an unusually large order", "10 times your usual size or more, or more than your account can carry"),
         Triple("warn_tiny", "Warn when a stop is very close", null),
         Triple("warn_range", "Warn when a stop is closer than price usually ends after 1 hour", null),

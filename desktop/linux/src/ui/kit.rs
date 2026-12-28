@@ -1132,3 +1132,10 @@ pub fn when(seconds: i64) -> String {
         crate::core::clock::stamp(local(seconds))
     }
 }
+
+/// The reader's own clock, in minutes from UTC, read now: it changes twice a year while the app is open.
+pub fn read_clock() -> i64 {
+    let mins = glib::DateTime::now_local().map_or(0, |d| d.utc_offset().as_seconds() / 60);
+    crate::core::price_range::UTC_OFFSET_MINS.store(mins, std::sync::atomic::Ordering::Relaxed);
+    mins
+}

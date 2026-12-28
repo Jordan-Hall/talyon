@@ -814,6 +814,7 @@ fn show_quick_ai_popover(anchor: &gtk::Button) {
             let fm = now.as_ref().map(|x| x.state.margin_free);
             let account = now.as_ref().map(|x| x.state.clone());
             let market = s.trim().to_ascii_uppercase();
+            super::kit::read_clock();
             let quote_ms = crate::core::local_ai::newest_quote_ms(&market, account.as_deref(), d.0.feed.quote(&market));
             let preloaded = bars_c.as_ref().as_ref().and_then(|(cs, ct, cb)| {
                 if cs.eq_ignore_ascii_case(s.trim()) && ct.eq_ignore_ascii_case(t.trim()) && cb.len() >= 60 {

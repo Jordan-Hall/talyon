@@ -65,5 +65,9 @@
   {"ask": "Mark support and resistance", "intent": "support_resistance", "says": "about 12 hours ago", "hours_old": 12},
   {"ask": "Should I buy gold right now?", "intent": "why_signal", "says": "about 12 hours ago", "hours_old": 12},
   {"ask": "Where should I put my stop loss?", "intent": "draw_entry", "says": "about 12 hours ago", "hours_old": 12},
-  {"ask": "What is a spread?", "intent": "info", "says": "The spread is the gap", "hours_old": 12}
+  {"ask": "What is a spread?", "intent": "info", "says": "The spread is the gap", "hours_old": 12},
+  {"ask": "Why is the spread so wide?", "intent": "info", "says": "few people are trading"},
+  {"ask": "why are spreads so high right now", "intent": "info", "says": "few people are trading"},
+  {"ask": "Is now a good time to trade?", "intent": "info", "says": "can't say that a time is good"},
+  {"ask": "When is the best time to trade?", "intent": "info", "says": "can't say that a time is good"}
 ]

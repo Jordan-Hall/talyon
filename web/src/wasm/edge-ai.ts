@@ -591,6 +591,7 @@ export function answerQuestionOnDevice(question: {
   /** The time now in seconds, and how long ago the last price came when that is known. */
   now?: number;
   price_age_secs?: number | null;
+  utc_offset_mins?: number | null;
   /** Where price is likely to end up, and the times there is no range for. */
   ranges?: PriceRange[];
   missing?: { hours: number; why: string }[];
