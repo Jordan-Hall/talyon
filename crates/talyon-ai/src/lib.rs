@@ -66,6 +66,7 @@ pub mod learner_memory;
 pub mod nexus_exit;
 pub mod nexus_fast;
 pub mod nexus_kernel;
+pub mod nexus_v10;
 pub mod nexus_v9;
 pub mod non_decision_ai;
 pub mod portfolio_risk;
