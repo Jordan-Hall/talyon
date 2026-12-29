@@ -54,6 +54,9 @@ const CRYPTO_SYMBOLS: &[&str] = &["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "BTCUS
 pub struct Wave8OperatingPoint {
     pub edge_thr: f64,
     pub max_2x_spr_r: f64,
+    /// Optional relative spread-spike ceiling (`current_spread / ema96_spread <= max_spread_spike`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_spread_spike: Option<f64>,
 }
 
 impl Default for Wave8OperatingPoint {
@@ -61,6 +64,7 @@ impl Default for Wave8OperatingPoint {
         Self {
             edge_thr: 0.06,
             max_2x_spr_r: 0.08,
+            max_spread_spike: None,
         }
     }
 }
@@ -402,6 +406,34 @@ impl NexusV10EdgeModel {
         real_spread: Option<f64>,
         memory: Option<&LearnerMemoryGraph>,
     ) -> Result<NexusV10Decision, String> {
+        self.decide_with_memory_and_spread_baseline(
+            symbol,
+            tier,
+            bars_h1,
+            m15_bars,
+            peer1,
+            peer2,
+            real_spread,
+            None,
+            memory,
+        )
+    }
+
+    /// Full Wave 8 / 8b Dual-Loop decision with optional rolling spread baseline (`ema96_spread`)
+    /// for relative spread-spike execution gating (`real_spread / spread_baseline <= max_spread_spike`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn decide_with_memory_and_spread_baseline<B: OhlcvBar>(
+        &self,
+        symbol: &str,
+        tier: &str,
+        bars_h1: &[B],
+        m15_bars: Option<&[B]>,
+        peer1: Option<(&[B], f64)>,
+        peer2: Option<(&[B], f64)>,
+        real_spread: Option<f64>,
+        spread_baseline: Option<f64>,
+        memory: Option<&LearnerMemoryGraph>,
+    ) -> Result<NexusV10Decision, String> {
         let (features, atr14) = extract_wave8_58f(bars_h1, m15_bars, peer1, peer2, real_spread)
             .ok_or_else(|| "need at least 60 closed H1 bars for Nexus v10 Wave 8".to_string())?;
         let norm_sym = symbol.trim().to_ascii_uppercase();
@@ -410,6 +442,12 @@ impl NexusV10EdgeModel {
         let spr_2x_r = real_spread
             .filter(|s| s.is_finite() && *s >= 0.0)
             .map_or(0.0, |s| 2.0 * s / risk);
+        let spr_spike = match (real_spread, spread_baseline) {
+            (Some(s), Some(base)) if s.is_finite() && base.is_finite() && s >= 0.0 && base > 1e-12 => {
+                Some((s / base).clamp(0.0, 10.0))
+            }
+            _ => None,
+        };
 
         let op = self
             .operating_points
@@ -459,6 +497,10 @@ impl NexusV10EdgeModel {
         }
 
         let mut gated_reason = None;
+        let spike_exceeded = match (spr_spike, op.max_spread_spike) {
+            (Some(sp), Some(lim)) if sp > lim => Some((sp, lim)),
+            _ => None,
+        };
         let action = if !self.is_liquid_session(&norm_sym, last_ts) {
             gated_reason = Some("illiquid NY rollover session blocked".into());
             "WAIT"
@@ -466,6 +508,11 @@ impl NexusV10EdgeModel {
             gated_reason = Some(format!(
                 "2x spread drag ({spr_2x_r:.3}R) exceeds max_2x_spr_r ({:.3}R)",
                 op.max_2x_spr_r
+            ));
+            "WAIT"
+        } else if let Some((sp, lim)) = spike_exceeded {
+            gated_reason = Some(format!(
+                "relative spread spike ({sp:.2}x) exceeds max_spread_spike ({lim:.2}x)"
             ));
             "WAIT"
         } else if q_2x[0] >= op.edge_thr && q_2x[0] > q_2x[1] + 0.02 {
@@ -930,7 +977,7 @@ mod tests {
         let mut ops = HashMap::new();
         ops.insert(
             "hft_active".into(),
-            Wave8OperatingPoint { edge_thr: 0.04, max_2x_spr_r: 0.08 },
+            Wave8OperatingPoint { edge_thr: 0.04, max_2x_spr_r: 0.08, max_spread_spike: None },
         );
         NexusV10EdgeModel {
             version: "nexus-v10-wave8-edge".into(),
@@ -1008,6 +1055,32 @@ mod tests {
             .expect("decision");
         assert_eq!(dec.action, "WAIT");
         assert!(dec.gated_reason.is_some());
+
+        // Relative spread-spike gate: 3.0x spike over baseline blocks when max_spread_spike = 2.25
+        let mut spike_model = model.clone();
+        spike_model.operating_points.insert(
+            "hft_active".into(),
+            Wave8OperatingPoint {
+                edge_thr: 0.05,
+                max_2x_spr_r: 0.24,
+                max_spread_spike: Some(2.25),
+            },
+        );
+        let dec_spike = spike_model
+            .decide_with_memory_and_spread_baseline(
+                "BTCUSD",
+                "hft_active",
+                &bars,
+                None,
+                None,
+                None,
+                Some(0.03),
+                Some(0.01),
+                None,
+            )
+            .expect("spike decision");
+        assert_eq!(dec_spike.action, "WAIT");
+        assert!(dec_spike.gated_reason.as_deref().unwrap_or("").contains("spread spike"));
     }
 
     #[test]

@@ -9,10 +9,134 @@ import argparse
 import json
 import math
 import pathlib
+import struct
 
 import numpy as np
 import onnx
 from onnx import TensorProto, helper, numpy_helper
+
+
+def _write_safetensors(path: pathlib.Path, tensors: dict[str, np.ndarray], metadata: dict[str, str]) -> int:
+    header: dict[str, object] = {"__metadata__": {k: str(v) for k, v in metadata.items()}}
+    blobs: list[bytes] = []
+    offset = 0
+    for name, arr in tensors.items():
+        c_arr = np.ascontiguousarray(arr, dtype=np.float32)
+        raw = c_arr.tobytes()
+        header[name] = {"dtype": "F32", "shape": list(c_arr.shape), "data_offsets": [offset, offset + len(raw)]}
+        blobs.append(raw)
+        offset += len(raw)
+    hb = json.dumps(header, separators=(",", ":")).encode("utf-8")
+    hb += b" " * ((8 - (len(hb) % 8)) % 8)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<Q", len(hb)))
+        f.write(hb)
+        for b in blobs:
+            f.write(b)
+    return path.stat().st_size
+
+
+def _write_gguf_v3(path: pathlib.Path, kv_meta: dict[str, object], tensors: dict[str, np.ndarray]) -> int:
+    def _gs(s: str) -> bytes:
+        b = s.encode("utf-8")
+        return struct.pack("<Q", len(b)) + b
+
+    kv_chunks: list[bytes] = []
+    for k, v in kv_meta.items():
+        if isinstance(v, str):
+            kv_chunks.append(_gs(k) + struct.pack("<I", 8) + _gs(v))
+        elif isinstance(v, int):
+            kv_chunks.append(_gs(k) + struct.pack("<II", 4, max(0, v)))
+        elif isinstance(v, float):
+            kv_chunks.append(_gs(k) + struct.pack("<If", 6, v))
+    t_infos, t_blobs, rel_off = [], [], 0
+    for name, arr in tensors.items():
+        c_arr = np.ascontiguousarray(arr, dtype=np.float32)
+        raw = c_arr.tobytes()
+        dims = list(reversed(c_arr.shape)) if c_arr.ndim > 0 else [1]
+        info = bytearray(_gs(name) + struct.pack("<I", len(dims)))
+        for d_i in dims:
+            info += struct.pack("<Q", int(d_i))
+        info += struct.pack("<IQ", 0, rel_off)
+        t_infos.append(bytes(info))
+        pad = (32 - (len(raw) % 32)) % 32
+        t_blobs.append(raw + b"\x00" * pad)
+        rel_off += len(raw) + pad
+    hdr = bytearray(b"GGUF" + struct.pack("<IQQ", 3, len(tensors), len(kv_chunks)))
+    for ck in kv_chunks:
+        hdr += ck
+    for ti in t_infos:
+        hdr += ti
+    hdr += b"\x00" * ((32 - (len(hdr) % 32)) % 32)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(hdr)
+        for b in t_blobs:
+            f.write(b)
+    return path.stat().st_size
+
+
+def export_safetensors_and_gguf(src_json: pathlib.Path, out_dir: pathlib.Path) -> dict[str, float | int]:
+    raw = json.loads(src_json.read_text(encoding="utf-8"))
+    f = int(raw["feat_dim"])
+    k = int(raw["n_freq"])
+    d = int(raw["d_model"])
+    plr_in = f * (2 * k + 1)
+    tensors: dict[str, np.ndarray] = {
+        "sign_mask": np.asarray(raw["sign_mask"], dtype=np.float32).reshape(f),
+        "plr_freq": np.asarray(raw["plr_freq"], dtype=np.float32).reshape(f, k),
+        "plr_proj.weight": np.asarray(raw["plr_proj_weight"], dtype=np.float32).reshape(d, plr_in),
+        "plr_proj.bias": np.asarray(raw["plr_proj_bias"], dtype=np.float32).reshape(d),
+        "loop_fc1.weight": np.asarray(raw["loop_fc1_weight"], dtype=np.float32).reshape(d, 2 * d),
+        "loop_fc1.bias": np.asarray(raw["loop_fc1_bias"], dtype=np.float32).reshape(d),
+        "loop_fc2.weight": np.asarray(raw["loop_fc2_weight"], dtype=np.float32).reshape(d, d),
+        "loop_fc2.bias": np.asarray(raw["loop_fc2_bias"], dtype=np.float32).reshape(d),
+        "loop_gate.weight": np.asarray(raw["loop_gate_weight"], dtype=np.float32).reshape(d, 2 * d),
+        "loop_gate.bias": np.asarray(raw["loop_gate_bias"], dtype=np.float32).reshape(d),
+        "head_cls.weight": np.asarray(raw["head_cls_weight"], dtype=np.float32).reshape(3, d),
+        "head_cls.bias": np.asarray(raw["head_cls_bias"], dtype=np.float32).reshape(3),
+        "head_q.weight": np.asarray(raw["head_q_weight"], dtype=np.float32).reshape(2, d),
+        "head_q.bias": np.asarray(raw["head_q_bias"], dtype=np.float32).reshape(2),
+        "skip_cls.weight": np.asarray(raw["skip_cls_weight"], dtype=np.float32).reshape(3, f),
+        "skip_cls.bias": np.asarray(raw["skip_cls_bias"], dtype=np.float32).reshape(3),
+        "skip_q.weight": np.asarray(raw["skip_q_weight"], dtype=np.float32).reshape(2, f),
+        "skip_q.bias": np.asarray(raw["skip_q_bias"], dtype=np.float32).reshape(2),
+    }
+    vn = (raw.get("exit_policy") or {}).get("value_net")
+    if isinstance(vn, dict):
+        ef = int(vn["feat_dim"])
+        eh = int(vn["hidden_dim"])
+        tensors["exit.mean"] = np.asarray(vn["mean"], dtype=np.float32).reshape(ef)
+        tensors["exit.std"] = np.asarray(vn["std"], dtype=np.float32).reshape(ef)
+        tensors["exit.w1"] = np.asarray(vn["w1"], dtype=np.float32).reshape(eh, ef)
+        tensors["exit.b1"] = np.asarray(vn["b1"], dtype=np.float32).reshape(eh)
+        tensors["exit.w2"] = np.asarray(vn["w2"], dtype=np.float32).reshape(eh)
+        tensors["exit.b2"] = np.asarray([vn["b2"]], dtype=np.float32)
+        tensors["exit.w_skip"] = np.asarray(vn["w_skip"], dtype=np.float32).reshape(ef)
+    meta = {
+        "general.architecture": "talyon_nexus_v10_wave8_plr_dory_k4",
+        "general.name": str(raw.get("model_name", "Talyon-Nexus-v10-Wave8-Edge")),
+        "talyon.feat_dim": f,
+        "talyon.d_model": d,
+        "talyon.n_loops": int(raw["n_loops"]),
+        "talyon.student_params": int(raw.get("student_params", 0)),
+    }
+    stem = src_json.stem
+    st_p = out_dir / f"{stem}.safetensors"
+    gguf_p = out_dir / f"{stem}.gguf"
+    st_sz = _write_safetensors(st_p, tensors, {mk: str(mv) for mk, mv in meta.items()})
+    gguf_sz = _write_gguf_v3(gguf_p, meta, tensors)
+    # Round-trip header verification
+    with open(st_p, "rb") as fh:
+        hn = struct.unpack("<Q", fh.read(8))[0]
+        sh = json.loads(fh.read(hn).decode("utf-8"))
+        assert len(sh) - 1 == len(tensors)
+    with open(gguf_p, "rb") as fh:
+        assert fh.read(4) == b"GGUF"
+        vg, nt, _ = struct.unpack("<IQQ", fh.read(20))
+        assert vg == 3 and nt == len(tensors)
+    return {"tensors": len(tensors), "safetensors_kb": round(st_sz / 1024.0, 1), "gguf_kb": round(gguf_sz / 1024.0, 1)}
 
 
 def build_nexus_v10_onnx(src_json: pathlib.Path, dst_onnx: pathlib.Path) -> dict[str, float | int | str]:
@@ -172,9 +296,13 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", type=pathlib.Path, default=pathlib.Path("web/public/models/nexus_v10_wave8_edge.json"))
     ap.add_argument("--dst", type=pathlib.Path, default=pathlib.Path("data/models/nexus_v10_wave8_edge.onnx"))
+    ap.add_argument("--all-formats", action="store_true", help="Also emit verified .safetensors and .gguf v3 alongside .onnx")
     args = ap.parse_args()
     res = build_nexus_v10_onnx(args.src, args.dst)
     print(f"Exported & verified ONNX -> {res}")
+    if args.all_formats:
+        res2 = export_safetensors_and_gguf(args.src, args.dst.parent)
+        print(f"Exported & verified Safetensors + GGUF v3 -> {res2}")
 
 
 if __name__ == "__main__":

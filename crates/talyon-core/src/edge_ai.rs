@@ -894,5 +894,31 @@ mod tests {
         let drv: serde_json::Value = serde_json::from_str(&drm).unwrap();
         assert_eq!(drv["ok"], true, "{drm}");
         assert!(drv["result"]["nodes"].as_u64().unwrap() >= 1);
+
+        // 7. Load & score real Kaggle-distilled Nexus v10 Wave 8 Edge Student + Learner-1 Dual-Loop
+        let v10_path = base.join("nexus_v10_wave8_edge.json");
+        if v10_path.is_file() {
+            let v10_json = std::fs::read_to_string(&v10_path).expect("nexus_v10_wave8_edge.json");
+            let lv10 = evaluate_edge_ai(&json!({"op": "load_v10_model", "model_json": v10_json}).to_string());
+            let lv10v: serde_json::Value = serde_json::from_str(&lv10).unwrap();
+            assert_eq!(lv10v["ok"], true, "{lv10}");
+            assert_eq!(lv10v["result"]["feat_dim"], 58);
+
+            let dv10 = evaluate_edge_ai(
+                &json!({
+                    "op": "decide_v10_bars",
+                    "symbol": "EURUSD",
+                    "tier": "hft_active",
+                    "bars": bars,
+                    "peer1_bars": bars,
+                    "spread": 0.00015,
+                    "use_learner_memory": true
+                })
+                .to_string(),
+            );
+            let dv10v: serde_json::Value = serde_json::from_str(&dv10).unwrap();
+            assert_eq!(dv10v["ok"], true, "{dv10}");
+            assert!(matches!(dv10v["result"]["action"].as_str(), Some("BUY" | "SELL" | "WAIT")), "{dv10}");
+        }
     }
 }

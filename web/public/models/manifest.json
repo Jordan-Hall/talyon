@@ -6,6 +6,16 @@
     "intraday": "/models/nexus_v92_intraday.json",
     "daily": "/models/nexus_v92_daily.json"
   },
+  "nexus_v10_wave8": {
+    "url": "/models/nexus_v10_wave8_edge.json",
+    "format": "json_v10_plr_dory_k4",
+    "feat_dim": 58,
+    "d_model": 96,
+    "n_loops": 4,
+    "student_params": 97588,
+    "has_exit_critic_v2": true,
+    "has_learner_dual_loop": true
+  },
   "nexus_edge": {
     "intraday": { "url": "/models/nexus_v92_intraday.json", "format": "json_v92", "feat_dim": 16, "seq_len": 0 },
     "daily": { "url": "/models/nexus_v92_daily.json", "format": "json_v92", "feat_dim": 16, "seq_len": 0 }

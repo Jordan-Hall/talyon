@@ -75,12 +75,17 @@ except Exception:
     HAS_LGB = False
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-OUT_DIR = pathlib.Path("/kaggle/working")
-if str(OUT_DIR).startswith("/kaggle") and pathlib.Path("/kaggle").exists():
+_env_out = os.environ.get("WAVE8_OUT_DIR", "").strip()
+if _env_out:
+    OUT_DIR = pathlib.Path(_env_out)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 else:
-    OUT_DIR = pathlib.Path("build/wave8_local")
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    OUT_DIR = pathlib.Path("/kaggle/working")
+    if str(OUT_DIR).startswith("/kaggle") and pathlib.Path("/kaggle").exists():
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+    else:
+        OUT_DIR = pathlib.Path("build/wave8_local")
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 FEAT_DIM = 58
 SEQ_LEN = 16
@@ -1487,16 +1492,18 @@ def export_wave8_student_artifacts(
 
 def load_wave8_markets() -> dict[str, dict[str, np.ndarray]]:
     root = pathlib.Path("/kaggle/input")
-    h1_npz = None
-    m15_npz = None
+    env_h1 = os.environ.get("WAVE8_H1_NPZ", "").strip()
+    env_m15 = os.environ.get("WAVE8_M15_NPZ", "").strip()
+    h1_npz = pathlib.Path(env_h1) if (env_h1 and pathlib.Path(env_h1).is_file()) else None
+    m15_npz = pathlib.Path(env_m15) if (env_m15 and pathlib.Path(env_m15).is_file()) else None
     f64_files: list[pathlib.Path] = []
-    if root.exists():
+    if (h1_npz is None or m15_npz is None) and root.exists():
         for p in root.rglob("*"):
             if not p.is_file():
                 continue
-            if p.name == "mega_24markets_h1.npz":
+            if h1_npz is None and p.name == "mega_24markets_h1.npz":
                 h1_npz = p
-            elif p.name == "mega_24markets_m15.npz":
+            elif m15_npz is None and p.name == "mega_24markets_m15.npz":
                 m15_npz = p
             elif p.suffix == ".f64":
                 f64_files.append(p)
@@ -2139,6 +2146,7 @@ def run_wave8() -> None:
             tn: {
                 "edge_thr": round(float(prod_cfgs[tn][0]), 4),
                 "max_2x_spr_r": round(float(prod_cfgs[tn][1]), 4),
+                "max_spread_spike": 2.25,
             }
             for tn in prod_cfgs
         }
