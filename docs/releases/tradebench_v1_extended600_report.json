@@ -1,7 +1,64 @@
 {
-  "benchmark": "Talyon-TradeBench v1.2 Track 3D (600 blind entries, 2024-2026)",
+  "benchmark": "Talyon-TradeBench v1.4 Track 3D (600 blind entries, 2024-2026)",
   "rank_metric": "net_r_2x",
+  "span_years": 2.8646,
   "luck_note": "Score Track 3D (600 blind entries, 2024-2026) and show whether any result is distinguishable from luck.\n\nEvery model is measured per trade and in total, with a week-clustered bootstrap. `luck_p` is how often\npicking the same number of BUYs and SELLs at random does at least as well, which removes the credit a\nmodel gets just for leaning the way the period went. `luck_p_holm` corrects it for the number of models.\n",
+  "regime_summary": {
+    "bull": {
+      "label": "Bull / Uptrend",
+      "bars": 165,
+      "pct_bars": 27.5,
+      "bh_net_r_1x": -17.34,
+      "bh_net_r_2x": -21.87
+    },
+    "bear": {
+      "label": "Bear / Downtrend",
+      "bars": 92,
+      "pct_bars": 15.3,
+      "bh_net_r_1x": -16.77,
+      "bh_net_r_2x": -20.11
+    },
+    "chop": {
+      "label": "Sideways / Chop",
+      "bars": 208,
+      "pct_bars": 34.7,
+      "bh_net_r_1x": -24.56,
+      "bh_net_r_2x": -30.63
+    },
+    "high_vol": {
+      "label": "High-Vol / Expansion",
+      "bars": 135,
+      "pct_bars": 22.5,
+      "bh_net_r_1x": 2.39,
+      "bh_net_r_2x": -0.56
+    }
+  },
+  "multiple_testing": {
+    "vs_wait_1x": {
+      "n_models": 8,
+      "time_clusters": 144,
+      "best_model": "Talyon Edge v9.2 (pre-2024 weights)",
+      "max_excess_r": 14.13,
+      "max_t_stat": 1.82,
+      "white_rc_p": 0.41,
+      "hansen_spa_p_consistent": 0.207,
+      "hansen_spa_p_upper": 0.207,
+      "significant_at_5pct": false,
+      "verdict": "No model clears 5% multiple-testing significance (Hansen SPA p=0.207, RC p=0.410, M=8)."
+    },
+    "vs_bh_1x": {
+      "n_models": 8,
+      "time_clusters": 144,
+      "best_model": "Talyon Edge v9.2 (pre-2024 weights)",
+      "max_excess_r": 70.41,
+      "max_t_stat": 2.29,
+      "white_rc_p": 0.0245,
+      "hansen_spa_p_consistent": 0.0265,
+      "hansen_spa_p_upper": 0.0265,
+      "significant_at_5pct": true,
+      "verdict": "Talyon Edge v9.2 (pre-2024 weights) survives Hansen SPA (p=0.026, RC p=0.025, M=8)."
+    }
+  },
   "rows": [
     {
       "model": "Talyon Edge v9.2 (pre-2024 weights)",
@@ -12,8 +69,11 @@
       "invalid": 0,
       "net_r_1x": 14.13,
       "net_r_2x": 13.3,
-      "avg_r_per_trade_1x": 0.416,
+      "pf_1x": 1.982,
+      "pf_2x": 1.901,
       "win_rate_pct": 55.9,
+      "alpha_vs_bh_1x": 70.41,
+      "alpha_vs_bh_2x": 86.46,
       "by_year_1x": {
         "2024": 1.15,
         "2025": 2.74,
@@ -26,7 +86,83 @@
         "p_two_sided": 0.0635,
         "clusters": 144
       },
+      "vs_bh": {
+        "delta_r": 70.41,
+        "ci_lo": 11.07,
+        "ci_hi": 130.42,
+        "p_two_sided": 0.022,
+        "units": 144
+      },
       "luck_p": 0.0148,
+      "matched_random_1x": {
+        "expected_r_1x": -1.37,
+        "alpha_vs_random_1x": 15.5,
+        "luck_p": 0.0148,
+        "luck_p_holm": 0.1184
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 165,
+          "trades": 10,
+          "win_rate_pct": 60.0,
+          "net_r_1x": 4.68,
+          "net_r_2x": 4.51,
+          "avg_r_1x": 0.468,
+          "bh_net_r_1x": -17.34,
+          "alpha_vs_bh_1x": 22.02
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 92,
+          "trades": 2,
+          "win_rate_pct": 50.0,
+          "net_r_1x": 0.96,
+          "net_r_2x": 0.92,
+          "avg_r_1x": 0.479,
+          "bh_net_r_1x": -16.77,
+          "alpha_vs_bh_1x": 17.73
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 208,
+          "trades": 9,
+          "win_rate_pct": 66.7,
+          "net_r_1x": 6.91,
+          "net_r_2x": 6.7,
+          "avg_r_1x": 0.767,
+          "bh_net_r_1x": -24.56,
+          "alpha_vs_bh_1x": 31.47
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 135,
+          "trades": 13,
+          "win_rate_pct": 46.2,
+          "net_r_1x": 1.58,
+          "net_r_2x": 1.17,
+          "avg_r_1x": 0.122,
+          "bh_net_r_1x": 2.39,
+          "alpha_vs_bh_1x": -0.81
+        }
+      },
+      "avg_win_r": 1.501,
+      "avg_loss_r": 0.959,
+      "avg_rr": 1.57,
+      "avg_r_per_trade_1x": 0.4156,
+      "avg_r_per_trade_2x": 0.3912,
+      "avg_r_per_trade_3x": 0.3668,
+      "net_r_3x": 12.47,
+      "cost_drag_r_per_trade": 0.0244,
+      "cost_retention_2x_pct": 94.1,
+      "trades_per_year": 11.9,
+      "participation_pct": 5.7,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.218,
+      "rr_factor": 1.047,
+      "trade_score_1x": 3.23,
+      "trade_score_2x": 3.04,
       "luck_p_holm": 0.1184
     },
     {
@@ -38,8 +174,11 @@
       "invalid": 0,
       "net_r_1x": 0.0,
       "net_r_2x": 0.0,
-      "avg_r_per_trade_1x": 0.0,
+      "pf_1x": 0.0,
+      "pf_2x": 0.0,
       "win_rate_pct": 0.0,
+      "alpha_vs_bh_1x": 56.28,
+      "alpha_vs_bh_2x": 73.17,
       "by_year_1x": {
         "2024": 0.0,
         "2025": 0.0,
@@ -52,7 +191,82 @@
         "p_two_sided": 1.0,
         "clusters": 144
       },
-      "luck_p": 1.0
+      "vs_bh": {
+        "delta_r": 56.28,
+        "ci_lo": -0.99,
+        "ci_hi": 112.78,
+        "p_two_sided": 0.053,
+        "units": 144
+      },
+      "luck_p": 1.0,
+      "matched_random_1x": {
+        "expected_r_1x": 0.0,
+        "alpha_vs_random_1x": 0.0,
+        "luck_p": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 165,
+          "trades": 0,
+          "win_rate_pct": 0.0,
+          "net_r_1x": 0.0,
+          "net_r_2x": 0.0,
+          "avg_r_1x": 0.0,
+          "bh_net_r_1x": -17.34,
+          "alpha_vs_bh_1x": 17.34
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 92,
+          "trades": 0,
+          "win_rate_pct": 0.0,
+          "net_r_1x": 0.0,
+          "net_r_2x": 0.0,
+          "avg_r_1x": 0.0,
+          "bh_net_r_1x": -16.77,
+          "alpha_vs_bh_1x": 16.77
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 208,
+          "trades": 0,
+          "win_rate_pct": 0.0,
+          "net_r_1x": 0.0,
+          "net_r_2x": 0.0,
+          "avg_r_1x": 0.0,
+          "bh_net_r_1x": -24.56,
+          "alpha_vs_bh_1x": 24.56
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 135,
+          "trades": 0,
+          "win_rate_pct": 0.0,
+          "net_r_1x": 0.0,
+          "net_r_2x": 0.0,
+          "avg_r_1x": 0.0,
+          "bh_net_r_1x": 2.39,
+          "alpha_vs_bh_1x": -2.39
+        }
+      },
+      "avg_win_r": null,
+      "avg_loss_r": null,
+      "avg_rr": null,
+      "avg_r_per_trade_1x": 0.0,
+      "avg_r_per_trade_2x": 0.0,
+      "avg_r_per_trade_3x": 0.0,
+      "net_r_3x": 0.0,
+      "cost_drag_r_per_trade": 0.0,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 0.0,
+      "participation_pct": 0.0,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.0,
+      "rr_factor": 0.85,
+      "trade_score_1x": 0.0,
+      "trade_score_2x": 0.0
     },
     {
       "model": "Talyon Dory v10 (network only)",
@@ -63,8 +277,11 @@
       "invalid": 0,
       "net_r_1x": -4.47,
       "net_r_2x": -5.05,
-      "avg_r_per_trade_1x": -0.16,
+      "pf_1x": 0.733,
+      "pf_2x": 0.705,
       "win_rate_pct": 35.7,
+      "alpha_vs_bh_1x": 51.81,
+      "alpha_vs_bh_2x": 68.11,
       "by_year_1x": {
         "2024": -3.11,
         "2025": 1.42,
@@ -77,7 +294,83 @@
         "p_two_sided": 0.4075,
         "clusters": 144
       },
+      "vs_bh": {
+        "delta_r": 51.81,
+        "ci_lo": -6.74,
+        "ci_hi": 109.22,
+        "p_two_sided": 0.0775,
+        "units": 144
+      },
       "luck_p": 0.6549,
+      "matched_random_1x": {
+        "expected_r_1x": -1.93,
+        "alpha_vs_random_1x": -2.54,
+        "luck_p": 0.6549,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 165,
+          "trades": 2,
+          "win_rate_pct": 50.0,
+          "net_r_1x": 0.09,
+          "net_r_2x": 0.04,
+          "avg_r_1x": 0.043,
+          "bh_net_r_1x": -17.34,
+          "alpha_vs_bh_1x": 17.42
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 92,
+          "trades": 3,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -3.06,
+          "net_r_2x": -3.13,
+          "avg_r_1x": -1.022,
+          "bh_net_r_1x": -16.77,
+          "alpha_vs_bh_1x": 13.71
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 208,
+          "trades": 10,
+          "win_rate_pct": 60.0,
+          "net_r_1x": 3.72,
+          "net_r_2x": 3.51,
+          "avg_r_1x": 0.372,
+          "bh_net_r_1x": -24.56,
+          "alpha_vs_bh_1x": 28.28
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 135,
+          "trades": 13,
+          "win_rate_pct": 23.1,
+          "net_r_1x": -5.21,
+          "net_r_2x": -5.47,
+          "avg_r_1x": -0.401,
+          "bh_net_r_1x": 2.39,
+          "alpha_vs_bh_1x": -7.6
+        }
+      },
+      "avg_win_r": 1.229,
+      "avg_loss_r": 0.931,
+      "avg_rr": 1.32,
+      "avg_r_per_trade_1x": -0.1596,
+      "avg_r_per_trade_2x": -0.1804,
+      "avg_r_per_trade_3x": -0.2011,
+      "net_r_3x": -5.63,
+      "cost_drag_r_per_trade": 0.0207,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 9.8,
+      "participation_pct": 4.7,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.198,
+      "rr_factor": 0.88,
+      "trade_score_1x": -4.47,
+      "trade_score_2x": -5.05,
       "luck_p_holm": 1.0
     },
     {
@@ -89,8 +382,11 @@
       "invalid": 0,
       "net_r_1x": -4.8,
       "net_r_2x": -8.09,
-      "avg_r_per_trade_1x": -0.033,
+      "pf_1x": 0.942,
+      "pf_2x": 0.904,
       "win_rate_pct": 38.1,
+      "alpha_vs_bh_1x": 51.48,
+      "alpha_vs_bh_2x": 65.08,
       "by_year_1x": {
         "2024": 13.02,
         "2025": -13.33,
@@ -103,7 +399,82 @@
         "p_two_sided": 0.75,
         "clusters": 144
       },
-      "luck_p": 0.4592
+      "vs_bh": {
+        "delta_r": 51.48,
+        "ci_lo": -9.67,
+        "ci_hi": 110.3,
+        "p_two_sided": 0.092,
+        "units": 144
+      },
+      "luck_p": 0.4592,
+      "matched_random_1x": {
+        "expected_r_1x": -6.17,
+        "alpha_vs_random_1x": 1.36,
+        "luck_p": 0.4592
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 165,
+          "trades": 64,
+          "win_rate_pct": 40.6,
+          "net_r_1x": 2.06,
+          "net_r_2x": 0.62,
+          "avg_r_1x": 0.032,
+          "bh_net_r_1x": -17.34,
+          "alpha_vs_bh_1x": 19.4
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 92,
+          "trades": 34,
+          "win_rate_pct": 20.6,
+          "net_r_1x": -17.28,
+          "net_r_2x": -18.05,
+          "avg_r_1x": -0.508,
+          "bh_net_r_1x": -16.77,
+          "alpha_vs_bh_1x": -0.51
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 208,
+          "trades": 4,
+          "win_rate_pct": 25.0,
+          "net_r_1x": 0.23,
+          "net_r_2x": 0.07,
+          "avg_r_1x": 0.057,
+          "bh_net_r_1x": -24.56,
+          "alpha_vs_bh_1x": 24.79
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 135,
+          "trades": 45,
+          "win_rate_pct": 48.9,
+          "net_r_1x": 10.19,
+          "net_r_2x": 9.27,
+          "avg_r_1x": 0.226,
+          "bh_net_r_1x": 2.39,
+          "alpha_vs_bh_1x": 7.8
+        }
+      },
+      "avg_win_r": 1.386,
+      "avg_loss_r": 0.905,
+      "avg_rr": 1.53,
+      "avg_r_per_trade_1x": -0.0327,
+      "avg_r_per_trade_2x": -0.055,
+      "avg_r_per_trade_3x": -0.0774,
+      "net_r_3x": -11.38,
+      "cost_drag_r_per_trade": 0.0224,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 51.3,
+      "participation_pct": 24.5,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.453,
+      "rr_factor": 1.02,
+      "trade_score_1x": -4.8,
+      "trade_score_2x": -8.09
     },
     {
       "model": "Anthropic Claude Opus 5.6",
@@ -114,8 +485,11 @@
       "invalid": 0,
       "net_r_1x": -4.47,
       "net_r_2x": -8.64,
-      "avg_r_per_trade_1x": -0.022,
+      "pf_1x": 0.961,
+      "pf_2x": 0.927,
       "win_rate_pct": 42.4,
+      "alpha_vs_bh_1x": 51.81,
+      "alpha_vs_bh_2x": 64.53,
       "by_year_1x": {
         "2024": -1.14,
         "2025": -13.37,
@@ -128,7 +502,83 @@
         "p_two_sided": 0.797,
         "clusters": 144
       },
+      "vs_bh": {
+        "delta_r": 51.81,
+        "ci_lo": -10.24,
+        "ci_hi": 109.89,
+        "p_two_sided": 0.0855,
+        "units": 144
+      },
       "luck_p": 0.3023,
+      "matched_random_1x": {
+        "expected_r_1x": -12.73,
+        "alpha_vs_random_1x": 8.26,
+        "luck_p": 0.3023,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 165,
+          "trades": 91,
+          "win_rate_pct": 48.4,
+          "net_r_1x": 6.04,
+          "net_r_2x": 4.16,
+          "avg_r_1x": 0.066,
+          "bh_net_r_1x": -17.34,
+          "alpha_vs_bh_1x": 23.38
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 92,
+          "trades": 39,
+          "win_rate_pct": 43.6,
+          "net_r_1x": 4.54,
+          "net_r_2x": 3.71,
+          "avg_r_1x": 0.116,
+          "bh_net_r_1x": -16.77,
+          "alpha_vs_bh_1x": 21.32
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 208,
+          "trades": 8,
+          "win_rate_pct": 37.5,
+          "net_r_1x": -2.95,
+          "net_r_2x": -3.06,
+          "avg_r_1x": -0.368,
+          "bh_net_r_1x": -24.56,
+          "alpha_vs_bh_1x": 21.61
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 135,
+          "trades": 67,
+          "win_rate_pct": 34.3,
+          "net_r_1x": -12.11,
+          "net_r_2x": -13.45,
+          "avg_r_1x": -0.181,
+          "bh_net_r_1x": 2.39,
+          "alpha_vs_bh_1x": -14.5
+        }
+      },
+      "avg_win_r": 1.276,
+      "avg_loss_r": 0.979,
+      "avg_rr": 1.3,
+      "avg_r_per_trade_1x": -0.0218,
+      "avg_r_per_trade_2x": -0.0421,
+      "avg_r_per_trade_3x": -0.0625,
+      "net_r_3x": -12.81,
+      "cost_drag_r_per_trade": 0.0203,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 71.6,
+      "participation_pct": 34.2,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.535,
+      "rr_factor": 0.867,
+      "trade_score_1x": -4.47,
+      "trade_score_2x": -8.64,
       "luck_p_holm": 1.0
     },
     {
@@ -140,8 +590,11 @@
       "invalid": 0,
       "net_r_1x": -5.74,
       "net_r_2x": -8.98,
-      "avg_r_per_trade_1x": -0.036,
+      "pf_1x": 0.938,
+      "pf_2x": 0.905,
       "win_rate_pct": 40.3,
+      "alpha_vs_bh_1x": 50.54,
+      "alpha_vs_bh_2x": 64.19,
       "by_year_1x": {
         "2024": -4.27,
         "2025": -10.21,
@@ -154,7 +607,83 @@
         "p_two_sided": 0.6905,
         "clusters": 144
       },
+      "vs_bh": {
+        "delta_r": 50.54,
+        "ci_lo": -8.72,
+        "ci_hi": 107.77,
+        "p_two_sided": 0.0915,
+        "units": 144
+      },
       "luck_p": 0.397,
+      "matched_random_1x": {
+        "expected_r_1x": -9.46,
+        "alpha_vs_random_1x": 3.72,
+        "luck_p": 0.397,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 165,
+          "trades": 68,
+          "win_rate_pct": 50.0,
+          "net_r_1x": 10.74,
+          "net_r_2x": 9.3,
+          "avg_r_1x": 0.158,
+          "bh_net_r_1x": -17.34,
+          "alpha_vs_bh_1x": 28.08
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 92,
+          "trades": 31,
+          "win_rate_pct": 41.9,
+          "net_r_1x": 3.76,
+          "net_r_2x": 3.07,
+          "avg_r_1x": 0.121,
+          "bh_net_r_1x": -16.77,
+          "alpha_vs_bh_1x": 20.54
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 208,
+          "trades": 8,
+          "win_rate_pct": 50.0,
+          "net_r_1x": -0.23,
+          "net_r_2x": -0.35,
+          "avg_r_1x": -0.029,
+          "bh_net_r_1x": -24.56,
+          "alpha_vs_bh_1x": 24.33
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 135,
+          "trades": 52,
+          "win_rate_pct": 25.0,
+          "net_r_1x": -20.01,
+          "net_r_2x": -21.0,
+          "avg_r_1x": -0.385,
+          "bh_net_r_1x": 2.39,
+          "alpha_vs_bh_1x": -22.4
+        }
+      },
+      "avg_win_r": 1.353,
+      "avg_loss_r": 0.972,
+      "avg_rr": 1.39,
+      "avg_r_per_trade_1x": -0.0361,
+      "avg_r_per_trade_2x": -0.0565,
+      "avg_r_per_trade_3x": -0.0769,
+      "net_r_3x": -12.22,
+      "cost_drag_r_per_trade": 0.0204,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 55.5,
+      "participation_pct": 26.5,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.471,
+      "rr_factor": 0.927,
+      "trade_score_1x": -5.74,
+      "trade_score_2x": -8.98,
       "luck_p_holm": 1.0
     },
     {
@@ -166,8 +695,11 @@
       "invalid": 0,
       "net_r_1x": -8.96,
       "net_r_2x": -9.4,
-      "avg_r_per_trade_1x": -0.427,
+      "pf_1x": 0.392,
+      "pf_2x": 0.376,
       "win_rate_pct": 23.8,
+      "alpha_vs_bh_1x": 47.32,
+      "alpha_vs_bh_2x": 63.76,
       "by_year_1x": {
         "2024": -7.07,
         "2025": -1.32,
@@ -180,7 +712,83 @@
         "p_two_sided": 0.072,
         "clusters": 144
       },
+      "vs_bh": {
+        "delta_r": 47.32,
+        "ci_lo": -12.03,
+        "ci_hi": 104.24,
+        "p_two_sided": 0.1075,
+        "units": 144
+      },
       "luck_p": 0.9232,
+      "matched_random_1x": {
+        "expected_r_1x": -1.45,
+        "alpha_vs_random_1x": -7.51,
+        "luck_p": 0.9232,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 165,
+          "trades": 2,
+          "win_rate_pct": 50.0,
+          "net_r_1x": 0.6,
+          "net_r_2x": 0.54,
+          "avg_r_1x": 0.301,
+          "bh_net_r_1x": -17.34,
+          "alpha_vs_bh_1x": 17.94
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 92,
+          "trades": 2,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -2.03,
+          "net_r_2x": -2.05,
+          "avg_r_1x": -1.014,
+          "bh_net_r_1x": -16.77,
+          "alpha_vs_bh_1x": 14.75
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 208,
+          "trades": 3,
+          "win_rate_pct": 33.3,
+          "net_r_1x": -0.38,
+          "net_r_2x": -0.43,
+          "avg_r_1x": -0.128,
+          "bh_net_r_1x": -24.56,
+          "alpha_vs_bh_1x": 24.18
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 135,
+          "trades": 14,
+          "win_rate_pct": 21.4,
+          "net_r_1x": -7.15,
+          "net_r_2x": -7.45,
+          "avg_r_1x": -0.511,
+          "bh_net_r_1x": 2.39,
+          "alpha_vs_bh_1x": -9.54
+        }
+      },
+      "avg_win_r": 1.153,
+      "avg_loss_r": 0.92,
+      "avg_rr": 1.25,
+      "avg_r_per_trade_1x": -0.4267,
+      "avg_r_per_trade_2x": -0.4476,
+      "avg_r_per_trade_3x": -0.4686,
+      "net_r_3x": -9.84,
+      "cost_drag_r_per_trade": 0.021,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 7.3,
+      "participation_pct": 3.5,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.171,
+      "rr_factor": 0.833,
+      "trade_score_1x": -8.96,
+      "trade_score_2x": -9.4,
       "luck_p_holm": 1.0
     },
     {
@@ -192,8 +800,11 @@
       "invalid": 0,
       "net_r_1x": -12.72,
       "net_r_2x": -14.2,
-      "avg_r_per_trade_1x": -0.163,
+      "pf_1x": 0.753,
+      "pf_2x": 0.729,
       "win_rate_pct": 34.6,
+      "alpha_vs_bh_1x": 43.56,
+      "alpha_vs_bh_2x": 58.96,
       "by_year_1x": {
         "2024": -5.27,
         "2025": -11.21,
@@ -206,7 +817,83 @@
         "p_two_sided": 0.2075,
         "clusters": 144
       },
+      "vs_bh": {
+        "delta_r": 43.56,
+        "ci_lo": -19.08,
+        "ci_hi": 103.77,
+        "p_two_sided": 0.159,
+        "units": 144
+      },
       "luck_p": 0.7989,
+      "matched_random_1x": {
+        "expected_r_1x": -4.2,
+        "alpha_vs_random_1x": -8.53,
+        "luck_p": 0.7989,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 165,
+          "trades": 27,
+          "win_rate_pct": 37.0,
+          "net_r_1x": -2.52,
+          "net_r_2x": -2.98,
+          "avg_r_1x": -0.093,
+          "bh_net_r_1x": -17.34,
+          "alpha_vs_bh_1x": 14.82
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 92,
+          "trades": 18,
+          "win_rate_pct": 33.3,
+          "net_r_1x": -5.27,
+          "net_r_2x": -5.68,
+          "avg_r_1x": -0.293,
+          "bh_net_r_1x": -16.77,
+          "alpha_vs_bh_1x": 11.5
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 208,
+          "trades": 1,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -1.01,
+          "net_r_2x": -1.03,
+          "avg_r_1x": -1.013,
+          "bh_net_r_1x": -24.56,
+          "alpha_vs_bh_1x": 23.55
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 135,
+          "trades": 32,
+          "win_rate_pct": 34.4,
+          "net_r_1x": -3.92,
+          "net_r_2x": -4.52,
+          "avg_r_1x": -0.122,
+          "bh_net_r_1x": 2.39,
+          "alpha_vs_bh_1x": -6.31
+        }
+      },
+      "avg_win_r": 1.434,
+      "avg_loss_r": 1.009,
+      "avg_rr": 1.42,
+      "avg_r_per_trade_1x": -0.1631,
+      "avg_r_per_trade_2x": -0.1821,
+      "avg_r_per_trade_3x": -0.201,
+      "net_r_3x": -15.68,
+      "cost_drag_r_per_trade": 0.019,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 27.2,
+      "participation_pct": 13.0,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.33,
+      "rr_factor": 0.947,
+      "trade_score_1x": -12.72,
+      "trade_score_2x": -14.2,
       "luck_p_holm": 1.0
     },
     {
@@ -218,8 +905,11 @@
       "invalid": 0,
       "net_r_1x": -13.12,
       "net_r_2x": -15.65,
-      "avg_r_per_trade_1x": -0.108,
+      "pf_1x": 0.819,
+      "pf_2x": 0.789,
       "win_rate_pct": 38.0,
+      "alpha_vs_bh_1x": 43.16,
+      "alpha_vs_bh_2x": 57.52,
       "by_year_1x": {
         "2024": 0.91,
         "2025": -14.07,
@@ -232,7 +922,83 @@
         "p_two_sided": 0.338,
         "clusters": 144
       },
+      "vs_bh": {
+        "delta_r": 43.16,
+        "ci_lo": -15.62,
+        "ci_hi": 100.8,
+        "p_two_sided": 0.1505,
+        "units": 144
+      },
       "luck_p": 0.6694,
+      "matched_random_1x": {
+        "expected_r_1x": -7.54,
+        "alpha_vs_random_1x": -5.58,
+        "luck_p": 0.6694,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 165,
+          "trades": 36,
+          "win_rate_pct": 47.2,
+          "net_r_1x": 3.73,
+          "net_r_2x": 3.03,
+          "avg_r_1x": 0.104,
+          "bh_net_r_1x": -17.34,
+          "alpha_vs_bh_1x": 21.07
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 92,
+          "trades": 25,
+          "win_rate_pct": 24.0,
+          "net_r_1x": -12.02,
+          "net_r_2x": -12.59,
+          "avg_r_1x": -0.481,
+          "bh_net_r_1x": -16.77,
+          "alpha_vs_bh_1x": 4.75
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 208,
+          "trades": 3,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -2.15,
+          "net_r_2x": -2.19,
+          "avg_r_1x": -0.715,
+          "bh_net_r_1x": -24.56,
+          "alpha_vs_bh_1x": 22.41
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 135,
+          "trades": 57,
+          "win_rate_pct": 40.4,
+          "net_r_1x": -2.68,
+          "net_r_2x": -3.9,
+          "avg_r_1x": -0.047,
+          "bh_net_r_1x": 2.39,
+          "alpha_vs_bh_1x": -5.07
+        }
+      },
+      "avg_win_r": 1.292,
+      "avg_loss_r": 0.967,
+      "avg_rr": 1.34,
+      "avg_r_per_trade_1x": -0.1084,
+      "avg_r_per_trade_2x": -0.1293,
+      "avg_r_per_trade_3x": -0.1502,
+      "net_r_3x": -18.18,
+      "cost_drag_r_per_trade": 0.0209,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 42.2,
+      "participation_pct": 20.2,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.411,
+      "rr_factor": 0.893,
+      "trade_score_1x": -13.12,
+      "trade_score_2x": -15.65,
       "luck_p_holm": 1.0
     },
     {
@@ -244,8 +1010,11 @@
       "invalid": 0,
       "net_r_1x": -17.07,
       "net_r_2x": -20.47,
-      "avg_r_per_trade_1x": -0.103,
+      "pf_1x": 0.828,
+      "pf_2x": 0.797,
       "win_rate_pct": 39.2,
+      "alpha_vs_bh_1x": 39.21,
+      "alpha_vs_bh_2x": 52.69,
       "by_year_1x": {
         "2024": -13.62,
         "2025": -9.4,
@@ -258,7 +1027,83 @@
         "p_two_sided": 0.2315,
         "clusters": 144
       },
+      "vs_bh": {
+        "delta_r": 39.21,
+        "ci_lo": -21.6,
+        "ci_hi": 97.23,
+        "p_two_sided": 0.2,
+        "units": 144
+      },
       "luck_p": 0.6967,
+      "matched_random_1x": {
+        "expected_r_1x": -9.51,
+        "alpha_vs_random_1x": -7.56,
+        "luck_p": 0.6967,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 165,
+          "trades": 70,
+          "win_rate_pct": 50.0,
+          "net_r_1x": 8.1,
+          "net_r_2x": 6.65,
+          "avg_r_1x": 0.116,
+          "bh_net_r_1x": -17.34,
+          "alpha_vs_bh_1x": 25.44
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 92,
+          "trades": 33,
+          "win_rate_pct": 39.4,
+          "net_r_1x": -0.79,
+          "net_r_2x": -1.55,
+          "avg_r_1x": -0.024,
+          "bh_net_r_1x": -16.77,
+          "alpha_vs_bh_1x": 15.98
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 208,
+          "trades": 4,
+          "win_rate_pct": 75.0,
+          "net_r_1x": 2.78,
+          "net_r_2x": 2.71,
+          "avg_r_1x": 0.695,
+          "bh_net_r_1x": -24.56,
+          "alpha_vs_bh_1x": 27.34
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 135,
+          "trades": 59,
+          "win_rate_pct": 23.7,
+          "net_r_1x": -27.16,
+          "net_r_2x": -28.29,
+          "avg_r_1x": -0.46,
+          "bh_net_r_1x": 2.39,
+          "alpha_vs_bh_1x": -29.55
+        }
+      },
+      "avg_win_r": 1.26,
+      "avg_loss_r": 0.98,
+      "avg_rr": 1.29,
+      "avg_r_per_trade_1x": -0.1028,
+      "avg_r_per_trade_2x": -0.1233,
+      "avg_r_per_trade_3x": -0.1438,
+      "net_r_3x": -23.87,
+      "cost_drag_r_per_trade": 0.0205,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 57.9,
+      "participation_pct": 27.7,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.481,
+      "rr_factor": 0.86,
+      "trade_score_1x": -17.07,
+      "trade_score_2x": -20.47,
       "luck_p_holm": 1.0
     },
     {
@@ -270,8 +1115,11 @@
       "invalid": 0,
       "net_r_1x": -4.32,
       "net_r_2x": -21.2,
-      "avg_r_per_trade_1x": -0.007,
+      "pf_1x": 0.987,
+      "pf_2x": 0.938,
       "win_rate_pct": 40.5,
+      "alpha_vs_bh_1x": 51.96,
+      "alpha_vs_bh_2x": 51.96,
       "by_year_1x": {
         "2024": -0.59,
         "2025": -14.54,
@@ -284,7 +1132,82 @@
         "p_two_sided": 0.875,
         "clusters": 144
       },
-      "luck_p": 1.0
+      "vs_bh": {
+        "delta_r": 51.96,
+        "ci_lo": -50.85,
+        "ci_hi": 156.86,
+        "p_two_sided": 0.326,
+        "units": 144
+      },
+      "luck_p": 1.0,
+      "matched_random_1x": {
+        "expected_r_1x": -4.32,
+        "alpha_vs_random_1x": 0.0,
+        "luck_p": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 165,
+          "trades": 165,
+          "win_rate_pct": 43.6,
+          "net_r_1x": 16.36,
+          "net_r_2x": 11.83,
+          "avg_r_1x": 0.099,
+          "bh_net_r_1x": -17.34,
+          "alpha_vs_bh_1x": 33.7
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 92,
+          "trades": 92,
+          "win_rate_pct": 43.5,
+          "net_r_1x": 9.76,
+          "net_r_2x": 6.43,
+          "avg_r_1x": 0.106,
+          "bh_net_r_1x": -16.77,
+          "alpha_vs_bh_1x": 26.54
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 208,
+          "trades": 208,
+          "win_rate_pct": 40.9,
+          "net_r_1x": -6.73,
+          "net_r_2x": -12.8,
+          "avg_r_1x": -0.032,
+          "bh_net_r_1x": -24.56,
+          "alpha_vs_bh_1x": 17.83
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 135,
+          "trades": 135,
+          "win_rate_pct": 34.1,
+          "net_r_1x": -23.71,
+          "net_r_2x": -26.66,
+          "avg_r_1x": -0.176,
+          "bh_net_r_1x": 2.39,
+          "alpha_vs_bh_1x": -26.1
+        }
+      },
+      "avg_win_r": 1.347,
+      "avg_loss_r": 0.929,
+      "avg_rr": 1.45,
+      "avg_r_per_trade_1x": -0.0072,
+      "avg_r_per_trade_2x": -0.0353,
+      "avg_r_per_trade_3x": -0.0635,
+      "net_r_3x": -38.08,
+      "cost_drag_r_per_trade": 0.0281,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 209.5,
+      "participation_pct": 100.0,
+      "trade_tier": "active_swing",
+      "trade_tier_label": "Active Swing (100\u2013499/yr)",
+      "activity_factor": 0.915,
+      "rr_factor": 0.967,
+      "trade_score_1x": -4.32,
+      "trade_score_2x": -21.2
     },
     {
       "model": "Baseline: Classical EMA-20 Trend",
@@ -295,8 +1218,11 @@
       "invalid": 0,
       "net_r_1x": -28.2,
       "net_r_2x": -37.88,
-      "avg_r_per_trade_1x": -0.077,
+      "pf_1x": 0.867,
+      "pf_2x": 0.825,
       "win_rate_pct": 39.6,
+      "alpha_vs_bh_1x": 28.08,
+      "alpha_vs_bh_2x": 35.29,
       "by_year_1x": {
         "2024": 6.45,
         "2025": -27.3,
@@ -309,7 +1235,82 @@
         "p_two_sided": 0.1915,
         "clusters": 144
       },
-      "luck_p": 0.631
+      "vs_bh": {
+        "delta_r": 28.08,
+        "ci_lo": -37.97,
+        "ci_hi": 95.59,
+        "p_two_sided": 0.41,
+        "units": 144
+      },
+      "luck_p": 0.631,
+      "matched_random_1x": {
+        "expected_r_1x": -21.17,
+        "alpha_vs_random_1x": -7.04,
+        "luck_p": 0.631
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 165,
+          "trades": 156,
+          "win_rate_pct": 41.0,
+          "net_r_1x": -16.74,
+          "net_r_2x": -21.02,
+          "avg_r_1x": -0.107,
+          "bh_net_r_1x": -17.34,
+          "alpha_vs_bh_1x": 0.59
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 92,
+          "trades": 82,
+          "win_rate_pct": 43.9,
+          "net_r_1x": 12.04,
+          "net_r_2x": 9.49,
+          "avg_r_1x": 0.147,
+          "bh_net_r_1x": -16.77,
+          "alpha_vs_bh_1x": 28.82
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 208,
+          "trades": 23,
+          "win_rate_pct": 47.8,
+          "net_r_1x": 4.73,
+          "net_r_2x": 4.23,
+          "avg_r_1x": 0.206,
+          "bh_net_r_1x": -24.56,
+          "alpha_vs_bh_1x": 29.29
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 135,
+          "trades": 105,
+          "win_rate_pct": 32.4,
+          "net_r_1x": -28.23,
+          "net_r_2x": -30.59,
+          "avg_r_1x": -0.269,
+          "bh_net_r_1x": 2.39,
+          "alpha_vs_bh_1x": -30.62
+        }
+      },
+      "avg_win_r": 1.264,
+      "avg_loss_r": 0.957,
+      "avg_rr": 1.32,
+      "avg_r_per_trade_1x": -0.077,
+      "avg_r_per_trade_2x": -0.1035,
+      "avg_r_per_trade_3x": -0.1299,
+      "net_r_3x": -47.56,
+      "cost_drag_r_per_trade": 0.0264,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 127.8,
+      "participation_pct": 61.0,
+      "trade_tier": "active_swing",
+      "trade_tier_label": "Active Swing (100\u2013499/yr)",
+      "activity_factor": 0.715,
+      "rr_factor": 0.88,
+      "trade_score_1x": -28.2,
+      "trade_score_2x": -37.88
     },
     {
       "model": "Baseline: Always BUY",
@@ -320,8 +1321,11 @@
       "invalid": 0,
       "net_r_1x": -56.28,
       "net_r_2x": -73.17,
-      "avg_r_per_trade_1x": -0.094,
+      "pf_1x": 0.839,
+      "pf_2x": 0.797,
       "win_rate_pct": 39.5,
+      "alpha_vs_bh_1x": 0.0,
+      "alpha_vs_bh_2x": 0.0,
       "by_year_1x": {
         "2024": -16.22,
         "2025": -33.87,
@@ -334,7 +1338,82 @@
         "p_two_sided": 0.0525,
         "clusters": 144
       },
-      "luck_p": 1.0
+      "vs_bh": {
+        "delta_r": 0.0,
+        "ci_lo": 0.0,
+        "ci_hi": 0.0,
+        "p_two_sided": 1.0,
+        "units": 144
+      },
+      "luck_p": 1.0,
+      "matched_random_1x": {
+        "expected_r_1x": -56.28,
+        "alpha_vs_random_1x": 0.0,
+        "luck_p": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 165,
+          "trades": 165,
+          "win_rate_pct": 40.6,
+          "net_r_1x": -17.34,
+          "net_r_2x": -21.87,
+          "avg_r_1x": -0.105,
+          "bh_net_r_1x": -17.34,
+          "alpha_vs_bh_1x": 0.0
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 92,
+          "trades": 92,
+          "win_rate_pct": 34.8,
+          "net_r_1x": -16.77,
+          "net_r_2x": -20.11,
+          "avg_r_1x": -0.182,
+          "bh_net_r_1x": -16.77,
+          "alpha_vs_bh_1x": 0.0
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 208,
+          "trades": 208,
+          "win_rate_pct": 37.5,
+          "net_r_1x": -24.56,
+          "net_r_2x": -30.63,
+          "avg_r_1x": -0.118,
+          "bh_net_r_1x": -24.56,
+          "alpha_vs_bh_1x": 0.0
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 135,
+          "trades": 135,
+          "win_rate_pct": 44.4,
+          "net_r_1x": 2.39,
+          "net_r_2x": -0.56,
+          "avg_r_1x": 0.018,
+          "bh_net_r_1x": 2.39,
+          "alpha_vs_bh_1x": 0.0
+        }
+      },
+      "avg_win_r": 1.238,
+      "avg_loss_r": 0.963,
+      "avg_rr": 1.29,
+      "avg_r_per_trade_1x": -0.0938,
+      "avg_r_per_trade_2x": -0.122,
+      "avg_r_per_trade_3x": -0.1501,
+      "net_r_3x": -90.06,
+      "cost_drag_r_per_trade": 0.0282,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 209.5,
+      "participation_pct": 100.0,
+      "trade_tier": "active_swing",
+      "trade_tier_label": "Active Swing (100\u2013499/yr)",
+      "activity_factor": 0.915,
+      "rr_factor": 0.86,
+      "trade_score_1x": -56.28,
+      "trade_score_2x": -73.17
     }
   ]
 }

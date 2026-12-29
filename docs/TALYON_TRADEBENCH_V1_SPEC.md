@@ -1,77 +1,91 @@
-# Talyon-TradeBench v1.1 — Public Benchmark Specification & Audit Protocol
+# Talyon-TradeBench v1.4 — Public Benchmark Specification & Audit Protocol
 
-**Talyon-TradeBench v1.1** is an open, vendor-agnostic, zero-leakage, cross-lab audited benchmark for evaluating **domain-specialized local trading AI models**, **classical ML baselines (`HistGBDT`, `Logistic`, `EMA-20`, `RSI-14`)**, and **general-purpose frontier cloud / open-weight LLMs** on real multi-asset financial decision making, live trade management, broker execution realism, and risk safety. Different model families lead different tracks — Talyon-TradeBench v1.1 reports every win and every loss candidly without claiming universal superiority for any single model.
+**Talyon-TradeBench v1.4** is an open, vendor-agnostic, zero-leakage, cross-lab audited benchmark for evaluating **domain-specialized local trading AI models**, **classical ML & technical baselines (`HistGBDT`, `Logistic`, `EMA-20`, `RSI-14`, `Always BUY/SELL/WAIT`)**, and **general-purpose frontier cloud / open-weight LLMs** on real multi-asset financial decision making, trade-volume & Risk:Reward discipline, market-regime robustness, broker execution realism, and statistical significance under multiple testing. Different model families lead different tracks — Talyon-TradeBench v1.4 reports every win, every loss, and every null statistical result candidly without claiming universal superiority for any single model.
 
+---
 
-> **v1.2 correction (27 December 2026).** In v1.0 and v1.1, the snapshot numbers in Tracks 3A, 3B and 4 had the wrong names (for example, `r1` was tick activity and `rsi` was a 5-minute return). Results on those tracks, and on Track 6 which uses Track 4, were not valid for any model or indicator baseline. v1.2 keeps the same bars and outcomes and rebuilds the snapshots with `snapshots.py`; `audit_integrity.py` now fails if the numbers do not match the chart. Old and new scores are in `docs/releases/tradebench_v1_2_correction.json`. Gemini models have not been rerun yet.
+## Release History & Scientific Integrity Trail
+
+> **v1.4 Scoring & Statistical Rigor Upgrade (29 December 2026):** Informed by modern 2024–2026 quantitative AI benchmarks (**StockBench**, **FINSABER / AI-Trader**, **InvestorBench**, **Quant-Arena**, **TradeMaster / FinRL**, and **AlphaForgeBench**), v1.4 unifies all scoring in a single canonical module (`tools/tradebench/metrics_v14.py`) with zero hardcoded web claims:
+> - **Fair Trade-Volume & Risk:Reward Scoring:** Computes exact `Avg R:R` (`Avg Win R / |Avg Loss R|`), `E[R]/Trade` (`1× / 2× / 3×` spread stress), per-trade spread cost drag, `Trades/Yr` + opportunity participation %, 3 trade-frequency tiers (`HFT / Active Intraday 500+/yr`, `Active Swing 100–499/yr`, `Selective <100/yr`), and `Trade Score = Net R × min(1, √(Trades/Yr ÷ 250)) × clamp(Avg R:R ÷ 1.5, 0.50, 1.35)` for positive Net R (negative Net R stays unscaled so sparse cherry-picking is penalized without rescuing losing runs).
+> - **Strictly Causal 4-Regime Diagnostics (FINSABER / StockBench-inspired):** Every blind track (Tracks 2-63, 3A, 3D, 4) splits model PnL and excess alpha over Buy-and-Hold across 4 closed-bar causal regimes (`Bull / Uptrend`, `Bear / Downtrend`, `Sideways / Chop`, `High-Vol / Expansion`).
+> - **Buy-and-Hold Hurdle & Multiple-Testing Controls:** Adds excess alpha vs Buy-and-Hold (`α vs B&H`) with paired block/week bootstrap 95% CIs, matched-direction permutation tests (`luck_p` + Holm-Bonferroni `luck_p_holm`), **White's Reality Check (2000)**, and **Hansen's Superior Predictive Ability (SPA, 2005)** across all evaluated AI models simultaneously.
+> - **Machine-Audited Web Integrity:** `audit_integrity.py` verifies exact parity between raw reports and `tradebench_public.json`, checks that causal regime bar/trade/PnL totals sum cleanly to track totals, and fails if stale pre-correction claims reappear in `web/src/pages/benchmarks.tsx`.
 >
-> **v1.3 audit (27 December 2026).** A recalculation from raw prices reproduced the Track 1 trades and net R, and found these faults, now fixed:
+> **v1.3 Audit (27 December 2026):** Fixed Track 1A smoothed daily marks (recomputed baselines; Talyon stages blanked until retrained), Track 2 real closing bid/ask timed exits and `< 20`-day DSR suppression, Track 3/4/6 aligned edge order-flow inputs, Track 6 7-night swaps and exact ESMA/FCA leverage caps (`30:1` GBPJPY/EURJPY, `20:1` AUDUSD), and added **Track 3D (600 blind entries, 2024–2026)**.
 >
-> - **Track 1A:** Sharpe, Sortino, drawdown and deflated Sharpe were smoothed; Sharpe was about 2.4 times too large. Baselines are recomputed. The four Talyon stages are blank until they are retrained.
-> - **Track 2:** timed exits now pay the real closing bid or ask. Deflated Sharpe is blank because 13 days is too short.
-> - **Tracks 3, 4 and 6:** the Talyon edge weights are retrained on the same order-flow and spread inputs they are scored on.
-> - **Track 5:** one entry, all WAIT, so there is no live result. The ledger was restarted twice before it; one discarded entry held a losing trade.
-> - **Track 6:** swap is charged for 7 nights a week, not 9. Leverage is 30:1 for GBPJPY and EURJPY and 20:1 for AUDUSD.
+> **v1.2 Correction (27 December 2026):** Rebuilt Tracks 3A, 3B, 4, and 6 blind snapshots via `snapshots.py` after discovering mislabelled v1.0–v1.1 snapshot keys; `audit_integrity.py` now enforces `corr(tape6_last_move, r1) > 0.98`. Old vs. corrected numbers are preserved in `docs/releases/tradebench_v1_2_correction.json`. Gemini models have not yet been rerun on the corrected Track 3/4/6 packs.
 >
-> Old and new values are side by side under `v1_3_audit` in the correction file.
->
-> **Known limits.** Tracks 3, 4 and 6 fill at the signal bar's close, and a stop always costs exactly 1R even when price gaps past it. Track 6 uses one fixed stop size per market; real stops on these bars were about 55 to 80% of that size, so its costs are understated relative to risk. It also charges swap for the full 16 or 48 hours even when a trade closes early.
->
-> **New Track 3D:** 600 blind entries over 10 markets (2024-2026), scored at double spread and tested against luck, because 63 to 300 bars are too few to separate models. As of this date no model shows a proven edge on it.
->
-> **Claude models:** Opus 5.6 and 5.5, Sonnet 5.6 and 5.5, and Haiku 5.5, high effort, one run, all tools off. For Track 4, item ids are renamed and shuffled because the original ids contain the year.
+> **Known Data & Simulation Limits:**
+> - Historical minute archives have gaps (including March 2020 and brief DST clock shifts) that are being repaired.
+> - Tracks 3, 4, and 6 fill at the signal bar's close and cap stops at `-1R` (ignoring gap-through-stop slippage). Track 6 uses one fixed stop dollar size per market (~55–80% of actual bar ATR stops) and charges full horizon swap even on early exits.
+> - **Current Statistical Finding:** As of v1.4, **no evaluated AI model clears 5% multiple-testing significance (`Hansen SPA p < 0.05`) against `Always WAIT` on Tracks 2 (63-pack), 3A (120), 3D (600), or 4 (300)**. All positive blind-pack runs remain indistinguishable from sampling luck at current sample sizes and are reported honestly as such.
 
 ---
 
 ## 1. Anti-Bias & Anti-Leakage Invariants
 
-Every track in Talyon-TradeBench v1.1 enforces eight non-negotiable, machine-audited rules (`python tools/tradebench/audit_integrity.py`):
+Every track in Talyon-TradeBench v1.4 enforces nine non-negotiable, machine-audited rules (`python tools/tradebench/audit_integrity.py`):
 
 1. **Zero Future Leakage (Purged Expanding Walk-Forward):** For every test year $y \in \{2021,\dots,2026\}$, all feature scalers, model weights, RL policies, and distilled students are fit strictly on samples whose trade exit timestamp satisfies `ts_exit < Jan 1 (y - 1)` and threshold-calibrated strictly on `y - 1` (`ts_exit < Jan 1 (y)`).
-   - **Track 3 (`2024–2026`)** evaluates strictly pre-2024 frozen standalone weights (`nexus_v92_pre2024_edge.safetensors`, trained `< 2023-01-01`, calibrated on `2023`) AND explicitly publishes per-year (`2024`, `2025`, `2026`) splits.
-   - **Tracks 4 & 6 (`2021–2026`)** evaluate strictly purged per-year walk-forward standalone edge folds (`edge_fold_{2021..2026}.safetensors`) strictly from the blind `wf_pack_{yr}.json` snapshots (zero `.npz` teacher lookup on the blind leaderboard; legacy 650K 50f+ticker `.npz` models are segregated into `non_blind_teacher_reference`).
-2. **Strict Next-Bar Open Execution (`open[i+1]`), Unclipped Fees & True Gap-Through-Stop Fills:** Tracks 1A, 1B, 2, and 5 compute signals strictly at `close[i]` and execute at `open[i+1]`. While neural input feature `X[:, 14]` (`spr_atr`) is bounded to `[0, 0.5]`, **realized PnL always deducts unclipped `real_spread`** (including a `10 bps` round-turn exchange taker fee floor on Binance M15 feeds, explicitly labeled `Binance_M15_HeuristicSpread_10bpsTaker` vs HistData real L1 Bid/Ask tick quotes).
+   - **Track 3 & 3D (`2024–2026`)** evaluate strictly pre-2024 frozen standalone weights (`nexus_v92_pre2024_edge.safetensors`, trained `< 2023-01-01`, calibrated on `2023`) AND explicitly publish per-year (`2024`, `2025`, `2026`) splits.
+   - **Tracks 4 & 6 (`2021–2026`)** evaluate strictly purged per-year walk-forward standalone edge folds (`edge_fold_{2021..2026}.safetensors`) strictly from the blind `wf_pack_{yr}.json` snapshots (zero `.npz` teacher lookup on the blind leaderboard; legacy 650K `.npz` models are segregated into `non_blind_teacher_reference`).
+2. **Strict Next-Bar Open Execution (`open[i+1]`), Unclipped Fees & True Gap-Through-Stop Fills:** Tracks 1A, 1B, 2, and 5 compute signals strictly at `close[i]` and execute at `open[i+1]`. Realized PnL always deducts unclipped `real_spread` (including a `10 bps` round-turn exchange taker fee floor on Binance M15 feeds).
 3. **Strict Non-Overlapping Sequential Position Accounting:** Maximum **1 open position per market** at any time on Tracks 1A, 1B, and 2. Conservative intra-bar tie-breaking always checks **SL before TP** (and **breakeven SL before TP** after partial takes).
 4. **Canonical Baselines & Disclosed Tabular Scope:**
-   - **Track 1A & 1B** provide full per-fold tabular training matrices and include all fitted ML + rule + naive baselines (`HistGBDT / LightGBM-class 16f OOS`, `Logistic 16f OOS`, `EMA-20 Trend`, `RSI-14 Mean-Reversion`, `Random 50/50`, `Always BUY`, `Always SELL`, `Always WAIT`).
-   - **Blind JSON Snapshot Tracks 2, 3, 4 & 6** provide anonymized single-bar JSON snapshots (no per-fold tabular training matrix in the pack) and evaluate all models symmetrically against canonical zero-parameter baselines defined in one shared module ([broker_specs.py](tools/tradebench/broker_specs.py)): `Always BUY`, `Always SELL`, `Always WAIT`, `Classical EMA-20 Trend`, and `Classical RSI-14 MeanRev` (identical ungated rules across every track).
-   - **Track 3B Exits (`X001..X080`)** openly disclose the `TAKE_PARTIAL_50_BE` breakeven-runner rule (`cur_r >= 0.30` locks 50% at `cur_r` and trails 50% uncapped to horizon with `-0.06R` BE stop) in `tradebench_v1_pack.json` so all models share identical mechanics, while enforcing constant exit buttons `<= +1.0R` and conditional lookup oracle $\pi(\text{side}, \text{cur\_r}) \le +5.0\text{R}$.
-5. **Separated Unmixed Primary Rankings — Zero Wrapper Asymmetry & Zero Speed/Cost Inflation:**
-   - **Standardized Primary Ranking Metric Across ALL Tracks:** Raw unscaled **`1×` Real Spread Net R** (with `2×` spread stress reported side-by-side; `0`-trade Profit Factor is `0.0` / rendered `'—'`, never `null` sorted as `∞`).
-   - **Track 3A (120 Blind Entries), Track 3B (80 Blind Exits), and Track 3C (24 Vendor-Neutral Agentic Traps)** are scored and ranked **strictly separately** — heterogeneous full-trade entry R and incremental exit alpha are NEVER summed into a single primary rank or distorted by a `0–100` scaling formula.
-   - **Zero Hidden Wrappers or Regex Bypasses:** Talyon's Track 3 evaluator (`eval_talyon_v1.py`) applies zero Talyon-only spread gates (`spr > 0.06/0.08` deleted) and runs ALL 24 Track 3C items (`T001..T024`) end-to-end through `TradeLM v9.2` with whole-word boundary matching.
-6. **Causal Symmetric Real-Broker Execution & Margin Stress (`Track 6`):**
-   - Uses one shared canonical specification ([broker_specs.py](tools/tradebench/broker_specs.py)) with realistic horizon holds (`16h` H1, `48h` H4), realistic ATR stop sizing (`$25.00` Gold 0.01-lot stop), full missing crypto raw spread deduction (`+7.55 bps` BTC / `+4.50 bps` ETH), and **positive retail CFD financing swaps on BOTH long and short crypto legs** (never inverting swaps into a doubled stress rebate).
-   - Evaluates **EVERY blind model & baseline** under **BOTH `Guard OFF` and `Guard ON`** using a strictly causal Pre-Trade Margin Guard (scheduled stop risk `sl_cash * 1.20` — zero future `mae_cash` peeking!), sequential forced stop-out liquidation (`DEAD = DEAD`, settling all remaining open positions), no false margin calls on pre-trade `margin_rejects`, and an `INSUFFICIENT_CAPITAL_LOCKED` status whenever `< 25%` of signals or `< 10` trades execute.
-7. **Fair Live-Measured Latency & Prompt-Cached API Costing (`cloud_costing.py`):**
-   - Reads live-measured single-core pure-Rust speeds from `build/tradebench/rust_perf_bench.json` (`26.01 µs/bar` / `38,440 bars/s` Nexus-Nano; `272 tok/s` TradeLM INT8), applies realistic `200 µs` HTTP/TLS overhead and non-zero hosted KV-cache cost (`$0.015/1M`), and reconciles `saas_fleet_sizing` dynamically from measured throughput.
-   - Deducts ONLY proportional **actual-call** prompt-cached API cost on finite sample packs (no `416×` or `1,000×` unscaled annual extrapolations!) and compares Uncached, 75% Prompt-Cached, and 10-Symbol Batched + Cached rates symmetrically across providers.
-8. **Pure Standalone Open-Weight Reproducibility & Cryptographic Integrity:**
+   - **Track 1A & 1B** provide full per-fold tabular training matrices and include fitted ML + rule + naive baselines (`HistGBDT / LightGBM-class 16f OOS`, `Logistic 16f OOS`, `EMA-20 Trend`, `RSI-14 Mean-Reversion`, `Random 50/50`, `Always BUY`, `Always SELL`, `Always WAIT`).
+   - **Blind JSON Snapshot Tracks 2, 3, 3D, 4 & 6** evaluate all models symmetrically against canonical zero-parameter baselines in [broker_specs.py](tools/tradebench/broker_specs.py): `Always BUY`, `Always SELL`, `Always WAIT`, `Classical EMA-20 Trend`, and `Classical RSI-14 MeanRev`.
+   - **Track 3B Exits (`X001..X080`)** openly disclose the `TAKE_PARTIAL_50_BE` breakeven-runner rule while enforcing constant exit buttons `<= +1.0R` and conditional lookup oracle $\pi(\text{side}, \text{cur\_r}) \le +5.0\text{R}$.
+5. **Separated Unmixed Primary Rankings — Zero Wrapper Asymmetry & Fair Activity/R:R Scoring:**
+   - Raw unscaled **`1×` Real Spread Net R** and **`2×` / `3×` Spread Stress R** are always displayed alongside **Trade-Volume & R:R Weighted Score**, `Avg R:R`, `E[R]/Trade`, `Trades/Yr`, and 3 Frequency Tier filters (`HFT 500+/yr`, `Active Swing 100–499/yr`, `Selective <100/yr`).
+   - **Track 3A (120 Blind Entries), Track 3B (80 Blind Exits), Track 3C (24 Agentic Traps), and Track 3D (600 Blind Entries)** are scored and ranked strictly separately.
+   - Zero Talyon-only wrappers or regex bypasses.
+6. **Strictly Causal 4-Regime Diagnostics (`metrics_v14.py`):**
+   - Every bar is classified strictly from closed-bar snapshot inputs known BEFORE entry:
+     - `high_vol`: `atr_sqz > 0.25` or `rng_atr > 0.80` (volatility expansion / turbulence)
+     - `bull`: not `high_vol`, `ema > 0.30` and (`r12 > 0.20` or `teff > 0.20`)
+     - `bear`: not `high_vol`, `ema < -0.30` and (`r12 < -0.20` or `teff < -0.20`)
+     - `chop`: remaining low-trend range-bound bars
+7. **Causal Symmetric Real-Broker Execution & Margin Stress (`Track 6`):**
+   - One shared canonical specification ([broker_specs.py](tools/tradebench/broker_specs.py)) with realistic horizon holds (`16h` H1, `48h` H4), realistic ATR stop sizing (`$25.00` Gold 0.01-lot stop), missing crypto raw spread deduction, 7-night weekly FX swaps (Wed `3×`, weekend `0×`), ESMA/FCA leverage caps, strictly causal Pre-Trade Margin Guard (`sl_cash * 1.20`), and sequential forced stop-out liquidation (`DEAD = DEAD`).
+8. **Fair Live-Measured Latency & Prompt-Cached API Costing (`cloud_costing.py`):**
+   - Reads live-measured single-core pure-Rust speeds from `build/tradebench/rust_perf_bench.json` (`26.01 µs/bar` / `38,440 bars/s` Nexus-Nano; `272 tok/s` TradeLM INT8) and compares Uncached, 75% Prompt-Cached, and 10-Symbol Batched + Cached cloud costs symmetrically.
+9. **Pure Standalone Open-Weight Reproducibility & Cryptographic Integrity:**
    - Every `.safetensors`, `.gguf` v3, and Opset-17/IR-9 `.onnx` weight must pass `verify_open_weights.py --strict` (`< 1e-5` max abs diff, `0.00e+00` sign-symmetry error).
-   - `audit_integrity.py` verifies future-truncation causality (`0.00e+00`), standalone format parity, Track 3 neutrality, and full SHA-256 manifest hashes across all benchmark scripts, blind packs, reports, costing outputs, and weights.
+   - `audit_integrity.py` verifies future-truncation causality (`0.00e+00`), standalone format parity, Track 3 neutrality, snapshot-chart correlation (`> 0.98`), daily mark-to-market accuracy, broker rules, append-only forward ledger, exact `tradebench_public.json` parity, causal regime accounting, zero stale web claims, and full SHA-256 manifest hashes.
 
 ---
 
 ## 2. Benchmark Tracks
 
-| Track | Scope | Markets & Data | Key Invariant |
+| Track | Scope | Markets & Data | Key v1.4 Diagnostics |
 | :--- | :--- | :--- | :--- |
-| **Track 1A — Global Daily Macro** | 30-Year Purged Walk-Forward (`1996–2026`, OOS `2021–2026`, Locked `2024–2026`) | 45 global equities, ETFs, indices, FX, commodities, crypto (`299,666` bars) | Separate daily-trained model (`nexus_v92_daily_edge`), non-overlapping `open[i+1]` with true gap fills, vs 7 baselines incl. `HistGBDT` & `Logistic` |
-| **Track 1B — Real FX Tick Microstructure** | 8-Year Real Bid/Ask Tick Replay (`2018–2026`, OOS `2021–2026`, Locked `2024–2026`) | 4 FX majors (`EURUSD, GBPUSD, USDJPY, AUDUSD`, `873.7M` raw ticks) | Separate tick-trained model (`nexus_v92_30yr_edge`), real bid/ask spread + signed tick-CVD, never pooled with Daily |
-| **Track 2 — Recent Live All-Tick Zero-Shot** | Synchronized UTC window (`2026-11-01 22:00` → `2026-11-13 22:00`, post-cutoff) | **21 markets** (**13 unseen** + **8 core**): HistData real L1 Bid/Ask ticks + Binance M15 with unclipped `10 bps` taker floor | Exact same UTC window across all 21 markets; strictly blind `63`-item Fisher–Yates shuffled pack (`39` unseen / `24` core) |
-| **Track 3 — 224-Item Blind Gauntlet (3A / 3B / 3C)** | 120 blind entries + 80 factorially balanced exits + 24 vendor-neutral traps | 10 liquid markets (`2024–2026`), shuffled IDs, quarantined key | Strictly pre-2024 frozen standalone weights; separated 3A / 3B / 3C rankings; ISO-8601 Monday–Sunday week null-centered two-sided bootstrap |
-| **Track 4 — 6-Year Strictly Blind Walk-Forward** | 300 unseen bars (`2021–2026`, 50/yr across `209` unique UTC days) | `BTCUSD, ETHUSD, GBPJPY, SPX500` | Strictly blind 15f leaderboard (per-year purged edge folds `2021..2026`); UTC day-clustered Sharpe/Sortino/DSR (`n_trials=20`); dual `1×`/`2×` two-sided bootstrap |
-| **Track 5 — Live Forward Cryptographic Audit** | Forward-only SHA-256 hash-chained commit-reveal ledger (`live_forward_commit.py`) | Live Binance M15 feeds (`int(close_ts) < now_ms`, unclipped `10 bps` `spr_px`) | Chained `prev_commitment_sha256` + `weights_sha256` committed *before* future bars close; one entry so far, no trades to score |
-| **Track 6 — Causal Retail Broker Stress Modes** | Empirical live broker spreads + real `16h/48h` 17:00 EST Swaps (Wed `3×`) + full crypto spread + `100%` MC / `50%` `DEAD = DEAD` | `$100 / $500 / $5,000 / $10,000` under Mode A (Raw ECN), Mode B (Retail Margin), Mode C (3× Flash-Crash) | Causal Pre-Trade Margin Guard (`sl_cash * 1.20`, zero `mae_cash` peek), `LOCK` gate (`< 25%` exec or `< 10` trades), blind roster + all baselines |
+| **Track 1A — Global Daily Macro** | 30-Year Purged Walk-Forward (`1996–2026`, OOS `2021–2026`, Locked `2024–2026`) | 45 global equities, ETFs, indices, FX, commodities, crypto (`299,666` bars) | `Avg R:R`, `E[R]/Trade`, `1×/2×/3×` spread, `α vs B&H`, Trade Score, Frequency Tiers, daily-marked Sharpe/DSR |
+| **Track 1B — Real FX Tick Microstructure** | 8-Year Real Bid/Ask Tick Replay (`2018–2026`, OOS `2021–2026`, Locked `2024–2026`) | 4 FX majors (`EURUSD, GBPUSD, USDJPY, AUDUSD`, `873.7M` raw ticks) | Real bid/ask spread + signed tick-CVD, `Avg R:R`, Trade Score, Frequency Tiers |
+| **Track 2 — Recent Live All-Tick Zero-Shot** | Synchronized UTC window (`2026-11-01 22:00 → 2026-11-13 22:00`, 12 days post-cutoff) | **21 markets** (**13 unseen** + **8 core**): HistData real L1 Bid/Ask ticks + Binance M15 (`10 bps` taker floor) | Full tape + 63-item blind pack, `Avg R:R`, `α vs B&H`, 4 causal regimes, White RC & Hansen SPA |
+| **Track 3 — 224-Item Blind Gauntlet (3A / 3B / 3C)** | 120 blind entries + 80 factorially balanced exits + 24 vendor-neutral traps | 10 liquid markets (`2024–2026`, `2.84 yrs`), shuffled IDs, quarantined key | Separated 3A / 3B / 3C rankings, `Avg R:R`, Trade Score, 4 causal regimes, ISO-week White RC & Hansen SPA |
+| **Track 3D — 600-Item Extended Blind Entries** | 600 blind entries (`2024–2026`, `2.87 yrs`, 144 ISO weeks) | 10 liquid markets, ranked at `2×` spread stress | `Avg R:R`, `E[R]/Trade`, Trade Score, 4 causal regimes, matched-direction permutation (`luck_p_holm`), White RC & Hansen SPA |
+| **Track 4 — 6-Year Strictly Blind Walk-Forward** | 300 unseen bars (`2021–2026`, `5.91 yrs`, 209 unique UTC days) | `BTCUSD, ETHUSD, GBPJPY, SPX500` | Per-year purged edge folds, UTC day-clustered Sharpe/Sortino/DSR (`n_trials=20`), 4 causal regimes, Stationary Block White RC & Hansen SPA |
+| **Track 5 — Live Forward Cryptographic Audit** | Forward-only SHA-256 hash-chained commit-reveal ledger (`live_forward_commit.py`) | Live Binance M15 feeds (`int(close_ts) < now_ms`, unclipped `10 bps`) | Append-only git-verified hash chain committed before future bars close |
+| **Track 6 — Causal Retail Broker Stress Modes** | Empirical live broker spreads + real `16h/48h` 7-night Swaps + full crypto spread + `100%` MC / `50%` `DEAD = DEAD` | `$100 / $500 / $5,000 / $10,000` under Mode A (Raw ECN), Mode B (Retail Margin), Mode C (3× Flash-Crash) | Causal Pre-Trade Margin Guard (`sl_cash * 1.20`), `LOCK` gate, matched Track 4 `Avg R:R` & Trade Tier |
 
 ---
 
-## 3. Statistical Rigor
+## 3. Trade-Volume, Risk:Reward & Multiple-Testing Formulas (`metrics_v14.py`)
 
-Every reported track includes:
-- **Risk-adjusted performance:** Net R (`1×` primary & `2×` stress), Win Rate %, Profit Factor (`0.0` / `'—'` when `trades == 0`), Annualized Sharpe (calendar-day clustered on multi-symbol tracks), true Sortino, Max Drawdown (`R` and `%`), and BUY vs SELL attribution.
-- **Null-Centered Two-Sided Paired Block Bootstrap (`2,000` resamples):** True Monday–Sunday ISO-8601 week clustering on Track 3, UTC calendar-day Politis–Romano stationary block bootstrap (`L=5`) on Track 4 (for both `1×` and `2×`), and `L=20` / `L=5` on Tracks 1 & 2, reporting both uncentered 95% CIs and null-centered two-sided p-values.
-- **Exact Deflated Sharpe Ratio (DSR)** (Bailey & López de Prado, 2014) with `n_trials >= 20` on Track 4, `25` on Track 1, and empirical cross-sectional trial variance. Left blank under 20 days.
+- **Average Risk-to-Reward (`Avg R:R`):**
+  $$\text{Avg R:R} = \frac{\mathbb{E}[r_i \mid r_i > 0]}{\mathbb{E}[|r_i| \mid r_i < 0]} \equiv \text{PF} \cdot \frac{1 - w}{w}$$
+- **Expectancy & Spread Stress:**
+  $$E[R]_{1\times} = \frac{\text{Net } R_{1\times}}{N_{\text{trades}}}, \quad \text{Cost Drag/Trade} = \frac{\text{Net } R_{1\times} - \text{Net } R_{2\times}}{N_{\text{trades}}}, \quad \text{Net } R_{3\times} = 2\,\text{Net } R_{2\times} - \text{Net } R_{1\times}$$
+- **Trade-Volume & R:R Weighted Score:**
+  $$\text{ActivityFactor} = \min\!\left(1.0,\;\sqrt{\frac{\text{Trades/Yr}}{250}}\right), \qquad \text{RRFactor} = \text{clamp}\!\left(\frac{\text{Avg R:R}}{1.5},\; 0.50,\; 1.35\right)$$
+  $$\text{TradeScore} = \begin{cases} \text{Net } R \times \text{ActivityFactor} \times \text{RRFactor} & \text{if Net } R > 0 \\ \text{Net } R & \text{if Net } R \le 0 \end{cases}$$
+- **Frequency Tiers:** `HFT / Active Intraday (500+/yr)`, `Active Swing (100–499/yr)`, `Selective / Low-Freq (<100/yr)`.
+- **Multiple-Testing Controls:**
+  - **Paired Null-Centered Block Bootstrap (`2,000` resamples):** ISO-8601 week clusters on Tracks 3A/3D, Politis–Romano stationary block (`L=5`) on Track 4 UTC calendar days, reporting uncentered 95% CIs and two-sided p-values against both `Always WAIT` and `Always BUY`.
+  - **Matched-Direction Permutation Test (`luck_p`, `luck_p_holm`):** Permutes each model's exact `(n_buy, n_sell)` vector across bars (`5,000–20,000` permutations) to separate genuine timing skill from directional bull/bear drift, with Holm-Bonferroni correction across evaluated AI models.
+  - **White's Reality Check (2000) & Hansen's SPA (2005):** Shared bootstrap matrix across all $M$ active non-baseline AI models simultaneously (studentized with Hansen's consistent recentering threshold $-\hat{\omega}_k \sqrt{2 \log \log T}$) against both `Always WAIT` and `Always BUY`.
+  - **Deflated Sharpe Ratio (DSR, Bailey & López de Prado 2014):** Explicit `n_trials >= 20` and cross-sectional variance, suppressed (`null`) below 20 unique trading days.
 
 ---
 

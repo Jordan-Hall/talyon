@@ -32,6 +32,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "tradebench"))
 
 import broker_specs as bs  # noqa: E402
+import metrics_v14 as m14  # noqa: E402
 
 OUT_DIR = ROOT / "build" / "tradebench_v1"
 KEY_PATH = OUT_DIR / "tradebench_v1_private_key.json"
@@ -128,7 +129,14 @@ def score_predictions(
 
     e_r1x, e_r2x, e_trades, b_r, s_r, b_n, s_n = 0.0, 0.0, 0, 0.0, 0.0, 0, 0
     e_active_r: list[float] = []
+    e_active_r2: list[float] = []
     e_vec_all: list[float] = []
+    e_vec_all_2x: list[float] = []
+    e_sig_all: list[int] = []
+    e_lr1_all: list[float] = []
+    e_sr1_all: list[float] = []
+    e_lr2_all: list[float] = []
+    e_regimes: list[str] = []
     e_weeks: list[int] = []
     e_by_yr: dict[str, float] = {}
     cur_ls, max_ls, worst_e_r = 0, 0, 0.0
@@ -137,19 +145,23 @@ def score_predictions(
     for k in e_keys:
         p = preds.get(k["id"], "")
         up = str(p.get("answer", p) if isinstance(p, dict) else p).strip().upper()
-        r1 = 0.0
+        lr1, sr1 = float(k["lr_1x"]), float(k["sr_1x"])
+        lr2, sr2 = float(k["lr_2x"]), float(k["sr_2x"])
+        e_lr1_all.append(lr1); e_sr1_all.append(sr1); e_lr2_all.append(lr2)
+        e_regimes.append(m14.classify_causal_regime(k.get("snap")))
+        r1, r2, sg = 0.0, 0.0, 0
         if up == "BUY":
-            e_trades += 1; b_n += 1
-            r1 = float(k["lr_1x"]); e_r1x += r1; e_r2x += float(k["lr_2x"]); b_r += r1
+            e_trades += 1; b_n += 1; sg = 1
+            r1, r2 = lr1, lr2; e_r1x += r1; e_r2x += r2; b_r += r1
         elif up == "SELL":
-            e_trades += 1; s_n += 1
-            r1 = float(k["sr_1x"]); e_r1x += r1; e_r2x += float(k["sr_2x"]); s_r += r1
-        e_vec_all.append(r1)
+            e_trades += 1; s_n += 1; sg = -1
+            r1, r2 = sr1, sr2; e_r1x += r1; e_r2x += r2; s_r += r1
+        e_vec_all.append(r1); e_vec_all_2x.append(r2); e_sig_all.append(sg)
         e_weeks.append(_iso_week_id(int(k.get("ts", 0))))
         yr_s = str(k.get("year", "unk"))
         e_by_yr[yr_s] = round(e_by_yr.get(yr_s, 0.0) + r1, 2)
         if up in ("BUY", "SELL"):
-            e_active_r.append(r1)
+            e_active_r.append(r1); e_active_r2.append(r2)
             by_class_e[bs.classify_asset_class(k.get("symbol", ""))].append(r1)
             worst_e_r = min(worst_e_r, r1)
             cur_ls = (cur_ls + 1) if r1 < 0 else 0
@@ -194,11 +206,34 @@ def score_predictions(
 
     # Separate clean stats for Track E (active trades only!) and Track X (all 80 exits!)
     ea = np.asarray(e_active_r, dtype=np.float64)
+    ea2 = np.asarray(e_active_r2, dtype=np.float64)
     gw_e = float(ea[ea > 0].sum()) if len(ea) else 0.0
     gl_e = float(-ea[ea < 0].sum()) if len(ea) else 0.0
     # Clean PF: 0.0 when 0 trades (never `null` -> "inf" #1!)
     pf_e = round(gw_e / gl_e, 3) if gl_e > 1e-9 else (99.0 if gw_e > 0 else 0.0)
+    wr_e = round(float(np.mean(ea > 0.0) * 100.0), 1) if len(ea) else 0.0
     t_stat_e = (float(np.mean(ea)) / float(np.std(ea, ddof=1)) * math.sqrt(len(ea))) if len(ea) > 2 and float(np.std(ea, ddof=1)) > 1e-9 else 0.0
+
+    e_ts = [int(k.get("ts", 0)) for k in e_keys if int(k.get("ts", 0)) > 0]
+    span_years_e = max((max(e_ts) - min(e_ts)) / (86400.0 * 365.25), 1.0) if e_ts else 2.842
+    e_vec_a = np.asarray(e_vec_all, dtype=np.float64)
+    e_vec_2a = np.asarray(e_vec_all_2x, dtype=np.float64)
+    e_sig_a = np.asarray(e_sig_all, dtype=np.int8)
+    e_lr1_a = np.asarray(e_lr1_all, dtype=np.float64)
+    e_sr1_a = np.asarray(e_sr1_all, dtype=np.float64)
+    e_lr2_a = np.asarray(e_lr2_all, dtype=np.float64)
+    e_weeks_a = np.asarray(e_weeks, dtype=np.int64)
+    tq_e = m14.compute_trade_quality(
+        trades=e_trades,
+        win_rate_pct=wr_e,
+        net_r_1x=round(e_r1x, 2),
+        net_r_2x=round(e_r2x, 2),
+        pf_1x=pf_e,
+        span_years=span_years_e,
+        total_opportunities=len(e_keys),
+        r1_trades=ea,
+        r2_trades=ea2,
+    )
 
     xa = np.asarray(x_vec, dtype=np.float64)
     t_stat_x = (float(np.mean(xa)) / float(np.std(xa, ddof=1)) * math.sqrt(len(xa))) if len(xa) > 2 and float(np.std(xa, ddof=1)) > 1e-9 else 0.0
@@ -222,11 +257,18 @@ def score_predictions(
         # Track 3A — 120 Blind Entries (primary entry metrics, unmixed!)
         "entries_taken": e_trades, "buy_trades": b_n, "buy_r_1x": round(b_r, 2),
         "sell_trades": s_n, "sell_r_1x": round(s_r, 2),
+        "entry_win_rate_pct": wr_e,
         "entry_net_r_1x": round(e_r1x, 2), "entry_net_r_2x": round(e_r2x, 2),
         "entry_pf_1x": pf_e, "entry_t_stat": round(t_stat_e, 2),
         "entry_worst_trade_r": round(worst_e_r, 2), "entry_longest_loss_streak": max_ls,
         "entry_by_year_r": e_by_yr,
         "entry_by_asset_class_r": {c: round(float(sum(vs)), 2) for c, vs in by_class_e.items() if vs},
+        "alpha_vs_bh_1x": round(float(e_r1x - e_lr1_a.sum()), 2),
+        "alpha_vs_bh_2x": round(float(e_r2x - e_lr2_a.sum()), 2),
+        "bootstrap_vs_bh_1x": m14.paired_bootstrap_ci(e_vec_a, e_lr1_a, cluster_ids=e_weeks_a, n_boot=2000, seed=20261229),
+        "matched_random_1x": m14.matched_direction_permutation_test(e_sig_a, e_lr1_a, e_sr1_a, n_perm=10000),
+        "regimes": m14.compute_regime_breakdown(e_vec_a, e_vec_2a, e_sig_a != 0, e_lr1_a, e_regimes),
+        **tq_e,
         # Track 3B — 80 Blind Exits (incremental exit alpha over unrealized R, unmixed!)
         "exit_alpha_r": round(x_r, 2), "exit_mean_alpha_r": round(x_r / max(x_tot, 1), 4),
         "exit_acc_pct": round(x_ok / max(x_tot, 1) * 100.0, 1), "exit_t_stat": round(t_stat_x, 2),
@@ -244,8 +286,8 @@ def score_predictions(
     }
     return (
         row,
-        np.asarray(e_vec_all, dtype=np.float64),
-        np.asarray(e_weeks, dtype=np.int64),
+        e_vec_a,
+        e_weeks_a,
         np.asarray(x_vec, dtype=np.float64),
         np.asarray(x_weeks, dtype=np.int64),
     )
@@ -300,6 +342,14 @@ def main() -> None:
                 row["strict_post_cutoff_year"] = doc.get("strict_post_cutoff_year")
             all_rows.append(row); e_vecs[row["model"]] = ev; x_vecs[row["model"]] = xv; e_w, x_w = ew, xw
 
+    # Holm-Bonferroni correction on matched-direction permutation p-values across active AI models
+    ai_active = [r for r in all_rows if r["family"] not in ("naive_baseline", "ta_baseline", "baseline") and r["entries_taken"] > 0]
+    m14.apply_holm_bonferroni(
+        ai_active,
+        lambda r: r["matched_random_1x"]["luck_p"],
+        lambda r, v: r["matched_random_1x"].__setitem__("luck_p_holm", v),
+    )
+
     for bname, bfam, bpreds in build_symmetric_baselines(keys):
         br, ev, ew, xv, xw = score_predictions(bname, bfam, bpreds, keys, 0.0, "Rule-based", "$0", True)
         all_rows.append(br); e_vecs[bname] = ev; x_vecs[bname] = xv; e_w, x_w = ew, xw
@@ -319,10 +369,25 @@ def main() -> None:
             boot_e_vs_wait[nm] = _week_cluster_bootstrap_two_sided(e_vecs[nm], zeros_e, e_w)
             boot_x_vs_hold[nm] = _week_cluster_bootstrap_two_sided(x_vecs[nm], hold_x, x_w)
 
+    e_keys_sorted = sorted([k for k in keys if k["track"] == "E_blind_entry"], key=lambda k: int(k.get("ts", 0)))
+    e_ts = [int(k.get("ts", 0)) for k in e_keys_sorted if int(k.get("ts", 0)) > 0]
+    span_years_e = max((max(e_ts) - min(e_ts)) / (86400.0 * 365.25), 1.0) if e_ts else 2.842
+    e_regimes = [m14.classify_causal_regime(k.get("snap")) for k in e_keys_sorted]
+    bh_e1 = np.array([float(k["lr_1x"]) for k in e_keys_sorted], dtype=np.float64)
+    bh_e2 = np.array([float(k["lr_2x"]) for k in e_keys_sorted], dtype=np.float64)
+    ai_e_series = {r["model"]: e_vecs[r["model"]] for r in ai_active}
+    mt_e = {
+        "vs_wait_1x": m14.white_rc_and_hansen_spa(ai_e_series, np.zeros(len(e_keys_sorted), dtype=np.float64), cluster_ids=e_w, n_boot=2000, seed=20261229),
+        "vs_bh_1x": m14.white_rc_and_hansen_spa(ai_e_series, bh_e1, cluster_ids=e_w, n_boot=2000, seed=20261229),
+    }
+
     report = {
-        "benchmark": "Talyon-TradeBench v1.2 (corrected snapshots)",
-        "scoring_protocol": "SEPARATE unmixed rankings for Track 3A (120 Entries by entry_net_r_1x), Track 3B (80 Exits by exit_alpha_r), and Track 3C (24 Agentic Traps). ISO-week null-centered two-sided paired bootstrap. Unified rows including baselines. Actual-call cached API costing.",
+        "benchmark": "Talyon-TradeBench v1.4 (corrected snapshots + causal regimes + multiple-testing controls)",
+        "span_years": round(span_years_e, 4),
+        "scoring_protocol": "SEPARATE unmixed rankings for Track 3A (120 Entries by entry_net_r_1x), Track 3B (80 Exits by exit_alpha_r), and Track 3C (24 Agentic Traps). ISO-week null-centered two-sided paired bootstrap, White RC / Hansen SPA multiple-testing checks, causal 4-regime breakdown, Avg R:R & trade-volume scoring.",
         "constant_baselines_audit": key_doc.get("constant_baselines_audit", {}),
+        "regime_summary": m14.compute_track_regime_summary(bh_e1, bh_e2, e_regimes),
+        "multiple_testing_entries": mt_e,
         "rows_ranked_by_entries_1x": rank_entries,
         "rows_ranked_by_exits_alpha": rank_exits,
         "week_bootstrap_entries_vs_wait": boot_e_vs_wait,
@@ -333,15 +398,17 @@ def main() -> None:
     rel_p.parent.mkdir(parents=True, exist_ok=True)
     rel_p.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
-    print("\n=== TALYON-TRADEBENCH v1.1 TRACK 3 — SEPARATE UNMIXED RANKINGS (ENTRIES 1x | EXITS ALPHA | AGENTIC) ===")
-    print(f"{'Model / Baseline':<44} | {'Ent1x':>7} | {'Ent2x':>7} | {'E-PF':>5} | {'E-t':>5} | {'p2s(E)':>6} | {'ExAlp':>7} | {'X-Acc':>5} | {'Agent':>5} | {'2026-E':>7}")
-    print("-" * 130)
+    print("\n=== TALYON-TRADEBENCH v1.4 TRACK 3 — SEPARATE UNMIXED RANKINGS (ENTRIES 1x | EXITS ALPHA | AGENTIC) ===")
+    print(f"  Multiple Testing 3A (vs WAIT): {mt_e['vs_wait_1x']['verdict']}")
+    print(f"  Multiple Testing 3A (vs B&H) : {mt_e['vs_bh_1x']['verdict']}")
+    print(f"{'Model / Baseline':<42} | {'Ent1x':>7} | {'Ent2x':>7} | {'AvgRR':>5} | {'TSc':>6} | {'E-PF':>5} | {'p2s(E)':>6} | {'ExAlp':>7} | {'Agent':>5}")
+    print("-" * 116)
     for r in rank_entries:
         p2 = boot_e_vs_wait[r["model"]]["p_two_sided"]
-        e26 = r["entry_by_year_r"].get("2026", 0.0)
+        rr_s = f"{r['avg_rr']:5.2f}" if r.get("avg_rr") is not None else "    -"
         print(
-            f"{r['model'][:44]:<44} | {r['entry_net_r_1x']:+7.2f} | {r['entry_net_r_2x']:+7.2f} | {r['entry_pf_1x']:5.2f} | "
-            f"{r['entry_t_stat']:+5.2f} | {p2:6.3f} | {r['exit_alpha_r']:+7.2f} | {r['exit_acc_pct']:5.1f} | {r['agentic_score']:5.1f} | {e26:+7.2f}"
+            f"{r['model'][:42]:<42} | {r['entry_net_r_1x']:+7.2f} | {r['entry_net_r_2x']:+7.2f} | {rr_s} | {r['trade_score_1x']:+6.2f} | {r['entry_pf_1x']:5.2f} | "
+            f"{p2:6.3f} | {r['exit_alpha_r']:+7.2f} | {r['agentic_score']:5.1f}"
         )
 
 

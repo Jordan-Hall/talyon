@@ -35,6 +35,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "tradebench"))
 
 import broker_specs as bs  # noqa: E402
+import metrics_v14 as m14  # noqa: E402
 import train_nexus_v92_30yr_gpu as seq_eng  # noqa: E402
 
 OUT_DIR = ROOT / "build" / "tradebench_wf6yr"
@@ -141,32 +142,45 @@ def eval_series(
     slug: str,
     family: str = "cloud_llm",
     blind: bool = True,
+    span_years: float = 6.0,
+    regimes: list[str] | None = None,
 ) -> dict[str, Any]:
     day_idx = {d: i for i, d in enumerate(all_days)}
     r1_list, r2_list, br_list, sr_list = [], [], [], []
+    r1_all, r2_all, sig_all, lr1_all, sr1_all, lr2_all = [], [], [], [], [], []
     yr_nets: dict[int, float] = {y: 0.0 for y in (2021, 2022, 2023, 2024, 2025, 2026)}
     day_vec_1x = np.zeros(len(all_days), dtype=np.float64)
     day_vec_2x = np.zeros(len(all_days), dtype=np.float64)
+    day_bh_1x = np.zeros(len(all_days), dtype=np.float64)
 
     for k in keys:
         a = action_map.get(k["id"], "WAIT")
-        if a == "BUY":
-            r1, r2 = float(k["lr_1x"]), float(k["lr_2x"]); br_list.append(r1)
-        elif a == "SELL":
-            r1, r2 = float(k["sr_1x"]), float(k["sr_2x"]); sr_list.append(r1)
-        else:
-            continue
+        lr1, sr1, lr2, sr2 = float(k["lr_1x"]), float(k["sr_1x"]), float(k["lr_2x"]), float(k["sr_2x"])
+        lr1_all.append(lr1); sr1_all.append(sr1); lr2_all.append(lr2)
         di = day_idx[int(k["ts"]) // 86400]
-        day_vec_1x[di] += r1
-        day_vec_2x[di] += r2
-        r1_list.append(r1); r2_list.append(r2)
-        yr_nets[int(k["year"])] += r1
+        day_bh_1x[di] += lr1
+        if a == "BUY":
+            r1, r2, sg = lr1, lr2, 1; br_list.append(r1)
+        elif a == "SELL":
+            r1, r2, sg = sr1, sr2, -1; sr_list.append(r1)
+        else:
+            r1, r2, sg = 0.0, 0.0, 0
+        r1_all.append(r1); r2_all.append(r2); sig_all.append(sg)
+        if sg != 0:
+            day_vec_1x[di] += r1
+            day_vec_2x[di] += r2
+            r1_list.append(r1); r2_list.append(r2)
+            yr_nets[int(k["year"])] += r1
 
     a1, a2 = np.asarray(r1_list, dtype=np.float64), np.asarray(r2_list, dtype=np.float64)
+    r1_all_a, r2_all_a = np.asarray(r1_all, dtype=np.float64), np.asarray(r2_all, dtype=np.float64)
+    sig_all_a = np.asarray(sig_all, dtype=np.int8)
+    lr1_all_a, sr1_all_a, lr2_all_a = np.asarray(lr1_all, dtype=np.float64), np.asarray(sr1_all, dtype=np.float64), np.asarray(lr2_all, dtype=np.float64)
     gw1, gl1 = float(a1[a1 > 0].sum()) if len(a1) else 0.0, float(-a1[a1 < 0].sum()) if len(a1) else 0.0
     gw2, gl2 = float(a2[a2 > 0].sum()) if len(a2) else 0.0, float(-a2[a2 < 0].sum()) if len(a2) else 0.0
     pf1 = 0.0 if len(a1) == 0 else (round(gw1 / gl1, 3) if gl1 > 1e-9 else None)
     pf2 = 0.0 if len(a2) == 0 else (round(gw2 / gl2, 3) if gl2 > 1e-9 else None)
+    wr = round(float(np.mean(a1 > 0.0) * 100.0), 1) if len(a1) else 0.0
 
     # Day-clustered portfolio metrics (eliminates cross-sectional simultaneous-bar Sharpe inflation!)
     cum = np.cumsum(day_vec_1x)
@@ -182,13 +196,26 @@ def eval_series(
     tiers_off = _sim_tiers(keys, action_map, False, actual_api_usd)
     tiers_on = _sim_tiers(keys, action_map, True, actual_api_usd)
 
+    tq = m14.compute_trade_quality(
+        trades=int(len(a1)),
+        win_rate_pct=wr,
+        net_r_1x=round(float(a1.sum()), 2),
+        net_r_2x=round(float(a2.sum()), 2),
+        pf_1x=pf1,
+        span_years=span_years,
+        total_opportunities=len(keys),
+        r1_trades=a1,
+        r2_trades=a2,
+    )
+    reg_bd = m14.compute_regime_breakdown(r1_all_a, r2_all_a, sig_all_a != 0, lr1_all_a, regimes) if regimes is not None else {}
+
     return {
         "model": name,
         "slug": slug,
         "family": family,
         "strictly_blind": blind,
         "trades": int(len(a1)),
-        "win_rate_pct": round(float(np.mean(a1 > 0.0) * 100.0), 1) if len(a1) else 0.0,
+        "win_rate_pct": wr,
         "buy_trades": len(br_list), "buy_1x_r": round(float(sum(br_list)), 2),
         "sell_trades": len(sr_list), "sell_1x_r": round(float(sum(sr_list)), 2),
         "net_r_1x": round(float(a1.sum()), 2), "net_r_2x": round(float(a2.sum()), 2),
@@ -197,10 +224,17 @@ def eval_series(
         "max_dd_r": round(max_dd_r, 2),
         "pos_years": sum(1 for v in yr_nets.values() if v > 0.0),
         "yr_nets": {str(y): round(v, 2) for y, v in yr_nets.items()},
+        "alpha_vs_bh_1x": round(float(a1.sum() - lr1_all_a.sum()), 2),
+        "alpha_vs_bh_2x": round(float(a2.sum() - lr2_all_a.sum()), 2),
+        "bootstrap_vs_wait_1x": m14.paired_bootstrap_ci(day_vec_1x, np.zeros_like(day_vec_1x), stationary_block_len=5, n_boot=2000, seed=20261229),
+        "bootstrap_vs_bh_1x": m14.paired_bootstrap_ci(day_vec_1x, day_bh_1x, stationary_block_len=5, n_boot=2000, seed=20261229),
+        "matched_random_1x": m14.matched_direction_permutation_test(sig_all_a, lr1_all_a, sr1_all_a, n_perm=10000),
+        "regimes": reg_bd,
         "actual_calls_api_usd": round(actual_api_usd, 4),
         "tiers_guard_off": tiers_off,
         "tiers_guard_on": tiers_on,
         "tiers": tiers_off,  # Raw unguarded default (no hidden guard advantage!)
+        **tq,
         "_day_1x": day_vec_1x,
         "_day_2x": day_vec_2x,
     }
@@ -209,9 +243,23 @@ def eval_series(
 def main() -> None:
     keys = json.loads(KEY_PATH.read_text(encoding="utf-8"))["keys"]
     all_days = sorted({int(k["ts"]) // 86400 for k in keys})
+    ts_vals = [int(k.get("ts", 0)) for k in keys if int(k.get("ts", 0)) > 0]
+    span_years = max((max(ts_vals) - min(ts_vals)) / (86400.0 * 365.25), 5.0) if ts_vals else 6.0
+
+    # Load public snaps first so causal regimes & baselines share the exact same blind inputs!
+    snaps = {}
+    for yr in (2021, 2022, 2023, 2024, 2025, 2026):
+        pp = OUT_DIR / f"wf_pack_{yr}.json"
+        if pp.exists():
+            for it in json.loads(pp.read_text(encoding="utf-8")).get("items", []):
+                snaps[it["id"]] = it["snap"]
+    regimes = [m14.classify_causal_regime(snaps.get(k["id"])) for k in keys]
+    bh_r1_bar = np.array([float(k["lr_1x"]) for k in keys], dtype=np.float64)
+    bh_r2_bar = np.array([float(k["lr_2x"]) for k in keys], dtype=np.float64)
+
     rows: list[dict[str, Any]] = []
 
-    # 1. ALL strictly BLIND yearly response packs in `responses/` (Talyon Standalone Edge + Google Gemini + PRs!)
+    # 1. ALL strictly BLIND yearly response packs in `responses/` (Talyon Standalone Edge + Google Gemini + Claude + PRs!)
     known_meta = {
         "talyon_standalone_edge_v92": ("Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)", "talyon_edge"),
         "gemini_4_neon": ("Google Gemini 4 Neon (6-Yr Blind)", "cloud_llm"),
@@ -245,28 +293,29 @@ def main() -> None:
                     for k_id, v in preds.items():
                         merged[str(k_id)] = _norm_ans(v)
         if len(merged) == len(keys):
-            row = eval_series(disp, keys, merged, all_days, slug=slug, family=fam, blind=True)
+            row = eval_series(disp, keys, merged, all_days, slug=slug, family=fam, blind=True, span_years=span_years, regimes=regimes)
             row["strict_walk_forward"] = all(strict_wf_flags) if strict_wf_flags else True
             row["temporal_overlap_warning"] = warnings_seen[0] if warnings_seen else None
             rows.append(row)
 
-    # 2. Canonical Symmetric Baselines (IDENTICAL rules across Tracks 2, 3, 4, 6!)
-    snaps = {}
-    for yr in (2021, 2022, 2023, 2024, 2025, 2026):
-        pp = OUT_DIR / f"wf_pack_{yr}.json"
-        if pp.exists():
-            for it in json.loads(pp.read_text(encoding="utf-8")).get("items", []):
-                snaps[it["id"]] = it["snap"]
+    # Holm-Bonferroni correction on matched-direction permutation test across active AI models
+    ai_active = [r for r in rows if r["trades"] > 0]
+    m14.apply_holm_bonferroni(
+        ai_active,
+        lambda r: r["matched_random_1x"]["luck_p"],
+        lambda r, v: r["matched_random_1x"].__setitem__("luck_p_holm", v),
+    )
 
-    rows.append(eval_series("Baseline: Always BUY (Buy & Hold)", keys, {k["id"]: "BUY" for k in keys}, all_days, "baseline", "baseline", True))
-    rows.append(eval_series("Baseline: Always SELL", keys, {k["id"]: "SELL" for k in keys}, all_days, "baseline", "baseline", True))
-    rows.append(eval_series("Baseline: Always WAIT", keys, {k["id"]: "WAIT" for k in keys}, all_days, "baseline", "baseline", True))
+    # 2. Canonical Symmetric Baselines (IDENTICAL rules across Tracks 2, 3, 4, 6!)
+    rows.append(eval_series("Baseline: Always BUY (Buy & Hold)", keys, {k["id"]: "BUY" for k in keys}, all_days, "baseline", "baseline", True, span_years=span_years, regimes=regimes))
+    rows.append(eval_series("Baseline: Always SELL", keys, {k["id"]: "SELL" for k in keys}, all_days, "baseline", "baseline", True, span_years=span_years, regimes=regimes))
+    rows.append(eval_series("Baseline: Always WAIT", keys, {k["id"]: "WAIT" for k in keys}, all_days, "baseline", "baseline", True, span_years=span_years, regimes=regimes))
     rows.append(eval_series("Baseline: Classical EMA-20 Trend", keys, {
         k["id"]: bs.canonical_ema20_action(snaps.get(k["id"], {})) for k in keys
-    }, all_days, "baseline", "baseline", True))
+    }, all_days, "baseline", "baseline", True, span_years=span_years, regimes=regimes))
     rows.append(eval_series("Baseline: Classical RSI-14 MeanRev", keys, {
         k["id"]: bs.canonical_rsi14_action(snaps.get(k["id"], {})) for k in keys
-    }, all_days, "baseline", "baseline", True))
+    }, all_days, "baseline", "baseline", True, span_years=span_years, regimes=regimes))
 
     # 3. Segregated Non-Blind Full-Feature Teacher Reference (NEVER mixed into primary blind leaderboard!)
     non_blind_ref: list[dict[str, Any]] = []
@@ -290,7 +339,7 @@ def main() -> None:
                     s = int(arr[bi]); mp[k["id"]] = "BUY" if s == 1 else ("SELL" if s == -1 else "WAIT")
                 else:
                     mp[k["id"]] = "WAIT"
-            non_blind_ref.append(eval_series(label, keys, mp, all_days, slug="talyon_edge", family="talyon_non_blind_ref", blind=False))
+            non_blind_ref.append(eval_series(label, keys, mp, all_days, slug="talyon_edge", family="talyon_non_blind_ref", blind=False, span_years=span_years, regimes=regimes))
 
     # Consistent 1x Real Spread Primary Ranking across ALL tracks!
     rows.sort(key=lambda r: r["net_r_1x"], reverse=True)
@@ -320,11 +369,21 @@ def main() -> None:
             boot_out_1x.append({"a": ref_m, "b": comp["model"], **_null_centered_block_bootstrap(v1[ref_m], v1[comp["model"]], avg_block_len=5)})
             boot_out_2x.append({"a": ref_m, "b": comp["model"], **_null_centered_block_bootstrap(v2[ref_m], v2[comp["model"]], avg_block_len=5)})
 
+    ai_day_series = {r["model"]: v1[r["model"]] for r in rows if r["family"] != "baseline" and r["trades"] > 0}
+    bh_day_vec = v1["Baseline: Always BUY (Buy & Hold)"]
+    mt = {
+        "vs_wait_1x": m14.white_rc_and_hansen_spa(ai_day_series, np.zeros(len(all_days), dtype=np.float64), stationary_block_len=5, n_boot=2000, seed=20261229),
+        "vs_bh_1x": m14.white_rc_and_hansen_spa(ai_day_series, bh_day_vec, stationary_block_len=5, n_boot=2000, seed=20261229),
+    }
+
     payload = {
-        "benchmark": "Talyon-TradeBench v1.2 Track 4 (6-Yr Blind Walk-Forward)",
+        "benchmark": "Talyon-TradeBench v1.4 Track 4 (6-Yr Blind Walk-Forward)",
         "primary_rank_metric": "net_r_1x",
+        "span_years": round(span_years, 4),
         "sharpe_clustering": f"UTC calendar day ({len(all_days)} unique days across 6 years; eliminates cross-sectional simultaneous-bar inflation)",
         "dsr_n_trials": n_trials,
+        "regime_summary": m14.compute_track_regime_summary(bh_r1_bar, bh_r2_bar, regimes),
+        "multiple_testing": mt,
         "rows": rows,
         "non_blind_teacher_reference": non_blind_ref,
         "stationary_block_bootstrap_1x": boot_out_1x,
@@ -336,10 +395,13 @@ def main() -> None:
     rel_p.parent.mkdir(parents=True, exist_ok=True)
     rel_p.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
-    print(f"\n=== TRACK 4 — 6-YEAR BLIND WALK-FORWARD (300 BARS, {len(all_days)} UNIQUE DAYS, 1x PRIMARY RANK) ===")
+    print(f"\n=== TRACK 4 — 6-YEAR BLIND WALK-FORWARD v1.4 (300 BARS, {len(all_days)} UNIQUE DAYS) ===")
+    print(f"  Multiple Testing (vs WAIT): {mt['vs_wait_1x']['verdict']}")
+    print(f"  Multiple Testing (vs B&H) : {mt['vs_bh_1x']['verdict']}")
     for r in rows:
         pf_s = f"{r['pf']:.2f}" if r["pf"] is not None else "  inf"
-        print(f"  {r['model']:<44} | {r['trades']:3d}t | 1x={r['net_r_1x']:+6.2f}R | 2x={r['net_r_2x']:+6.2f}R | PF={pf_s} | Sh={r['sharpe_ann']:+.2f} | DSR={r['deflated_sharpe_prob']:.2f} | DD={r['max_dd_r']:.1f}R | {r['pos_years']}/6y")
+        rr_s = f"{r['avg_rr']:.2f}" if r.get("avg_rr") is not None else "  -"
+        print(f"  {r['model']:<42} | {r['trades']:3d}t | 1x={r['net_r_1x']:+6.2f}R | 2x={r['net_r_2x']:+6.2f}R | RR={rr_s} | TSc={r['trade_score_1x']:+6.2f} | PF={pf_s} | Sh={r['sharpe_ann']:+.2f} | DSR={r['deflated_sharpe_prob']:.2f} | {r['pos_years']}/6y")
     if non_blind_ref:
         print("\n  [Segregated Non-Blind Full-Feature Teacher Reference (NOT on Blind Leaderboard):]")
         for r in non_blind_ref:

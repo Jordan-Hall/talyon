@@ -110,7 +110,7 @@ describe("each brand's pages", () => {
 
   it("show Talyon's AI benchmarks on Talyon's own site only", async () => {
     at("/benchmarks", { ...plain, name: "Talyon", site: { ...site, name: "Talyon" } });
-    expect(await screen.findByRole("heading", { name: "Talyon-TradeBench v1.3" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Talyon-TradeBench v1.4" })).toBeTruthy();
     cleanup();
     at("/benchmarks", { ...plain, site });
     expect(await screen.findByRole("heading", { name: "Page not found" })).toBeTruthy();

@@ -183,16 +183,26 @@ def test_ledger_append_only() -> tuple[bool, dict[str, int]]:
 
 
 def test_public_json_matches_reports() -> tuple[bool, dict[str, bool]]:
+    import publish_web_benchmarks as pwb
+
     rel = ROOT / "docs" / "releases"
     load = lambda p: json.loads(p.read_text(encoding="utf-8"))
     web = load(ROOT / "web" / "public" / "benchmarks" / "tradebench_public.json")
     ticks = sum(t["raw_ticks_aggregated"] for t in load(rel / "talyon_30yr_manifest.json")["dukascopy_tick_summary"])
-    live, wf = load(rel / "tradebench_v1_live_nov2026_report.json"), load(rel / "tradebench_v1_wf6yr_report.json")
+    seq_expected = load(rel / "tradebench_v1_sequential_report.json")
+    for tk in ("track_1a_daily_45markets", "track_1b_tick_fx_h1"):
+        if "oos_2021_2026" in seq_expected.get(tk, {}):
+            pwb.enrich_seq_window(seq_expected[tk]["oos_2021_2026"], 6.0)
+        if "locked_holdout_2024_2026" in seq_expected.get(tk, {}):
+            pwb.enrich_seq_window(seq_expected[tk]["locked_holdout_2024_2026"], 3.0)
+    live_expected = load(rel / "tradebench_v1_live_nov2026_report.json")
+    pwb.enrich_live_tape(live_expected["full_tape_sequential"])
+    wf = load(rel / "tradebench_v1_wf6yr_report.json")
     margin = load(rel / "tradebench_v1_margin_stress_report.json")["wf6yr_account_modes"]
     res = {
         "raw_ticks": web["manifest_30yr"]["total_raw_ticks"] == ticks,
-        "track1": web["track1_sequential"] == load(rel / "tradebench_v1_sequential_report.json"),
-        "track2": web["track2_live_nov2026"]["full_tape_sequential"] == live["full_tape_sequential"],
+        "track1": web["track1_sequential"] == seq_expected,
+        "track2": web["track2_live_nov2026"]["full_tape_sequential"] == live_expected["full_tape_sequential"],
         "track2_63": web["track2_live_nov2026"]["blind_63_rows"] == load(rel / "tradebench_v1_live63_leaderboard.json")["rows"],
         "track3": web["track3_gauntlet_224"]["rows_ranked_by_entries_1x"] == load(rel / "tradebench_v1_gauntlet_report.json")["rows_ranked_by_entries_1x"],
         "track3d": web["track3d_extended_600"] == load(rel / "tradebench_v1_extended600_report.json"),
@@ -204,10 +214,45 @@ def test_public_json_matches_reports() -> tuple[bool, dict[str, bool]]:
     return all(res.values()), {k: v for k, v in res.items() if not v}
 
 
+def test_v14_regimes_and_no_stale_web_claims() -> tuple[bool, dict]:
+    """Verify causal regime accounting sums cleanly to track totals AND benchmarks.tsx has zero stale v1.1 claims."""
+    rel = ROOT / "docs" / "releases"
+    load = lambda p: json.loads(p.read_text(encoding="utf-8"))
+    issues: list[str] = []
+
+    checks = [
+        ("track2_63", [r["all_63_items"] for r in load(rel / "tradebench_v1_live63_leaderboard.json")["rows"]], 63, "trades", "net_r_1x"),
+        ("track3a", load(rel / "tradebench_v1_gauntlet_report.json")["rows_ranked_by_entries_1x"], 120, "entries_taken", "entry_net_r_1x"),
+        ("track3d", load(rel / "tradebench_v1_extended600_report.json")["rows"], 600, "trades", "net_r_1x"),
+        ("track4", load(rel / "tradebench_v1_wf6yr_report.json")["rows"], 300, "trades", "net_r_1x"),
+    ]
+    for tag, rows, expected_bars, tr_key, nr_key in checks:
+        for r in rows:
+            regs = r.get("regimes", {})
+            if set(regs.keys()) != {"bull", "bear", "chop", "high_vol"}:
+                issues.append(f"{tag}:missing_regimes")
+                break
+            b_sum = sum(int(v["bars"]) for v in regs.values())
+            t_sum = sum(int(v["trades"]) for v in regs.values())
+            r_sum = sum(float(v["net_r_1x"]) for v in regs.values())
+            if b_sum != expected_bars or t_sum != int(r[tr_key]) or abs(r_sum - float(r[nr_key])) > 0.08:
+                issues.append(f"{tag}:regime_sum_mismatch(b={b_sum}/{expected_bars},t={t_sum}/{r[tr_key]},r={r_sum:.2f}/{r[nr_key]})")
+                break
+
+    tsx_text = (ROOT / "web" / "src" / "pages" / "benchmarks.tsx").read_text(encoding="utf-8")
+    stale_tokens = ["v1.1.0", "GEMINI 4 CARBON #1", "3A: Helium", "Talyon Pre-24: -5.29R", "+10.01R 1× / +9.46R 2×"]
+    found_stale = [tok for tok in stale_tokens if tok in tsx_text]
+    if found_stale:
+        issues.append(f"stale_tsx_claims:{found_stale}")
+    return not issues, {"issues": issues}
+
+
 def compute_checksums() -> tuple[bool, dict[str, str]]:
     required = [
         "tools/train_nexus_v92_30yr_gpu.py",
         "tools/tradebench/broker_specs.py",
+        "tools/tradebench/metrics_v14.py",
+        "tools/tradebench/publish_web_benchmarks.py",
         "tools/tradebench/cloud_costing.py",
         "tools/tradebench/gauntlet_v1.py",
         "tools/tradebench/snapshots.py",
@@ -290,7 +335,8 @@ def main() -> None:
              ("3d", "Same model inputs in training and scoring", test_model_inputs_same_in_training_and_scoring),
              ("3e", "Swap nights and leverage caps", test_broker_rules),
              ("3f", "Forward ledger is append-only", test_ledger_append_only),
-             ("3g", "Public JSON matches the reports", test_public_json_matches_reports)]
+             ("3g", "Public JSON matches the reports", test_public_json_matches_reports),
+             ("3h", "v1.4 regime accounting & zero stale web claims", test_v14_regimes_and_no_stale_web_claims)]
     x_ok = True
     for tag, label, fn in extra:
         good, info = fn()
@@ -300,7 +346,7 @@ def main() -> None:
     s_ok, shas = compute_checksums()
     OUT_SHA.parent.mkdir(parents=True, exist_ok=True)
     OUT_SHA.write_text(json.dumps({
-        "benchmark": "Talyon-TradeBench v1.3",
+        "benchmark": "Talyon-TradeBench v1.4",
         "generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "causal_invariance_max_diff": c_diff,
         "constant_button_audit": b_aud,

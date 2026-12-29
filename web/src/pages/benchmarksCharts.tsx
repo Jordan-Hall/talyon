@@ -1,21 +1,26 @@
-// Responsive, interactive SVG chart components for Talyon-TradeBench v1.1.
+// Responsive, interactive SVG chart components for Talyon-TradeBench v1.4.
 // Built with zero external charting bloat, strict CSP compliance, light/dark token support,
 // and tap/hover inspection that works cleanly on both 375px mobile and 1440px desktop.
 
 import { useState } from "react";
 
-export type FamilyKind = "talyon" | "gemini" | "open" | "baseline";
+export type FamilyKind = "talyon" | "claude" | "gemini" | "open" | "baseline";
 
 export function classifyFamily(name: string, rawFamily?: string): FamilyKind {
   const s = `${name} ${rawFamily ?? ""}`.toLowerCase();
-  if (s.includes("talyon") || s.includes("nexus") || s.includes("tradelm")) return "talyon";
+  if (s.includes("baseline") || s.includes("always_") || s.includes("always ") || s.includes("ema20") || s.includes("ema-20") || s.includes("rsi14") || s.includes("rsi-14") || s.includes("histgbdt") || s.includes("logistic") || s.includes("random_50")) {
+    return "baseline";
+  }
+  if (s.includes("talyon") || s.includes("nexus") || s.includes("tradelm") || s.includes("dory")) return "talyon";
+  if (s.includes("claude") || s.includes("anthropic")) return "claude";
   if (s.includes("gemini") || s.includes("orchestrator")) return "gemini";
-  if (s.includes("qwen")) return "open";
+  if (s.includes("qwen") || s.includes("open-weight") || s.includes("local_llm")) return "open";
   return "baseline";
 }
 
 export function familyColor(kind: FamilyKind): string {
   if (kind === "talyon") return "#d9a441";
+  if (kind === "claude") return "#e07a5f";
   if (kind === "gemini") return "#3b82f6";
   if (kind === "open") return "#a855f7";
   return "#64748b";
@@ -23,12 +28,17 @@ export function familyColor(kind: FamilyKind): string {
 
 export function shortModelName(name: string): string {
   return name
-    .replace("Talyon Owned Stack v9.2 (Pre-2024 Purged Standalone + End-to-End TradeLM)", "Talyon v9.2 (Pre-2024 Purged)")
+    .replace("Talyon Owned Stack v9.2 (Pre-2024 Purged Standalone + End-to-End TradeLM)", "Talyon v9.2 (Pre-24 Purged)")
     .replace("Talyon Owned Stack v9.2 (Blind Standalone Edge + TradeLM v9.2)", "Talyon v9.2 Stack")
-    .replace("Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)", "Talyon 5.5K (Purged Blind WF)")
+    .replace("Talyon Standalone Edge v9.2 (5.5K Blind Purged WF)", "Talyon 5.5K (Purged WF)")
     .replace("Talyon Standalone Edge v9.2 (Blind Pack, thr=0.36)", "Talyon v9.2 (Blind Pack)")
-    .replace("Talyon v9 Master RL (650K Non-Blind Ref)", "Talyon v9 RL (Non-Blind Ref)")
-    .replace("Talyon Nexus-Nano v8 (Non-Blind Ref)", "Talyon v8 Nano (Non-Blind Ref)")
+    .replace("Talyon Edge v9.2 (pre-2024 weights)", "Talyon Edge v9.2 (Pre-24)")
+    .replace("Talyon Dory v10 (network + trees)", "Dory v10 (Net+Trees)")
+    .replace("Talyon Dory v10 (network only)", "Dory v10 (Net Only)")
+    .replace("Talyon v9 Pooled Master RL (650K Non-Blind 50f+Ticker Ref)", "Talyon v9 RL (Non-Blind)")
+    .replace("Talyon v9 Master RL (650K Non-Blind Ref)", "Talyon v9 RL (Non-Blind)")
+    .replace("Talyon v9 Distilled Nano (Non-Blind Ref)", "Talyon v9 Nano (Non-Blind)")
+    .replace("Talyon Nexus-Nano v8 (Non-Blind Ref)", "Talyon v8 Nano (Non-Blind)")
     .replace("Talyon v9 Pooled Master RL (Strict OOS)", "Talyon v9 Master RL")
     .replace("Talyon v9 Pooled Master RL", "Talyon v9 Master RL")
     .replace("Baseline: ALWAYS_BUY + HOLD", "Always BUY + Hold")
@@ -57,6 +67,7 @@ export function shortModelName(name: string): string {
     .replace("Baseline: Always WAIT", "Always WAIT")
     .replace("Baseline: Always BUY", "Always BUY")
     .replace("Qwen3 4B (Local Open-Weight)", "Qwen3 4B (Local)")
+    .replace("Anthropic ", "")
     .replace(" (6-Yr Blind)", "")
     .replace("Google ", "");
 }
@@ -91,21 +102,27 @@ export function GoldenZoneChart({
   const pb = 42;
 
   const minC = 0.04;
-  const maxC = 120;
-  const minR = -10;
-  const maxR = 6;
+  const maxC = 160;
+  const minVal = Math.min(-15, ...points.map((p) => p.netR)) - 2;
+  const maxVal = Math.max(15, ...points.map((p) => p.netR)) + 2;
+  const minR = Math.floor(minVal / 5) * 5;
+  const maxR = Math.ceil(maxVal / 5) * 5;
+
   const xMap = (c: number) => {
     const clamped = Math.max(minC, Math.min(maxC, c));
     return pl + ((Math.log10(clamped) - Math.log10(minC)) / (Math.log10(maxC) - Math.log10(minC))) * (W - pl - pr);
   };
-  const yMap = (r: number) => H - pb - ((Math.max(minR, Math.min(maxR, r)) - minR) / (maxR - minR)) * (H - pt - pb);
+  const yMap = (r: number) => H - pb - ((Math.max(minR, Math.min(maxR, r)) - minR) / Math.max(1, maxR - minR)) * (H - pt - pb);
 
   const gzX1 = xMap(0.045);
   const gzX2 = xMap(2.5);
-  const gzY1 = yMap(5.4);
+  const gzY1 = yMap(maxR - 1);
   const gzY2 = yMap(0);
   const buyInRange = alwaysBuyR >= minR && alwaysBuyR <= maxR;
   const buyY = yMap(alwaysBuyR);
+
+  const ticks: number[] = [];
+  for (let v = minR; v <= maxR; v += 5) ticks.push(v);
 
   const active = points[selected] ?? points[0];
 
@@ -113,9 +130,9 @@ export function GoldenZoneChart({
     <div className="tb-chart-card">
       <div className="tb-chart-head">
         <div>
-          <div className="tb-chart-title">Track 3A Blind Entry 1× Net R vs. Cached Cost (v1.1)</div>
+          <div className="tb-chart-title">Track 3A Blind Entry 1× Net R vs. Cached Cost (v1.4)</div>
           <div className="tb-chart-sub">
-            Strictly pre-2024 purged models on 120 blind entries (unmixed from exits/traps) vs. realistic 75% prompt-cached cost per 50k scans. Note: Always BUY drift is {alwaysBuyR >= 0 ? "+" : ""}{alwaysBuyR.toFixed(2)}R (above chart ceiling).
+            Strictly pre-2024 purged models on 120 blind entries (unmixed from exits/traps) vs. 75% prompt-cached cost per 50k scans. Always BUY drift: {alwaysBuyR >= 0 ? "+" : ""}{alwaysBuyR.toFixed(2)}R.
           </div>
         </div>
       </div>
@@ -135,7 +152,7 @@ export function GoldenZoneChart({
             GOLDEN ZONE (&gt; 0R &amp; LOW COST)
           </text>
 
-          {[-10, -5, 0, 5].map((v) => (
+          {ticks.map((v) => (
             <g key={v}>
               <line
                 x1={pl}
@@ -153,7 +170,7 @@ export function GoldenZoneChart({
           {buyInRange ? (
             <>
               <line x1={pl} y1={buyY} x2={W - pr} y2={buyY} stroke="#f59e0b" strokeWidth="1.2" strokeDasharray="4 4" />
-              <text x={pl + 6} y={buyY + 12} fill="#f59e0b" fontSize="9.5" fontFamily="monospace" textAnchor="start">
+              <text x={W - pr} y={buyY - 4} fill="#f59e0b" fontSize="9.5" fontFamily="monospace" textAnchor="end">
                 Always BUY ({alwaysBuyR >= 0 ? "+" : ""}{alwaysBuyR.toFixed(2)}R)
               </text>
             </>
@@ -178,7 +195,7 @@ export function GoldenZoneChart({
           {points.map((p, idx) => {
             const cx = xMap(p.cost50k);
             const cy = yMap(p.netR);
-            const col = p.family === "talyon" ? "#d9a441" : p.netR > 0 ? "#10b981" : "#3b82f6";
+            const col = familyColor(p.family);
             const isSel = idx === selected;
             const labelRight = p.cost50k < 15;
             const lx = labelRight ? cx + 11 : cx - 11;
@@ -199,7 +216,7 @@ export function GoldenZoneChart({
                   stroke="var(--surface)"
                   strokeWidth={2}
                 />
-                {(p.family === "talyon" || p.shortName.includes("Helium") || p.shortName.includes("Carbon") || isSel) && (
+                {(idx < 3 || p.family === "talyon" || isSel) && (
                   <text
                     x={lx}
                     y={ly}
@@ -231,7 +248,7 @@ export function GoldenZoneChart({
   );
 }
 
-/* 2. Grouped Dual Horizontal Bar Chart (e.g., Quant vs Agentic, or Guard OFF vs ON) */
+/* 2. Grouped Dual Horizontal Bar Chart */
 export interface DualBarRow {
   label: string;
   a: number;
@@ -410,6 +427,8 @@ export function DivergingBarChart({
               r.value > 0
                 ? r.family === "talyon"
                   ? "#d9a441"
+                  : r.family === "claude"
+                  ? "#e07a5f"
                   : "#10b981"
                 : r.value < 0
                 ? "#ec635e"

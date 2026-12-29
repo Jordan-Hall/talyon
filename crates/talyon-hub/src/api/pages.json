@@ -71,11 +71,11 @@
     },
     {
       "path": "/benchmarks",
-      "title": "Talyon-TradeBench v1.3 — Open Trading AI Benchmarks | {name}",
-      "description": "Open, multi-track trading AI benchmarks comparing Talyon's local Rust edge models against frontier LLMs across real bid/ask tick history, blind entries/exits, and broker margin stress.",
-      "heading": "Talyon-TradeBench v1.3",
+      "title": "Talyon-TradeBench v1.4 — Trading AI Benchmarks | {name}",
+      "description": "Open trading AI benchmarks with Avg R:R, trade-volume scoring, causal regimes, and Hansen SPA controls across real ticks, blind packs, and broker stress.",
+      "heading": "Talyon-TradeBench v1.4",
       "text": [
-        "Open multi-track evaluation of local edge trading models and frontier LLMs across real bid/ask prices, walk-forward history, and realistic broker costs.",
+        "Open multi-track evaluation of local edge trading models and frontier LLMs with Avg R:R, trade-volume tiers, causal market regimes, and Hansen SPA multiple-testing controls.",
         "These are tests on past prices, not live trading. Trading can lose you money."
       ],
       "image": "home",
