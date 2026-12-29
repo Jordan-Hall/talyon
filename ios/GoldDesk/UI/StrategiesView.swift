@@ -653,7 +653,7 @@ struct PortfolioReplayView: View {
         let replay = tested ? RawJSON.dict(result["holdout"]) : result
         let curve = RawJSON.list(replay["curve"]).compactMap { RawJSON.number(RawJSON.dict($0)["equity"]) }
         let currency = RawJSON.text(replay["currency"]) ?? ""
-        func cash(_ value: Any?) -> String { RawJSON.number(value).map { Format.money($0, currency: currency) } ?? "\u{2014}" }
+        let cash: (Any?) -> String = { RawJSON.number($0).map { Format.money($0, currency: currency) } ?? "\u{2014}" }
         Card(tested ? "Prices held back" : "Exploratory replay") {
             if tested { KeyValueRow(key: "Selected", value: RawJSON.text(result["selected"]) ?? "Cash: nothing qualified") }
             KeyValueRow(key: "Net", value: cash(replay["net"]))
