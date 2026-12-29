@@ -45,8 +45,10 @@ except Exception:
 
 USE_XLA = False
 _XLA_SYNC = None
+USE_BF16_CUDA = False
 if torch.cuda.is_available():
     DEVICE = torch.device("cuda")
+    USE_BF16_CUDA = bool(torch.cuda.is_bf16_supported())
     USE_AMP = True
 else:
     USE_AMP = False
@@ -74,7 +76,7 @@ def _xla_sync() -> None:
 
 def _autocast_ctx():
     if USE_AMP:
-        return torch.amp.autocast("cuda", dtype=torch.float16, enabled=True)
+        return torch.amp.autocast("cuda", dtype=(torch.bfloat16 if USE_BF16_CUDA else torch.float16), enabled=True)
     if USE_XLA:
         return torch.amp.autocast("xla", dtype=torch.bfloat16, enabled=True)
     return torch.amp.autocast("cpu", enabled=False)
@@ -621,20 +623,102 @@ class FTMoEBlock(nn.Module):
         return x + self.drop(m_out), lb
 
 
+class Falcon23DualBranchLayer(nn.Module):
+    """Exact arXiv:2608.27763 Fast Weight Attention (Falcon-2 per-channel plasticity + Falcon-3 B=4
+    bounded rehearsal) over causal prefix-aligned `(phi(k_{t-1}), v_t)` pairs (`x_1 = 0, eta_1 = 0`).
+    Uses odd `phi = tanh` for intrinsic BUY<->SELL sign-equivariance and fast `(B, H, d_k, d_v)` updates!
+    """
+    def __init__(self, dim: int, n_heads: int = 4, d_head: int = 32, rehearsal_b: int = 4, dropout: float = 0.12) -> None:
+        super().__init__()
+        self.n_heads = n_heads; self.d_head = d_head; self.rehearsal_b = rehearsal_b
+        inner = n_heads * d_head
+        self.norm = RMSNorm(dim)
+        # Falcon-2 projections (per-channel plasticity beta_t in R^{d_v})
+        self.f2_qkv = nn.Linear(dim, inner * 3, bias=False)
+        self.f2_beta = nn.Linear(dim, inner)
+        self.f2_lam = nn.Linear(dim, n_heads)
+        # Falcon-3 projections (bounded rehearsal over last B=4 causal pairs)
+        self.f3_qkv = nn.Linear(dim, inner * 3, bias=False)
+        self.f3_beta = nn.Linear(dim, n_heads)
+        self.f3_lam = nn.Linear(dim, n_heads)
+        # Multi-timescale log-spaced bias init for Falcon-2 channels (slow -> fast!)
+        with torch.no_grad():
+            lin = torch.linspace(-1.8, 0.9, d_head).repeat(n_heads)
+            self.f2_beta.bias.copy_(lin)
+            self.f2_lam.bias.fill_(-2.0)
+            self.f3_beta.bias.fill_(-0.3)
+            self.f3_lam.bias.fill_(-2.0)
+        self.out_proj = nn.Linear(inner * 2, dim, bias=False)
+        self.drop = nn.Dropout(dropout)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        B, T, D = x.shape; H = self.n_heads; dh = self.d_head
+        xn = self.norm(x)
+
+        # --- Branch A: Falcon-2 (per-channel plasticity beta_{j,t} in (0, 2)) ---
+        q2, k2, v2 = self.f2_qkv(xn).view(B, T, 3, H, dh).unbind(dim=2)
+        phi_q2 = torch.tanh(q2)
+        x2 = torch.zeros_like(k2); x2[:, 1:] = torch.tanh(k2[:, :-1])  # strict x_1 = 0 boundary
+        beta2 = 1.92 * torch.sigmoid(self.f2_beta(xn)).view(B, T, H, dh)
+        lam2 = 0.02 + 0.35 * torch.sigmoid(self.f2_lam(xn)).view(B, T, H, 1)
+        x2_sq = x2.pow(2).sum(dim=-1, keepdim=True)  # (B, T, H, 1)
+        eta2 = beta2 / (x2_sq + lam2 + 1e-5)         # (B, T, H, dh)
+        dec2 = 1.0 - lam2 * eta2                     # (B, T, H, dh)
+
+        S2 = x.new_zeros(B, H, dh, dh)
+        o2_list = [x.new_zeros(B, H, dh)]  # t = 0: x_1 = 0, eta_1 = 0 -> S_1 = 0 -> o_1 = 0
+        for t in range(1, T):
+            xt = x2[:, t]                                         # (B, H, dh)
+            pred = torch.einsum("bhkd,bhk->bhd", S2, xt)
+            rt = v2[:, t] - pred
+            S2 = S2 * dec2[:, t].unsqueeze(-2) + xt.unsqueeze(-1) * (eta2[:, t] * rt).unsqueeze(-2)
+            o2_list.append(torch.einsum("bhkd,bhk->bhd", S2, phi_q2[:, t]))
+        o2 = torch.stack(o2_list, dim=1).reshape(B, T, H * dh)
+
+        # --- Branch B: Falcon-3 (B=4 bounded sliding-window rehearsal) ---
+        q3, k3, v3 = self.f3_qkv(xn).view(B, T, 3, H, dh).unbind(dim=2)
+        phi_q3 = torch.tanh(q3)
+        x3 = torch.zeros_like(k3); x3[:, 1:] = torch.tanh(k3[:, :-1])
+        beta3 = 1.92 * torch.sigmoid(self.f3_beta(xn)).view(B, T, H, 1)
+        lam3 = 0.02 + 0.35 * torch.sigmoid(self.f3_lam(xn)).view(B, T, H, 1)
+        x3_sq = x3.pow(2).sum(dim=-1, keepdim=True)  # (B, T, H, 1)
+
+        S3 = x.new_zeros(B, H, dh, dh)
+        o3_list = [x.new_zeros(B, H, dh)]
+        win = self.rehearsal_b
+        for t in range(1, T):
+            s0 = max(1, t - win + 1)
+            xw = x3[:, s0 : t + 1]                                # (B, W, H, dh)
+            yw = v3[:, s0 : t + 1]                                # (B, W, H, dh)
+            bt = float(t - s0 + 1)
+            mu_b = x3_sq[:, s0 : t + 1].mean(dim=1)               # (B, H, 1) trace upper bound
+            eta3 = beta3[:, t] / (mu_b + lam3[:, t] + 1e-5)       # (B, H, 1)
+            dec3 = (1.0 - eta3 * lam3[:, t]).unsqueeze(-1)        # (B, H, 1, 1)
+            pred_w = torch.einsum("bhkd,bwhk->bwhd", S3, xw)
+            grad = torch.einsum("bwhk,bwhd->bhkd", xw, yw - pred_w) / bt
+            S3 = dec3 * S3 + eta3.unsqueeze(-1) * grad
+            o3_list.append(torch.einsum("bhkd,bhk->bhd", S3, phi_q3[:, t]))
+        o3 = torch.stack(o3_list, dim=1).reshape(B, T, H * dh)
+
+        return x + self.drop(self.out_proj(torch.cat([o2, o3], dim=-1)))
+
+
 class NexusV12FrontierMoE45M(nn.Module):
-    """~45M-Param Frontier Multi-Scale Sparse-MoE FT-Hyena-Dory Critic:
-    - 64-bar x 12-ch Gated Multi-Scale Causal Hyena Backbone (d=512, dilations 1,2,4,8,16 -> 64h field)
-    - Semantic 9-Group Periodic FT-Transformer with 3 Sparse SwiGLU MoE Layers (6 routed + 1 shared @ d=512, 8 heads)
-    - Cross-Attention Fusion + Wide Deep SwiGLU-Dory K=6 Loop (d=640)
+    """~34M-Param Frontier Falcon-Dory-Learner MoE Critic (arXiv:2608.27763):
+    - Fast Timescale: 64-bar x 12-ch Gated Multi-Scale Causal Hyena + Falcon-2 (per-channel plasticity)
+      + Falcon-3 (B=4 bounded rehearsal) prefix-aligned Fast Weight Attention (`d=512`)
+    - Decision Timescale: Semantic 9-Group Periodic FT-Transformer with 3 Sparse SwiGLU MoE Layers
+      (6 routed + 1 shared @ d=512, 8 heads) + Cross-Attention Fusion + Deep SwiGLU-Dory K=6 Loop (`d=640`)
     - Multi-Task Distributional Heads: [logits_3, QR-DQN 5-Quantiles, MFE/MAE_4, 12h Early-Mom_2, Clean-Path Logits_2]
     - Exact BUY<->SELL Symmetry (0.00e+00 in eval()) + 50% random sign-flip training augmentation!
     """
     def __init__(self, d_seq: int = 512, d_ft: int = 512, d_model: int = 640, n_loops: int = 6, dropout: float = 0.16) -> None:
         super().__init__()
         self.d_model = d_model; self.n_loops = n_loops
-        # 64-bar Hyena temporal branch
+        # 64-bar Hyena + Falcon-2/3 Fast Weight Attention temporal branch
         self.seq_in = nn.Linear(SEQ_CH, d_seq)
         self.hyena = nn.ModuleList([GatedCausalHyenaBlock(d_seq, dil, dropout=dropout) for dil in (1, 2, 4, 8, 16)])
+        self.falcon23 = Falcon23DualBranchLayer(d_seq, n_heads=4, d_head=32, rehearsal_b=4, dropout=dropout)
         self.seq_norm = RMSNorm(d_seq)
 
         # 9-group semantic FT-MoE-Transformer (3 Sparse MoE layers -> ~30M params!)
@@ -672,6 +756,7 @@ class NexusV12FrontierMoE45M(nn.Module):
         B = x.shape[0]
         hs = F.silu(self.seq_in(seq))
         for hl in self.hyena: hs = hl(hs)
+        hs = self.falcon23(hs)
         hs = self.seq_norm(hs)
         hs_16 = hs[:, 3::4, :]
 
@@ -1236,18 +1321,21 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
     cln_tr = np.column_stack([np.concatenate(lcln_l), np.concatenate(scln_l)]).astype(np.float32)
     w_tr = np.concatenate(w_l); w_tr = (w_tr / np.mean(w_tr)).astype(np.float32)
 
-    # 1. Train ~45M-Param Sparse MoE FT-Hyena-Dory Neural Critic (TPU v5e / GPU!)
+    # 1. Train ~34M-Param Falcon-2/3 + Sparse-MoE FT-Hyena-Dory Neural Critic (Ada GPU bf16 / T4 / TPU!)
     torch.manual_seed(seed)
     teacher = NexusV12FrontierMoE45M(d_seq=512, d_ft=512, d_model=640, n_loops=6, dropout=0.16).to(DEVICE)
     ema_teacher = copy.deepcopy(teacher).eval()
     opt = torch.optim.AdamW(teacher.parameters(), lr=5.5e-4, weight_decay=1e-2, betas=(0.9, 0.98))
     has_accel = torch.cuda.is_available() or USE_XLA
-    epochs = 8 if has_accel else 2
-    bs = 1024 if USE_XLA else (512 if torch.cuda.is_available() else 256)
-    per_ep_cap = 260_000 if has_accel else 40_000
-    total_steps = epochs * max(1, min(len(X_tr), per_ep_cap) // bs)
+    vram_gb = (torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)) if torch.cuda.is_available() else 0.0
+    epochs = 7 if has_accel else 2
+    bs = 1024 if USE_XLA else (256 if (torch.cuda.is_available() and vram_gb <= 10.5) else (512 if torch.cuda.is_available() else 256))
+    grad_accum = 2 if (torch.cuda.is_available() and vram_gb <= 10.5) else 1
+    per_ep_cap = 240_000 if has_accel else 40_000
+    total_steps = epochs * max(1, (min(len(X_tr), per_ep_cap) // bs) // grad_accum)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=7.5e-4, total_steps=total_steps + 10, pct_start=0.15)
-    scaler = torch.amp.GradScaler("cuda", enabled=USE_AMP)
+    use_scaler = USE_AMP and (not USE_BF16_CUDA)
+    scaler = torch.amp.GradScaler("cuda", enabled=use_scaler)
 
     Q_np = np.column_stack([lr2_tr, sr2_tr]).astype(np.float32)
     Y_np = np.where((lr2_tr > 0.25) & (lr2_tr > sr2_tr + 0.15), 0, np.where((sr2_tr > 0.25) & (sr2_tr > lr2_tr + 0.15), 1, 2)).astype(np.int64)
@@ -1255,6 +1343,7 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
 
     for _ in range(epochs):
         teacher.train(); perm = rng_t.permutation(len(X_tr))[: min(len(X_tr), per_ep_cap)]
+        opt.zero_grad(set_to_none=True); acc_c = 0
         for i in range(0, len(perm), bs):
             idx = perm[i : i + bs]
             if len(idx) < (bs if USE_XLA else 32): continue
@@ -1271,7 +1360,6 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
             qb = torch.from_numpy(qb_np).to(DEVICE, non_blocking=True); mmb = torch.from_numpy(mmb_np).to(DEVICE, non_blocking=True)
             r12b = torch.from_numpy(r12_np).to(DEVICE, non_blocking=True); clnb = torch.from_numpy(cln_np).to(DEVICE, non_blocking=True)
             yb = torch.from_numpy(yb_np).to(DEVICE, non_blocking=True); wb = torch.from_numpy(w_tr[idx]).to(DEVICE, non_blocking=True)
-            opt.zero_grad(set_to_none=True)
             with _autocast_ctx():
                 lf, qf, mmf, r12f, clnf, lm, qm, lb_loss = teacher.forward_single(xb, sb)
                 q_mean_f = qf.mean(dim=-1); q_mean_m = qm.mean(dim=-1)
@@ -1285,16 +1373,22 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
                     + 0.25 * F.smooth_l1_loss(q_mean_m, q_mean_f.detach(), beta=0.45)
                     + 0.12 * F.kl_div(F.log_softmax(lm, dim=-1), F.softmax(lf.detach(), dim=-1), reduction="batchmean")
                     + 0.015 * lb_loss
-                )
-            if USE_AMP:
-                scaler.scale(loss).backward(); scaler.unscale_(opt)
-                torch.nn.utils.clip_grad_norm_(teacher.parameters(), 1.0)
-                scaler.step(opt); scaler.update()
+                ) / float(grad_accum)
+            if use_scaler:
+                scaler.scale(loss).backward()
             else:
-                loss.backward(); torch.nn.utils.clip_grad_norm_(teacher.parameters(), 1.0); opt.step()
-            sched.step(); _update_ema(ema_teacher, teacher, decay=0.992); _xla_sync()
+                loss.backward()
+            acc_c += 1
+            if acc_c >= grad_accum:
+                if use_scaler:
+                    scaler.unscale_(opt); torch.nn.utils.clip_grad_norm_(teacher.parameters(), 1.0); scaler.step(opt); scaler.update()
+                else:
+                    torch.nn.utils.clip_grad_norm_(teacher.parameters(), 1.0); opt.step()
+                opt.zero_grad(set_to_none=True); acc_c = 0
+                sched.step(); _update_ema(ema_teacher, teacher, decay=0.992); _xla_sync()
 
     del teacher; teacher = ema_teacher.eval()
+    if torch.cuda.is_available(): torch.cuda.empty_cache()
 
     # 2. Multi-Family Distributional GBDT Stack (4-Depth LightGBM Huber + Q18 CVaR + MFE + HistGBM!)
     rng_g = np.random.default_rng(seed + 101); cap_g = min(len(X_tr), 320_000)
@@ -1325,7 +1419,7 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
     d_idx = rng_g.choice(len(X_tr), size=cap_d, replace=False) if len(X_tr) > cap_d else np.arange(len(X_tr))
     X_dist = X_tr[d_idx]; sid_dist = sid_tr[d_idx]; abs_dist = abs_tr[d_idx]; w_dist = w_tr[d_idx]
     t_logits_l, t_q_l, t_cvar_l, t_mfe_l = [], [], [], []
-    t_eval_bs = 1024
+    t_eval_bs = 512 if (torch.cuda.is_available() and vram_gb <= 10.5) else 1024
     with torch.no_grad():
         for i in range(0, len(X_dist), t_eval_bs):
             n_real = min(t_eval_bs, len(X_dist) - i)
@@ -1365,7 +1459,7 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
         ema_student = copy.deepcopy(student).eval()
         opt_s = torch.optim.AdamW(student.parameters(), lr=1.1e-3 * (0.95 ** sp_k), weight_decay=5e-3)
         sched_s = torch.optim.lr_scheduler.CosineAnnealingLR(opt_s, T_max=s_epochs, eta_min=8e-5)
-        scaler_s = torch.amp.GradScaler("cuda", enabled=USE_AMP)
+        scaler_s = torch.amp.GradScaler("cuda", enabled=use_scaler)
         rng_s = np.random.default_rng(seed + 606 + 77 * sp_k)
         for _ in range(s_epochs):
             student.train(); perm = rng_s.permutation(len(X_dist))
@@ -1394,7 +1488,7 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
                         + 0.30 * (F.smooth_l1_loss(scv, torch.from_numpy(cv_np).to(DEVICE), beta=0.40, reduction="none").mean(dim=-1) * wb).mean()
                         + 0.20 * (F.smooth_l1_loss(smf, torch.from_numpy(mf_np).to(DEVICE), beta=0.50, reduction="none").mean(dim=-1) * wb).mean()
                     )
-                if USE_AMP:
+                if use_scaler:
                     scaler_s.scale(loss_s).backward(); scaler_s.unscale_(opt_s); torch.nn.utils.clip_grad_norm_(student.parameters(), 1.0); scaler_s.step(opt_s); scaler_s.update()
                 else:
                     loss_s.backward(); torch.nn.utils.clip_grad_norm_(student.parameters(), 1.0); opt_s.step()
@@ -1434,7 +1528,7 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
 def score_subset(panels, idxs_by_sym, teacher, gbdt_bundle, student, probs_full_by_sym, use_student_only: bool = False):
     out = {}; teacher.eval(); student.eval()
     q_models = gbdt_bundle["q_models"]; lgb_cvar = gbdt_bundle["cvar"]; lgb_mfe = gbdt_bundle["mfe"]
-    s_eval_bs = 4096; t_eval_bs = 1024
+    s_eval_bs = 4096; t_eval_bs = 512 if torch.cuda.is_available() else 1024
     for sym, idxs in idxs_by_sym.items():
         if len(idxs) == 0: continue
         d = panels[sym]; probs_full = probs_full_by_sym[sym]; X_sub = d["X"][idxs]
@@ -1571,7 +1665,7 @@ def calibrate_on_year(panels, cal_scores, cal_idxs, exit_net, target_min_t: int,
 
 def run_wave10() -> None:
     t0 = time.time()
-    print(f"=== Wave 10 XL: ~45M Sparse-MoE FT-Hyena + Multi-Family GBDT + Model-Souped 2.47M Rust EdgeXL on {DEVICE} (XLA={USE_XLA}, CPUs={os.cpu_count()}, LGB={HAS_LGB}) ===", flush=True)
+    print(f"=== Wave 10 Falcon-Dory-Learner XL: ~34M Falcon-2/3 + Sparse-MoE FT-Hyena + Multi-Family GBDT + Model-Souped 2.47M Rust EdgeXL on {DEVICE} (BF16={USE_BF16_CUDA}, XLA={USE_XLA}, CPUs={os.cpu_count()}, LGB={HAS_LGB}) ===", flush=True)
     run_causality_gate()
     panels = load_wave10_markets()
     if not panels: raise RuntimeError("No market panels loaded!")

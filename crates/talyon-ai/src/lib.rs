@@ -12,6 +12,7 @@
 //! - [`portfolio_risk`]: Quadratic correlated portfolio heat solver, inverse-vol targeting, & `LiveDriftGuard`.
 //! - [`non_decision_ai`]: `MacroRegime` (FRED), `TiltGuard AI`, `Dynamic TailRisk`, `ExecCost`, & `NewsPulse`.
 //! - [`learner_memory`]: Dory-Learner dual-loop continual regime memory graph & iterative refinement.
+//! - [`falcon_fwa`]: Pure-Rust `O(1)`-per-bar Falcon-1/2/3 Fast Weight Attention (arXiv:2608.27763).
 //! - [`trade_lm`]: `TradeLM` local Subword BPE + Per-Row INT8 + `O(T)` KV-cache Chat LLM (`~554 tok/s`).
 
 use serde::{Deserialize, Serialize};
@@ -64,6 +65,7 @@ impl OhlcvBar for AiBar {
     }
 }
 
+pub mod falcon_fwa;
 pub mod learner_memory;
 pub mod nexus_exit;
 pub mod nexus_fast;
