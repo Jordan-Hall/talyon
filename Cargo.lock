@@ -6292,8 +6292,6 @@ dependencies = [
  "bytemuck",
  "serde",
  "serde_json",
- "talyon-orderflow",
- "talyon-sizing",
  "talyon-studies",
 ]
 
