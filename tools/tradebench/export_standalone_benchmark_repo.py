@@ -384,16 +384,32 @@ def main() -> None:
         for r in ext_r.get("rows", [])
     )
     g_rows_md = "\n".join(
-        f"| {r['model']} | {r['entries_taken']} | **{r['entry_net_r_1x']:+.2f}R** | {r['entry_net_r_2x']:+.2f}R | {_fmt_rr(r.get('avg_rr'))} | {r.get('avg_r_per_trade_1x', 0):+.3f}R | {r.get('trade_score_1x', 0):+.2f} | {r['entry_pf_1x']:.2f} | {r['exit_alpha_r']:+.2f}R | **{r['agentic_score']:.1f}** |"
+        f"| {r['model']} | {r['entries_taken']} | **{r['entry_net_r_1x']:+.2f}R** | {r['entry_net_r_2x']:+.2f}R | {_fmt_rr(r.get('avg_rr'))} | {r.get('avg_r_per_trade_1x', 0):+.3f}R | {r.get('trade_score_1x', 0):+.2f} | {_fmt_pf(r, 'entry_pf_1x')} | {r['exit_alpha_r']:+.2f}R | **{r['agentic_score']:.1f}** |"
         for r in g_r.get("rows_ranked_by_entries_1x", [])
     )
     l63_rows_md = "\n".join(
-        f"| {r['model']} | {r['all_63_items']['trades']} | **{r['all_63_items']['net_r_1x']:+.2f}R** | {r['all_63_items']['net_r_2x']:+.2f}R | {_fmt_rr(r['all_63_items'].get('avg_rr'))} | {r['all_63_items'].get('avg_r_per_trade_1x', 0):+.3f}R | {r['unseen_39_items']['net_r_1x']:+.2f}R | {r['all_63_items']['pf']:.2f} |"
+        f"| {r['model']} | {r['all_63_items']['trades']} | **{r['all_63_items']['net_r_1x']:+.2f}R** | {r['all_63_items']['net_r_2x']:+.2f}R | {_fmt_rr(r['all_63_items'].get('avg_rr'))} | {r['all_63_items'].get('avg_r_per_trade_1x', 0):+.3f}R | {r['unseen_39_items']['net_r_1x']:+.2f}R | {_fmt_pf(r['all_63_items'], 'pf')} |"
         for r in l63_r.get("rows", [])
     )
     wf_rows_md = "\n".join(
         f"| {r['model']} | {r['trades']} | **{r['net_r_1x']:+.2f}R** | {r['net_r_2x']:+.2f}R | {_fmt_rr(r.get('avg_rr'))} | {r.get('avg_r_per_trade_1x', 0):+.3f}R | {r.get('trade_score_1x', 0):+.2f} | {_fmt_pf(r)} | {r['sharpe_ann']:+.2f} | {_fmt_opt(r.get('deflated_sharpe_prob'), '.2f')} | {r['pos_years']}/6 |"
         for r in wf_r.get("rows", [])
+    )
+    t4_reg_rows_md = "\n".join(
+        f"| {r['model']} | {r['regimes']['bull']['net_r_1x']:+.2f}R ({r['regimes']['bull']['trades']}t) | {r['regimes']['bear']['net_r_1x']:+.2f}R ({r['regimes']['bear']['trades']}t) | {r['regimes']['chop']['net_r_1x']:+.2f}R ({r['regimes']['chop']['trades']}t) | {r['regimes']['high_vol']['net_r_1x']:+.2f}R ({r['regimes']['high_vol']['trades']}t) |"
+        for r in wf_r.get("rows", [])
+        if r.get("regimes")
+    )
+    ecn_map = {r["model"]: r for r in margin_r["wf6yr_account_modes"]["raw_ecn_commission"]["rows"]}
+    ret_map = {r["model"]: r for r in margin_r["wf6yr_account_modes"]["retail_margin_standard"]["rows"]}
+    cr_map = {r["model"]: r for r in margin_r["wf6yr_account_modes"]["flash_crash_margin_stress"]["rows"]}
+    t6_rows_md = "\n".join(
+        f"| {r['model']} | {ecn_map[r['model']]['guard_on']['std_5000']['gross_roi_pct']:+.1f}% | **{r['guard_on']['std_5000']['gross_roi_pct']:+.1f}%** | {cr_map[r['model']]['guard_on']['std_5000']['gross_roi_pct']:+.1f}% | {r['guard_on']['small_500']['gross_roi_pct']:+.1f}% | {r['guard_on']['small_500']['margin_calls']} MC |"
+        for r in sorted(
+            [x for x in margin_r["wf6yr_account_modes"]["retail_margin_standard"]["rows"] if x.get("strictly_blind", True)],
+            key=lambda x: x["guard_on"]["std_5000"]["gross_roi_pct"],
+            reverse=True,
+        )
     )
 
     readme = f"""---
@@ -477,6 +493,20 @@ Informed by modern external trading AI benchmarks (**StockBench**, **FINSABER / 
 | Model / Baseline | Trades | 1× R | 2× R | Avg R:R | E[R]/Tr | Trade Score | PF 1× | Sharpe | DSR | Pos Yrs |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 {wf_rows_md}
+
+### Track 4 — Strictly Causal 4-Regime Breakdown (Bull / Bear / Chop / High-Vol)
+
+| Model / Baseline | Bull (63 bars) | Bear (54 bars) | Chop (114 bars) | High-Vol (69 bars) |
+| :--- | :---: | :---: | :---: | :---: |
+{t4_reg_rows_md}
+
+---
+
+## Track 6 — Causal Retail Broker Stress ($5,000 & $500 Guard ON, 7-Night Swaps, ESMA/FCA Caps)
+
+| Model / Baseline | Mode A: Raw ECN ($5k) | Mode B: Retail ($5k) | Mode C: 3× Crash ($5k) | Retail $500 ON | $500 Margin Calls |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+{t6_rows_md}
 
 ---
 
