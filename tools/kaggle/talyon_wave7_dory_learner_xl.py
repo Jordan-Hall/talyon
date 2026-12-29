@@ -122,7 +122,7 @@ def build_causal_panel(
 
     # Trend efficiency (10-bar)
     abs_dc = np.abs(np.r_[0.0, np.diff(c)])
-    cs_abs = np.cumsum(np.r_[0.0, abs_dc])
+    cs_abs = np.cumsum(abs_dc)
     path10 = np.maximum(cs_abs[10:] - cs_abs[:-10], 1e-9)
     teff = np.zeros(n, dtype=np.float64)
     teff[10:] = np.clip((c[10:] - c[:-10]) / path10, -1.0, 1.0)
