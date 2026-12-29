@@ -20,7 +20,20 @@ import {
 } from "./benchmarksCharts";
 import "./benchmarks.css";
 
-interface SeqStrategyMetrics {
+interface TradeQualityFields {
+  avg_rr?: number | null;
+  avg_r_per_trade_1x?: number;
+  avg_r_per_trade_2x?: number;
+  trades_per_year?: number;
+  trade_tier?: "hft_active" | "active_swing" | "selective";
+  trade_tier_label?: string;
+  activity_factor?: number;
+  rr_factor?: number;
+  trade_score_1x?: number;
+  trade_score_2x?: number;
+}
+
+interface SeqStrategyMetrics extends TradeQualityFields {
   trades: number;
   win_rate_pct: number;
   net_r_1x: number;
@@ -89,7 +102,7 @@ interface GauntletV11Row {
   ref_sum_entry_plus_exit_r?: number;
 }
 
-interface Wf6YrRow {
+interface Wf6YrRow extends TradeQualityFields {
   model: string;
   family?: string;
   strictly_blind?: boolean;
@@ -263,7 +276,22 @@ const fmtPct = (v: number | null | undefined) => (v == null ? "—" : `${v >= 0 
 const fmtPF = (v: number | null | undefined) => (v == null ? "inf" : v.toFixed(2));
 const fmtSharpe = (v: number | null | undefined) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}`);
 const fmtDD = (v: number | null | undefined) => (v == null ? "—" : `${v.toFixed(1)}R`);
-const fmtDSR = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(2));
+const fmtRR = (v: number | null | undefined) => (v == null ? "—" : `${v.toFixed(2)}:1`);
+const fmtAvgR = (v: number | null | undefined) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(3)}R`);
+const fmtScore = (v: number | null | undefined) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}`);
+
+type TierFilter = "all" | "hft_active" | "active_swing" | "selective";
+
+function TierBadge({ tier, tpy }: { tier?: string | undefined; tpy?: number | undefined }) {
+  if (!tier) return null;
+  const label = tier === "hft_active" ? "HFT 500+/yr" : tier === "active_swing" ? "Swing 100-499/yr" : "Selective <100/yr";
+  const cls = tier === "hft_active" ? "tb-pill-pass" : tier === "active_swing" ? "tb-pill-talyon" : "tb-pill-base";
+  return (
+    <span className={`tb-pill ${cls}`} title={tpy != null ? `${tpy.toFixed(1)} trades/year` : undefined}>
+      {label}
+    </span>
+  );
+}
 
 function FamilyBadge({ kind }: { kind: FamilyKind }) {
   if (kind === "talyon") return <span className="tb-pill tb-pill-talyon">Talyon</span>;
@@ -375,9 +403,10 @@ function SeqLeaderboardSection({
   sub: string;
   win: SeqWindow | undefined;
 }) {
-  const [sortKey, setSortKey] = useState<string>("net_r_1x");
+  const [sortKey, setSortKey] = useState<string>("trade_score_1x");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [family, setFamily] = useState<FamilyFilter>("all");
+  const [tier, setTier] = useState<TierFilter>("all");
   const [query, setQuery] = useState("");
 
   const rows = useMemo(() => {
@@ -398,6 +427,7 @@ function SeqLeaderboardSection({
     ];
     const filtered = list.filter((r) => {
       if (family !== "all" && r.kind !== family) return false;
+      if (tier !== "all" && r.m.trade_tier !== tier) return false;
       if (query.trim() && !r.shortName.toLowerCase().includes(query.trim().toLowerCase()) && !r.name.toLowerCase().includes(query.trim().toLowerCase())) {
         return false;
       }
@@ -408,6 +438,8 @@ function SeqLeaderboardSection({
         if (sortKey === "name") return x.shortName;
         if (sortKey === "pf_1x") return x.m.pf_1x ?? 99;
         if (sortKey === "dsr") return x.m.deflated_sharpe_prob ?? -1;
+        if (sortKey === "avg_rr") return x.m.avg_rr ?? -1;
+        if (sortKey === "trade_score_1x") return x.m.trade_score_1x ?? x.m.net_r_1x;
         return (x.m as unknown as Record<string, number>)[sortKey] ?? 0;
       };
       const av = getV(a);
@@ -417,7 +449,7 @@ function SeqLeaderboardSection({
       }
       return sortDir === "asc" ? Number(av) - Number(bv) : Number(bv) - Number(av);
     });
-  }, [win, family, query, sortKey, sortDir]);
+  }, [win, family, tier, query, sortKey, sortDir]);
 
   if (!win) return null;
 
@@ -438,20 +470,31 @@ function SeqLeaderboardSection({
         </div>
       </div>
       <FilterToolbar family={family} onFamily={setFamily} query={query} onQuery={setQuery} />
+      <div className="tb-toolbar" style={{ marginTop: 6 }}>
+        <div className="tb-seg" role="group" aria-label="Filter by trade frequency tier">
+          {([["all", "All Frequency Tiers"], ["hft_active", "HFT / Active (500+/yr)"], ["active_swing", "Active Swing (100–499/yr)"], ["selective", "Selective (<100/yr)"]] as [TierFilter, string][]).map(([k, lbl]) => (
+            <button key={k} type="button" className={tier === k ? "active" : ""} onClick={() => setTier(k)}>
+              {lbl}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="tb-scroll-hint">Swipe horizontally — Model column stays pinned</div>
       <div className="tb-table-wrap">
         <table className="tb-table">
           <thead>
             <tr>
               <SortTh label="Model / Baseline" col="name" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+              <SortTh label="Trade Score" col="trade_score_1x" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
               <SortTh label="Net 1× R" col="net_r_1x" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
               <SortTh label="Net 2× R" col="net_r_2x" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
-              <SortTh label="Sharpe" col="sharpe_ann" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+              <SortTh label="Avg R:R" col="avg_rr" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+              <SortTh label="E[R]/Trade" col="avg_r_per_trade_1x" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+              <SortTh label="Trades (/yr)" col="trades" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
               <SortTh label="PF 1×" col="pf_1x" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
-              <SortTh label="Trades" col="trades" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
               <SortTh label="WR%" col="win_rate_pct" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+              <SortTh label="Sharpe" col="sharpe_ann" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
               <SortTh label="MaxDD R" col="max_dd_r" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
-              <SortTh label="DSR" col="dsr" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
             </tr>
           </thead>
           <tbody>
@@ -460,19 +503,26 @@ function SeqLeaderboardSection({
                 <td>
                   <div className="tb-model-cell">
                     <span className="tb-model-name">{shortName}</span>
-                    <div className="tb-model-meta"><FamilyBadge kind={kind} /></div>
+                    <div className="tb-model-meta">
+                      <FamilyBadge kind={kind} />
+                      <TierBadge tier={m.trade_tier} tpy={m.trades_per_year} />
+                    </div>
                   </div>
+                </td>
+                <td className={`tb-mono ${(m.trade_score_1x ?? m.net_r_1x) > 0 ? "tb-pos" : (m.trade_score_1x ?? m.net_r_1x) < 0 ? "tb-neg" : ""}`}>
+                  <strong>{fmtScore(m.trade_score_1x ?? m.net_r_1x)}</strong>
                 </td>
                 <td className={`tb-mono ${m.net_r_1x > 0 ? "tb-pos" : m.net_r_1x < 0 ? "tb-neg" : ""}`}>{fmtR(m.net_r_1x)}</td>
                 <td className={`tb-mono ${m.net_r_2x > 0 ? "tb-pos" : m.net_r_2x < 0 ? "tb-neg" : ""}`}>{fmtR(m.net_r_2x)}</td>
+                <td className="tb-mono">{fmtRR(m.avg_rr)}</td>
+                <td className={`tb-mono ${(m.avg_r_per_trade_1x ?? 0) > 0 ? "tb-pos" : (m.avg_r_per_trade_1x ?? 0) < 0 ? "tb-neg" : ""}`}>{fmtAvgR(m.avg_r_per_trade_1x)}</td>
+                <td className="tb-mono">{m.trades.toLocaleString()}{m.trades_per_year != null ? ` (${m.trades_per_year.toFixed(0)}/yr)` : ""}</td>
+                <td className="tb-mono">{fmtPF(m.pf_1x)}</td>
+                <td className="tb-mono">{m.win_rate_pct.toFixed(1)}%</td>
                 <td className={`tb-mono ${(m.sharpe_ann ?? 0) > 0 ? "tb-pos" : (m.sharpe_ann ?? 0) < 0 ? "tb-neg" : ""}`}>
                   {fmtSharpe(m.sharpe_ann)}
                 </td>
-                <td className="tb-mono">{fmtPF(m.pf_1x)}</td>
-                <td className="tb-mono">{m.trades.toLocaleString()}</td>
-                <td className="tb-mono">{m.win_rate_pct.toFixed(1)}%</td>
                 <td className="tb-mono">{fmtDD(m.max_dd_r)}</td>
-                <td className="tb-mono">{fmtDSR(m.deflated_sharpe_prob)}</td>
               </tr>
             ))}
           </tbody>
@@ -1277,14 +1327,15 @@ export function BenchmarksPage() {
                       <thead>
                         <tr>
                           <SortTh label="Model / Baseline" col="model" sortKey={t4Sort.key} sortDir={t4Sort.dir} onSort={(c) => setT4Sort((s) => ({ key: c, dir: s.key === c && s.dir === "desc" ? "asc" : "desc" }))} />
+                          <SortTh label="Trade Score" col="trade_score_1x" sortKey={t4Sort.key} sortDir={t4Sort.dir} onSort={(c) => setT4Sort((s) => ({ key: c, dir: s.key === c && s.dir === "desc" ? "asc" : "desc" }))} />
                           <SortTh label="1× Net R" col="net_r_1x" sortKey={t4Sort.key} sortDir={t4Sort.dir} onSort={(c) => setT4Sort((s) => ({ key: c, dir: s.key === c && s.dir === "desc" ? "asc" : "desc" }))} />
                           <SortTh label="2× Stress R" col="net_r_2x" sortKey={t4Sort.key} sortDir={t4Sort.dir} onSort={(c) => setT4Sort((s) => ({ key: c, dir: s.key === c && s.dir === "desc" ? "asc" : "desc" }))} />
+                          <SortTh label="Avg R:R" col="avg_rr" sortKey={t4Sort.key} sortDir={t4Sort.dir} onSort={(c) => setT4Sort((s) => ({ key: c, dir: s.key === c && s.dir === "desc" ? "asc" : "desc" }))} />
+                          <SortTh label="E[R]/Trade" col="avg_r_per_trade_1x" sortKey={t4Sort.key} sortDir={t4Sort.dir} onSort={(c) => setT4Sort((s) => ({ key: c, dir: s.key === c && s.dir === "desc" ? "asc" : "desc" }))} />
                           <SortTh label="PF 1×" col="pf" sortKey={t4Sort.key} sortDir={t4Sort.dir} onSort={(c) => setT4Sort((s) => ({ key: c, dir: s.key === c && s.dir === "desc" ? "asc" : "desc" }))} />
-                          <SortTh label="Sharpe" col="sharpe_ann" sortKey={t4Sort.key} sortDir={t4Sort.dir} onSort={(c) => setT4Sort((s) => ({ key: c, dir: s.key === c && s.dir === "desc" ? "asc" : "desc" }))} />
+                          <SortTh label="Trades (/yr)" col="trades" sortKey={t4Sort.key} sortDir={t4Sort.dir} onSort={(c) => setT4Sort((s) => ({ key: c, dir: s.key === c && s.dir === "desc" ? "asc" : "desc" }))} />
                           <SortTh label="Pos Yrs" col="pos_years" sortKey={t4Sort.key} sortDir={t4Sort.dir} onSort={(c) => setT4Sort((s) => ({ key: c, dir: s.key === c && s.dir === "desc" ? "asc" : "desc" }))} />
-                          <SortTh label="Trades" col="trades" sortKey={t4Sort.key} sortDir={t4Sort.dir} onSort={(c) => setT4Sort((s) => ({ key: c, dir: s.key === c && s.dir === "desc" ? "asc" : "desc" }))} />
                           <SortTh label="MaxDD R" col="max_dd_r" sortKey={t4Sort.key} sortDir={t4Sort.dir} onSort={(c) => setT4Sort((s) => ({ key: c, dir: s.key === c && s.dir === "asc" ? "desc" : "asc" }))} />
-                          <SortTh label="DSR" col="deflated_sharpe_prob" sortKey={t4Sort.key} sortDir={t4Sort.dir} onSort={(c) => setT4Sort((s) => ({ key: c, dir: s.key === c && s.dir === "desc" ? "asc" : "desc" }))} />
                         </tr>
                       </thead>
                       <tbody>
@@ -1293,23 +1344,29 @@ export function BenchmarksPage() {
                             <td>
                               <div className="tb-model-cell">
                                 <span className="tb-model-name">{row.shortName}</span>
-                                <div className="tb-model-meta"><FamilyBadge kind={row.famKind} /></div>
+                                <div className="tb-model-meta">
+                                  <FamilyBadge kind={row.famKind} />
+                                  <TierBadge tier={row.trade_tier} tpy={row.trades_per_year} />
+                                </div>
                               </div>
                             </td>
-                            <td className={`tb-mono ${row.net_r_1x > 0 ? "tb-pos" : row.net_r_1x < 0 ? "tb-neg" : ""}`}><strong>{fmtR(row.net_r_1x)}</strong></td>
+                            <td className={`tb-mono ${(row.trade_score_1x ?? row.net_r_1x) > 0 ? "tb-pos" : (row.trade_score_1x ?? row.net_r_1x) < 0 ? "tb-neg" : ""}`}><strong>{fmtScore(row.trade_score_1x ?? row.net_r_1x)}</strong></td>
+                            <td className={`tb-mono ${row.net_r_1x > 0 ? "tb-pos" : row.net_r_1x < 0 ? "tb-neg" : ""}`}>{fmtR(row.net_r_1x)}</td>
                             <td className={`tb-mono ${row.net_r_2x > 0 ? "tb-pos" : row.net_r_2x < 0 ? "tb-neg" : ""}`}>{fmtR(row.net_r_2x)}</td>
+                            <td className="tb-mono">{fmtRR(row.avg_rr)}</td>
+                            <td className={`tb-mono ${(row.avg_r_per_trade_1x ?? 0) > 0 ? "tb-pos" : (row.avg_r_per_trade_1x ?? 0) < 0 ? "tb-neg" : ""}`}>{fmtAvgR(row.avg_r_per_trade_1x)}</td>
                             <td className="tb-mono">{fmtPF(row.pf)}</td>
-                            <td className={`tb-mono ${(row.sharpe_ann ?? 0) > 0 ? "tb-pos" : (row.sharpe_ann ?? 0) < 0 ? "tb-neg" : ""}`}>
-                              {fmtSharpe(row.sharpe_ann)}
-                            </td>
+                            <td className="tb-mono">{row.trades}{row.trades_per_year != null ? ` (${row.trades_per_year.toFixed(1)}/yr)` : ""}</td>
                             <td className="tb-mono">{row.pos_years} / 6</td>
-                            <td className="tb-mono">{row.trades}</td>
                             <td className="tb-mono">{fmtDD(row.max_dd_r)}</td>
-                            <td className="tb-mono">{fmtDSR(row.deflated_sharpe_prob)}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
+                  </div>
+                  <div className="tb-note">
+                    <strong>Trade-Volume &amp; Risk-to-Reward Scoring:</strong>{" "}
+                    <code>Trade Score = Net R × min(1, √(Trades/Yr ÷ 250)) × clamp(Avg R:R ÷ 1.5, 0.5, 1.35)</code> (negative Net R is never scaled down). Doing only 20–200 trades in 6 years earns a low activity multiplier and is tagged <em>Selective (&lt;100/yr)</em> so active HFT/intraday models are compared fairly on both volume and Risk:Reward.
                   </div>
                   {t4NonBlind.length > 0 && (
                     <div className="tb-note">
