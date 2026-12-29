@@ -14,12 +14,14 @@ use crate::market_models::{
     extract_mtf_v6_features, normalize_symbol,
 };
 use crate::model::Bar;
+use crate::learner_memory::{LearnerEpisode, LearnerMemoryGraph};
 use crate::nexus_exit::{NexusExitPolicy, OpenPositionState};
 use crate::nexus_fast::{CompiledNexusKernel, NexusScratch};
 use crate::nexus_kernel::extract_bar_sequence;
 use crate::nexus_router::{
     NexusRouterWeights, RouterContext, SpecialistPool, verified_zero_shot_peer,
 };
+use crate::nexus_v10::NexusV10EdgeModel;
 use crate::nexus_v9::NexusV9EdgeModel;
 use crate::non_decision_ai::{
     CompactMlpModel, ExecCostInput, MacroRegimeInput, TailRiskInput, TiltGuardInput,
@@ -46,6 +48,8 @@ struct EdgeAiState {
     router: Option<NexusRouterWeights>,
     aux_models: HashMap<String, CompactMlpModel>,
     v9_models: HashMap<String, NexusV9EdgeModel>,
+    v10_model: Option<NexusV10EdgeModel>,
+    learner_memory: LearnerMemoryGraph,
 }
 
 fn state() -> &'static Mutex<EdgeAiState> {
@@ -82,6 +86,36 @@ enum EdgeAiRequest {
         cost_atr: Option<f64>,
         #[serde(default)]
         spread: Option<f64>,
+    },
+    LoadV10Model {
+        model_json: String,
+    },
+    DecideV10Bars {
+        symbol: String,
+        #[serde(default = "default_v10_tier")]
+        tier: String,
+        bars: Vec<Bar>,
+        #[serde(default)]
+        m15_bars: Option<Vec<Bar>>,
+        #[serde(default)]
+        peer1_bars: Option<Vec<Bar>>,
+        #[serde(default = "default_peer_sign")]
+        peer1_sign: f64,
+        #[serde(default)]
+        peer2_bars: Option<Vec<Bar>>,
+        #[serde(default = "default_peer_sign")]
+        peer2_sign: f64,
+        #[serde(default)]
+        spread: Option<f64>,
+        #[serde(default = "default_true")]
+        use_learner_memory: bool,
+    },
+    IngestLearnerEpisode {
+        episode: LearnerEpisode,
+        now_ts: i64,
+    },
+    DreamLearnerMemory {
+        now_ts: i64,
     },
     LoadAuxModel {
         kind: String,
@@ -205,6 +239,15 @@ fn default_step() -> f64 {
 fn default_max_toks() -> usize {
     48
 }
+fn default_v10_tier() -> String {
+    "hft_active".to_string()
+}
+fn default_peer_sign() -> f64 {
+    1.0
+}
+fn default_true() -> bool {
+    true
+}
 
 #[derive(Serialize)]
 struct EdgeResponse {
@@ -274,12 +317,24 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             aux_keys.sort();
             let mut v9_tracks: Vec<String> = guard.v9_models.keys().cloned().collect();
             v9_tracks.sort();
+            let v10_info = guard.v10_model.as_ref().map(|m| {
+                json!({
+                    "loaded": true,
+                    "version": m.version,
+                    "model_name": m.model_name,
+                    "feat_dim": m.feat_dim,
+                    "student_params": m.student_params,
+                })
+            });
             Ok(json!({
                 "loaded_markets": syms,
                 "trade_lm": lm_info.unwrap_or_else(|| json!({"loaded": false})),
                 "router": router_info.unwrap_or_else(|| json!({"loaded": false})),
                 "aux_models": aux_keys,
                 "v9_tracks": v9_tracks,
+                "v10_model": v10_info.unwrap_or_else(|| json!({"loaded": false})),
+                "learner_nodes": guard.learner_memory.nodes.len(),
+                "learner_dreams": guard.learner_memory.total_dreams,
             }))
         }
         EdgeAiRequest::LoadMarketModel { symbol, model_json } => {
@@ -376,6 +431,60 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             let m = v9_for(&guard, &track)?;
             let dec = crate::nexus_v9_use::decide(m, &symbol, &bars, cost_atr, spread)?;
             serde_json::to_value(dec).map_err(|e| e.to_string())
+        }
+        EdgeAiRequest::LoadV10Model { model_json } => {
+            let m = NexusV10EdgeModel::from_json_str(&model_json)?;
+            let info = json!({
+                "version": m.version,
+                "model_name": m.model_name,
+                "feat_dim": m.feat_dim,
+                "d_model": m.d_model,
+                "n_loops": m.n_loops,
+                "student_params": m.student_params,
+            });
+            let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            guard.v10_model = Some(m);
+            Ok(info)
+        }
+        EdgeAiRequest::DecideV10Bars {
+            symbol,
+            tier,
+            bars,
+            m15_bars,
+            peer1_bars,
+            peer1_sign,
+            peer2_bars,
+            peer2_sign,
+            spread,
+            use_learner_memory,
+        } => {
+            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let m = guard
+                .v10_model
+                .as_ref()
+                .ok_or_else(|| "nexus v10 model not loaded in edge AI — call load_v10_model first".to_string())?;
+            let p1 = peer1_bars.as_deref().map(|b| (b, peer1_sign));
+            let p2 = peer2_bars.as_deref().map(|b| (b, peer2_sign));
+            let mem = if use_learner_memory { Some(&guard.learner_memory) } else { None };
+            let dec = m.decide_with_memory(&symbol, &tier, &bars, m15_bars.as_deref(), p1, p2, spread, mem)?;
+            serde_json::to_value(dec).map_err(|e| e.to_string())
+        }
+        EdgeAiRequest::IngestLearnerEpisode { episode, now_ts } => {
+            let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let accepted = guard.learner_memory.ingest_settled_trade(episode, now_ts);
+            Ok(json!({
+                "accepted": accepted,
+                "pending_episodes": guard.learner_memory.episodes.len(),
+            }))
+        }
+        EdgeAiRequest::DreamLearnerMemory { now_ts } => {
+            let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let consolidated = guard.learner_memory.dream(now_ts);
+            Ok(json!({
+                "consolidated": consolidated,
+                "nodes": guard.learner_memory.nodes.len(),
+                "total_dreams": guard.learner_memory.total_dreams,
+            }))
         }
         EdgeAiRequest::LoadAuxModel { kind, model_json } => {
             let m: CompactMlpModel = serde_json::from_str(&model_json)
@@ -758,5 +867,32 @@ mod tests {
         let tracks = stv["result"]["v9_tracks"].as_array().unwrap();
         assert!(tracks.iter().any(|v| v == "intraday"));
         assert!(tracks.iter().any(|v| v == "daily"));
+
+        // 6. Verify Learner-1 continual memory ops (strictly causal ingest + dream)
+        let last_ts = bars.last().unwrap().time;
+        let ing = evaluate_edge_ai(
+            &json!({
+                "op": "ingest_learner_episode",
+                "now_ts": last_ts,
+                "episode": {
+                    "symbol": "EURUSD",
+                    "session_bucket": 1,
+                    "vol_bucket": 1,
+                    "side": 1,
+                    "realized_r": -0.75,
+                    "slippage_r": 0.04,
+                    "exit_ts": last_ts - 3600,
+                    "fingerprint": [0.2, 0.1, 0.3, 0.0, 0.1, 0.0, 0.0, 0.02]
+                }
+            })
+            .to_string(),
+        );
+        let iv: serde_json::Value = serde_json::from_str(&ing).unwrap();
+        assert_eq!(iv["ok"], true, "{ing}");
+        assert_eq!(iv["result"]["accepted"], true);
+        let drm = evaluate_edge_ai(&json!({"op": "dream_learner_memory", "now_ts": last_ts}).to_string());
+        let drv: serde_json::Value = serde_json::from_str(&drm).unwrap();
+        assert_eq!(drv["ok"], true, "{drm}");
+        assert!(drv["result"]["nodes"].as_u64().unwrap() >= 1);
     }
 }

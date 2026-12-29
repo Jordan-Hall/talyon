@@ -86,8 +86,8 @@ FEAT_DIM = 58
 SEQ_LEN = 16
 SEQ_CH = 8
 EXIT_FEAT_DIM = 12
-SL_MULT = 1.60
-TP_MULT = 3.20       # 2.0:1 initial nominal R:R (extendable to 3.0:1 runner!)
+SL_MULT = 1.50
+TP_MULT = 3.525      # 2.35:1 initial nominal R:R (extendable to 3.50:1 runner!)
 HORIZON_BARS = 24    # 24 H1 bars = 1 full trading day
 
 CRYPTO_SYMS = {"BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD"}
@@ -406,7 +406,10 @@ def build_symbol_base_panel(
         nan=0.0, posinf=0.0, neginf=0.0,
     ).astype(np.float32)
 
-    # Static baseline payoffs (exact bar-by-bar OHLC with SL=1.60 ATR, TP=3.20 ATR, horizon=24, conservative SL-first!)
+    # Static baseline payoffs (exact bar-by-bar OHLC with SL=1.50 ATR, TP=3.525 ATR, horizon=24, conservative SL-first!)
+    spr_base = _ema_causal(spr, 96)
+    spr_spike_full = np.clip(spr / np.maximum(spr_base, 1e-9), 0.0, 10.0).astype(np.float32)
+
     start = 200
     end = n - HORIZON_BARS - 2
     m = max(0, end - start)
@@ -467,6 +470,7 @@ def build_symbol_base_panel(
         "ts_exit": ts_exit,
         "lr1": lr1, "sr1": sr1, "lr2": lr2, "sr2": sr2,
         "spr2x_r": spr2x_r,
+        "spr_spike": spr_spike_full[start:end],
     }
 
 
@@ -1615,7 +1619,7 @@ def _eval_stream(
         if use_session_gate:
             if not _is_liquid_session(sym, ts_now):
                 continue
-            if float(d["spr2x_r"][bar_rel]) > max_2x_spr_r:
+            if float(d["spr2x_r"][bar_rel]) > max_2x_spr_r or float(d["spr_spike"][bar_rel]) > 2.25:
                 continue
 
         sc = stream_scores[sym]
@@ -1665,10 +1669,10 @@ def fit_fold_models(
     """Train PLR-Dory Teacher + 3-Depth Sign-Balanced LightGBM + Distilled Pure-Rust Student + DoryExitCriticV2 strictly on `ts_exit < ts_train_end`."""
     X_l, S_l, lr2_l, sr2_l = [], [], [], []
     for sym, d in panels.items():
-        # Filter extreme illiquid roll bars during training so noise spreads don't corrupt Q estimates
+        # Filter extreme illiquid roll bars & spread spikes during training (unblocks BTC/ETH/XAU liquid tape!)
         hr = (d["ts"] // 3600) % 24
         liq = np.ones(len(hr), dtype=bool) if sym in CRYPTO_SYMS else (~np.isin(hr, [21, 22, 23, 0]))
-        m = (d["ts_exit"] < ts_train_end) & liq & (d["spr2x_r"] <= 0.14)
+        m = (d["ts_exit"] < ts_train_end) & liq & (d["spr2x_r"] <= 0.24) & (d["spr_spike"] <= 2.25)
         if int(m.sum()) < 250:
             continue
         X_l.append(d["X"][m]); S_l.append(d["seq"][m])
@@ -1682,8 +1686,8 @@ def fit_fold_models(
     # 1. Train PLR-Dory K=4 + GatedDeltaProduct Teacher (Direct 2x-Spread Expected R + Calibrated CE + Depth Distillation)
     torch.manual_seed(seed)
     teacher = PLRDoryWave8Teacher(feat_dim=FEAT_DIM, d_model=224, n_loops=4, dropout=0.22).to(DEVICE)
-    opt = torch.optim.AdamW(teacher.parameters(), lr=1.0e-3, weight_decay=4e-3)
-    epochs = 10 if torch.cuda.is_available() else 3
+    opt = torch.optim.AdamW(teacher.parameters(), lr=1.2e-3, weight_decay=4e-3)
+    epochs = 8 if torch.cuda.is_available() else 3
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs, eta_min=1e-4)
 
     Xt = torch.from_numpy(X_tr)
@@ -1722,7 +1726,7 @@ def fit_fold_models(
     Xg = np.vstack([X_tr[g_idx], X_tr[g_idx] * SIGN_MASK_58])
     yg = np.concatenate([lr2_tr[g_idx], sr2_tr[g_idx]])
     lgb_models = []
-    for k, (md, nl, ne, lr) in enumerate([(4, 15, 220, 0.045), (6, 31, 240, 0.038), (8, 55, 200, 0.032)]):
+    for k, (md, nl, ne, lr) in enumerate([(4, 15, 180, 0.048), (6, 31, 200, 0.040), (8, 55, 170, 0.035)]):
         if HAS_LGB:
             mdl = lgb.LGBMRegressor(
                 objective="huber", alpha=0.5, max_depth=md, num_leaves=nl, n_estimators=ne,
@@ -1757,7 +1761,7 @@ def fit_fold_models(
     Pd_t = torch.from_numpy(t_probs_soft)
     Qd_t = torch.from_numpy(t_q_ens)
     Qtrue_t = torch.from_numpy(np.column_stack([lr2_tr[d_idx], sr2_tr[d_idx]]).astype(np.float32))
-    s_epochs = 12 if torch.cuda.is_available() else 4
+    s_epochs = 10 if torch.cuda.is_available() else 4
     for _ in range(s_epochs):
         student.train()
         perm = torch.randperm(len(Xd_t))
@@ -1854,34 +1858,50 @@ def calibrate_on_year(
     target_max_t: int,
     is_student: bool = False,
 ) -> tuple[float, float, float, bool, ExitPolicyCfg]:
-    """Strictly purged calibration on unseen `yr - 1` ONLY (zero peeking into `yr`!)."""
-    best_score = -1e18
-    best_cfg = (0.08, 0.08, 0.0 if is_student else 0.20, not is_student, ExitPolicyCfg())
-
-    edge_grid = [0.00, 0.02, 0.04, 0.06, 0.08, 0.11, 0.14, 0.18, 0.22]
-    spr_grid = [0.06, 0.08, 0.10]
-    unc_grid = [0.0] if is_student else [0.0, 0.25]
+    """Strictly purged quantile-adaptive calibration on unseen `yr - 1` ONLY (zero peeking into `yr`!)."""
+    spr_grid = [0.14, 0.18, 0.24]
+    unc_grid = [0.0] if is_student else [0.0, 0.20]
+    # Runner-preserving DoryExitCritic v2.1 presets: cut ONLY clear deep losers/flips, let winners run past 2.35R-3.50R!
     exit_presets = [
-        ExitPolicyCfg(cut_val_thresh=-0.12, be_trigger_r=0.80, partial_trigger_r=1.05, partial_close_frac=0.45, trail_start_r=1.30, trail_dist_r=0.60, runner_tp_r=3.00),
-        ExitPolicyCfg(cut_val_thresh=-0.18, be_trigger_r=0.90, partial_trigger_r=1.20, partial_close_frac=0.40, trail_start_r=1.45, trail_dist_r=0.70, runner_tp_r=3.20),
-        ExitPolicyCfg(cut_val_thresh=-0.15, be_trigger_r=0.85, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.25, trail_dist_r=0.65, runner_tp_r=3.00),
+        ExitPolicyCfg(min_bars_before_exit=3, flip_prob=0.56, flip_gap=0.18, cut_val_thresh=-0.22, profit_val_thresh=-0.30, min_lock_r=1.30, be_trigger_r=1.15, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.65, trail_dist_r=0.75, runner_trigger_r=1.75, runner_prob=0.40, runner_tp_r=3.50),
+        ExitPolicyCfg(min_bars_before_exit=3, flip_prob=0.56, flip_gap=0.18, cut_val_thresh=-0.20, profit_val_thresh=-0.28, min_lock_r=1.25, be_trigger_r=1.10, partial_trigger_r=1.60, partial_close_frac=0.35, trail_start_r=1.65, trail_dist_r=0.75, runner_trigger_r=1.80, runner_prob=0.40, runner_tp_r=3.50),
+        ExitPolicyCfg(min_bars_before_exit=3, flip_prob=0.62, flip_gap=0.22, cut_val_thresh=-0.26, profit_val_thresh=-0.35, min_lock_r=1.40, be_trigger_r=1.25, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.80, trail_dist_r=0.80, runner_trigger_r=1.90, runner_prob=0.38, runner_tp_r=3.60),
     ]
+
+    # Collect strictly causal liquid candidate Q distribution on `yr - 1` for quantile-aligned threshold grid!
+    max_s = max(spr_grid)
+    q_vals_cal: list[float] = []
+    for sym, idxs in cal_idxs.items():
+        d = panels[sym]; sc = cal_scores[sym]
+        ts_arr = d["ts"]; spr_arr = d["spr2x_r"]; spk_arr = d["spr_spike"]
+        q_arr = sc["q"]; ag_arr = sc["agree"]
+        for lk, br in enumerate(idxs):
+            bri = int(br)
+            if not _is_liquid_session(sym, int(ts_arr[bri])):
+                continue
+            if float(spr_arr[bri]) > max_s or float(spk_arr[bri]) > 2.25:
+                continue
+            if (not is_student) and (not bool(ag_arr[lk])):
+                continue
+            q_vals_cal.append(max(float(q_arr[lk, 0]), float(q_arr[lk, 1])))
+
+    q_arr_all = np.array(q_vals_cal, dtype=np.float64) if q_vals_cal else np.array([0.0, 0.05, 0.10])
+    quant_grid = [round(float(v), 4) for v in np.quantile(q_arr_all, [0.60, 0.70, 0.78, 0.85, 0.90, 0.94, 0.97])]
+    edge_grid = sorted({v for v in ([-0.02, 0.00, 0.02, 0.04, 0.07, 0.11] + quant_grid) if v >= -0.04})
 
     # Pre-filter & pre-sort candidate events ONCE for 50x faster exact calibration!
     min_e = min(edge_grid)
-    max_s = max(spr_grid)
     cand_events: list[tuple[int, str, int, int]] = []
     for sym, idxs in cal_idxs.items():
-        d = panels[sym]
-        sc = cal_scores[sym]
-        ts_arr = d["ts"]; spr_arr = d["spr2x_r"]
+        d = panels[sym]; sc = cal_scores[sym]
+        ts_arr = d["ts"]; spr_arr = d["spr2x_r"]; spk_arr = d["spr_spike"]
         q_arr = sc["q"]; ag_arr = sc["agree"]
         for lk, br in enumerate(idxs):
             bri = int(br)
             t_v = int(ts_arr[bri])
             if not _is_liquid_session(sym, t_v):
                 continue
-            if float(spr_arr[bri]) > max_s:
+            if float(spr_arr[bri]) > max_s or float(spk_arr[bri]) > 2.25:
                 continue
             if (not is_student) and (not bool(ag_arr[lk])):
                 continue
@@ -1890,7 +1910,10 @@ def calibrate_on_year(
             cand_events.append((t_v, sym, bri, lk))
     cand_events.sort(key=lambda e: e[0])
 
-    # Step 1: fast entry threshold & spread cap search with default exit preset
+    best_score = -1e18
+    best_cfg = (0.04, 0.18, 0.0 if is_student else 0.10, not is_student, exit_presets[0])
+
+    # Step 1: fast entry threshold & spread cap search with runner-preserving exit preset
     base_exit = exit_presets[0]
     top_entries: list[tuple[float, float, float, float, bool]] = []
     for edge_thr in edge_grid:
@@ -1904,12 +1927,11 @@ def calibrate_on_year(
                     pre_events=cand_events,
                 )
                 tr = m["trades"]
-                if tr < max(25, target_min_t // 2):
+                if tr < max(30, int(target_min_t * 0.45)):
                     continue
-                # Soft band adherence to hit HFT (>=500/yr) vs Active Swing (100-499/yr) cleanly
                 in_band = (target_min_t <= tr <= target_max_t)
-                band_pen = 0.0 if in_band else -abs(tr - (target_min_t if tr < target_min_t else target_max_t)) * 0.04
-                rr_bonus = 1.15 if (m["avg_rr_2x"] or 1.0) >= 1.50 else 0.85
+                band_pen = 0.0 if in_band else -abs(tr - (target_min_t if tr < target_min_t else target_max_t)) * 0.12
+                rr_bonus = 1.25 if (m["avg_rr_2x"] or 1.0) >= 1.60 else 0.80
                 obj = m["net_r_2x"] * rr_bonus - 0.15 * m["max_dd_2x_r"] + band_pen
                 top_entries.append((obj, edge_thr, max_spr, unc_p, not is_student))
 
@@ -1925,8 +1947,8 @@ def calibrate_on_year(
             )
             tr = m["trades"]
             in_band = (target_min_t <= tr <= target_max_t)
-            band_pen = 0.0 if in_band else -abs(tr - (target_min_t if tr < target_min_t else target_max_t)) * 0.04
-            rr_bonus = 1.20 if (m["avg_rr_2x"] or 1.0) >= 1.55 else 0.85
+            band_pen = 0.0 if in_band else -abs(tr - (target_min_t if tr < target_min_t else target_max_t)) * 0.12
+            rr_bonus = 1.25 if (m["avg_rr_2x"] or 1.0) >= 1.60 else 0.80
             obj = m["net_r_2x"] * rr_bonus - 0.15 * m["max_dd_2x_r"] + band_pen
             if obj > best_score:
                 best_score = obj
@@ -1945,9 +1967,9 @@ def run_wave8() -> None:
     years_eval = [2021, 2022, 2023, 2024, 2025, 2026]
     # Collect chronological out-of-sample trade records across all 6 unseen years for every tier & ablation!
     tiers = {
-        "hft_active": (550, 2200),
-        "active_swing": (140, 460),
-        "selective_alpha": (45, 140),
+        "hft_active": (600, 2000),
+        "active_swing": (180, 440),
+        "selective_alpha": (60, 160),
     }
 
     # Store per-year unseen trades cleanly so LearnerMemoryGraph runs CONTINUOUSLY & CAUSALLY across 2021-2026!
@@ -2052,7 +2074,7 @@ def run_wave8() -> None:
                 if use_gate:
                     if not _is_liquid_session(sym, ts_now):
                         continue
-                    if float(d["spr2x_r"][bar_rel]) > max_spr:
+                    if float(d["spr2x_r"][bar_rel]) > max_spr or float(d["spr_spike"][bar_rel]) > 2.25:
                         continue
                 sc = sc_map[sym]
                 if req_ag and not bool(sc["agree"][lk]):
@@ -2129,12 +2151,12 @@ def run_wave8() -> None:
         print(f"\nExported Wave 8 Pure-Rust Edge Student + Open Formats: {export_info}", flush=True)
 
     report = {
-        "wave": "Wave 8 — True MTF (M15+H1+H4+D1) + Cross-Asset Rough-Path Lévy + FracDiff(d=0.40) + Spread/Session Gate + DoryExitCritic v2 + Learner-1 + Edge Distillation",
+        "wave": "Wave 8b — True MTF (M15+H1+H4+D1) + Cross-Asset Rough-Path Lévy + FracDiff(d=0.40) + Relative Spread-Spike Gate + DoryExitCritic v2.1 + Learner-1 + Edge Distillation",
         "built_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "device": str(DEVICE),
         "elapsed_s": round(time.time() - t0, 1),
         "markets": sorted(panels.keys()),
-        "risk_profile": f"SL={SL_MULT}*ATR14, Initial TP={TP_MULT}*ATR14 (2.0:1), Runner TP=3.0-3.2R, Horizon={HORIZON_BARS} H1 bars",
+        "risk_profile": f"SL={SL_MULT}*ATR14, Initial TP={TP_MULT}*ATR14 (2.35:1), Runner TP=3.50-3.60R, Horizon={HORIZON_BARS} H1 bars",
         "teacher_ensemble": teacher_res,
         "rust_edge_student": student_res,
         "exported_artifacts": export_info,
