@@ -756,9 +756,8 @@ class NexusV12FrontierMoE45M(nn.Module):
         B = x.shape[0]
         hs = F.silu(self.seq_in(seq))
         for hl in self.hyena: hs = hl(hs)
-        hs = self.falcon23(hs)
-        hs = self.seq_norm(hs)
-        hs_16 = hs[:, 3::4, :]
+        # Run Falcon-2/3 on the 16 causal 4h summaries (hs[:, 3::4, :]) -> 4x faster & 16h rehearsal window!
+        hs_16 = self.seq_norm(self.falcon23(hs[:, 3::4, :]))
 
         toks = [self.cls_tok.expand(B, -1, -1)]
         for (a, b), freq, proj in zip(FEAT_GROUPS, self.g_freqs, self.g_projs):
@@ -775,7 +774,7 @@ class NexusV12FrontierMoE45M(nn.Module):
         k, v = self.cross_kv(hs_16).view(B, 16, 2, H, dh).unbind(dim=2)
         ctx = self.cross_o(F.scaled_dot_product_attention(q, k.transpose(1, 2), v.transpose(1, 2)).transpose(1, 2).contiguous().view(B, -1))
 
-        h0 = F.silu(self.fuse(torch.cat([ft_cls, ctx, hs[:, -1, :]], dim=1)))
+        h0 = F.silu(self.fuse(torch.cat([ft_cls, ctx, hs_16[:, -1, :]], dim=1)))
         h = h0; l_mid = q_mid = None
         for step in range(self.n_loops):
             inp = torch.cat([self.loop_norm(h), h0], dim=1)
@@ -973,55 +972,69 @@ class ExitPolicyCfg:
     runner_trigger_r: float = 1.70; runner_prob: float = 0.38; runner_tp_r: float = 3.50
 
 
-def build_exit_state_12(ur, pk, bh, mb, ps, po, ep, dr1, dr3, asq, satr) -> np.ndarray:
+def build_rust_exit_state_12(p_our, p_opp, p_w, entry_p, pred_vol, unr_r, peak_r, step_k, spr_over_risk) -> np.ndarray:
+    """Bit-exact 12-feature state vector matching `crates/talyon-ai/src/nexus_exit.rs::ContinuationValueNet`."""
     return np.array([
-        np.clip(ur, -2.0, 5.0), np.clip(pk, 0.0, 6.0), np.clip(pk - ur, 0.0, 5.0),
-        np.clip(bh / max(1.0, float(mb)), 0.0, 2.0), np.clip(ps - po, -1.0, 1.0),
-        np.clip(po, 0.0, 1.0), np.clip(ps - ep, -1.0, 1.0),
-        np.clip(dr1, -5.0, 5.0), np.clip(dr3, -5.0, 5.0), np.clip(asq, -2.5, 2.5), np.clip(satr, 0.0, 1.5), 0.0,
+        p_our, p_opp, p_w, p_our - entry_p, pred_vol,
+        float(np.clip(unr_r, -2.0, 6.0)), float(np.clip(peak_r, 0.0, 6.0)),
+        float(np.clip(peak_r - unr_r, 0.0, 6.0)),
+        float(np.clip(step_k / float(HORIZON_BARS), 0.0, 2.0)),
+        float(np.clip(spr_over_risk, 0.0, 1.0)),
+        0.0, 0.0,
     ], dtype=np.float64)
 
 
 def train_exit_critic_v3(panels, probs_by_sym, ts_train_end: int, seed: int) -> dict[str, Any]:
+    """Train exact 12->32->1 Squared-ReLU ContinuationValueNet matching Rust `nexus_exit.rs` bit-for-bit."""
     rng = np.random.default_rng(seed); xs, ys = [], []
     for sym, d in panels.items():
         if sym not in probs_by_sym: continue
-        probs = probs_by_sym[sym]; m = np.flatnonzero(d["ts_exit"] < ts_train_end)
-        if len(m) < 200: continue
-        sel = rng.choice(m, size=min(len(m), 3_000), replace=False)
-        o, h, l, c, atr14, X = d["o_full"], d["h_full"], d["l_full"], d["c_full"], d["atr14_full"], d["X"]; st0 = d["start"]
-        for k in sel:
-            p = probs[k]; side = 1 if p[0] >= p[1] else -1
-            if max(p[0], p[1]) < 0.36: continue
-            i = st0 + int(k); rk = max(SL_MULT * float(atr14[i]), 1e-9); ent = float(o[i + 1])
-            fin_r = float(d["lr2"][k] if side > 0 else d["sr2"][k]); ep = float(p[0] if side > 0 else p[1]); peak = 0.0
-            for bh in range(1, HORIZON_BARS):
-                j = i + bh
-                ur = ((float(c[j]) - ent) / rk) if side > 0 else ((ent - float(c[j])) / rk)
-                hi_r = ((float(h[j]) - ent) / rk) if side > 0 else ((ent - float(l[j])) / rk)
-                lo_r = ((float(l[j]) - ent) / rk) if side > 0 else ((ent - float(h[j])) / rk)
-                if hi_r > peak: peak = hi_r
-                if lo_r <= -1.0 or hi_r >= TP_MULT / SL_MULT: break
-                if bh % 3 == 0 or ur < -0.35 or ur > 0.70:
-                    kj = int(k) + bh
-                    if kj >= len(probs): break
-                    pj = probs[kj]; xj = X[kj]
-                    xs.append(build_exit_state_12(ur, peak, bh, HORIZON_BARS, float(pj[0] if side > 0 else pj[1]), float(pj[1] if side > 0 else pj[0]), ep, float(side * xj[0]), float(side * xj[1]), float(xj[13]), float(xj[16])))
-                    ys.append(np.clip(fin_r - ur, -2.5, 2.5))
+        probs = probs_by_sym[sym]; elig = np.flatnonzero(d["ts_exit"] < ts_train_end)
+        if len(elig) < 100: continue
+        pick = rng.choice(elig, size=min(len(elig), 7_500), replace=False)
+        o, h, l, c, spr, atr14 = d["o_full"], d["h_full"], d["l_full"], d["c_full"], d["spr_full"], d["atr14_full"]
+        st0 = d["start"]; n_rel = len(probs)
+        for k in pick:
+            ki = int(k); i = st0 + ki; risk = max(SL_MULT * float(atr14[i]), 1e-9)
+            ent = float(o[i + 1]); sp_ent = float(spr[i + 1])
+            side = 1 if probs[ki, 0] >= probs[ki, 1] else -1; is_long = side > 0
+            entry_p = float(probs[ki, 0] if is_long else probs[ki, 1])
+            r_end_2x = float(d["lr2"][ki] if is_long else d["sr2"][ki])
+            for step_k in (int(rng.integers(2, 8)), int(rng.integers(8, min(18, HORIZON_BARS)))):
+                j = i + step_k
+                if is_long:
+                    if float(np.min(l[i + 1 : j + 1])) <= ent - risk or float(np.max(h[i + 1 : j + 1])) >= ent + (TP_MULT / SL_MULT) * risk: continue
+                    unr_r = (float(c[j]) - ent - float(spr[j])) / risk
+                    peak_r = max(unr_r, (float(np.max(h[i + 1 : j + 1])) - ent) / risk)
+                    ex_now_2x = ((float(o[j + 1]) - ent) - (sp_ent + float(spr[j + 1]))) / risk
+                else:
+                    if float(np.max(h[i + 1 : j + 1])) >= ent + risk or float(np.min(l[i + 1 : j + 1])) <= ent - (TP_MULT / SL_MULT) * risk: continue
+                    unr_r = (ent - float(c[j]) - float(spr[j])) / risk
+                    peak_r = max(unr_r, (ent - float(np.min(l[i + 1 : j + 1]))) / risk)
+                    ex_now_2x = ((ent - float(o[j + 1])) - (sp_ent + float(spr[j + 1]))) / risk
+                rj = j - st0
+                if not (0 <= rj < n_rel): continue
+                pb, ps, pw = float(probs[rj, 0]), float(probs[rj, 1]), float(probs[rj, 2])
+                p_our, p_opp = (pb, ps) if is_long else (ps, pb)
+                pred_vol = float(np.clip(math.exp(float(d["X_full"][j, 13])), 0.1, 6.0))
+                xs.append(build_rust_exit_state_12(p_our, p_opp, pw, entry_p, pred_vol, unr_r, peak_r, step_k, float(spr[j]) / risk))
+                ys.append(float(np.clip(r_end_2x - ex_now_2x, -2.5, 2.5)))
     if len(xs) < 200:
         return {"hidden_dim": 32, "mean": np.zeros(EXIT_FEAT_DIM), "std": np.ones(EXIT_FEAT_DIM), "w1": np.zeros((32, EXIT_FEAT_DIM)), "b1": np.zeros(32), "w2": np.zeros(32), "b2": 0.0, "w_skip": np.zeros(EXIT_FEAT_DIM)}
-    Xa = np.vstack(xs); ya = np.array(ys, dtype=np.float64); mu = Xa.mean(axis=0); sd = np.maximum(Xa.std(axis=0), 1e-3)
+    Xa = np.vstack(xs); ya = np.array(ys, dtype=np.float32); mu = Xa.mean(axis=0); sd = np.maximum(Xa.std(axis=0), 1e-3)
     Xn = np.clip((Xa - mu) / sd, -6.0, 6.0).astype(np.float32)
     torch.manual_seed(seed); hdim = 32
     w1 = nn.Parameter(torch.randn(hdim, EXIT_FEAT_DIM) * 0.15); b1 = nn.Parameter(torch.zeros(hdim))
     w2 = nn.Parameter(torch.randn(hdim) * 0.05); b2 = nn.Parameter(torch.zeros(())); ws = nn.Parameter(torch.zeros(EXIT_FEAT_DIM))
-    opt = torch.optim.AdamW([w1, b1, w2, b2, ws], lr=3e-3, weight_decay=2e-3)
-    Xt = torch.from_numpy(Xn); yt = torch.from_numpy(ya.astype(np.float32))
-    for _ in range(18):
+    opt = torch.optim.AdamW([w1, b1, w2, b2, ws], lr=2.5e-3, weight_decay=3e-3)
+    Xt = torch.from_numpy(Xn); yt = torch.from_numpy(ya)
+    for _ in range(14):
         perm = torch.randperm(len(Xt))
         for i in range(0, len(Xt), 2048):
             idx = perm[i : i + 2048]; xb = Xt[idx]; yb = yt[idx]
-            h = F.relu(xb @ w1.t() + b1); loss = F.smooth_l1_loss((h * h) @ w2 + b2 + xb @ ws, yb, beta=0.45)
+            h = F.relu(xb @ w1.t() + b1); pred = (h * h) @ w2 + b2 + xb @ ws
+            w_asym = 1.0 + 0.25 * ((pred > yb) & (yb < 0.0)).float()
+            loss = (F.smooth_l1_loss(pred, yb, beta=0.35, reduction="none") * w_asym).mean()
             opt.zero_grad(); loss.backward(); opt.step()
     return {"hidden_dim": hdim, "mean": mu, "std": sd, "w1": w1.detach().numpy().astype(np.float64), "b1": b1.detach().numpy().astype(np.float64), "w2": w2.detach().numpy().astype(np.float64), "b2": float(b2.detach().item()), "w_skip": ws.detach().numpy().astype(np.float64)}
 
@@ -1040,46 +1053,52 @@ def simulate_trade_dynamic(d, bar_idx_rel: int, side: int, probs_all, exit_net, 
         return float(d["lr1"][bar_idx_rel] if side > 0 else d["sr1"][bar_idx_rel]), float(d["lr2"][bar_idx_rel] if side > 0 else d["sr2"][bar_idx_rel]), int(d["ts_exit"][bar_idx_rel])
     is_long = side > 0
     cur_sl = ent - risk if is_long else ent + risk; cur_tp = ent + (TP_MULT / SL_MULT) * risk if is_long else ent - (TP_MULT / SL_MULT) * risk
-    rem_frac = 1.0; realized_gross = 0.0; realized_cost1 = 0.0; peak_r = 0.0
-    entry_prob = float(probs_all[bar_idx_rel, 0] if is_long else probs_all[bar_idx_rel, 1]); n_rel = len(probs_all)
+    rem_frac = 1.0; realized_gross = 0.0; realized_cost1 = 0.0; partial_taken = False; peak_r = 0.0
+    entry_prob = float(probs_all[bar_idx_rel, 0] if is_long else probs_all[bar_idx_rel, 1]); n_rel = len(probs_all); last_j = i + HORIZON_BARS
     for step_k, j in enumerate(range(i + 1, i + HORIZON_BARS + 1), start=1):
         if is_long:
             if step_k >= 2 and float(o[j]) <= cur_sl: realized_gross += rem_frac * (float(o[j]) - ent) / risk; realized_cost1 += rem_frac * 0.5 * (sp_ent + float(spr[j])) / risk; return realized_gross - realized_cost1, realized_gross - 2.0 * realized_cost1, int(ts_f[j])
             if float(l[j]) <= cur_sl: realized_gross += rem_frac * (cur_sl - ent) / risk; realized_cost1 += rem_frac * 0.5 * (sp_ent + float(spr[j])) / risk; return realized_gross - realized_cost1, realized_gross - 2.0 * realized_cost1, int(ts_f[j])
             if step_k >= 2 and float(o[j]) >= cur_tp: realized_gross += rem_frac * (float(o[j]) - ent) / risk; realized_cost1 += rem_frac * 0.5 * (sp_ent + float(spr[j])) / risk; return realized_gross - realized_cost1, realized_gross - 2.0 * realized_cost1, int(ts_f[j])
             if float(h[j]) >= cur_tp: realized_gross += rem_frac * (cur_tp - ent) / risk; realized_cost1 += rem_frac * 0.5 * (sp_ent + float(spr[j])) / risk; return realized_gross - realized_cost1, realized_gross - 2.0 * realized_cost1, int(ts_f[j])
-            hi_r = (float(h[j]) - ent) / risk; cur_r = (float(c[j]) - ent) / risk
         else:
             if step_k >= 2 and float(o[j]) >= cur_sl: realized_gross += rem_frac * (ent - float(o[j])) / risk; realized_cost1 += rem_frac * 0.5 * (sp_ent + float(spr[j])) / risk; return realized_gross - realized_cost1, realized_gross - 2.0 * realized_cost1, int(ts_f[j])
             if float(h[j]) >= cur_sl: realized_gross += rem_frac * (ent - cur_sl) / risk; realized_cost1 += rem_frac * 0.5 * (sp_ent + float(spr[j])) / risk; return realized_gross - realized_cost1, realized_gross - 2.0 * realized_cost1, int(ts_f[j])
             if step_k >= 2 and float(o[j]) <= cur_tp: realized_gross += rem_frac * (ent - float(o[j])) / risk; realized_cost1 += rem_frac * 0.5 * (sp_ent + float(spr[j])) / risk; return realized_gross - realized_cost1, realized_gross - 2.0 * realized_cost1, int(ts_f[j])
             if float(l[j]) <= cur_tp: realized_gross += rem_frac * (ent - cur_tp) / risk; realized_cost1 += rem_frac * 0.5 * (sp_ent + float(spr[j])) / risk; return realized_gross - realized_cost1, realized_gross - 2.0 * realized_cost1, int(ts_f[j])
-            hi_r = (ent - float(l[j])) / risk; cur_r = (ent - float(c[j])) / risk
-        if hi_r > peak_r: peak_r = hi_r
-        if step_k == HORIZON_BARS:
-            realized_gross += rem_frac * cur_r; realized_cost1 += rem_frac * 0.5 * (sp_ent + float(spr[j])) / risk
-            return realized_gross - realized_cost1, realized_gross - 2.0 * realized_cost1, int(ts_f[j])
-        j_rel = bar_idx_rel + step_k
-        if step_k < cfg.min_bars_before_exit or j_rel >= n_rel: continue
-        pj = probs_all[j_rel]; p_same = float(pj[0] if is_long else pj[1]); p_opp = float(pj[1] if is_long else pj[0]); xj = d["X"][j_rel]
-        val_est = predict_exit_net_np(exit_net, build_exit_state_12(cur_r, peak_r, step_k, HORIZON_BARS, p_same, p_opp, entry_prob, float(side * xj[0]), float(side * xj[1]), float(xj[13]), float(xj[16]))) if exit_net is not None else 0.0
-        if ((p_opp >= cfg.flip_prob) and ((p_opp - p_same) >= cfg.flip_gap)) or (cur_r < -0.15 and val_est <= cfg.cut_val_thresh):
-            fill_px = float(o[j + 1]); g_ex = ((fill_px - ent) / risk) if is_long else ((ent - fill_px) / risk)
-            realized_gross += rem_frac * g_ex; realized_cost1 += rem_frac * 0.5 * (sp_ent + float(spr[j + 1])) / risk
-            return realized_gross - realized_cost1, realized_gross - 2.0 * realized_cost1, int(ts_f[j + 1])
-        if cur_r >= cfg.min_lock_r and val_est <= cfg.profit_val_thresh:
-            fill_px = float(o[j + 1]); g_ex = ((fill_px - ent) / risk) if is_long else ((ent - fill_px) / risk)
-            realized_gross += rem_frac * g_ex; realized_cost1 += rem_frac * 0.5 * (sp_ent + float(spr[j + 1])) / risk
-            return realized_gross - realized_cost1, realized_gross - 2.0 * realized_cost1, int(ts_f[j + 1])
-        if cur_r >= cfg.be_trigger_r:
-            be_px = ent + 0.04 * risk if is_long else ent - 0.04 * risk; cur_sl = max(cur_sl, be_px) if is_long else min(cur_sl, be_px)
-        if peak_r >= cfg.trail_start_r:
-            tr_px = ent + max(0.25, peak_r - cfg.trail_dist_r) * risk if is_long else ent - max(0.25, peak_r - cfg.trail_dist_r) * risk
-            cur_sl = max(cur_sl, tr_px) if is_long else min(cur_sl, tr_px)
-        if cur_r >= cfg.runner_trigger_r and p_same >= cfg.runner_prob and val_est > 0.0:
-            run_tp = ent + cfg.runner_tp_r * risk if is_long else ent - cfg.runner_tp_r * risk
-            cur_tp = max(cur_tp, run_tp) if is_long else min(cur_tp, run_tp)
-    return 0.0, 0.0, int(ts_f[i + HORIZON_BARS])
+        if j >= last_j: break
+        rel_j = j - d["start"]
+        if 0 <= rel_j < n_rel:
+            pb, ps, pw = float(probs_all[rel_j, 0]), float(probs_all[rel_j, 1]), float(probs_all[rel_j, 2])
+            p_our, p_opp = (pb, ps) if is_long else (ps, pb)
+        else:
+            p_our, p_opp, pw = 0.33, 0.33, 0.34
+        raw_unr = (float(c[j]) - ent) if is_long else (ent - float(c[j]))
+        unr_r = (raw_unr - float(spr[j])) / risk
+        if unr_r > peak_r: peak_r = unr_r
+        pred_vol = float(np.clip(math.exp(float(d["X_full"][j, 13])), 0.1, 6.0))
+        cont_r = predict_exit_net_np(exit_net, build_rust_exit_state_12(p_our, p_opp, pw, entry_prob, pred_vol, unr_r, peak_r, step_k, float(spr[j]) / risk)) if exit_net is not None else 0.0
+        if step_k >= cfg.min_bars_before_exit:
+            if ((p_opp >= cfg.flip_prob) and ((p_opp - p_our) >= cfg.flip_gap)) or (unr_r < -0.10 and cont_r < cfg.cut_val_thresh) or (unr_r >= cfg.min_lock_r and cont_r < cfg.profit_val_thresh):
+                ex_px = float(o[j + 1]); r_raw = ((ex_px - ent) if is_long else (ent - ex_px)) / risk
+                realized_gross += rem_frac * r_raw; realized_cost1 += rem_frac * 0.5 * (sp_ent + float(spr[j + 1])) / risk
+                return realized_gross - realized_cost1, realized_gross - 2.0 * realized_cost1, int(ts_f[j + 1])
+        if (not partial_taken) and cfg.partial_trigger_r > 0.0 and unr_r >= cfg.partial_trigger_r:
+            ex_px = float(o[j + 1]); r_raw = ((ex_px - ent) if is_long else (ent - ex_px)) / risk
+            realized_gross += cfg.partial_close_frac * r_raw; realized_cost1 += cfg.partial_close_frac * 0.5 * (sp_ent + float(spr[j + 1])) / risk
+            rem_frac -= cfg.partial_close_frac; partial_taken = True
+            be_sl = ent + 0.05 * risk if is_long else ent - 0.05 * risk; cur_sl = max(cur_sl, be_sl) if is_long else min(cur_sl, be_sl)
+        if unr_r >= cfg.be_trigger_r:
+            be_sl = ent + 0.05 * risk if is_long else ent - 0.05 * risk; cur_sl = max(cur_sl, be_sl) if is_long else min(cur_sl, be_sl)
+        if unr_r >= cfg.trail_start_r:
+            tr_sl = float(c[j]) - cfg.trail_dist_r * risk if is_long else float(c[j]) + cfg.trail_dist_r * risk
+            cur_sl = max(cur_sl, tr_sl) if is_long else min(cur_sl, tr_sl)
+        if unr_r >= cfg.runner_trigger_r and p_our >= cfg.runner_prob:
+            new_tp = ent + cfg.runner_tp_r * risk if is_long else ent - cfg.runner_tp_r * risk
+            cur_tp = max(cur_tp, new_tp) if is_long else min(cur_tp, new_tp)
+    px_end = float(c[last_j]); r_raw = ((px_end - ent) if is_long else (ent - px_end)) / risk
+    realized_gross += rem_frac * r_raw; realized_cost1 += rem_frac * 0.5 * (sp_ent + float(spr[last_j])) / risk
+    return realized_gross - realized_cost1, realized_gross - 2.0 * realized_cost1, int(ts_f[last_j])
 
 
 def score_trades(r1, r2, years, ts_arr, span_years: float, syms=None, sessions=None) -> dict[str, Any]:
@@ -1298,7 +1317,7 @@ def _update_ema(ema_model: nn.Module, model: nn.Module, decay: float = 0.992) ->
 
 def fit_fold_models(panels, ts_train_end: int, seed: int):
     sym_list = sorted(panels.keys()); seq_sources = [panels[s]["seq12_full"] for s in sym_list]
-    X_l, sid_l, abs_l, lr2_l, sr2_l, lmfe_l, lmae_l, smfe_l, smae_l, lr12_l, sr12_l, lcln_l, scln_l, w_l = [], [], [], [], [], [], [], [], [], [], [], [], [], []
+    X_l, sid_l, abs_l, ts_l, tsex_l, lr2_l, sr2_l, lmfe_l, lmae_l, smfe_l, smae_l, lr12_l, sr12_l, lcln_l, scln_l, w_l = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     half_life_sec = 4.5 * 365.25 * 86_400.0; ln2 = math.log(2.0)
 
     for s_id, sym in enumerate(sym_list):
@@ -1308,11 +1327,13 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
         if len(idxs) < 250: continue
         w_rec = np.clip(np.exp(-ln2 * np.maximum(0.0, (ts_train_end - d["ts"][idxs]).astype(np.float64)) / half_life_sec), 0.25, 1.0).astype(np.float32)
         X_l.append(d["X"][idxs]); sid_l.append(np.full(len(idxs), s_id, dtype=np.int32)); abs_l.append((idxs + d["start"]).astype(np.int64))
+        ts_l.append(d["ts"][idxs]); tsex_l.append(d["ts_exit"][idxs])
         lr2_l.append(d["lr2"][idxs]); sr2_l.append(d["sr2"][idxs])
         lmfe_l.append(d["lmfe"][idxs]); lmae_l.append(d["lmae"][idxs]); smfe_l.append(d["smfe"][idxs]); smae_l.append(d["smae"][idxs])
         lr12_l.append(d["lr12"][idxs]); sr12_l.append(d["sr12"][idxs]); lcln_l.append(d["lcln"][idxs]); scln_l.append(d["scln"][idxs]); w_l.append(w_rec)
 
     X_tr = np.concatenate(X_l); sid_tr = np.concatenate(sid_l); abs_tr = np.concatenate(abs_l)
+    ts_tr = np.concatenate(ts_l); tsex_tr = np.concatenate(tsex_l)
     lr2_tr = np.clip(np.concatenate(lr2_l), -1.8, 2.6).astype(np.float32)
     sr2_tr = np.clip(np.concatenate(sr2_l), -1.8, 2.6).astype(np.float32)
     lmfe_tr = np.concatenate(lmfe_l); smfe_tr = np.concatenate(smfe_l)
@@ -1321,19 +1342,26 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
     cln_tr = np.column_stack([np.concatenate(lcln_l), np.concatenate(scln_l)]).astype(np.float32)
     w_tr = np.concatenate(w_l); w_tr = (w_tr / np.mean(w_tr)).astype(np.float32)
 
-    # 1. Train ~34M-Param Falcon-2/3 + Sparse-MoE FT-Hyena-Dory Neural Critic (Ada GPU bf16 / T4 / TPU!)
+    # Strict chronological 88% / 12% purged internal validation split (72h purge gap, ZERO peeking into cal_yr/test_yr!)
+    ts_cut = int(np.quantile(ts_tr, 0.88))
+    inner_tr_idx = np.flatnonzero(tsex_tr < ts_cut - 72 * 3600)
+    inner_va_idx = np.flatnonzero(ts_tr >= ts_cut)
+    if len(inner_tr_idx) < 5_000 or len(inner_va_idx) < 1_000:
+        inner_tr_idx = np.arange(len(X_tr)); inner_va_idx = np.arange(max(0, len(X_tr) - 2000), len(X_tr))
+
+    # 1. Train ~33.3M-Param Falcon-2/3 (T=16 4h-pooled) + Sparse-MoE FT-Hyena-Dory Neural Critic with Purged-Val Early Stopping!
     torch.manual_seed(seed)
-    teacher = NexusV12FrontierMoE45M(d_seq=512, d_ft=512, d_model=640, n_loops=6, dropout=0.16).to(DEVICE)
+    teacher = NexusV12FrontierMoE45M(d_seq=512, d_ft=512, d_model=640, n_loops=6, dropout=0.25).to(DEVICE)
     ema_teacher = copy.deepcopy(teacher).eval()
-    opt = torch.optim.AdamW(teacher.parameters(), lr=5.5e-4, weight_decay=1e-2, betas=(0.9, 0.98))
+    opt = torch.optim.AdamW(teacher.parameters(), lr=3.5e-4, weight_decay=3.0e-2, betas=(0.9, 0.98))
     has_accel = torch.cuda.is_available() or USE_XLA
     vram_gb = (torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)) if torch.cuda.is_available() else 0.0
-    epochs = 7 if has_accel else 2
+    epochs = 5 if has_accel else 2
     bs = 1024 if USE_XLA else (256 if (torch.cuda.is_available() and vram_gb <= 10.5) else (512 if torch.cuda.is_available() else 256))
     grad_accum = 2 if (torch.cuda.is_available() and vram_gb <= 10.5) else 1
-    per_ep_cap = 240_000 if has_accel else 40_000
-    total_steps = epochs * max(1, (min(len(X_tr), per_ep_cap) // bs) // grad_accum)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=7.5e-4, total_steps=total_steps + 10, pct_start=0.15)
+    per_ep_cap = 220_000 if has_accel else 40_000
+    total_steps = epochs * max(1, (min(len(inner_tr_idx), per_ep_cap) // bs) // grad_accum)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=4.5e-4, total_steps=total_steps + 10, pct_start=0.18)
     use_scaler = USE_AMP and (not USE_BF16_CUDA)
     scaler = torch.amp.GradScaler("cuda", enabled=use_scaler)
 
@@ -1341,8 +1369,14 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
     Y_np = np.where((lr2_tr > 0.25) & (lr2_tr > sr2_tr + 0.15), 0, np.where((sr2_tr > 0.25) & (sr2_tr > lr2_tr + 0.15), 1, 2)).astype(np.int64)
     rng_t = np.random.default_rng(seed)
 
-    for _ in range(epochs):
-        teacher.train(); perm = rng_t.permutation(len(X_tr))[: min(len(X_tr), per_ep_cap)]
+    # Fixed purged-val eval slice (up to 24,000 bars for fast exact early stopping + adaptive blend selection!)
+    va_eval_idx = inner_va_idx if len(inner_va_idx) <= 24_000 else rng_t.choice(inner_va_idx, size=24_000, replace=False)
+    best_val_loss = 1e9; best_ep = 1; best_ema_sd = None; best_va_q_nn = None
+    t_eval_bs = 512 if (torch.cuda.is_available() and vram_gb <= 10.5) else 1024
+
+    for ep in range(1, epochs + 1):
+        teacher.train(); perm_local = rng_t.permutation(len(inner_tr_idx))[: min(len(inner_tr_idx), per_ep_cap)]
+        perm = inner_tr_idx[perm_local]
         opt.zero_grad(set_to_none=True); acc_c = 0
         for i in range(0, len(perm), bs):
             idx = perm[i : i + bs]
@@ -1356,6 +1390,8 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
                 qb_np[flip] = qb_np[flip][:, [1, 0]]; mmb_np[flip] = mmb_np[flip][:, [2, 3, 0, 1]]
                 r12_np[flip] = r12_np[flip][:, [1, 0]]; cln_np[flip] = cln_np[flip][:, [1, 0]]
                 yb_f = yb_np[flip]; yb_np[flip] = np.where(yb_f == 0, 1, np.where(yb_f == 1, 0, 2))
+            # Mild Gaussian feature noise regularization (prevents 33.3M MoE from memorizing bar noise!)
+            xb_np += rng_t.normal(0.0, 0.025, size=xb_np.shape).astype(np.float32)
             xb = torch.from_numpy(xb_np).to(DEVICE, non_blocking=True); sb = sb_t.to(DEVICE, non_blocking=True)
             qb = torch.from_numpy(qb_np).to(DEVICE, non_blocking=True); mmb = torch.from_numpy(mmb_np).to(DEVICE, non_blocking=True)
             r12b = torch.from_numpy(r12_np).to(DEVICE, non_blocking=True); clnb = torch.from_numpy(cln_np).to(DEVICE, non_blocking=True)
@@ -1369,7 +1405,7 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
                     + 0.22 * (F.smooth_l1_loss(mmf, mmb, beta=0.50, reduction="none").mean(dim=-1) * wb).mean()
                     + 0.18 * (F.smooth_l1_loss(r12f, r12b, beta=0.45, reduction="none").mean(dim=-1) * wb).mean()
                     + 0.22 * (F.binary_cross_entropy_with_logits(clnf, clnb, reduction="none").mean(dim=-1) * wb).mean()
-                    + 0.40 * (F.cross_entropy(lf, yb, label_smoothing=0.03, reduction="none") * wb).mean()
+                    + 0.40 * (F.cross_entropy(lf, yb, label_smoothing=0.04, reduction="none") * wb).mean()
                     + 0.25 * F.smooth_l1_loss(q_mean_m, q_mean_f.detach(), beta=0.45)
                     + 0.12 * F.kl_div(F.log_softmax(lm, dim=-1), F.softmax(lf.detach(), dim=-1), reduction="batchmean")
                     + 0.015 * lb_loss
@@ -1385,13 +1421,49 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
                 else:
                     torch.nn.utils.clip_grad_norm_(teacher.parameters(), 1.0); opt.step()
                 opt.zero_grad(set_to_none=True); acc_c = 0
-                sched.step(); _update_ema(ema_teacher, teacher, decay=0.992); _xla_sync()
+                sched.step(); _update_ema(ema_teacher, teacher, decay=0.990); _xla_sync()
 
+        # Evaluate EMA checkpoint on purged internal val slice (strictly inside ts_exit < ts_train_end!)
+        ema_teacher.eval(); va_preds = []
+        with torch.no_grad():
+            for i in range(0, len(va_eval_idx), t_eval_bs):
+                sub = va_eval_idx[i : i + t_eval_bs]; n_real = len(sub)
+                xb_np = X_tr[sub]; sb_t = _gather_seq_batch(seq_sources, sid_tr[sub], abs_tr[sub])
+                with _autocast_ctx():
+                    _, qf, _, _, _, _, _, _ = ema_teacher(torch.from_numpy(xb_np).to(DEVICE), sb_t.to(DEVICE))
+                va_preds.append(qf[:n_real].float().mean(dim=-1).cpu().numpy())
+        va_q_nn = np.vstack(va_preds)
+        va_loss = float(F.smooth_l1_loss(torch.from_numpy(va_q_nn), torch.from_numpy(Q_np[va_eval_idx]), beta=0.45).item())
+        if va_loss < best_val_loss:
+            best_val_loss = va_loss; best_ep = ep; best_va_q_nn = va_q_nn
+            best_ema_sd = {k: v.detach().cpu().clone() for k, v in ema_teacher.state_dict().items()}
+
+    if best_ema_sd is not None:
+        ema_teacher.load_state_dict(best_ema_sd)
     del teacher; teacher = ema_teacher.eval()
     if torch.cuda.is_available(): torch.cuda.empty_cache()
 
+    # Leak-free internal-val adaptive Neural-vs-GBDT blend weight `w_nn`!
+    rng_g = np.random.default_rng(seed + 101)
+    w_nn_opt = 0.35
+    if best_va_q_nn is not None and len(inner_tr_idx) >= 5_000:
+        p_cap = min(len(inner_tr_idx), 160_000)
+        p_idx = rng_g.choice(inner_tr_idx, size=p_cap, replace=False) if len(inner_tr_idx) > p_cap else inner_tr_idx
+        Xp = np.vstack([X_tr[p_idx], X_tr[p_idx] * SIGN_MASK_72]); yp = np.concatenate([lr2_tr[p_idx], sr2_tr[p_idx]]); wp = np.concatenate([w_tr[p_idx], w_tr[p_idx]])
+        proxy_gb = lgb.LGBMRegressor(objective="huber", alpha=0.5, max_depth=6, num_leaves=31, n_estimators=220, learning_rate=0.04, min_child_samples=120, subsample=0.8, colsample_bytree=0.70, reg_lambda=10.0, random_state=seed + 77, n_jobs=-1, verbose=-1) if HAS_LGB else HistGradientBoostingRegressor(max_depth=6, max_leaf_nodes=31, max_iter=180, learning_rate=0.04, l2_regularization=10.0, random_state=seed + 77)
+        proxy_gb.fit(Xp, yp, sample_weight=wp)
+        va_q_gb = np.column_stack([proxy_gb.predict(X_tr[va_eval_idx]), proxy_gb.predict(X_tr[va_eval_idx] * SIGN_MASK_72)]).astype(np.float32)
+        va_true_t = torch.from_numpy(Q_np[va_eval_idx])
+        best_bl = 1e9
+        for cand_w in (0.15, 0.25, 0.35, 0.45, 0.55):
+            bl_q = cand_w * best_va_q_nn + (1.0 - cand_w) * va_q_gb
+            bl_loss = float(F.smooth_l1_loss(torch.from_numpy(bl_q), va_true_t, beta=0.45).item())
+            if bl_loss < best_bl: best_bl = bl_loss; w_nn_opt = cand_w
+        del proxy_gb
+    print(f"    [ValGate] best_ep={best_ep}/{epochs} | val_huber={best_val_loss:.4f} | adaptive w_nn={w_nn_opt:.2f}", flush=True)
+
     # 2. Multi-Family Distributional GBDT Stack (4-Depth LightGBM Huber + Q18 CVaR + MFE + HistGBM!)
-    rng_g = np.random.default_rng(seed + 101); cap_g = min(len(X_tr), 320_000)
+    cap_g = min(len(X_tr), 320_000)
     g_idx = rng_g.choice(len(X_tr), size=cap_g, replace=False) if len(X_tr) > cap_g else np.arange(len(X_tr))
     Xg = np.vstack([X_tr[g_idx], X_tr[g_idx] * SIGN_MASK_72])
     yg = np.concatenate([lr2_tr[g_idx], sr2_tr[g_idx]])
@@ -1412,14 +1484,13 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
         lgb_mfe.fit(Xg, ymfe, sample_weight=wg)
     else:
         lgb_cvar = lgb_mfe = None
-    gbdt_bundle = {"q_models": q_models, "cvar": lgb_cvar, "mfe": lgb_mfe}
+    gbdt_bundle = {"q_models": q_models, "cvar": lgb_cvar, "mfe": lgb_mfe, "w_nn": w_nn_opt}
 
     # 3. Distill 2-Seed Model-Souped `2.47M`-Param Pure-Rust `NexusV11EdgeXLStudent` (`d=512, n_freq=8, K=6`)!
     cap_d = min(len(X_tr), 260_000 if has_accel else 100_000)
     d_idx = rng_g.choice(len(X_tr), size=cap_d, replace=False) if len(X_tr) > cap_d else np.arange(len(X_tr))
     X_dist = X_tr[d_idx]; sid_dist = sid_tr[d_idx]; abs_dist = abs_tr[d_idx]; w_dist = w_tr[d_idx]
     t_logits_l, t_q_l, t_cvar_l, t_mfe_l = [], [], [], []
-    t_eval_bs = 512 if (torch.cuda.is_available() and vram_gb <= 10.5) else 1024
     with torch.no_grad():
         for i in range(0, len(X_dist), t_eval_bs):
             n_real = min(t_eval_bs, len(X_dist) - i)
@@ -1438,7 +1509,7 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
 
     X_df = X_dist * SIGN_MASK_72
     g_qb = np.mean([m.predict(X_dist) for m in q_models], axis=0); g_qs = np.mean([m.predict(X_df) for m in q_models], axis=0)
-    t_q_ens = (0.48 * t_q_nn + 0.52 * np.column_stack([g_qb, g_qs])).astype(np.float32)
+    t_q_ens = (w_nn_opt * t_q_nn + (1.0 - w_nn_opt) * np.column_stack([g_qb, g_qs])).astype(np.float32)
     if lgb_cvar is not None:
         t_cvar = (0.50 * t_cvar_nn + 0.50 * np.column_stack([lgb_cvar.predict(X_dist), lgb_cvar.predict(X_df)])).astype(np.float32)
         t_mfe = (0.50 * t_mfe_nn + 0.50 * np.column_stack([lgb_mfe.predict(X_dist), lgb_mfe.predict(X_df)])).astype(np.float32)
@@ -1568,8 +1639,9 @@ def score_subset(panels, idxs_by_sym, teacher, gbdt_bundle, student, probs_full_
             g_b = np.stack([m.predict(X_sub) for m in q_models], axis=0); g_s = np.stack([m.predict(X_sf) for m in q_models], axis=0)
             q_gb = np.column_stack([g_b.mean(axis=0), g_s.mean(axis=0)]).astype(np.float32)
             # Epistemic disagreement combines GBDT spread AND cross-family Neural-vs-GBDT gap!
+            w_nn = float(gbdt_bundle.get("w_nn", 0.35))
             q_std = (np.column_stack([g_b.std(axis=0), g_s.std(axis=0)]) + 0.5 * np.abs(q_nn - q_gb)).astype(np.float32)
-            q_ens = (0.48 * q_nn + 0.52 * q_gb).astype(np.float32)
+            q_ens = (w_nn * q_nn + (1.0 - w_nn) * q_gb).astype(np.float32)
             cvar = (0.50 * cvar_nn + 0.50 * np.column_stack([lgb_cvar.predict(X_sub), lgb_cvar.predict(X_sf)])).astype(np.float32) if lgb_cvar is not None else cvar_nn
             mfe = (0.50 * mfe_nn + 0.50 * np.column_stack([lgb_mfe.predict(X_sub), lgb_mfe.predict(X_sf)])).astype(np.float32) if lgb_mfe is not None else mfe_nn
             agree = (np.where(q_nn[:, 0] > q_nn[:, 1], 1, -1) == np.where(q_mid[:, 0] > q_mid[:, 1], 1, -1))
@@ -1589,7 +1661,8 @@ def _eval_stream_ranked(panels, stream_scores, idxs_by_sym, rank_thr, min_abs_u,
         events.sort(key=lambda e: e[0])
     else:
         events = pre_events
-    rank_gate = CausalRollingRankGate(window=1200); open_until: dict[str, int] = {}
+    rank_gate = CausalRollingRankGate(window=1200) if rank_thr > 0.0 else None
+    open_until: dict[str, int] = {}
     r1_l, r2_l, yr_l, ts_l, sym_l, sess_l = [], [], [], [], [], []
     for ts_now, sym, bar_rel, lk in events:
         d = panels[sym]; sc = stream_scores[sym]
@@ -1598,13 +1671,14 @@ def _eval_stream_ranked(panels, stream_scores, idxs_by_sym, rank_thr, min_abs_u,
             if float(d["spr2x_r"][bar_rel]) > max_2x_spr_r or float(d["spr_spike"][bar_rel]) > 2.25: continue
         if require_loop_agree and not bool(sc["agree"][lk]): continue
         qb, qs = _compute_util(sc, lk, unc_pen, cvar_pen, mfe_w)
-        best_u = max(qb, qs); q_rank = rank_gate.push_and_quantile(best_u)
+        best_u = max(qb, qs)
+        q_rank = rank_gate.push_and_quantile(best_u) if rank_gate is not None else 1.0
         if ts_now < open_until.get(sym, -1): continue
         if use_cluster_cap:
-            if sum(1 for t_ex in open_until.values() if t_ex > ts_now) >= 5: continue
+            if sum(1 for t_ex in open_until.values() if t_ex > ts_now) >= 8: continue
             cl = CLUSTER_MAP.get(sym, "OTHER")
-            if sum(1 for s_k, t_ex in open_until.items() if t_ex > ts_now and CLUSTER_MAP.get(s_k, "OTHER") == cl) >= 2: continue
-        thr_sym = min_abs_u + (sym_hurdles.get(sym, 0.0) if sym_hurdles else 0.0)
+            if sum(1 for s_k, t_ex in open_until.items() if t_ex > ts_now and CLUSTER_MAP.get(s_k, "OTHER") == cl) >= 3: continue
+        thr_sym = (min_abs_u + (sym_hurdles.get(sym, 0.0) if sym_hurdles else 0.0)) if min_abs_u > -100.0 else -999.0
         if q_rank < rank_thr or best_u < thr_sym: continue
         side = 1 if qb > qs + 0.02 else (-1 if qs > qb + 0.02 else 0)
         if side == 0: continue
@@ -1615,12 +1689,13 @@ def _eval_stream_ranked(panels, stream_scores, idxs_by_sym, rank_thr, min_abs_u,
 
 
 def calibrate_on_year(panels, cal_scores, cal_idxs, exit_net, target_min_t: int, target_max_t: int, is_student: bool = False):
-    rank_grid = [0.78, 0.84, 0.89, 0.93, 0.96, 0.98, 0.99]
+    """Un-choked strictly purged calibration on `yr - 1` ONLY: searches BOTH direct causal quantiles (Wave 8c style,
+    NO hardcoded 0.00 floor!) AND pure causal rolling rank, plus optional cluster cap & Rust-exact exit presets."""
     spr_grid = [0.16, 0.22]
-    min_u_grid = [0.00, 0.025] if target_max_t <= 200 else [0.00]
     risk_grid = [(0.0, 0.0, 0.0), (0.12 if not is_student else 0.0, 0.08, 0.03)]
     exit_presets = [
         ExitPolicyCfg(min_bars_before_exit=3, flip_prob=0.56, flip_gap=0.18, cut_val_thresh=-0.22, profit_val_thresh=-0.30, min_lock_r=1.35, be_trigger_r=1.15, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.65, trail_dist_r=0.75, runner_trigger_r=1.70, runner_prob=0.38, runner_tp_r=3.50),
+        ExitPolicyCfg(min_bars_before_exit=3, flip_prob=0.58, flip_gap=0.20, cut_val_thresh=-0.24, profit_val_thresh=-0.32, min_lock_r=1.30, be_trigger_r=1.15, partial_trigger_r=1.65, partial_close_frac=0.30, trail_start_r=1.70, trail_dist_r=0.75, runner_trigger_r=1.75, runner_prob=0.38, runner_tp_r=3.50),
         ExitPolicyCfg(min_bars_before_exit=4, flip_prob=0.62, flip_gap=0.22, cut_val_thresh=-0.28, profit_val_thresh=-0.35, min_lock_r=1.45, be_trigger_r=1.25, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.80, trail_dist_r=0.80, runner_trigger_r=1.80, runner_prob=0.36, runner_tp_r=3.60),
         ExitPolicyCfg(min_bars_before_exit=4, flip_prob=0.99, flip_gap=0.99, cut_val_thresh=-2.50, profit_val_thresh=-2.50, min_lock_r=9.90, be_trigger_r=1.30, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.85, trail_dist_r=0.80, runner_trigger_r=1.75, runner_prob=0.36, runner_tp_r=3.50),
     ]
@@ -1637,41 +1712,50 @@ def calibrate_on_year(panels, cal_scores, cal_idxs, exit_net, target_min_t: int,
 
     top_entries, fallback_entries = [], []
     for unc_p, cvar_p, mfe_w in risk_grid:
-        for r_thr in rank_grid:
-            for min_u in min_u_grid:
-                for max_spr in spr_grid:
-                    m = _eval_stream_ranked(panels, cal_scores, cal_idxs, r_thr, min_u, max_spr, unc_p, cvar_p, mfe_w, not is_student, True, True, exit_net, exit_presets[0], None, 1.0, cand_events)
+        # Compute exact directional utility quantiles on yr-1 for this risk setting (ZERO hardcoded 0.00 floor!)
+        u_vals = []
+        for _, sym, _, lk in cand_events:
+            qb0, qs0 = _compute_util(cal_scores[sym], lk, unc_p, cvar_p, mfe_w)
+            if abs(qb0 - qs0) > 0.02: u_vals.append(max(qb0, qs0))
+        u_arr = np.array(u_vals, dtype=np.float64) if u_vals else np.array([-0.04, 0.0, 0.04])
+        abs_grid = sorted(set(round(float(v), 4) for v in np.quantile(u_arr, [0.45, 0.58, 0.68, 0.76, 0.84, 0.90, 0.94, 0.97])))
+        # Candidate modes: (rank_thr, min_u) — both pure direct quantiles AND pure causal rolling rank!
+        gate_cands = [(0.0, u_t) for u_t in abs_grid] + [(r_t, -999.0) for r_t in (0.72, 0.80, 0.86, 0.91, 0.95, 0.975)]
+        for r_thr, min_u in gate_cands:
+            for max_spr in spr_grid:
+                for use_cc in (False, True):
+                    m = _eval_stream_ranked(panels, cal_scores, cal_idxs, r_thr, min_u, max_spr, unc_p, cvar_p, mfe_w, not is_student, True, use_cc, exit_net, exit_presets[0], None, 1.0, cand_events)
                     tr = m["trades"]; in_band = (target_min_t <= tr <= target_max_t)
                     band_pen = 0.0 if in_band else -abs(tr - (target_min_t if tr < target_min_t else target_max_t)) * 0.12
                     obj = m["net_r_2x"] * (1.25 if (m["avg_rr_2x"] or 1.0) >= 1.60 else 0.80) - 0.18 * m["max_dd_2x_r"] + band_pen
-                    item = (obj, r_thr, min_u, max_spr, unc_p, cvar_p, mfe_w, not is_student)
+                    item = (obj, r_thr, min_u, max_spr, unc_p, cvar_p, mfe_w, not is_student, use_cc)
                     fallback_entries.append(item)
                     if tr >= max(30, int(target_min_t * 0.45)): top_entries.append(item)
 
     ranked = top_entries if top_entries else fallback_entries; ranked.sort(key=lambda x: x[0], reverse=True)
-    best_score = -1e18; best_cfg = (0.89, 0.00, 0.18, 0.0, 0.08, 0.03, not is_student, exit_presets[0], {})
-    for _, r_thr, min_u, max_spr, unc_p, cvar_p, mfe_w, req_ag in ranked[:3]:
+    best_score = -1e18; best_cfg = (0.0, -0.02, 0.18, 0.0, 0.0, 0.0, not is_student, False, exit_presets[0], {})
+    for _, r_thr, min_u, max_spr, unc_p, cvar_p, mfe_w, req_ag, use_cc in ranked[:3]:
         for ex_cfg in exit_presets:
-            m = _eval_stream_ranked(panels, cal_scores, cal_idxs, r_thr, min_u, max_spr, unc_p, cvar_p, mfe_w, req_ag, True, True, exit_net, ex_cfg, None, 1.0, cand_events)
+            m = _eval_stream_ranked(panels, cal_scores, cal_idxs, r_thr, min_u, max_spr, unc_p, cvar_p, mfe_w, req_ag, True, use_cc, exit_net, ex_cfg, None, 1.0, cand_events)
             tr = m["trades"]; in_band = (target_min_t <= tr <= target_max_t)
             band_pen = 0.0 if in_band else -abs(tr - (target_min_t if tr < target_min_t else target_max_t)) * 0.12
             obj = m["net_r_2x"] * (1.25 if (m["avg_rr_2x"] or 1.0) >= 1.60 else 0.80) - 0.18 * m["max_dd_2x_r"] + band_pen
             if obj > best_score:
                 best_score = obj
                 eb_hurdles = {sk: round(min(0.06, -eb_mu * 0.45), 4) for sk, sv in m["by_symbol_2x"].items() if (eb_mu := float(sv["net_r_2x"]) / (int(sv["trades"]) + 25.0)) < -0.025}
-                best_cfg = (r_thr, min_u, max_spr, unc_p, cvar_p, mfe_w, req_ag, ex_cfg, eb_hurdles)
+                best_cfg = (r_thr, min_u, max_spr, unc_p, cvar_p, mfe_w, req_ag, use_cc, ex_cfg, eb_hurdles)
     return best_cfg
 
 
 def run_wave10() -> None:
     t0 = time.time()
-    print(f"=== Wave 10 Falcon-Dory-Learner XL: ~34M Falcon-2/3 + Sparse-MoE FT-Hyena + Multi-Family GBDT + Model-Souped 2.47M Rust EdgeXL on {DEVICE} (BF16={USE_BF16_CUDA}, XLA={USE_XLA}, CPUs={os.cpu_count()}, LGB={HAS_LGB}) ===", flush=True)
+    print(f"=== Wave 10b Falcon-Dory-Learner XL: 33.3M Purged-Val Falcon-2/3(T=16) + Sparse-MoE + Adaptive-Blend GBDT + Rust-Exact ExitCritic + Model-Souped 2.47M EdgeXL on {DEVICE} (BF16={USE_BF16_CUDA}, XLA={USE_XLA}, CPUs={os.cpu_count()}, LGB={HAS_LGB}) ===", flush=True)
     run_causality_gate()
     panels = load_wave10_markets()
     if not panels: raise RuntimeError("No market panels loaded!")
 
     years_eval = [2021, 2022, 2023, 2024, 2025, 2026]
-    tiers = {"hft_active": (600, 1400), "active_swing": (180, 440), "selective_alpha": (60, 160)}
+    tiers = {"hft_active": (600, 1600), "active_swing": (180, 440), "selective_alpha": (60, 160)}
     teacher_stream_by_yr, student_stream_by_yr = {}, {}
     final_prod_artifacts = None
 
@@ -1696,11 +1780,11 @@ def run_wave10() -> None:
         student_stream_by_yr[test_yr] = (test_s, test_idxs, exit_net, s_cfgs)
 
         for tname in ("hft_active", "active_swing"):
-            rt, mu, ms, up, cp, mw, ra, exc, ebh = t_cfgs[tname]
-            mt = _eval_stream_ranked(panels, test_t, test_idxs, rt, mu, ms, up, cp, mw, ra, True, True, exit_net, exc, ebh, 1.0)
-            rts, mus, mss, ups, cps, mws, ras, excs, ebhs = s_cfgs[tname]
-            ms_r = _eval_stream_ranked(panels, test_s, test_idxs, rts, mus, mss, ups, cps, mws, ras, True, True, exit_net, excs, ebhs, 1.0)
-            print(f"  [FOLD {test_yr} {tname:12s}] Teacher45M: {mt['net_r_2x']:+7.2f}R (1x={mt['net_r_1x']:+7.2f}R, {mt['trades']:4d}t, AvgRR={mt['avg_rr_2x']}) | EdgeXL2.5M: {ms_r['net_r_2x']:+7.2f}R ({ms_r['trades']:4d}t, AvgRR={ms_r['avg_rr_2x']}) | {time.time()-ft0:.1f}s", flush=True)
+            rt, mu, ms, up, cp, mw, ra, ucc, exc, ebh = t_cfgs[tname]
+            mt = _eval_stream_ranked(panels, test_t, test_idxs, rt, mu, ms, up, cp, mw, ra, True, ucc, exit_net, exc, ebh, 1.0)
+            rts, mus, mss, ups, cps, mws, ras, uccs, excs, ebhs = s_cfgs[tname]
+            ms_r = _eval_stream_ranked(panels, test_s, test_idxs, rts, mus, mss, ups, cps, mws, ras, True, uccs, exit_net, excs, ebhs, 1.0)
+            print(f"  [FOLD {test_yr} {tname:12s}] Teacher33M: {mt['net_r_2x']:+7.2f}R (1x={mt['net_r_1x']:+7.2f}R, {mt['trades']:4d}t, AvgRR={mt['avg_rr_2x']}) | EdgeXL2.5M: {ms_r['net_r_2x']:+7.2f}R ({ms_r['trades']:4d}t, AvgRR={ms_r['avg_rr_2x']}) | {time.time()-ft0:.1f}s", flush=True)
 
         if test_yr == 2026: final_prod_artifacts = (teacher, student, exit_net, s_cfgs)
         else: del teacher, student
@@ -1708,7 +1792,6 @@ def run_wave10() -> None:
 
     def _run_6yr_continuous(stream_by_yr: dict, tier_name: str, mode: str) -> dict[str, Any]:
         use_gate = mode != "static_ungated"
-        use_cluster = mode in ("dynamic_exit_v3", "wave10_full_dual_loop")
         use_exit = mode in ("dynamic_exit_v3", "wave10_full_dual_loop")
         use_learner = mode == "wave10_full_dual_loop"
         rank_gate = CausalRollingRankGate(window=1200)
@@ -1718,7 +1801,8 @@ def run_wave10() -> None:
         for yr in years_eval:
             if yr not in stream_by_yr: continue
             sc_map, idxs_map, exit_net, cfgs = stream_by_yr[yr]
-            rank_thr, min_u, max_spr, unc_p, cvar_p, mfe_w, req_ag, ex_cfg, eb_hurdles = cfgs[tier_name]
+            rank_thr, min_u, max_spr, unc_p, cvar_p, mfe_w, req_ag, use_cc, ex_cfg, eb_hurdles = cfgs[tier_name]
+            use_cluster = use_exit and use_cc
             events = [(int(panels[sym]["ts"][br]), sym, int(br), lk) for sym, idxs in idxs_map.items() for lk, br in enumerate(idxs)]
             events.sort(key=lambda e: e[0])
             for ts_now, sym, bar_rel, lk in events:
@@ -1742,14 +1826,15 @@ def run_wave10() -> None:
                 fp8 = x72[[0, 2, 7, 8, 11, 13, 14, 16]].astype(np.float32)
                 if use_learner:
                     qb, qs = dory_learner_veto_adjust(qb, qs, graph.retrieve_context(sym, sess, vol_b, fp8, ts_now))
-                best_u = max(qb, qs); q_rank = rank_gate.push_and_quantile(best_u)
+                best_u = max(qb, qs)
+                q_rank = rank_gate.push_and_quantile(best_u) if rank_thr > 0.0 else 1.0
                 if ts_now < open_until.get(sym, -1): continue
                 if use_cluster:
-                    if sum(1 for t_ex in open_until.values() if t_ex > ts_now) >= 5: continue
+                    if sum(1 for t_ex in open_until.values() if t_ex > ts_now) >= 8: continue
                     cl = CLUSTER_MAP.get(sym, "OTHER")
-                    if sum(1 for s_k, t_ex in open_until.items() if t_ex > ts_now and CLUSTER_MAP.get(s_k, "OTHER") == cl) >= 2: continue
-                eff_rank_thr = min(0.995, rank_thr + (graph.causal_rank_boost() if use_learner else 0.0))
-                thr_sym = min_u + (eb_hurdles.get(sym, 0.0) if use_cluster else 0.0)
+                    if sum(1 for s_k, t_ex in open_until.items() if t_ex > ts_now and CLUSTER_MAP.get(s_k, "OTHER") == cl) >= 3: continue
+                eff_rank_thr = min(0.995, rank_thr + (graph.causal_rank_boost() if (use_learner and rank_thr > 0.0) else 0.0))
+                thr_sym = (min_u + (eb_hurdles.get(sym, 0.0) if use_exit else 0.0)) if min_u > -100.0 else -999.0
                 if q_rank < eff_rank_thr or best_u < thr_sym: continue
                 side = 1 if qb > qs + 0.02 else (-1 if qs > qb + 0.02 else 0)
                 if side == 0: continue
@@ -1760,14 +1845,14 @@ def run_wave10() -> None:
         return score_trades(np.array(r1_l, dtype=np.float64), np.array(r2_l, dtype=np.float64), np.array(yr_l, dtype=np.int32), np.array(ts_l, dtype=np.int64), span_years=span_yrs, syms=sym_l, sessions=sess_l)
 
     teacher_res, student_res = {}, {}
-    print("\n=== WAVE 10 XL STRICT 6-YEAR UNSEEN WALK-FORWARD RESULTS (2021-2026) ===", flush=True)
+    print("\n=== WAVE 10b XL STRICT 6-YEAR UNSEEN WALK-FORWARD RESULTS (2021-2026) ===", flush=True)
     for tname in tiers:
         teacher_res[tname] = {}; student_res[tname] = {}
         for mode in ("static_ungated", "static_gated", "dynamic_exit_v3", "wave10_full_dual_loop"):
             rt = _run_6yr_continuous(teacher_stream_by_yr, tname, mode)
             rs = _run_6yr_continuous(student_stream_by_yr, tname, mode)
             teacher_res[tname][mode] = rt; student_res[tname][mode] = rs
-            print(f"  [TEACHER45M {tname:15s} | {mode:21s}] 1x={rt['net_r_1x']:+8.2f}R | 2x={rt['net_r_2x']:+8.2f}R | {rt['trades']:5d}t ({rt['trades_per_year']:6.1f}/yr) | AvgRR={rt['avg_rr_2x']} | E[R]={rt['avg_r_per_trade_2x']:+.4f} | MaxDD={rt['max_dd_2x_r']:6.2f}R | Sh={rt['sharpe_daily_2x']:+.2f} | Yrs={rt['pos_years_2x']}/6", flush=True)
+            print(f"  [TEACHER33M {tname:15s} | {mode:21s}] 1x={rt['net_r_1x']:+8.2f}R | 2x={rt['net_r_2x']:+8.2f}R | {rt['trades']:5d}t ({rt['trades_per_year']:6.1f}/yr) | AvgRR={rt['avg_rr_2x']} | E[R]={rt['avg_r_per_trade_2x']:+.4f} | MaxDD={rt['max_dd_2x_r']:6.2f}R | Sh={rt['sharpe_daily_2x']:+.2f} | Yrs={rt['pos_years_2x']}/6", flush=True)
             if mode in ("dynamic_exit_v3", "wave10_full_dual_loop"):
                 print(f"  [EDGEXL2.5M {tname:15s} | {mode:21s}] 1x={rs['net_r_1x']:+8.2f}R | 2x={rs['net_r_2x']:+8.2f}R | {rs['trades']:5d}t ({rs['trades_per_year']:6.1f}/yr) | AvgRR={rs['avg_rr_2x']} | E[R]={rs['avg_r_per_trade_2x']:+.4f} | MaxDD={rs['max_dd_2x_r']:6.2f}R | Sh={rs['sharpe_daily_2x']:+.2f} | Yrs={rs['pos_years_2x']}/6", flush=True)
 
@@ -1778,15 +1863,15 @@ def run_wave10() -> None:
             tn: {
                 "edge_thr": round(float(prod_cfgs[tn][1]), 4), "rolling_rank_thr": round(float(prod_cfgs[tn][0]), 4),
                 "max_2x_spr_r": round(float(prod_cfgs[tn][2]), 4), "cvar_pen": round(float(prod_cfgs[tn][4]), 4),
-                "mfe_w": round(float(prod_cfgs[tn][5]), 4), "max_spread_spike": 2.25, "market_eb_hurdles": prod_cfgs[tn][8],
+                "mfe_w": round(float(prod_cfgs[tn][5]), 4), "max_spread_spike": 2.25, "market_eb_hurdles": prod_cfgs[tn][9],
             } for tn in prod_cfgs
         }
-        export_info = export_wave10_artifacts(prod_teacher, prod_student, prod_exit_net, prod_cfgs["hft_active"][7], op_json, {
+        export_info = export_wave10_artifacts(prod_teacher, prod_student, prod_exit_net, prod_cfgs["hft_active"][8], op_json, {
             "hft_active_edgexl_2x": student_res["hft_active"]["wave10_full_dual_loop"],
             "active_swing_edgexl_2x": student_res["active_swing"]["wave10_full_dual_loop"],
-            "hft_active_teacher45m_2x": teacher_res["hft_active"]["wave10_full_dual_loop"],
+            "hft_active_teacher33m_2x": teacher_res["hft_active"]["wave10_full_dual_loop"],
         })
-        print(f"\nExported Wave 10 XL Teacher (~45M) + Model-Souped Pure-Rust EdgeXL (2.47M) + Open Formats: {export_info}", flush=True)
+        print(f"\nExported Wave 10b XL Teacher (33.3M) + Model-Souped Pure-Rust EdgeXL (2.47M) + Open Formats: {export_info}", flush=True)
 
     report = {
         "wave": "Wave 10 XL — ~45M Sparse-MoE FT-Hyena-Dory + Multi-Horizon Clean-Path + Multi-Family GBDT + Epistemic Gate + Drawdown-Aware Learner-1 v2 + Model-Souped 2.47M Pure-Rust EdgeXL",

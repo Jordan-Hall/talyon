@@ -100,10 +100,6 @@ enum EdgeAiRequest {
         #[serde(default)]
         m15_bars: Option<Vec<Bar>>,
         #[serde(default)]
-        h4_bars: Option<Vec<Bar>>,
-        #[serde(default)]
-        d1_bars: Option<Vec<Bar>>,
-        #[serde(default)]
         peer1_bars: Option<Vec<Bar>>,
         #[serde(default = "default_peer_sign")]
         peer1_sign: f64,
@@ -496,8 +492,6 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             tier,
             bars,
             m15_bars,
-            h4_bars: _,
-            d1_bars: _,
             peer1_bars,
             peer1_sign,
             peer2_bars,
