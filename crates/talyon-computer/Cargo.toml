@@ -6,7 +6,8 @@ description = "talyon workspace: companion device bridge for local AI tools"
 license-file.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-publish = false
+keywords.workspace = true
+categories.workspace = true
 
 [dependencies]
 futures = "0.3"

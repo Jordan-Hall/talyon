@@ -25,7 +25,11 @@ use talyon_core::nexus_router::{
     NexusRouterWeights, RouterContext, SpecialistPool, verified_zero_shot_peer,
 };
 use talyon_core::nexus_v9::NexusV9EdgeModel;
-use talyon_core::size_guard;
+use talyon_core::non_decision_ai::{
+    CompactMlpModel, ExecCostInput, MacroRegimeInput, TailRiskInput, TiltGuardInput,
+    evaluate_exec_cost, evaluate_macro_regime, evaluate_tail_risk, evaluate_tilt_guard,
+    score_news_pulse,
+};
 
 use super::me::fetch_bars_for_ai;
 use super::{ApiError, ApiResult, Caller, State};
@@ -552,6 +556,7 @@ struct HubEdgeBundle {
     router: NexusRouterWeights,
     v9_intraday: Option<NexusV9EdgeModel>,
     v9_daily: Option<NexusV9EdgeModel>,
+    aux: HashMap<String, CompactMlpModel>,
     markets: HashMap<String, PerMarketModel>,
 }
 
@@ -613,6 +618,27 @@ fn load_hub_edge_bundle(dir: &Path) -> HubEdgeBundle {
     let v9_daily = read_model_file(dir, daily_url, "nexus_v92_daily.json")
         .and_then(|s| NexusV9EdgeModel::from_json_str(&s).ok());
 
+    let mut aux = HashMap::new();
+    for kind in [
+        "macro_regime",
+        "tilt_guard",
+        "tail_risk",
+        "exec_cost",
+        "news_pulse",
+    ] {
+        let fallback = format!("{kind}.json");
+        let url = manifest_val
+            .get("non_decision_ai")
+            .and_then(|o| o.get(kind))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if let Some(m) = read_model_file(dir, url, &fallback)
+            .and_then(|s| serde_json::from_str::<CompactMlpModel>(&s).ok())
+        {
+            aux.insert(kind.to_string(), m);
+        }
+    }
+
     let mut markets = HashMap::new();
     for sub in ["markets", "futures"] {
         if let Ok(entries) = std::fs::read_dir(dir.join(sub)) {
@@ -636,6 +662,7 @@ fn load_hub_edge_bundle(dir: &Path) -> HubEdgeBundle {
         router,
         v9_intraday,
         v9_daily,
+        aux,
         markets,
     }
 }
@@ -678,6 +705,8 @@ pub struct RouteReq {
     pub risk_pct: Option<f64>,
     #[serde(default)]
     pub discipline: Option<DisciplineConfig>,
+    #[serde(default)]
+    pub tilt_input: Option<TiltGuardInput>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -726,7 +755,9 @@ fn compute_margin_guard(
     free_margin: Option<f64>,
     used_margin: Option<f64>,
     requested_risk_pct: f64,
-    after_losses: f64,
+    tilt_size_mult: f64,
+    macro_heat_mult: f64,
+    tail_heat_scale: f64,
 ) -> MarginGuardStatus {
     let eq = equity.filter(|v| v.is_finite() && *v > 0.0);
     let fm = free_margin.filter(|v| v.is_finite() && *v >= 0.0);
@@ -744,15 +775,15 @@ fn compute_margin_guard(
         Some(e) if e < 5_000.0 => 0.75,
         _ => 1.0,
     };
-    let mult = (after_losses * size_guard::CAUTION).clamp(0.15, 1.25);
+    let mult = (tilt_size_mult * macro_heat_mult * tail_heat_scale).clamp(0.15, 1.25);
     let max_safe_risk_pct = ((base_cap * mult) * 100.0).round() / 100.0;
 
-    if after_losses <= 0.0 {
+    if tilt_size_mult <= 0.0 {
         return MarginGuardStatus {
             status: "BLOCKED",
             headroom_pct: headroom_pct.map(|hr| (hr * 10.0).round() / 10.0),
             max_safe_risk_pct: 0.0,
-            note: "You have had several losses. Take a break before any new trade.".into(),
+            note: "Recent losses look like revenge trading. Take a break before any new trade.".into(),
         };
     }
     if let Some(hr) = headroom_pct {
@@ -855,8 +886,28 @@ pub async fn route(
         ..RouterContext::default()
     };
 
-    // Losses in a row and the day's loss, when the person has said.
-    let after_losses = size_guard::after_losses(cfg.current_consecutive_losses.max(0) as u32, cfg.current_daily_loss_pct);
+    let hour_utc = (((now_ms / 1000).rem_euclid(86_400)) as f64) / 3600.0;
+    let headline = req
+        .headline
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            looks_like_headline(prompt).then_some(prompt)
+        });
+
+    // Nothing about the person's own trades was sent, so their state is not known.
+    let tilt_known = req.tilt_input.is_some() || req.discipline.is_some();
+    let tilt_input = req.tilt_input.clone().unwrap_or(TiltGuardInput {
+        loss_streak: cfg.current_consecutive_losses.max(0) as u32,
+        mins_since_last_loss: if cfg.current_consecutive_losses > 0 { 15.0 } else { 180.0 },
+        lot_escalation_ratio: 1.0,
+        sl_widened_count: 0,
+        trades_last_2h: 1,
+        daily_dd_pct: cfg.current_daily_loss_pct.max(0.0),
+        off_session: hour_utc >= 21.5 && hour_utc <= 22.5,
+        recent_wr_10: 0.5,
+    });
 
     let closed = closed_bars(&bars, tf, now_ms);
     let (ranges, missing) = ranges_here(&hub, &sym, now_ms).await;
@@ -883,13 +934,64 @@ pub async fn route(
                 .ok()
         });
 
+        let spread_to_atr = v9_dec
+            .as_ref()
+            .map(|d| d.spr_atr)
+            .unwrap_or(classic.spread_r.clamp(0.0, 2.0));
+        // No live VIX, yields or jobs data reach the hub: these are ordinary values that keep
+        // the risk cap steady. They describe no real day, so they are never shown as a reading.
+        let macro_out = evaluate_macro_regime(
+            bundle.aux.get("macro_regime"),
+            &MacroRegimeInput {
+                vix_level: 17.0,
+                vix_z60: 0.0,
+                vix_chg5: 0.0,
+                yield_curve_10y2y: 0.25,
+                dgs10_chg20: 0.0,
+                dgs2_chg20: 0.0,
+                fed_minus_10y: 0.1,
+                unemp_chg60: 0.0,
+            },
+        );
+        let tilt_out = evaluate_tilt_guard(bundle.aux.get("tilt_guard"), &tilt_input);
+        let tail_out = evaluate_tail_risk(
+            bundle.aux.get("tail_risk"),
+            &TailRiskInput {
+                rv5: 0.14,
+                rv20: 0.15,
+                rv60: 0.15,
+                corr_spy_qqq: 0.85,
+                corr_spy_gld: 0.05,
+                vix_level: 17.0,
+                vix_chg5: 0.0,
+                yield_curve_10y2y: 0.25,
+                // The S&P 500's fall from its 20-day high, not the person's own loss.
+                dd20_pct: 0.0,
+            },
+        );
+        let exec_out = evaluate_exec_cost(
+            bundle.aux.get("exec_cost"),
+            &ExecCostInput {
+                hour_utc,
+                spread_to_atr,
+                bar_range_z: 0.0,
+                vol_z: 0.0,
+                tick_rate_z: ORDINARY_RATIO,
+                spread_z: ORDINARY_RATIO,
+                h1_range_z: 0.0,
+            },
+        );
+        let news_out = headline.map(|h| score_news_pulse(bundle.aux.get("news_pulse"), h));
+
         let requested_risk = req.risk_pct.unwrap_or(cfg.risk_per_trade_pct).clamp(0.05, 5.0);
         let margin_guard = compute_margin_guard(
             req.account_equity,
             req.free_margin,
             req.used_margin,
             requested_risk,
-            after_losses,
+            tilt_out.size_cap_mult,
+            macro_out.heat_multiplier,
+            tail_out.portfolio_heat_scale,
         );
 
         // The daily model speaks for a market whose own model is tested, on other candles.
@@ -1044,6 +1146,19 @@ pub async fn route(
                 fmt_px(c.last_close), fmt_px(c.ema20), fmt_px(c.atr14), fmt_px(c.swing_low_20), fmt_px(c.swing_high_20)
             ));
         }
+        bullets.push(format!(
+            "Guards: Tilt {} · Exec {} · Macro and Tail not checked (no live data)",
+            if tilt_known { tilt_out.level.as_str() } else { "not checked" },
+            if spread_price.is_some() { exec_out.style.as_str() } else { "not checked" }
+        ));
+        if let Some(ref np) = news_out {
+            bullets.push(format!(
+                "NewsPulse: {} (vol shock {:.0}%, half-life {:.1}h)",
+                np.sentiment,
+                np.vol_shock_prob * 100.0,
+                np.half_life_hours
+            ));
+        }
         if let Some(ref n) = news_note {
             bullets.push(format!("News hold active: {n}"));
         }
@@ -1087,8 +1202,13 @@ pub async fn route(
             "news_held": news_held,
             "news_note": news_note,
             "margin_guard": margin_guard,
-            // Apps from before 1.3.8 look for these; the models are gone.
-            "non_decision": { "macro_regime": Value::Null, "tilt_guard": Value::Null, "tail_risk": Value::Null, "exec_cost": Value::Null, "news_pulse": Value::Null },
+            "non_decision": {
+                "macro_regime": Value::Null,
+                "tilt_guard": tilt_known.then_some(&tilt_out),
+                "tail_risk": Value::Null,
+                "exec_cost": spread_price.map(|_| &exec_out),
+                "news_pulse": news_out,
+            },
             "specialists": routed.specialists,
             "explanation": explanation,
             "answer": answer,
@@ -1136,6 +1256,18 @@ fn fmt_px(v: f64) -> String {
         let places = (3.0 - v.log10().floor()).clamp(5.0, 15.0) as usize;
         format!("{v:.places$}")
     }
+}
+
+/// A headline carries one of these as a whole word: "strategy" is not "rate".
+fn looks_like_headline(text: &str) -> bool {
+    text.len() >= 24
+        && text.to_ascii_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| {
+            matches!(
+                w,
+                "fed" | "cpi" | "eps" | "fomc" | "guidance" | "tariff" | "tariffs" | "yield" | "yields"
+                    | "inflation" | "rate" | "rates" | "cfo" | "earnings" | "gdp" | "payroll" | "payrolls" | "nfp" | "sec"
+            )
+        })
 }
 
 fn compute_causal_levels(bars: &[talyon_core::model::Bar], fallback_atr: f64) -> Option<CausalLevels> {
@@ -1251,6 +1383,12 @@ mod route_tests {
     }
 
     #[test]
+    fn a_question_with_rate_inside_a_word_is_not_a_headline() {
+        assert!(!looks_like_headline("Which strategy should I use for this market?"));
+        assert!(looks_like_headline("Fed cuts rates by 25 bps as core CPI cools"));
+    }
+
+    #[test]
     fn a_very_small_price_keeps_its_figures() {
         assert_eq!(fmt_px(0.00001234), "0.00001234");
         assert_eq!(fmt_px(0.5), "0.50000");
@@ -1259,7 +1397,7 @@ mod route_tests {
 
     #[test]
     fn a_revenge_trading_lock_allows_no_risk() {
-        let locked = compute_margin_guard(Some(10_000.0), Some(9_500.0), None, 0.5, 0.0);
+        let locked = compute_margin_guard(Some(10_000.0), Some(9_500.0), None, 0.5, 0.0, 1.0, 1.0);
         assert_eq!((locked.status, locked.max_safe_risk_pct), ("BLOCKED", 0.0));
     }
 
@@ -1275,11 +1413,11 @@ mod route_tests {
 
     #[test]
     fn symmetric_margin_guard_blocks_low_headroom_and_caps_small_retail_equity() {
-        let blocked = compute_margin_guard(Some(500.0), Some(120.0), Some(380.0), 0.5, 1.0);
+        let blocked = compute_margin_guard(Some(500.0), Some(120.0), Some(380.0), 0.5, 1.0, 1.0, 1.0);
         assert_eq!(blocked.status, "BLOCKED");
         assert_eq!(blocked.max_safe_risk_pct, 0.0);
 
-        let retail = compute_margin_guard(Some(500.0), Some(450.0), Some(50.0), 0.5, 1.0);
+        let retail = compute_margin_guard(Some(500.0), Some(450.0), Some(50.0), 0.5, 1.0, 1.0, 1.0);
         assert_eq!(retail.status, "PASS");
         assert!(retail.max_safe_risk_pct <= 0.5);
     }

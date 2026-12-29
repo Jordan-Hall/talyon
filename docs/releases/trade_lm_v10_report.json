@@ -1,0 +1,15 @@
+{
+  "version": 10,
+  "device": "cuda",
+  "ctx_len": 320,
+  "master_params": 4581357,
+  "student_params": 2904621,
+  "vocab": 2400,
+  "samples": 390960,
+  "final_loss": 0.1062,
+  "rlvr_verifiable_acc": 1.0,
+  "controller_accuracy": 0.9851,
+  "zero_shot_freeform_acc": 1.0,
+  "size_mb": 4.99,
+  "elapsed_s": 8114.5
+}

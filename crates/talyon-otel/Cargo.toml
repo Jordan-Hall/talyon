@@ -6,7 +6,8 @@ description = "talyon workspace: lightweight W3C OpenTelemetry OTLP/HTTP JSON tr
 license-file.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-publish = false
+keywords.workspace = true
+categories.workspace = true
 
 [dependencies]
 rand = "0.8"

@@ -17,6 +17,7 @@ default = [
     "script",
     "studies",
     "orderflow",
+    "ai",
     "sizing",
     "propguard",
     "alerts",
@@ -32,6 +33,7 @@ pine = ["dep:talyon-pine"]
 script = ["dep:talyon-script"]
 studies = ["dep:talyon-studies"]
 orderflow = ["dep:talyon-orderflow"]
+ai = ["dep:talyon-ai"]
 sizing = ["dep:talyon-sizing"]
 propguard = ["dep:talyon-propguard"]
 alerts = ["dep:talyon-alerts"]
@@ -52,6 +54,7 @@ talyon-pine = { version = "0.1.1", path = "../talyon-pine", optional = true }
 talyon-script = { version = "0.1.1", path = "../talyon-script", optional = true }
 talyon-studies = { version = "0.1.1", path = "../talyon-studies", optional = true }
 talyon-orderflow = { version = "0.1.1", path = "../talyon-orderflow", optional = true }
+talyon-ai = { version = "0.1.1", path = "../talyon-ai", optional = true }
 talyon-sizing = { version = "0.1.1", path = "../talyon-sizing", optional = true }
 talyon-propguard = { version = "0.1.1", path = "../talyon-propguard", optional = true }
 talyon-alerts = { version = "0.1.1", path = "../talyon-alerts", optional = true }

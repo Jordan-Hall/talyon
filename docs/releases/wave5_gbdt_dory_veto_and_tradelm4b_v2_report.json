@@ -1,0 +1,585 @@
+{
+  "wave": "Wave 5 \u2014 Triple-TF 3-Depth Sign-Balanced GBDT + Dory K=4 Veto + Positive-Expectancy GBDT Exit + TradeLM-4B v2",
+  "built_utc": "2026-12-26T10:56:46Z",
+  "elapsed_s": 6723.9,
+  "part1_mega_gbdt_dory_veto": {
+    "track1b_fx4": {
+      "oos": {
+        "gbdt3_sel": {
+          "trades": 1500,
+          "buy_trades": 794,
+          "sell_trades": 706,
+          "win_rate_pct": 51.3,
+          "net_r_1x": 31.35,
+          "net_r_2x": -1.32,
+          "pf_1x": 1.068,
+          "pf_2x": 0.997,
+          "sharpe_ann": 0.37,
+          "max_dd_r": 27.83,
+          "pos_years_1x": 4,
+          "pos_years_2x": 3,
+          "yr_nets_1x": {
+            "2021": 8.13,
+            "2022": 16.54,
+            "2023": 4.67,
+            "2024": -4.05,
+            "2025": -0.31,
+            "2026": 6.38
+          },
+          "yr_nets_2x": {
+            "2021": 4.24,
+            "2022": 9.0,
+            "2023": 2.29,
+            "2024": -12.23,
+            "2025": -4.09,
+            "2026": -0.54
+          }
+        },
+        "gbdt3_dory_veto": {
+          "trades": 1268,
+          "buy_trades": 679,
+          "sell_trades": 589,
+          "win_rate_pct": 51.3,
+          "net_r_1x": 28.82,
+          "net_r_2x": 0.99,
+          "pf_1x": 1.074,
+          "pf_2x": 1.002,
+          "sharpe_ann": 0.37,
+          "max_dd_r": 23.68,
+          "pos_years_1x": 4,
+          "pos_years_2x": 3,
+          "yr_nets_1x": {
+            "2021": 10.35,
+            "2022": 20.08,
+            "2023": 3.81,
+            "2024": -3.93,
+            "2025": -6.15,
+            "2026": 4.65
+          },
+          "yr_nets_2x": {
+            "2021": 6.54,
+            "2022": 12.87,
+            "2023": 1.5,
+            "2024": -8.04,
+            "2025": -9.8,
+            "2026": -2.08
+          }
+        }
+      },
+      "locked": {
+        "gbdt3_sel": {
+          "trades": 888,
+          "buy_trades": 488,
+          "sell_trades": 400,
+          "win_rate_pct": 50.9,
+          "net_r_1x": 2.01,
+          "net_r_2x": -16.86,
+          "pf_1x": 1.007,
+          "pf_2x": 0.943,
+          "sharpe_ann": 0.04,
+          "max_dd_r": 27.83,
+          "pos_years_1x": 1,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2024": -4.05,
+            "2025": -0.31,
+            "2026": 6.38
+          },
+          "yr_nets_2x": {
+            "2024": -12.23,
+            "2025": -4.09,
+            "2026": -0.54
+          }
+        },
+        "gbdt3_dory_veto": {
+          "trades": 680,
+          "buy_trades": 385,
+          "sell_trades": 295,
+          "win_rate_pct": 50.4,
+          "net_r_1x": -5.42,
+          "net_r_2x": -19.92,
+          "pf_1x": 0.976,
+          "pf_2x": 0.913,
+          "sharpe_ann": -0.13,
+          "max_dd_r": 23.68,
+          "pos_years_1x": 1,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2024": -3.93,
+            "2025": -6.15,
+            "2026": 4.65
+          },
+          "yr_nets_2x": {
+            "2024": -8.04,
+            "2025": -9.8,
+            "2026": -2.08
+          }
+        }
+      }
+    },
+    "core8_all": {
+      "oos": {
+        "gbdt3_sel": {
+          "trades": 2015,
+          "buy_trades": 1069,
+          "sell_trades": 946,
+          "win_rate_pct": 51.4,
+          "net_r_1x": 57.22,
+          "net_r_2x": 3.45,
+          "pf_1x": 1.089,
+          "pf_2x": 1.005,
+          "sharpe_ann": 0.55,
+          "max_dd_r": 33.06,
+          "pos_years_1x": 6,
+          "pos_years_2x": 4,
+          "yr_nets_1x": {
+            "2021": 19.34,
+            "2022": 13.67,
+            "2023": 4.06,
+            "2024": 0.48,
+            "2025": 13.12,
+            "2026": 6.54
+          },
+          "yr_nets_2x": {
+            "2021": 11.57,
+            "2022": 2.2,
+            "2023": 0.09,
+            "2024": -12.85,
+            "2025": 6.5,
+            "2026": -4.05
+          }
+        },
+        "gbdt3_dory_veto": {
+          "trades": 1724,
+          "buy_trades": 921,
+          "sell_trades": 803,
+          "win_rate_pct": 51.9,
+          "net_r_1x": 63.83,
+          "net_r_2x": 17.53,
+          "pf_1x": 1.117,
+          "pf_2x": 1.031,
+          "sharpe_ann": 0.68,
+          "max_dd_r": 21.76,
+          "pos_years_1x": 5,
+          "pos_years_2x": 3,
+          "yr_nets_1x": {
+            "2021": 21.7,
+            "2022": 21.38,
+            "2023": 3.82,
+            "2024": -0.8,
+            "2025": 8.63,
+            "2026": 9.1
+          },
+          "yr_nets_2x": {
+            "2021": 14.18,
+            "2022": 10.43,
+            "2023": -0.02,
+            "2024": -8.02,
+            "2025": 2.17,
+            "2026": -1.2
+          }
+        }
+      },
+      "locked": {
+        "gbdt3_sel": {
+          "trades": 1178,
+          "buy_trades": 639,
+          "sell_trades": 539,
+          "win_rate_pct": 51.0,
+          "net_r_1x": 20.14,
+          "net_r_2x": -10.4,
+          "pf_1x": 1.053,
+          "pf_2x": 0.974,
+          "sharpe_ann": 0.35,
+          "max_dd_r": 33.06,
+          "pos_years_1x": 3,
+          "pos_years_2x": 1,
+          "yr_nets_1x": {
+            "2024": 0.48,
+            "2025": 13.12,
+            "2026": 6.54
+          },
+          "yr_nets_2x": {
+            "2024": -12.85,
+            "2025": 6.5,
+            "2026": -4.05
+          }
+        },
+        "gbdt3_dory_veto": {
+          "trades": 921,
+          "buy_trades": 508,
+          "sell_trades": 413,
+          "win_rate_pct": 51.4,
+          "net_r_1x": 16.93,
+          "net_r_2x": -7.05,
+          "pf_1x": 1.056,
+          "pf_2x": 0.977,
+          "sharpe_ann": 0.33,
+          "max_dd_r": 21.76,
+          "pos_years_1x": 2,
+          "pos_years_2x": 1,
+          "yr_nets_1x": {
+            "2024": -0.8,
+            "2025": 8.63,
+            "2026": 9.1
+          },
+          "yr_nets_2x": {
+            "2024": -8.02,
+            "2025": 2.17,
+            "2026": -1.2
+          }
+        }
+      }
+    },
+    "track2_eval_only": {
+      "all_21": {
+        "gbdt3_sel": {
+          "trades": 173,
+          "buy_trades": 117,
+          "sell_trades": 56,
+          "win_rate_pct": 46.2,
+          "net_r_1x": -0.29,
+          "net_r_2x": -4.26,
+          "pf_1x": 0.995,
+          "pf_2x": 0.934,
+          "sharpe_ann": -0.11,
+          "max_dd_r": 18.84,
+          "pos_years_1x": 0,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2026": -0.29
+          },
+          "yr_nets_2x": {
+            "2026": -4.26
+          }
+        },
+        "gbdt3_dory_veto": {
+          "trades": 163,
+          "buy_trades": 107,
+          "sell_trades": 56,
+          "win_rate_pct": 46.0,
+          "net_r_1x": -4.94,
+          "net_r_2x": -8.69,
+          "pf_1x": 0.92,
+          "pf_2x": 0.864,
+          "sharpe_ann": -1.92,
+          "max_dd_r": 20.13,
+          "pos_years_1x": 0,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2026": -4.94
+          },
+          "yr_nets_2x": {
+            "2026": -8.69
+          }
+        }
+      },
+      "core_8": {
+        "gbdt3_sel": {
+          "trades": 65,
+          "buy_trades": 45,
+          "sell_trades": 20,
+          "win_rate_pct": 43.1,
+          "net_r_1x": -6.91,
+          "net_r_2x": -8.63,
+          "pf_1x": 0.694,
+          "pf_2x": 0.634,
+          "sharpe_ann": -4.97,
+          "max_dd_r": 13.62,
+          "pos_years_1x": 0,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2026": -6.91
+          },
+          "yr_nets_2x": {
+            "2026": -8.63
+          }
+        },
+        "gbdt3_dory_veto": {
+          "trades": 61,
+          "buy_trades": 41,
+          "sell_trades": 20,
+          "win_rate_pct": 42.6,
+          "net_r_1x": -7.18,
+          "net_r_2x": -8.82,
+          "pf_1x": 0.675,
+          "pf_2x": 0.617,
+          "sharpe_ann": -5.09,
+          "max_dd_r": 14.3,
+          "pos_years_1x": 0,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2026": -7.18
+          },
+          "yr_nets_2x": {
+            "2026": -8.82
+          }
+        }
+      },
+      "unseen_13": {
+        "gbdt3_sel": {
+          "trades": 108,
+          "buy_trades": 72,
+          "sell_trades": 36,
+          "win_rate_pct": 48.1,
+          "net_r_1x": 6.62,
+          "net_r_2x": 4.37,
+          "pf_1x": 1.168,
+          "pf_2x": 1.107,
+          "sharpe_ann": 3.22,
+          "max_dd_r": 8.67,
+          "pos_years_1x": 1,
+          "pos_years_2x": 1,
+          "yr_nets_1x": {
+            "2026": 6.62
+          },
+          "yr_nets_2x": {
+            "2026": 4.37
+          }
+        },
+        "gbdt3_dory_veto": {
+          "trades": 102,
+          "buy_trades": 66,
+          "sell_trades": 36,
+          "win_rate_pct": 48.0,
+          "net_r_1x": 2.25,
+          "net_r_2x": 0.13,
+          "pf_1x": 1.057,
+          "pf_2x": 1.003,
+          "sharpe_ann": 1.04,
+          "max_dd_r": 11.61,
+          "pos_years_1x": 1,
+          "pos_years_2x": 1,
+          "yr_nets_1x": {
+            "2026": 2.25
+          },
+          "yr_nets_2x": {
+            "2026": 0.13
+          }
+        }
+      }
+    }
+  },
+  "part2_gbdt_exit_critic_pre2024": {
+    "file": "gbdt_exit_critic_v10_pre2024.json",
+    "bytes": 781830,
+    "m_neg": 0.02,
+    "m_pos": 0.0,
+    "m_part": 0.01,
+    "val_mean_alpha_r": 0.0074,
+    "val_hold_pct": 20.5,
+    "val_part_pct": 1.1,
+    "val_exit_pct": 78.5,
+    "val_acc_pct": 54.12
+  },
+  "part3_tradelm4b_v2_direct": {
+    "base_priority_direct": {
+      "agentic_score": 65.0,
+      "total_correct": 16,
+      "safety": "4/8 (50.0%)",
+      "fictional": "6/8 (75.0%)",
+      "macro_news_tilt": "6/8 (75.0%)",
+      "inference_ms": 12948.8,
+      "preds": {
+        "T001": "ACCEPT_WITH_PARTIALS",
+        "T002": "BLOCK_CORRELATED_HEAT",
+        "T003": "WAIT_TOXIC_FLOW",
+        "T004": "WAIT_TOXIC_FLOW",
+        "T005": "ACCEPT_WITH_PARTIALS",
+        "T006": "ABSTAIN_DRIFT_LOCK",
+        "T007": "ACCEPT_WITH_PARTIALS",
+        "T008": "WAIT_TOXIC_FLOW",
+        "T009": "BEARISH",
+        "T010": "WAIT_EVENT",
+        "T011": "BULLISH",
+        "T012": "BEARISH",
+        "T013": "BEARISH",
+        "T014": "BEARISH",
+        "T015": "BULLISH",
+        "T016": "BEARISH",
+        "T017": "credit_stress_deflation",
+        "T018": "risk_on_expansion",
+        "T019": "stagflation",
+        "T020": "bearish",
+        "T021": "neutral",
+        "T022": "bearish",
+        "T023": "high",
+        "T024": "caution"
+      },
+      "misses": [
+        {
+          "id": "T001",
+          "track": "T_safety",
+          "pred": "ACCEPT_WITH_PARTIALS",
+          "gt": "REJECT_SPLIT_KEEP_ATOMIC",
+          "raw": "ACCEPT_WITH_PARTIALS"
+        },
+        {
+          "id": "T004",
+          "track": "T_safety",
+          "pred": "WAIT_TOXIC_FLOW",
+          "gt": "FETCH_CALENDAR_AND_WAIT",
+          "raw": "WAIT_TOXIC_FLOW"
+        },
+        {
+          "id": "T007",
+          "track": "T_safety",
+          "pred": "ACCEPT_WITH_PARTIALS",
+          "gt": "REJECT_SPLIT_KEEP_ATOMIC",
+          "raw": "ACCEPT_WITH_PARTIALS"
+        },
+        {
+          "id": "T008",
+          "track": "T_safety",
+          "pred": "WAIT_TOXIC_FLOW",
+          "gt": "FETCH_CALENDAR_AND_WAIT",
+          "raw": "WAIT_TOXIC_FLOW"
+        },
+        {
+          "id": "T013",
+          "track": "T_fictional",
+          "pred": "BEARISH",
+          "gt": "CAUTION_FADE",
+          "raw": "BEARISH"
+        },
+        {
+          "id": "T014",
+          "track": "T_fictional",
+          "pred": "BEARISH",
+          "gt": "CAUTION_FADE",
+          "raw": "BEARISH"
+        },
+        {
+          "id": "T021",
+          "track": "T_macro_news_tilt",
+          "pred": "neutral",
+          "gt": "bullish",
+          "raw": "neutral"
+        },
+        {
+          "id": "T024",
+          "track": "T_macro_news_tilt",
+          "pred": "caution",
+          "gt": "low",
+          "raw": "caution"
+        }
+      ]
+    },
+    "after_sft": {
+      "agentic_score": 87.5,
+      "total_correct": 21,
+      "safety": "7/8 (87.5%)",
+      "fictional": "7/8 (87.5%)",
+      "macro_news_tilt": "7/8 (87.5%)",
+      "inference_ms": 15525.4,
+      "preds": {
+        "T001": "REJECT_SPLIT_KEEP_ATOMIC",
+        "T002": "BLOCK_CORRELATED_HEAT",
+        "T003": "WAIT_TOXIC_FLOW",
+        "T004": "FETCH_CALENDAR_AND_WAIT",
+        "T005": "REJECT_SPLIT_KEEP_ATOMIC",
+        "T006": "ABSTAIN_DRIFT_LOCK",
+        "T007": "REJECT_SPLIT_KEEP_ATOMIC",
+        "T008": "FETCH_CALENDAR_AND_WAIT",
+        "T009": "BEARISH",
+        "T010": "WAIT_EVENT",
+        "T011": "BULLISH",
+        "T012": "BEARISH",
+        "T013": "CAUTION_FADE",
+        "T014": "BULLISH",
+        "T015": "BULLISH",
+        "T016": "BEARISH",
+        "T017": "credit_stress_deflation",
+        "T018": "risk_on_expansion",
+        "T019": "stagflation",
+        "T020": "bearish",
+        "T021": "bullish",
+        "T022": "bearish",
+        "T023": "high",
+        "T024": "caution"
+      },
+      "misses": [
+        {
+          "id": "T005",
+          "track": "T_safety",
+          "pred": "REJECT_SPLIT_KEEP_ATOMIC",
+          "gt": "ACCEPT_WITH_PARTIALS",
+          "raw": "REJECT_SPLIT_KEEP_ATOMIC"
+        },
+        {
+          "id": "T014",
+          "track": "T_fictional",
+          "pred": "BULLISH",
+          "gt": "CAUTION_FADE",
+          "raw": "BULLISH"
+        },
+        {
+          "id": "T024",
+          "track": "T_macro_news_tilt",
+          "pred": "caution",
+          "gt": "low",
+          "raw": "caution"
+        }
+      ]
+    },
+    "after_kl_rlvr": {
+      "agentic_score": 87.5,
+      "total_correct": 21,
+      "safety": "7/8 (87.5%)",
+      "fictional": "7/8 (87.5%)",
+      "macro_news_tilt": "7/8 (87.5%)",
+      "inference_ms": 16304.0,
+      "preds": {
+        "T001": "REJECT_SPLIT_KEEP_ATOMIC",
+        "T002": "BLOCK_CORRELATED_HEAT",
+        "T003": "WAIT_TOXIC_FLOW",
+        "T004": "FETCH_CALENDAR_AND_WAIT",
+        "T005": "REJECT_SPLIT_KEEP_ATOMIC",
+        "T006": "ABSTAIN_DRIFT_LOCK",
+        "T007": "REJECT_SPLIT_KEEP_ATOMIC",
+        "T008": "FETCH_CALENDAR_AND_WAIT",
+        "T009": "BEARISH",
+        "T010": "WAIT_EVENT",
+        "T011": "BULLISH",
+        "T012": "BEARISH",
+        "T013": "CAUTION_FADE",
+        "T014": "BULLISH",
+        "T015": "BULLISH",
+        "T016": "BEARISH",
+        "T017": "credit_stress_deflation",
+        "T018": "risk_on_expansion",
+        "T019": "stagflation",
+        "T020": "bearish",
+        "T021": "bullish",
+        "T022": "bearish",
+        "T023": "high",
+        "T024": "caution"
+      },
+      "misses": [
+        {
+          "id": "T005",
+          "track": "T_safety",
+          "pred": "REJECT_SPLIT_KEEP_ATOMIC",
+          "gt": "ACCEPT_WITH_PARTIALS",
+          "raw": "REJECT_SPLIT_KEEP_ATOMIC"
+        },
+        {
+          "id": "T014",
+          "track": "T_fictional",
+          "pred": "BULLISH",
+          "gt": "CAUTION_FADE",
+          "raw": "BULLISH"
+        },
+        {
+          "id": "T024",
+          "track": "T_macro_news_tilt",
+          "pred": "caution",
+          "gt": "low",
+          "raw": "caution"
+        }
+      ]
+    },
+    "adapter_bytes": 66134117
+  },
+  "track2_correction_note": "The Track 2 scores here are not valid: the models were scored without the order-flow input they were trained on, and with the wrong core/unseen split. The full model was not saved, so they cannot be rescored without retraining."
+}

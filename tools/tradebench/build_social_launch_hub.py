@@ -204,6 +204,8 @@ Disclaimer: Research benchmark only — trading carries substantial risk of loss
 
 
 def main() -> None:
+    raise SystemExit("The scores written into these posts are from v1.0 and were withdrawn (see tradebench_v1_2_correction.json). "
+                     "Rewrite the copy from the current reports before building it again.")
     cards_html = []
     for p in POSTS:
         escaped = html.escape(p["copy"])

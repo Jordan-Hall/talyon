@@ -1,484 +1,1913 @@
 {
+  "benchmark": "Talyon-TradeBench v1.1 Track 2 (63 Blind Items across 21 Markets: 39 Unseen / 24 Core)",
+  "primary_rank_metric": "all_63_items.net_r_1x",
   "rows": [
     {
       "model": "Baseline: Always SELL",
       "family": "naive_baseline",
+      "all_63_items": {
+        "trades": 63,
+        "buy_n": 0,
+        "sell_n": 63,
+        "invalid": 0,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 16.47,
+        "net_r_1x": 16.47,
+        "net_r_2x": 7.76,
+        "pf": 1.91,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": 1.53,
+          "ci_hi": 31.14,
+          "p_two_sided": 0.036
+        }
+      },
+      "unseen_39_items": {
+        "trades": 39,
+        "buy_n": 0,
+        "sell_n": 39,
+        "invalid": 0,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 9.05,
+        "net_r_1x": 9.05,
+        "net_r_2x": 3.33,
+        "pf": 1.78,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.35,
+          "ci_hi": 20.41,
+          "p_two_sided": 0.1255
+        }
+      },
+      "core_24_items": {
+        "trades": 24,
+        "buy_n": 0,
+        "sell_n": 24,
+        "invalid": 0,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 7.41,
+        "net_r_1x": 7.41,
+        "net_r_2x": 4.43,
+        "pf": 2.15,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.21,
+          "ci_hi": 16.39,
+          "p_two_sided": 0.1245
+        }
+      },
       "all_21": {
         "trades": 63,
         "buy_n": 0,
         "sell_n": 63,
+        "invalid": 0,
         "buy_r_1x": 0.0,
-        "sell_r_1x": 19.94,
-        "net_r_1x": 19.94,
-        "net_r_2x": 14.75,
-        "pf": 2.26,
-        "active_pass": true
+        "sell_r_1x": 16.47,
+        "net_r_1x": 16.47,
+        "net_r_2x": 7.76,
+        "pf": 1.91,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": 1.53,
+          "ci_hi": 31.14,
+          "p_two_sided": 0.036
+        }
       },
       "unseen_13": {
         "trades": 39,
         "buy_n": 0,
         "sell_n": 39,
+        "invalid": 0,
         "buy_r_1x": 0.0,
-        "sell_r_1x": 10.54,
-        "net_r_1x": 10.54,
-        "net_r_2x": 6.34,
-        "pf": 1.98,
-        "active_pass": true
+        "sell_r_1x": 9.05,
+        "net_r_1x": 9.05,
+        "net_r_2x": 3.33,
+        "pf": 1.78,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.35,
+          "ci_hi": 20.41,
+          "p_two_sided": 0.1255
+        }
       },
       "core_8": {
         "trades": 24,
         "buy_n": 0,
         "sell_n": 24,
+        "invalid": 0,
         "buy_r_1x": 0.0,
-        "sell_r_1x": 9.4,
-        "net_r_1x": 9.4,
-        "net_r_2x": 8.41,
-        "pf": 2.87,
-        "active_pass": true
+        "sell_r_1x": 7.41,
+        "net_r_1x": 7.41,
+        "net_r_2x": 4.43,
+        "pf": 2.15,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.21,
+          "ci_hi": 16.39,
+          "p_two_sided": 0.1245
+        }
+      }
+    },
+    {
+      "model": "Anthropic Claude Sonnet 5.5",
+      "family": "cloud_llm",
+      "all_63_items": {
+        "trades": 19,
+        "buy_n": 8,
+        "sell_n": 11,
+        "invalid": 0,
+        "buy_r_1x": -4.18,
+        "sell_r_1x": 5.95,
+        "net_r_1x": 1.78,
+        "net_r_2x": 0.27,
+        "pf": 1.2,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -7.62,
+          "ci_hi": 11.75,
+          "p_two_sided": 0.717
+        }
+      },
+      "unseen_39_items": {
+        "trades": 12,
+        "buy_n": 7,
+        "sell_n": 5,
+        "invalid": 0,
+        "buy_r_1x": -3.18,
+        "sell_r_1x": 1.16,
+        "net_r_1x": -2.02,
+        "net_r_2x": -3.29,
+        "pf": 0.69,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -8.87,
+          "ci_hi": 5.16,
+          "p_two_sided": 0.5695
+        }
+      },
+      "core_24_items": {
+        "trades": 7,
+        "buy_n": 1,
+        "sell_n": 6,
+        "invalid": 0,
+        "buy_r_1x": -1.0,
+        "sell_r_1x": 4.8,
+        "net_r_1x": 3.8,
+        "net_r_2x": 3.56,
+        "pf": 2.61,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.35,
+          "ci_hi": 10.75,
+          "p_two_sided": 0.2635
+        }
+      },
+      "all_21": {
+        "trades": 19,
+        "buy_n": 8,
+        "sell_n": 11,
+        "invalid": 0,
+        "buy_r_1x": -4.18,
+        "sell_r_1x": 5.95,
+        "net_r_1x": 1.78,
+        "net_r_2x": 0.27,
+        "pf": 1.2,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -7.62,
+          "ci_hi": 11.75,
+          "p_two_sided": 0.717
+        }
+      },
+      "unseen_13": {
+        "trades": 12,
+        "buy_n": 7,
+        "sell_n": 5,
+        "invalid": 0,
+        "buy_r_1x": -3.18,
+        "sell_r_1x": 1.16,
+        "net_r_1x": -2.02,
+        "net_r_2x": -3.29,
+        "pf": 0.69,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -8.87,
+          "ci_hi": 5.16,
+          "p_two_sided": 0.5695
+        }
+      },
+      "core_8": {
+        "trades": 7,
+        "buy_n": 1,
+        "sell_n": 6,
+        "invalid": 0,
+        "buy_r_1x": -1.0,
+        "sell_r_1x": 4.8,
+        "net_r_1x": 3.8,
+        "net_r_2x": 3.56,
+        "pf": 2.61,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.35,
+          "ci_hi": 10.75,
+          "p_two_sided": 0.2635
+        }
       }
     },
     {
       "model": "Google Gemini Helium",
       "family": "cloud_llm",
+      "all_63_items": {
+        "trades": 20,
+        "buy_n": 8,
+        "sell_n": 12,
+        "invalid": 0,
+        "buy_r_1x": -1.8,
+        "sell_r_1x": 3.37,
+        "net_r_1x": 1.57,
+        "net_r_2x": -0.2,
+        "pf": 1.22,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.31,
+          "ci_hi": 10.33,
+          "p_two_sided": 0.699
+        }
+      },
+      "unseen_39_items": {
+        "trades": 10,
+        "buy_n": 6,
+        "sell_n": 4,
+        "invalid": 0,
+        "buy_r_1x": -1.63,
+        "sell_r_1x": 0.23,
+        "net_r_1x": -1.4,
+        "net_r_2x": -2.6,
+        "pf": 0.69,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.92,
+          "ci_hi": 4.37,
+          "p_two_sided": 0.622
+        }
+      },
+      "core_24_items": {
+        "trades": 10,
+        "buy_n": 2,
+        "sell_n": 8,
+        "invalid": 0,
+        "buy_r_1x": -0.18,
+        "sell_r_1x": 3.14,
+        "net_r_1x": 2.97,
+        "net_r_2x": 2.39,
+        "pf": 2.12,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.9,
+          "ci_hi": 9.75,
+          "p_two_sided": 0.3495
+        }
+      },
       "all_21": {
         "trades": 20,
         "buy_n": 8,
         "sell_n": 12,
-        "buy_r_1x": -1.5,
-        "sell_r_1x": 3.82,
-        "net_r_1x": 2.32,
-        "net_r_2x": 1.29,
-        "pf": 1.33,
-        "active_pass": true
+        "invalid": 0,
+        "buy_r_1x": -1.8,
+        "sell_r_1x": 3.37,
+        "net_r_1x": 1.57,
+        "net_r_2x": -0.2,
+        "pf": 1.22,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.31,
+          "ci_hi": 10.33,
+          "p_two_sided": 0.699
+        }
       },
       "unseen_13": {
         "trades": 10,
         "buy_n": 6,
         "sell_n": 4,
-        "buy_r_1x": -1.54,
-        "sell_r_1x": 0.56,
-        "net_r_1x": -0.98,
-        "net_r_2x": -1.78,
-        "pf": 0.78,
-        "active_pass": true
+        "invalid": 0,
+        "buy_r_1x": -1.63,
+        "sell_r_1x": 0.23,
+        "net_r_1x": -1.4,
+        "net_r_2x": -2.6,
+        "pf": 0.69,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.92,
+          "ci_hi": 4.37,
+          "p_two_sided": 0.622
+        }
       },
       "core_8": {
         "trades": 10,
         "buy_n": 2,
         "sell_n": 8,
-        "buy_r_1x": 0.04,
-        "sell_r_1x": 3.27,
-        "net_r_1x": 3.31,
-        "net_r_2x": 3.07,
-        "pf": 2.3,
-        "active_pass": true
-      }
-    },
-    {
-      "model": "Baseline: Classical RSI-14 MeanRev",
-      "family": "ta_baseline",
-      "all_21": {
-        "trades": 8,
-        "buy_n": 5,
-        "sell_n": 3,
-        "buy_r_1x": 1.36,
-        "sell_r_1x": -0.1,
-        "net_r_1x": 1.26,
-        "net_r_2x": 0.61,
-        "pf": 1.58,
-        "active_pass": true
-      },
-      "unseen_13": {
-        "trades": 6,
-        "buy_n": 3,
-        "sell_n": 3,
-        "buy_r_1x": 0.37,
-        "sell_r_1x": -0.1,
-        "net_r_1x": 0.27,
-        "net_r_2x": -0.35,
-        "pf": 1.12,
-        "active_pass": true
-      },
-      "core_8": {
-        "trades": 2,
-        "buy_n": 2,
-        "sell_n": 0,
-        "buy_r_1x": 0.98,
-        "sell_r_1x": 0.0,
-        "net_r_1x": 0.98,
-        "net_r_2x": 0.96,
-        "pf": null,
-        "active_pass": false
+        "invalid": 0,
+        "buy_r_1x": -0.18,
+        "sell_r_1x": 3.14,
+        "net_r_1x": 2.97,
+        "net_r_2x": 2.39,
+        "pf": 2.12,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.9,
+          "ci_hi": 9.75,
+          "p_two_sided": 0.3495
+        }
       }
     },
     {
       "model": "Baseline: Classical EMA-20 Trend",
       "family": "ta_baseline",
+      "all_63_items": {
+        "trades": 34,
+        "buy_n": 12,
+        "sell_n": 22,
+        "invalid": 0,
+        "buy_r_1x": -2.89,
+        "sell_r_1x": 4.3,
+        "net_r_1x": 1.41,
+        "net_r_2x": -2.71,
+        "pf": 1.1,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -10.21,
+          "ci_hi": 13.76,
+          "p_two_sided": 0.828
+        }
+      },
+      "unseen_39_items": {
+        "trades": 21,
+        "buy_n": 8,
+        "sell_n": 13,
+        "invalid": 0,
+        "buy_r_1x": -4.17,
+        "sell_r_1x": 1.63,
+        "net_r_1x": -2.54,
+        "net_r_2x": -5.8,
+        "pf": 0.75,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -11.06,
+          "ci_hi": 6.59,
+          "p_two_sided": 0.576
+        }
+      },
+      "core_24_items": {
+        "trades": 13,
+        "buy_n": 4,
+        "sell_n": 9,
+        "invalid": 0,
+        "buy_r_1x": 1.28,
+        "sell_r_1x": 2.67,
+        "net_r_1x": 3.95,
+        "net_r_2x": 3.09,
+        "pf": 1.9,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -3.16,
+          "ci_hi": 11.59,
+          "p_two_sided": 0.3225
+        }
+      },
       "all_21": {
         "trades": 34,
         "buy_n": 12,
         "sell_n": 22,
-        "buy_r_1x": -2.87,
-        "sell_r_1x": 5.44,
-        "net_r_1x": 2.57,
-        "net_r_2x": -0.36,
-        "pf": 1.18,
-        "active_pass": true
+        "invalid": 0,
+        "buy_r_1x": -2.89,
+        "sell_r_1x": 4.3,
+        "net_r_1x": 1.41,
+        "net_r_2x": -2.71,
+        "pf": 1.1,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -10.21,
+          "ci_hi": 13.76,
+          "p_two_sided": 0.828
+        }
       },
       "unseen_13": {
         "trades": 21,
         "buy_n": 8,
         "sell_n": 13,
+        "invalid": 0,
         "buy_r_1x": -4.17,
-        "sell_r_1x": 2.48,
-        "net_r_1x": -1.68,
-        "net_r_2x": -4.06,
-        "pf": 0.83,
-        "active_pass": true
+        "sell_r_1x": 1.63,
+        "net_r_1x": -2.54,
+        "net_r_2x": -5.8,
+        "pf": 0.75,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -11.06,
+          "ci_hi": 6.59,
+          "p_two_sided": 0.576
+        }
       },
       "core_8": {
         "trades": 13,
         "buy_n": 4,
         "sell_n": 9,
-        "buy_r_1x": 1.29,
-        "sell_r_1x": 2.96,
-        "net_r_1x": 4.25,
-        "net_r_2x": 3.69,
-        "pf": 1.97,
-        "active_pass": true
+        "invalid": 0,
+        "buy_r_1x": 1.28,
+        "sell_r_1x": 2.67,
+        "net_r_1x": 3.95,
+        "net_r_2x": 3.09,
+        "pf": 1.9,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -3.16,
+          "ci_hi": 11.59,
+          "p_two_sided": 0.3225
+        }
       }
     },
     {
-      "model": "Google Orchestrator Neon",
-      "family": "cloud_llm",
+      "model": "Baseline: Classical RSI-14 MeanRev",
+      "family": "ta_baseline",
+      "all_63_items": {
+        "trades": 8,
+        "buy_n": 5,
+        "sell_n": 3,
+        "invalid": 0,
+        "buy_r_1x": 1.35,
+        "sell_r_1x": -0.1,
+        "net_r_1x": 1.24,
+        "net_r_2x": 0.6,
+        "pf": 1.57,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -3.04,
+          "ci_hi": 5.95,
+          "p_two_sided": 0.596
+        }
+      },
+      "unseen_39_items": {
+        "trades": 6,
+        "buy_n": 3,
+        "sell_n": 3,
+        "invalid": 0,
+        "buy_r_1x": 0.36,
+        "sell_r_1x": -0.1,
+        "net_r_1x": 0.26,
+        "net_r_2x": -0.36,
+        "pf": 1.12,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -3.93,
+          "ci_hi": 4.6,
+          "p_two_sided": 0.888
+        }
+      },
+      "core_24_items": {
+        "trades": 2,
+        "buy_n": 2,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": 0.98,
+        "sell_r_1x": 0.0,
+        "net_r_1x": 0.98,
+        "net_r_2x": 0.96,
+        "pf": 99.0,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": 0.0,
+          "ci_hi": 2.47,
+          "p_two_sided": 0.2175
+        }
+      },
       "all_21": {
-        "trades": 20,
-        "buy_n": 9,
-        "sell_n": 11,
-        "buy_r_1x": -1.14,
-        "sell_r_1x": 1.58,
-        "net_r_1x": 0.43,
-        "net_r_2x": -0.43,
-        "pf": 1.07,
-        "active_pass": true
+        "trades": 8,
+        "buy_n": 5,
+        "sell_n": 3,
+        "invalid": 0,
+        "buy_r_1x": 1.35,
+        "sell_r_1x": -0.1,
+        "net_r_1x": 1.24,
+        "net_r_2x": 0.6,
+        "pf": 1.57,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -3.04,
+          "ci_hi": 5.95,
+          "p_two_sided": 0.596
+        }
       },
       "unseen_13": {
-        "trades": 11,
-        "buy_n": 7,
-        "sell_n": 4,
-        "buy_r_1x": -1.18,
-        "sell_r_1x": 0.56,
-        "net_r_1x": -0.62,
-        "net_r_2x": -1.25,
-        "pf": 0.85,
-        "active_pass": true
+        "trades": 6,
+        "buy_n": 3,
+        "sell_n": 3,
+        "invalid": 0,
+        "buy_r_1x": 0.36,
+        "sell_r_1x": -0.1,
+        "net_r_1x": 0.26,
+        "net_r_2x": -0.36,
+        "pf": 1.12,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -3.93,
+          "ci_hi": 4.6,
+          "p_two_sided": 0.888
+        }
+      },
+      "core_8": {
+        "trades": 2,
+        "buy_n": 2,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": 0.98,
+        "sell_r_1x": 0.0,
+        "net_r_1x": 0.98,
+        "net_r_2x": 0.96,
+        "pf": 99.0,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": 0.0,
+          "ci_hi": 2.47,
+          "p_two_sided": 0.2175
+        }
+      }
+    },
+    {
+      "model": "Anthropic Claude Opus 5.6",
+      "family": "cloud_llm",
+      "all_63_items": {
+        "trades": 28,
+        "buy_n": 15,
+        "sell_n": 13,
+        "invalid": 0,
+        "buy_r_1x": -2.02,
+        "sell_r_1x": 2.92,
+        "net_r_1x": 0.9,
+        "net_r_2x": -1.47,
+        "pf": 1.08,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -9.25,
+          "ci_hi": 11.36,
+          "p_two_sided": 0.866
+        }
+      },
+      "unseen_39_items": {
+        "trades": 15,
+        "buy_n": 10,
+        "sell_n": 5,
+        "invalid": 0,
+        "buy_r_1x": -4.13,
+        "sell_r_1x": 1.16,
+        "net_r_1x": -2.97,
+        "net_r_2x": -4.49,
+        "pf": 0.63,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -10.18,
+          "ci_hi": 4.75,
+          "p_two_sided": 0.4185
+        }
+      },
+      "core_24_items": {
+        "trades": 13,
+        "buy_n": 5,
+        "sell_n": 8,
+        "invalid": 0,
+        "buy_r_1x": 2.11,
+        "sell_r_1x": 1.77,
+        "net_r_1x": 3.88,
+        "net_r_2x": 3.02,
+        "pf": 2.06,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.86,
+          "ci_hi": 11.3,
+          "p_two_sided": 0.291
+        }
+      },
+      "all_21": {
+        "trades": 28,
+        "buy_n": 15,
+        "sell_n": 13,
+        "invalid": 0,
+        "buy_r_1x": -2.02,
+        "sell_r_1x": 2.92,
+        "net_r_1x": 0.9,
+        "net_r_2x": -1.47,
+        "pf": 1.08,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -9.25,
+          "ci_hi": 11.36,
+          "p_two_sided": 0.866
+        }
+      },
+      "unseen_13": {
+        "trades": 15,
+        "buy_n": 10,
+        "sell_n": 5,
+        "invalid": 0,
+        "buy_r_1x": -4.13,
+        "sell_r_1x": 1.16,
+        "net_r_1x": -2.97,
+        "net_r_2x": -4.49,
+        "pf": 0.63,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -10.18,
+          "ci_hi": 4.75,
+          "p_two_sided": 0.4185
+        }
+      },
+      "core_8": {
+        "trades": 13,
+        "buy_n": 5,
+        "sell_n": 8,
+        "invalid": 0,
+        "buy_r_1x": 2.11,
+        "sell_r_1x": 1.77,
+        "net_r_1x": 3.88,
+        "net_r_2x": 3.02,
+        "pf": 2.06,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.86,
+          "ci_hi": 11.3,
+          "p_two_sided": 0.291
+        }
+      }
+    },
+    {
+      "model": "Talyon Standalone Edge v9.2 (Blind Pack, thr=0.36)",
+      "family": "talyon_edge",
+      "all_63_items": {
+        "trades": 3,
+        "buy_n": 3,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": 0.88,
+        "sell_r_1x": 0.0,
+        "net_r_1x": 0.88,
+        "net_r_2x": 0.59,
+        "pf": 1.79,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.6,
+          "ci_hi": 4.96,
+          "p_two_sided": 0.671
+        }
+      },
+      "unseen_39_items": {
+        "trades": 2,
+        "buy_n": 2,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": -0.61,
+        "sell_r_1x": 0.0,
+        "net_r_1x": -0.61,
+        "net_r_2x": -0.81,
+        "pf": 0.45,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -3.34,
+          "ci_hi": 1.52,
+          "p_two_sided": 0.615
+        }
+      },
+      "core_24_items": {
+        "trades": 1,
+        "buy_n": 1,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": 1.48,
+        "sell_r_1x": 0.0,
+        "net_r_1x": 1.48,
+        "net_r_2x": 1.4,
+        "pf": 99.0,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": 0.0,
+          "ci_hi": 4.45,
+          "p_two_sided": 0.5725
+        }
+      },
+      "all_21": {
+        "trades": 3,
+        "buy_n": 3,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": 0.88,
+        "sell_r_1x": 0.0,
+        "net_r_1x": 0.88,
+        "net_r_2x": 0.59,
+        "pf": 1.79,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.6,
+          "ci_hi": 4.96,
+          "p_two_sided": 0.671
+        }
+      },
+      "unseen_13": {
+        "trades": 2,
+        "buy_n": 2,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": -0.61,
+        "sell_r_1x": 0.0,
+        "net_r_1x": -0.61,
+        "net_r_2x": -0.81,
+        "pf": 0.45,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -3.34,
+          "ci_hi": 1.52,
+          "p_two_sided": 0.615
+        }
+      },
+      "core_8": {
+        "trades": 1,
+        "buy_n": 1,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": 1.48,
+        "sell_r_1x": 0.0,
+        "net_r_1x": 1.48,
+        "net_r_2x": 1.4,
+        "pf": 99.0,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": 0.0,
+          "ci_hi": 4.45,
+          "p_two_sided": 0.5725
+        }
+      }
+    },
+    {
+      "model": "Anthropic Claude Haiku 5.5",
+      "family": "cloud_llm",
+      "all_63_items": {
+        "trades": 24,
+        "buy_n": 12,
+        "sell_n": 12,
+        "invalid": 0,
+        "buy_r_1x": -1.27,
+        "sell_r_1x": 1.42,
+        "net_r_1x": 0.15,
+        "net_r_2x": -1.85,
+        "pf": 1.02,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -8.89,
+          "ci_hi": 9.46,
+          "p_two_sided": 0.9765
+        }
+      },
+      "unseen_39_items": {
+        "trades": 15,
+        "buy_n": 10,
+        "sell_n": 5,
+        "invalid": 0,
+        "buy_r_1x": -3.17,
+        "sell_r_1x": 1.16,
+        "net_r_1x": -2.01,
+        "net_r_2x": -3.44,
+        "pf": 0.72,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -9.19,
+          "ci_hi": 5.91,
+          "p_two_sided": 0.583
+        }
+      },
+      "core_24_items": {
+        "trades": 9,
+        "buy_n": 2,
+        "sell_n": 7,
+        "invalid": 0,
+        "buy_r_1x": 1.9,
+        "sell_r_1x": 0.27,
+        "net_r_1x": 2.16,
+        "net_r_2x": 1.6,
+        "pf": 1.91,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.94,
+          "ci_hi": 8.17,
+          "p_two_sided": 0.45
+        }
+      },
+      "all_21": {
+        "trades": 24,
+        "buy_n": 12,
+        "sell_n": 12,
+        "invalid": 0,
+        "buy_r_1x": -1.27,
+        "sell_r_1x": 1.42,
+        "net_r_1x": 0.15,
+        "net_r_2x": -1.85,
+        "pf": 1.02,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -8.89,
+          "ci_hi": 9.46,
+          "p_two_sided": 0.9765
+        }
+      },
+      "unseen_13": {
+        "trades": 15,
+        "buy_n": 10,
+        "sell_n": 5,
+        "invalid": 0,
+        "buy_r_1x": -3.17,
+        "sell_r_1x": 1.16,
+        "net_r_1x": -2.01,
+        "net_r_2x": -3.44,
+        "pf": 0.72,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -9.19,
+          "ci_hi": 5.91,
+          "p_two_sided": 0.583
+        }
       },
       "core_8": {
         "trades": 9,
         "buy_n": 2,
         "sell_n": 7,
-        "buy_r_1x": 0.04,
-        "sell_r_1x": 1.02,
-        "net_r_1x": 1.06,
-        "net_r_2x": 0.83,
-        "pf": 1.42,
-        "active_pass": true
-      }
-    },
-    {
-      "model": "Google Gemini 4 Carbon",
-      "family": "cloud_llm",
-      "all_21": {
-        "trades": 12,
-        "buy_n": 5,
-        "sell_n": 7,
-        "buy_r_1x": -0.54,
-        "sell_r_1x": 0.59,
-        "net_r_1x": 0.05,
-        "net_r_2x": -0.62,
-        "pf": 1.01,
-        "active_pass": true
-      },
-      "unseen_13": {
-        "trades": 8,
-        "buy_n": 5,
-        "sell_n": 3,
-        "buy_r_1x": -0.54,
-        "sell_r_1x": -1.24,
-        "net_r_1x": -1.78,
-        "net_r_2x": -2.3,
-        "pf": 0.48,
-        "active_pass": true
-      },
-      "core_8": {
-        "trades": 4,
-        "buy_n": 0,
-        "sell_n": 4,
-        "buy_r_1x": 0.0,
-        "sell_r_1x": 1.83,
-        "net_r_1x": 1.83,
-        "net_r_2x": 1.68,
-        "pf": 2.35,
-        "active_pass": false
-      }
-    },
-    {
-      "model": "Google Gemini 4 Hydrogen",
-      "family": "cloud_llm",
-      "all_21": {
-        "trades": 14,
-        "buy_n": 3,
-        "sell_n": 11,
-        "buy_r_1x": -1.79,
-        "sell_r_1x": 1.58,
-        "net_r_1x": -0.21,
-        "net_r_2x": -0.89,
-        "pf": 0.96,
-        "active_pass": true
-      },
-      "unseen_13": {
-        "trades": 7,
-        "buy_n": 3,
-        "sell_n": 4,
-        "buy_r_1x": -1.79,
-        "sell_r_1x": 0.56,
-        "net_r_1x": -1.23,
-        "net_r_2x": -1.71,
-        "pf": 0.64,
-        "active_pass": true
-      },
-      "core_8": {
-        "trades": 7,
-        "buy_n": 0,
-        "sell_n": 7,
-        "buy_r_1x": 0.0,
-        "sell_r_1x": 1.02,
-        "net_r_1x": 1.02,
-        "net_r_2x": 0.82,
-        "pf": 1.43,
-        "active_pass": true
-      }
-    },
-    {
-      "model": "Google Orchestrator Carbon",
-      "family": "cloud_llm",
-      "all_21": {
-        "trades": 11,
-        "buy_n": 4,
-        "sell_n": 7,
-        "buy_r_1x": -1.12,
-        "sell_r_1x": 0.59,
-        "net_r_1x": -0.53,
-        "net_r_2x": -1.18,
-        "pf": 0.89,
-        "active_pass": true
-      },
-      "unseen_13": {
-        "trades": 7,
-        "buy_n": 4,
-        "sell_n": 3,
-        "buy_r_1x": -1.12,
-        "sell_r_1x": -1.24,
-        "net_r_1x": -2.36,
-        "net_r_2x": -2.87,
-        "pf": 0.31,
-        "active_pass": true
-      },
-      "core_8": {
-        "trades": 4,
-        "buy_n": 0,
-        "sell_n": 4,
-        "buy_r_1x": 0.0,
-        "sell_r_1x": 1.83,
-        "net_r_1x": 1.83,
-        "net_r_2x": 1.68,
-        "pf": 2.35,
-        "active_pass": false
-      }
-    },
-    {
-      "model": "Talyon Standalone Edge (thr=0.36)",
-      "family": "talyon_owned",
-      "all_21": {
-        "trades": 7,
-        "buy_n": 5,
-        "sell_n": 2,
-        "buy_r_1x": -0.19,
-        "sell_r_1x": -2.07,
-        "net_r_1x": -2.26,
-        "net_r_2x": -2.56,
-        "pf": 0.48,
-        "active_pass": true
-      },
-      "unseen_13": {
-        "trades": 4,
-        "buy_n": 2,
-        "sell_n": 2,
-        "buy_r_1x": -0.44,
-        "sell_r_1x": -2.07,
-        "net_r_1x": -2.5,
-        "net_r_2x": -2.61,
-        "pf": 0.19,
-        "active_pass": false
-      },
-      "core_8": {
-        "trades": 3,
-        "buy_n": 3,
-        "sell_n": 0,
-        "buy_r_1x": 0.24,
-        "sell_r_1x": 0.0,
-        "net_r_1x": 0.24,
-        "net_r_2x": 0.04,
-        "pf": 1.2,
-        "active_pass": false
-      }
-    },
-    {
-      "model": "Google Gemini 4 Neon",
-      "family": "cloud_llm",
-      "all_21": {
-        "trades": 12,
-        "buy_n": 5,
-        "sell_n": 7,
-        "buy_r_1x": -2.12,
-        "sell_r_1x": -0.83,
-        "net_r_1x": -2.95,
-        "net_r_2x": -3.6,
-        "pf": 0.49,
-        "active_pass": true
-      },
-      "unseen_13": {
-        "trades": 7,
-        "buy_n": 4,
-        "sell_n": 3,
-        "buy_r_1x": -1.12,
-        "sell_r_1x": 1.56,
-        "net_r_1x": 0.44,
-        "net_r_2x": -0.07,
-        "pf": 1.18,
-        "active_pass": true
-      },
-      "core_8": {
-        "trades": 5,
-        "buy_n": 1,
-        "sell_n": 4,
-        "buy_r_1x": -1.0,
-        "sell_r_1x": -2.39,
-        "net_r_1x": -3.39,
-        "net_r_2x": -3.53,
-        "pf": 0.0,
-        "active_pass": true
-      }
-    },
-    {
-      "model": "Qwen3 4B (Local Open-Weight)",
-      "family": "open_local_llm",
-      "all_21": {
-        "trades": 15,
-        "buy_n": 15,
-        "sell_n": 0,
-        "buy_r_1x": -4.65,
-        "sell_r_1x": 0.0,
-        "net_r_1x": -4.65,
-        "net_r_2x": -5.64,
-        "pf": 0.4,
-        "active_pass": true
-      },
-      "unseen_13": {
-        "trades": 11,
-        "buy_n": 11,
-        "sell_n": 0,
-        "buy_r_1x": -5.18,
-        "sell_r_1x": 0.0,
-        "net_r_1x": -5.18,
-        "net_r_2x": -6.02,
-        "pf": 0.22,
-        "active_pass": true
-      },
-      "core_8": {
-        "trades": 4,
-        "buy_n": 4,
-        "sell_n": 0,
-        "buy_r_1x": 0.53,
-        "sell_r_1x": 0.0,
-        "net_r_1x": 0.53,
-        "net_r_2x": 0.38,
-        "pf": 1.47,
-        "active_pass": false
-      }
-    },
-    {
-      "model": "Baseline: Always BUY",
-      "family": "naive_baseline",
-      "all_21": {
-        "trades": 63,
-        "buy_n": 63,
-        "sell_n": 0,
-        "buy_r_1x": -19.06,
-        "sell_r_1x": 0.0,
-        "net_r_1x": -19.06,
-        "net_r_2x": -24.25,
-        "pf": 0.42,
-        "active_pass": true
-      },
-      "unseen_13": {
-        "trades": 39,
-        "buy_n": 39,
-        "sell_n": 0,
-        "buy_r_1x": -12.71,
-        "sell_r_1x": 0.0,
-        "net_r_1x": -12.71,
-        "net_r_2x": -16.9,
-        "pf": 0.39,
-        "active_pass": true
-      },
-      "core_8": {
-        "trades": 24,
-        "buy_n": 24,
-        "sell_n": 0,
-        "buy_r_1x": -6.35,
-        "sell_r_1x": 0.0,
-        "net_r_1x": -6.35,
-        "net_r_2x": -7.35,
-        "pf": 0.47,
-        "active_pass": true
+        "invalid": 0,
+        "buy_r_1x": 1.9,
+        "sell_r_1x": 0.27,
+        "net_r_1x": 2.16,
+        "net_r_2x": 1.6,
+        "pf": 1.91,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.94,
+          "ci_hi": 8.17,
+          "p_two_sided": 0.45
+        }
       }
     },
     {
       "model": "Baseline: Always WAIT",
       "family": "naive_baseline",
-      "all_21": {
+      "all_63_items": {
         "trades": 0,
         "buy_n": 0,
         "sell_n": 0,
+        "invalid": 0,
         "buy_r_1x": 0.0,
         "sell_r_1x": 0.0,
         "net_r_1x": 0.0,
         "net_r_2x": 0.0,
-        "pf": null,
-        "active_pass": false
+        "pf": 0.0,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": 0.0,
+          "ci_hi": 0.0,
+          "p_two_sided": 1.0
+        }
+      },
+      "unseen_39_items": {
+        "trades": 0,
+        "buy_n": 0,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 0.0,
+        "net_r_1x": 0.0,
+        "net_r_2x": 0.0,
+        "pf": 0.0,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": 0.0,
+          "ci_hi": 0.0,
+          "p_two_sided": 1.0
+        }
+      },
+      "core_24_items": {
+        "trades": 0,
+        "buy_n": 0,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 0.0,
+        "net_r_1x": 0.0,
+        "net_r_2x": 0.0,
+        "pf": 0.0,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": 0.0,
+          "ci_hi": 0.0,
+          "p_two_sided": 1.0
+        }
+      },
+      "all_21": {
+        "trades": 0,
+        "buy_n": 0,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 0.0,
+        "net_r_1x": 0.0,
+        "net_r_2x": 0.0,
+        "pf": 0.0,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": 0.0,
+          "ci_hi": 0.0,
+          "p_two_sided": 1.0
+        }
       },
       "unseen_13": {
         "trades": 0,
         "buy_n": 0,
         "sell_n": 0,
+        "invalid": 0,
         "buy_r_1x": 0.0,
         "sell_r_1x": 0.0,
         "net_r_1x": 0.0,
         "net_r_2x": 0.0,
-        "pf": null,
-        "active_pass": false
+        "pf": 0.0,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": 0.0,
+          "ci_hi": 0.0,
+          "p_two_sided": 1.0
+        }
       },
       "core_8": {
         "trades": 0,
         "buy_n": 0,
         "sell_n": 0,
+        "invalid": 0,
         "buy_r_1x": 0.0,
         "sell_r_1x": 0.0,
         "net_r_1x": 0.0,
         "net_r_2x": 0.0,
-        "pf": null,
-        "active_pass": false
+        "pf": 0.0,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": 0.0,
+          "ci_hi": 0.0,
+          "p_two_sided": 1.0
+        }
+      }
+    },
+    {
+      "model": "Google Gemini 4 Carbon",
+      "family": "cloud_llm",
+      "all_63_items": {
+        "trades": 12,
+        "buy_n": 5,
+        "sell_n": 7,
+        "invalid": 0,
+        "buy_r_1x": -0.63,
+        "sell_r_1x": 0.26,
+        "net_r_1x": -0.36,
+        "net_r_2x": -1.43,
+        "pf": 0.93,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.33,
+          "ci_hi": 5.85,
+          "p_two_sided": 0.905
+        }
+      },
+      "unseen_39_items": {
+        "trades": 8,
+        "buy_n": 5,
+        "sell_n": 3,
+        "invalid": 0,
+        "buy_r_1x": -0.63,
+        "sell_r_1x": -1.57,
+        "net_r_1x": -2.2,
+        "net_r_2x": -3.12,
+        "pf": 0.38,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.25,
+          "ci_hi": 1.46,
+          "p_two_sided": 0.2795
+        }
+      },
+      "core_24_items": {
+        "trades": 4,
+        "buy_n": 0,
+        "sell_n": 4,
+        "invalid": 0,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 1.83,
+        "net_r_1x": 1.83,
+        "net_r_2x": 1.69,
+        "pf": 2.36,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.42,
+          "ci_hi": 7.69,
+          "p_two_sided": 0.495
+        }
+      },
+      "all_21": {
+        "trades": 12,
+        "buy_n": 5,
+        "sell_n": 7,
+        "invalid": 0,
+        "buy_r_1x": -0.63,
+        "sell_r_1x": 0.26,
+        "net_r_1x": -0.36,
+        "net_r_2x": -1.43,
+        "pf": 0.93,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.33,
+          "ci_hi": 5.85,
+          "p_two_sided": 0.905
+        }
+      },
+      "unseen_13": {
+        "trades": 8,
+        "buy_n": 5,
+        "sell_n": 3,
+        "invalid": 0,
+        "buy_r_1x": -0.63,
+        "sell_r_1x": -1.57,
+        "net_r_1x": -2.2,
+        "net_r_2x": -3.12,
+        "pf": 0.38,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.25,
+          "ci_hi": 1.46,
+          "p_two_sided": 0.2795
+        }
+      },
+      "core_8": {
+        "trades": 4,
+        "buy_n": 0,
+        "sell_n": 4,
+        "invalid": 0,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 1.83,
+        "net_r_1x": 1.83,
+        "net_r_2x": 1.69,
+        "pf": 2.36,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.42,
+          "ci_hi": 7.69,
+          "p_two_sided": 0.495
+        }
+      }
+    },
+    {
+      "model": "Google Orchestrator Neon",
+      "family": "cloud_llm",
+      "all_63_items": {
+        "trades": 20,
+        "buy_n": 9,
+        "sell_n": 11,
+        "invalid": 0,
+        "buy_r_1x": -1.62,
+        "sell_r_1x": 1.26,
+        "net_r_1x": -0.36,
+        "net_r_2x": -2.01,
+        "pf": 0.95,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -7.3,
+          "ci_hi": 7.79,
+          "p_two_sided": 0.9185
+        }
+      },
+      "unseen_39_items": {
+        "trades": 11,
+        "buy_n": 7,
+        "sell_n": 4,
+        "invalid": 0,
+        "buy_r_1x": -1.44,
+        "sell_r_1x": 0.23,
+        "net_r_1x": -1.21,
+        "net_r_2x": -2.42,
+        "pf": 0.72,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.4,
+          "ci_hi": 4.47,
+          "p_two_sided": 0.6635
+        }
+      },
+      "core_24_items": {
+        "trades": 9,
+        "buy_n": 2,
+        "sell_n": 7,
+        "invalid": 0,
+        "buy_r_1x": -0.18,
+        "sell_r_1x": 1.03,
+        "net_r_1x": 0.85,
+        "net_r_2x": 0.4,
+        "pf": 1.32,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -3.92,
+          "ci_hi": 6.66,
+          "p_two_sided": 0.7655
+        }
+      },
+      "all_21": {
+        "trades": 20,
+        "buy_n": 9,
+        "sell_n": 11,
+        "invalid": 0,
+        "buy_r_1x": -1.62,
+        "sell_r_1x": 1.26,
+        "net_r_1x": -0.36,
+        "net_r_2x": -2.01,
+        "pf": 0.95,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -7.3,
+          "ci_hi": 7.79,
+          "p_two_sided": 0.9185
+        }
+      },
+      "unseen_13": {
+        "trades": 11,
+        "buy_n": 7,
+        "sell_n": 4,
+        "invalid": 0,
+        "buy_r_1x": -1.44,
+        "sell_r_1x": 0.23,
+        "net_r_1x": -1.21,
+        "net_r_2x": -2.42,
+        "pf": 0.72,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.4,
+          "ci_hi": 4.47,
+          "p_two_sided": 0.6635
+        }
+      },
+      "core_8": {
+        "trades": 9,
+        "buy_n": 2,
+        "sell_n": 7,
+        "invalid": 0,
+        "buy_r_1x": -0.18,
+        "sell_r_1x": 1.03,
+        "net_r_1x": 0.85,
+        "net_r_2x": 0.4,
+        "pf": 1.32,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -3.92,
+          "ci_hi": 6.66,
+          "p_two_sided": 0.7655
+        }
+      }
+    },
+    {
+      "model": "Anthropic Claude Sonnet 5.6",
+      "family": "cloud_llm",
+      "all_63_items": {
+        "trades": 22,
+        "buy_n": 10,
+        "sell_n": 12,
+        "invalid": 0,
+        "buy_r_1x": -1.87,
+        "sell_r_1x": 1.42,
+        "net_r_1x": -0.45,
+        "net_r_2x": -2.31,
+        "pf": 0.95,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -9.66,
+          "ci_hi": 9.08,
+          "p_two_sided": 0.9245
+        }
+      },
+      "unseen_39_items": {
+        "trades": 13,
+        "buy_n": 8,
+        "sell_n": 5,
+        "invalid": 0,
+        "buy_r_1x": -2.67,
+        "sell_r_1x": 1.16,
+        "net_r_1x": -1.51,
+        "net_r_2x": -2.88,
+        "pf": 0.77,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -8.53,
+          "ci_hi": 5.77,
+          "p_two_sided": 0.659
+        }
+      },
+      "core_24_items": {
+        "trades": 9,
+        "buy_n": 2,
+        "sell_n": 7,
+        "invalid": 0,
+        "buy_r_1x": 0.8,
+        "sell_r_1x": 0.27,
+        "net_r_1x": 1.07,
+        "net_r_2x": 0.57,
+        "pf": 1.32,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -4.38,
+          "ci_hi": 7.44,
+          "p_two_sided": 0.7325
+        }
+      },
+      "all_21": {
+        "trades": 22,
+        "buy_n": 10,
+        "sell_n": 12,
+        "invalid": 0,
+        "buy_r_1x": -1.87,
+        "sell_r_1x": 1.42,
+        "net_r_1x": -0.45,
+        "net_r_2x": -2.31,
+        "pf": 0.95,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -9.66,
+          "ci_hi": 9.08,
+          "p_two_sided": 0.9245
+        }
+      },
+      "unseen_13": {
+        "trades": 13,
+        "buy_n": 8,
+        "sell_n": 5,
+        "invalid": 0,
+        "buy_r_1x": -2.67,
+        "sell_r_1x": 1.16,
+        "net_r_1x": -1.51,
+        "net_r_2x": -2.88,
+        "pf": 0.77,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -8.53,
+          "ci_hi": 5.77,
+          "p_two_sided": 0.659
+        }
+      },
+      "core_8": {
+        "trades": 9,
+        "buy_n": 2,
+        "sell_n": 7,
+        "invalid": 0,
+        "buy_r_1x": 0.8,
+        "sell_r_1x": 0.27,
+        "net_r_1x": 1.07,
+        "net_r_2x": 0.57,
+        "pf": 1.32,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -4.38,
+          "ci_hi": 7.44,
+          "p_two_sided": 0.7325
+        }
+      }
+    },
+    {
+      "model": "Google Gemini 4 Hydrogen",
+      "family": "cloud_llm",
+      "all_63_items": {
+        "trades": 14,
+        "buy_n": 3,
+        "sell_n": 11,
+        "invalid": 0,
+        "buy_r_1x": -1.79,
+        "sell_r_1x": 1.26,
+        "net_r_1x": -0.53,
+        "net_r_2x": -1.53,
+        "pf": 0.91,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -7.18,
+          "ci_hi": 7.4,
+          "p_two_sided": 0.887
+        }
+      },
+      "unseen_39_items": {
+        "trades": 7,
+        "buy_n": 3,
+        "sell_n": 4,
+        "invalid": 0,
+        "buy_r_1x": -1.79,
+        "sell_r_1x": 0.23,
+        "net_r_1x": -1.56,
+        "net_r_2x": -2.36,
+        "pf": 0.56,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.44,
+          "ci_hi": 3.8,
+          "p_two_sided": 0.5365
+        }
+      },
+      "core_24_items": {
+        "trades": 7,
+        "buy_n": 0,
+        "sell_n": 7,
+        "invalid": 0,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 1.03,
+        "net_r_1x": 1.03,
+        "net_r_2x": 0.83,
+        "pf": 1.43,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -3.73,
+          "ci_hi": 6.87,
+          "p_two_sided": 0.7175
+        }
+      },
+      "all_21": {
+        "trades": 14,
+        "buy_n": 3,
+        "sell_n": 11,
+        "invalid": 0,
+        "buy_r_1x": -1.79,
+        "sell_r_1x": 1.26,
+        "net_r_1x": -0.53,
+        "net_r_2x": -1.53,
+        "pf": 0.91,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -7.18,
+          "ci_hi": 7.4,
+          "p_two_sided": 0.887
+        }
+      },
+      "unseen_13": {
+        "trades": 7,
+        "buy_n": 3,
+        "sell_n": 4,
+        "invalid": 0,
+        "buy_r_1x": -1.79,
+        "sell_r_1x": 0.23,
+        "net_r_1x": -1.56,
+        "net_r_2x": -2.36,
+        "pf": 0.56,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.44,
+          "ci_hi": 3.8,
+          "p_two_sided": 0.5365
+        }
+      },
+      "core_8": {
+        "trades": 7,
+        "buy_n": 0,
+        "sell_n": 7,
+        "invalid": 0,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 1.03,
+        "net_r_1x": 1.03,
+        "net_r_2x": 0.83,
+        "pf": 1.43,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -3.73,
+          "ci_hi": 6.87,
+          "p_two_sided": 0.7175
+        }
+      }
+    },
+    {
+      "model": "Google Orchestrator Carbon",
+      "family": "cloud_llm",
+      "all_63_items": {
+        "trades": 11,
+        "buy_n": 4,
+        "sell_n": 7,
+        "invalid": 0,
+        "buy_r_1x": -1.13,
+        "sell_r_1x": 0.26,
+        "net_r_1x": -0.87,
+        "net_r_2x": -1.84,
+        "pf": 0.82,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.89,
+          "ci_hi": 5.38,
+          "p_two_sided": 0.7795
+        }
+      },
+      "unseen_39_items": {
+        "trades": 7,
+        "buy_n": 4,
+        "sell_n": 3,
+        "invalid": 0,
+        "buy_r_1x": -1.13,
+        "sell_r_1x": -1.57,
+        "net_r_1x": -2.7,
+        "net_r_2x": -3.53,
+        "pf": 0.24,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.57,
+          "ci_hi": 0.71,
+          "p_two_sided": 0.154
+        }
+      },
+      "core_24_items": {
+        "trades": 4,
+        "buy_n": 0,
+        "sell_n": 4,
+        "invalid": 0,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 1.83,
+        "net_r_1x": 1.83,
+        "net_r_2x": 1.69,
+        "pf": 2.36,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.42,
+          "ci_hi": 7.69,
+          "p_two_sided": 0.495
+        }
+      },
+      "all_21": {
+        "trades": 11,
+        "buy_n": 4,
+        "sell_n": 7,
+        "invalid": 0,
+        "buy_r_1x": -1.13,
+        "sell_r_1x": 0.26,
+        "net_r_1x": -0.87,
+        "net_r_2x": -1.84,
+        "pf": 0.82,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.89,
+          "ci_hi": 5.38,
+          "p_two_sided": 0.7795
+        }
+      },
+      "unseen_13": {
+        "trades": 7,
+        "buy_n": 4,
+        "sell_n": 3,
+        "invalid": 0,
+        "buy_r_1x": -1.13,
+        "sell_r_1x": -1.57,
+        "net_r_1x": -2.7,
+        "net_r_2x": -3.53,
+        "pf": 0.24,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.57,
+          "ci_hi": 0.71,
+          "p_two_sided": 0.154
+        }
+      },
+      "core_8": {
+        "trades": 4,
+        "buy_n": 0,
+        "sell_n": 4,
+        "invalid": 0,
+        "buy_r_1x": 0.0,
+        "sell_r_1x": 1.83,
+        "net_r_1x": 1.83,
+        "net_r_2x": 1.69,
+        "pf": 2.36,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -2.42,
+          "ci_hi": 7.69,
+          "p_two_sided": 0.495
+        }
+      }
+    },
+    {
+      "model": "Anthropic Claude Opus 5.5",
+      "family": "cloud_llm",
+      "all_63_items": {
+        "trades": 27,
+        "buy_n": 14,
+        "sell_n": 13,
+        "invalid": 0,
+        "buy_r_1x": -4.07,
+        "sell_r_1x": 3.02,
+        "net_r_1x": -1.05,
+        "net_r_2x": -3.22,
+        "pf": 0.91,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -11.21,
+          "ci_hi": 9.46,
+          "p_two_sided": 0.84
+        }
+      },
+      "unseen_39_items": {
+        "trades": 16,
+        "buy_n": 11,
+        "sell_n": 5,
+        "invalid": 0,
+        "buy_r_1x": -4.49,
+        "sell_r_1x": 1.16,
+        "net_r_1x": -3.33,
+        "net_r_2x": -4.95,
+        "pf": 0.6,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -10.64,
+          "ci_hi": 4.42,
+          "p_two_sided": 0.3735
+        }
+      },
+      "core_24_items": {
+        "trades": 11,
+        "buy_n": 3,
+        "sell_n": 8,
+        "invalid": 0,
+        "buy_r_1x": 0.41,
+        "sell_r_1x": 1.86,
+        "net_r_1x": 2.28,
+        "net_r_2x": 1.74,
+        "pf": 1.6,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -4.07,
+          "ci_hi": 9.1,
+          "p_two_sided": 0.5255
+        }
+      },
+      "all_21": {
+        "trades": 27,
+        "buy_n": 14,
+        "sell_n": 13,
+        "invalid": 0,
+        "buy_r_1x": -4.07,
+        "sell_r_1x": 3.02,
+        "net_r_1x": -1.05,
+        "net_r_2x": -3.22,
+        "pf": 0.91,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -11.21,
+          "ci_hi": 9.46,
+          "p_two_sided": 0.84
+        }
+      },
+      "unseen_13": {
+        "trades": 16,
+        "buy_n": 11,
+        "sell_n": 5,
+        "invalid": 0,
+        "buy_r_1x": -4.49,
+        "sell_r_1x": 1.16,
+        "net_r_1x": -3.33,
+        "net_r_2x": -4.95,
+        "pf": 0.6,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -10.64,
+          "ci_hi": 4.42,
+          "p_two_sided": 0.3735
+        }
+      },
+      "core_8": {
+        "trades": 11,
+        "buy_n": 3,
+        "sell_n": 8,
+        "invalid": 0,
+        "buy_r_1x": 0.41,
+        "sell_r_1x": 1.86,
+        "net_r_1x": 2.28,
+        "net_r_2x": 1.74,
+        "pf": 1.6,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -4.07,
+          "ci_hi": 9.1,
+          "p_two_sided": 0.5255
+        }
+      }
+    },
+    {
+      "model": "Google Gemini 4 Neon",
+      "family": "cloud_llm",
+      "all_63_items": {
+        "trades": 12,
+        "buy_n": 5,
+        "sell_n": 7,
+        "invalid": 0,
+        "buy_r_1x": -2.13,
+        "sell_r_1x": -1.15,
+        "net_r_1x": -3.28,
+        "net_r_2x": -4.25,
+        "pf": 0.45,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -9.05,
+          "ci_hi": 2.77,
+          "p_two_sided": 0.2575
+        }
+      },
+      "unseen_39_items": {
+        "trades": 7,
+        "buy_n": 4,
+        "sell_n": 3,
+        "invalid": 0,
+        "buy_r_1x": -1.13,
+        "sell_r_1x": 1.23,
+        "net_r_1x": 0.1,
+        "net_r_2x": -0.73,
+        "pf": 1.04,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -4.46,
+          "ci_hi": 5.21,
+          "p_two_sided": 0.9645
+        }
+      },
+      "core_24_items": {
+        "trades": 5,
+        "buy_n": 1,
+        "sell_n": 4,
+        "invalid": 0,
+        "buy_r_1x": -1.0,
+        "sell_r_1x": -2.38,
+        "net_r_1x": -3.38,
+        "net_r_2x": -3.52,
+        "pf": 0.0,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.53,
+          "ci_hi": -0.85,
+          "p_two_sided": 0.0155
+        }
+      },
+      "all_21": {
+        "trades": 12,
+        "buy_n": 5,
+        "sell_n": 7,
+        "invalid": 0,
+        "buy_r_1x": -2.13,
+        "sell_r_1x": -1.15,
+        "net_r_1x": -3.28,
+        "net_r_2x": -4.25,
+        "pf": 0.45,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -9.05,
+          "ci_hi": 2.77,
+          "p_two_sided": 0.2575
+        }
+      },
+      "unseen_13": {
+        "trades": 7,
+        "buy_n": 4,
+        "sell_n": 3,
+        "invalid": 0,
+        "buy_r_1x": -1.13,
+        "sell_r_1x": 1.23,
+        "net_r_1x": 0.1,
+        "net_r_2x": -0.73,
+        "pf": 1.04,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -4.46,
+          "ci_hi": 5.21,
+          "p_two_sided": 0.9645
+        }
+      },
+      "core_8": {
+        "trades": 5,
+        "buy_n": 1,
+        "sell_n": 4,
+        "invalid": 0,
+        "buy_r_1x": -1.0,
+        "sell_r_1x": -2.38,
+        "net_r_1x": -3.38,
+        "net_r_2x": -3.52,
+        "pf": 0.0,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -6.53,
+          "ci_hi": -0.85,
+          "p_two_sided": 0.0155
+        }
+      }
+    },
+    {
+      "model": "Qwen3 4B (Local Open-Weight)",
+      "family": "open_local_llm",
+      "all_63_items": {
+        "trades": 15,
+        "buy_n": 15,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": -5.13,
+        "sell_r_1x": 0.0,
+        "net_r_1x": -5.13,
+        "net_r_2x": -6.59,
+        "pf": 0.37,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -11.59,
+          "ci_hi": 1.03,
+          "p_two_sided": 0.1055
+        }
+      },
+      "unseen_39_items": {
+        "trades": 11,
+        "buy_n": 11,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": -5.44,
+        "sell_r_1x": 0.0,
+        "net_r_1x": -5.44,
+        "net_r_2x": -6.54,
+        "pf": 0.2,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -10.92,
+          "ci_hi": -0.78,
+          "p_two_sided": 0.037
+        }
+      },
+      "core_24_items": {
+        "trades": 4,
+        "buy_n": 4,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": 0.31,
+        "sell_r_1x": 0.0,
+        "net_r_1x": 0.31,
+        "net_r_2x": -0.06,
+        "pf": 1.24,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -3.04,
+          "ci_hi": 4.45,
+          "p_two_sided": 0.838
+        }
+      },
+      "all_21": {
+        "trades": 15,
+        "buy_n": 15,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": -5.13,
+        "sell_r_1x": 0.0,
+        "net_r_1x": -5.13,
+        "net_r_2x": -6.59,
+        "pf": 0.37,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -11.59,
+          "ci_hi": 1.03,
+          "p_two_sided": 0.1055
+        }
+      },
+      "unseen_13": {
+        "trades": 11,
+        "buy_n": 11,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": -5.44,
+        "sell_r_1x": 0.0,
+        "net_r_1x": -5.44,
+        "net_r_2x": -6.54,
+        "pf": 0.2,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -10.92,
+          "ci_hi": -0.78,
+          "p_two_sided": 0.037
+        }
+      },
+      "core_8": {
+        "trades": 4,
+        "buy_n": 4,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": 0.31,
+        "sell_r_1x": 0.0,
+        "net_r_1x": 0.31,
+        "net_r_2x": -0.06,
+        "pf": 1.24,
+        "active_pass": false,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -3.04,
+          "ci_hi": 4.45,
+          "p_two_sided": 0.838
+        }
+      }
+    },
+    {
+      "model": "Baseline: Always BUY",
+      "family": "naive_baseline",
+      "all_63_items": {
+        "trades": 63,
+        "buy_n": 63,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": -22.57,
+        "sell_r_1x": 0.0,
+        "net_r_1x": -22.57,
+        "net_r_2x": -31.28,
+        "pf": 0.37,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -34.78,
+          "ci_hi": -9.22,
+          "p_two_sided": 0.002
+        }
+      },
+      "unseen_39_items": {
+        "trades": 39,
+        "buy_n": 39,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": -14.21,
+        "sell_r_1x": 0.0,
+        "net_r_1x": -14.21,
+        "net_r_2x": -19.94,
+        "pf": 0.35,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -23.51,
+          "ci_hi": -4.69,
+          "p_two_sided": 0.0055
+        }
+      },
+      "core_24_items": {
+        "trades": 24,
+        "buy_n": 24,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": -8.35,
+        "sell_r_1x": 0.0,
+        "net_r_1x": -8.35,
+        "net_r_2x": -11.34,
+        "pf": 0.4,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -16.93,
+          "ci_hi": 0.34,
+          "p_two_sided": 0.0615
+        }
+      },
+      "all_21": {
+        "trades": 63,
+        "buy_n": 63,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": -22.57,
+        "sell_r_1x": 0.0,
+        "net_r_1x": -22.57,
+        "net_r_2x": -31.28,
+        "pf": 0.37,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -34.78,
+          "ci_hi": -9.22,
+          "p_two_sided": 0.002
+        }
+      },
+      "unseen_13": {
+        "trades": 39,
+        "buy_n": 39,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": -14.21,
+        "sell_r_1x": 0.0,
+        "net_r_1x": -14.21,
+        "net_r_2x": -19.94,
+        "pf": 0.35,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -23.51,
+          "ci_hi": -4.69,
+          "p_two_sided": 0.0055
+        }
+      },
+      "core_8": {
+        "trades": 24,
+        "buy_n": 24,
+        "sell_n": 0,
+        "invalid": 0,
+        "buy_r_1x": -8.35,
+        "sell_r_1x": 0.0,
+        "net_r_1x": -8.35,
+        "net_r_2x": -11.34,
+        "pf": 0.4,
+        "active_pass": true,
+        "bootstrap_vs_wait_1x": {
+          "ci_lo": -16.93,
+          "ci_hi": 0.34,
+          "p_two_sided": 0.0615
+        }
       }
     }
   ]

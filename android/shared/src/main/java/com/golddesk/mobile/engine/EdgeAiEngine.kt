@@ -42,6 +42,7 @@ object EdgeAiEngine {
     @Volatile private var tradeLmLoaded = false
     private val loadedMarkets = mutableSetOf<String>()
     private val loadedV9Tracks = mutableSetOf<String>()
+    private val loadedAuxModels = mutableSetOf<String>()
 
     @Serializable
     data class NexusEdgeEntry(
@@ -56,6 +57,7 @@ object EdgeAiEngine {
         @SerialName("trade_lm") val tradeLm: String = "/models/trade_lm.json",
         @SerialName("nexus_edge") val nexusEdge: Map<String, NexusEdgeEntry> = emptyMap(),
         @SerialName("nexus_v92") val nexusV92: Map<String, String> = emptyMap(),
+        @SerialName("non_decision_ai") val nonDecisionAi: Map<String, String> = emptyMap(),
         val ranker: String = "/models/futures/cross_sectional_ranker.json",
         @SerialName("l2_hft") val l2Hft: String = "/models/l2_btc_hft.json",
         @SerialName("verified_markets") val verifiedMarkets: List<String> = emptyList(),
@@ -103,6 +105,11 @@ object EdgeAiEngine {
         val primaryExpert: String,
         val marginStatus: String,
         val marginNote: String,
+        val macroLabel: String,
+        val tiltLabel: String,
+        val tailLabel: String,
+        val execLabel: String,
+        val newsLabel: String?,
         val entry: Double?,
         val stopLoss: Double?,
         val takeProfit: Double?,
@@ -243,6 +250,7 @@ object EdgeAiEngine {
         val tradeLmLoaded: Boolean,
         val loadedMarkets: List<String>,
         val loadedV9Tracks: List<String> = emptyList(),
+        val loadedAuxModels: List<String> = emptyList(),
     )
 
     @Serializable
@@ -312,6 +320,15 @@ object EdgeAiEngine {
                 }
             }
         }
+        for ((kind, url) in manifest.nonDecisionAi) {
+            if (kind !in loadedAuxModels) {
+                runCatching {
+                    val raw = withContext(Dispatchers.IO) { readAssetText(context, assetPathFor(url)) }
+                    loadAuxModel(kind, raw)
+                    loadedAuxModels.add(kind)
+                }
+            }
+        }
         for (sym in preloadMarkets) {
             loadMarketAssetLocked(context, manifest, sym)
         }
@@ -321,6 +338,7 @@ object EdgeAiEngine {
             tradeLmLoaded = tradeLmLoaded,
             loadedMarkets = loadedMarkets.sorted(),
             loadedV9Tracks = loadedV9Tracks.sorted(),
+            loadedAuxModels = loadedAuxModels.sorted(),
         )
     }
 
@@ -393,6 +411,43 @@ object EdgeAiEngine {
         }
         return json.decodeFromJsonElement(callRaw(payload))
     }
+
+    suspend fun loadAuxModel(kind: String, modelJson: String): JsonObject =
+        callRaw(buildJsonObject {
+            put("op", "load_aux_model")
+            put("kind", kind)
+            put("model_json", modelJson)
+        }) as JsonObject
+
+    suspend fun evaluateMacroRegime(input: JsonObject): JsonObject =
+        callRaw(buildJsonObject {
+            put("op", "evaluate_macro_regime")
+            put("input", input)
+        }) as JsonObject
+
+    suspend fun evaluateTilt(input: JsonObject): JsonObject =
+        callRaw(buildJsonObject {
+            put("op", "evaluate_tilt")
+            put("input", input)
+        }) as JsonObject
+
+    suspend fun evaluateTailRisk(input: JsonObject): JsonObject =
+        callRaw(buildJsonObject {
+            put("op", "evaluate_tail_risk")
+            put("input", input)
+        }) as JsonObject
+
+    suspend fun evaluateExecCost(input: JsonObject): JsonObject =
+        callRaw(buildJsonObject {
+            put("op", "evaluate_exec_cost")
+            put("input", input)
+        }) as JsonObject
+
+    suspend fun scoreNewsPulse(headline: String): JsonObject =
+        callRaw(buildJsonObject {
+            put("op", "score_news_pulse")
+            put("headline", headline)
+        }) as JsonObject
 
     suspend fun decideBars(
         symbol: String,
@@ -497,14 +552,8 @@ object EdgeAiEngine {
             put("bars", json.parseToJsonElement(json.encodeToString(bars))); put("now", nowSec); put("check", true)
         }))
 
-    /**
-     * What the suggested size is always multiplied by, as on the hub (gd-core size_guard.rs). Two withdrawn models gave exactly
-     * these two numbers every time. Nobody chose them for a reason; they are kept so that no size grew when the models left.
-     */
     /** The reader's own clock, in minutes from UTC. */
     fun utcOffsetMins(): Int = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
-
-    private const val CAUTION = 0.922 * 0.958
 
     /** Whether the range may be shown at all. False where the native core cannot run. */
     suspend fun rangeOn(): Boolean = runCatching { callRaw(buildJsonObject { put("op", "price_range_on") }).jsonPrimitive.booleanOrNull == true }.getOrDefault(false)
@@ -557,7 +606,7 @@ object EdgeAiEngine {
 
     /**
      * Full 100% on-device routed AI evaluation directly on the Chart's live bars:
-     * Nexus v9.2/v10 + Nexus-MoE Router + Pre-Trade Margin Shield + TradeLM.
+     * Nexus v9.2/v10 + Nexus-MoE Router + 5 Non-Decision AI guards + Pre-Trade Margin Shield + TradeLM.
      * Zero network roundtrips; runs in pure-Rust JNI off the main thread in a few milliseconds.
      */
     suspend fun routeOnDevice(
@@ -587,13 +636,43 @@ object EdgeAiEngine {
                 symbol = sym, timeframe = tf, track = track, barsUsed = bars.size,
                 latencyMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L),
                 action = "WAIT", confidence = 0.0, primaryExpert = "", marginStatus = "", marginNote = "",
+                macroLabel = "", tiltLabel = "", tailLabel = "", execLabel = "", newsLabel = null,
                 entry = null, stopLoss = null, takeProfit = null, intent = asked, answer = words,
             )
         }
 
         bootFromAssets(context, preloadMarkets = listOf(sym))
 
+        val utcCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        val hourUtc = utcCal.get(java.util.Calendar.HOUR_OF_DAY) + utcCal.get(java.util.Calendar.MINUTE) / 60.0
+
+        // No live VIX, yields, spread or trade history reach this: these are ordinary values that
+        // keep the risk cap steady. They describe no real day, so they are never shown as a reading.
+        val macro = runCatching {
+            evaluateMacroRegime(buildJsonObject {
+                put("vix_level", 17.0); put("vix_z60", 0.0); put("vix_chg5", 0.0)
+                put("yield_curve_10y2y", 0.25); put("dgs10_chg20", 0.0); put("dgs2_chg20", 0.0)
+                put("fed_minus_10y", 0.1); put("unemp_chg60", 0.0)
+            })
+        }.getOrNull()
+        val tilt = runCatching {
+            evaluateTilt(buildJsonObject {
+                put("loss_streak", 0); put("mins_since_last_loss", 180.0); put("lot_escalation_ratio", 1.0)
+                put("sl_widened_count", 0); put("trades_last_2h", 1); put("daily_dd_pct", 0.0)
+                put("off_session", hourUtc in 21.5..22.5); put("recent_wr_10", 0.5)
+            })
+        }.getOrNull()
+        val tail = runCatching {
+            evaluateTailRisk(buildJsonObject {
+                put("rv5", 0.14); put("rv20", 0.15); put("rv60", 0.15)
+                put("corr_spy_qqq", 0.85); put("corr_spy_gld", 0.05); put("vix_level", 17.0)
+                put("vix_chg5", 0.0); put("yield_curve_10y2y", 0.25); put("dd20_pct", 0.0)
+            })
+        }.getOrNull()
+
         val pTrim = prompt.trim()
+        val isHeadline = pTrim.length >= 24 && NEWS_WORDS.containsMatchIn(pTrim)
+        val news = if (isHeadline) runCatching { scoreNewsPulse(pTrim) }.getOrNull() else null
 
         val eq = equity?.takeIf { it.isFinite() && it > 0.0 }
         val fm = freeMargin?.takeIf { it.isFinite() && it >= 0.0 }
@@ -603,10 +682,14 @@ object EdgeAiEngine {
             eq != null && eq < 5000.0 -> 0.75
             else -> 1.0
         }
-        val blockedNow = headroom != null && headroom < 35.0
-        val maxSafe = if (blockedNow) 0.0 else kotlin.math.round(baseCap * CAUTION * 100.0) / 100.0
+        val tiltMult = tilt?.get("size_cap_mult")?.jsonPrimitive?.doubleOrNull ?: 1.0
+        val macroMult = macro?.get("heat_multiplier")?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0.0 } ?: 1.0
+        val tailMult = tail?.get("portfolio_heat_scale")?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0.0 } ?: 1.0
+        val blockedNow = tiltMult <= 0.0 || (headroom != null && headroom < 35.0)
+        val maxSafe = if (blockedNow) 0.0 else kotlin.math.round(baseCap * (tiltMult * macroMult * tailMult).coerceIn(0.15, 1.25) * 100.0) / 100.0
 
         val (marginStatus, marginNote) = when {
+            tiltMult <= 0.0 -> "BLOCKED" to "Recent losses look like revenge trading. Take a break before any new trade."
             headroom != null && headroom < 35.0 -> "BLOCKED" to String.format(java.util.Locale.US, "Free margin headroom %.1f%% (< 35%%). Margin Shield blocks new risk.", headroom)
             headroom != null && headroom < 60.0 -> "CAUTION" to String.format(java.util.Locale.US, "Margin headroom %.1f%%. Cap risk at %.2f%% per trade.", headroom, maxSafe)
             headroom != null -> "PASS" to String.format(java.util.Locale.US, "Margin headroom %.1f%% healthy. Safe risk cap: %.2f%%.", headroom, maxSafe)
@@ -672,6 +755,16 @@ object EdgeAiEngine {
             if (action == "BUY") entryPx + effectiveAtr * 1.25 * 1.8 else entryPx - effectiveAtr * 1.25 * 1.8
         } else null
 
+        val macroLabel = "not checked"
+        val tiltLabel = "not checked"
+        val tailLabel = "not checked"
+        val execLabel = "not checked"
+        val newsLabel = news?.let {
+            val sent = it["sentiment"]?.jsonPrimitive?.content ?: "neutral"
+            val shock = ((it["vol_shock_prob"]?.jsonPrimitive?.doubleOrNull ?: 0.0) * 100.0).toInt()
+            "$sent · shock $shock%"
+        }
+
         val chartActions = mutableListOf<ChartAction>()
         val calls = action == "BUY" || action == "SELL"
         // With no call to make, every app answers from the same shared place.
@@ -728,6 +821,11 @@ object EdgeAiEngine {
             primaryExpert = primaryExpert,
             marginStatus = marginStatus,
             marginNote = marginNote,
+            macroLabel = macroLabel,
+            tiltLabel = tiltLabel,
+            tailLabel = tailLabel,
+            execLabel = execLabel,
+            newsLabel = newsLabel,
             entry = entryPx,
             stopLoss = slPx,
             takeProfit = tpPx,

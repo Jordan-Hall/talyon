@@ -95,7 +95,7 @@ def build_universal_24f(
     cost_atr: float = 0.05,
     real_spread: np.ndarray | None = None,
     real_tick_cvd: np.ndarray | None = None,
-    bid_ask_ohlc: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None = None,
+    bid_ask_ohlc: tuple[np.ndarray, ...] | None = None,
 ) -> dict[str, np.ndarray] | None:
     """Build 24 strictly causal, 100% broker-invariant features + 8-bar seq + frozen v1.0 outcomes + LdP uniqueness."""
     base = tb1.build_universal_16f(
@@ -503,7 +503,7 @@ def export_v10_open_formats(
         st_cpu, (dummy,), str(ox_path),
         input_names=["x72"], output_names=["utility_2"],
         dynamic_axes={"x72": {0: "batch"}, "utility_2": {0: "batch"}},
-        opset_version=17, do_constant_folding=True,
+        opset_version=17, do_constant_folding=True, dynamo=False,
     )
     om = onnx.load(str(ox_path))
     om.ir_version = 9
@@ -896,27 +896,29 @@ def main() -> None:
     # Load Track 1A (45-Market 30-Yr Global Daily)
     daily_pool: dict[str, dict[str, np.ndarray]] = {}
     dz = np.load(DAILY_NPZ)
-    syms = sorted({k[:-3] for k in dz.files if k.endswith("_ts")})
+    syms = sorted({k.split("__")[0] for k in dz.files if k.endswith("__ts")})
     for sym in syms:
         d = build_universal_24f(
-            dz[f"{sym}_ts"], dz[f"{sym}_o"], dz[f"{sym}_h"], dz[f"{sym}_l"], dz[f"{sym}_c"], dz[f"{sym}_v"],
+            dz[f"{sym}__ts"], dz[f"{sym}__o"], dz[f"{sym}__h"], dz[f"{sym}__l"], dz[f"{sym}__c"], dz[f"{sym}__v"],
             horizon=5, cost_atr=0.05,
         )
         if d is not None:
             daily_pool[sym] = d
     print(f"Loaded Track 1A Daily Macro: {len(daily_pool)} markets, {sum(len(d['X']) for d in daily_pool.values()):,} valid 24f bars", flush=True)
 
-    # Load Track 1B (8-Yr Real Bid/Ask FX Ticks H1, 873.7M ticks)
+    # Load Track 1B (8-Yr Real Bid/Ask FX Ticks H1, 873.7M ticks) — exact frozen TradeBench v1.0 horizon=6 & keys
     tick_pool: dict[str, dict[str, np.ndarray]] = {}
-    for p in sorted(TICK_DIR.glob("*_ticks_h1.npz")):
-        sym = p.stem.replace("_ticks_h1", "").upper()
+    for p in sorted(TICK_DIR.glob("*_duka_ticks_h1.npz")):
+        sym = p.stem.replace("_duka_ticks_h1", "").upper()
         tz = np.load(p)
         ba = None
-        if "o_bid" in tz.files:
-            ba = (tz["o_bid"], tz["o_ask"], tz["h_bid"], tz["l_bid"], tz["h_ask"], tz["l_ask"])
+        if "c_bid" in tz.files:
+            ba = (tz["o_bid"], tz["o_ask"], tz["h_bid"], tz["l_bid"], tz["h_ask"], tz["l_ask"], tz["c_bid"], tz["c_ask"])
+        vol = tz["tick_count"] if "tick_count" in tz.files else tz["v"]
+        spr = tz["median_spread"] if "median_spread" in tz.files else tz["real_spread"]
         d = build_universal_24f(
-            tz["ts"], tz["o"], tz["h"], tz["l"], tz["c"], tz["v"],
-            horizon=5, cost_atr=0.0, real_spread=tz["real_spread"], real_tick_cvd=tz["tick_cvd"], bid_ask_ohlc=ba,
+            tz["ts"], tz["o"], tz["h"], tz["l"], tz["c"], vol,
+            horizon=6, cost_atr=0.0, real_spread=spr, real_tick_cvd=tz["tick_cvd"], bid_ask_ohlc=ba,
         )
         if d is not None:
             tick_pool[sym] = d

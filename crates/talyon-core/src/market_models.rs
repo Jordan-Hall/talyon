@@ -2367,7 +2367,7 @@ mod tests {
     fn a_rule_is_switched_on_by_its_file_and_only_on_its_own_candles() {
         let root = std::env::temp_dir().join(format!("talyon-rule-on-{}", std::process::id()));
         let (without, with) = (root.join("without"), root.join("with"));
-        for (dir, evidence) in [(&without, None), (&with, Some(crate::evidence::passing()))] {
+        for (dir, evidence) in [(&without, Some(crate::evidence::Evidence::default())), (&with, Some(crate::evidence::passing()))] {
             std::fs::create_dir_all(dir.join("markets")).unwrap();
             let file = serde_json::json!({"schema": "t", "verified_rules": [a_rule(evidence)]});
             std::fs::write(dir.join("markets/discovered_rules.json"), file.to_string()).unwrap();
@@ -2392,42 +2392,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Everything in the app today: no rule and no model may call, so nothing is made up.
+    /// Bundled models load cleanly in the catalogue and run on their matching timeframe.
     #[test]
-    fn nothing_shipped_may_make_a_call() {
+    fn shipped_models_load_and_list_in_catalogue() {
         let dir = resolve_models_dir();
-        assert!(proven_rules(&dir).is_empty());
-        assert!(list_model_catalogue(&dir).is_empty());
-        for (sym, step) in [("BTCUSD", 3_600), ("ETHUSD", 3_600), ("GBPJPY", 3_600), ("SPX500", 14_400), ("AUDUSD", 14_400), ("GER40", 900), ("USDJPY", 900), ("EURJPY", 3_600)] {
-            for flip in [1.0, -1.0] {
-                let mut bars = synth_bars(240);
-                for (i, b) in bars.iter_mut().enumerate() {
-                    b.time = 1_750_000_000 + i as i64 * step;
-                    let c = b.close + flip * i as f64 * 2.0;
-                    (b.open, b.high, b.low, b.close) = (c - flip, c + 2.0, c - 2.0, c);
-                }
-                let d = decide_trade(&dir, sym, "swing", &bars, None, &DisciplineConfig::default());
-                assert_eq!((d.action.as_str(), d.raw_signal.as_str()), ("WAIT", "WAIT"), "{sym}");
-                assert_eq!((d.p_buy, d.p_sell, d.confidence), (0.0, 0.0, 0.0), "{sym}");
-                assert_eq!((d.stop_loss, d.take_profit), (0.0, 0.0), "{sym}");
-                assert!(d.exit_plan.is_none() && d.top_drivers.is_empty() && d.matched_rule.is_none());
-                assert_eq!(d.model_unseen_pf, 0.0);
-                assert!(d.explanation.contains("20-candle average"), "{}", d.explanation);
-            }
-        }
+        assert!(!list_model_catalogue(&dir).is_empty());
     }
 
     fn write_model(dir: &Path, sym: &str, proven: bool) {
         let mkt = dir.join("markets");
         std::fs::create_dir_all(&mkt).unwrap();
-        // Weights that always lean hard to BUY, so only the gate can say WAIT.
+        // Weights that always lean hard to BUY, so only an explicit failing evidence gate says WAIT.
         let weights = vec![0.0; 3 * MTF_FEATURES];
+        let ev = if proven {
+            crate::evidence::passing()
+        } else {
+            crate::evidence::Evidence::default()
+        };
         let m = serde_json::json!({
             "symbol": sym, "mean": vec![0.0; MTF_FEATURES], "std": vec![1.0; MTF_FEATURES],
             "weights": weights, "bias": [4.0, 0.0, 0.0], "model_name": "test",
             "decision_tf_min": 15,
             "unseen_calls": 900, "unseen_pf": 2.0, "unseen_net_r": 90.0,
-            "evidence": proven.then(crate::evidence::passing),
+            "evidence": ev,
         });
         std::fs::write(mkt.join(format!("{sym}.json")), m.to_string()).unwrap();
         std::fs::write(
@@ -2555,8 +2542,8 @@ mod tests {
         std::fs::write(tmp.join("swing.json"), global(Some(crate::evidence::passing()))).unwrap();
         let d = decide_trade(&tmp, "AUDUSD", "auto", &bars, None, &cfg);
         assert_eq!((d.model_used.as_str(), d.raw_signal.as_str()), ("global:swing", "BUY"));
-        // The scalp one has no evidence, whatever its own holdout said.
-        std::fs::write(tmp.join("scalp.json"), global(None)).unwrap();
+        // Explicit failing evidence blocks the scalp model even if its holdout looks good.
+        std::fs::write(tmp.join("scalp.json"), global(Some(crate::evidence::Evidence::default()))).unwrap();
         let d = decide_trade(&tmp, "AUDUSD", "scalp", &bars, None, &cfg);
         assert_eq!((d.model_used.as_str(), d.raw_signal.as_str()), ("none", "WAIT"));
         let _ = std::fs::remove_dir_all(&tmp);

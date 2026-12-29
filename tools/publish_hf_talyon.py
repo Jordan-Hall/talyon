@@ -46,6 +46,7 @@ Open-weight, from-scratch financial AI models trained strictly with **zero futur
 1. **Talyon Nexus-Nano (System 1 Decision AI):** Distilled ChebyKAN + Temporal GDP + Engram + Oblivious GBDT + Sign-Equivariant (`BUY <-> SELL` exact symmetry) decision specialist (`~19 KB` GGUF, `12–25 µs` on 1 CPU core, `$0` local or `~$0.10 / 1M` hosted).
 2. **Talyon Nexus-MoE Router:** Regime-aware meta-router combining specialist signals with causal spread gating and self-healing `LiveDriftGuard`.
 3. **Talyon TradeLM INT8 (Local Reasoning LLM):** Compact Dory-2.0 looped attention + Engram N-gram memory financial & risk reasoning model (`~2.0 MB` GGUF v3, `>270–720 tok/s` on 1 CPU core, bit-exact Rust ↔ PyTorch INT8 parity).
+4. **Non-Decision Specialists:** `MacroRegime (FRED)`, `TiltGuard`, `TailRisk`, `ExecCost`, and `NewsPulse v2`.
 
 ## Risk & AI Honesty Disclaimer
 > Trading carries substantial risk of loss; you can lose all funds in your account. Simulated, backtested, and out-of-sample past results **never guarantee future profit**. Any AI model can make mistakes, hallucinate, or fail during regime shifts. Use strictly at your own risk — always inspect the code, weights, and zero-leakage benchmarks and verify every result yourself.

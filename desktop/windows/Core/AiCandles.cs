@@ -43,11 +43,12 @@ public static class AiCandles
     public static bool? Listed(JsonNode? manifest, string market) =>
         manifest?["verified_markets"] is JsonArray list ? list.Any(m => m?.GetValue<string>() == market) : null;
 
-    /// <summary>
-    /// What the suggested size is always multiplied by, as on the hub (gd-core size_guard.rs). Two withdrawn models gave exactly
-    /// these two numbers every time. Nobody chose them for a reason; they are kept so that no size grew when the models left.
-    /// </summary>
-    public const double Caution = 0.922 * 0.958;
+    /// <summary>A headline carries one of these as a whole word: "strategy" is not "rate".</summary>
+    public static bool IsHeadline(string text) =>
+        text.Length >= 24 && System.Text.RegularExpressions.Regex.IsMatch(
+            text,
+            @"\b(fed|cpi|eps|fomc|guidance|tariffs?|yields?|inflation|rates?|cfo|earnings|gdp|payrolls?|nfp|sec)\b",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>What the account tells Ask AI: the open trades and the owner's own daily limit. It stays on this PC.</summary>
     public static void AddAccount(JsonObject ask, EngineSnapshot? now)

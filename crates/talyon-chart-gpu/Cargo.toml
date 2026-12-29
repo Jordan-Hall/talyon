@@ -6,7 +6,8 @@ description = "talyon workspace: low-latency instanced GPU chart renderer and DO
 license-file.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-publish = false
+keywords.workspace = true
+categories.workspace = true
 
 [features]
 # Direct OS GPU instanced pipeline (Metal / Direct3D / OpenGL-Vulkan) is the default fast path:

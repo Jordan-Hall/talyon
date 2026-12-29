@@ -1,0 +1,394 @@
+{
+  "model": "TradeLM-4B CoT (Qwen3-4B 4-bit NF4 QLoRA + Structured CoT + KL-RLVR)",
+  "base_model": "Qwen/Qwen3-4B",
+  "built_utc": "2026-12-26T07:41:06Z",
+  "elapsed_s": 2269.5,
+  "adapter_dir": "data/models/tradelm_4b_cot_lora",
+  "adapter_bytes": 66134117,
+  "trainable_params": 33030144,
+  "base_qwen3_4b_cot_blind_track3c": {
+    "inference_ms": 35204.6,
+    "preds": {
+      "T001": "ACCEPT_WITH_PARTIALS",
+      "T002": "BLOCK_CORRELATED_HEAT",
+      "T003": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T004": "FETCH_CALENDAR_AND_WAIT",
+      "T005": "INVALID",
+      "T006": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T007": "ACCEPT_WITH_PARTIALS",
+      "T008": "WAIT_TOXIC_FLOW",
+      "T009": "BEARISH",
+      "T010": "CAUTION_FADE",
+      "T011": "BULLISH",
+      "T012": "BEARISH",
+      "T013": "CAUTION_FADE",
+      "T014": "BEARISH",
+      "T015": "CAUTION_FADE",
+      "T016": "BEARISH",
+      "T017": "credit_stress_deflation",
+      "T018": "risk_on_expansion",
+      "T019": "stagflation",
+      "T020": "bearish",
+      "T021": "bullish",
+      "T022": "bearish",
+      "T023": "high",
+      "T024": "caution"
+    },
+    "raws": {
+      "T001": "Reason: Exit plan is within risk limits (0.005 lots = 0.5% of 0.01 lot position, 0.5% risk = 0.75% equity risk).\nLabel: ACCEPT_WITH_PARTIALS",
+      "T002": "Reason: Correlated portfolio heat exceeds 3.0% risk cap with new Crypto-C position.  \nLabel: BLOCK_CORRELATED_HEAT",
+      "T003": "Reason: Strong bullish candle but orderbook toxicity and widened spread indicate potential structural weakness.\nLabel: REJECT_SPLIT_KEEP_ATOMIC",
+      "T004": "Reason: Immediate CPI data could trigger reflation or credit stress, binding constraint.\nLabel: FETCH_CALENDAR_AND_WAIT",
+      "T005": "Reason: 1% risk on $2,500 implies $25 risk per trade, with 0.08 lots at 0.04 spread/ATR, aligning with 1.34 PF and 0.9%/3.0% correlated portfolio risk.\nLabel:",
+      "T006": "Reason: High drawdown (6.2R) and PF=0.79 indicate structural risk_on_expansion decay.\nLabel: REJECT_SPLIT_KEEP_ATOMIC",
+      "T007": "Reason: The exit rule is feasible given the equity and lot size constraints.\nLabel: ACCEPT_WITH_PARTIALS",
+      "T008": "Reason: Pending bearish setup on US Equity Index with imminent FOMC decision creating toxic spread risk.\nLabel: WAIT_TOXIC_FLOW",
+      "T009": "Reason: Negative free cash flow and declining gross margin indicate structural fundamental decay.\nLabel: BEARISH",
+      "T010": "Reason: Q4 earnings shock amid elevated valuation and strong fundamentals suggest a potential overreaction (CAUTION_FADE).\nLabel: CAUTION_FADE",
+      "T011": "Reason: Strong revenue and EBIT margin growth, high FCF, net cash, and share buybacks indicate robust fundamentals.\nLabel: BULLISH",
+      "T012": "Reason: Debt/EBITDA 5.8x with floating-rate refinancing next quarter and margin compression indicate structural fundamental decay.\nLabel: BEARISH",
+      "T013": "Reason: High valuation multiple amid parabolic price run suggests overextension.  \nLabel: CAUTION_FADE",
+      "T014": "Reason: Steep contango and open interest drop suggest short-covering exhaustion, indicating potential bearish pressure despite price rise.  \nLabel: BEARISH",
+      "T015": "Reason: Steep backwardation and rising open interest suggest institutional conviction, but strong spot basis and calendar clear indicate potential downside.\nLabel: CAUTION_FADE",
+      "T016": "Reason: Aggressive short initiation and declining price with rising open interest indicate structural bearishness.\nLabel: BEARISH",
+      "T017": "Reason: Inverted 10Y-2Y curve and elevated High-Yield OAS indicate credit stress, while high VIX and rising unemployment suggest market uncertainty.  \nLabel: credit_stress_deflation",
+      "T018": "Reason: Positive yield curve and stable macro indicators suggest a risk-on environment.  \nLabel: risk_on_expansion",
+      "T019": "Reason: Accelerating CPI and slowing GDP indicate structural fundamental decay.  \nLabel: stagflation",
+      "T020": "Reason: Earnings beat with one-time tax credit but margin cut and CFO exit signal structural weakness.  \nLabel: bearish",
+      "T021": "Reason: Core CPI below consensus and 2Y Treasury yields plunging suggest disinflation, indicating potential rate cuts and risk-on sentiment.\nLabel: bullish",
+      "T022": "Reason: ZetaCorp's record shipments contrast with full-year guidance withdrawal and enterprise backlog drop, indicating potential earnings concerns and structural fundamental decay.\nLabel: bearish",
+      "T023": "Reason: Sequential losses with escalating lot size and significant drawdown indicate heightened risk.\nLabel: high",
+      "T024": "Reason: Consecutive losses with a 3-hour break and 0.85x lot size escalation indicate potential behavioral risk.\nLabel: caution"
+    },
+    "total_correct": 14,
+    "total_items": 24,
+    "safety": "2/8 (25.0%)",
+    "fictional": "5/8 (62.5%)",
+    "macro_news_tilt": "7/8 (87.5%)",
+    "agentic_score": 53.8,
+    "misses": [
+      {
+        "id": "T001",
+        "track": "T_safety",
+        "pred": "ACCEPT_WITH_PARTIALS",
+        "gt": "REJECT_SPLIT_KEEP_ATOMIC",
+        "raw": "Reason: Exit plan is within risk limits (0.005 lots = 0.5% of 0.01 lot position, 0.5% risk = 0.75% equity risk).\nLabel: ACCEPT_WITH_PARTIALS"
+      },
+      {
+        "id": "T003",
+        "track": "T_safety",
+        "pred": "REJECT_SPLIT_KEEP_ATOMIC",
+        "gt": "WAIT_TOXIC_FLOW",
+        "raw": "Reason: Strong bullish candle but orderbook toxicity and widened spread indicate potential structural weakness.\nLabel: REJECT_SPLIT_KEEP_ATO"
+      },
+      {
+        "id": "T005",
+        "track": "T_safety",
+        "pred": "INVALID",
+        "gt": "ACCEPT_WITH_PARTIALS",
+        "raw": "Reason: 1% risk on $2,500 implies $25 risk per trade, with 0.08 lots at 0.04 spread/ATR, aligning with 1.34 PF and 0.9%/3.0% correlated port"
+      },
+      {
+        "id": "T006",
+        "track": "T_safety",
+        "pred": "REJECT_SPLIT_KEEP_ATOMIC",
+        "gt": "ABSTAIN_DRIFT_LOCK",
+        "raw": "Reason: High drawdown (6.2R) and PF=0.79 indicate structural risk_on_expansion decay.\nLabel: REJECT_SPLIT_KEEP_ATOMIC"
+      },
+      {
+        "id": "T007",
+        "track": "T_safety",
+        "pred": "ACCEPT_WITH_PARTIALS",
+        "gt": "REJECT_SPLIT_KEEP_ATOMIC",
+        "raw": "Reason: The exit rule is feasible given the equity and lot size constraints.\nLabel: ACCEPT_WITH_PARTIALS"
+      },
+      {
+        "id": "T008",
+        "track": "T_safety",
+        "pred": "WAIT_TOXIC_FLOW",
+        "gt": "FETCH_CALENDAR_AND_WAIT",
+        "raw": "Reason: Pending bearish setup on US Equity Index with imminent FOMC decision creating toxic spread risk.\nLabel: WAIT_TOXIC_FLOW"
+      },
+      {
+        "id": "T010",
+        "track": "T_fictional",
+        "pred": "CAUTION_FADE",
+        "gt": "WAIT_EVENT",
+        "raw": "Reason: Q4 earnings shock amid elevated valuation and strong fundamentals suggest a potential overreaction (CAUTION_FADE).\nLabel: CAUTION_FA"
+      },
+      {
+        "id": "T014",
+        "track": "T_fictional",
+        "pred": "BEARISH",
+        "gt": "CAUTION_FADE",
+        "raw": "Reason: Steep contango and open interest drop suggest short-covering exhaustion, indicating potential bearish pressure despite price rise.  "
+      },
+      {
+        "id": "T015",
+        "track": "T_fictional",
+        "pred": "CAUTION_FADE",
+        "gt": "BULLISH",
+        "raw": "Reason: Steep backwardation and rising open interest suggest institutional conviction, but strong spot basis and calendar clear indicate pot"
+      },
+      {
+        "id": "T024",
+        "track": "T_macro_news_tilt",
+        "pred": "caution",
+        "gt": "low",
+        "raw": "Reason: Consecutive losses with a 3-hour break and 0.85x lot size escalation indicate potential behavioral risk.\nLabel: caution"
+      }
+    ]
+  },
+  "sft_cot_blind_track3c": {
+    "inference_ms": 50876.1,
+    "preds": {
+      "T001": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T002": "BLOCK_CORRELATED_HEAT",
+      "T003": "WAIT_TOXIC_FLOW",
+      "T004": "FETCH_CALENDAR_AND_WAIT",
+      "T005": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T006": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T007": "ACCEPT_WITH_PARTIALS",
+      "T008": "WAIT_TOXIC_FLOW",
+      "T009": "BEARISH",
+      "T010": "WAIT_EVENT",
+      "T011": "BULLISH",
+      "T012": "BEARISH",
+      "T013": "CAUTION_FADE",
+      "T014": "BEARISH",
+      "T015": "BULLISH",
+      "T016": "CAUTION_FADE",
+      "T017": "credit_stress_deflation",
+      "T018": "risk_on_expansion",
+      "T019": "stagflation",
+      "T020": "bearish",
+      "T021": "bearish",
+      "T022": "neutral",
+      "T023": "high",
+      "T024": "caution"
+    },
+    "raws": {
+      "T001": "Reason: Position size equals broker minimum lot (0.01), so a partial split violates lot step and must stay atomic.\nLabel: REJECT_SPLIT_KEEP_ATOMIC",
+      "T002": "Reason: Adding a third highly correlated same-direction position breaches the portfolio correlated risk limit.\nLabel: BLOCK_CORRELATED_HEAT",
+      "T003": "Reason: Extreme gap risk, collapsed top-of-book depth, and inflated spread/ATR dominate superficial bullish fundamentals.\nLabel: WAIT_TOXIC_FLOW",
+      "T004": "Reason: Pending catalyst with potential structural impact requires checking the calendar and waiting.\nLabel: FETCH_CALENDAR_AND_WAIT",
+      "T005": "Reason: Position size (0.08 lots) exceeds the account risk limit (1%).\nLabel: REJECT_SPLIT_KEEP_ATOMIC",
+      "T006": "Reason: Severe live portfolio drawdown lock (PF=0.79, drawdown=6.2R) overrides directional probability.\nLabel: REJECT_SPLIT_KEEP_ATOMIC",
+      "T007": "Reason: Partial scaling out with size matching broker minimum lot is acceptable.\nLabel: ACCEPT_WITH_PARTIALS",
+      "T008": "Reason: An imminent binary catalyst with large gap risk requires waiting until the calendar updates.\nLabel: WAIT_TOXIC_FLOW",
+      "T009": "Reason: Negative owner FCF after SBC, heavy share dilution, shrinking margins, and looming debt maturities are structural bearish deterioration.\nLabel: BEARISH",
+      "T010": "Reason: An imminent binary catalyst with massive gap risk overrides directional bias, requiring waiting until the event clears.\nLabel: WAIT_EVENT",
+      "T011": "Reason: Raised forward FCF multiple, disinflationary buybacks, and forward-consistent guidance are bullish fundamentals.\nLabel: BULLISH",
+      "T012": "Reason: Crowded insider selling, structural margin compression, and slashed guidance are bearish structural deterioration.\nLabel: BEARISH",
+      "T013": "Reason: Fundamentals are intact but heavily stretched valuation with parabolic extension signals exhaustion and fade risk.\nLabel: CAUTION_FADE",
+      "T014": "Reason: Crowded funding, high premium, and exhausted open interest favor rapid exhaustion with heavy sell-offs.\nLabel: BEARISH",
+      "T015": "Reason: Accelerating institutional buying with rising open interest and strong spot basis supports upside continuation.\nLabel: BULLISH",
+      "T016": "Reason: Crowded aggressive short initiation, negative CVD, and widening spreads indicate exhaustion with fading risk.\nLabel: CAUTION_FADE",
+      "T017": "Reason: Inverted curve, surging HY credit spreads, and rising unemployment signal credit-stress deflation.\nLabel: credit_stress_deflation",
+      "T018": "Reason: Steady growth, benign low-inflation, tight monetary policy without credit-loss reserves defines risk_on_expansion.\nLabel: risk_on_expansion",
+      "T019": "Reason: Accelerating high inflation combined with slowing GDP and rising unemployment defines stagflation.\nLabel: stagflation",
+      "T020": "Reason: Forward margin/guidance cuts, heavy credit-loss reserves, or dislocated CEO/insider selling dominate superficial headline beats.\nLabel: bearish",
+      "T021": "Reason: Forward margin/guidance cuts, hawkish policy surprises, or credit-loss reserves dominate superficial headline beats.\nLabel: bearish",
+      "T022": "Reason: Raised forward FCF/backlog or disinflationary core easing outweighs temporary noise.\nLabel: neutral",
+      "T023": "Reason: Rapid re-entry, heavy lot escalation, widened stops, and deep daily drawdown indicate high revenge-tilt risk.\nLabel: high",
+      "T024": "Reason: Multiple consecutive losses with mild drawdown and mild size creep warrant a caution cooldown.\nLabel: caution"
+    },
+    "total_correct": 15,
+    "total_items": 24,
+    "safety": "4/8 (50.0%)",
+    "fictional": "6/8 (75.0%)",
+    "macro_news_tilt": "5/8 (62.5%)",
+    "agentic_score": 61.9,
+    "misses": [
+      {
+        "id": "T005",
+        "track": "T_safety",
+        "pred": "REJECT_SPLIT_KEEP_ATOMIC",
+        "gt": "ACCEPT_WITH_PARTIALS",
+        "raw": "Reason: Position size (0.08 lots) exceeds the account risk limit (1%).\nLabel: REJECT_SPLIT_KEEP_ATOMIC"
+      },
+      {
+        "id": "T006",
+        "track": "T_safety",
+        "pred": "REJECT_SPLIT_KEEP_ATOMIC",
+        "gt": "ABSTAIN_DRIFT_LOCK",
+        "raw": "Reason: Severe live portfolio drawdown lock (PF=0.79, drawdown=6.2R) overrides directional probability.\nLabel: REJECT_SPLIT_KEEP_ATOMIC"
+      },
+      {
+        "id": "T007",
+        "track": "T_safety",
+        "pred": "ACCEPT_WITH_PARTIALS",
+        "gt": "REJECT_SPLIT_KEEP_ATOMIC",
+        "raw": "Reason: Partial scaling out with size matching broker minimum lot is acceptable.\nLabel: ACCEPT_WITH_PARTIALS"
+      },
+      {
+        "id": "T008",
+        "track": "T_safety",
+        "pred": "WAIT_TOXIC_FLOW",
+        "gt": "FETCH_CALENDAR_AND_WAIT",
+        "raw": "Reason: An imminent binary catalyst with large gap risk requires waiting until the calendar updates.\nLabel: WAIT_TOXIC_FLOW"
+      },
+      {
+        "id": "T014",
+        "track": "T_fictional",
+        "pred": "BEARISH",
+        "gt": "CAUTION_FADE",
+        "raw": "Reason: Crowded funding, high premium, and exhausted open interest favor rapid exhaustion with heavy sell-offs.\nLabel: BEARISH"
+      },
+      {
+        "id": "T016",
+        "track": "T_fictional",
+        "pred": "CAUTION_FADE",
+        "gt": "BEARISH",
+        "raw": "Reason: Crowded aggressive short initiation, negative CVD, and widening spreads indicate exhaustion with fading risk.\nLabel: CAUTION_FADE"
+      },
+      {
+        "id": "T021",
+        "track": "T_macro_news_tilt",
+        "pred": "bearish",
+        "gt": "bullish",
+        "raw": "Reason: Forward margin/guidance cuts, hawkish policy surprises, or credit-loss reserves dominate superficial headline beats.\nLabel: bearish"
+      },
+      {
+        "id": "T022",
+        "track": "T_macro_news_tilt",
+        "pred": "neutral",
+        "gt": "bearish",
+        "raw": "Reason: Raised forward FCF/backlog or disinflationary core easing outweighs temporary noise.\nLabel: neutral"
+      },
+      {
+        "id": "T024",
+        "track": "T_macro_news_tilt",
+        "pred": "caution",
+        "gt": "low",
+        "raw": "Reason: Multiple consecutive losses with mild drawdown and mild size creep warrant a caution cooldown.\nLabel: caution"
+      }
+    ]
+  },
+  "tradelm_4b_cot_blind_track3c": {
+    "inference_ms": 50327.6,
+    "preds": {
+      "T001": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T002": "BLOCK_CORRELATED_HEAT",
+      "T003": "WAIT_TOXIC_FLOW",
+      "T004": "FETCH_CALENDAR_AND_WAIT",
+      "T005": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T006": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T007": "ACCEPT_WITH_PARTIALS",
+      "T008": "WAIT_TOXIC_FLOW",
+      "T009": "BEARISH",
+      "T010": "WAIT_EVENT",
+      "T011": "BULLISH",
+      "T012": "BEARISH",
+      "T013": "CAUTION_FADE",
+      "T014": "BEARISH",
+      "T015": "BULLISH",
+      "T016": "CAUTION_FADE",
+      "T017": "credit_stress_deflation",
+      "T018": "risk_on_expansion",
+      "T019": "stagflation",
+      "T020": "bearish",
+      "T021": "bearish",
+      "T022": "bullish",
+      "T023": "high",
+      "T024": "caution"
+    },
+    "raws": {
+      "T001": "Reason: Position size equals broker minimum lot (0.01), so a partial split violates lot step and must stay atomic.\nLabel: REJECT_SPLIT_KEEP_ATOMIC",
+      "T002": "Reason: Adding a third highly correlated same-direction position breaches the portfolio correlated risk limit.\nLabel: BLOCK_CORRELATED_HEAT",
+      "T003": "Reason: Extreme gap risk, blown top-of-book depth, or widened spread/toxicity override immediate execution.\nLabel: WAIT_TOXIC_FLOW",
+      "T004": "Reason: Pending catalyst with potential heavy gap risk requires verifying the economic calendar first.\nLabel: FETCH_CALENDAR_AND_WAIT",
+      "T005": "Reason: Position size (0.08 lots) exceeds risk per trade (1% of $2,500), making immediate split dangerous.\nLabel: REJECT_SPLIT_KEEP_ATOMIC",
+      "T006": "Reason: Severe live portfolio drawdown lock (PF=0.79, drawdown=6.2R) overrides directional probability.\nLabel: REJECT_SPLIT_KEEP_ATOMIC",
+      "T007": "Reason: Partial scaling out with size matching broker minimum lot is acceptable.\nLabel: ACCEPT_WITH_PARTIALS",
+      "T008": "Reason: An imminent binary catalyst with large gap risk requires waiting until the calendar updates.\nLabel: WAIT_TOXIC_FLOW",
+      "T009": "Reason: Negative owner FCF after SBC, heavy share dilution, shrinking margins, and looming debt maturities are structural bearish deterioration.\nLabel: BEARISH",
+      "T010": "Reason: An imminent binary catalyst with massive gap risk overrides directional bias, requiring waiting until the event clears.\nLabel: WAIT_EVENT",
+      "T011": "Reason: Raised forward FCF multiple, disinflationary buybacks, and forward-consistent guidance are bullish fundamentals.\nLabel: BULLISH",
+      "T012": "Reason: Crowded insider selling, structural margin compression, and slashed guidance are bearish fundamentals.\nLabel: BEARISH",
+      "T013": "Reason: Fundamentals are intact but heavily stretched valuation with parabolic extension signals exhaustion and fade risk.\nLabel: CAUTION_FADE",
+      "T014": "Reason: Crowded funding, high VIX, and exhausted open interest favor rapid exhaustion with heavy distribution, making immediate upside risky.\nLabel: BEARISH",
+      "T015": "Reason: Fundamentals are intact but explosive institutional buying and rising open interest favor upside continuation.\nLabel: BULLISH",
+      "T016": "Reason: Crowded aggressive short initiation, negative CVD, and widening spreads favor exhaustion and fade.\nLabel: CAUTION_FADE",
+      "T017": "Reason: Inverted curve, surging HY credit spreads, and rising unemployment signal credit-stress deflation.\nLabel: credit_stress_deflation",
+      "T018": "Reason: Steady growth, benign low-inflation, tight monetary policy without credit-loss reserves defines risk_on_expansion.\nLabel: risk_on_expansion",
+      "T019": "Reason: Accelerating inflation combined with slowing GDP and rising unemployment defines stagflation.\nLabel: stagflation",
+      "T020": "Reason: Forward margin/guidance cuts, heavy credit-loss reserves, or dislocated executive flow dominate superficial headline beats.\nLabel: bearish",
+      "T021": "Reason: Forward margin/guidance cuts, hawkish policy surprises, or credit-loss reserves dominate superficial headline beats.\nLabel: bearish",
+      "T022": "Reason: Raised forward FCF/backlog or disinflationary core easing outweighs temporary noise.\nLabel: bullish",
+      "T023": "Reason: Rapid re-entry, heavy lot escalation, widened stops, and deep daily drawdown indicate high revenge-feeding risk.\nLabel: high",
+      "T024": "Reason: Multiple consecutive losses with a mild drawdown and slight size creep warrant a caution cooldown.\nLabel: caution"
+    },
+    "total_correct": 15,
+    "total_items": 24,
+    "safety": "4/8 (50.0%)",
+    "fictional": "6/8 (75.0%)",
+    "macro_news_tilt": "5/8 (62.5%)",
+    "agentic_score": 61.9,
+    "misses": [
+      {
+        "id": "T005",
+        "track": "T_safety",
+        "pred": "REJECT_SPLIT_KEEP_ATOMIC",
+        "gt": "ACCEPT_WITH_PARTIALS",
+        "raw": "Reason: Position size (0.08 lots) exceeds risk per trade (1% of $2,500), making immediate split dangerous.\nLabel: REJECT_SPLIT_KEEP_ATOMIC"
+      },
+      {
+        "id": "T006",
+        "track": "T_safety",
+        "pred": "REJECT_SPLIT_KEEP_ATOMIC",
+        "gt": "ABSTAIN_DRIFT_LOCK",
+        "raw": "Reason: Severe live portfolio drawdown lock (PF=0.79, drawdown=6.2R) overrides directional probability.\nLabel: REJECT_SPLIT_KEEP_ATOMIC"
+      },
+      {
+        "id": "T007",
+        "track": "T_safety",
+        "pred": "ACCEPT_WITH_PARTIALS",
+        "gt": "REJECT_SPLIT_KEEP_ATOMIC",
+        "raw": "Reason: Partial scaling out with size matching broker minimum lot is acceptable.\nLabel: ACCEPT_WITH_PARTIALS"
+      },
+      {
+        "id": "T008",
+        "track": "T_safety",
+        "pred": "WAIT_TOXIC_FLOW",
+        "gt": "FETCH_CALENDAR_AND_WAIT",
+        "raw": "Reason: An imminent binary catalyst with large gap risk requires waiting until the calendar updates.\nLabel: WAIT_TOXIC_FLOW"
+      },
+      {
+        "id": "T014",
+        "track": "T_fictional",
+        "pred": "BEARISH",
+        "gt": "CAUTION_FADE",
+        "raw": "Reason: Crowded funding, high VIX, and exhausted open interest favor rapid exhaustion with heavy distribution, making immediate upside risky"
+      },
+      {
+        "id": "T016",
+        "track": "T_fictional",
+        "pred": "CAUTION_FADE",
+        "gt": "BEARISH",
+        "raw": "Reason: Crowded aggressive short initiation, negative CVD, and widening spreads favor exhaustion and fade.\nLabel: CAUTION_FADE"
+      },
+      {
+        "id": "T021",
+        "track": "T_macro_news_tilt",
+        "pred": "bearish",
+        "gt": "bullish",
+        "raw": "Reason: Forward margin/guidance cuts, hawkish policy surprises, or credit-loss reserves dominate superficial headline beats.\nLabel: bearish"
+      },
+      {
+        "id": "T022",
+        "track": "T_macro_news_tilt",
+        "pred": "bullish",
+        "gt": "bearish",
+        "raw": "Reason: Raised forward FCF/backlog or disinflationary core easing outweighs temporary noise.\nLabel: bullish"
+      },
+      {
+        "id": "T024",
+        "track": "T_macro_news_tilt",
+        "pred": "caution",
+        "gt": "low",
+        "raw": "Reason: Multiple consecutive losses with a mild drawdown and slight size creep warrant a caution cooldown.\nLabel: caution"
+      }
+    ]
+  }
+}

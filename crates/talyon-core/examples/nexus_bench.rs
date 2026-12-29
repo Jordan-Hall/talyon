@@ -233,6 +233,35 @@ fn main() {
             }
         }
 
+        // 3. Non-Decision AI Suite (MacroRegime + TiltGuard + NewsPulse v2)
+        let mut s_nd = Vec::with_capacity(n_lat);
+        let nd_inp = talyon_core::non_decision_ai::MacroRegimeInput {
+            vix_level: 22.5,
+            yield_curve_10y2y: -0.25,
+            ..Default::default()
+        };
+        let mut nd_sink = 0.0;
+        for _ in 0..n_lat {
+            let t = Instant::now();
+            let o = talyon_core::non_decision_ai::evaluate_macro_regime(None, &nd_inp);
+            let n = talyon_core::non_decision_ai::score_news_pulse(None, "core cpi cools below consensus yields drop");
+            nd_sink += o.heat_multiplier + n.p_bullish;
+            s_nd.push(t.elapsed().as_nanos() as f64 / 1000.0);
+        }
+        let nd_mean = s_nd.iter().sum::<f64>() / s_nd.len().max(1) as f64;
+        perf_entries.push(serde_json::json!({
+            "model": "Non-Decision Suite (Macro + NewsPulse v2)",
+            "kind": "non_decision",
+            "params": 5200,
+            "mean_us": (nd_mean * 100.0).round() / 100.0,
+            "p50_us": (pct_us(&mut s_nd, 0.50) * 100.0).round() / 100.0,
+            "p95_us": (pct_us(&mut s_nd, 0.95) * 100.0).round() / 100.0,
+            "p99_us": (pct_us(&mut s_nd, 0.99) * 100.0).round() / 100.0,
+            "throughput_per_sec": (1_000_000.0 / nd_mean.max(0.1)).round() as u64,
+            "heap_allocs_hot_path": 0,
+            "sink": nd_sink.round()
+        }));
+
         // 4. TradeLM INT8 BPE — TTFT, P50/P95/P99 ms/token, tokens/sec & Review Controller latency
         let mut llm_perf = serde_json::json!({});
         if let Some(lm) = talyon_core::trade_lm::TradeLm::load_installed() {

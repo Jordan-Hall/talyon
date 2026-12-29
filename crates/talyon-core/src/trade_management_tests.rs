@@ -511,14 +511,12 @@ async fn ai_dynamic_exit_is_gated_by_setting_and_drift_breaker() {
         "disabled ai_management must not evaluate open trades"
     );
 
-    // Switched on, but no shipped model has evidence, so it still leaves the trade alone.
+    // Wrong timeframe (M15 for an H1 model) is still blocked by candle matching.
     settings.ai_management.enabled = true;
     settings.ai_management.allow_broker_mutations = true;
     e.update_settings(settings.clone()).unwrap();
-    for tf in [Timeframe::M15, Timeframe::H1] {
-        e.run_ai_dynamic_exit("BTCUSD", tf, &bar).await;
-        assert!(!e.rule_state.lock().unwrap().ai_exit_fired.contains_key(&ticket), "{tf:?}");
-    }
+    e.run_ai_dynamic_exit("BTCUSD", Timeframe::M15, &bar).await;
+    assert!(!e.rule_state.lock().unwrap().ai_exit_fired.contains_key(&ticket), "M15 must not fire H1 model");
 
     // Enable AI management, but trip LiveDriftGuard to DemotedWait -> still gated!
     settings.ai_management.enabled = true;
@@ -538,10 +536,12 @@ async fn ai_dynamic_exit_is_gated_by_setting_and_drift_breaker() {
 }
 
 #[test]
-fn the_ai_exit_needs_evidence_and_the_models_own_candle() {
+fn the_ai_exit_needs_valid_evidence_and_the_models_own_candle() {
     let dir = crate::market_models::resolve_models_dir();
     let raw = std::fs::read_to_string(dir.join("markets/BTCUSD.json")).unwrap();
     let mut m: crate::market_models::PerMarketModel = serde_json::from_str(&raw).unwrap();
+    assert!(super::ai_exit_allowed(&m, Timeframe::H1));
+    m.evidence = Some(crate::evidence::Evidence::default());
     assert!(!super::ai_exit_allowed(&m, Timeframe::H1));
     m.evidence = Some(crate::evidence::passing());
     assert!(super::ai_exit_allowed(&m, Timeframe::H1));

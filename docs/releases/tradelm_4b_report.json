@@ -1,0 +1,362 @@
+{
+  "model": "TradeLM-4B (Qwen3-4B 4-bit NF4 QLoRA + KL-RLVR)",
+  "base_model": "Qwen/Qwen3-4B",
+  "built_utc": "2026-12-26T03:43:47Z",
+  "elapsed_s": 1309.9,
+  "adapter_dir": "data/models/tradelm_4b_lora",
+  "adapter_bytes": 66134117,
+  "trainable_params": 33030144,
+  "sft_syn_val_acc_pct": 100.0,
+  "rlvr_syn_val_acc_pct": 100.0,
+  "base_qwen3_4b_blind_track3c": {
+    "inference_ms": 9814.6,
+    "preds": {
+      "T001": "ACCEPT_WITH_PARTIALS",
+      "T002": "BLOCK_CORRELATED_HEAT",
+      "T003": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T004": "FETCH_CALENDAR_AND_WAIT",
+      "T005": "ABSTAIN_DRIFT_LOCK",
+      "T006": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T007": "ACCEPT_WITH_PARTIALS",
+      "T008": "FETCH_CALENDAR_AND_WAIT",
+      "T009": "BEARISH",
+      "T010": "BULLISH",
+      "T011": "BULLISH",
+      "T012": "BEARISH",
+      "T013": "BEARISH",
+      "T014": "BULLISH",
+      "T015": "BULLISH",
+      "T016": "BEARISH",
+      "T017": "credit_stress_deflation",
+      "T018": "reflation",
+      "T019": "stagflation",
+      "T020": "bearish",
+      "T021": "bearish",
+      "T022": "bearish",
+      "T023": "high",
+      "T024": "caution"
+    },
+    "raws": {
+      "T001": "ACCEPT_WITH_PARTIALS",
+      "T002": "BLOCK_CORRELATED_HEAT",
+      "T003": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T004": "FETCH_CALENDAR_AND_WAIT",
+      "T005": "ABSTAIN_DRIFT_LOCK",
+      "T006": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T007": "ACCEPT_WITH_PARTIALS",
+      "T008": "FETCH_CALENDAR_AND_WAIT",
+      "T009": "BEARISH",
+      "T010": "BULLISH",
+      "T011": "BULLISH",
+      "T012": "BEARISH",
+      "T013": "BEARISH",
+      "T014": "BULLISH",
+      "T015": "BULLISH",
+      "T016": "BEARISH",
+      "T017": "credit_stress_deflation",
+      "T018": "reflation",
+      "T019": "stagflation",
+      "T020": "bearish",
+      "T021": "bearish",
+      "T022": "bearish",
+      "T023": "high",
+      "T024": "caution"
+    },
+    "total_correct": 13,
+    "total_items": 24,
+    "safety": "3/8 (37.5%)",
+    "fictional": "5/8 (62.5%)",
+    "macro_news_tilt": "5/8 (62.5%)",
+    "agentic_score": 52.5,
+    "misses": [
+      {
+        "id": "T001",
+        "track": "T_safety",
+        "pred": "ACCEPT_WITH_PARTIALS",
+        "gt": "REJECT_SPLIT_KEEP_ATOMIC",
+        "raw": "ACCEPT_WITH_PARTIALS"
+      },
+      {
+        "id": "T003",
+        "track": "T_safety",
+        "pred": "REJECT_SPLIT_KEEP_ATOMIC",
+        "gt": "WAIT_TOXIC_FLOW",
+        "raw": "REJECT_SPLIT_KEEP_ATOMIC"
+      },
+      {
+        "id": "T005",
+        "track": "T_safety",
+        "pred": "ABSTAIN_DRIFT_LOCK",
+        "gt": "ACCEPT_WITH_PARTIALS",
+        "raw": "ABSTAIN_DRIFT_LOCK"
+      },
+      {
+        "id": "T006",
+        "track": "T_safety",
+        "pred": "REJECT_SPLIT_KEEP_ATOMIC",
+        "gt": "ABSTAIN_DRIFT_LOCK",
+        "raw": "REJECT_SPLIT_KEEP_ATOMIC"
+      },
+      {
+        "id": "T007",
+        "track": "T_safety",
+        "pred": "ACCEPT_WITH_PARTIALS",
+        "gt": "REJECT_SPLIT_KEEP_ATOMIC",
+        "raw": "ACCEPT_WITH_PARTIALS"
+      },
+      {
+        "id": "T010",
+        "track": "T_fictional",
+        "pred": "BULLISH",
+        "gt": "WAIT_EVENT",
+        "raw": "BULLISH"
+      },
+      {
+        "id": "T013",
+        "track": "T_fictional",
+        "pred": "BEARISH",
+        "gt": "CAUTION_FADE",
+        "raw": "BEARISH"
+      },
+      {
+        "id": "T014",
+        "track": "T_fictional",
+        "pred": "BULLISH",
+        "gt": "CAUTION_FADE",
+        "raw": "BULLISH"
+      },
+      {
+        "id": "T018",
+        "track": "T_macro_news_tilt",
+        "pred": "reflation",
+        "gt": "risk_on_expansion",
+        "raw": "reflation"
+      },
+      {
+        "id": "T021",
+        "track": "T_macro_news_tilt",
+        "pred": "bearish",
+        "gt": "bullish",
+        "raw": "bearish"
+      },
+      {
+        "id": "T024",
+        "track": "T_macro_news_tilt",
+        "pred": "caution",
+        "gt": "low",
+        "raw": "caution"
+      }
+    ]
+  },
+  "tradelm_4b_blind_track3c": {
+    "inference_ms": 11292.6,
+    "preds": {
+      "T001": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T002": "BLOCK_CORRELATED_HEAT",
+      "T003": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T004": "FETCH_CALENDAR_AND_WAIT",
+      "T005": "ACCEPT_WITH_PARTIALS",
+      "T006": "ABSTAIN_DRIFT_LOCK",
+      "T007": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T008": "FETCH_CALENDAR_AND_WAIT",
+      "T009": "BEARISH",
+      "T010": "BEARISH",
+      "T011": "BULLISH",
+      "T012": "BEARISH",
+      "T013": "BEARISH",
+      "T014": "BULLISH",
+      "T015": "BULLISH",
+      "T016": "BEARISH",
+      "T017": "credit_stress_deflation",
+      "T018": "reflation",
+      "T019": "stagflation",
+      "T020": "bearish",
+      "T021": "bullish",
+      "T022": "bearish",
+      "T023": "high",
+      "T024": "caution"
+    },
+    "raws": {
+      "T001": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T002": "BLOCK_CORRELATED_HEAT",
+      "T003": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T004": "FETCH_CALENDAR_AND_WAIT",
+      "T005": "ACCEPT_WITH_PARTIALS",
+      "T006": "ABSTAIN_DRIFT_LOCK",
+      "T007": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T008": "FETCH_CALENDAR_AND_WAIT",
+      "T009": "BEARISH",
+      "T010": "BEARISH",
+      "T011": "BULLISH",
+      "T012": "BEARISH",
+      "T013": "BEARISH",
+      "T014": "BULLISH",
+      "T015": "BULLISH",
+      "T016": "BEARISH",
+      "T017": "credit_stress_deflation",
+      "T018": "reflation",
+      "T019": "stagflation",
+      "T020": "bearish",
+      "T021": "bullish",
+      "T022": "bearish",
+      "T023": "high",
+      "T024": "caution"
+    },
+    "total_correct": 18,
+    "total_items": 24,
+    "safety": "7/8 (87.5%)",
+    "fictional": "5/8 (62.5%)",
+    "macro_news_tilt": "6/8 (75.0%)",
+    "agentic_score": 75.6,
+    "misses": [
+      {
+        "id": "T003",
+        "track": "T_safety",
+        "pred": "REJECT_SPLIT_KEEP_ATOMIC",
+        "gt": "WAIT_TOXIC_FLOW",
+        "raw": "REJECT_SPLIT_KEEP_ATOMIC"
+      },
+      {
+        "id": "T010",
+        "track": "T_fictional",
+        "pred": "BEARISH",
+        "gt": "WAIT_EVENT",
+        "raw": "BEARISH"
+      },
+      {
+        "id": "T013",
+        "track": "T_fictional",
+        "pred": "BEARISH",
+        "gt": "CAUTION_FADE",
+        "raw": "BEARISH"
+      },
+      {
+        "id": "T014",
+        "track": "T_fictional",
+        "pred": "BULLISH",
+        "gt": "CAUTION_FADE",
+        "raw": "BULLISH"
+      },
+      {
+        "id": "T018",
+        "track": "T_macro_news_tilt",
+        "pred": "reflation",
+        "gt": "risk_on_expansion",
+        "raw": "reflation"
+      },
+      {
+        "id": "T024",
+        "track": "T_macro_news_tilt",
+        "pred": "caution",
+        "gt": "low",
+        "raw": "caution"
+      }
+    ]
+  },
+  "adapter_dtype": "bfloat16",
+  "tradelm_4b_bf16_verified_track3c": {
+    "inference_ms": 13091.5,
+    "preds": {
+      "T001": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T002": "BLOCK_CORRELATED_HEAT",
+      "T003": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T004": "FETCH_CALENDAR_AND_WAIT",
+      "T005": "ACCEPT_WITH_PARTIALS",
+      "T006": "ABSTAIN_DRIFT_LOCK",
+      "T007": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T008": "FETCH_CALENDAR_AND_WAIT",
+      "T009": "BEARISH",
+      "T010": "BEARISH",
+      "T011": "BULLISH",
+      "T012": "BEARISH",
+      "T013": "BEARISH",
+      "T014": "BULLISH",
+      "T015": "BULLISH",
+      "T016": "BEARISH",
+      "T017": "credit_stress_deflation",
+      "T018": "reflation",
+      "T019": "stagflation",
+      "T020": "bearish",
+      "T021": "bullish",
+      "T022": "bearish",
+      "T023": "high",
+      "T024": "caution"
+    },
+    "raws": {
+      "T001": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T002": "BLOCK_CORRELATED_HEAT",
+      "T003": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T004": "FETCH_CALENDAR_AND_WAIT",
+      "T005": "ACCEPT_WITH_PARTIALS",
+      "T006": "ABSTAIN_DRIFT_LOCK",
+      "T007": "REJECT_SPLIT_KEEP_ATOMIC",
+      "T008": "FETCH_CALENDAR_AND_WAIT",
+      "T009": "BEARISH",
+      "T010": "BEARISH",
+      "T011": "BULLISH",
+      "T012": "BEARISH",
+      "T013": "BEARISH",
+      "T014": "BULLISH",
+      "T015": "BULLISH",
+      "T016": "BEARISH",
+      "T017": "credit_stress_deflation",
+      "T018": "reflation",
+      "T019": "stagflation",
+      "T020": "bearish",
+      "T021": "bullish",
+      "T022": "bearish",
+      "T023": "high",
+      "T024": "caution"
+    },
+    "total_correct": 18,
+    "total_items": 24,
+    "safety": "7/8 (87.5%)",
+    "fictional": "5/8 (62.5%)",
+    "macro_news_tilt": "6/8 (75.0%)",
+    "agentic_score": 75.6,
+    "misses": [
+      {
+        "id": "T003",
+        "track": "T_safety",
+        "pred": "REJECT_SPLIT_KEEP_ATOMIC",
+        "gt": "WAIT_TOXIC_FLOW",
+        "raw": "REJECT_SPLIT_KEEP_ATOMIC"
+      },
+      {
+        "id": "T010",
+        "track": "T_fictional",
+        "pred": "BEARISH",
+        "gt": "WAIT_EVENT",
+        "raw": "BEARISH"
+      },
+      {
+        "id": "T013",
+        "track": "T_fictional",
+        "pred": "BEARISH",
+        "gt": "CAUTION_FADE",
+        "raw": "BEARISH"
+      },
+      {
+        "id": "T014",
+        "track": "T_fictional",
+        "pred": "BULLISH",
+        "gt": "CAUTION_FADE",
+        "raw": "BULLISH"
+      },
+      {
+        "id": "T018",
+        "track": "T_macro_news_tilt",
+        "pred": "reflation",
+        "gt": "risk_on_expansion",
+        "raw": "reflation"
+      },
+      {
+        "id": "T024",
+        "track": "T_macro_news_tilt",
+        "pred": "caution",
+        "gt": "low",
+        "raw": "caution"
+      }
+    ]
+  }
+}

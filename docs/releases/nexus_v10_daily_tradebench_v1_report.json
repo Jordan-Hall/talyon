@@ -1,0 +1,380 @@
+{
+  "model": "Nexus v10 Daily Macro (30f Broker-Invariant + Asymmetric KL-RL + Hybrid GBDT/Seq + Student KL-RL)",
+  "benchmark": "Talyon-TradeBench v1.0 Track 1A (FROZEN)",
+  "device": "cuda",
+  "elapsed_s": 2954.0,
+  "built_utc": "2026-12-25T19:51:03Z",
+  "master_params": 4537184,
+  "edge_student_params": 49456,
+  "folds": [
+    {
+      "year": 2021,
+      "alpha_deep": 0.0,
+      "thr": 0.4,
+      "gap": 0.04
+    },
+    {
+      "year": 2022,
+      "alpha_deep": 0.25,
+      "thr": 0.5,
+      "gap": 0.04
+    },
+    {
+      "year": 2023,
+      "alpha_deep": 0.0,
+      "thr": 0.4,
+      "gap": 0.16
+    },
+    {
+      "year": 2024,
+      "alpha_deep": 0.0,
+      "thr": 0.37,
+      "gap": 0.12
+    },
+    {
+      "year": 2025,
+      "alpha_deep": 0.55,
+      "thr": 0.43,
+      "gap": 0.04
+    },
+    {
+      "year": 2026,
+      "alpha_deep": 0.0,
+      "thr": 0.4,
+      "gap": 0.04
+    }
+  ],
+  "export": {
+    "prefix": "nexus_v10_daily_edge",
+    "params": 49456,
+    "entry_thr": 0.4,
+    "entry_gap": 0.04,
+    "ort_max_abs_diff": 7.15e-07,
+    "sha256_safetensors": "533f28e6a6fa8ba90cb0d24a5d111f0b26991b76d777c3237e7b1cda775974f7",
+    "sha256_gguf": "db49a93cb1f9dac5f209abc439c9969c0ca48bfdffff6c96febd06ff1a6b6922",
+    "sha256_onnx": "767dbe6a3223b5ef601af4dc1a8d586a2d8e5259685e0fb4946c5a502330707b",
+    "bytes_safetensors": 199216,
+    "bytes_gguf": 199040,
+    "bytes_onnx": 201618
+  },
+  "oos_2021_2026": {
+    "v10_daily_stages": {
+      "v10_gbdt_30f": {
+        "trades": 3974,
+        "win_rate_pct": 47.6,
+        "net_r_1x": 173.66,
+        "net_r_2x": 14.7,
+        "pf_1x": 1.094,
+        "pf_2x": 1.008,
+        "sharpe_daily": 0.0739,
+        "sharpe_ann": 1.41,
+        "sortino_ann": 2.21,
+        "max_dd_r": 86.08,
+        "max_dd_pct": 35.28,
+        "calmar": 0.34,
+        "buy_trades": 3563,
+        "buy_r_1x": 193.14,
+        "sell_trades": 411,
+        "sell_r_1x": -19.47,
+        "pos_years": 4,
+        "total_years": 6,
+        "yr_nets_1x": {
+          "2021": 84.34,
+          "2022": -29.75,
+          "2023": 40.97,
+          "2024": 24.62,
+          "2025": 70.66,
+          "2026": -17.18
+        },
+        "yr_nets_2x": {
+          "2021": 40.38,
+          "2022": -43.63,
+          "2023": 27.57,
+          "2024": -6.78,
+          "2025": 54.18,
+          "2026": -57.02
+        },
+        "active_pass": true,
+        "deflated_sharpe_prob": 0.7119
+      },
+      "v10_master_rl": {
+        "trades": 7015,
+        "win_rate_pct": 45.7,
+        "net_r_1x": -17.82,
+        "net_r_2x": -298.42,
+        "pf_1x": 0.995,
+        "pf_2x": 0.915,
+        "sharpe_daily": -0.0063,
+        "sharpe_ann": -0.12,
+        "sortino_ann": -0.17,
+        "max_dd_r": 153.18,
+        "max_dd_pct": 54.54,
+        "calmar": -0.02,
+        "buy_trades": 4838,
+        "buy_r_1x": 144.06,
+        "sell_trades": 2177,
+        "sell_r_1x": -161.88,
+        "pos_years": 3,
+        "total_years": 6,
+        "yr_nets_1x": {
+          "2021": 62.74,
+          "2022": -43.4,
+          "2023": 84.34,
+          "2024": -69.01,
+          "2025": 64.2,
+          "2026": -116.67
+        },
+        "yr_nets_2x": {
+          "2021": 6.5,
+          "2022": -98.56,
+          "2023": 45.58,
+          "2024": -115.29,
+          "2025": 22.32,
+          "2026": -158.95
+        },
+        "active_pass": true,
+        "deflated_sharpe_prob": 0.0007
+      },
+      "v10_hybrid_teacher": {
+        "trades": 4384,
+        "win_rate_pct": 46.8,
+        "net_r_1x": 135.01,
+        "net_r_2x": -40.35,
+        "pf_1x": 1.065,
+        "pf_2x": 0.982,
+        "sharpe_daily": 0.0538,
+        "sharpe_ann": 1.03,
+        "sortino_ann": 1.57,
+        "max_dd_r": 112.82,
+        "max_dd_pct": 43.34,
+        "calmar": 0.2,
+        "buy_trades": 3870,
+        "buy_r_1x": 191.98,
+        "sell_trades": 514,
+        "sell_r_1x": -56.97,
+        "pos_years": 4,
+        "total_years": 6,
+        "yr_nets_1x": {
+          "2021": 84.34,
+          "2022": -65.87,
+          "2023": 40.97,
+          "2024": 24.62,
+          "2025": 69.67,
+          "2026": -18.73
+        },
+        "yr_nets_2x": {
+          "2021": 40.38,
+          "2022": -81.27,
+          "2023": 27.57,
+          "2024": -6.78,
+          "2025": 38.27,
+          "2026": -58.53
+        },
+        "active_pass": true,
+        "deflated_sharpe_prob": 0.349
+      },
+      "v10_edge_standalone": {
+        "trades": 8770,
+        "win_rate_pct": 46.1,
+        "net_r_1x": 34.1,
+        "net_r_2x": -316.7,
+        "pf_1x": 1.008,
+        "pf_2x": 0.927,
+        "sharpe_daily": 0.0103,
+        "sharpe_ann": 0.2,
+        "sortino_ann": 0.28,
+        "max_dd_r": 148.4,
+        "max_dd_pct": 53.11,
+        "calmar": 0.04,
+        "buy_trades": 6191,
+        "buy_r_1x": 299.34,
+        "sell_trades": 2579,
+        "sell_r_1x": -265.24,
+        "pos_years": 3,
+        "total_years": 6,
+        "yr_nets_1x": {
+          "2021": 46.4,
+          "2022": -46.23,
+          "2023": 1.16,
+          "2024": -27.57,
+          "2025": 105.09,
+          "2026": -44.73
+        },
+        "yr_nets_2x": {
+          "2021": -17.24,
+          "2022": -92.19,
+          "2023": -61.44,
+          "2024": -97.01,
+          "2025": 54.89,
+          "2026": -103.69
+        },
+        "active_pass": true,
+        "deflated_sharpe_prob": 0.0078
+      }
+    },
+    "bootstrap": {
+      "edge_vs_wait": {
+        "diff_r": 34.1,
+        "ci_lo": -292.5,
+        "ci_hi": 356.21,
+        "p_value": 0.429,
+        "method": "stationary_block_L20"
+      },
+      "hybrid_vs_wait": {
+        "diff_r": 135.01,
+        "ci_lo": -95.64,
+        "ci_hi": 359.57,
+        "p_value": 0.1305,
+        "method": "stationary_block_L20"
+      }
+    }
+  },
+  "locked_holdout_2024_2026": {
+    "v10_daily_stages": {
+      "v10_gbdt_30f": {
+        "trades": 2193,
+        "win_rate_pct": 47.2,
+        "net_r_1x": 78.1,
+        "net_r_2x": -9.62,
+        "pf_1x": 1.075,
+        "pf_2x": 0.991,
+        "sharpe_daily": 0.0643,
+        "sharpe_ann": 1.23,
+        "sortino_ann": 1.89,
+        "max_dd_r": 86.08,
+        "max_dd_pct": 35.28,
+        "calmar": 0.31,
+        "buy_trades": 1950,
+        "buy_r_1x": 83.19,
+        "sell_trades": 243,
+        "sell_r_1x": -5.09,
+        "pos_years": 2,
+        "total_years": 3,
+        "yr_nets_1x": {
+          "2024": 24.62,
+          "2025": 70.66,
+          "2026": -17.18
+        },
+        "yr_nets_2x": {
+          "2024": -6.78,
+          "2025": 54.18,
+          "2026": -57.02
+        },
+        "active_pass": true,
+        "deflated_sharpe_prob": 0.0462
+      },
+      "v10_master_rl": {
+        "trades": 3261,
+        "win_rate_pct": 44.7,
+        "net_r_1x": -121.49,
+        "net_r_2x": -251.93,
+        "pf_1x": 0.925,
+        "pf_2x": 0.851,
+        "sharpe_daily": -0.0858,
+        "sharpe_ann": -1.64,
+        "sortino_ann": -2.16,
+        "max_dd_r": 153.18,
+        "max_dd_pct": 54.54,
+        "calmar": -0.27,
+        "buy_trades": 2388,
+        "buy_r_1x": -9.59,
+        "sell_trades": 873,
+        "sell_r_1x": -111.9,
+        "pos_years": 1,
+        "total_years": 3,
+        "yr_nets_1x": {
+          "2024": -69.01,
+          "2025": 64.2,
+          "2026": -116.67
+        },
+        "yr_nets_2x": {
+          "2024": -115.29,
+          "2025": 22.32,
+          "2026": -158.95
+        },
+        "active_pass": true,
+        "deflated_sharpe_prob": 0.0
+      },
+      "v10_hybrid_teacher": {
+        "trades": 2565,
+        "win_rate_pct": 46.7,
+        "net_r_1x": 75.56,
+        "net_r_2x": -27.04,
+        "pf_1x": 1.062,
+        "pf_2x": 0.979,
+        "sharpe_daily": 0.0563,
+        "sharpe_ann": 1.08,
+        "sortino_ann": 1.62,
+        "max_dd_r": 86.08,
+        "max_dd_pct": 35.28,
+        "calmar": 0.3,
+        "buy_trades": 2248,
+        "buy_r_1x": 95.35,
+        "sell_trades": 317,
+        "sell_r_1x": -19.79,
+        "pos_years": 2,
+        "total_years": 3,
+        "yr_nets_1x": {
+          "2024": 24.62,
+          "2025": 69.67,
+          "2026": -18.73
+        },
+        "yr_nets_2x": {
+          "2024": -6.78,
+          "2025": 38.27,
+          "2026": -58.53
+        },
+        "active_pass": true,
+        "deflated_sharpe_prob": 0.0263
+      },
+      "v10_edge_standalone": {
+        "trades": 4465,
+        "win_rate_pct": 46.2,
+        "net_r_1x": 32.79,
+        "net_r_2x": -145.81,
+        "pf_1x": 1.016,
+        "pf_2x": 0.933,
+        "sharpe_daily": 0.02,
+        "sharpe_ann": 0.38,
+        "sortino_ann": 0.57,
+        "max_dd_r": 113.06,
+        "max_dd_pct": 43.38,
+        "calmar": 0.1,
+        "buy_trades": 3108,
+        "buy_r_1x": 152.54,
+        "sell_trades": 1357,
+        "sell_r_1x": -119.75,
+        "pos_years": 1,
+        "total_years": 3,
+        "yr_nets_1x": {
+          "2024": -27.57,
+          "2025": 105.09,
+          "2026": -44.73
+        },
+        "yr_nets_2x": {
+          "2024": -97.01,
+          "2025": 54.89,
+          "2026": -103.69
+        },
+        "active_pass": true,
+        "deflated_sharpe_prob": 0.0008
+      }
+    },
+    "bootstrap": {
+      "edge_vs_wait": {
+        "diff_r": 32.79,
+        "ci_lo": -184.33,
+        "ci_hi": 245.34,
+        "p_value": 0.374,
+        "method": "stationary_block_L20"
+      },
+      "hybrid_vs_wait": {
+        "diff_r": 75.56,
+        "ci_lo": -89.44,
+        "ci_hi": 230.23,
+        "p_value": 0.1795,
+        "method": "stationary_block_L20"
+      }
+    }
+  }
+}

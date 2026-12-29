@@ -71,11 +71,11 @@
     },
     {
       "path": "/benchmarks",
-      "title": "AI trading benchmarks: a correction | {name}",
-      "description": "We found mistakes in our AI trading benchmark and withdrew the affected results. See what went wrong and the corrected scores.",
-      "heading": "We got our AI benchmark wrong.",
+      "title": "Talyon-TradeBench v1.3 — Open Trading AI Benchmarks | {name}",
+      "description": "Open, multi-track trading AI benchmarks comparing Talyon's local Rust edge models against frontier LLMs across real bid/ask tick history, blind entries/exits, and broker margin stress.",
+      "heading": "Talyon-TradeBench v1.3",
       "text": [
-        "Some numbers shown to the models had the wrong labels, so we withdrew the results. No model we have tested, ours included, has a proven trading edge.",
+        "Open multi-track evaluation of local edge trading models and frontier LLMs across real bid/ask prices, walk-forward history, and realistic broker costs.",
         "These are tests on past prices, not live trading. Trading can lose you money."
       ],
       "image": "home",

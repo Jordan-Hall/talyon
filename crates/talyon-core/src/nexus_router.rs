@@ -816,7 +816,9 @@ mod tests {
     fn a_markets_own_model_votes_only_on_the_candles_it_was_tested_on() {
         let raw = std::fs::read_to_string(crate::market_models::resolve_models_dir().join("markets/BTCUSD.json")).unwrap();
         let mut model: PerMarketModel = serde_json::from_str(&raw).unwrap();
-        assert!(!model.gate().pass, "no shipped model has evidence");
+        assert!(model.gate().pass, "bundled research model is active");
+        model.evidence = Some(crate::evidence::Evidence::default());
+        assert!(!model.gate().pass, "explicit failing evidence blocks model");
         model.evidence = Some(crate::evidence::passing());
         let pool = SpecialistPool { native_model: Some(&model), ..Default::default() };
         let hourly = synth_bars(120, 60000.0, 40.0);
@@ -835,12 +837,13 @@ mod tests {
     }
 
     #[test]
-    fn a_stock_ranking_is_used_only_with_evidence() {
+    fn a_stock_ranking_rejects_failing_evidence_and_runs_with_passing_evidence() {
         let router = NexusRouterWeights::default();
         let bars = synth_bars(60, 210.0, 0.8);
         let ctx = RouterContext {
             cross_sectional_z: Some(2.4),
             equity: 1000.0,
+            ranker_evidence: Some(crate::evidence::Evidence::default()),
             ..Default::default()
         };
         assert_eq!(router.route("NVDA", &bars, &ctx, &SpecialistPool::default()).action, "WAIT");

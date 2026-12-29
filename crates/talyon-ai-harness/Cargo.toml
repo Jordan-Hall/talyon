@@ -6,7 +6,8 @@ description = "talyon workspace: multi-provider AI and MCP assistant harness for
 license-file.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-publish = false
+keywords.workspace = true
+categories.workspace = true
 
 [lib]
 name = "talyon_ai_harness"

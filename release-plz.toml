@@ -1,4 +1,4 @@
-# Automated releases for the 15 public Talyon Rust SDK crates on master.
+# Automated releases for the public Talyon Rust SDK crates on master.
 # Docs: https://release-plz.dev/docs/config
 
 [workspace]
@@ -21,6 +21,7 @@ changelog_include = [
     "talyon-script",
     "talyon-studies",
     "talyon-orderflow",
+    "talyon-ai",
     "talyon-sizing",
     "talyon-propguard",
     "talyon-exec-audit",
@@ -31,6 +32,10 @@ changelog_include = [
     "talyon-analytics",
     "talyon-scanner",
     "talyon-core",
+    "talyon-otel",
+    "talyon-chart-gpu",
+    "talyon-ai-harness",
+    "talyon-computer",
 ]
 git_tag_enable = true
 git_tag_name = "v{{ version }}"
@@ -52,6 +57,10 @@ version_group = "talyon"
 
 [[package]]
 name = "talyon-orderflow"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-ai"
 version_group = "talyon"
 
 [[package]]
@@ -92,4 +101,20 @@ version_group = "talyon"
 
 [[package]]
 name = "talyon-core"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-otel"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-chart-gpu"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-ai-harness"
+version_group = "talyon"
+
+[[package]]
+name = "talyon-computer"
 version_group = "talyon"

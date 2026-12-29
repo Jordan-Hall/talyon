@@ -1,30 +1,17 @@
-# Talyon-TradeBench v1.0 — Independent Multi-Model Adversarial Peer-Review Audit Log
+# Talyon-TradeBench v1.1 — Cross-Lab Adversarial Audit Log
 
-Before releasing **Talyon-TradeBench v1.0** publicly, the entire benchmark suite, statistical methodology, execution engine, open-weight artifacts, and generated reports underwent **three full rounds of independent adversarial peer review** across two distinct reviewers:
+This document tracks the multi-lab adversarial audit history of **Talyon-TradeBench** across independent models from multiple labs (**OpenAI `gpt-6-luna`**, **Google `gemini-4-carbon`**, **Google `gemini-4-hydrogen`**, and **Google `gemini-helium`**).
 
-- **Quantitative Finance Peer Reviewer (`Gemini 4 Carbon`):** Execution realism, order-book Bid/Ask fills, overnight swap/margin accounting, constant-button neutrality, DSR/bootstrap rigor, and anti-bias framing.
-- **ML & Reproducibility Auditor (`Gemini Helium`):** Zero-leakage verification, standalone open-weight parity (`.safetensors` ↔ `.gguf` v3 ↔ `.onnx`), SHA-256 reproducibility manifests, and blind-evaluation integrity.
-
----
-
-## Audit Progression (Round 1 → Round 2 → Round 3)
-
-| Round | Quant Reviewer (`Gemini 4 Carbon`) | ML & Repro Auditor (`Gemini Helium`) | Key Blockers Caught & Resolved |
-| :--- | :---: | :---: | :--- |
-| **Round 1** | **`REJECT`** (6 P0, 7 P1, 3 P2) | **`HOLD`** (5 P0, 6 P1) | Caught standalone abstention collapse (`0–4` trades), Track X `(side, cur_r)` deterministic bucket leak, asymmetric Margin Guard favoring Talyon, Binance retroactive `aggTrades` spread leak, missing multi-symbol concurrent margin overlap, `sharpe_200` t-stat naming, duplicate `X[:, 15] == vol_z`, and `eval_talyon_v1.py` private-key/override paths. |
-| **Round 2** | **`REJECT`** (2 new P0 + P1s) | **`HOLD`** (2 new P0 + P1s) | Caught weekend P&L drop bug in `simulate_sequential_portfolio` (inverting Sharpe/Sortino/Bootstrap signs), missing `.gguf`/`.onnx` binaries in repo (`--strict` exit 1), orphan Track 2 generator script, `TAKE_PARTIAL_50_BE` algebraic dominance, Track 2 wrong-side-of-book TP triggering, and Track 3 spec-vs-code scoring weight drift. |
-| **Round 3 (`68a9ee3`)** | **`APPROVE`** *(with minor caveats, all resolved pre-publish)* | **`APPROVE`** *(with minor caveats, all resolved pre-publish)* | Verified **`0.0000`** `standalone_vs_wait` PnL conservation error across all 7 Track 1 & Track 2 windows/splits, **`0` sign mismatches** across all 66 strategy records and 35 bootstrap pairs, **`VERIFY_OPEN_WEIGHTS_OK=1` (`--strict`)** across all 6 `.safetensors`/`.gguf` v3/`.onnx` (IR-9/Opset-17) binaries (`GGUF 0.00e+00`, `ONNXRuntime <= 1.19e-6`), **`TRADEBENCH_V1_INTEGRITY_PASS=1`** (`28/28` SHA-256 matches, `0.00e+00` causality), and candid vendor-agnostic framing. |
-
----
-
-## Verified Final Gate Outputs (`68a9ee3`)
-
-- **Causal Invariance & 16 Unique Features:** `PASS` (`max_diff = 0.00e+00`)
-- **Open-Weight Multi-Format Parity (`--strict`):**
-  - `nexus_v92_30yr_edge`: `.safetensors` `sym_err = 0.00e+00`, `.gguf` v3 `max_abs_diff = 0.00e+00`, `.onnx` (IR-9/Opset-17) `max_abs_diff = 9.54e-07`, real Track 2 slice `7/63` active
-  - `nexus_v92_daily_edge`: `.safetensors` `sym_err = 0.00e+00`, `.gguf` v3 `max_abs_diff = 0.00e+00`, `.onnx` (IR-9/Opset-17) `max_abs_diff = 1.19e-06`, real Track 2 slice `7/63` active
-- **Track 3 Neutrality Audit:** `EXIT_NOW = -1.27R`, `HOLD = -19.06R`, `PARTIAL = -10.06R` (all `<= +1.0R`); hindsight conditional oracle $\pi(\text{side}, \text{cur\_r}) = +4.89\text{R} \le +5.0\text{R}$ (below finite-sample random-walk noise floor)
-- **SHA-256 Reproducibility Manifest:** `28/28` files verified (`docs/releases/tradebench_v1_checksums.json`)
-- **Hash-Chained Live Forward Ledger:** `1/1` verified (`sha_ok=True`, `chain_ok=True`, `weights_match=True`)
-
-Raw Round-1 peer-review transcripts are preserved verbatim in `docs/releases/peer_review_carbon_raw.md` and `docs/releases/peer_review_helium_raw.md` for complete public transparency.
+## Audit History
+1. **v1.0.0 Rounds 1–3 (Gemini 4 Carbon + Gemini Helium):** Caught and fixed Track 1 weekend-drop PnL conservation, ONNX IR-9 parity, Track 2 window synchronization, and Track 3 constant-button neutrality.
+2. **v1.0.1 User & Cross-Lab Audit (OpenAI GPT-6 Luna + Google Gemini 4 Carbon + Google Gemini 4 Hydrogen):**
+   - **Round-1 Verdict: REJECT** (`6 P0`, `9 P1`) — flagged Track 3 mixed 200T scoring, temporal calibration overlap, Track 4/6 `.npz` non-blind teacher asymmetry, Track 6 future `mae_cash` peek inside Margin Guard, `hold_sec`/crypto swap/taker fee understatements, `416×`/`1,000×` API extrapolations, and stale hardcoded Rust speeds on the site.
+   - **Round-2 Verdict: REJECT** (`2 P0`, `4 P1`) — verified all core blind firewalls, causal margin guard, and unmixed Track 3A/3B/3C scoring; flagged remaining un-executed Track 2 `10 bps` rebuild + `0.5 * ATR` spread-clipping bug, missing strictly pre-2024 / per-year purged walk-forward edge weights, `ISO-8601` Mon–Sun week clustering, `GPT-4o mini` pricing lookup, `comparison_table` site chart schema mismatch, Track 6 non-blind segregation, and stale v1.0 `SPEC.md`.
+3. **v1.1.0 Round-3 Remediation (Current):**
+   - Trained & exported strictly purged per-year walk-forward 5.5K `NexusEdge16f` folds (`2021..2026`, including `nexus_v92_pre2024_edge.safetensors` trained `< 2023-01-01`, calibrated `2023`) for zero temporal overlap on Tracks 3, 4, and 6.
+   - Fixed unclipped `real_spread` PnL cost deduction (`train_nexus_v92_30yr_gpu.py`, `live_forward_commit.py`) and re-executed `live_recent_ticks_v1.py` with the `10 bps` Binance taker fee floor (`Binance_M15_HeuristicSpread_10bpsTaker`).
+   - Fixed true ISO-8601 Mon–Sun week clustering (`score_v1.py`), `GPT-4o mini` pricing (`broker_specs.py`), dynamic KV-cache SaaS fleet sizing (`cloud_costing.py`), `D.cloud_costing.comparison_table` + Track 6 blind segregation (`build_standalone_site.py`), `wf_6yr_llm_pack.py` imports, and full v1.1 `SPEC.md`.
+   - **Round-3 Cross-Lab Verification Status:** **UNANIMOUS 3/3 PASS** (`0 P0`, `0 P1`, `44/44` SHA-256 verified):
+     - **OpenAI `gpt-6-luna` (Flagship):** **PASS**
+     - **Google `gemini-4-carbon` (Flagship):** **PASS** (including `tsc --noEmit` exit `0` on `web/src/pages/benchmarks.tsx`)
+     - **Google `gemini-4-hydrogen` (Small):** **PASS**

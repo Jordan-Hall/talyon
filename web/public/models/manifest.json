@@ -14,6 +14,13 @@
   "ranker": "/models/futures/cross_sectional_ranker.json",
   "benchmarks": "/benchmarks/tradebench_public.json",
   "huggingface_org": "https://huggingface.co/talyon",
+  "non_decision_ai": {
+    "macro_regime": "/models/macro_regime.json",
+    "tilt_guard": "/models/tilt_guard.json",
+    "tail_risk": "/models/tail_risk.json",
+    "exec_cost": "/models/exec_cost.json",
+    "news_pulse": "/models/news_pulse.json"
+  },
   "verified_markets": ["BTCUSD", "ETHUSD", "GBPJPY", "AUDUSD", "SPX500"],
   "verified_nano_markets": ["BTCUSD", "ETHUSD", "SPX500"],
   "verified_futures_equities": ["YM_F", "RTY_F", "MSFT"],

@@ -14,7 +14,7 @@ PEER-REVIEW HARDENED PROTOCOL (ALL P0/P1 AUDIT FINDINGS RESOLVED):
      `[eval_start_day, eval_end_day]` with continuous carryover across year boundaries (no 2024 reset).
   5. Exact Institutional Statistics:
      - Sortino downside deviation over ALL calendar days (`sqrt(mean(min(0, r)^2))`)
-     - Stationary Block Bootstrap (Politis & Romano 1994, expected block length L=20 trading days)
+     - Stationary Block Bootstrap (Politis & Romano 1994, expected block length L=20 calendar days)
      - Exact Bailey & Lopez de Prado (2014) Deflated Sharpe Ratio (DSR) with empirical cross-sectional Var[SR]
      - Real 20-seed averaged `Random_50_50_Mean20` (zero hardcoded constants!)
   6. 16 Unique Strictly Causal Features (`X[:, 15] = vol_accel = vol_z - vol_z_lag3`, zero duplicates!)
@@ -79,11 +79,11 @@ def _norm_ppf(p: float) -> float:
     return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1.0)
 
 
-def exact_deflated_sharpe(daily_series: np.ndarray, cross_sec_sr_var: float, n_trials: int) -> float:
-    """Exact Bailey & Lopez de Prado (2014) Deflated Sharpe Ratio probability in [0, 1]."""
+def exact_deflated_sharpe(daily_series: np.ndarray, cross_sec_sr_var: float, n_trials: int) -> float | None:
+    """Exact Bailey & Lopez de Prado (2014) Deflated Sharpe Ratio probability in [0, 1]; None when under 20 days."""
     n = len(daily_series)
     if n < 20:
-        return 0.0
+        return None
     sd = float(np.std(daily_series, ddof=1))
     if sd <= 1e-12:
         return 0.0
@@ -113,7 +113,7 @@ def build_universal_16f(
     cost_atr: float = 0.05,
     real_spread: np.ndarray | None = None,
     real_tick_cvd: np.ndarray | None = None,
-    bid_ask_ohlc: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None = None,
+    bid_ask_ohlc: tuple[np.ndarray, ...] | None = None,
 ) -> dict[str, np.ndarray] | None:
     """Build 16 UNIQUE strictly causal features + 8-bar seq + NEXT-BAR OPEN outcomes with REAL gap-through-stop fills."""
     n = len(c)
@@ -195,16 +195,20 @@ def build_universal_16f(
     s_hold = np.full(n, horizon, dtype=np.int32)
     ts_exit = np.zeros(n, dtype=np.int64)
     valid = np.zeros(n, dtype=bool)
+    # Open profit in R at each bar close after entry (before costs), so a trade can be valued day by day.
+    l_mark = np.zeros((n, horizon), dtype=np.float32)
+    s_mark = np.zeros((n, horizon), dtype=np.float32)
 
     for i in range(60, n - horizon - 1):
         risk = max(atr14[i] * 1.25, 1e-9)
-        cost1 = float(spr_atr[i]) * atr14[i] if real_spread is not None else cost_atr * atr14[i]
+        # Keep X[:, 14] clipped to [0, 0.5] for bounded neural input, BUT deduct UNCLIPPED real_spread in PnL!
+        cost1 = float(real_spread[i]) if real_spread is not None else cost_atr * atr14[i]
         c_r = float(cost1 / risk)
         l_out, s_out = None, None
         lh, sh = horizon, horizon
 
         if bid_ask_ohlc is not None:
-            o_bid, o_ask, h_bid, l_bid, h_ask, l_ask = bid_ask_ohlc
+            o_bid, o_ask, h_bid, l_bid, h_ask, l_ask, c_bid, c_ask = bid_ask_ohlc
             # Exact retail Bid/Ask fills: LONG buys Ask & triggers SL/TP on Bid; SHORT sells Bid & triggers SL/TP on Ask!
             fill_l = float(o_ask[i + 1])
             fill_s = float(o_bid[i + 1])
@@ -232,9 +236,9 @@ def build_universal_16f(
                 if l_out is not None and s_out is not None:
                     break
             if l_out is None:
-                l_out = float((c[i + horizon] - 0.5 * cost1 - fill_l) / risk)
+                l_out = float((c_bid[i + horizon] - fill_l) / risk)
             if s_out is None:
-                s_out = float((fill_s - (c[i + horizon] + 0.5 * cost1)) / risk)
+                s_out = float((fill_s - c_ask[i + horizon]) / risk)
             # 1x spread is exact via Bid/Ask fills (zero double-counting); 2x stress adds 1x extra spread!
             lr1[i] = float(l_out)
             sr1[i] = float(s_out)
@@ -276,6 +280,9 @@ def build_universal_16f(
             sr1[i] = float(s_out - c_r)
             lr2[i] = float(l_out - 2.0 * c_r)
             sr2[i] = float(s_out - 2.0 * c_r)
+        c_fwd = c[i + 1 : i + horizon + 1]
+        l_mark[i] = (c_fwd - (fill_l if bid_ask_ohlc is not None else fill_px)) / risk
+        s_mark[i] = ((fill_s if bid_ask_ohlc is not None else fill_px) - c_fwd) / risk
         # Clipped ONLY for neural training gradient stability
         lr2_tr[i] = float(np.clip(lr2[i], -2.0, 2.2))
         sr2_tr[i] = float(np.clip(sr2[i], -2.0, 2.2))
@@ -291,6 +298,7 @@ def build_universal_16f(
         "lr1": lr1[valid], "sr1": sr1[valid], "lr2": lr2[valid], "sr2": sr2[valid],
         "lr2_tr": lr2_tr[valid], "sr2_tr": sr2_tr[valid],
         "l_hold": l_hold[valid], "s_hold": s_hold[valid],
+        "l_mark": l_mark[valid], "s_mark": s_mark[valid],
         "spr": spr_atr[valid].astype(np.float32), "years": yrs[valid],
         "ts": ts[valid], "ts_exit": ts_exit[valid],
     }
@@ -309,6 +317,7 @@ def simulate_sequential_portfolio(
     seamlessly (no artificial boundary reset!) and evaluates realized trades strictly inside `slice_years`.
     """
     trades: list[tuple[int, int, int, str, int, float, float]] = []  # (ts_exit, ts_open, year_open, sym, side, r1, r2)
+    marks: list[tuple[np.ndarray, np.ndarray]] = []  # per trade: (UTC day of each held bar, profit change booked on it)
     all_open_days: list[int] = []
     for sym, (acts, d, idxs) in per_sym_signals.items():
         busy_until = -1
@@ -328,6 +337,9 @@ def simulate_sequential_portfolio(
                 ts_o = int(d["ts"][gi])
                 ts_e = int(d["ts"][min(len(d["ts"]) - 1, gi + hold)])
                 trades.append((ts_e, ts_o, yr_i, sym, int(act), r1, r2))
+                bars = np.minimum(np.arange(gi + 1, gi + hold + 1), len(d["ts"]) - 1)
+                path = np.r_[d["l_mark" if act == 1 else "s_mark"][gi][: hold - 1].astype(np.float64), r1]
+                marks.append((d["ts"][bars] // 86400, np.diff(path, prepend=0.0)))
 
     # Build FIXED calendar day grid across the entire evaluation window (NEVER shrunk to first/last trade!)
     if eval_start_day is None or eval_end_day is None:
@@ -342,17 +354,13 @@ def simulate_sequential_portfolio(
     cal_days = list(range(eval_start_day, eval_end_day + 1))
     if not cal_days:
         cal_days = [eval_start_day]
-    cal_days_set = set(cal_days)
 
     day_r1: dict[int, float] = {}
-    for ts_e, ts_o, _, _, _, r1v, _ in trades:
-        d0, d1 = ts_o // 86400, max(ts_o // 86400, ts_e // 86400)
-        span = [dd for dd in range(d0, d1 + 1) if dd in cal_days_set]
-        if not span:
-            span = [min(cal_days, key=lambda dd: abs(dd - d0))]
-        share = r1v / len(span)
-        for dd in span:
-            day_r1[dd] = day_r1.get(dd, 0.0) + share
+    # Real daily mark-to-market: each day gets the change in open profit at that day's closes, and costs land on the
+    # exit day. (Until v1.3 a trade's final result was spread evenly over its days, which hid the daily swings.)
+    for m_days, m_r in marks:
+        for dd, dr in zip(np.clip(m_days, cal_days[0], cal_days[-1]).tolist(), m_r.tolist()):
+            day_r1[dd] = day_r1.get(dd, 0.0) + dr
 
     ds_arr = np.array([day_r1.get(d_id, 0.0) for d_id in cal_days], dtype=np.float64)
     n_t = len(trades)
@@ -892,7 +900,8 @@ def run_separate_track(
         cand_ds = list(stage_ds.values()) + [ds for bnm, ds in base_ds.items() if bnm not in strawmen]
         per_day_srs = [float(np.mean(x) / np.std(x, ddof=1)) for x in cand_ds if len(x) > 20 and np.std(x, ddof=1) > 1e-12]
         cs_var = float(np.var(per_day_srs, ddof=1)) if len(per_day_srs) > 2 else 1e-4
-        n_trials = len(cand_ds) + 4  # honest total tested strategy configurations
+        # Configurations tried on these test years across the published v9.2, v10 and Dory wave 2-5 reports (25 on Track 1B).
+        n_trials = max(25, len(cand_ds) + 4)
         for st, ds in stage_ds.items():
             stage_res[st]["deflated_sharpe_prob"] = exact_deflated_sharpe(ds, cs_var, n_trials)
         for bnm, ds in base_ds.items():
@@ -1034,7 +1043,7 @@ def main() -> None:
             "fill_price": "next_bar_open (open[i+1])",
             "gap_through_stop": "exact open[j] fill (unclipped tail loss in OOS)",
             "fold_purging": "strict ts_exit < fold_cutoff_ts",
-            "bootstrap": "Politis-Romano Stationary Block Bootstrap (L=20 trading days)",
+            "bootstrap": "Politis-Romano Stationary Block Bootstrap (L=20 calendar days)",
             "dsr": "Exact Bailey & Lopez de Prado (2014) Deflated Sharpe Ratio",
             "separate_track_models": True,
         },

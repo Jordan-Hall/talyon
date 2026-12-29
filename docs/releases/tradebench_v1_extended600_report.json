@@ -1,0 +1,340 @@
+{
+  "benchmark": "Talyon-TradeBench v1.2 Track 3D (600 blind entries, 2024-2026)",
+  "rank_metric": "net_r_2x",
+  "luck_note": "Score Track 3D (600 blind entries, 2024-2026) and show whether any result is distinguishable from luck.\n\nEvery model is measured per trade and in total, with a week-clustered bootstrap. `luck_p` is how often\npicking the same number of BUYs and SELLs at random does at least as well, which removes the credit a\nmodel gets just for leaning the way the period went. `luck_p_holm` corrects it for the number of models.\n",
+  "rows": [
+    {
+      "model": "Talyon Edge v9.2 (pre-2024 weights)",
+      "family": "talyon_stack",
+      "trades": 34,
+      "buy": 13,
+      "sell": 21,
+      "invalid": 0,
+      "net_r_1x": 14.13,
+      "net_r_2x": 13.3,
+      "avg_r_per_trade_1x": 0.416,
+      "win_rate_pct": 55.9,
+      "by_year_1x": {
+        "2024": 1.15,
+        "2025": 2.74,
+        "2026": 10.23
+      },
+      "vs_wait": {
+        "diff_r": 14.13,
+        "ci_lo": -0.55,
+        "ci_hi": 29.45,
+        "p_two_sided": 0.0635,
+        "clusters": 144
+      },
+      "luck_p": 0.0148,
+      "luck_p_holm": 0.1184
+    },
+    {
+      "model": "Baseline: Always WAIT",
+      "family": "baseline",
+      "trades": 0,
+      "buy": 0,
+      "sell": 0,
+      "invalid": 0,
+      "net_r_1x": 0.0,
+      "net_r_2x": 0.0,
+      "avg_r_per_trade_1x": 0.0,
+      "win_rate_pct": 0.0,
+      "by_year_1x": {
+        "2024": 0.0,
+        "2025": 0.0,
+        "2026": 0.0
+      },
+      "vs_wait": {
+        "diff_r": 0.0,
+        "ci_lo": 0.0,
+        "ci_hi": 0.0,
+        "p_two_sided": 1.0,
+        "clusters": 144
+      },
+      "luck_p": 1.0
+    },
+    {
+      "model": "Talyon Dory v10 (network only)",
+      "family": "talyon_edge",
+      "trades": 28,
+      "buy": 20,
+      "sell": 8,
+      "invalid": 0,
+      "net_r_1x": -4.47,
+      "net_r_2x": -5.05,
+      "avg_r_per_trade_1x": -0.16,
+      "win_rate_pct": 35.7,
+      "by_year_1x": {
+        "2024": -3.11,
+        "2025": 1.42,
+        "2026": -2.78
+      },
+      "vs_wait": {
+        "diff_r": -4.47,
+        "ci_lo": -14.79,
+        "ci_hi": 6.49,
+        "p_two_sided": 0.4075,
+        "clusters": 144
+      },
+      "luck_p": 0.6549,
+      "luck_p_holm": 1.0
+    },
+    {
+      "model": "Baseline: Classical RSI-14 MeanRev",
+      "family": "baseline",
+      "trades": 147,
+      "buy": 59,
+      "sell": 88,
+      "invalid": 0,
+      "net_r_1x": -4.8,
+      "net_r_2x": -8.09,
+      "avg_r_per_trade_1x": -0.033,
+      "win_rate_pct": 38.1,
+      "by_year_1x": {
+        "2024": 13.02,
+        "2025": -13.33,
+        "2026": -4.5
+      },
+      "vs_wait": {
+        "diff_r": -4.8,
+        "ci_lo": -35.56,
+        "ci_hi": 24.1,
+        "p_two_sided": 0.75,
+        "clusters": 144
+      },
+      "luck_p": 0.4592
+    },
+    {
+      "model": "Anthropic Claude Opus 5.6",
+      "family": "cloud_llm",
+      "trades": 205,
+      "buy": 130,
+      "sell": 75,
+      "invalid": 0,
+      "net_r_1x": -4.47,
+      "net_r_2x": -8.64,
+      "avg_r_per_trade_1x": -0.022,
+      "win_rate_pct": 42.4,
+      "by_year_1x": {
+        "2024": -1.14,
+        "2025": -13.37,
+        "2026": 10.04
+      },
+      "vs_wait": {
+        "diff_r": -4.47,
+        "ci_lo": -35.79,
+        "ci_hi": 29.44,
+        "p_two_sided": 0.797,
+        "clusters": 144
+      },
+      "luck_p": 0.3023,
+      "luck_p_holm": 1.0
+    },
+    {
+      "model": "Anthropic Claude Opus 5.5",
+      "family": "cloud_llm",
+      "trades": 159,
+      "buy": 96,
+      "sell": 63,
+      "invalid": 0,
+      "net_r_1x": -5.74,
+      "net_r_2x": -8.98,
+      "avg_r_per_trade_1x": -0.036,
+      "win_rate_pct": 40.3,
+      "by_year_1x": {
+        "2024": -4.27,
+        "2025": -10.21,
+        "2026": 8.74
+      },
+      "vs_wait": {
+        "diff_r": -5.74,
+        "ci_lo": -32.13,
+        "ci_hi": 22.22,
+        "p_two_sided": 0.6905,
+        "clusters": 144
+      },
+      "luck_p": 0.397,
+      "luck_p_holm": 1.0
+    },
+    {
+      "model": "Talyon Dory v10 (network + trees)",
+      "family": "talyon_edge",
+      "trades": 21,
+      "buy": 15,
+      "sell": 6,
+      "invalid": 0,
+      "net_r_1x": -8.96,
+      "net_r_2x": -9.4,
+      "avg_r_per_trade_1x": -0.427,
+      "win_rate_pct": 23.8,
+      "by_year_1x": {
+        "2024": -7.07,
+        "2025": -1.32,
+        "2026": -0.56
+      },
+      "vs_wait": {
+        "diff_r": -8.96,
+        "ci_lo": -18.75,
+        "ci_hi": 0.46,
+        "p_two_sided": 0.072,
+        "clusters": 144
+      },
+      "luck_p": 0.9232,
+      "luck_p_holm": 1.0
+    },
+    {
+      "model": "Anthropic Claude Sonnet 5.5",
+      "family": "cloud_llm",
+      "trades": 78,
+      "buy": 42,
+      "sell": 36,
+      "invalid": 0,
+      "net_r_1x": -12.72,
+      "net_r_2x": -14.2,
+      "avg_r_per_trade_1x": -0.163,
+      "win_rate_pct": 34.6,
+      "by_year_1x": {
+        "2024": -5.27,
+        "2025": -11.21,
+        "2026": 3.75
+      },
+      "vs_wait": {
+        "diff_r": -12.72,
+        "ci_lo": -32.39,
+        "ci_hi": 8.54,
+        "p_two_sided": 0.2075,
+        "clusters": 144
+      },
+      "luck_p": 0.7989,
+      "luck_p_holm": 1.0
+    },
+    {
+      "model": "Anthropic Claude Sonnet 5.6",
+      "family": "cloud_llm",
+      "trades": 121,
+      "buy": 77,
+      "sell": 44,
+      "invalid": 0,
+      "net_r_1x": -13.12,
+      "net_r_2x": -15.65,
+      "avg_r_per_trade_1x": -0.108,
+      "win_rate_pct": 38.0,
+      "by_year_1x": {
+        "2024": 0.91,
+        "2025": -14.07,
+        "2026": 0.03
+      },
+      "vs_wait": {
+        "diff_r": -13.12,
+        "ci_lo": -38.19,
+        "ci_hi": 13.5,
+        "p_two_sided": 0.338,
+        "clusters": 144
+      },
+      "luck_p": 0.6694,
+      "luck_p_holm": 1.0
+    },
+    {
+      "model": "Anthropic Claude Haiku 5.5",
+      "family": "cloud_llm",
+      "trades": 166,
+      "buy": 96,
+      "sell": 70,
+      "invalid": 0,
+      "net_r_1x": -17.07,
+      "net_r_2x": -20.47,
+      "avg_r_per_trade_1x": -0.103,
+      "win_rate_pct": 39.2,
+      "by_year_1x": {
+        "2024": -13.62,
+        "2025": -9.4,
+        "2026": 5.95
+      },
+      "vs_wait": {
+        "diff_r": -17.07,
+        "ci_lo": -44.37,
+        "ci_hi": 11.68,
+        "p_two_sided": 0.2315,
+        "clusters": 144
+      },
+      "luck_p": 0.6967,
+      "luck_p_holm": 1.0
+    },
+    {
+      "model": "Baseline: Always SELL",
+      "family": "baseline",
+      "trades": 600,
+      "buy": 0,
+      "sell": 600,
+      "invalid": 0,
+      "net_r_1x": -4.32,
+      "net_r_2x": -21.2,
+      "avg_r_per_trade_1x": -0.007,
+      "win_rate_pct": 40.5,
+      "by_year_1x": {
+        "2024": -0.59,
+        "2025": -14.54,
+        "2026": 10.81
+      },
+      "vs_wait": {
+        "diff_r": -4.32,
+        "ci_lo": -62.92,
+        "ci_hi": 45.94,
+        "p_two_sided": 0.875,
+        "clusters": 144
+      },
+      "luck_p": 1.0
+    },
+    {
+      "model": "Baseline: Classical EMA-20 Trend",
+      "family": "baseline",
+      "trades": 366,
+      "buy": 214,
+      "sell": 152,
+      "invalid": 0,
+      "net_r_1x": -28.2,
+      "net_r_2x": -37.88,
+      "avg_r_per_trade_1x": -0.077,
+      "win_rate_pct": 39.6,
+      "by_year_1x": {
+        "2024": 6.45,
+        "2025": -27.3,
+        "2026": -7.35
+      },
+      "vs_wait": {
+        "diff_r": -28.2,
+        "ci_lo": -68.96,
+        "ci_hi": 14.26,
+        "p_two_sided": 0.1915,
+        "clusters": 144
+      },
+      "luck_p": 0.631
+    },
+    {
+      "model": "Baseline: Always BUY",
+      "family": "baseline",
+      "trades": 600,
+      "buy": 600,
+      "sell": 0,
+      "invalid": 0,
+      "net_r_1x": -56.28,
+      "net_r_2x": -73.17,
+      "avg_r_per_trade_1x": -0.094,
+      "win_rate_pct": 39.5,
+      "by_year_1x": {
+        "2024": -16.22,
+        "2025": -33.87,
+        "2026": -6.19
+      },
+      "vs_wait": {
+        "diff_r": -56.28,
+        "ci_lo": -111.86,
+        "ci_hi": 1.42,
+        "p_two_sided": 0.0525,
+        "clusters": 144
+      },
+      "luck_p": 1.0
+    }
+  ]
+}

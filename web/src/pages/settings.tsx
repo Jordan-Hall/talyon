@@ -80,7 +80,7 @@ export function SettingsPage({ view, appearance }: { view: SettingsView; appeara
             <li>
               <Link to="/ai">AI Desk &amp; Data Provider Keys</Link>
               <span className="muted small">
-                Nexus-MoE Router, offline TradeLM v5 WASM chat, Live Drift Guard, and Brand / BYOK API keys (Finnhub, AlphaVantage).
+                Nexus-MoE Router, offline TradeLM v5 WASM chat, Live Drift Guard, and Brand / BYOK API keys (Finnhub, FRED, AlphaVantage).
               </span>
             </li>
           </ul>

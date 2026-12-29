@@ -299,6 +299,13 @@ export interface RoutedAiResponse {
   news_held: boolean;
   news_note: string | null;
   margin_guard: MarginGuardStatus;
+  non_decision: {
+    macro_regime?: MacroRegimeOutput | null;
+    tilt_guard?: TiltGuardOutput | null;
+    tail_risk?: TailRiskOutput | null;
+    exec_cost?: ExecCostOutput | null;
+    news_pulse?: NewsPulseOutput | null;
+  };
   specialists: RoutedSpecialistVote[];
   explanation: string;
   answer: string;
@@ -356,7 +363,7 @@ export class AiDeskApi {
     });
   }
 
-  /** Unified read-only router: NexusRouter + Nexus v9.2 + Margin Shield + TradeLM. */
+  /** Unified read-only router: NexusRouter + Nexus v9.2 + 5 Non-Decision AI + Margin Shield + TradeLM. */
   route(body: AiRouteRequest): Promise<RoutedAiResponse> {
     return this.hub.call("/v1/ai/route", passthrough<RoutedAiResponse>, {
       method: "POST",
@@ -379,7 +386,7 @@ export class AiDeskApi {
 }
 
 // ---------------------------------------------------------------------------
-// Nexus v9.2 Core Engine & TradeLM v9.2 Client (`/v1/trading/core/*`)
+// Nexus v9.2 Core Engine, Non-Decision AI Suite & TradeLM v9.2 Client (`/v1/trading/core/*`)
 // ---------------------------------------------------------------------------
 
 export interface NexusV9Decision {
@@ -398,11 +405,63 @@ export interface NexusV9Decision {
   features: number[];
 }
 
+export interface MacroRegimeOutput {
+  regime: string;
+  probs: [number, number, number, number];
+  heat_multiplier: number;
+  model_name: string;
+}
+
+export interface TiltGuardOutput {
+  tilt_prob: number;
+  level: string;
+  recommended_cooldown_mins: number;
+  size_cap_mult: number;
+  reason: string;
+}
+
+export interface TailRiskOutput {
+  tail_stress_prob: number;
+  predicted_5d_worst_drop_pct: number;
+  correlation_uplift: number;
+  portfolio_heat_scale: number;
+}
+
+export interface ExecCostOutput {
+  style: string;
+  probs: [number, number, number];
+}
+
+export interface NewsPulseOutput {
+  sentiment: string;
+  p_bullish: number;
+  p_bearish: number;
+  p_neutral: number;
+  vol_shock_prob: number;
+  half_life_hours: number;
+}
+
+export interface NonDecisionSuiteResponse {
+  macro_regime?: MacroRegimeOutput | null;
+  tilt_guard?: TiltGuardOutput | null;
+  tail_risk?: TailRiskOutput | null;
+  exec_cost?: ExecCostOutput | null;
+  news_pulse?: NewsPulseOutput | null;
+}
+
 export interface TradeLmChatResponse {
   model: string;
   reply: string;
   vocab: number;
   loss: number;
+}
+
+export interface FredMacroSnapshot {
+  yield_curve_10y2y?: number | null;
+  fed_funds_rate?: number | null;
+  unemployment_rate?: number | null;
+  hy_credit_spread?: number | null;
+  source: string;
 }
 
 export interface LiveResearchBrief {
@@ -421,6 +480,7 @@ export interface LiveResearchBrief {
   forecast_vol_ratio: number;
   vix_level?: number | null;
   tnx_level?: number | null;
+  fred_macro?: FredMacroSnapshot | null;
   levy_lead_lag_vs_bench?: number;
   fracdiff_trend?: number;
   lm_context?: string;
@@ -662,4 +722,42 @@ export class NexusCoreApi {
     );
   }
 
+  evaluateNonDecision(body: {
+    macro_input?: Record<string, number>;
+    tilt_input?: Record<string, number | boolean>;
+    tail_input?: Record<string, number>;
+    exec_input?: Record<string, number>;
+    headline?: string;
+  }): Promise<NonDecisionSuiteResponse> {
+    return this.hub.call(
+      "/v1/trading/core/decision/non-decision/evaluate",
+      passthrough<NonDecisionSuiteResponse>,
+      { method: "POST", body },
+    );
+  }
+
+  scoreNews(headline: string): Promise<NewsPulseOutput> {
+    return this.hub.call(
+      "/v1/trading/core/decision/news/score",
+      passthrough<NewsPulseOutput>,
+      { method: "POST", body: { headline } },
+    );
+  }
+
+  evaluateTilt(body: {
+    loss_streak: number;
+    mins_since_last_loss: number;
+    lot_escalation_ratio: number;
+    sl_widened_count: number;
+    trades_last_2h: number;
+    daily_dd_pct: number;
+    off_session: boolean;
+    recent_wr_10: number;
+  }): Promise<TiltGuardOutput> {
+    return this.hub.call(
+      "/v1/trading/core/decision/tilt/evaluate",
+      passthrough<TiltGuardOutput>,
+      { method: "POST", body },
+    );
+  }
 }

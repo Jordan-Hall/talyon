@@ -112,6 +112,8 @@ def _wrap(title: str, badge: str, h1: str, lead: str, body: str, badge_cls: str 
 
 
 def main() -> None:
+    raise SystemExit("The scores written into these posts are from v1.0 and were withdrawn (see tradebench_v1_2_correction.json). "
+                     "Rewrite the copy from the current reports before building it again.")
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     seq = json.loads((REL / "tradebench_v1_sequential_report.json").read_text(encoding="utf-8"))
     live = json.loads((REL / "tradebench_v1_live_nov2026_report.json").read_text(encoding="utf-8"))

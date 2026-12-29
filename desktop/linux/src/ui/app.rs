@@ -875,6 +875,7 @@ fn show_quick_ai_popover(anchor: &gtk::Button) {
                                     "{src} · {} ms · Margin Shield: {} — {}",
                                     v.latency_ms, v.margin_status, v.margin_note
                                 )));
+                                out_d.append(&quiet(&v.guards_line));
                             }
                             out_d.append(&text(&v.answer));
                         }

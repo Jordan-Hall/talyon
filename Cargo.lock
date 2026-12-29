@@ -6224,6 +6224,7 @@ name = "talyon"
 version = "0.1.1"
 dependencies = [
  "broker-wire",
+ "talyon-ai",
  "talyon-alerts",
  "talyon-analytics",
  "talyon-copier",

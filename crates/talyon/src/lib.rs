@@ -15,6 +15,7 @@
 //! - `script` *(default)*: TalyonScript non-repainting, orderflow-native TypeScript-syntax scripting language & VM ([`talyon-script`](https://docs.rs/talyon-script)).
 //! - `studies` *(default)*: Chart studies, VPVR/FRVP, TPO profile, CVD, Renko/Range bars ([`talyon-studies`](https://docs.rs/talyon-studies)).
 //! - `orderflow` *(default)*: Multi-venue orderbook, heatmap, footprint bars, delta, and detectors ([`talyon-orderflow`](https://docs.rs/talyon-orderflow)).
+//! - `ai` *(default)*: Pure-Rust on-device trading AI (Nexus SIMD kernel, TradeLM INT8 BPE, AI dynamic exits, portfolio risk, and non-decision AI) ([`talyon-ai`](https://docs.rs/talyon-ai)).
 //! - `sizing` *(default)*: Multi-asset position sizing, risk math, margin guard, split-entry/TP ladders ([`talyon-sizing`](https://docs.rs/talyon-sizing)).
 //! - `propguard` *(default)*: Drawdown, consistency, and news-blackout risk guardrails ([`talyon-propguard`](https://docs.rs/talyon-propguard)).
 //! - `alerts` *(default)*: Price, trendline/ray cross, zone touch, and indicator alerts ([`talyon-alerts`](https://docs.rs/talyon-alerts)).
@@ -51,6 +52,9 @@ pub use talyon_studies as studies;
 
 #[cfg(feature = "orderflow")]
 pub use talyon_orderflow as orderflow;
+
+#[cfg(feature = "ai")]
+pub use talyon_ai as ai;
 
 #[cfg(feature = "sizing")]
 pub use talyon_sizing as sizing;
@@ -96,6 +100,8 @@ pub enum SdkModule {
     Studies,
     /// Orderbook, heatmap, footprint, delta, and microstructure detectors (`talyon-orderflow`).
     Orderflow,
+    /// Pure-Rust on-device trading AI (`talyon-ai`).
+    Ai,
     /// Multi-asset position sizing and ticket preview math (`talyon-sizing`).
     Sizing,
     /// Account and prop-firm risk guardrails (`talyon-propguard`).
@@ -129,6 +135,7 @@ impl SdkModule {
             Self::Script => "script",
             Self::Studies => "studies",
             Self::Orderflow => "orderflow",
+            Self::Ai => "ai",
             Self::Sizing => "sizing",
             Self::PropGuard => "propguard",
             Self::Alerts => "alerts",
@@ -153,7 +160,7 @@ impl std::fmt::Display for SdkModule {
 /// Returns the list of SDK modules enabled via Cargo features in this build.
 #[must_use]
 pub fn enabled_modules() -> Vec<SdkModule> {
-    let mut out = Vec::with_capacity(15);
+    let mut out = Vec::with_capacity(16);
     #[cfg(feature = "pine")]
     out.push(SdkModule::Pine);
     #[cfg(feature = "script")]
@@ -162,6 +169,8 @@ pub fn enabled_modules() -> Vec<SdkModule> {
     out.push(SdkModule::Studies);
     #[cfg(feature = "orderflow")]
     out.push(SdkModule::Orderflow);
+    #[cfg(feature = "ai")]
+    out.push(SdkModule::Ai);
     #[cfg(feature = "sizing")]
     out.push(SdkModule::Sizing);
     #[cfg(feature = "propguard")]

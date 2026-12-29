@@ -254,6 +254,11 @@ def main() -> None:
 
     for extra_name, rel in [
         ("nexus_moe_router", "web/public/models/nexus_router.json"),
+        ("macro_regime_fred", "web/public/models/macro_regime.json"),
+        ("tilt_guard", "web/public/models/tilt_guard.json"),
+        ("tail_risk", "web/public/models/tail_risk.json"),
+        ("exec_cost", "web/public/models/exec_cost.json"),
+        ("news_pulse", "web/public/models/news_pulse.json"),
     ]:
         p = ROOT / rel
         if p.exists():
@@ -379,6 +384,18 @@ def main() -> None:
             onnx.save(m, str(dst))
             return dst.stat().st_size
 
+        for stem_n, rel_p in [
+            ("macro_regime_fred", "web/public/models/macro_regime.json"),
+            ("tilt_guard", "web/public/models/tilt_guard.json"),
+            ("tail_risk", "web/public/models/tail_risk.json"),
+            ("exec_cost", "web/public/models/exec_cost.json"),
+            ("news_pulse", "web/public/models/news_pulse.json"),
+        ]:
+            sp = ROOT / rel_p
+            if sp.exists():
+                sz = _export_mlp_onnx(sp, OUT_DIR / f"{stem_n}.onnx")
+                if sz:
+                    onnx_exported.append({"model": stem_n, "onnx": str(OUT_DIR / f"{stem_n}.onnx"), "onnx_kb": round(sz / 1024.0, 1)})
         if nano_dir.exists():
             for np_file in sorted(nano_dir.glob("*_nano.json")):
                 sz = _export_nexus_onnx(np_file, OUT_DIR / f"{np_file.stem}.onnx")

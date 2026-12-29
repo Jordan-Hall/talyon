@@ -1,6 +1,6 @@
 // Unified Talyon AI Facade (`askTalyonAi`):
 // Routes transparently across On-Device WASM (`Nexus-MoE Router`, `Nexus v9.2/v10`,
-// `TradeLM`) and the read-only Hub `POST /v1/ai/route` endpoint.
+// 5 Non-Decision AI guards, `TradeLM`) and the read-only Hub `POST /v1/ai/route` endpoint.
 // Keeps UI decoupled from raw feature vectors so v9.2 -> v10 upgrades drop in seamlessly.
 
 import {
@@ -16,7 +16,11 @@ import {
   bootEdgeAi,
   decideV9BarsOnDevice,
   edgeAiStatus,
+  evaluateMacroRegimeOnDevice,
+  evaluateTailRiskOnDevice,
+  evaluateTiltOnDevice,
   routeDecideOnDevice,
+  scoreNewsPulseOnDevice,
   type EdgeAiBar,
   type EdgeAiBootReport,
   type EdgeV9Track,
@@ -135,6 +139,8 @@ export interface AiAccountSnapshot {
   freeMargin?: number | null;
   usedMargin?: number | null;
   riskPct?: number | null;
+  consecutiveLosses?: number | null;
+  dailyDdPct?: number | null;
   /** The account's open trades. They stay on this device. */
   trades?: Parameters<typeof answerQuestionOnDevice>[0]["trades"];
   currency?: string | null;
@@ -330,17 +336,14 @@ export function computeCausalChartLevels(bars: EdgeAiBar[], fallbackAtr = 0): Ca
 }
 
 /** Symmetric pre-trade Margin Shield (mirrors hub `compute_margin_guard`). */
-/**
- * What the suggested size is always multiplied by, as on the hub (gd-core size_guard.rs). Two withdrawn models gave exactly
- * these two numbers every time. Nobody chose them for a reason; they are kept so that no size grew when the models left.
- */
-const CAUTION = 0.922 * 0.958;
-
 export function computeLocalMarginGuard(params: {
   equity?: number | null;
   freeMargin?: number | null;
   usedMargin?: number | null;
   requestedRiskPct?: number | null;
+  tiltSizeMult?: number;
+  macroHeatMult?: number;
+  tailHeatScale?: number;
 }): MarginGuardStatus {
   const eq = typeof params.equity === "number" && Number.isFinite(params.equity) && params.equity > 0 ? params.equity : null;
   const fm = typeof params.freeMargin === "number" && Number.isFinite(params.freeMargin) && params.freeMargin >= 0 ? params.freeMargin : null;
@@ -355,9 +358,17 @@ export function computeLocalMarginGuard(params: {
         : null;
 
   const baseCap = eq !== null && eq < 1000 ? 0.5 : eq !== null && eq < 5000 ? 0.75 : 1.0;
-  const mult = Math.max(0.15, Math.min(1.25, CAUTION));
+  const mult = Math.max(0.15, Math.min(1.25, (params.tiltSizeMult ?? 1) * (params.macroHeatMult ?? 1) * (params.tailHeatScale ?? 1)));
   const maxSafe = Math.round(baseCap * mult * 100) / 100;
 
+  if ((params.tiltSizeMult ?? 1) <= 0) {
+    return {
+      status: "BLOCKED",
+      headroom_pct: headroom === null ? null : Math.round(headroom * 10) / 10,
+      max_safe_risk_pct: 0,
+      note: "Recent losses look like revenge trading. Take a break before any new trade.",
+    };
+  }
   if (headroom !== null) {
     const hrRounded = Math.round(headroom * 10) / 10;
     if (headroom < 35) {
@@ -435,7 +446,7 @@ async function fetchBarsForLocalAi(hub: Hub, signedIn: boolean, symbol: string, 
         return bars;
       }
     } catch {
-      // Try next bar source or proceed without bars (TradeLM still runs locally).
+      // Try next bar source or proceed without bars (TradeLM + 5 Non-Decision guards still run locally).
     }
   }
   return [];
@@ -471,12 +482,54 @@ export async function runOnDeviceRoute(input: {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   await prewarmTalyonAi();
   const st = await edgeAiStatus().catch(() => null);
+  const hourUtc = new Date().getUTCHours() + new Date().getUTCMinutes() / 60;
+  const headline = input.headline?.trim() || (looksLikeHeadline(input.prompt) ? input.prompt.trim() : undefined);
+
+  // No live VIX, yields or spread reach the browser: these are ordinary values that keep the risk
+  // cap steady. They describe no real day, so they are never shown as a reading.
+  const [macro, tilt, tail, news] = await Promise.all([
+    evaluateMacroRegimeOnDevice({
+      vix_level: 17,
+      vix_z60: 0,
+      vix_chg5: 0,
+      yield_curve_10y2y: 0.25,
+      dgs10_chg20: 0,
+      dgs2_chg20: 0,
+      fed_minus_10y: 0.1,
+      unemp_chg60: 0,
+    }).catch(() => null),
+    evaluateTiltOnDevice({
+      loss_streak: Math.max(0, input.account?.consecutiveLosses ?? 0),
+      mins_since_last_loss: (input.account?.consecutiveLosses ?? 0) > 0 ? 15 : 180,
+      lot_escalation_ratio: 1,
+      sl_widened_count: 0,
+      trades_last_2h: 1,
+      daily_dd_pct: Math.max(0, input.account?.dailyDdPct ?? 0),
+      off_session: hourUtc >= 21.5 && hourUtc <= 22.5,
+      recent_wr_10: 0.5,
+    }).catch(() => null),
+    evaluateTailRiskOnDevice({
+      rv5: 0.14,
+      rv20: 0.15,
+      rv60: 0.15,
+      corr_spy_qqq: 0.85,
+      corr_spy_gld: 0.05,
+      vix_level: 17,
+      vix_chg5: 0,
+      yield_curve_10y2y: 0.25,
+      dd20_pct: 0, // The S&P 500's fall from its 20-day high, not the person's own loss.
+    }).catch(() => null),
+    headline ? scoreNewsPulseOnDevice(headline).catch(() => null) : Promise.resolve(null),
+  ]);
 
   const marginGuard = computeLocalMarginGuard({
     equity: input.account?.equity ?? null,
     freeMargin: input.account?.freeMargin ?? null,
     usedMargin: input.account?.usedMargin ?? null,
     requestedRiskPct: input.account?.riskPct ?? 0.5,
+    tiltSizeMult: tilt?.size_cap_mult ?? 1,
+    macroHeatMult: macro?.heat_multiplier ?? 1,
+    tailHeatScale: tail?.portfolio_heat_scale ?? 1,
   });
 
   let action: "BUY" | "SELL" | "WAIT" = "WAIT";
@@ -485,7 +538,7 @@ export async function runOnDeviceRoute(input: {
   let primaryExpert = st?.router?.loaded ? "nexus_router_on_device" : "trade_lm_edge";
   let regimeLabel = "balanced";
   let exitMode = "hybrid_structure";
-  let riskMult = 1.0;
+  let riskMult = macro?.heat_multiplier ?? 1.0;
   let abstainWeight = 0.0;
   let localAtr = 0.0;
   const specialists: RoutedAiResponse["specialists"] = [];
@@ -644,6 +697,11 @@ export async function runOnDeviceRoute(input: {
       `Structure${reply?.as_of ? `, ${reply.as_of}` : ""}: Last ${fmtPrice(causal.lastClose)} · EMA20 ${fmtPrice(causal.ema20)} · ATR14 ${fmtPrice(causal.atr14)} · 20-bar range ${fmtPrice(causal.swingLow20)}–${fmtPrice(causal.swingHigh20)}.`,
     );
   }
+  const tiltKnown = typeof input.account?.consecutiveLosses === "number";
+  bullets.push(`Guards: Tilt ${tiltKnown ? (tilt?.level ?? "not checked") : "not checked"} · Macro, Tail, Exec and the news calendar not checked`);
+  if (news) {
+    bullets.push(`NewsPulse: ${news.sentiment} (vol shock ${Math.round(news.vol_shock_prob * 100)}%, half-life ${news.half_life_hours.toFixed(1)}h)`);
+  }
 
   const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
   return {
@@ -665,6 +723,13 @@ export async function runOnDeviceRoute(input: {
     news_held: false,
     news_note: null,
     margin_guard: marginGuard,
+    non_decision: {
+      macro_regime: null,
+      tilt_guard: tiltKnown ? tilt : null,
+      tail_risk: null,
+      exec_cost: null,
+      news_pulse: news,
+    },
     specialists,
     explanation,
     answer: explanation,
@@ -680,7 +745,7 @@ export async function runOnDeviceRoute(input: {
  * Single unified entry point for the floating AI drawer and quick actions:
  * - **Local On-Device WASM by default (`preferLocal !== false`):** hydrates OHLCV bars locally
  *   (from chart or `/v1/market/bars` with 15s cache) and runs ALL AI models 100% locally on the
- *   user's device (`Nexus-MoE Router`, `Nexus v9.2/v10`, Margin Shield,
+ *   user's device (`Nexus-MoE Router`, `Nexus v9.2/v10`, 5 Non-Decision AI guards, Margin Shield,
  *   and `TradeLM` INT8 BPE) with zero server AI compute.
  * - **Optional Hub `POST /v1/ai/route`:** used when `preferLocal === false` (server news-hold /
  *   hub route mode) or as an automatic fallback if WASM cannot run.

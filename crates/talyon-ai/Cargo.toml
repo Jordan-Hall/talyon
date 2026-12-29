@@ -2,9 +2,10 @@
 name = "talyon-ai"
 version.workspace = true
 edition = "2024"
-description = "talyon family: pure-Rust zero-external-API trading AI — Nexus v6 SIMD kernel, TradeLM INT8 BPE, AI dynamic exits, portfolio heat risk, and non-decision AI (WASM & Mobile ready)"
+description = "talyon family: pure-Rust zero-external-API trading AI — Nexus v6/v9 SIMD kernel, TradeLM INT8 BPE, AI dynamic exits, portfolio heat risk, and non-decision AI (WASM & Mobile ready)"
 license-file.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/talyon-ai"
 rust-version.workspace = true
 keywords.workspace = true
 categories.workspace = true

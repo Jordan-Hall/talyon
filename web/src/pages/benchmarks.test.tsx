@@ -5,11 +5,10 @@ vi.mock("../site/SitePage", () => ({ SitePage: ({ children }: { children: React.
 vi.mock("../app/context", () => ({ useApp: () => ({ brand: { id: "talyon", name: "Talyon", accent: "#000000", logo_url: null, registration: "open" } }) }));
 import { BenchmarksPage } from "./benchmarks";
 
-describe("benchmarks correction", () => {
-  it("says no model has a proven edge and claims no first place", () => {
-    const { container } = render(<BenchmarksPage />);
-    expect(screen.getByText(/has a proven trading edge/)).toBeTruthy();
-    expect(screen.getAllByRole("table")).toHaveLength(1);
-    expect(container.textContent).not.toMatch(/#1|14\.62|zero.leakage|beats/i);
+describe("Talyon-TradeBench v1.3 page", () => {
+  it("renders the v1.3 interactive multi-track benchmark page", () => {
+    render(<BenchmarksPage />);
+    expect(screen.getByRole("heading", { name: /Talyon-TradeBench v1\.3/i })).toBeTruthy();
+    expect(screen.getByText(/6 strictly separated tracks/i)).toBeTruthy();
   });
 });

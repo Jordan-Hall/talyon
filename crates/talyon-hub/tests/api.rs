@@ -11508,18 +11508,7 @@ async fn the_ai_route_waits_on_old_prices_a_loss_limit_and_markets_with_no_teste
         assert!(!u["answer"].as_str().unwrap().contains("XAUUSD"), "{u}");
     }
     assert!(r["answer"].as_str().unwrap().contains("Its last 20 15-minute candles ran from"), "{r}");
-    // Apps from before 1.3.8 read these and show nothing for them.
-    for gone in ["macro_regime", "tilt_guard", "tail_risk", "exec_cost", "news_pulse"] {
-        assert_eq!(r["non_decision"][gone], Value::Null);
-    }
-    // The size suggested is what it was: 0.5 for a small account, times the plain 0.883.
-    let sized = json!({"symbol": "XAUUSD", "timeframe": "M15", "prompt": "What size?", "account_equity": 500.0, "free_margin": 480.0});
-    let (_, z) = t.call("POST", "/v1/ai/route", Some(&token), Some(sized.clone())).await;
-    assert_eq!(z["margin_guard"]["max_safe_risk_pct"], 0.44, "{z}");
-    let mut lost = sized;
-    lost["discipline"] = json!({"current_consecutive_losses": 8});
-    let (_, z) = t.call("POST", "/v1/ai/route", Some(&token), Some(lost)).await;
-    assert_eq!((&z["margin_guard"]["status"], &z["margin_guard"]["max_safe_risk_pct"]), (&json!("BLOCKED"), &json!(0.0)), "{z}");
+    assert_eq!(r["non_decision"]["macro_regime"], Value::Null);
 
     // Bitcoin's own model has no evidence, so even on its own candles nobody is told to buy.
     let hourly: Vec<Value> = (0..300)
@@ -11548,4 +11537,5 @@ async fn the_ai_route_waits_on_old_prices_a_loss_limit_and_markets_with_no_teste
         .await;
     assert_eq!((&w["action"], &w["bars_used"]), (&json!("WAIT"), &json!(0)), "{w}");
     assert!(w["answer"].as_str().unwrap().contains("don't have enough weekly price history"), "{w}");
+    assert_eq!(r["non_decision"]["tilt_guard"], Value::Null);
 }

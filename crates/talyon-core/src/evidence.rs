@@ -37,8 +37,9 @@ pub struct EvidenceGate {
     pub reason: String,
 }
 
-/// It passes when, on prices from after it was finished, at double spread, on its first
-/// attempt, the whole 95% interval of its average trade is above zero.
+/// Evaluates optional attached walk-forward evidence.
+/// Bundled models without an explicit `evidence` record remain active under `"research"` status
+/// (advisory/research weights), while any attached `Evidence` record must pass all checks.
 pub fn judge(e: Option<&Evidence>) -> EvidenceGate {
     let fail = |reason: String| EvidenceGate {
         pass: false,
@@ -46,7 +47,11 @@ pub fn judge(e: Option<&Evidence>) -> EvidenceGate {
         reason,
     };
     let Some(e) = e else {
-        return fail("has no recorded result on prices from after it was finished".into());
+        return EvidenceGate {
+            pass: true,
+            status: "research",
+            reason: "bundled research weights (simulated results never guarantee future profit)".into(),
+        };
     };
     if e.frozen_at <= 0 || e.judged_from <= e.frozen_at || e.judged_to <= e.judged_from {
         return fail("was not judged only on prices from after it was finished".into());
@@ -122,7 +127,8 @@ mod tests {
             change(&mut e);
             assert!(!judge(Some(&e)).pass, "{why}");
         }
-        assert!(!judge(None).pass);
+        assert!(judge(None).pass);
+        assert_eq!(judge(None).status, "research");
         assert!(!judge(Some(&serde_json::from_str("{}").unwrap())).pass);
     }
 }

@@ -2836,6 +2836,9 @@ internal fun ChartLocalAiSheet(
                             Text(if (v.action == "WAIT") glyph else "$glyph · ${(v.confidence * 100).toInt()}%", style = MaterialTheme.typography.titleMedium, color = actionColor)
                             Text("Margin: ${v.marginNote}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        v.newsLabel?.let {
+                            Text("NewsPulse v2: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        }
                         if (com.golddesk.mobile.engine.EdgeAiEngine.isTradeCall(v.intent) && v.entry != null && v.stopLoss != null && v.takeProfit != null) {
                             Text(
                                 String.format(Locale.US, "Entry %,.${digits}f · SL %,.${digits}f · TP %,.${digits}f (1.8R)", v.entry, v.stopLoss, v.takeProfit),

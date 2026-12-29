@@ -38,7 +38,11 @@ public class AiCandlesTests
     }
 
     [Fact]
-    public void No_size_grew_when_the_withdrawn_models_left() => Assert.Equal(0.883276, AiCandles.Caution, 9);
+    public void Rate_inside_a_word_is_not_a_headline()
+    {
+        Assert.False(AiCandles.IsHeadline("Which strategy should I use for this market?"));
+        Assert.True(AiCandles.IsHeadline("Fed cuts rates by 25 bps as core CPI cools"));
+    }
 
     [Fact]
     public void Small_and_large_prices_keep_their_figures()

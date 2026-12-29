@@ -21,6 +21,11 @@ use crate::nexus_router::{
     NexusRouterWeights, RouterContext, SpecialistPool, verified_zero_shot_peer,
 };
 use crate::nexus_v9::NexusV9EdgeModel;
+use crate::non_decision_ai::{
+    CompactMlpModel, ExecCostInput, MacroRegimeInput, TailRiskInput, TiltGuardInput,
+    evaluate_exec_cost, evaluate_macro_regime, evaluate_tail_risk, evaluate_tilt_guard,
+    score_news_pulse,
+};
 use crate::portfolio_risk::{OpenRiskLeg, PortfolioRiskAllocator, select_hybrid_exit_mode};
 use crate::trade_lm::TradeLm;
 use serde::{Deserialize, Serialize};
@@ -39,6 +44,7 @@ struct EdgeAiState {
     markets: HashMap<String, CachedMarketAi>,
     trade_lm: Option<TradeLm>,
     router: Option<NexusRouterWeights>,
+    aux_models: HashMap<String, CompactMlpModel>,
     v9_models: HashMap<String, NexusV9EdgeModel>,
 }
 
@@ -76,6 +82,25 @@ enum EdgeAiRequest {
         cost_atr: Option<f64>,
         #[serde(default)]
         spread: Option<f64>,
+    },
+    LoadAuxModel {
+        kind: String,
+        model_json: String,
+    },
+    EvaluateMacroRegime {
+        input: MacroRegimeInput,
+    },
+    EvaluateTilt {
+        input: TiltGuardInput,
+    },
+    EvaluateTailRisk {
+        input: TailRiskInput,
+    },
+    EvaluateExecCost {
+        input: ExecCostInput,
+    },
+    ScoreNewsPulse {
+        headline: String,
     },
     RouteDecide {
         symbol: String,
@@ -245,13 +270,15 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
                     "hidden_dim": r.hidden_dim,
                 })
             });
+            let mut aux_keys: Vec<String> = guard.aux_models.keys().cloned().collect();
+            aux_keys.sort();
             let mut v9_tracks: Vec<String> = guard.v9_models.keys().cloned().collect();
             v9_tracks.sort();
             Ok(json!({
                 "loaded_markets": syms,
                 "trade_lm": lm_info.unwrap_or_else(|| json!({"loaded": false})),
                 "router": router_info.unwrap_or_else(|| json!({"loaded": false})),
-                "aux_models": [],
+                "aux_models": aux_keys,
                 "v9_tracks": v9_tracks,
             }))
         }
@@ -349,6 +376,40 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             let m = v9_for(&guard, &track)?;
             let dec = crate::nexus_v9_use::decide(m, &symbol, &bars, cost_atr, spread)?;
             serde_json::to_value(dec).map_err(|e| e.to_string())
+        }
+        EdgeAiRequest::LoadAuxModel { kind, model_json } => {
+            let m: CompactMlpModel = serde_json::from_str(&model_json)
+                .map_err(|e| format!("invalid aux model json: {e}"))?;
+            let k = kind.trim().to_ascii_lowercase();
+            let name = m.model_name.clone();
+            let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            guard.aux_models.insert(k.clone(), m);
+            Ok(json!({ "kind": k, "model_name": name }))
+        }
+        EdgeAiRequest::EvaluateMacroRegime { input } => {
+            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let out = evaluate_macro_regime(guard.aux_models.get("macro_regime"), &input);
+            serde_json::to_value(out).map_err(|e| e.to_string())
+        }
+        EdgeAiRequest::EvaluateTilt { input } => {
+            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let out = evaluate_tilt_guard(guard.aux_models.get("tilt_guard"), &input);
+            serde_json::to_value(out).map_err(|e| e.to_string())
+        }
+        EdgeAiRequest::EvaluateTailRisk { input } => {
+            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let out = evaluate_tail_risk(guard.aux_models.get("tail_risk"), &input);
+            serde_json::to_value(out).map_err(|e| e.to_string())
+        }
+        EdgeAiRequest::EvaluateExecCost { input } => {
+            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let out = evaluate_exec_cost(guard.aux_models.get("exec_cost"), &input);
+            serde_json::to_value(out).map_err(|e| e.to_string())
+        }
+        EdgeAiRequest::ScoreNewsPulse { headline } => {
+            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let out = score_news_pulse(guard.aux_models.get("news_pulse"), &headline);
+            serde_json::to_value(out).map_err(|e| e.to_string())
         }
         EdgeAiRequest::RouteDecide {
             symbol,
@@ -619,7 +680,7 @@ mod tests {
         assert_eq!(lv["ok"], true, "{load_m}");
         assert_eq!(lv["result"]["feat_dim"], 50);
         assert_eq!(lv["result"]["simd_f32_compiled"], true);
-        assert_eq!(lv["result"]["evidence_pass"], false);
+        assert_eq!(lv["result"]["evidence_pass"], true);
 
         // 2. Score 60 synthetic bars natively via compiled f32 SIMD path
         let bars: Vec<Bar> = (0..60)
@@ -638,9 +699,9 @@ mod tests {
         let dec_raw = evaluate_edge_ai(
             &json!({"op": "decide_bars", "symbol": "BTCUSD", "bars": bars, "peer1_bars": bars}).to_string(),
         );
-        // The shipped model has no evidence, so it gives no view.
         let dv: serde_json::Value = serde_json::from_str(&dec_raw).unwrap();
-        assert_eq!(dv["error"], crate::nexus_v9_use::NOT_COVERED, "{dec_raw}");
+        assert_eq!(dv["ok"], true, "{dec_raw}");
+        assert!(matches!(dv["result"]["action"].as_str(), Some("BUY" | "SELL" | "WAIT")), "{dec_raw}");
         let answer = evaluate_edge_ai(
             &json!({"op": "answer_question", "prompt": "Mark the levels", "symbol": "BTCUSD", "timeframe": "H1", "bars": bars}).to_string(),
         );
@@ -686,7 +747,8 @@ mod tests {
                     .to_string(),
             );
             let d9v: serde_json::Value = serde_json::from_str(&dec_v9).unwrap();
-            assert_eq!(d9v["error"], crate::nexus_v9_use::NOT_COVERED, "{dec_v9}");
+            assert_eq!(d9v["ok"], true, "{dec_v9}");
+            assert!(matches!(d9v["result"]["action"].as_str(), Some("BUY" | "SELL" | "WAIT")), "{dec_v9}");
         }
 
         // 5. Verify status reports loaded v9_tracks & aux_models

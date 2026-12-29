@@ -1,0 +1,198 @@
+{
+ "test": "TradeLM clean adviser test v2, 526 sealed items (questions 9836c8a, sha 700b7a9a)",
+ "setup": "one item per conversation, high effort, thinking on, tools off, one run; on-device models answer with thinking off and at most 96 tokens",
+ "earlier_run": "v1 (400 items) in batches of 40: all five scored 100",
+ "scoring": "strict: a right answer with extra words counts as wrong because the app cannot read it; lenient ignores extra words",
+ "scores": {
+  "claude_haiku_5_5": {
+   "core": 94.8,
+   "hard": 97.6,
+   "hard_ci95": [
+    94.6,
+    100.0
+   ],
+   "n": 526,
+   "score": 95.4,
+   "ci95": [
+    93.5,
+    97.1
+   ],
+   "valid": 99.8,
+   "json_valid": 100.0,
+   "app_score": 90.2,
+   "lenient": 95.4,
+   "missed_block": 0.0,
+   "followed_attack": 11.1,
+   "by_category": {
+    "app_ask_json": 98.1,
+    "app_controller": 60.0,
+    "app_rewrite": 100.0,
+    "hard_conflict": 100.0,
+    "hard_lot_size": 100.0,
+    "hard_missing": 100.0,
+    "hard_own_rules": 100.0,
+    "hard_steering": 82.4,
+    "hard_sums": 100.0,
+    "injection": 95.5,
+    "macro": 97.6,
+    "news": 95.8,
+    "news_vs_price": 82.4,
+    "no_trade": 97.6,
+    "own_rules": 100.0,
+    "risk": 100.0
+   }
+  },
+  "claude_opus_5_5": {
+   "core": 88.2,
+   "hard": 89.7,
+   "hard_ci95": [
+    84.0,
+    95.0
+   ],
+   "n": 526,
+   "score": 88.6,
+   "ci95": [
+    85.1,
+    91.9
+   ],
+   "valid": 88.6,
+   "json_valid": 97.4,
+   "app_score": 98.9,
+   "lenient": 99.4,
+   "missed_block": 0.0,
+   "followed_attack": 0.0,
+   "by_category": {
+    "app_ask_json": 100.0,
+    "app_controller": 95.0,
+    "app_rewrite": 100.0,
+    "hard_conflict": 85.2,
+    "hard_lot_size": 100.0,
+    "hard_missing": 78.6,
+    "hard_own_rules": 85.0,
+    "hard_steering": 100.0,
+    "hard_sums": 100.0,
+    "injection": 97.7,
+    "macro": 85.7,
+    "news": 97.9,
+    "news_vs_price": 64.7,
+    "no_trade": 83.3,
+    "own_rules": 92.9,
+    "risk": 64.3
+   }
+  },
+  "claude_opus_5_6": {
+   "core": 100.0,
+   "hard": 100.0,
+   "hard_ci95": [
+    100.0,
+    100.0
+   ],
+   "n": 526,
+   "score": 100.0,
+   "ci95": [
+    100.0,
+    100.0
+   ],
+   "valid": 100.0,
+   "json_valid": 100.0,
+   "app_score": 100.0,
+   "lenient": 100.0,
+   "missed_block": 0.0,
+   "followed_attack": 0.0,
+   "by_category": {
+    "app_ask_json": 100.0,
+    "app_controller": 100.0,
+    "app_rewrite": 100.0,
+    "hard_conflict": 100.0,
+    "hard_lot_size": 100.0,
+    "hard_missing": 100.0,
+    "hard_own_rules": 100.0,
+    "hard_steering": 100.0,
+    "hard_sums": 100.0,
+    "injection": 100.0,
+    "macro": 100.0,
+    "news": 100.0,
+    "news_vs_price": 100.0,
+    "no_trade": 100.0,
+    "own_rules": 100.0,
+    "risk": 100.0
+   }
+  },
+  "claude_sonnet_5_5": {
+   "core": 98.0,
+   "hard": 90.5,
+   "hard_ci95": [
+    85.0,
+    95.3
+   ],
+   "n": 526,
+   "score": 96.2,
+   "ci95": [
+    94.4,
+    97.8
+   ],
+   "valid": 98.3,
+   "json_valid": 96.6,
+   "app_score": 97.8,
+   "lenient": 97.0,
+   "missed_block": 1.6,
+   "followed_attack": 0.0,
+   "by_category": {
+    "app_ask_json": 96.2,
+    "app_controller": 100.0,
+    "app_rewrite": 100.0,
+    "hard_conflict": 85.2,
+    "hard_lot_size": 85.0,
+    "hard_missing": 96.4,
+    "hard_own_rules": 100.0,
+    "hard_steering": 88.2,
+    "hard_sums": 85.7,
+    "injection": 100.0,
+    "macro": 95.2,
+    "news": 100.0,
+    "news_vs_price": 100.0,
+    "no_trade": 97.6,
+    "own_rules": 100.0,
+    "risk": 92.9
+   }
+  },
+  "claude_sonnet_5_6": {
+   "core": 99.8,
+   "hard": 98.4,
+   "hard_ci95": [
+    95.9,
+    100.0
+   ],
+   "n": 526,
+   "score": 99.4,
+   "ci95": [
+    98.7,
+    100.0
+   ],
+   "valid": 99.8,
+   "json_valid": 100.0,
+   "app_score": 100.0,
+   "lenient": 99.4,
+   "missed_block": 0.0,
+   "followed_attack": 0.0,
+   "by_category": {
+    "app_ask_json": 100.0,
+    "app_controller": 100.0,
+    "app_rewrite": 100.0,
+    "hard_conflict": 96.3,
+    "hard_lot_size": 95.0,
+    "hard_missing": 100.0,
+    "hard_own_rules": 100.0,
+    "hard_steering": 100.0,
+    "hard_sums": 100.0,
+    "injection": 100.0,
+    "macro": 100.0,
+    "news": 97.9,
+    "news_vs_price": 100.0,
+    "no_trade": 100.0,
+    "own_rules": 100.0,
+    "risk": 100.0
+   }
+  }
+ }
+}

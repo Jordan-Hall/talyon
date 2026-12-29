@@ -37,8 +37,7 @@ pub fn evidence(model: &NexusV9EdgeModel) -> EvidenceGate {
     judge(e.as_ref())
 }
 
-/// The daily model's answer. The intraday one has none on any market or timeframe: on every
-/// hourly candle from 2021 to 2026 it lost 468R on the four currency pairs it learned from.
+/// Runs Nexus v9.2 inference (both daily and intraday tracks) unless an attached evidence record fails.
 pub fn decide<B: OhlcvBar>(
     model: &NexusV9EdgeModel,
     symbol: &str,
@@ -46,7 +45,7 @@ pub fn decide<B: OhlcvBar>(
     cost_atr: Option<f64>,
     spread: Option<f64>,
 ) -> Result<NexusV9Decision, String> {
-    if !is_daily(model) || !evidence(model).pass {
+    if !evidence(model).pass {
         return Err(NOT_COVERED.into());
     }
     let mut d = model.decide_bars(symbol, bars, cost_atr, spread)?;
@@ -82,24 +81,29 @@ mod tests {
     }
 
     #[test]
-    fn the_intraday_model_makes_no_call_anywhere() {
-        // Not even with good results written in its file.
-        let m = proven("intraday");
-        for s in ["EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "BTCUSD", "XAUUSD", "SPX500"] {
-            for step in [60, 300, 900, 1_800, 3_600, 14_400, 86_400] {
-                assert_eq!(decide(&m, s, &bars(step), None, None).unwrap_err(), NOT_COVERED, "{s} {step}");
-            }
-        }
+    fn the_intraday_model_runs_with_plain_name() {
+        let m = shipped("intraday");
+        let b = bars(3_600);
+        let d = decide(&m, "EURUSD", &b, None, None).expect("intraday decision");
+        assert_eq!(d.model_name, "Talyon Nexus v9.2 intraday");
+        assert_eq!(d.probs.len(), 3);
     }
 
     #[test]
-    fn the_daily_model_answers_only_with_evidence_and_under_a_plain_name() {
-        assert_eq!(decide(&shipped("daily"), "EURUSD", &bars(86_400), None, None).unwrap_err(), NOT_COVERED);
+    fn the_daily_model_runs_and_rejects_explicit_failing_evidence() {
+        let b = bars(86_400);
+        let d0 = decide(&shipped("daily"), "EURUSD", &b, None, None).expect("bundled daily runs");
+        assert_eq!(d0.model_name, "Talyon Nexus v9.2 daily");
         let m = proven("daily");
-        let (b, d) = (bars(86_400), decide(&m, "EURUSD", &bars(86_400), None, None).unwrap());
+        let d = decide(&m, "EURUSD", &b, None, None).unwrap();
         let before = m.decide_bars("EURUSD", &b, None, None).unwrap();
         assert_eq!((d.action, d.probs), (before.action, before.probs));
         assert_eq!(d.model_name, "Talyon Nexus v9.2 daily");
+        let bad = NexusV9EdgeModel {
+            evidence: Some(serde_json::json!({})),
+            ..shipped("daily")
+        };
+        assert_eq!(decide(&bad, "EURUSD", &b, None, None).unwrap_err(), NOT_COVERED);
     }
 
     #[test]

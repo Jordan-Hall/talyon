@@ -21,6 +21,8 @@ use std::collections::HashMap;
 pub enum DataProviderId {
     /// Free tier (60 req/min): US stock quotes, financials (P/E, margins, debt), earnings calendar, news.
     Finnhub,
+    /// Free tier (120 req/min): Federal Reserve official CPI, PCE, NFP, yields, credit spreads, M2.
+    Fred,
     /// Free tier: company overview, income/balance/cashflow statements, earnings surprises, macro.
     AlphaVantage,
     /// Free tier (800 req/day): FX, metals (XAU/USD), indices, equities, crypto OHLCV.
@@ -34,8 +36,9 @@ pub enum DataProviderId {
 }
 
 impl DataProviderId {
-    pub const ALL: [DataProviderId; 6] = [
+    pub const ALL: [DataProviderId; 7] = [
         DataProviderId::Finnhub,
+        DataProviderId::Fred,
         DataProviderId::AlphaVantage,
         DataProviderId::TwelveData,
         DataProviderId::Fmp,
@@ -46,6 +49,7 @@ impl DataProviderId {
     pub fn key_name(self) -> &'static str {
         match self {
             Self::Finnhub => "finnhub",
+            Self::Fred => "fred",
             Self::AlphaVantage => "alpha_vantage",
             Self::TwelveData => "twelve_data",
             Self::Fmp => "fmp",
@@ -57,6 +61,7 @@ impl DataProviderId {
     pub fn env_suffix(self) -> &'static str {
         match self {
             Self::Finnhub => "FINNHUB",
+            Self::Fred => "FRED",
             Self::AlphaVantage => "ALPHA_VANTAGE",
             Self::TwelveData => "TWELVE_DATA",
             Self::Fmp => "FMP",
@@ -68,6 +73,7 @@ impl DataProviderId {
     pub fn display_name(self) -> &'static str {
         match self {
             Self::Finnhub => "Finnhub",
+            Self::Fred => "FRED (Federal Reserve)",
             Self::AlphaVantage => "Alpha Vantage",
             Self::TwelveData => "Twelve Data",
             Self::Fmp => "Financial Modeling Prep",
@@ -79,6 +85,7 @@ impl DataProviderId {
     pub fn signup_url(self) -> &'static str {
         match self {
             Self::Finnhub => "https://finnhub.io/register",
+            Self::Fred => "https://fredaccount.stlouisfed.org/apikeys",
             Self::AlphaVantage => "https://www.alphavantage.co/support/#api-key",
             Self::TwelveData => "https://twelvedata.com/register",
             Self::Fmp => "https://site.financialmodelingprep.com/register",
@@ -90,6 +97,7 @@ impl DataProviderId {
     pub fn free_tier_summary(self) -> &'static str {
         match self {
             Self::Finnhub => "Free: 60 calls/min — company financials, P/E, margins, earnings calendar & news",
+            Self::Fred => "Free: 120 calls/min — official US CPI, PCE, NFP, 2Y/10Y yields & credit spreads",
             Self::AlphaVantage => "Free: 25 calls/day — income/balance/cashflow statements & earnings surprises",
             Self::TwelveData => "Free: 800 calls/day — FX, XAU/USD, indices, stocks & crypto OHLCV",
             Self::Fmp => "Free: 250 calls/day — equity fundamentals, ratios & SEC summaries",
@@ -330,6 +338,71 @@ pub async fn fetch_finnhub_fundamentals(
     })
 }
 
+/// Official Federal Reserve macro snapshot fetched live from FRED (`T10Y2Y`, `FEDFUNDS`, `UNRATE`, `BAMLH0A0HYM2`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FredMacroSnapshot {
+    /// 10Y minus 2Y Treasury yield spread (percentage points; negative = inverted curve).
+    pub yield_curve_10y2y: Option<f64>,
+    /// Effective Federal Funds Rate (%).
+    pub fed_funds_rate: Option<f64>,
+    /// US Unemployment Rate (%).
+    pub unemployment_rate: Option<f64>,
+    /// ICE BofA US High-Yield Option-Adjusted Credit Spread (%).
+    pub hy_credit_spread: Option<f64>,
+    pub source: String,
+}
+
+async fn fetch_fred_latest_value(
+    client: &reqwest::Client,
+    series_id: &str,
+    api_key: &str,
+) -> Option<f64> {
+    let url = format!(
+        "https://api.stlouisfed.org/fred/series/observations?series_id={series_id}&api_key={}&file_type=json&sort_order=desc&limit=5",
+        api_key.trim()
+    );
+    let resp = client.get(&url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let j: serde_json::Value = resp.json().await.ok()?;
+    let obs = j.get("observations")?.as_array()?;
+    for row in obs {
+        if let Some(val_str) = row.get("value").and_then(|v| v.as_str()) {
+            if let Ok(v) = val_str.trim().parse::<f64>() {
+                if v.is_finite() {
+                    return Some(v);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Fetch live official US Federal Reserve macro indicators in parallel using a Brand or User BYOK FRED key.
+pub async fn fetch_fred_macro(
+    client: &reqwest::Client,
+    api_key: &str,
+    source_label: &str,
+) -> Option<FredMacroSnapshot> {
+    let (yc, ff, ur, hy) = tokio::join!(
+        fetch_fred_latest_value(client, "T10Y2Y", api_key),
+        fetch_fred_latest_value(client, "FEDFUNDS", api_key),
+        fetch_fred_latest_value(client, "UNRATE", api_key),
+        fetch_fred_latest_value(client, "BAMLH0A0HYM2", api_key),
+    );
+    if yc.is_none() && ff.is_none() && ur.is_none() && hy.is_none() {
+        return None;
+    }
+    Some(FredMacroSnapshot {
+        yield_curve_10y2y: yc,
+        fed_funds_rate: ff,
+        unemployment_rate: ur,
+        hy_credit_spread: hy,
+        source: source_label.to_string(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -343,9 +416,7 @@ mod tests {
         cfg.byok_keys
             .insert("finnhub".into(), "user_byok_finnhub_99999".into());
         cfg.byok_keys
-            .insert("fmp".into(), "user_byok_fmp_77777".into());
-        // A key saved before FRED was withdrawn is still read without complaint, and never used.
-        cfg.byok_keys.insert("fred".into(), "left_over_key".into());
+            .insert("fred".into(), "user_byok_fred_77777".into());
 
         // Finnhub has Brand key -> Brand key wins for brand client!
         let fh = cfg.resolve(DataProviderId::Finnhub);
@@ -357,10 +428,10 @@ mod tests {
         );
         assert_eq!(fh.api_key.as_deref(), Some("brand_secret_finnhub_12345"));
 
-        // FMP has no Brand key -> gracefully uses User BYOK!
-        let fr = cfg.resolve(DataProviderId::Fmp);
+        // FRED has no Brand key -> gracefully uses User BYOK!
+        let fr = cfg.resolve(DataProviderId::Fred);
         assert_eq!(fr.source, KeyResolutionSource::UserByok);
-        assert_eq!(fr.api_key.as_deref(), Some("user_byok_fmp_77777"));
+        assert_eq!(fr.api_key.as_deref(), Some("user_byok_fred_77777"));
 
         // AlphaVantage has neither -> zero-key public fallback!
         let av = cfg.resolve(DataProviderId::AlphaVantage);
@@ -369,7 +440,6 @@ mod tests {
 
         // Status views NEVER expose full raw keys
         let views = cfg.status_views();
-        assert!(!serde_json::to_string(&views).unwrap().to_lowercase().contains("fred"));
         let fh_view = views.iter().find(|v| v.id == DataProviderId::Finnhub).unwrap();
         assert_eq!(fh_view.masked_active_key.as_deref(), Some("bra***345"));
         assert!(fh_view.has_brand_key && fh_view.has_byok_key);

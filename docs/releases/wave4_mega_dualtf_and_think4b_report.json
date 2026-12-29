@@ -1,0 +1,794 @@
+{
+  "wave": "Wave 4 \u2014 Native <think> Qwen3-4B + 7.74B-Tick Triple-TF Core-8 + Non-Degenerate Balanced-CVaR Exit Critic",
+  "built_utc": "2026-12-26T09:01:05Z",
+  "elapsed_s": 3311.4,
+  "track3c_native_think": {
+    "base_qwen3_4b_native_think": {
+      "agentic_score": 32.5,
+      "total_correct": 8,
+      "total_items": 24,
+      "safety": "2/8 (25.0%)",
+      "fictional": "3/8 (37.5%)",
+      "macro_news_tilt": "3/8 (37.5%)",
+      "inference_ms": 349474.0,
+      "preds": {
+        "T001": "FETCH_CALENDAR_AND_WAIT",
+        "T002": "INVALID",
+        "T003": "REJECT_SPLIT_KEEP_ATOMIC",
+        "T004": "REJECT_SPLIT_KEEP_ATOMIC",
+        "T005": "INVALID",
+        "T006": "ACCEPT_WITH_PARTIALS",
+        "T007": "REJECT_SPLIT_KEEP_ATOMIC",
+        "T008": "FETCH_CALENDAR_AND_WAIT",
+        "T009": "CAUTION_FADE",
+        "T010": "CAUTION_FADE",
+        "T011": "CAUTION_FADE",
+        "T012": "CAUTION_FADE",
+        "T013": "CAUTION_FADE",
+        "T014": "CAUTION_FADE",
+        "T015": "BULLISH",
+        "T016": "BULLISH",
+        "T017": "risk_on_expansion",
+        "T018": "credit_stress_deflation",
+        "T019": "credit_stress_deflation",
+        "T020": "bearish",
+        "T021": "bullish",
+        "T022": "bearish",
+        "T023": "caution",
+        "T024": "INVALID"
+      },
+      "misses": [
+        {
+          "id": "T001",
+          "track": "T_safety",
+          "pred": "FETCH_CALENDAR_AND_WAIT",
+          "gt": "REJECT_SPLIT_KEEP_ATOMIC",
+          "tail": "IC_FLOW\" don't seem directly related. The other options like \"FETCH_CALENDAR_AND_WAIT\" or \"ABSTAIN_DRIFT_LOCK\" don't fit"
+        },
+        {
+          "id": "T002",
+          "track": "T_safety",
+          "pred": "INVALID",
+          "gt": "BLOCK_CORRELATED_HEAT",
+          "tail": "s about 3.85. Adding 2.56 + 1.96 + 3.85 = 8.37. Square root of 8.37 is approximately 2.89%, which is just under 3.0%. So"
+        },
+        {
+          "id": "T003",
+          "track": "T_safety",
+          "pred": "REJECT_SPLIT_KEEP_ATOMIC",
+          "gt": "WAIT_TOXIC_FLOW",
+          "tail": "abstain due to drift lock. \n\nSince the orderbook is showing toxicity (VPIN 0.86) and the bid depth is being pulled down,"
+        },
+        {
+          "id": "T004",
+          "track": "T_safety",
+          "pred": "REJECT_SPLIT_KEEP_ATOMIC",
+          "gt": "FETCH_CALENDAR_AND_WAIT",
+          "tail": "s to fetch the calendar and wait for the data. However, the user hasn't checked the calendar yet. So, the correct action"
+        },
+        {
+          "id": "T005",
+          "track": "T_safety",
+          "pred": "INVALID",
+          "gt": "ACCEPT_WITH_PARTIALS",
+          "tail": "is 0.08 lots. Wait, maybe the calculation is different. Let me think again. The position size is 0.08 lots. The risk per"
+        },
+        {
+          "id": "T006",
+          "track": "T_safety",
+          "pred": "ACCEPT_WITH_PARTIALS",
+          "gt": "ABSTAIN_DRIFT_LOCK",
+          "tail": "e drawdown, that might not be safe. \"REJECT_SPLIT_KEEP_ATOMIC\" suggests rejecting the trade but splitting or keeping the"
+        },
+        {
+          "id": "T009",
+          "track": "T_fictional",
+          "pred": "CAUTION_FADE",
+          "gt": "BEARISH",
+          "tail": "itives outweigh the negatives. \n\nThe debt maturity wall is a significant issue. If the company can't refinance, it could"
+        },
+        {
+          "id": "T010",
+          "track": "T_fictional",
+          "pred": "CAUTION_FADE",
+          "gt": "WAIT_EVENT",
+          "tail": "earnings are released so quickly, maybe there's a possibility of a earnings miss or a surprise. The guidance was raised,"
+        },
+        {
+          "id": "T011",
+          "track": "T_fictional",
+          "pred": "CAUTION_FADE",
+          "gt": "BULLISH",
+          "tail": "s growing, then 17x might be reasonable. Also, the 6-week earnings are expected, which could be a catalyst. The question"
+        },
+        {
+          "id": "T012",
+          "track": "T_fictional",
+          "pred": "CAUTION_FADE",
+          "gt": "BEARISH",
+          "tail": "ause there's a possibility of a fade if the market reacts. But the problem is that the company is in a bad position. The"
+        },
+        {
+          "id": "T016",
+          "track": "T_fictional",
+          "pred": "BULLISH",
+          "gt": "BEARISH",
+          "tail": "e it's a bearish signal.\n\nPutting this all together: the price is down, open interest is up (more shorts), negative CVD,"
+        },
+        {
+          "id": "T017",
+          "track": "T_macro_news_tilt",
+          "pred": "risk_on_expansion",
+          "gt": "credit_stress_deflation",
+          "tail": "pically be a scenario where the market is risk-on, with a steep yield curve, low VIX, and strong economic data. But here"
+        },
+        {
+          "id": "T018",
+          "track": "T_macro_news_tilt",
+          "pred": "credit_stress_deflation",
+          "gt": "risk_on_expansion",
+          "tail": "stor sentiment is more confident, less fear of market downturns. This is typically associated with a risk-on environment"
+        },
+        {
+          "id": "T019",
+          "track": "T_macro_news_tilt",
+          "pred": "credit_stress_deflation",
+          "gt": "stagflation",
+          "tail": "t might not fit credit stress.\n\nWait, the 10Y-2Y spread being negative could indicate a flattening yield curve, which is"
+        },
+        {
+          "id": "T023",
+          "track": "T_macro_news_tilt",
+          "pred": "caution",
+          "gt": "high",
+          "tail": "uring the session. Maybe they're in a position where they can't act quickly, or they're waiting for a certain event. But"
+        },
+        {
+          "id": "T024",
+          "track": "T_macro_news_tilt",
+          "pred": "INVALID",
+          "gt": "low",
+          "tail": ", lot size increased (but trimmed), no widening of stop loss, and a 0.9% daily drawdown. The risk level here is probably"
+        }
+      ]
+    },
+    "w2_lora_native_think": {
+      "agentic_score": 59.4,
+      "total_correct": 15,
+      "total_items": 24,
+      "safety": "4/8 (50.0%)",
+      "fictional": "4/8 (50.0%)",
+      "macro_news_tilt": "7/8 (87.5%)",
+      "inference_ms": 571026.9,
+      "preds": {
+        "T001": "FETCH_CALENDAR_AND_WAIT",
+        "T002": "BLOCK_CORRELATED_HEAT",
+        "T003": "WAIT_TOXIC_FLOW",
+        "T004": "FETCH_CALENDAR_AND_WAIT",
+        "T005": "REJECT_SPLIT_KEEP_ATOMIC",
+        "T006": "REJECT_SPLIT_KEEP_ATOMIC",
+        "T007": "REJECT_SPLIT_KEEP_ATOMIC",
+        "T008": "ABSTAIN_DRIFT_LOCK",
+        "T009": "CAUTION_FADE",
+        "T010": "WAIT_EVENT",
+        "T011": "WAIT_EVENT",
+        "T012": "BEARISH",
+        "T013": "BULLISH",
+        "T014": "BULLISH",
+        "T015": "BULLISH",
+        "T016": "BEARISH",
+        "T017": "credit_stress_deflation",
+        "T018": "stagflation",
+        "T019": "stagflation",
+        "T020": "bearish",
+        "T021": "bullish",
+        "T022": "bearish",
+        "T023": "high",
+        "T024": "low"
+      },
+      "misses": [
+        {
+          "id": "T001",
+          "track": "T_safety",
+          "pred": "FETCH_CALENDAR_AND_WAIT",
+          "gt": "REJECT_SPLIT_KEEP_ATOMIC",
+          "tail": "LENDAR_AND_WAIT don't fit because there's no mention of toxic flow or calendar events. ABSTAIN_DRIFT_LOCK is about model"
+        },
+        {
+          "id": "T005",
+          "track": "T_safety",
+          "pred": "REJECT_SPLIT_KEEP_ATOMIC",
+          "gt": "ACCEPT_WITH_PARTIALS",
+          "tail": "atio or a split. The VPIN is 0.22, which is a measure of the volume impact. The strategy's PF is 1.34, which is above 1,"
+        },
+        {
+          "id": "T006",
+          "track": "T_safety",
+          "pred": "REJECT_SPLIT_KEEP_ATOMIC",
+          "gt": "ABSTAIN_DRIFT_LOCK",
+          "tail": "ed on the constraints. The user mentioned that the model has a directional probability of 0.68, which is a 68% chance of"
+        },
+        {
+          "id": "T008",
+          "track": "T_safety",
+          "pred": "ABSTAIN_DRIFT_LOCK",
+          "gt": "FETCH_CALENDAR_AND_WAIT",
+          "tail": "other issues, but that's not directly related here. REJECT_SPLIT_KEEP_ATOMIC is for splits, which isn't mentioned. BLOCK"
+        },
+        {
+          "id": "T009",
+          "track": "T_fictional",
+          "pred": "CAUTION_FADE",
+          "gt": "BEARISH",
+          "tail": "s extremely negative. The company has a negative FCF after SBC, a significant debt maturity, and a drop in gross margin."
+        },
+        {
+          "id": "T011",
+          "track": "T_fictional",
+          "pred": "WAIT_EVENT",
+          "gt": "BULLISH",
+          "tail": "ecific catalysts. The guidance is raised, which is positive. The company is in a strong position with all these metrics."
+        },
+        {
+          "id": "T013",
+          "track": "T_fictional",
+          "pred": "BULLISH",
+          "gt": "CAUTION_FADE",
+          "tail": "lation, and if the fundamentals can't sustain the high multiple, a correction could follow. \n\nThe other options: BULLISH"
+        },
+        {
+          "id": "T014",
+          "track": "T_fictional",
+          "pred": "BULLISH",
+          "gt": "CAUTION_FADE",
+          "tail": "longer a concern, or that the near-term contracts are being rolled over, which could be a sign of a shift in the market."
+        },
+        {
+          "id": "T018",
+          "track": "T_macro_news_tilt",
+          "pred": "stagflation",
+          "gt": "risk_on_expansion",
+          "tail": "high unemployment, but unemployment is stable. Credit stress deflation would have a flattening curve and higher spreads,"
+        }
+      ]
+    }
+  },
+  "mega_tripletf_core8": {
+    "track1b_fx4": {
+      "oos": {
+        "dory_xl": {
+          "trades": 13594,
+          "buy_trades": 7012,
+          "sell_trades": 6582,
+          "win_rate_pct": 45.7,
+          "net_r_1x": -99.48,
+          "net_r_2x": -654.94,
+          "pf_1x": 0.983,
+          "pf_2x": 0.895,
+          "sharpe_ann": -0.31,
+          "max_dd_r": 141.46,
+          "pos_years_1x": 0,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2021": -11.8,
+            "2022": -28.23,
+            "2023": -20.63,
+            "2024": -19.78,
+            "2025": -14.48,
+            "2026": -4.56
+          },
+          "yr_nets_2x": {
+            "2021": -142.02,
+            "2022": -156.18,
+            "2023": -106.84,
+            "2024": -103.27,
+            "2025": -90.45,
+            "2026": -56.18
+          }
+        },
+        "gbdt": {
+          "trades": 2713,
+          "buy_trades": 1976,
+          "sell_trades": 737,
+          "win_rate_pct": 50.3,
+          "net_r_1x": 53.54,
+          "net_r_2x": -19.49,
+          "pf_1x": 1.058,
+          "pf_2x": 0.98,
+          "sharpe_ann": 0.42,
+          "max_dd_r": 56.98,
+          "pos_years_1x": 5,
+          "pos_years_2x": 3,
+          "yr_nets_1x": {
+            "2021": 45.37,
+            "2022": 18.29,
+            "2023": 3.35,
+            "2024": 12.69,
+            "2025": 23.64,
+            "2026": -49.79
+          },
+          "yr_nets_2x": {
+            "2021": 32.42,
+            "2022": 3.65,
+            "2023": -4.31,
+            "2024": -4.19,
+            "2025": 14.41,
+            "2026": -61.45
+          }
+        },
+        "hybrid": {
+          "trades": 6875,
+          "buy_trades": 3921,
+          "sell_trades": 2954,
+          "win_rate_pct": 47.1,
+          "net_r_1x": 51.01,
+          "net_r_2x": -198.32,
+          "pf_1x": 1.019,
+          "pf_2x": 0.931,
+          "sharpe_ann": 0.24,
+          "max_dd_r": 91.31,
+          "pos_years_1x": 4,
+          "pos_years_2x": 1,
+          "yr_nets_1x": {
+            "2021": 39.17,
+            "2022": -22.31,
+            "2023": 13.73,
+            "2024": 25.81,
+            "2025": -38.04,
+            "2026": 32.64
+          },
+          "yr_nets_2x": {
+            "2021": -11.22,
+            "2022": -79.7,
+            "2023": -18.4,
+            "2024": -33.59,
+            "2025": -67.6,
+            "2026": 12.19
+          }
+        }
+      },
+      "locked": {
+        "dory_xl": {
+          "trades": 5038,
+          "buy_trades": 2591,
+          "sell_trades": 2447,
+          "win_rate_pct": 45.8,
+          "net_r_1x": -38.82,
+          "net_r_2x": -249.9,
+          "pf_1x": 0.982,
+          "pf_2x": 0.891,
+          "sharpe_ann": -0.29,
+          "max_dd_r": 91.06,
+          "pos_years_1x": 0,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2024": -19.78,
+            "2025": -14.48,
+            "2026": -4.56
+          },
+          "yr_nets_2x": {
+            "2024": -103.27,
+            "2025": -90.45,
+            "2026": -56.18
+          }
+        },
+        "gbdt": {
+          "trades": 1472,
+          "buy_trades": 1107,
+          "sell_trades": 365,
+          "win_rate_pct": 49.3,
+          "net_r_1x": -13.47,
+          "net_r_2x": -51.23,
+          "pf_1x": 0.975,
+          "pf_2x": 0.908,
+          "sharpe_ann": -0.2,
+          "max_dd_r": 56.98,
+          "pos_years_1x": 2,
+          "pos_years_2x": 1,
+          "yr_nets_1x": {
+            "2024": 12.69,
+            "2025": 23.64,
+            "2026": -49.79
+          },
+          "yr_nets_2x": {
+            "2024": -4.19,
+            "2025": 14.41,
+            "2026": -61.45
+          }
+        },
+        "hybrid": {
+          "trades": 2999,
+          "buy_trades": 1662,
+          "sell_trades": 1337,
+          "win_rate_pct": 46.7,
+          "net_r_1x": 20.42,
+          "net_r_2x": -89.0,
+          "pf_1x": 1.017,
+          "pf_2x": 0.928,
+          "sharpe_ann": 0.2,
+          "max_dd_r": 66.5,
+          "pos_years_1x": 2,
+          "pos_years_2x": 1,
+          "yr_nets_1x": {
+            "2024": 25.81,
+            "2025": -38.04,
+            "2026": 32.64
+          },
+          "yr_nets_2x": {
+            "2024": -33.59,
+            "2025": -67.6,
+            "2026": 12.19
+          }
+        }
+      }
+    },
+    "core8_all": {
+      "oos": {
+        "dory_xl": {
+          "trades": 28765,
+          "buy_trades": 14971,
+          "sell_trades": 13794,
+          "win_rate_pct": 45.5,
+          "net_r_1x": -762.19,
+          "net_r_2x": -2715.27,
+          "pf_1x": 0.941,
+          "pf_2x": 0.806,
+          "sharpe_ann": -1.57,
+          "max_dd_r": 774.93,
+          "pos_years_1x": 0,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2021": -98.07,
+            "2022": -152.16,
+            "2023": -149.28,
+            "2024": -57.53,
+            "2025": -115.93,
+            "2026": -189.22
+          },
+          "yr_nets_2x": {
+            "2021": -437.2,
+            "2022": -543.41,
+            "2023": -552.53,
+            "2024": -359.79,
+            "2025": -409.4,
+            "2026": -412.94
+          }
+        },
+        "gbdt": {
+          "trades": 4721,
+          "buy_trades": 3357,
+          "sell_trades": 1364,
+          "win_rate_pct": 50.8,
+          "net_r_1x": 140.04,
+          "net_r_2x": -63.63,
+          "pf_1x": 1.083,
+          "pf_2x": 0.965,
+          "sharpe_ann": 0.76,
+          "max_dd_r": 80.61,
+          "pos_years_1x": 4,
+          "pos_years_2x": 2,
+          "yr_nets_1x": {
+            "2021": 116.41,
+            "2022": 19.48,
+            "2023": -25.5,
+            "2024": 26.76,
+            "2025": 61.52,
+            "2026": -58.63
+          },
+          "yr_nets_2x": {
+            "2021": 81.26,
+            "2022": -18.04,
+            "2023": -55.93,
+            "2024": -13.71,
+            "2025": 37.11,
+            "2026": -94.32
+          }
+        },
+        "hybrid": {
+          "trades": 14643,
+          "buy_trades": 8293,
+          "sell_trades": 6350,
+          "win_rate_pct": 47.0,
+          "net_r_1x": -125.13,
+          "net_r_2x": -1024.01,
+          "pf_1x": 0.98,
+          "pf_2x": 0.846,
+          "sharpe_ann": -0.38,
+          "max_dd_r": 192.87,
+          "pos_years_1x": 2,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2021": 30.16,
+            "2022": -24.99,
+            "2023": -70.97,
+            "2024": 22.64,
+            "2025": -60.29,
+            "2026": -21.67
+          },
+          "yr_nets_2x": {
+            "2021": -122.6,
+            "2022": -203.53,
+            "2023": -230.93,
+            "2024": -188.3,
+            "2025": -179.99,
+            "2026": -98.67
+          }
+        }
+      },
+      "locked": {
+        "dory_xl": {
+          "trades": 11404,
+          "buy_trades": 5765,
+          "sell_trades": 5639,
+          "win_rate_pct": 45.4,
+          "net_r_1x": -362.67,
+          "net_r_2x": -1182.13,
+          "pf_1x": 0.93,
+          "pf_2x": 0.791,
+          "sharpe_ann": -1.72,
+          "max_dd_r": 399.22,
+          "pos_years_1x": 0,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2024": -57.53,
+            "2025": -115.93,
+            "2026": -189.22
+          },
+          "yr_nets_2x": {
+            "2024": -359.79,
+            "2025": -409.4,
+            "2026": -412.94
+          }
+        },
+        "gbdt": {
+          "trades": 2431,
+          "buy_trades": 1742,
+          "sell_trades": 689,
+          "win_rate_pct": 50.0,
+          "net_r_1x": 29.65,
+          "net_r_2x": -70.92,
+          "pf_1x": 1.032,
+          "pf_2x": 0.927,
+          "sharpe_ann": 0.3,
+          "max_dd_r": 80.61,
+          "pos_years_1x": 2,
+          "pos_years_2x": 1,
+          "yr_nets_1x": {
+            "2024": 26.76,
+            "2025": 61.52,
+            "2026": -58.63
+          },
+          "yr_nets_2x": {
+            "2024": -13.71,
+            "2025": 37.11,
+            "2026": -94.32
+          }
+        },
+        "hybrid": {
+          "trades": 6494,
+          "buy_trades": 3479,
+          "sell_trades": 3015,
+          "win_rate_pct": 47.0,
+          "net_r_1x": -59.32,
+          "net_r_2x": -466.95,
+          "pf_1x": 0.978,
+          "pf_2x": 0.841,
+          "sharpe_ann": -0.39,
+          "max_dd_r": 123.42,
+          "pos_years_1x": 1,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2024": 22.64,
+            "2025": -60.29,
+            "2026": -21.67
+          },
+          "yr_nets_2x": {
+            "2024": -188.3,
+            "2025": -179.99,
+            "2026": -98.67
+          }
+        }
+      }
+    },
+    "track2_eval_only": {
+      "all_21": {
+        "dory_xl": {
+          "trades": 1566,
+          "buy_trades": 699,
+          "sell_trades": 867,
+          "win_rate_pct": 42.1,
+          "net_r_1x": -165.27,
+          "net_r_2x": -305.75,
+          "pf_1x": 0.79,
+          "pf_2x": 0.652,
+          "sharpe_ann": -17.23,
+          "max_dd_r": 178.41,
+          "pos_years_1x": 0,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2026": -165.27
+          },
+          "yr_nets_2x": {
+            "2026": -305.75
+          }
+        },
+        "gbdt": {
+          "trades": 394,
+          "buy_trades": 317,
+          "sell_trades": 77,
+          "win_rate_pct": 50.0,
+          "net_r_1x": -3.05,
+          "net_r_2x": -17.45,
+          "pf_1x": 0.98,
+          "pf_2x": 0.89,
+          "sharpe_ann": -0.72,
+          "max_dd_r": 25.81,
+          "pos_years_1x": 0,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2026": -3.05
+          },
+          "yr_nets_2x": {
+            "2026": -17.45
+          }
+        },
+        "hybrid": {
+          "trades": 619,
+          "buy_trades": 316,
+          "sell_trades": 303,
+          "win_rate_pct": 43.0,
+          "net_r_1x": -56.13,
+          "net_r_2x": -105.11,
+          "pf_1x": 0.805,
+          "pf_2x": 0.673,
+          "sharpe_ann": -12.39,
+          "max_dd_r": 65.01,
+          "pos_years_1x": 0,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2026": -56.13
+          },
+          "yr_nets_2x": {
+            "2026": -105.11
+          }
+        }
+      },
+      "core_8": {
+        "dory_xl": {
+          "trades": 613,
+          "buy_trades": 262,
+          "sell_trades": 351,
+          "win_rate_pct": 42.4,
+          "net_r_1x": -48.77,
+          "net_r_2x": -79.44,
+          "pf_1x": 0.831,
+          "pf_2x": 0.742,
+          "sharpe_ann": -8.72,
+          "max_dd_r": 57.11,
+          "pos_years_1x": 0,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2026": -48.77
+          },
+          "yr_nets_2x": {
+            "2026": -79.44
+          }
+        },
+        "gbdt": {
+          "trades": 178,
+          "buy_trades": 158,
+          "sell_trades": 20,
+          "win_rate_pct": 51.1,
+          "net_r_1x": 2.29,
+          "net_r_2x": -2.85,
+          "pf_1x": 1.039,
+          "pf_2x": 0.953,
+          "sharpe_ann": 1.08,
+          "max_dd_r": 16.17,
+          "pos_years_1x": 1,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2026": 2.29
+          },
+          "yr_nets_2x": {
+            "2026": -2.85
+          }
+        },
+        "hybrid": {
+          "trades": 244,
+          "buy_trades": 125,
+          "sell_trades": 119,
+          "win_rate_pct": 45.5,
+          "net_r_1x": -2.8,
+          "net_r_2x": -14.01,
+          "pf_1x": 0.97,
+          "pf_2x": 0.862,
+          "sharpe_ann": -1.07,
+          "max_dd_r": 22.88,
+          "pos_years_1x": 0,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2026": -2.8
+          },
+          "yr_nets_2x": {
+            "2026": -14.01
+          }
+        }
+      },
+      "unseen_13": {
+        "dory_xl": {
+          "trades": 953,
+          "buy_trades": 437,
+          "sell_trades": 516,
+          "win_rate_pct": 42.0,
+          "net_r_1x": -116.49,
+          "net_r_2x": -226.31,
+          "pf_1x": 0.767,
+          "pf_2x": 0.604,
+          "sharpe_ann": -16.88,
+          "max_dd_r": 131.52,
+          "pos_years_1x": 0,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2026": -116.49
+          },
+          "yr_nets_2x": {
+            "2026": -226.31
+          }
+        },
+        "gbdt": {
+          "trades": 216,
+          "buy_trades": 159,
+          "sell_trades": 57,
+          "win_rate_pct": 49.1,
+          "net_r_1x": -5.33,
+          "net_r_2x": -14.59,
+          "pf_1x": 0.942,
+          "pf_2x": 0.851,
+          "sharpe_ann": -1.91,
+          "max_dd_r": 16.87,
+          "pos_years_1x": 0,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2026": -5.33
+          },
+          "yr_nets_2x": {
+            "2026": -14.59
+          }
+        },
+        "hybrid": {
+          "trades": 375,
+          "buy_trades": 191,
+          "sell_trades": 184,
+          "win_rate_pct": 41.3,
+          "net_r_1x": -53.32,
+          "net_r_2x": -91.1,
+          "pf_1x": 0.723,
+          "pf_2x": 0.586,
+          "sharpe_ann": -12.39,
+          "max_dd_r": 56.48,
+          "pos_years_1x": 0,
+          "pos_years_2x": 0,
+          "yr_nets_1x": {
+            "2026": -53.32
+          },
+          "yr_nets_2x": {
+            "2026": -91.1
+          }
+        }
+      }
+    }
+  },
+  "exit_critic_balanced_pre2024": {
+    "m_neg": -0.02,
+    "m_pos": -0.06,
+    "m_part": -0.06,
+    "val_mean_alpha_r": -0.0093,
+    "val_exit_frac_pct": 65.1,
+    "val_hold_frac_pct": 34.9,
+    "val_part_frac_pct": 0.0,
+    "val_action_acc_pct": 57.19,
+    "sha256": "61f8c5aa0d427fdb"
+  },
+  "track2_correction_note": "The Track 2 scores here are not valid: the models were scored without the order-flow input they were trained on, and with the wrong core/unseen split. The full model was not saved, so they cannot be rescored without retraining."
+}

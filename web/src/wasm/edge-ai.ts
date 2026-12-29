@@ -1,10 +1,11 @@
 /**
  * On-Device Browser WASM & Mobile WebView Runtime for Talyon Edge AI v9.2:
  *   1. System-1 Decision AI (`Nexus v9.2 Standalone Edge` intraday/daily + `Nexus v6` SIMD + `Nexus-MoE Router` + AI Dynamic Exit + Portfolio Heat)
+ *   2. 5 Non-Decision AI Models (`MacroRegime`, `TiltGuard`, `TailRisk`, `ExecCost`, `NewsPulse v2`)
  *   3. Local Chat LLM (`TradeLM v9.2 RLVR` — Subword BPE + Per-Row INT8 + O(T) KV-Cache, CTX=256)
  *
  * Features automatic lazy loading of `/models/manifest.json`, `/models/nexus_router.json`,
- * `/models/nexus_v92_{intraday,daily}.json`, `/models/trade_lm.json`,
+ * `/models/nexus_v92_{intraday,daily}.json`, `/models/trade_lm.json`, `/models/{macro_regime,tilt_guard,tail_risk,exec_cost,news_pulse}.json`,
  * and verified `/models/markets/<SYM>.json` with persistent CacheStorage + IndexedDB offline caching
  * so Browser & Mobile WebView users get instant offline Edge AI with ZERO external API keys.
  */
@@ -14,6 +15,13 @@ import { Problem } from '../api/http';
 import { loadExecutionPolicy } from './policy';
 
 export type EdgeV9Track = 'intraday' | 'daily';
+
+export type EdgeAuxModelKind =
+  | 'macro_regime'
+  | 'tilt_guard'
+  | 'tail_risk'
+  | 'exec_cost'
+  | 'news_pulse';
 
 export interface EdgeModelDescriptor {
   url: string;
@@ -34,6 +42,7 @@ export interface EdgeAiManifest {
     intraday?: EdgeModelDescriptor;
     daily?: EdgeModelDescriptor;
   };
+  non_decision_ai?: Partial<Record<EdgeAuxModelKind, string>> & Record<string, string | undefined>;
   ranker?: string;
   l2_hft?: string;
   verified_markets: string[];
@@ -43,6 +52,7 @@ export interface EdgeAiManifest {
 export interface EdgeAiStatus {
   loaded_markets: string[];
   v9_tracks?: string[];
+  aux_models?: string[];
   trade_lm: {
     loaded: boolean;
     version?: number;
@@ -99,6 +109,86 @@ export interface EdgeV9Decision {
   features: number[];
 }
 
+export interface EdgeMacroRegimeInput {
+  vix_level: number;
+  vix_z60: number;
+  vix_chg5: number;
+  yield_curve_10y2y: number;
+  dgs10_chg20: number;
+  dgs2_chg20: number;
+  fed_minus_10y: number;
+  unemp_chg60: number;
+}
+
+export interface EdgeMacroRegimeOutput {
+  regime: string;
+  probs: [number, number, number, number];
+  heat_multiplier: number;
+  model_name: string;
+}
+
+export interface EdgeTiltGuardInput {
+  loss_streak: number;
+  mins_since_last_loss: number;
+  lot_escalation_ratio: number;
+  sl_widened_count: number;
+  trades_last_2h: number;
+  daily_dd_pct: number;
+  off_session: boolean;
+  recent_wr_10: number;
+}
+
+export interface EdgeTiltGuardOutput {
+  tilt_prob: number;
+  level: string;
+  recommended_cooldown_mins: number;
+  size_cap_mult: number;
+  reason: string;
+}
+
+export interface EdgeTailRiskInput {
+  rv5: number;
+  rv20: number;
+  rv60: number;
+  corr_spy_qqq: number;
+  corr_spy_gld: number;
+  vix_level: number;
+  vix_chg5: number;
+  yield_curve_10y2y: number;
+  dd20_pct: number;
+}
+
+export interface EdgeTailRiskOutput {
+  tail_stress_prob: number;
+  predicted_5d_worst_drop_pct: number;
+  correlation_uplift: number;
+  portfolio_heat_scale: number;
+}
+
+export interface EdgeExecCostInput {
+  hour_utc: number;
+  spread_to_atr: number;
+  bar_range_z: number;
+  vol_z: number;
+  tick_rate_z: number;
+  spread_z: number;
+  h1_range_z: number;
+}
+
+export interface EdgeExecCostOutput {
+  style: string;
+  probs: [number, number, number];
+}
+
+export interface EdgeNewsPulseOutput {
+  sentiment: 'bullish' | 'bearish' | 'neutral' | string;
+  p_bullish: number;
+  p_bearish: number;
+  p_neutral: number;
+  vol_shock_prob: number;
+  half_life_hours: number;
+}
+
 export interface EdgeLmReply {
   reply: string;
   version: number;
@@ -113,6 +203,7 @@ export interface EdgeAiBootReport {
   tradeLmLoaded: boolean;
   loadedMarkets: string[];
   loadedV9Tracks: string[];
+  loadedAuxModels: string[];
   cacheBackend: 'cache-storage' | 'indexeddb' | 'memory';
 }
 
@@ -155,6 +246,7 @@ let routerPromise: Promise<void> | null = null;
 let tradeLmPromise: Promise<void> | null = null;
 const marketPromises = new Map<string, Promise<boolean>>();
 const v9Promises = new Map<string, Promise<boolean>>();
+const auxPromises = new Map<string, Promise<boolean>>();
 let lastCacheBackend: 'cache-storage' | 'indexeddb' | 'memory' = 'memory';
 
 export function normalizeEdgeSymbol(symbol: string): string {
@@ -343,6 +435,14 @@ export function loadEdgeV9Model(track: EdgeV9Track, modelJson: string) {
   });
 }
 
+export function loadEdgeAuxModel(kind: EdgeAuxModelKind | string, modelJson: string) {
+  return callEdgeAi<{ kind: string; model_name: string }>({
+    op: 'load_aux_model',
+    kind,
+    model_json: modelJson,
+  });
+}
+
 /**
  * Fetch `/models/manifest.json` (with offline cache fallback if the device is offline).
  */
@@ -464,9 +564,42 @@ export async function ensureEdgeV9Model(track: EdgeV9Track = 'intraday', basePat
   return task;
 }
 
+/** Ensure one of Talyon's 5 Non-Decision AI models (`macro_regime`, `tilt_guard`, `tail_risk`, `exec_cost`, `news_pulse`) is loaded into WASM. */
+export async function ensureEdgeAuxModel(kind: EdgeAuxModelKind, basePath = ''): Promise<boolean> {
+  const st = await edgeAiStatus();
+  if (st.aux_models?.includes(kind)) return true;
+
+  const existing = auxPromises.get(kind);
+  if (existing) return existing;
+
+  const task = (async () => {
+    const manifest = await fetchEdgeManifest(basePath);
+    const relPath = manifest.non_decision_ai?.[kind];
+    if (!relPath) return false;
+    const raw = await fetchModelAsset(manifest.version, `${basePath}${relPath}`);
+    await loadEdgeAuxModel(kind, raw);
+    return true;
+  })().catch((err) => {
+    auxPromises.delete(kind);
+    throw err;
+  });
+
+  auxPromises.set(kind, task);
+  return task;
+}
+
+/** Ensure all Non-Decision AI models listed in `manifest.non_decision_ai` are cached and loaded into WASM. */
+export async function ensureEdgeAuxModels(basePath = ''): Promise<string[]> {
+  const manifest = await fetchEdgeManifest(basePath);
+  const kinds = Object.keys(manifest.non_decision_ai ?? {}) as EdgeAuxModelKind[];
+  await Promise.all(kinds.map((k) => ensureEdgeAuxModel(k, basePath).catch(() => false)));
+  const st = await edgeAiStatus();
+  return st.aux_models ?? [];
+}
+
 /**
  * Automatic Edge AI PWA/WASM boot: lazily loads manifest, `Nexus-MoE Router`, `TradeLM v9.2`,
- * `Nexus v9.2 Standalone Edge` (`intraday` + `daily`)
+ * `Nexus v9.2 Standalone Edge` (`intraday` + `daily`), and the 5 Non-Decision AI models
  * (plus any optional `preloadMarkets`) with CacheStorage / IndexedDB offline caching.
  */
 export async function bootEdgeAi(options?: {
@@ -482,6 +615,7 @@ export async function bootEdgeAi(options?: {
         ensureEdgeTradeLm(basePath),
         ensureEdgeV9Model('intraday', basePath).catch(() => false),
         ensureEdgeV9Model('daily', basePath).catch(() => false),
+        ensureEdgeAuxModels(basePath).catch(() => []),
       ]);
       const st = await edgeAiStatus();
       return {
@@ -490,6 +624,7 @@ export async function bootEdgeAi(options?: {
         tradeLmLoaded: Boolean(st.trade_lm.loaded),
         loadedMarkets: st.loaded_markets,
         loadedV9Tracks: st.v9_tracks ?? [],
+        loadedAuxModels: st.aux_models ?? [],
         cacheBackend: lastCacheBackend,
       };
     })().catch((err) => {
@@ -505,6 +640,7 @@ export async function bootEdgeAi(options?: {
       ...baseReport,
       loadedMarkets: st.loaded_markets,
       loadedV9Tracks: st.v9_tracks ?? baseReport.loadedV9Tracks,
+      loadedAuxModels: st.aux_models ?? baseReport.loadedAuxModels,
       cacheBackend: lastCacheBackend,
     };
   }
@@ -520,6 +656,7 @@ export function resetEdgeAiLoaderState(): void {
   tradeLmPromise = null;
   marketPromises.clear();
   v9Promises.clear();
+  auxPromises.clear();
   lastCacheBackend = 'memory';
 }
 
@@ -537,6 +674,46 @@ export async function decideV9BarsOnDevice(params: {
     await ensureEdgeV9Model(track);
   }
   return callEdgeAi<EdgeV9Decision>({ op: 'decide_v9_bars', track, ...rest });
+}
+
+export async function evaluateMacroRegimeOnDevice(
+  input: EdgeMacroRegimeInput,
+  autoLoad = true,
+): Promise<EdgeMacroRegimeOutput> {
+  if (autoLoad) await ensureEdgeAuxModel('macro_regime').catch(() => false);
+  return callEdgeAi<EdgeMacroRegimeOutput>({ op: 'evaluate_macro_regime', input });
+}
+
+export async function evaluateTiltOnDevice(
+  input: EdgeTiltGuardInput,
+  autoLoad = true,
+): Promise<EdgeTiltGuardOutput> {
+  if (autoLoad) await ensureEdgeAuxModel('tilt_guard').catch(() => false);
+  return callEdgeAi<EdgeTiltGuardOutput>({ op: 'evaluate_tilt', input });
+}
+
+export async function evaluateTailRiskOnDevice(
+  input: EdgeTailRiskInput,
+  autoLoad = true,
+): Promise<EdgeTailRiskOutput> {
+  if (autoLoad) await ensureEdgeAuxModel('tail_risk').catch(() => false);
+  return callEdgeAi<EdgeTailRiskOutput>({ op: 'evaluate_tail_risk', input });
+}
+
+export async function evaluateExecCostOnDevice(
+  input: EdgeExecCostInput,
+  autoLoad = true,
+): Promise<EdgeExecCostOutput> {
+  if (autoLoad) await ensureEdgeAuxModel('exec_cost').catch(() => false);
+  return callEdgeAi<EdgeExecCostOutput>({ op: 'evaluate_exec_cost', input });
+}
+
+export async function scoreNewsPulseOnDevice(
+  headline: string,
+  autoLoad = true,
+): Promise<EdgeNewsPulseOutput> {
+  if (autoLoad) await ensureEdgeAuxModel('news_pulse').catch(() => false);
+  return callEdgeAi<EdgeNewsPulseOutput>({ op: 'score_news_pulse', headline });
 }
 
 export async function decideBarsOnDevice(params: {

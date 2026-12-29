@@ -31,6 +31,11 @@ internal sealed record LocalAiVerdict(
     string PrimaryExpert,
     string MarginStatus,
     string MarginNote,
+    string MacroLabel,
+    string TiltLabel,
+    string TailLabel,
+    string ExecLabel,
+    string? NewsLabel,
     string Intent,
     List<LocalChartAction> ChartActions,
     string Answer,
@@ -42,7 +47,7 @@ internal sealed record LocalAiVerdict(
 
 /// <summary>
 /// 100% on-device pure-Rust Edge AI runtime for Windows Desktop via `gd_edge_ai`
-/// (Nexus-MoE Router, Nexus v9.2/v10 intraday/daily, TradeLM INT8).
+/// (Nexus-MoE Router, Nexus v9.2/v10 intraday/daily, 5 Non-Decision AI guards, TradeLM INT8).
 /// Loads models from the bundled `models/` folder next to the executable (or caches once from the website).
 /// </summary>
 internal static class LocalEdgeAiService
@@ -136,6 +141,12 @@ internal static class LocalEdgeAiService
                 var dailyRaw = await ReadOrFetchModelAsync(dir, dailyUrl, "nexus_v92_daily.json");
                 if (dailyRaw is not null && CallEdge(new JsonObject { ["op"] = "load_v9_model", ["track"] = "daily", ["model_json"] = dailyRaw }) is not null) loaded++;
 
+                foreach (var kind in new[] { "macro_regime", "tilt_guard", "tail_risk", "exec_cost", "news_pulse" })
+                {
+                    var auxUrl = manifest?["non_decision_ai"]?[kind]?.GetValue<string>() ?? $"{kind}.json";
+                    var auxRaw = await ReadOrFetchModelAsync(dir, auxUrl, $"{kind}.json");
+                    if (auxRaw is not null) CallEdge(new JsonObject { ["op"] = "load_aux_model", ["kind"] = kind, ["model_json"] = auxRaw });
+                }
                 // Started offline: the next question tries again.
                 _booted = loaded == 3;
                 _manifest = manifest;
@@ -252,16 +263,62 @@ internal static class LocalEdgeAiService
         var usedChartBars = preloadedBars is { Count: >= 60 };
         var bars = usedChartBars ? FromChartBars(preloadedBars!) : await FetchBarsAsync(sym, tf);
 
+        var hourUtc = DateTime.UtcNow.Hour + DateTime.UtcNow.Minute / 60.0;
+        // No live VIX, yields, spread or trade history reach this: these are ordinary values that
+        // keep the risk cap steady. They describe no real day, so they are never shown as a reading.
+        var macro = CallEdge(new JsonObject
+        {
+            ["op"] = "evaluate_macro_regime",
+            ["input"] = new JsonObject
+            {
+                ["vix_level"] = 17.0, ["vix_z60"] = 0.0, ["vix_chg5"] = 0.0,
+                ["yield_curve_10y2y"] = 0.25, ["dgs10_chg20"] = 0.0, ["dgs2_chg20"] = 0.0,
+                ["fed_minus_10y"] = 0.1, ["unemp_chg60"] = 0.0,
+            }
+        });
+        var tilt = CallEdge(new JsonObject
+        {
+            ["op"] = "evaluate_tilt",
+            ["input"] = new JsonObject
+            {
+                ["loss_streak"] = 0, ["mins_since_last_loss"] = 180.0, ["lot_escalation_ratio"] = 1.0,
+                ["sl_widened_count"] = 0, ["trades_last_2h"] = 1, ["daily_dd_pct"] = 0.0,
+                ["off_session"] = hourUtc >= 21.5 && hourUtc <= 22.5, ["recent_wr_10"] = 0.5,
+            }
+        });
+        var tail = CallEdge(new JsonObject
+        {
+            ["op"] = "evaluate_tail_risk",
+            ["input"] = new JsonObject
+            {
+                ["rv5"] = 0.14, ["rv20"] = 0.15, ["rv60"] = 0.15,
+                ["corr_spy_qqq"] = 0.85, ["corr_spy_gld"] = 0.05, ["vix_level"] = 17.0,
+                ["vix_chg5"] = 0.0, ["yield_curve_10y2y"] = 0.25, ["dd20_pct"] = 0.0,
+            }
+        });
         var pTrim = (prompt ?? "").Trim();
+        var isHeadline = AiCandles.IsHeadline(pTrim);
+        var news = isHeadline ? CallEdge(new JsonObject { ["op"] = "score_news_pulse", ["headline"] = pTrim }) : null;
 
         // Symmetric Pre-Trade Margin Shield
         var eq = snap?.Equity is > 0 ? snap.Equity : (double?)null;
         var fm = snap?.MarginFree is >= 0 ? snap.MarginFree : (double?)null;
         var headroom = (eq is > 0 && fm is >= 0) ? Math.Clamp(fm.Value / eq.Value * 100.0, 0.0, 100.0) : (double?)null;
         var baseCap = eq is < 1000.0 ? 0.5 : eq is < 5000.0 ? 0.75 : 1.0;
-        var maxSafe = headroom is < 35.0 ? 0.0 : Math.Round(baseCap * AiCandles.Caution, 2);
+        var mult = Math.Clamp(
+            (tilt is not null ? J.D(tilt, "size_cap_mult") : 1.0) *
+            (J.D(macro, "heat_multiplier") is > 0 ? J.D(macro, "heat_multiplier") : 1.0) *
+            (J.D(tail, "portfolio_heat_scale") is > 0 ? J.D(tail, "portfolio_heat_scale") : 1.0),
+            0.15, 1.25);
+        var tiltLocked = tilt is not null && J.D(tilt, "size_cap_mult") <= 0;
+        var maxSafe = tiltLocked || headroom is < 35.0 ? 0.0 : Math.Round(baseCap * mult, 2);
         string marginStatus, marginNote;
-        if (headroom is < 35.0)
+        if (tiltLocked)
+        {
+            marginStatus = "BLOCKED";
+            marginNote = "Recent losses look like revenge trading. Take a break before any new trade.";
+        }
+        else if (headroom is < 35.0)
         {
             marginStatus = "BLOCKED";
             marginNote = $"Free margin headroom {headroom:F1}% (< 35%). Pre-trade Margin Shield blocks new risk.";
@@ -335,6 +392,8 @@ internal static class LocalEdgeAiService
             : null;
         if (held is not null || noView is not null) action = "WAIT";
 
+        const string macroLabel = "not checked", tiltLabel = "not checked", tailLabel = "not checked", execLabel = "not checked";
+        var newsLabel = news is not null ? $"{J.S(news, "sentiment")} · shock {Math.Round(J.D(news, "vol_shock_prob") * 100)}%" : null;
 
         // What was asked, and the answer when there is no call: the same shared place for every app.
         var ask = new JsonObject { ["op"] = "answer_question", ["prompt"] = pTrim, ["symbol"] = sym, ["timeframe"] = tf, ["bars"] = bars.DeepClone() };
@@ -396,10 +455,12 @@ internal static class LocalEdgeAiService
 
         var bullets = new List<string>
         {
+            "Guards: Macro, Tilt, Tail, Exec and the news calendar not checked.",
         };
         if (calls) bullets.Insert(0, $"{action} on {sym} ({tf}) at {confPct}% via {expert}.");
         if (causal is not null)
             bullets.Add($"Structure{(J.S(reply, "as_of") is { Length: > 0 } then ? $", {then}" : "")}: Last {FmtPx(causal.LastClose)} · EMA20 {FmtPx(causal.Ema20)} · ATR14 {FmtPx(causal.Atr14)} · 20-bar range {FmtPx(causal.SwingLow20)}–{FmtPx(causal.SwingHigh20)}.");
+        if (newsLabel is not null) bullets.Add($"NewsPulse v2: {newsLabel}.");
 
         sw.Stop();
         return new LocalAiVerdict(
@@ -413,6 +474,11 @@ internal static class LocalEdgeAiService
             PrimaryExpert: expert,
             MarginStatus: marginStatus,
             MarginNote: marginNote,
+            MacroLabel: macroLabel,
+            TiltLabel: tiltLabel,
+            TailLabel: tailLabel,
+            ExecLabel: execLabel,
+            NewsLabel: newsLabel,
             Intent: intent,
             ChartActions: actions,
             Answer: answer,

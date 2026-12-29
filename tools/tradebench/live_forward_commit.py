@@ -5,7 +5,9 @@ PEER-REVIEW HARDENED:
   1. Uses exact Binance candle CLOSE timestamp `r[6]` (filters strictly `int(r[6]) < now_ms`).
   2. Uses exact 16 unique causal features matching training (`X[:, 15] = vol_accel`, zero duplicates!).
   3. Zero dependency on GPU training modules (`torch` not imported).
-  4. Hash-chains `prev_commitment_sha256` across entries so past records cannot be deleted or cherry-picked.
+  4. Hash-chains `prev_commitment_sha256` across entries, so editing one entry breaks the later ones. The chain alone
+     cannot show that a whole ledger was thrown away and restarted from GENESIS (this happened twice on 25 Dec 2026);
+     `audit_integrity.py` therefore also checks that every committed version is a prefix of the current one.
   5. `--verify` verifies every hash chain link, verifies `weights_sha256`, fetches NOW-CLOSED future
      candles from Binance for resolved entries (`now_ms > bar_close_ts + horizon`), scores real
      next-bar-open live OOS R return, and exits NONZERO (`sys.exit(1)`) on any integrity failure!
@@ -55,8 +57,8 @@ def _fetch_closed_m15(pair: str, limit: int = 120) -> dict[str, np.ndarray]:
     nt = np.array([float(r[8]) for r in rows], dtype=np.float64)
     tb = np.array([float(r[9]) for r in rows], dtype=np.float64)
     cvd = np.clip(((tb - np.maximum(v - tb, 0.0)) / np.maximum(v, 1e-9)) * 2.5, -3.0, 3.0)
-    # Causal per-bar high-low Roll spread proxy (Corwin-Schultz style conservative floor, zero lookahead)
-    spr = np.maximum(c * 0.0001, (h - l) * 0.02)
+    # Causal per-bar spread + realistic 10 bps round-turn exchange taker fee floor (zero look-ahead!)
+    spr = np.maximum(c * 0.0010, (h - l) * 0.02)
     return {"ts_open": ts_open, "ts_close": ts_close, "o": o, "h": h, "l": l, "c": c, "v": nt, "spr": spr, "cvd": cvd}
 
 
@@ -129,6 +131,7 @@ def commit_live_predictions() -> None:
             "bar_close_ts": int(raw["ts_close"][-1]),
             "close_px": round(float(raw["c"][-1]), 6),
             "atr14": round(atr, 6),
+            "spr_px": round(float(raw["spr"][-1]), 8),
             "spr_atr": round(float(x[0, 14]), 5),
             "action": act,
             "p_buy": round(float(p[0]), 4), "p_sell": round(float(p[1]), 4), "p_wait": round(float(p[2]), 4),
@@ -170,7 +173,8 @@ def _score_resolved_prediction(pr: dict[str, Any], horizon: int = 6) -> float | 
         return None
     fill_px = float(rows[0][1])
     risk = max(float(pr["atr14"]) * 1.25, 1e-9)
-    c_r = float(pr.get("spr_atr", 0.02)) * float(pr["atr14"]) / risk
+    # Deduct UNCLIPPED spr_px when present (never clip 10 bps fees at 0.5 * ATR!)
+    c_r = (float(pr["spr_px"]) / risk) if "spr_px" in pr else (float(pr.get("spr_atr", 0.02)) * float(pr["atr14"]) / risk)
     gross = None
     for k_i, r in enumerate(rows):
         op, hi, lo, cl = float(r[1]), float(r[2]), float(r[3]), float(r[4])
