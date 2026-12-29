@@ -654,7 +654,7 @@ mod tests {
     }
 
     #[test]
-    fn v92_intraday_gets_a_plain_no_from_the_shared_core() {
+    fn v92_intraday_runs_on_device_through_the_shared_core() {
         let bars = candles(70, 900_000);
         let said = shared_answer("Mark support and resistance", "XAUUSD", "M15", &bars, None, None, None, (0, None), None).unwrap();
         assert_eq!((text(&said, "intent").as_str(), said["lines"].as_array().unwrap().len()), ("support_resistance", 3));
@@ -666,9 +666,10 @@ mod tests {
         let raw = std::fs::read_to_string("../../web/public/models/nexus_v92_intraday.json").unwrap();
         assert!(call_edge(json!({"op": "load_v9_model", "track": "intraday", "model_json": raw})).is_some());
         let ask = json!({"op": "decide_v9_bars", "symbol": "BTCUSD", "track": "intraday", "bars": candles(70, 900_000)});
-        let reply = talyon_desktop_ffi::evaluate_edge_ai_json(&ask.to_string());
-        assert!(reply.contains("No tested model covers this market or timeframe."), "{reply}");
-        assert!(call_edge(ask).is_none());
+        let dec = call_edge(ask).expect("v9.2 intraday decision should succeed");
+        let act = text(&dec, "action");
+        assert!(matches!(act.as_str(), "BUY" | "SELL" | "WAIT"), "{dec}");
+        assert_eq!(dec["probs"].as_array().unwrap().len(), 3, "{dec}");
     }
 
     /// The list every app is held to (crates/talyon-core/src/ask_questions.json).
