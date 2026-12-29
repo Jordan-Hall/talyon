@@ -137,6 +137,7 @@ def export_onnx(src: pathlib.Path, dst: pathlib.Path) -> dict[str, Any]:
         initializer=inits,
     )
     model_onnx = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
+    model_onnx.ir_version = 9
     onnx.checker.check_model(model_onnx)
     dst.parent.mkdir(parents=True, exist_ok=True)
     onnx.save(model_onnx, str(dst))
