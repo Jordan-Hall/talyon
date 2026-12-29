@@ -341,12 +341,86 @@ fn dory_learner_veto_adjust_v11(qb: f64, qs: f64, mem: &MemoryContext) -> (f64, 
     (qb + pen_l - slp_pen - sh_pen, qs + pen_s - slp_pen - sh_pen)
 }
 
-/// Strictly causal 72-feature extractor for **Nexus v11 EdgePro (Wave 9 XL)**.
+/// Computes strictly causal 6-feature HTF summary `[r1, r4, ema_d, rsi, pos20, sqz]` from an
+/// explicit higher-timeframe bar slice (e.g. deep historical H4 or D1 back-data provided by the
+/// live harness), strictly filtering to completed bars before the current `h1_ts` bucket.
+fn extract_explicit_htf_6f<B: OhlcvBar>(bars: &[B], h1_ts: i64, bucket_sec: i64) -> Option<[f32; 6]> {
+    let cur_bucket = h1_ts.div_euclid(bucket_sec);
+    let closed: Vec<&B> = bars
+        .iter()
+        .filter(|b| b.bar_time().div_euclid(bucket_sec) < cur_bucket)
+        .collect();
+    let m = closed.len();
+    if m < 4 {
+        return None;
+    }
+    let ema = |xs: &[f64], span: usize| -> Vec<f64> {
+        let a = 2.0 / (span as f64 + 1.0);
+        let mut out = vec![xs[0]; xs.len()];
+        for i in 1..xs.len() {
+            out[i] = a * xs[i] + (1.0 - a) * out[i - 1];
+        }
+        out
+    };
+    let mut h = Vec::with_capacity(m);
+    let mut l = Vec::with_capacity(m);
+    let mut c = Vec::with_capacity(m);
+    for b in &closed {
+        h.push(b.bar_high());
+        l.push(b.bar_low());
+        c.push(b.bar_close());
+    }
+    let mut tr = vec![0.0f64; m];
+    tr[0] = (h[0] - l[0]).max(0.0);
+    for i in 1..m {
+        tr[i] = (h[i] - l[i])
+            .max((h[i] - c[i - 1]).abs())
+            .max((l[i] - c[i - 1]).abs());
+    }
+    let atr14 = ema(&tr, 14);
+    let atr50 = ema(&tr, 50);
+    let ema12 = ema(&c, 12);
+    let ema26 = ema(&c, 26);
+
+    let mut gains = vec![0.0f64; m];
+    let mut losses = vec![0.0f64; m];
+    for i in 1..m {
+        let d = c[i] - c[i - 1];
+        if d > 0.0 { gains[i] = d; } else { losses[i] = -d; }
+    }
+    let ag = ema(&gains, 14);
+    let al = ema(&losses, 14);
+
+    let last = m - 1;
+    let a = atr14[last].max(1e-9);
+    let r1 = ((c[last] - c[last - 1]) / a).clamp(-5.0, 5.0);
+    let c4 = c[last.saturating_sub(4)];
+    let r4 = ((c[last] - c4) / (a * 2.0)).clamp(-5.0, 5.0);
+    let ema_d = ((ema12[last] - ema26[last]) / a).clamp(-4.0, 4.0);
+    let rsi = ((ag[last] / (ag[last] + al[last]).max(1e-12)) - 0.5) * 2.0;
+    let lo_i = last.saturating_sub(19);
+    let mut hh = f64::NEG_INFINITY;
+    let mut ll = f64::INFINITY;
+    for i in lo_i..=last {
+        if h[i] > hh { hh = h[i]; }
+        if l[i] < ll { ll = l[i]; }
+    }
+    let pos20 = (((c[last] - ll) / (hh - ll).max(1e-9)) * 2.0 - 1.0).clamp(-1.0, 1.0);
+    let sqz = (a / atr50[last].max(1e-9)).max(0.15).ln().clamp(-1.5, 1.5);
+    Some([r1 as f32, r4 as f32, ema_d as f32, rsi as f32, pos20 as f32, sqz as f32])
+}
+
+/// Strictly causal 72-feature extractor for **Nexus v11 EdgePro (Wave 9/10/11 XL)** with optional
+/// explicit multi-timeframe back-data (`m15_bars`, `h4_bars`, `d1_bars` — e.g. 250+ daily bars!).
+/// When `h4_bars` / `d1_bars` are omitted, seamlessly falls back to resampling from `bars_h1`.
 /// Returns `(features_72, atr14)`.
-pub fn extract_wave9_72f<B: OhlcvBar>(
+#[allow(clippy::too_many_arguments)]
+pub fn extract_wave9_72f_mtf<B: OhlcvBar>(
     symbol: &str,
     bars_h1: &[B],
     m15_bars: Option<&[B]>,
+    h4_bars: Option<&[B]>,
+    d1_bars: Option<&[B]>,
     peer1: Option<(&[B], f64)>,
     peer2: Option<(&[B], f64)>,
     macro_snap: Option<&GlobalMacroSnapshot>,
@@ -357,6 +431,27 @@ pub fn extract_wave9_72f<B: OhlcvBar>(
     let (f58, atr14) = extract_wave8_58f(bars_h1, m15_bars, peer1, peer2, real_spread)?;
     let mut out = [0.0f32; NEXUS_V11_FEATURES];
     out[..NEXUS_V10_FEATURES].copy_from_slice(&f58);
+
+    // Override H4 (22..28) and D1 (28..34) with deeper explicit harness back-data when provided!
+    let last_ts = bars_h1.last().map_or(0, OhlcvBar::bar_time);
+    let mut htf_updated = false;
+    if let Some(hb) = h4_bars {
+        if let Some(h4f) = extract_explicit_htf_6f(hb, last_ts, 14_400) {
+            out[22..28].copy_from_slice(&h4f);
+            htf_updated = true;
+        }
+    }
+    if let Some(db) = d1_bars {
+        if let Some(d1f) = extract_explicit_htf_6f(db, last_ts, 86_400) {
+            out[28..34].copy_from_slice(&d1f);
+            htf_updated = true;
+        }
+    }
+    if htf_updated {
+        // Recompute mtf_align (feature 39) using the deeper H4/D1 EMA trends
+        let sgn = |v: f32| if v > 0.0 { 1.0 } else if v < 0.0 { -1.0 } else { 0.0 };
+        out[39] = (sgn(out[5]) * out[24] + sgn(out[24]) * out[30]).clamp(-4.0, 4.0);
+    }
 
     // 58..66: Strictly causal global macro regime (gracefully 0.0 when omitted)
     if let Some(m) = macro_snap {
@@ -378,6 +473,25 @@ pub fn extract_wave9_72f<B: OhlcvBar>(
     out[71] = (spr2x_r.max(0.01) / 0.08).ln().clamp(-2.5, 2.5) as f32;
 
     Some((out, atr14))
+}
+
+/// Strictly causal 72-feature extractor for **Nexus v11 EdgePro (Wave 9 XL)**.
+/// Returns `(features_72, atr14)`.
+#[allow(clippy::too_many_arguments)]
+pub fn extract_wave9_72f<B: OhlcvBar>(
+    symbol: &str,
+    bars_h1: &[B],
+    m15_bars: Option<&[B]>,
+    peer1: Option<(&[B], f64)>,
+    peer2: Option<(&[B], f64)>,
+    macro_snap: Option<&GlobalMacroSnapshot>,
+    real_spread: Option<f64>,
+    causal_spr2x_r_ema: Option<f64>,
+    sl_atr_mult: f64,
+) -> Option<([f32; NEXUS_V11_FEATURES], f64)> {
+    extract_wave9_72f_mtf(
+        symbol, bars_h1, m15_bars, None, None, peer1, peer2, macro_snap, real_spread, causal_spr2x_r_ema, sl_atr_mult,
+    )
 }
 
 impl NexusV11EdgeProModel {
@@ -560,15 +674,18 @@ impl NexusV11EdgeProModel {
         !self.skip_roll_hours_utc.contains(&hr)
     }
 
-    /// Full Wave 9 XL Dual-Loop decision with distributional CVaR/MFE utility, Empirical Bayes
-    /// per-market hurdle, spread-spike/session gate, and Learner-1 veto-only memory graph.
+    /// Full Wave 9/10/11 XL Dual-Loop decision with optional explicit multi-timeframe back-data
+    /// (`m15_bars`, `h4_bars`, `d1_bars`), distributional CVaR/MFE utility, Empirical Bayes hurdles,
+    /// spread-spike/session gate, and Learner-1 veto-only memory graph.
     #[allow(clippy::too_many_arguments)]
-    pub fn decide_with_memory<B: OhlcvBar>(
+    pub fn decide_with_mtf_memory<B: OhlcvBar>(
         &self,
         symbol: &str,
         tier: &str,
         bars_h1: &[B],
         m15_bars: Option<&[B]>,
+        h4_bars: Option<&[B]>,
+        d1_bars: Option<&[B]>,
         peer1: Option<(&[B], f64)>,
         peer2: Option<(&[B], f64)>,
         macro_snap: Option<&GlobalMacroSnapshot>,
@@ -578,10 +695,12 @@ impl NexusV11EdgeProModel {
     ) -> Result<NexusV11Decision, String> {
         let norm_sym = symbol.trim().to_ascii_uppercase();
         let last_ts = bars_h1.last().map_or(0, OhlcvBar::bar_time);
-        let (features, atr14) = extract_wave9_72f(
+        let (features, atr14) = extract_wave9_72f_mtf(
             &norm_sym,
             bars_h1,
             m15_bars,
+            h4_bars,
+            d1_bars,
             peer1,
             peer2,
             macro_snap,
@@ -677,6 +796,26 @@ impl NexusV11EdgeProModel {
             memory_applied,
             features: features.to_vec(),
         })
+    }
+
+    /// Backward-compatible wrapper calling [`Self::decide_with_mtf_memory`] with `h4_bars = None, d1_bars = None`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn decide_with_memory<B: OhlcvBar>(
+        &self,
+        symbol: &str,
+        tier: &str,
+        bars_h1: &[B],
+        m15_bars: Option<&[B]>,
+        peer1: Option<(&[B], f64)>,
+        peer2: Option<(&[B], f64)>,
+        macro_snap: Option<&GlobalMacroSnapshot>,
+        real_spread: Option<f64>,
+        spread_baseline: Option<f64>,
+        memory: Option<&LearnerMemoryGraph>,
+    ) -> Result<NexusV11Decision, String> {
+        self.decide_with_mtf_memory(
+            symbol, tier, bars_h1, m15_bars, None, None, peer1, peer2, macro_snap, real_spread, spread_baseline, memory,
+        )
     }
 }
 
@@ -825,6 +964,29 @@ mod tests {
         assert_eq!(f1[66], 1.0); // FX major
         assert_eq!(f1[67], 1.0); // JPY cross
         assert_eq!(f1[68], 0.0); // not crypto
+
+        // Verify explicit H4 & D1 deep back-data override is strictly causal (ignores same/future buckets)
+        let last_ts = bars[99].time;
+        let mut d1_bars: Vec<AiBar> = (0..60)
+            .map(|i| AiBar {
+                time: last_ts - ((55 - i) as i64) * 86_400,
+                open: 100.0 + i as f64 * 0.3,
+                high: 101.0 + i as f64 * 0.3,
+                low: 99.0 + i as f64 * 0.3,
+                close: 100.2 + i as f64 * 0.3,
+                volume: 500.0,
+            })
+            .collect();
+        let (fm1, _) = extract_wave9_72f_mtf("USDJPY", &bars[..100], None, None, Some(&d1_bars), None, None, Some(&mac), Some(0.02), None, 1.60).unwrap();
+        for b in &mut d1_bars {
+            if b.time.div_euclid(86_400) >= last_ts.div_euclid(86_400) {
+                b.close *= 9.0;
+                b.high *= 9.0;
+            }
+        }
+        let (fm2, _) = extract_wave9_72f_mtf("USDJPY", &bars[..100], None, None, Some(&d1_bars), None, None, Some(&mac), Some(0.02), None, 1.60).unwrap();
+        assert_eq!(fm1, fm2);
+        assert_ne!(fm1[28..34], f1[28..34]);
     }
 
     #[test]

@@ -100,6 +100,10 @@ enum EdgeAiRequest {
         #[serde(default)]
         m15_bars: Option<Vec<Bar>>,
         #[serde(default)]
+        h4_bars: Option<Vec<Bar>>,
+        #[serde(default)]
+        d1_bars: Option<Vec<Bar>>,
+        #[serde(default)]
         peer1_bars: Option<Vec<Bar>>,
         #[serde(default = "default_peer_sign")]
         peer1_sign: f64,
@@ -122,6 +126,10 @@ enum EdgeAiRequest {
         bars: Vec<Bar>,
         #[serde(default)]
         m15_bars: Option<Vec<Bar>>,
+        #[serde(default)]
+        h4_bars: Option<Vec<Bar>>,
+        #[serde(default)]
+        d1_bars: Option<Vec<Bar>>,
         #[serde(default)]
         peer1_bars: Option<Vec<Bar>>,
         #[serde(default = "default_peer_sign")]
@@ -488,6 +496,8 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             tier,
             bars,
             m15_bars,
+            h4_bars: _,
+            d1_bars: _,
             peer1_bars,
             peer1_sign,
             peer2_bars,
@@ -526,6 +536,8 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             tier,
             bars,
             m15_bars,
+            h4_bars,
+            d1_bars,
             peer1_bars,
             peer1_sign,
             peer2_bars,
@@ -543,11 +555,13 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             let p1 = peer1_bars.as_deref().map(|b| (b, peer1_sign));
             let p2 = peer2_bars.as_deref().map(|b| (b, peer2_sign));
             let mem = if use_learner_memory { Some(&guard.learner_memory) } else { None };
-            let dec = m.decide_with_memory(
+            let dec = m.decide_with_mtf_memory(
                 &symbol,
                 &tier,
                 &bars,
                 m15_bars.as_deref(),
+                h4_bars.as_deref(),
+                d1_bars.as_deref(),
                 p1,
                 p2,
                 macro_snapshot.as_ref(),
