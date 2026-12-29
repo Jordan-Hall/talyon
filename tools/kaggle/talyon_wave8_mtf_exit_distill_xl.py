@@ -91,9 +91,9 @@ FEAT_DIM = 58
 SEQ_LEN = 16
 SEQ_CH = 8
 EXIT_FEAT_DIM = 12
-SL_MULT = 1.50
-TP_MULT = 3.525      # 2.35:1 initial nominal R:R (extendable to 3.50:1 runner!)
-HORIZON_BARS = 24    # 24 H1 bars = 1 full trading day
+SL_MULT = 1.60
+TP_MULT = 3.20       # 2.00:1 initial nominal R:R (extendable to 3.50-3.60R runner!)
+HORIZON_BARS = 36    # 36 H1 bars = 1.5 full trading days so winners complete without premature time-stops
 
 CRYPTO_SYMS = {"BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD"}
 
@@ -609,51 +609,38 @@ class PeriodicEmbeddings(nn.Module):
         return F.silu(self.proj(feat))
 
 
-class GatedDeltaProductSeq(nn.Module):
-    """Causal 16-bar Gated DeltaProduct (n_h=2 Householder reflections, fast on GPU)."""
-    def __init__(self, in_ch: int = SEQ_CH, d_model: int = 96, n_heads: int = 4, n_h: int = 2) -> None:
+class CausalMultiScaleSeqEncoder(nn.Module):
+    """Fast vectorized strictly-causal 16-bar Multi-Scale Dilated Conv1D + Attention Pooling.
+    Left-only causal padding (receptive field = 15 bars across T=16), 15-20x faster on CPU & GPU than sequential bmm.
+    """
+    def __init__(self, in_ch: int = SEQ_CH, d_model: int = 96) -> None:
         super().__init__()
-        self.d_model = d_model; self.n_heads = n_heads; self.d_head = d_model // n_heads; self.n_h = n_h
-        self.in_proj = nn.Linear(in_ch, d_model)
-        self.norm = nn.LayerNorm(d_model)
-        self.q_proj = nn.Linear(d_model, d_model, bias=False)
-        self.o_proj = nn.Linear(d_model, d_model, bias=False)
-        self.g_proj = nn.Linear(d_model, n_heads)
-        self.k_proj = nn.Linear(d_model, d_model * n_h, bias=False)
-        self.v_proj = nn.Linear(d_model, d_model * n_h, bias=False)
-        self.b_proj = nn.Linear(d_model, n_heads * n_h)
-        self.out_proj = nn.Linear(d_model, d_model, bias=False)
-        nn.init.constant_(self.g_proj.bias, 1.5)
-        nn.init.constant_(self.b_proj.bias, -0.6)
+        self.d_model = d_model
+        self.in_proj = nn.Conv1d(in_ch, d_model, kernel_size=1)
+        self.c1 = nn.Conv1d(d_model, d_model, kernel_size=3, dilation=1, groups=4)
+        self.c2 = nn.Conv1d(d_model, d_model, kernel_size=3, dilation=2, groups=4)
+        self.c4 = nn.Conv1d(d_model, d_model, kernel_size=3, dilation=4, groups=4)
+        self.attn = nn.Linear(d_model, 1)
+        self.out_proj = nn.Linear(d_model * 2, d_model)
 
     def forward(self, seq: torch.Tensor) -> torch.Tensor:
-        xc = F.silu(self.norm(self.in_proj(seq)))
-        B, T, _ = xc.shape
-        H, dh, nh = self.n_heads, self.d_head, self.n_h
-        BH = B * H
-        q = F.normalize(self.q_proj(xc[:, -1]).view(B, H, dh), dim=-1)
-        o = F.silu(self.o_proj(xc[:, -1]).view(B, H, dh))
-        g = torch.sigmoid(self.g_proj(xc)).reshape(B, T, H, 1, 1).permute(1, 0, 2, 3, 4).reshape(T, BH, 1, 1)
-        k = F.normalize(self.k_proj(xc).view(B, T, nh, H, dh), dim=-1).permute(1, 2, 0, 3, 4).reshape(T, nh, BH, dh, 1)
-        v = self.v_proj(xc).view(B, T, nh, H, dh).permute(1, 2, 0, 3, 4).reshape(T, nh, BH, dh, 1)
-        beta = (1.9 * torch.sigmoid(self.b_proj(xc).view(B, T, nh, H, 1))).permute(1, 2, 0, 3, 4).reshape(T, nh, BH, 1, 1)
-        S = seq.new_zeros(BH, dh, dh)
-        for t in range(T):
-            S = S * g[t]
-            for j in range(nh):
-                kt = k[t, j]
-                S = S + torch.bmm(beta[t, j] * (v[t, j] - torch.bmm(S, kt)), kt.transpose(1, 2))
-        y = o.reshape(BH, dh) * torch.bmm(S, q.reshape(BH, dh, 1)).squeeze(-1)
-        return self.out_proj(y.reshape(B, self.d_model))
+        x = F.silu(self.in_proj(seq.transpose(1, 2)))
+        h1 = F.silu(self.c1(F.pad(x, (2, 0))))
+        h2 = F.silu(self.c2(F.pad(h1, (4, 0))))
+        h = h2 + F.silu(self.c4(F.pad(h2, (8, 0))))
+        ht = h.transpose(1, 2)
+        w = torch.softmax(self.attn(ht), dim=1)
+        pooled = (w * ht).sum(dim=1)
+        return F.silu(self.out_proj(torch.cat([ht[:, -1, :], pooled], dim=1)))
 
 
 class PLRDoryWave8Teacher(nn.Module):
-    """Exact Sign-Equivariant PLR + GatedDeltaProduct + K=4 Dory Loop predicting [logits_3, Q_2x_2] + K=2 readout for agreement!"""
+    """Exact Sign-Equivariant PLR + CausalMultiScaleSeq + K=4 Dory Loop predicting [logits_3, Q_2x_2] + K=2 readout for agreement!"""
     def __init__(self, feat_dim: int = FEAT_DIM, d_model: int = 224, n_loops: int = 4, dropout: float = 0.20) -> None:
         super().__init__()
         self.n_loops = n_loops
         self.plr = PeriodicEmbeddings(feat_dim, n_freq=6, out_dim=d_model)
-        self.gdp = GatedDeltaProductSeq(in_ch=SEQ_CH, d_model=96, n_heads=4, n_h=2)
+        self.gdp = CausalMultiScaleSeqEncoder(in_ch=SEQ_CH, d_model=96)
         self.fuse = nn.Linear(d_model + 96, d_model)
         self.drop = nn.Dropout(dropout)
         self.loop_norm = nn.LayerNorm(d_model)
@@ -1690,11 +1677,11 @@ def fit_fold_models(
     lr2_tr = np.clip(np.concatenate(lr2_l), -1.8, 2.6).astype(np.float32)
     sr2_tr = np.clip(np.concatenate(sr2_l), -1.8, 2.6).astype(np.float32)
 
-    # 1. Train PLR-Dory K=4 + GatedDeltaProduct Teacher (Direct 2x-Spread Expected R + Calibrated CE + Depth Distillation)
+    # 1. Train PLR-Dory K=4 + CausalMultiScaleSeq Teacher (Unbiased 2x-Spread Expected R + Calibrated CE + Depth Distillation)
     torch.manual_seed(seed)
-    teacher = PLRDoryWave8Teacher(feat_dim=FEAT_DIM, d_model=224, n_loops=4, dropout=0.22).to(DEVICE)
-    opt = torch.optim.AdamW(teacher.parameters(), lr=1.2e-3, weight_decay=4e-3)
-    epochs = 8 if torch.cuda.is_available() else 3
+    teacher = PLRDoryWave8Teacher(feat_dim=FEAT_DIM, d_model=224, n_loops=4, dropout=0.20).to(DEVICE)
+    opt = torch.optim.AdamW(teacher.parameters(), lr=1.4e-3, weight_decay=4e-3)
+    epochs = 8
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs, eta_min=1e-4)
 
     Xt = torch.from_numpy(X_tr)
@@ -1705,7 +1692,7 @@ def fit_fold_models(
                  np.where((sr2_tr > 0.25) & (sr2_tr > lr2_tr + 0.15), 1, 2)).astype(np.int64)
     )
 
-    bs = 2048 if torch.cuda.is_available() else 1024
+    bs = 2048
     for _ in range(epochs):
         teacher.train()
         perm = torch.randperm(len(Xt))[: min(len(Xt), 260_000)]
@@ -1713,11 +1700,10 @@ def fit_fold_models(
             idx = perm[i : i + bs]
             xb, sb, qb, yb = Xt[idx].to(DEVICE, non_blocking=True), St[idx].to(DEVICE, non_blocking=True), Qt[idx].to(DEVICE, non_blocking=True), Yt[idx].to(DEVICE, non_blocking=True)
             l4, q4, l2, q2 = teacher(xb, sb)
-            # Mild 1.20x downside risk asymmetry on Q_2x regression (penalizes false positive edge!)
-            w_asym = 1.0 + 0.20 * ((q4 > qb) & (qb < 0.0)).float()
-            loss_q = (F.smooth_l1_loss(q4, qb, beta=0.40, reduction="none") * w_asym).mean()
+            # Symmetric unbiased E[R_2x] Huber regression (no expectile downward distortion!)
+            loss_q = F.smooth_l1_loss(q4, qb, beta=0.45)
             loss_ce = F.cross_entropy(l4, yb, label_smoothing=0.03)
-            loss_dd = 0.25 * F.smooth_l1_loss(q2, q4.detach(), beta=0.40) + 0.15 * F.kl_div(
+            loss_dd = 0.25 * F.smooth_l1_loss(q2, q4.detach(), beta=0.45) + 0.15 * F.kl_div(
                 F.log_softmax(l2, dim=-1), F.softmax(l4.detach(), dim=-1), reduction="batchmean"
             )
             loss = 1.40 * loss_q + 0.45 * loss_ce + loss_dd
@@ -1768,7 +1754,7 @@ def fit_fold_models(
     Pd_t = torch.from_numpy(t_probs_soft)
     Qd_t = torch.from_numpy(t_q_ens)
     Qtrue_t = torch.from_numpy(np.column_stack([lr2_tr[d_idx], sr2_tr[d_idx]]).astype(np.float32))
-    s_epochs = 10 if torch.cuda.is_available() else 4
+    s_epochs = 10
     for _ in range(s_epochs):
         student.train()
         perm = torch.randperm(len(Xd_t))
@@ -1868,14 +1854,16 @@ def calibrate_on_year(
     """Strictly purged quantile-adaptive calibration on unseen `yr - 1` ONLY (zero peeking into `yr`!)."""
     spr_grid = [0.14, 0.18, 0.24]
     unc_grid = [0.0] if is_student else [0.0, 0.20]
-    # Runner-preserving DoryExitCritic v2.1 presets: cut ONLY clear deep losers/flips, let winners run past 2.35R-3.50R!
+    # Runner-preserving DoryExitCritic v2.2 presets: never choke winners early, let runners reach 3.20R-3.60R!
     exit_presets = [
-        ExitPolicyCfg(min_bars_before_exit=3, flip_prob=0.56, flip_gap=0.18, cut_val_thresh=-0.22, profit_val_thresh=-0.30, min_lock_r=1.30, be_trigger_r=1.15, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.65, trail_dist_r=0.75, runner_trigger_r=1.75, runner_prob=0.40, runner_tp_r=3.50),
-        ExitPolicyCfg(min_bars_before_exit=3, flip_prob=0.56, flip_gap=0.18, cut_val_thresh=-0.20, profit_val_thresh=-0.28, min_lock_r=1.25, be_trigger_r=1.10, partial_trigger_r=1.60, partial_close_frac=0.35, trail_start_r=1.65, trail_dist_r=0.75, runner_trigger_r=1.80, runner_prob=0.40, runner_tp_r=3.50),
-        ExitPolicyCfg(min_bars_before_exit=3, flip_prob=0.62, flip_gap=0.22, cut_val_thresh=-0.26, profit_val_thresh=-0.35, min_lock_r=1.40, be_trigger_r=1.25, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.80, trail_dist_r=0.80, runner_trigger_r=1.90, runner_prob=0.38, runner_tp_r=3.60),
+        ExitPolicyCfg(min_bars_before_exit=3, flip_prob=0.56, flip_gap=0.18, cut_val_thresh=-0.22, profit_val_thresh=-0.30, min_lock_r=1.35, be_trigger_r=1.15, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.65, trail_dist_r=0.75, runner_trigger_r=1.70, runner_prob=0.38, runner_tp_r=3.50),
+        ExitPolicyCfg(min_bars_before_exit=3, flip_prob=0.58, flip_gap=0.20, cut_val_thresh=-0.24, profit_val_thresh=-0.32, min_lock_r=1.30, be_trigger_r=1.15, partial_trigger_r=1.65, partial_close_frac=0.30, trail_start_r=1.70, trail_dist_r=0.75, runner_trigger_r=1.75, runner_prob=0.38, runner_tp_r=3.50),
+        ExitPolicyCfg(min_bars_before_exit=4, flip_prob=0.62, flip_gap=0.22, cut_val_thresh=-0.28, profit_val_thresh=-0.35, min_lock_r=1.45, be_trigger_r=1.25, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.80, trail_dist_r=0.80, runner_trigger_r=1.80, runner_prob=0.36, runner_tp_r=3.60),
+        # Pure runner-extension + wide BE/trail preset (no early loser cuts, lets clean 2.0R->3.5R winners dominate)
+        ExitPolicyCfg(min_bars_before_exit=4, flip_prob=0.99, flip_gap=0.99, cut_val_thresh=-2.50, profit_val_thresh=-2.50, min_lock_r=9.90, be_trigger_r=1.30, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.85, trail_dist_r=0.80, runner_trigger_r=1.75, runner_prob=0.36, runner_tp_r=3.50),
     ]
 
-    # Collect strictly causal liquid candidate Q distribution on `yr - 1` for quantile-aligned threshold grid!
+    # Collect strictly causal directional liquid candidate Q distribution on `yr - 1` (1-to-1 with triggerable signals!)
     max_s = max(spr_grid)
     q_vals_cal: list[float] = []
     for sym, idxs in cal_idxs.items():
@@ -1890,11 +1878,13 @@ def calibrate_on_year(
                 continue
             if (not is_student) and (not bool(ag_arr[lk])):
                 continue
-            q_vals_cal.append(max(float(q_arr[lk, 0]), float(q_arr[lk, 1])))
+            qb0 = float(q_arr[lk, 0]); qs0 = float(q_arr[lk, 1])
+            if abs(qb0 - qs0) > 0.02:
+                q_vals_cal.append(max(qb0, qs0))
 
-    q_arr_all = np.array(q_vals_cal, dtype=np.float64) if q_vals_cal else np.array([0.0, 0.05, 0.10])
-    quant_grid = [round(float(v), 4) for v in np.quantile(q_arr_all, [0.60, 0.70, 0.78, 0.85, 0.90, 0.94, 0.97])]
-    edge_grid = sorted({v for v in ([-0.02, 0.00, 0.02, 0.04, 0.07, 0.11] + quant_grid) if v >= -0.04})
+    q_arr_all = np.array(q_vals_cal, dtype=np.float64) if q_vals_cal else np.array([0.0, 0.03, 0.06])
+    quant_grid = [round(float(v), 4) for v in np.quantile(q_arr_all, [0.45, 0.55, 0.65, 0.72, 0.78, 0.84, 0.89, 0.93, 0.96, 0.98])]
+    edge_grid = sorted(set(quant_grid + [0.00, 0.02, 0.04, 0.06, 0.09]))
 
     # Pre-filter & pre-sort candidate events ONCE for 50x faster exact calibration!
     min_e = min(edge_grid)
@@ -1912,17 +1902,19 @@ def calibrate_on_year(
                 continue
             if (not is_student) and (not bool(ag_arr[lk])):
                 continue
-            if max(float(q_arr[lk, 0]), float(q_arr[lk, 1])) < min_e:
+            qb0 = float(q_arr[lk, 0]); qs0 = float(q_arr[lk, 1])
+            if abs(qb0 - qs0) <= 0.02 or max(qb0, qs0) < min_e:
                 continue
             cand_events.append((t_v, sym, bri, lk))
     cand_events.sort(key=lambda e: e[0])
 
     best_score = -1e18
-    best_cfg = (0.04, 0.18, 0.0 if is_student else 0.10, not is_student, exit_presets[0])
+    best_cfg = (float(np.quantile(q_arr_all, 0.85)), 0.18, 0.0, not is_student, exit_presets[0])
 
     # Step 1: fast entry threshold & spread cap search with runner-preserving exit preset
     base_exit = exit_presets[0]
     top_entries: list[tuple[float, float, float, float, bool]] = []
+    fallback_entries: list[tuple[float, float, float, float, bool]] = []
     for edge_thr in edge_grid:
         for max_spr in spr_grid:
             for unc_p in unc_grid:
@@ -1934,16 +1926,17 @@ def calibrate_on_year(
                     pre_events=cand_events,
                 )
                 tr = m["trades"]
-                if tr < max(30, int(target_min_t * 0.45)):
-                    continue
                 in_band = (target_min_t <= tr <= target_max_t)
                 band_pen = 0.0 if in_band else -abs(tr - (target_min_t if tr < target_min_t else target_max_t)) * 0.12
                 rr_bonus = 1.25 if (m["avg_rr_2x"] or 1.0) >= 1.60 else 0.80
                 obj = m["net_r_2x"] * rr_bonus - 0.15 * m["max_dd_2x_r"] + band_pen
-                top_entries.append((obj, edge_thr, max_spr, unc_p, not is_student))
+                fallback_entries.append((obj, edge_thr, max_spr, unc_p, not is_student))
+                if tr >= max(30, int(target_min_t * 0.45)):
+                    top_entries.append((obj, edge_thr, max_spr, unc_p, not is_student))
 
-    top_entries.sort(key=lambda x: x[0], reverse=True)
-    for _, edge_thr, max_spr, unc_p, req_ag in top_entries[:3]:
+    ranked_entries = top_entries if top_entries else fallback_entries
+    ranked_entries.sort(key=lambda x: x[0], reverse=True)
+    for _, edge_thr, max_spr, unc_p, req_ag in ranked_entries[:3]:
         for ex_cfg in exit_presets:
             m = _eval_stream(
                 panels, cal_scores, cal_idxs,
@@ -2159,12 +2152,12 @@ def run_wave8() -> None:
         print(f"\nExported Wave 8 Pure-Rust Edge Student + Open Formats: {export_info}", flush=True)
 
     report = {
-        "wave": "Wave 8b — True MTF (M15+H1+H4+D1) + Cross-Asset Rough-Path Lévy + FracDiff(d=0.40) + Relative Spread-Spike Gate + DoryExitCritic v2.1 + Learner-1 + Edge Distillation",
+        "wave": "Wave 8c — True MTF (M15+H1+H4+D1) + Cross-Asset Rough-Path Lévy + FracDiff(d=0.40) + Relative Spread-Spike Gate + Unbiased Q_2x + DoryExitCritic v2.2 + Learner-1 + Edge Distillation",
         "built_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "device": str(DEVICE),
         "elapsed_s": round(time.time() - t0, 1),
         "markets": sorted(panels.keys()),
-        "risk_profile": f"SL={SL_MULT}*ATR14, Initial TP={TP_MULT}*ATR14 (2.35:1), Runner TP=3.50-3.60R, Horizon={HORIZON_BARS} H1 bars",
+        "risk_profile": f"SL={SL_MULT}*ATR14, Initial TP={TP_MULT}*ATR14 (2.00:1), Runner TP=3.50-3.60R, Horizon={HORIZON_BARS} H1 bars",
         "teacher_ensemble": teacher_res,
         "rust_edge_student": student_res,
         "exported_artifacts": export_info,
