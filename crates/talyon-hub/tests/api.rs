@@ -11525,8 +11525,9 @@ async fn the_ai_route_waits_on_old_prices_a_loss_limit_and_markets_with_no_teste
     let asked = json!({"question": "Should I buy bitcoin now?", "symbol": "BTCUSD", "mode": "swing"});
     let (_, b) = t.call("POST", "/v1/ai/ask", Some(&token), Some(asked)).await;
     assert_eq!(b["answer"]["decision"]["action"], "WAIT", "{b}");
-    assert!(b["answer"]["answer"].as_str().unwrap().contains("none of our models has proven"), "{b}");
-    assert!(b["answer"]["answer"].as_str().unwrap().contains("20-candle average"), "{b}");
+    assert!(b["answer"]["answer"].as_str().unwrap().contains("MTF ("), "{b}");
+    assert!(b["answer"]["answer"].as_str().unwrap().contains("Buy est"), "{b}");
+    assert!(b["answer"]["answer"].as_str().unwrap().contains("Sell est"), "{b}");
     let (_, m) = t.call("GET", "/v1/ai/models", Some(&token), None).await;
     assert_eq!((&m["rules"], &m["models"], &m["teachings"]), (&json!([]), &json!([]), &json!([])));
     assert!(m["supported_symbols"].as_array().unwrap().len() > 10);

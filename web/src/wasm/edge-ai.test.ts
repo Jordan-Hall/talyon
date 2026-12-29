@@ -94,7 +94,7 @@ describe('actual shared Rust Edge AI v9.2 WASM + auto-boot loader', () => {
       const dBtc = await decideBarsOnDevice({ symbol: 'BTCUSD', bars, peer1_bars: bars });
       expect(['BUY', 'SELL', 'WAIT']).toContain(dBtc.action);
 
-      // What people get instead, from the same shared core as every other app.
+      // Multi-timeframe Buy & Sell estimates from the same shared core as every other app.
       const buy = await answerQuestionOnDevice({ prompt: 'Should I buy bitcoin?', symbol: 'BTCUSD', timeframe: 'H1', bars });
       expect(buy.intent).toBe('why_signal');
       for (const said of ['', 'hello', 'tell me a joke']) {
@@ -102,8 +102,19 @@ describe('actual shared Rust Edge AI v9.2 WASM + auto-boot loader', () => {
         expect(none.intent).toBe('unclear');
         expect(none.answer).not.toContain('BTCUSD');
       }
-      expect(buy.answer).toContain('none of our models has proven');
-      expect(buy.answer).toContain('20-candle average');
+      expect(buy.answer).toContain('MTF (');
+      expect(buy.answer).toContain('Buy est');
+      expect(buy.answer).toContain('Sell est');
+      expect(buy.estimate?.timeframes.length).toBeGreaterThanOrEqual(2);
+      const nextTrade = await answerQuestionOnDevice({
+        prompt: 'What are you thinking the next trade should be at market-open the chart?',
+        symbol: 'XAUUSD',
+        timeframe: 'M15',
+        bars,
+      });
+      expect(nextTrade.intent).toBe('why_signal');
+      expect(nextTrade.answer).toContain('MTF (');
+      expect(nextTrade.lines.length).toBe(5);
       const levels = await answerQuestionOnDevice({ prompt: 'Mark support and resistance', symbol: 'BTCUSD', timeframe: 'H1', bars });
       expect(levels.lines.length).toBeGreaterThanOrEqual(3);
       const size = await answerQuestionOnDevice({ prompt: 'What size?', symbol: 'BTCUSD', timeframe: 'H1', bars, equity: 500, risk_pct: 0.5 });

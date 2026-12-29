@@ -732,6 +732,34 @@ export async function decideBarsOnDevice(params: {
   return callEdgeAi<EdgeAiDecision>({ op: 'decide_bars', ...rest });
 }
 
+export interface EdgeTfSnapshot {
+  timeframe: string;
+  bias: 'up' | 'down' | 'flat';
+  ema: number;
+  rsi: number;
+  high: number;
+  low: number;
+}
+
+export interface EdgeSideEstimate {
+  side: 'BUY' | 'SELL';
+  entry: number;
+  stop_loss: number;
+  take_profit: number;
+  rr: number;
+  aligned: boolean;
+  kind: 'with_trend' | 'counter_trend' | 'breakout';
+}
+
+export interface EdgeMtfEstimate {
+  timeframes: EdgeTfSnapshot[];
+  bias: 'BUY' | 'SELL' | 'MIXED';
+  aligned_count: number;
+  total_timeframes: number;
+  buy: EdgeSideEstimate;
+  sell: EdgeSideEstimate;
+}
+
 export interface EdgeAnswer {
   intent: AiPromptIntent;
   topic: string;
@@ -739,6 +767,7 @@ export interface EdgeAnswer {
   /** How old the prices are, "about 12 hours ago". Null when they are live. */
   as_of?: string | null;
   lines: { id: string; price: number; label: string; color: string; dashed: boolean }[];
+  estimate?: EdgeMtfEstimate | null;
 }
 
 /** Whether the range may be shown at all. */

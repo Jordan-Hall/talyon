@@ -1,12 +1,11 @@
 //! Answers to a trader's questions, the same in every app and on the hub. It describes the
-//! chart, levels, risk and how things work. It never says buy or sell: only a model that has
-//! passed [`crate::evidence::judge`] may, and that is decided before this is asked.
+//! chart across multiple timeframes, marks key levels, gives probabilistic Buy & Sell setup
+//! estimates with stop/target R:R, works out trade risk, and explains concepts.
 
 use crate::model::Bar;
 use crate::price_range::{self, PriceRange};
 use serde::{Deserialize, Serialize};
 
-const NO_CALL: &str = "I can't tell you to buy or sell: none of our models has proven that it makes money.";
 const SIZE_NOTE: &str = "If your own limit is lower, use that.";
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -91,6 +90,41 @@ pub struct Line {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TfSnapshot {
+    pub timeframe: &'static str,
+    /// "up", "down", or "flat".
+    pub bias: &'static str,
+    pub ema: f64,
+    pub rsi: f64,
+    pub high: f64,
+    pub low: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SideEstimate {
+    /// "BUY" or "SELL".
+    pub side: &'static str,
+    pub entry: f64,
+    pub stop_loss: f64,
+    pub take_profit: f64,
+    pub rr: f64,
+    pub aligned: bool,
+    /// "with_trend", "counter_trend", or "breakout".
+    pub kind: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MtfEstimate {
+    pub timeframes: Vec<TfSnapshot>,
+    /// "BUY", "SELL", or "MIXED".
+    pub bias: &'static str,
+    pub aligned_count: usize,
+    pub total_timeframes: usize,
+    pub buy: SideEstimate,
+    pub sell: SideEstimate,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Reply {
     /// The kind of question, by the names every app uses. "unclear" when nothing was asked
     /// or it was not understood, "info" for general help.
@@ -102,6 +136,9 @@ pub struct Reply {
     pub as_of: Option<String>,
     /// Levels to draw, when the question asks for them.
     pub lines: Vec<Line>,
+    /// Multi-timeframe Buy & Sell setup estimates when chart history is available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimate: Option<MtfEstimate>,
 }
 
 /// Prices that are not live.
@@ -291,6 +328,335 @@ fn seconds(tf: &str) -> i64 {
         "W1" => WEEK,
         "MN1" => 31 * 86_400,
         _ => 900,
+    }
+}
+
+/// Base, mid, and higher timeframe ladder resampled causally from the chart's own candles.
+fn mtf_ladder(tf: &str) -> [(&'static str, i64); 3] {
+    match tf {
+        "M1" => [("M1", 60), ("M5", 300), ("M15", 900)],
+        "M5" => [("M5", 300), ("M15", 900), ("H1", 3_600)],
+        "M30" => [("M30", 1_800), ("H1", 3_600), ("H4", 14_400)],
+        "H1" => [("H1", 3_600), ("H4", 14_400), ("D1", 86_400)],
+        "H4" => [("H4", 14_400), ("D1", 86_400), ("W1", WEEK)],
+        "D1" => [("D1", 86_400), ("W1", WEEK), ("MN1", 30 * 86_400)],
+        "W1" => [("W1", WEEK), ("MN1", 30 * 86_400), ("MN1", 30 * 86_400)],
+        "MN1" => [("MN1", 30 * 86_400), ("MN1", 30 * 86_400), ("MN1", 30 * 86_400)],
+        _ => [("M15", 900), ("H1", 3_600), ("H4", 14_400)],
+    }
+}
+
+fn bar_sane(b: &Bar) -> bool {
+    [b.open, b.high, b.low, b.close]
+        .iter()
+        .all(|v| v.is_finite() && *v > 0.0)
+        && b.high >= b.low
+}
+
+/// Strictly causal OHLCV resampling into higher-timeframe buckets using only past/current bars.
+fn resample_bars(bars: &[Bar], bucket_secs: i64) -> Vec<Bar> {
+    if bucket_secs <= 0 {
+        return Vec::new();
+    }
+    let mut out: Vec<Bar> = Vec::new();
+    let mut last_bucket: Option<i64> = None;
+    for b in bars.iter().filter(|b| bar_sane(b)) {
+        let bucket = b.time.div_euclid(bucket_secs);
+        if last_bucket == Some(bucket) {
+            if let Some(cur) = out.last_mut() {
+                cur.high = cur.high.max(b.high);
+                cur.low = cur.low.min(b.low);
+                cur.close = b.close;
+                cur.volume += b.volume.max(0.0);
+            }
+        } else {
+            last_bucket = Some(bucket);
+            out.push(Bar {
+                time: bucket * bucket_secs,
+                open: b.open,
+                high: b.high,
+                low: b.low,
+                close: b.close,
+                volume: b.volume.max(0.0),
+            });
+        }
+    }
+    out
+}
+
+fn snapshot_tf(timeframe: &'static str, bars: &[Bar]) -> Option<TfSnapshot> {
+    let n = bars.len();
+    if n < 3 {
+        return None;
+    }
+    let period = n.min(20).max(3);
+    let alpha = 2.0 / (period as f64 + 1.0);
+    let mut emas = Vec::with_capacity(n);
+    let mut ema = bars[0].close;
+    for b in bars {
+        ema += (b.close - ema) * alpha;
+        emas.push(ema);
+    }
+    let atr_len = (n - 1).min(14);
+    let atr = bars[n - atr_len..]
+        .iter()
+        .zip(&bars[n - atr_len - 1..])
+        .map(|(b, prev)| {
+            (b.high - b.low)
+                .max((b.high - prev.close).abs())
+                .max((b.low - prev.close).abs())
+        })
+        .sum::<f64>()
+        / (atr_len as f64);
+    if !atr.is_finite() || atr <= 0.0 {
+        return None;
+    }
+    let (mut gains, mut losses) = (0.0_f64, 0.0_f64);
+    for w in bars[n - atr_len - 1..].windows(2) {
+        let d = w[1].close - w[0].close;
+        if d > 0.0 {
+            gains += d;
+        } else {
+            losses -= d;
+        }
+    }
+    let rsi = if gains + losses <= 1e-12 {
+        50.0
+    } else {
+        100.0 * gains / (gains + losses)
+    };
+    let last_close = bars[n - 1].close;
+    let last_ema = emas[n - 1];
+    let back = (n - 1).min(5);
+    let slope = last_ema - emas[n - 1 - back];
+    let win = &bars[n.saturating_sub(20)..];
+    let high = win.iter().map(|b| b.high).fold(f64::MIN, f64::max);
+    let low = win.iter().map(|b| b.low).fold(f64::MAX, f64::min);
+    let bias = if n >= 5 {
+        if last_close > last_ema && (slope > atr * 0.08 || rsi >= 54.0) {
+            "up"
+        } else if last_close < last_ema && (slope < -atr * 0.08 || rsi <= 46.0) {
+            "down"
+        } else {
+            "flat"
+        }
+    } else {
+        let net = last_close - bars[0].open;
+        if net > atr * 0.35 && last_close >= last_ema {
+            "up"
+        } else if net < -atr * 0.35 && last_close <= last_ema {
+            "down"
+        } else {
+            "flat"
+        }
+    };
+    Some(TfSnapshot {
+        timeframe,
+        bias,
+        ema: last_ema,
+        rsi: (rsi * 10.0).round() / 10.0,
+        high,
+        low,
+    })
+}
+
+fn build_mtf_estimate(bars: &[Bar], tf: &str, c: &Chart) -> MtfEstimate {
+    let ladder = mtf_ladder(tf);
+    let base_secs = ladder[0].1;
+    let mut timeframes: Vec<TfSnapshot> = Vec::with_capacity(3);
+    for (idx, (label, secs)) in ladder.into_iter().enumerate() {
+        if idx > 0 && timeframes.iter().any(|t| t.timeframe == label) {
+            continue;
+        }
+        let snap = if secs == base_secs {
+            snapshot_tf(label, bars)
+        } else {
+            let resampled = resample_bars(bars, secs);
+            snapshot_tf(label, &resampled)
+        };
+        if let Some(s) = snap {
+            timeframes.push(s);
+        }
+    }
+    let total = timeframes.len().max(1);
+    let up_n = timeframes.iter().filter(|t| t.bias == "up").count();
+    let down_n = timeframes.iter().filter(|t| t.bias == "down").count();
+    let (bias, aligned_count) = if up_n > down_n && up_n * 2 >= total {
+        ("BUY", up_n)
+    } else if down_n > up_n && down_n * 2 >= total {
+        ("SELL", down_n)
+    } else {
+        ("MIXED", up_n.max(down_n))
+    };
+
+    let p = c.price;
+    let atr = c.usual;
+    let stop_dist = (atr * 1.35).max(p * 1e-5);
+    let htf_high = timeframes.last().map_or(c.high_60, |t| t.high.max(c.high));
+    let htf_low = timeframes.last().map_or(c.low_60, |t| t.low.min(c.low));
+
+    let (buy_entry, buy_kind, buy_aligned) = match bias {
+        "BUY" => {
+            let e = if p - c.average > atr * 0.5 {
+                c.average.max(p - atr * 0.45)
+            } else {
+                p
+            };
+            (e, "with_trend", true)
+        }
+        "SELL" => {
+            let e = if p - c.low <= atr * 0.75 {
+                c.low.min(p)
+            } else {
+                c.average.max(p + atr * 0.35)
+            };
+            (e, "counter_trend", false)
+        }
+        _ => {
+            let e = (c.low + (c.high - c.low) * 0.25).clamp(c.low, p);
+            (e, "breakout", false)
+        }
+    };
+    let buy_sl = (buy_entry - stop_dist).max(buy_entry * 0.01);
+    let buy_risk = (buy_entry - buy_sl).max(buy_entry * 1e-6);
+    let raw_buy_tp = buy_entry + buy_risk * 1.8;
+    let buy_tp = if htf_high > buy_entry + buy_risk * 1.6 && htf_high <= buy_entry + buy_risk * 2.4 {
+        htf_high
+    } else {
+        raw_buy_tp
+    };
+    let buy_rr = ((buy_tp - buy_entry) / buy_risk * 10.0).round() / 10.0;
+
+    let (sell_entry, sell_kind, sell_aligned) = match bias {
+        "SELL" => {
+            let e = if c.average - p > atr * 0.5 {
+                c.average.min(p + atr * 0.45)
+            } else {
+                p
+            };
+            (e, "with_trend", true)
+        }
+        "BUY" => {
+            let e = if c.high - p <= atr * 0.75 {
+                c.high.max(p)
+            } else {
+                c.average.min(p - atr * 0.35)
+            };
+            (e, "counter_trend", false)
+        }
+        _ => {
+            let e = (c.high - (c.high - c.low) * 0.25).clamp(p, c.high);
+            (e, "breakout", false)
+        }
+    };
+    let sell_sl = sell_entry + stop_dist;
+    let sell_risk = (sell_sl - sell_entry).max(sell_entry * 1e-6);
+    let raw_sell_tp = (sell_entry - sell_risk * 1.8).max(sell_entry * 0.01);
+    let sell_tp = if htf_low < sell_entry - sell_risk * 1.6 && htf_low >= sell_entry - sell_risk * 2.4 {
+        htf_low
+    } else {
+        raw_sell_tp
+    };
+    let sell_rr = ((sell_entry - sell_tp) / sell_risk * 10.0).round() / 10.0;
+
+    MtfEstimate {
+        timeframes,
+        bias,
+        aligned_count,
+        total_timeframes: total,
+        buy: SideEstimate {
+            side: "BUY",
+            entry: buy_entry,
+            stop_loss: buy_sl,
+            take_profit: buy_tp,
+            rr: buy_rr,
+            aligned: buy_aligned,
+            kind: buy_kind,
+        },
+        sell: SideEstimate {
+            side: "SELL",
+            entry: sell_entry,
+            stop_loss: sell_sl,
+            take_profit: sell_tp,
+            rr: sell_rr,
+            aligned: sell_aligned,
+            kind: sell_kind,
+        },
+    }
+}
+
+impl MtfEstimate {
+    fn tf_tag(&self) -> String {
+        let names = self.timeframes.iter().map(|t| t.timeframe).collect::<Vec<_>>().join("/");
+        let dirs = self.timeframes.iter().map(|t| t.bias).collect::<Vec<_>>().join("/");
+        let align = match self.bias {
+            "BUY" => format!("Buy {}/{}", self.aligned_count, self.total_timeframes),
+            "SELL" => format!("Sell {}/{}", self.aligned_count, self.total_timeframes),
+            _ => "mixed".into(),
+        };
+        format!("MTF ({names}: {dirs}, {align})")
+    }
+
+    fn summary_text(&self, symbol: &str, spot: f64, plan_mode: bool) -> String {
+        let tag = self.tf_tag();
+        let buy_lbl = if plan_mode {
+            if self.buy.kind == "counter_trend" { "Buy zone (counter)" } else { "Buy zone" }
+        } else if self.buy.kind == "counter_trend" {
+            "Buy est (counter)"
+        } else {
+            "Buy est"
+        };
+        let sell_lbl = if plan_mode {
+            if self.sell.kind == "counter_trend" { "Sell zone (counter)" } else { "Sell zone" }
+        } else if self.sell.kind == "counter_trend" {
+            "Sell est (counter)"
+        } else {
+            "Sell est"
+        };
+        if plan_mode {
+            format!(
+                "{tag} for {symbol} at {}. {buy_lbl}: {}, SL {}, TP {} ({:.1}R). {sell_lbl}: {}, SL {}, TP {} ({:.1}R). Estimate only; verify stops.",
+                price(spot),
+                price(self.buy.entry),
+                price(self.buy.stop_loss),
+                price(self.buy.take_profit),
+                self.buy.rr,
+                price(self.sell.entry),
+                price(self.sell.stop_loss),
+                price(self.sell.take_profit),
+                self.sell.rr,
+            )
+        } else {
+            format!(
+                "{symbol} {} — {tag}. {buy_lbl}: {}, SL {}, TP {} ({:.1}R). {sell_lbl}: {}, SL {}, TP {} ({:.1}R). Estimate only, not advice.",
+                price(spot),
+                price(self.buy.entry),
+                price(self.buy.stop_loss),
+                price(self.buy.take_profit),
+                self.buy.rr,
+                price(self.sell.entry),
+                price(self.sell.stop_loss),
+                price(self.sell.take_profit),
+                self.sell.rr,
+            )
+        }
+    }
+
+    fn lines(&self, average: f64) -> Vec<Line> {
+        let line = |id, at: f64, name: &str, color, dashed| Line {
+            id,
+            price: at,
+            label: format!("{name} {}", price(at)),
+            color,
+            dashed,
+        };
+        vec![
+            line("ai-buy-entry", self.buy.entry, "Buy est", "#3FBF7F", false),
+            line("ai-buy-tp", self.buy.take_profit, &format!("Buy TP ({:.1}R)", self.buy.rr), "#3FBF7F", true),
+            line("ai-sell-entry", self.sell.entry, "Sell est", "#EC635E", false),
+            line("ai-sell-tp", self.sell.take_profit, &format!("Sell TP ({:.1}R)", self.sell.rr), "#EC635E", true),
+            line("ai-ema20", average, "20-candle average", "#D9A441", true),
+        ]
     }
 }
 
@@ -744,7 +1110,20 @@ const NEWS_WORDS: [&str; 24] = [
 /// The same questions get the same names on every app (Android: `classifyPromptIntent`).
 /// Whole words only: "plot" is not "lot", and "market" is not "mark".
 fn intent(p: &str) -> &'static str {
-    if p.trim().is_empty() || has(p, &["are you"]) {
+    let has_trade_word = has(
+        p,
+        &[
+            "trade", "trading", "buy", "sell", "long", "short", "chart", "market", "markets",
+            "trend", "trending", "price", "setup", "setups", "signal", "signals", "entry", "entries",
+            "stop", "target", "level", "levels", "support", "resistance", "lot", "lots", "size",
+            "risk", "timeframe", "timeframes", "mtf", "estimate", "estimates", "suggest",
+            "suggestion", "suggestions", "open", "plan", "bias", "breakout", "scalp",
+        ],
+    );
+    if p.trim().is_empty()
+        || (!has_trade_word
+            && has(p, &["how are you", "who are you", "are you ok", "are you okay", "are you there", "are you"]))
+    {
         return "unclear";
     }
     if has(p, &["clear", "remove", "delete", "erase", "hide", "wipe"])
@@ -789,7 +1168,7 @@ fn intent(p: &str) -> &'static str {
     if has(p, &["trend", "trending", "bullish", "bearish", "momentum", "direction", "up or down", "going up", "going down", "ranging", "sideways"]) {
         return "trend";
     }
-    if has(p, &["why", "wait", "signal", "signals", "buy", "sell", "long", "short", "bias", "market", "markets", "looking", "look", "looks", "outlook", "setup", "setups", "trade", "trading", "think", "view", "analysis", "analyse", "analyze", "chart", "breakout", "break", "forecast", "predict", "move", "moving", "happening", "going on", "doing", "heading", "should i", "how is", "hows", "what about", "price", "up", "down", "scalp"])
+    if has(p, &["why", "wait", "signal", "signals", "buy", "sell", "long", "short", "bias", "market", "markets", "looking", "look", "looks", "outlook", "setup", "setups", "trade", "trading", "think", "thinking", "view", "analysis", "analyse", "analyze", "chart", "breakout", "break", "forecast", "predict", "move", "moving", "happening", "going on", "doing", "heading", "should i", "how is", "hows", "what about", "price", "up", "down", "scalp", "estimate", "estimates", "suggest", "suggestion", "suggestions", "next trade", "market open", "mtf", "timeframe", "timeframes", "multi timeframe", "multiple timeframe", "multiple timeframes"])
         || has(p, &NEWS_WORDS)
     {
         return "why_signal";
@@ -847,6 +1226,7 @@ fn topic(p: &str, intent: &'static str) -> &'static str {
     }
     if matches!(intent, "unclear" | "why_signal" | "draw_entry")
         && has(p, &["stop", "stops", "stop loss", "sl", "tp", "take profit", "target", "targets"])
+        && !has(p, &["entry", "entries", "buy", "sell", "setup", "estimate", "plan", "next trade"])
     {
         return "stop";
     }
@@ -855,7 +1235,16 @@ fn topic(p: &str, intent: &'static str) -> &'static str {
     }
     if intent == "draw_entry"
         || (intent == "why_signal"
-            && has(p, &["buy", "sell", "long", "short", "trade", "scalp", "setup", "setups", "signal", "signals", "wait", "bias"]))
+            && has(
+                p,
+                &[
+                    "buy", "sell", "long", "short", "trade", "scalp", "setup", "setups", "signal",
+                    "signals", "wait", "bias", "estimate", "estimates", "suggest", "suggestion",
+                    "suggestions", "next trade", "market open", "mtf", "timeframe", "timeframes",
+                    "multi timeframe", "multiple timeframe", "multiple timeframes", "idea", "ideas",
+                    "plan",
+                ],
+            ))
     {
         return "direction";
     }
@@ -898,14 +1287,17 @@ pub fn answer(q: &Question, bars: &[Bar]) -> Reply {
     };
     let c = chart(bars);
     let c = c.as_ref();
+    let mtf = c.map(|c| build_mtf_estimate(bars, &q.timeframe, c));
     let (sym, tf) = (q.symbol.as_str(), q.timeframe.as_str());
     let none = || format!("I don't have enough {} price history for {sym} to describe it.", candles(tf));
     let asks_to_draw = ["draw", "mark", "plot"].iter().any(|k| p.contains(&format!(" {k} ")));
+    let asks_estimate_lines = asks_to_draw
+        || intent == "draw_entry"
+        || has(&p, &["chart", "estimate", "estimates", "setup", "setups", "plan", "next trade", "market open", "buy and sell"]);
 
     let old = old(q, bars);
     let old = old.as_ref();
     let live = old.is_none();
-    let picture = || c.map_or_else(none, |c| c.picture(sym, tf, live));
 
     let body = match topic {
         "unclear" => unclear(&q.prompt),
@@ -915,8 +1307,8 @@ pub fn answer(q: &Question, bars: &[Bar]) -> Reply {
             Some(c) => format!("{sym} was {} on the newest {tf} candle.", price(c.price)),
             None => format!("I have no {sym} prices yet."),
         },
-        "trend" => match c {
-            Some(c) => {
+        "trend" => match (c, mtf.as_ref()) {
+            (Some(c), Some(m)) => {
                 let pct = (c.price - c.from) / c.from * 100.0;
                 let is = if live { "is" } else { "was" };
                 let moved = if (c.price - c.from).abs() < c.usual * 0.5 {
@@ -927,13 +1319,14 @@ pub fn answer(q: &Question, bars: &[Bar]) -> Reply {
                     format!("{is} down {:.2}%", -pct)
                 };
                 format!(
-                    "{sym} {moved} over the last 20 {tf} candles. At {} it {is} {} its 20-candle average of {}. That is where it has been, not where it will go.",
+                    "{sym} {moved} over the last 20 {tf} candles. At {} it {is} {} its 20-candle average of {}. {}.",
                     price(c.price),
                     if c.price >= c.average { "above" } else { "below" },
-                    price(c.average)
+                    price(c.average),
+                    m.tf_tag(),
                 )
             }
-            None => format!("I don't have enough {sym} candles yet to say."),
+            _ => format!("I don't have enough {sym} candles yet to say."),
         },
         "meaning" => MEANINGS
             .iter()
@@ -969,21 +1362,24 @@ pub fn answer(q: &Question, bars: &[Bar]) -> Reply {
         ),
         "spread" => wide_spread(q),
         "timing" => good_time(q),
-        // Where to enter, not whether: levels to hold the person's own plan against.
-        "direction" if intent == "draw_entry" => c.map_or_else(|| format!("{NO_CALL} {}", none()), |c| {
-            format!(
-                "{NO_CALL} An entry comes from your own plan: what has to happen first, and where you are wrong. For {sym} at {}, these are the nearest levels on {} candles. {}",
-                price(c.price), candles(tf), c.levels()
-            )
-        }),
-        "direction" => format!("{NO_CALL} {}", picture()),
+        "direction" if intent == "draw_entry" => match (c, mtf.as_ref()) {
+            (Some(c), Some(m)) => m.summary_text(sym, c.price, true),
+            _ => none(),
+        },
+        "direction" => match (c, mtf.as_ref()) {
+            (Some(c), Some(m)) => m.summary_text(sym, c.price, false),
+            _ => none(),
+        },
         "help" => TOPIC_HELP.into(),
-        _ => match c {
-            Some(c) => format!(
-                "{} It {} been {}. That is where it has been, not where it will go.",
-                c.picture(sym, tf, live), if live { "has" } else { "had" }, c.direction()
+        _ => match (c, mtf.as_ref()) {
+            (Some(c), Some(m)) => format!(
+                "{} It {} been {}. {}.",
+                c.picture(sym, tf, live),
+                if live { "has" } else { "had" },
+                c.direction(),
+                m.tf_tag(),
             ),
-            None => none(),
+            _ => none(),
         },
     };
     let about_now = matches!(topic, "why_signal" | "direction" | "support_resistance" | "stop" | "sizing_risk" | "news" | "timing");
@@ -994,14 +1390,25 @@ pub fn answer(q: &Question, bars: &[Bar]) -> Reply {
     let held = q.held.as_deref().filter(|h| about_now && !(note.is_some() && h.starts_with("The newest candle is old")));
     let dont = if about_now && (q.held.is_some() || note.is_some()) { "Don't open a trade now." } else { "" };
     let answer = [dont, held.unwrap_or(""), note.unwrap_or(""), &body].join(" ");
+    let lines = if topic == "support_resistance" {
+        c.map_or_else(Vec::new, Chart::lines)
+    } else if topic == "direction" && asks_estimate_lines && q.held.is_none() {
+        match (c, mtf.as_ref()) {
+            (Some(c), Some(m)) => m.lines(c.average),
+            _ => Vec::new(),
+        }
+    } else if topic == "stop" && asks_to_draw && q.held.is_none() {
+        c.map_or_else(Vec::new, Chart::lines)
+    } else {
+        Vec::new()
+    };
     Reply {
         intent,
         topic,
         answer: answer.split_whitespace().collect::<Vec<_>>().join(" "),
         as_of: old.filter(|_| c.is_some()).map(|o| o.ago.clone()),
-        lines: c
-            .filter(|_| topic == "support_resistance" || (asks_to_draw && q.held.is_none() && matches!(topic, "stop" | "direction")))
-            .map_or_else(Vec::new, Chart::lines),
+        lines,
+        estimate: if matches!(topic, "direction" | "trend" | "why_signal") { mtf } else { None },
     }
 }
 
@@ -1183,21 +1590,47 @@ mod tests {
     }
 
     #[test]
-    fn nothing_it_says_is_a_call() {
-        for q in ["Should I buy?", "sell now?", "Draw my entry", "Where should I enter?", "scalp gold", "why wait"] {
-            let a = ask(q).answer.to_lowercase();
-            for call in ["you should buy", "you should sell", "buy now", "sell now", "bias", "lean", "confidence", "verified"] {
+    fn trade_questions_return_mtf_buy_and_sell_estimates_without_guaranteed_calls() {
+        for q in [
+            "Should I buy?",
+            "sell now?",
+            "Draw my entry",
+            "Where should I enter?",
+            "scalp gold",
+            "why wait",
+            "What are you thinking the next trade should be at market-open the chart?",
+            "Give me a buy and sell estimate using multiple timeframes",
+        ] {
+            let r = ask(q);
+            let a = r.answer.to_lowercase();
+            for call in ["you should buy", "you should sell", "buy now", "sell now", "guaranteed", "verified"] {
                 assert!(!a.contains(call), "{q}: {a}");
             }
+            assert!(r.answer.contains("MTF ("), "{q}: {}", r.answer);
+            assert!(r.answer.contains("Buy ") && r.answer.contains("Sell "), "{q}: {}", r.answer);
+            let est = r.estimate.as_ref().expect("mtf estimate missing");
+            assert!(est.timeframes.len() >= 2, "{q}: {:?}", est.timeframes);
+            assert!(est.buy.stop_loss < est.buy.entry && est.buy.entry < est.buy.take_profit, "{q}: {:?}", est.buy);
+            assert!(est.sell.take_profit < est.sell.entry && est.sell.entry < est.sell.stop_loss, "{q}: {:?}", est.sell);
+            assert!(est.buy.rr >= 1.5 && est.sell.rr >= 1.5, "{q}: {:?}", est);
         }
     }
 
     #[test]
-    fn lines_are_levels_and_never_an_entry_stop_or_target() {
-        for q in ["Mark support and resistance", "Draw my entry, stop loss and target lines"] {
+    fn lines_match_levels_or_mtf_buy_and_sell_estimates() {
+        let sr = ask("Mark support and resistance");
+        assert!(sr.lines.len() >= 3);
+        assert!(sr.lines.iter().all(|l| l.price > 0.0 && l.label.contains("candle")), "{:?}", sr.lines);
+
+        for q in [
+            "Draw my entry, stop loss and target lines",
+            "What are you thinking the next trade should be at market-open the chart?",
+        ] {
             let r = ask(q);
-            assert!(r.lines.len() >= 3, "{q}");
-            assert!(r.lines.iter().all(|l| l.price > 0.0 && l.label.contains("candle")), "{:?}", r.lines);
+            assert_eq!(r.lines.len(), 5, "{q}: {:?}", r.lines);
+            assert!(r.lines.iter().any(|l| l.id == "ai-buy-entry"));
+            assert!(r.lines.iter().any(|l| l.id == "ai-sell-entry"));
+            assert!(r.lines.iter().all(|l| l.price > 0.0));
         }
         assert!(ask("Should I buy gold?").lines.is_empty());
     }

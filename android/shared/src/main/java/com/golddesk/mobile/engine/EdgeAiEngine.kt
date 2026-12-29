@@ -858,8 +858,9 @@ object EdgeAiEngine {
         if (has("go into", "go in", "get in", "where should i enter", "where to enter", "where do i enter", "entry", "entries", "trigger", "triggers", "stop loss", "take profit", "sl", "tp", "trade plan", "level", "levels")) return "draw_entry"
         if (p.substringAfter(" where ", "").split(' ').any { it in setOf("enter", "buy", "sell", "trade") }) return "draw_entry"
         if (has("trend", "trending", "bullish", "bearish", "momentum", "direction", "up or down", "going up", "going down", "ranging", "sideways")) return "trend"
-        if (has("why", "wait", "signal", "signals", "buy", "sell", "long", "short", "bias", "market", "markets", "looking", "look", "looks", "outlook", "setup", "setups", "trade", "trading", "think", "view",
-                "analysis", "analyse", "analyze", "chart", "breakout", "break", "forecast", "predict", "move", "moving", "happening", "going on", "doing", "heading", "should i", "how is", "how s", "hows", "what about", "price", "up", "down") ||
+        if (has("why", "wait", "signal", "signals", "buy", "sell", "long", "short", "bias", "market", "markets", "looking", "look", "looks", "outlook", "setup", "setups", "trade", "trading", "think", "thinking", "view",
+                "analysis", "analyse", "analyze", "chart", "breakout", "break", "forecast", "predict", "move", "moving", "happening", "going on", "doing", "heading", "should i", "how is", "how s", "hows", "what about", "price", "up", "down",
+                "scalp", "estimate", "estimates", "suggest", "suggestion", "suggestions", "next trade", "market open", "mtf", "timeframe", "timeframes", "multi timeframe", "multiple timeframe", "multiple timeframes") ||
             NEWS_WORDS.containsMatchIn(prompt)
         ) return "why_signal"
         // Never a guess: stray words from the microphone used to come back as a trade call.

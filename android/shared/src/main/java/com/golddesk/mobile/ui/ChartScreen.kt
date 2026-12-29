@@ -2777,6 +2777,12 @@ internal fun ChartLocalAiSheet(
                     FilterChip(
                         selected = false,
                         enabled = !busy,
+                        onClick = { runLocal("Give me a buy and sell estimate using multiple timeframes on $symbol $timeframe", speakOut = false) },
+                        label = { Text("Buy / Sell est") },
+                    )
+                    FilterChip(
+                        selected = false,
+                        enabled = !busy,
                         onClick = { runLocal("Draw entry, stop loss, and target lines on $symbol $timeframe", speakOut = false) },
                         label = { Text("Draw levels") },
                     )
@@ -2808,7 +2814,7 @@ internal fun ChartLocalAiSheet(
             }
             if (!busy && verdict == null && error == null && !sheetMic.panel.covers) {
                 Text(
-                    "Ask about the trend, the price, support and resistance, or how much to risk on $symbol.",
+                    "Ask for a multi-timeframe buy/sell estimate, trend, support and resistance, or risk sizing on $symbol.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("chart-ai-empty"),
                 )
             }
@@ -2822,7 +2828,7 @@ internal fun ChartLocalAiSheet(
                 val glyph = when (v.action.uppercase()) {
                     "BUY" -> "▲ BUY"
                     "SELL" -> "▼ SELL"
-                    else -> "No buy or sell call"
+                    else -> if ("Buy est" in v.answer || "Buy zone" in v.answer) "MTF Buy & Sell Estimate" else "Chart Analysis"
                 }
                 val actionColor = when (v.action.uppercase()) {
                     "BUY" -> ProfitGreen

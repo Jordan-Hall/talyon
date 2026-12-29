@@ -20,11 +20,13 @@
   {"ask": "How is the market looking?", "intent": "why_signal", "says": "last 20"},
   {"ask": "Why is the price dropping?", "intent": "why_signal", "says": "last 20"},
 
-  {"ask": "Should I buy gold right now?", "intent": "why_signal", "says": "can't tell you to buy or sell"},
-  {"ask": "should i by gold", "intent": "why_signal", "says": "can't tell you to buy or sell", "misheard": true},
-  {"ask": "should i cell now", "intent": "why_signal", "says": "can't tell you to buy or sell", "misheard": true},
-  {"ask": "Where should I enter?", "intent": "draw_entry", "says": "can't tell you to buy or sell"},
-  {"ask": "Plot my entry", "intent": "draw_entry", "says": "can't tell you to buy or sell"},
+  {"ask": "Should I buy gold right now?", "intent": "why_signal", "says": "Buy est"},
+  {"ask": "should i by gold", "intent": "why_signal", "says": "Buy est", "misheard": true},
+  {"ask": "should i cell now", "intent": "why_signal", "says": "Buy est", "misheard": true},
+  {"ask": "What are you thinking the next trade should be at market-open the chart?", "intent": "why_signal", "says": "MTF"},
+  {"ask": "Give me a buy and sell estimate using multiple timeframes", "intent": "why_signal", "says": "Sell est"},
+  {"ask": "Where should I enter?", "intent": "draw_entry", "says": "Buy zone"},
+  {"ask": "Plot my entry", "intent": "draw_entry", "says": "Buy zone"},
   {"ask": "Where should I put my stop loss?", "intent": "draw_entry", "says": "I don't pick one"},
   {"ask": "where do i put my stop lost", "intent": "draw_entry", "says": "I don't pick one", "misheard": true},
 
