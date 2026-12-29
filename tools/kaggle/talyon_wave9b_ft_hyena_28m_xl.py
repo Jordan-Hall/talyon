@@ -26,6 +26,7 @@ Wave 9B solves this algorithmically & architecturally with ZERO benchmaxing:
 """
 from __future__ import annotations
 
+import bisect
 import collections
 import copy
 import dataclasses
@@ -54,8 +55,41 @@ try:
 except Exception:
     HAS_LGB = False
 
-DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-USE_AMP = torch.cuda.is_available()
+USE_XLA = False
+_XLA_SYNC = None
+if torch.cuda.is_available():
+    DEVICE = torch.device("cuda")
+    USE_AMP = True
+else:
+    USE_AMP = False
+    try:
+        import torch_xla
+        import torch_xla.core.xla_model as _xm
+        _dev = torch_xla.device() if hasattr(torch_xla, "device") else _xm.xla_device()
+        _sync = torch_xla.sync if hasattr(torch_xla, "sync") else _xm.mark_step
+        _probe = torch.randn(16, 16, device=_dev, requires_grad=True)
+        (_probe @ _probe.t()).sum().backward()
+        _sync()
+        DEVICE = _dev
+        USE_XLA = True
+        _XLA_SYNC = _sync
+    except Exception as _xla_err:
+        DEVICE = torch.device("cpu")
+        if os.environ.get("PJRT_DEVICE") or os.environ.get("TPU_NAME"):
+            print(f"  [Info] XLA probe fallback to CPU ({os.cpu_count()} cores): {_xla_err}", flush=True)
+
+
+def _xla_sync() -> None:
+    if USE_XLA and _XLA_SYNC is not None:
+        _XLA_SYNC()
+
+
+def _autocast_ctx():
+    if USE_AMP:
+        return torch.amp.autocast("cuda", dtype=torch.float16, enabled=True)
+    if USE_XLA:
+        return torch.amp.autocast("xla", dtype=torch.bfloat16, enabled=True)
+    return torch.amp.autocast("cpu", enabled=False)
 
 _env_out = os.environ.get("WAVE9B_OUT_DIR", "").strip()
 if _env_out:
@@ -800,21 +834,27 @@ def pinball_quantile_loss(pred_q: torch.Tensor, target: torch.Tensor, sample_w: 
 # ------------------------------------------------------------------ 3. Strictly Causal Rolling Quantile Gate + Cluster Cap + Learner-1 + ExitCritic v3
 
 class CausalRollingRankGate:
-    """Strictly causal 30-day rolling utility quantile gate: stabilizes trade volume across volatility/regime shifts!"""
+    """O(log W) strictly causal 30-day rolling utility quantile gate via maintained sorted list."""
     def __init__(self, window: int = 1200) -> None:
         self.window = window
-        self.buf: collections.deque[float] = collections.deque(maxlen=window)
+        self.buf: collections.deque[float] = collections.deque()
+        self.sorted_buf: list[float] = []
 
     def push_and_quantile(self, val: float) -> float:
         """Compute strictly causal quantile of `val` against PRIOR observations, then append `val`."""
-        n = len(self.buf)
+        n = len(self.sorted_buf)
         if n < 80:
             self.buf.append(val)
+            bisect.insort(self.sorted_buf, val)
             return 0.5
-        # Strictly causal rank against strictly past values ONLY!
-        cnt_le = sum(1 for x in self.buf if x <= val)
+        q = bisect.bisect_right(self.sorted_buf, val) / n
+        if n >= self.window:
+            old = self.buf.popleft()
+            idx = bisect.bisect_left(self.sorted_buf, old)
+            del self.sorted_buf[idx]
         self.buf.append(val)
-        return cnt_le / n
+        bisect.insort(self.sorted_buf, val)
+        return q
 
 
 @dataclasses.dataclass
@@ -964,20 +1004,20 @@ def train_exit_critic_v3(panels, probs_by_sym, ts_train_end: int, seed: int) -> 
     mu = Xa.mean(axis=0); sd = np.maximum(Xa.std(axis=0), 1e-3)
     Xn = np.clip((Xa - mu) / sd, -6.0, 6.0).astype(np.float32)
     torch.manual_seed(seed); hdim = 32
-    w1 = nn.Parameter(torch.randn(hdim, EXIT_FEAT_DIM, device=DEVICE) * 0.15)
-    b1 = nn.Parameter(torch.zeros(hdim, device=DEVICE))
-    w2 = nn.Parameter(torch.randn(hdim, device=DEVICE) * 0.05)
-    b2 = nn.Parameter(torch.zeros((), device=DEVICE))
-    ws = nn.Parameter(torch.zeros(EXIT_FEAT_DIM, device=DEVICE))
+    w1 = nn.Parameter(torch.randn(hdim, EXIT_FEAT_DIM) * 0.15)
+    b1 = nn.Parameter(torch.zeros(hdim))
+    w2 = nn.Parameter(torch.randn(hdim) * 0.05)
+    b2 = nn.Parameter(torch.zeros(()))
+    ws = nn.Parameter(torch.zeros(EXIT_FEAT_DIM))
     opt = torch.optim.AdamW([w1, b1, w2, b2, ws], lr=3e-3, weight_decay=2e-3)
-    Xt = torch.from_numpy(Xn).to(DEVICE); yt = torch.from_numpy(ya.astype(np.float32)).to(DEVICE)
+    Xt = torch.from_numpy(Xn); yt = torch.from_numpy(ya.astype(np.float32))
     for _ in range(18):
-        perm = torch.randperm(len(Xt), device=DEVICE)
+        perm = torch.randperm(len(Xt))
         for i in range(0, len(Xt), 2048):
             idx = perm[i : i + 2048]; xb = Xt[idx]; yb = yt[idx]
             h = F.relu(xb @ w1.t() + b1); pred = (h * h) @ w2 + b2 + xb @ ws
             loss = F.smooth_l1_loss(pred, yb, beta=0.45); opt.zero_grad(); loss.backward(); opt.step()
-    return {"hidden_dim": hdim, "mean": mu, "std": sd, "w1": w1.detach().cpu().numpy().astype(np.float64), "b1": b1.detach().cpu().numpy().astype(np.float64), "w2": w2.detach().cpu().numpy().astype(np.float64), "b2": float(b2.detach().cpu().item()), "w_skip": ws.detach().cpu().numpy().astype(np.float64)}
+    return {"hidden_dim": hdim, "mean": mu, "std": sd, "w1": w1.detach().numpy().astype(np.float64), "b1": b1.detach().numpy().astype(np.float64), "w2": w2.detach().numpy().astype(np.float64), "b2": float(b2.detach().item()), "w_skip": ws.detach().numpy().astype(np.float64)}
 
 
 def predict_exit_net_np(net_dict: dict[str, Any], state12: np.ndarray) -> float:
@@ -1306,9 +1346,10 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
     teacher = NexusV11FTHyena28M(d_model=512, n_ft_layers=4, n_loops=6, dropout=0.16).to(DEVICE)
     ema_teacher = copy.deepcopy(teacher).eval()
     opt = torch.optim.AdamW(teacher.parameters(), lr=6e-4, weight_decay=1e-2, betas=(0.9, 0.98))
-    epochs = 7 if torch.cuda.is_available() else 2
-    bs = 512 if torch.cuda.is_available() else 256
-    per_ep_cap = 260_000 if torch.cuda.is_available() else 60_000
+    has_accel = torch.cuda.is_available() or USE_XLA
+    epochs = 8 if has_accel else 2
+    bs = 1024 if USE_XLA else (512 if torch.cuda.is_available() else 256)
+    per_ep_cap = 260_000 if has_accel else 60_000
     total_steps = epochs * max(1, min(len(X_tr), per_ep_cap) // bs)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=8e-4, total_steps=total_steps + 10, pct_start=0.15)
     scaler = torch.amp.GradScaler("cuda", enabled=USE_AMP)
@@ -1322,17 +1363,26 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
         perm = rng_t.permutation(len(X_tr))[: min(len(X_tr), per_ep_cap)]
         for i in range(0, len(perm), bs):
             idx = perm[i : i + bs]
-            if len(idx) < 32: continue
-            xb = torch.from_numpy(X_tr[idx]).to(DEVICE, non_blocking=True)
-            sb = _gather_seq_batch(seq_sources, sid_tr[idx], abs_tr[idx]).to(DEVICE, non_blocking=True)
-            qb = torch.from_numpy(Q_np[idx]).to(DEVICE, non_blocking=True)
-            mmb = torch.from_numpy(mm_tr[idx]).to(DEVICE, non_blocking=True)
-            yb = torch.from_numpy(Y_np[idx]).to(DEVICE, non_blocking=True)
+            if len(idx) < (bs if USE_XLA else 32): continue
+            flip = rng_t.random(len(idx)) < 0.5
+            xb_np = X_tr[idx].copy(); sb_t = _gather_seq_batch(seq_sources, sid_tr[idx], abs_tr[idx])
+            qb_np = Q_np[idx].copy(); mmb_np = mm_tr[idx].copy(); yb_np = Y_np[idx].copy()
+            if np.any(flip):
+                xb_np[flip] *= SIGN_MASK_72
+                sb_t[torch.from_numpy(flip)] *= torch.from_numpy(SEQ_SIGN_12)
+                qb_np[flip] = qb_np[flip][:, [1, 0]]
+                mmb_np[flip] = mmb_np[flip][:, [2, 3, 0, 1]]
+                yb_f = yb_np[flip]; yb_np[flip] = np.where(yb_f == 0, 1, np.where(yb_f == 1, 0, 2))
+            xb = torch.from_numpy(xb_np).to(DEVICE, non_blocking=True)
+            sb = sb_t.to(DEVICE, non_blocking=True)
+            qb = torch.from_numpy(qb_np).to(DEVICE, non_blocking=True)
+            mmb = torch.from_numpy(mmb_np).to(DEVICE, non_blocking=True)
+            yb = torch.from_numpy(yb_np).to(DEVICE, non_blocking=True)
             wb = torch.from_numpy(w_tr[idx]).to(DEVICE, non_blocking=True)
 
             opt.zero_grad(set_to_none=True)
-            with torch.amp.autocast("cuda", dtype=torch.float16, enabled=USE_AMP):
-                lf, qf, mmf, lm, qm = teacher(xb, sb)
+            with _autocast_ctx():
+                lf, qf, mmf, lm, qm = teacher._run_one(xb, sb)
                 q_mean_f = qf.mean(dim=-1); q_mean_m = qm.mean(dim=-1)
                 loss = (
                     1.15 * (F.smooth_l1_loss(q_mean_f, qb, beta=0.45, reduction="none").mean(dim=-1) * wb).mean()
@@ -1342,36 +1392,49 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
                     + 0.25 * F.smooth_l1_loss(q_mean_m, q_mean_f.detach(), beta=0.45)
                     + 0.12 * F.kl_div(F.log_softmax(lm, dim=-1), F.softmax(lf.detach(), dim=-1), reduction="batchmean")
                 )
-            scaler.scale(loss).backward(); scaler.unscale_(opt)
-            torch.nn.utils.clip_grad_norm_(teacher.parameters(), 1.0)
-            scaler.step(opt); scaler.update(); sched.step()
-            _update_ema(ema_teacher, teacher, decay=0.992)
+            if USE_AMP:
+                scaler.scale(loss).backward(); scaler.unscale_(opt)
+                torch.nn.utils.clip_grad_norm_(teacher.parameters(), 1.0)
+                scaler.step(opt); scaler.update()
+            else:
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(teacher.parameters(), 1.0)
+                opt.step()
+            sched.step(); _update_ema(ema_teacher, teacher, decay=0.992); _xla_sync()
 
     del teacher; teacher = ema_teacher.eval()
 
     # 4-Depth Recency-Weighted LightGBM Ensemble
-    rng_g = np.random.default_rng(seed + 101); cap_g = min(len(X_tr), 240_000)
+    rng_g = np.random.default_rng(seed + 101); cap_g = min(len(X_tr), 280_000)
     g_idx = rng_g.choice(len(X_tr), size=cap_g, replace=False) if len(X_tr) > cap_g else np.arange(len(X_tr))
     Xg = np.vstack([X_tr[g_idx], X_tr[g_idx] * SIGN_MASK_72])
     yg = np.concatenate([lr2_tr[g_idx], sr2_tr[g_idx]]); wg = np.concatenate([w_tr[g_idx], w_tr[g_idx]])
     lgb_models = []
-    for k, (md, nl, ne, lr) in enumerate([(4, 15, 220, 0.045), (6, 31, 240, 0.038), (8, 63, 220, 0.032), (10, 95, 180, 0.028)]):
+    for k, (md, nl, ne, lr) in enumerate([(4, 15, 260, 0.045), (6, 31, 300, 0.038), (8, 63, 280, 0.032), (10, 95, 240, 0.028)]):
         mdl = lgb.LGBMRegressor(objective="huber", alpha=0.5, max_depth=md, num_leaves=nl, n_estimators=ne, learning_rate=lr, min_child_samples=120, subsample=0.8, colsample_bytree=0.72, reg_lambda=8.0, random_state=seed + 30 * k, n_jobs=-1, verbose=-1) if HAS_LGB else HistGradientBoostingRegressor(max_depth=md, max_leaf_nodes=nl, max_iter=160, learning_rate=lr, l2_regularization=8.0, random_state=seed + 30 * k)
         mdl.fit(Xg, yg, sample_weight=wg); lgb_models.append(mdl)
 
     # Distill 703K Pure-Rust `NexusV11EdgeProStudent` (with 25% independent M15/Peer/Macro Modality Dropout!)
-    cap_d = min(len(X_tr), 260_000 if torch.cuda.is_available() else 100_000)
+    cap_d = min(len(X_tr), 260_000 if has_accel else 100_000)
     d_idx = rng_g.choice(len(X_tr), size=cap_d, replace=False) if len(X_tr) > cap_d else np.arange(len(X_tr))
     X_dist = X_tr[d_idx]; sid_dist = sid_tr[d_idx]; abs_dist = abs_tr[d_idx]; w_dist = w_tr[d_idx]
     t_logits_l, t_q_l, t_cvar_l, t_mfe_l = [], [], [], []
+    t_eval_bs = 1024
     with torch.no_grad():
-        for i in range(0, len(X_dist), 1024):
-            xb = torch.from_numpy(X_dist[i : i + 1024]).to(DEVICE)
-            sb = _gather_seq_batch(seq_sources, sid_dist[i : i + 1024], abs_dist[i : i + 1024]).to(DEVICE)
-            with torch.amp.autocast("cuda", dtype=torch.float16, enabled=USE_AMP):
+        for i in range(0, len(X_dist), t_eval_bs):
+            n_real = min(t_eval_bs, len(X_dist) - i)
+            xb_np = X_dist[i : i + n_real]
+            sb_t = _gather_seq_batch(seq_sources, sid_dist[i : i + n_real], abs_dist[i : i + n_real])
+            if USE_XLA and n_real < t_eval_bs:
+                pad_n = t_eval_bs - n_real
+                xb_np = np.concatenate([xb_np, np.zeros((pad_n, FEAT_DIM), dtype=np.float32)], axis=0)
+                sb_t = torch.cat([sb_t, torch.zeros((pad_n, SEQ_LEN, SEQ_CH), dtype=torch.float32)], dim=0)
+            xb = torch.from_numpy(xb_np).to(DEVICE); sb = sb_t.to(DEVICE)
+            with _autocast_ctx():
                 lf, qf, mmf, _, _ = teacher(xb, sb)
-            t_logits_l.append(lf.float().cpu().numpy()); t_q_l.append(qf.float().mean(dim=-1).cpu().numpy())
-            t_cvar_l.append((0.5 * (qf[:, :, 0] + qf[:, :, 1])).float().cpu().numpy()); t_mfe_l.append(mmf[:, [0, 2]].float().cpu().numpy())
+            _xla_sync()
+            t_logits_l.append(lf[:n_real].float().cpu().numpy()); t_q_l.append(qf[:n_real].float().mean(dim=-1).cpu().numpy())
+            t_cvar_l.append((0.5 * (qf[:n_real, :, 0] + qf[:n_real, :, 1])).float().cpu().numpy()); t_mfe_l.append(mmf[:n_real, [0, 2]].float().cpu().numpy())
     t_logits = np.vstack(t_logits_l); t_q_nn = np.vstack(t_q_l); t_cvar = np.vstack(t_cvar_l).astype(np.float32); t_mfe = np.vstack(t_mfe_l).astype(np.float32)
     g_qb = np.mean([m.predict(X_dist) for m in lgb_models], axis=0); g_qs = np.mean([m.predict(X_dist * SIGN_MASK_72) for m in lgb_models], axis=0)
     t_q_ens = (0.50 * t_q_nn + 0.50 * np.column_stack([g_qb, g_qs])).astype(np.float32)
@@ -1381,43 +1444,70 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
     student = NexusV11EdgeProStudent(feat_dim=FEAT_DIM, n_freq=6, d_model=256, n_loops=6).to(DEVICE)
     ema_student = copy.deepcopy(student).eval()
     opt_s = torch.optim.AdamW(student.parameters(), lr=1.4e-3, weight_decay=4e-3)
-    s_epochs = 14 if torch.cuda.is_available() else 5
+    s_epochs = 14 if has_accel else 5
     sched_s = torch.optim.lr_scheduler.CosineAnnealingLR(opt_s, T_max=s_epochs, eta_min=1e-4)
     scaler_s = torch.amp.GradScaler("cuda", enabled=USE_AMP)
-    Xd_t = torch.from_numpy(X_dist); Pd_t = torch.from_numpy(t_probs_soft); Qd_t = torch.from_numpy(t_q_ens)
-    Cv_t = torch.from_numpy(t_cvar); Mf_t = torch.from_numpy(t_mfe); Qt_t = torch.from_numpy(Q_np[d_idx]); Wd_t = torch.from_numpy(w_dist)
+    rng_s = np.random.default_rng(seed + 606); s_bs = 2048
 
     for _ in range(s_epochs):
-        student.train(); perm = torch.randperm(len(Xd_t))
-        for i in range(0, len(perm), 2048):
-            idx = perm[i : i + 2048]; xb = Xd_t[idx].to(DEVICE, non_blocking=True).clone(); wb = Wd_t[idx].to(DEVICE, non_blocking=True)
-            xb[:, 42:48] = torch.where(torch.rand(len(xb), 1, device=DEVICE) < 0.25, torch.zeros_like(xb[:, 42:48]), xb[:, 42:48])
-            xb[:, 48:58] = torch.where(torch.rand(len(xb), 1, device=DEVICE) < 0.25, torch.zeros_like(xb[:, 48:58]), xb[:, 48:58])
-            xb[:, 58:66] = torch.where(torch.rand(len(xb), 1, device=DEVICE) < 0.25, torch.zeros_like(xb[:, 58:66]), xb[:, 58:66])
+        student.train(); perm = rng_s.permutation(len(X_dist))
+        for i in range(0, len(perm), s_bs):
+            idx = perm[i : i + s_bs]
+            if len(idx) < (s_bs if USE_XLA else 64): continue
+            flip = rng_s.random(len(idx)) < 0.5
+            xb_np = X_dist[idx].copy(); pd_np = t_probs_soft[idx].copy(); qd_np = t_q_ens[idx].copy()
+            cv_np = t_cvar[idx].copy(); mf_np = t_mfe[idx].copy(); qt_np = Q_np[d_idx[idx]].copy()
+            if np.any(flip):
+                xb_np[flip] *= SIGN_MASK_72
+                pd_np[flip] = pd_np[flip][:, [1, 0, 2]]
+                qd_np[flip] = qd_np[flip][:, [1, 0]]
+                cv_np[flip] = cv_np[flip][:, [1, 0]]
+                mf_np[flip] = mf_np[flip][:, [1, 0]]
+                qt_np[flip] = qt_np[flip][:, [1, 0]]
+            xb = torch.from_numpy(xb_np).to(DEVICE, non_blocking=True)
+            wb = torch.from_numpy(w_dist[idx]).to(DEVICE, non_blocking=True)
+            m42 = torch.from_numpy((rng_s.random((len(idx), 1)) < 0.25).astype(np.float32)).to(DEVICE)
+            m48 = torch.from_numpy((rng_s.random((len(idx), 1)) < 0.25).astype(np.float32)).to(DEVICE)
+            m58 = torch.from_numpy((rng_s.random((len(idx), 1)) < 0.25).astype(np.float32)).to(DEVICE)
+            xb[:, 42:48] = xb[:, 42:48] * (1.0 - m42)
+            xb[:, 48:58] = xb[:, 48:58] * (1.0 - m48)
+            xb[:, 58:66] = xb[:, 58:66] * (1.0 - m58)
             opt_s.zero_grad(set_to_none=True)
-            with torch.amp.autocast("cuda", dtype=torch.float16, enabled=USE_AMP):
-                sl, sq, scv, smf = student(xb)
+            with _autocast_ctx():
+                sl, sq, scv, smf = student._one(xb)
                 loss_s = (
-                    1.25 * (F.smooth_l1_loss(sq, Qd_t[idx].to(DEVICE), beta=0.30, reduction="none").mean(dim=-1) * wb).mean()
-                    + 0.35 * (F.smooth_l1_loss(sq, Qt_t[idx].to(DEVICE), beta=0.45, reduction="none").mean(dim=-1) * wb).mean()
-                    + 0.55 * (F.kl_div(F.log_softmax(sl, dim=-1), Pd_t[idx].to(DEVICE), reduction="none").sum(dim=-1) * wb).mean()
-                    + 0.30 * (F.smooth_l1_loss(scv, Cv_t[idx].to(DEVICE), beta=0.40, reduction="none").mean(dim=-1) * wb).mean()
-                    + 0.20 * (F.smooth_l1_loss(smf, Mf_t[idx].to(DEVICE), beta=0.50, reduction="none").mean(dim=-1) * wb).mean()
+                    1.25 * (F.smooth_l1_loss(sq, torch.from_numpy(qd_np).to(DEVICE), beta=0.30, reduction="none").mean(dim=-1) * wb).mean()
+                    + 0.35 * (F.smooth_l1_loss(sq, torch.from_numpy(qt_np).to(DEVICE), beta=0.45, reduction="none").mean(dim=-1) * wb).mean()
+                    + 0.55 * (F.kl_div(F.log_softmax(sl, dim=-1), torch.from_numpy(pd_np).to(DEVICE), reduction="none").sum(dim=-1) * wb).mean()
+                    + 0.30 * (F.smooth_l1_loss(scv, torch.from_numpy(cv_np).to(DEVICE), beta=0.40, reduction="none").mean(dim=-1) * wb).mean()
+                    + 0.20 * (F.smooth_l1_loss(smf, torch.from_numpy(mf_np).to(DEVICE), beta=0.50, reduction="none").mean(dim=-1) * wb).mean()
                 )
-            scaler_s.scale(loss_s).backward(); scaler_s.unscale_(opt_s)
-            torch.nn.utils.clip_grad_norm_(student.parameters(), 1.0)
-            scaler_s.step(opt_s); scaler_s.update(); _update_ema(ema_student, student, decay=0.990)
+            if USE_AMP:
+                scaler_s.scale(loss_s).backward(); scaler_s.unscale_(opt_s)
+                torch.nn.utils.clip_grad_norm_(student.parameters(), 1.0)
+                scaler_s.step(opt_s); scaler_s.update()
+            else:
+                loss_s.backward()
+                torch.nn.utils.clip_grad_norm_(student.parameters(), 1.0)
+                opt_s.step()
+            _update_ema(ema_student, student, decay=0.990); _xla_sync()
         sched_s.step()
 
     del student; student = ema_student.eval()
     train_probs: dict[str, np.ndarray] = {}
+    s_eval_bs = 4096
     with torch.no_grad():
         for sym, d in panels.items():
             X_s = d["X"]; ps_l = []
-            for i in range(0, len(X_s), 8192):
-                with torch.amp.autocast("cuda", dtype=torch.float16, enabled=USE_AMP):
-                    sl, _, _, _ = student(torch.from_numpy(X_s[i : i + 8192]).to(DEVICE))
-                ps_l.append(F.softmax(sl.float(), dim=-1).cpu().numpy())
+            for i in range(0, len(X_s), s_eval_bs):
+                n_real = min(s_eval_bs, len(X_s) - i)
+                xb_np = X_s[i : i + n_real]
+                if USE_XLA and n_real < s_eval_bs:
+                    xb_np = np.concatenate([xb_np, np.zeros((s_eval_bs - n_real, FEAT_DIM), dtype=np.float32)], axis=0)
+                with _autocast_ctx():
+                    sl, _, _, _ = student(torch.from_numpy(xb_np).to(DEVICE))
+                _xla_sync()
+                ps_l.append(F.softmax(sl[:n_real].float(), dim=-1).cpu().numpy())
             train_probs[sym] = np.vstack(ps_l)
 
     exit_net = train_exit_critic_v3(panels, train_probs, ts_train_end, seed + 707)
@@ -1426,29 +1516,42 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
 
 def score_subset(panels, idxs_by_sym, teacher, lgb_models, student, probs_full_by_sym, use_student_only: bool = False):
     out = {}; teacher.eval(); student.eval()
+    s_eval_bs = 4096; t_eval_bs = 1024
     for sym, idxs in idxs_by_sym.items():
         if len(idxs) == 0: continue
         d = panels[sym]; probs_full = probs_full_by_sym[sym]; X_sub = d["X"][idxs]
         if use_student_only:
             with torch.no_grad():
                 ql, cvl, mfl = [], [], []
-                for i in range(0, len(X_sub), 8192):
-                    with torch.amp.autocast("cuda", dtype=torch.float16, enabled=USE_AMP):
-                        _, sq, scv, smf = student(torch.from_numpy(X_sub[i : i + 8192]).to(DEVICE))
-                    ql.append(sq.float().cpu().numpy()); cvl.append(scv.float().cpu().numpy()); mfl.append(smf.float().cpu().numpy())
+                for i in range(0, len(X_sub), s_eval_bs):
+                    n_real = min(s_eval_bs, len(X_sub) - i)
+                    xb_np = X_sub[i : i + n_real]
+                    if USE_XLA and n_real < s_eval_bs:
+                        xb_np = np.concatenate([xb_np, np.zeros((s_eval_bs - n_real, FEAT_DIM), dtype=np.float32)], axis=0)
+                    with _autocast_ctx():
+                        _, sq, scv, smf = student(torch.from_numpy(xb_np).to(DEVICE))
+                    _xla_sync()
+                    ql.append(sq[:n_real].float().cpu().numpy()); cvl.append(scv[:n_real].float().cpu().numpy()); mfl.append(smf[:n_real].float().cpu().numpy())
                 q_ens = np.vstack(ql); cvar = np.vstack(cvl); mfe = np.vstack(mfl)
             out[sym] = {"q": q_ens, "cvar": cvar, "mfe": mfe, "std": np.zeros_like(q_ens), "agree": np.ones(len(idxs), dtype=bool), "probs_full": probs_full}
         else:
             abs_i = (idxs + d["start"]).astype(np.int64); seq_src = [d["seq12_full"]]; sids = np.zeros(len(idxs), dtype=np.int32)
             with torch.no_grad():
                 q6_l, q3_l, cv_l, mf_l = [], [], [], []
-                for i in range(0, len(X_sub), 1024):
-                    xb = torch.from_numpy(X_sub[i : i + 1024]).to(DEVICE)
-                    sb = _gather_seq_batch(seq_src, sids[i : i + 1024], abs_i[i : i + 1024]).to(DEVICE)
-                    with torch.amp.autocast("cuda", dtype=torch.float16, enabled=USE_AMP):
+                for i in range(0, len(X_sub), t_eval_bs):
+                    n_real = min(t_eval_bs, len(X_sub) - i)
+                    xb_np = X_sub[i : i + n_real]
+                    sb_t = _gather_seq_batch(seq_src, sids[i : i + n_real], abs_i[i : i + n_real])
+                    if USE_XLA and n_real < t_eval_bs:
+                        pad_n = t_eval_bs - n_real
+                        xb_np = np.concatenate([xb_np, np.zeros((pad_n, FEAT_DIM), dtype=np.float32)], axis=0)
+                        sb_t = torch.cat([sb_t, torch.zeros((pad_n, SEQ_LEN, SEQ_CH), dtype=torch.float32)], dim=0)
+                    xb = torch.from_numpy(xb_np).to(DEVICE); sb = sb_t.to(DEVICE)
+                    with _autocast_ctx():
                         _, qf, mmf, _, qm = teacher(xb, sb)
-                    q6_l.append(qf.float().mean(dim=-1).cpu().numpy()); q3_l.append(qm.float().mean(dim=-1).cpu().numpy())
-                    cv_l.append((0.5 * (qf[:, :, 0] + qf[:, :, 1])).float().cpu().numpy()); mf_l.append(mmf[:, [0, 2]].float().cpu().numpy())
+                    _xla_sync()
+                    q6_l.append(qf[:n_real].float().mean(dim=-1).cpu().numpy()); q3_l.append(qm[:n_real].float().mean(dim=-1).cpu().numpy())
+                    cv_l.append((0.5 * (qf[:n_real, :, 0] + qf[:n_real, :, 1])).float().cpu().numpy()); mf_l.append(mmf[:n_real, [0, 2]].float().cpu().numpy())
                 q_nn = np.vstack(q6_l); q_mid = np.vstack(q3_l); cvar = np.vstack(cv_l); mfe = np.vstack(mf_l)
             g_b = np.stack([m.predict(X_sub) for m in lgb_models], axis=0); g_s = np.stack([m.predict(X_sub * SIGN_MASK_72) for m in lgb_models], axis=0)
             q_gb = np.column_stack([g_b.mean(axis=0), g_s.mean(axis=0)]).astype(np.float32)
@@ -1516,8 +1619,9 @@ def _eval_stream_ranked(
 
 def calibrate_on_year(panels, cal_scores, cal_idxs, exit_net, target_min_t: int, target_max_t: int, is_student: bool = False):
     """Fast, strictly purged calibration on `yr - 1` using Causal Rolling Quantile Rank Gate!"""
-    rank_grid = [0.78, 0.84, 0.89, 0.93, 0.96, 0.98]
+    rank_grid = [0.78, 0.84, 0.89, 0.93, 0.96, 0.98, 0.99]
     spr_grid = [0.16, 0.22]
+    min_u_grid = [0.00, 0.025] if target_max_t <= 200 else [0.00]
     risk_grid = [(0.0, 0.0), (0.08, 0.03)]
     exit_presets = [
         ExitPolicyCfg(min_bars_before_exit=3, flip_prob=0.56, flip_gap=0.18, cut_val_thresh=-0.22, profit_val_thresh=-0.30, min_lock_r=1.35, be_trigger_r=1.15, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.65, trail_dist_r=0.75, runner_trigger_r=1.70, runner_prob=0.38, runner_tp_r=3.50),
@@ -1542,16 +1646,17 @@ def calibrate_on_year(panels, cal_scores, cal_idxs, exit_net, target_min_t: int,
     top_entries, fallback_entries = [], []
     for cvar_p, mfe_w in risk_grid:
         for r_thr in rank_grid:
-            for max_spr in spr_grid:
-                m = _eval_stream_ranked(panels, cal_scores, cal_idxs, r_thr, 0.00, max_spr, 0.0, cvar_p, mfe_w, not is_student, True, True, exit_net, base_exit, None, 1.0, cand_events)
-                tr = m["trades"]
-                in_band = (target_min_t <= tr <= target_max_t)
-                band_pen = 0.0 if in_band else -abs(tr - (target_min_t if tr < target_min_t else target_max_t)) * 0.12
-                rr_bonus = 1.25 if (m["avg_rr_2x"] or 1.0) >= 1.60 else 0.80
-                obj = m["net_r_2x"] * rr_bonus - 0.18 * m["max_dd_2x_r"] + band_pen
-                item = (obj, r_thr, 0.00, max_spr, 0.0, cvar_p, mfe_w, not is_student)
-                fallback_entries.append(item)
-                if tr >= max(30, int(target_min_t * 0.45)): top_entries.append(item)
+            for min_u in min_u_grid:
+                for max_spr in spr_grid:
+                    m = _eval_stream_ranked(panels, cal_scores, cal_idxs, r_thr, min_u, max_spr, 0.0, cvar_p, mfe_w, not is_student, True, True, exit_net, base_exit, None, 1.0, cand_events)
+                    tr = m["trades"]
+                    in_band = (target_min_t <= tr <= target_max_t)
+                    band_pen = 0.0 if in_band else -abs(tr - (target_min_t if tr < target_min_t else target_max_t)) * 0.12
+                    rr_bonus = 1.25 if (m["avg_rr_2x"] or 1.0) >= 1.60 else 0.80
+                    obj = m["net_r_2x"] * rr_bonus - 0.18 * m["max_dd_2x_r"] + band_pen
+                    item = (obj, r_thr, min_u, max_spr, 0.0, cvar_p, mfe_w, not is_student)
+                    fallback_entries.append(item)
+                    if tr >= max(30, int(target_min_t * 0.45)): top_entries.append(item)
 
     ranked = top_entries if top_entries else fallback_entries
     ranked.sort(key=lambda x: x[0], reverse=True)
@@ -1577,7 +1682,7 @@ def calibrate_on_year(panels, cal_scores, cal_idxs, exit_net, target_min_t: int,
 
 def run_wave9b() -> None:
     t0 = time.time()
-    print(f"=== Wave 9B XL: ~28M FT-Transformer + 64-Bar Gated Hyena-Conv + Causal Rolling Rank Gate + Cluster Heat Cap + 703K Rust EdgePro on {DEVICE} (AMP={USE_AMP}, LGB={HAS_LGB}) ===", flush=True)
+    print(f"=== Wave 9B XL: 22.8M FT-Transformer + 64-Bar Gated Hyena-Conv + Causal Rolling Rank Gate + Cluster Heat Cap + 703K Rust EdgePro on {DEVICE} (XLA={USE_XLA}, CPUs={os.cpu_count()}, AMP={USE_AMP}, LGB={HAS_LGB}) ===", flush=True)
     run_causality_gate()
     panels = load_wave9b_markets()
     if not panels: raise RuntimeError("No market panels loaded!")

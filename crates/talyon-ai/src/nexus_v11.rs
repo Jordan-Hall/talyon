@@ -24,7 +24,7 @@ use crate::learner_memory::{FINGERPRINT_DIM, LearnerMemoryGraph, MemoryContext};
 use crate::nexus_exit::NexusExitPolicy;
 use crate::nexus_v10::{NEXUS_V10_FEATURES, NEXUS_V10_SIGN_MASK, extract_wave8_58f};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 /// Exact feature dimension of Wave 9 XL / Nexus v11 EdgePro.
 pub const NEXUS_V11_FEATURES: usize = 72;
@@ -72,10 +72,75 @@ impl GlobalMacroSnapshot {
     }
 }
 
+/// Strictly causal sliding-window quantile rank gate matching `CausalRollingRankGate` in
+/// Wave 9B/9C (`push_and_quantile` ranks `val` strictly against PRIOR observations only).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CausalRollingRankGate {
+    pub window: usize,
+    pub min_warmup: usize,
+    buf: VecDeque<f64>,
+}
+
+impl CausalRollingRankGate {
+    pub fn new(window: usize) -> Self {
+        Self {
+            window: window.max(16),
+            min_warmup: 80,
+            buf: VecDeque::with_capacity(window.max(16) + 1),
+        }
+    }
+
+    /// Computes the strictly causal quantile of `val` against prior observations, then appends `val`.
+    pub fn push_and_quantile(&mut self, val: f64) -> f64 {
+        let n = self.buf.len();
+        let q = if n < self.min_warmup {
+            0.5
+        } else {
+            let le = self.buf.iter().filter(|&&x| x <= val).count();
+            (le as f64) / (n as f64)
+        };
+        if self.buf.len() >= self.window {
+            self.buf.pop_front();
+        }
+        self.buf.push_back(val);
+        q
+    }
+
+    pub fn len(&self) -> usize {
+        self.buf.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.buf.is_empty()
+    }
+}
+
+/// Maps a trading symbol to its correlated risk cluster for portfolio heat-cap gating
+/// (`max_cluster = 2`, `max_total = 5` in Wave 9B/9C).
+pub fn cluster_of_symbol(symbol: &str) -> &'static str {
+    let norm = symbol.trim().to_ascii_uppercase();
+    let s = norm.as_str();
+    if CRYPTO_SYMS.contains(&s) {
+        "CRYPTO"
+    } else if JPY_CROSS_SYMS.contains(&s) {
+        "JPY"
+    } else if FX_MAJOR_SYMS.contains(&s) {
+        "FX_USD"
+    } else if INDEX_SYMS.contains(&s) {
+        "INDICES"
+    } else if METAL_OIL_SYMS.contains(&s) {
+        "METALS"
+    } else {
+        "OTHER"
+    }
+}
+
 /// Operating-point calibration parameters for a Wave 9 XL tier (`hft_active`, `active_swing`, `selective_alpha`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Wave9OperatingPoint {
     pub edge_thr: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rolling_rank_thr: Option<f64>,
     pub max_2x_spr_r: f64,
     #[serde(default)]
     pub cvar_pen: f64,
@@ -91,6 +156,7 @@ impl Default for Wave9OperatingPoint {
     fn default() -> Self {
         Self {
             edge_thr: 0.04,
+            rolling_rank_thr: None,
             max_2x_spr_r: 0.18,
             cvar_pen: 0.08,
             mfe_w: 0.03,
@@ -650,6 +716,7 @@ mod tests {
             "hft_active".into(),
             Wave9OperatingPoint {
                 edge_thr: 0.04,
+                rolling_rank_thr: Some(0.89),
                 max_2x_spr_r: 0.18,
                 cvar_pen: 0.08,
                 mfe_w: 0.03,
@@ -758,6 +825,22 @@ mod tests {
         assert_eq!(f1[66], 1.0); // FX major
         assert_eq!(f1[67], 1.0); // JPY cross
         assert_eq!(f1[68], 0.0); // not crypto
+    }
+
+    #[test]
+    fn causal_rolling_rank_gate_and_clusters_behave_causally() {
+        let mut gate = CausalRollingRankGate::new(200);
+        for i in 0..80 {
+            assert_eq!(gate.push_and_quantile(i as f64 * 0.01), 0.5);
+        }
+        // Strictly past values are 0.00..0.79; a new peak 1.50 must rank at 1.0, a trough -1.0 at 0.0
+        assert!((gate.push_and_quantile(1.50) - 1.0).abs() < 1e-9);
+        assert!(gate.push_and_quantile(-1.0) <= 1e-9);
+        assert_eq!(cluster_of_symbol("EURUSD"), "FX_USD");
+        assert_eq!(cluster_of_symbol("USDJPY"), "JPY");
+        assert_eq!(cluster_of_symbol("BTCUSD"), "CRYPTO");
+        assert_eq!(cluster_of_symbol("NAS100"), "INDICES");
+        assert_eq!(cluster_of_symbol("XAUUSD"), "METALS");
     }
 
     #[test]
