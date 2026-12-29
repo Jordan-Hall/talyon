@@ -22,6 +22,7 @@ use crate::nexus_router::{
     NexusRouterWeights, RouterContext, SpecialistPool, verified_zero_shot_peer,
 };
 use crate::nexus_v10::NexusV10EdgeModel;
+use crate::nexus_v11::{GlobalMacroSnapshot, NexusV11EdgeProModel};
 use crate::nexus_v9::NexusV9EdgeModel;
 use crate::non_decision_ai::{
     CompactMlpModel, ExecCostInput, MacroRegimeInput, TailRiskInput, TiltGuardInput,
@@ -49,6 +50,7 @@ struct EdgeAiState {
     aux_models: HashMap<String, CompactMlpModel>,
     v9_models: HashMap<String, NexusV9EdgeModel>,
     v10_model: Option<NexusV10EdgeModel>,
+    v11_model: Option<NexusV11EdgeProModel>,
     learner_memory: LearnerMemoryGraph,
 }
 
@@ -107,6 +109,33 @@ enum EdgeAiRequest {
         peer2_sign: f64,
         #[serde(default)]
         spread: Option<f64>,
+        #[serde(default = "default_true")]
+        use_learner_memory: bool,
+    },
+    LoadV11Model {
+        model_json: String,
+    },
+    DecideV11Bars {
+        symbol: String,
+        #[serde(default = "default_v10_tier")]
+        tier: String,
+        bars: Vec<Bar>,
+        #[serde(default)]
+        m15_bars: Option<Vec<Bar>>,
+        #[serde(default)]
+        peer1_bars: Option<Vec<Bar>>,
+        #[serde(default = "default_peer_sign")]
+        peer1_sign: f64,
+        #[serde(default)]
+        peer2_bars: Option<Vec<Bar>>,
+        #[serde(default = "default_peer_sign")]
+        peer2_sign: f64,
+        #[serde(default)]
+        macro_snapshot: Option<GlobalMacroSnapshot>,
+        #[serde(default)]
+        spread: Option<f64>,
+        #[serde(default)]
+        spread_baseline: Option<f64>,
         #[serde(default = "default_true")]
         use_learner_memory: bool,
     },
@@ -333,6 +362,14 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
                 "aux_models": aux_keys,
                 "v9_tracks": v9_tracks,
                 "v10_model": v10_info.unwrap_or_else(|| json!({"loaded": false})),
+                "v11_model": guard.v11_model.as_ref().map(|m| json!({
+                    "loaded": true,
+                    "version": m.version,
+                    "model_name": m.model_name,
+                    "feat_dim": m.feat_dim,
+                    "student_params": m.student_params,
+                    "teacher_params": m.teacher_params,
+                })).unwrap_or_else(|| json!({"loaded": false})),
                 "learner_nodes": guard.learner_memory.nodes.len(),
                 "learner_dreams": guard.learner_memory.total_dreams,
             }))
@@ -467,6 +504,57 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             let p2 = peer2_bars.as_deref().map(|b| (b, peer2_sign));
             let mem = if use_learner_memory { Some(&guard.learner_memory) } else { None };
             let dec = m.decide_with_memory(&symbol, &tier, &bars, m15_bars.as_deref(), p1, p2, spread, mem)?;
+            serde_json::to_value(dec).map_err(|e| e.to_string())
+        }
+        EdgeAiRequest::LoadV11Model { model_json } => {
+            let m = NexusV11EdgeProModel::from_json_str(&model_json)?;
+            let info = json!({
+                "version": m.version,
+                "model_name": m.model_name,
+                "feat_dim": m.feat_dim,
+                "d_model": m.d_model,
+                "n_loops": m.n_loops,
+                "student_params": m.student_params,
+                "teacher_params": m.teacher_params,
+            });
+            let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            guard.v11_model = Some(m);
+            Ok(info)
+        }
+        EdgeAiRequest::DecideV11Bars {
+            symbol,
+            tier,
+            bars,
+            m15_bars,
+            peer1_bars,
+            peer1_sign,
+            peer2_bars,
+            peer2_sign,
+            macro_snapshot,
+            spread,
+            spread_baseline,
+            use_learner_memory,
+        } => {
+            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let m = guard
+                .v11_model
+                .as_ref()
+                .ok_or_else(|| "nexus v11 model not loaded in edge AI — call load_v11_model first".to_string())?;
+            let p1 = peer1_bars.as_deref().map(|b| (b, peer1_sign));
+            let p2 = peer2_bars.as_deref().map(|b| (b, peer2_sign));
+            let mem = if use_learner_memory { Some(&guard.learner_memory) } else { None };
+            let dec = m.decide_with_memory(
+                &symbol,
+                &tier,
+                &bars,
+                m15_bars.as_deref(),
+                p1,
+                p2,
+                macro_snapshot.as_ref(),
+                spread,
+                spread_baseline,
+                mem,
+            )?;
             serde_json::to_value(dec).map_err(|e| e.to_string())
         }
         EdgeAiRequest::IngestLearnerEpisode { episode, now_ts } => {
@@ -919,6 +1007,32 @@ mod tests {
             let dv10v: serde_json::Value = serde_json::from_str(&dv10).unwrap();
             assert_eq!(dv10v["ok"], true, "{dv10}");
             assert!(matches!(dv10v["result"]["action"].as_str(), Some("BUY" | "SELL" | "WAIT")), "{dv10}");
+        }
+
+        // 8. Load & score Nexus v11 Wave 9 XL EdgePro Student when present
+        let v11_path = base.join("nexus_v11_edge_pro.json");
+        if v11_path.is_file() {
+            let v11_json = std::fs::read_to_string(&v11_path).expect("nexus_v11_edge_pro.json");
+            let lv11 = evaluate_edge_ai(&json!({"op": "load_v11_model", "model_json": v11_json}).to_string());
+            let lv11v: serde_json::Value = serde_json::from_str(&lv11).unwrap();
+            assert_eq!(lv11v["ok"], true, "{lv11}");
+            assert_eq!(lv11v["result"]["feat_dim"], 72);
+
+            let dv11 = evaluate_edge_ai(
+                &json!({
+                    "op": "decide_v11_bars",
+                    "symbol": "USDJPY",
+                    "tier": "hft_active",
+                    "bars": bars,
+                    "spread": 0.015,
+                    "spread_baseline": 0.012,
+                    "use_learner_memory": true
+                })
+                .to_string(),
+            );
+            let dv11v: serde_json::Value = serde_json::from_str(&dv11).unwrap();
+            assert_eq!(dv11v["ok"], true, "{dv11}");
+            assert!(matches!(dv11v["result"]["action"].as_str(), Some("BUY" | "SELL" | "WAIT")), "{dv11}");
         }
     }
 }

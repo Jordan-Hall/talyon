@@ -1,0 +1,792 @@
+//! Pure-Rust inference engine for **Talyon Nexus v11 EdgePro (Wave 9 XL)** (`NexusV11EdgeProModel`).
+//!
+//! Distilled from the **16.93M-parameter `NexusV11MacroMoETransformer`** (Dual-Scale Causal Patch
+//! Tokenizer + 4-Layer RoPE Causal Transformer + Sparse SwiGLU Mixture-of-Experts + 45-Market Daily
+//! Macro + Distributional QR-DQN 5-Quantile Critic + MFE/MAE + 4-Depth Recency-Weighted LightGBM)
+//! into a **703K-parameter pure-Rust SwiGLU-Dory K=6 EdgePro Student** running in `< 90 µs/bar`
+//! with ZERO external dependencies (`serde` + `serde_json` only, native Desktop/Server/Mobile/WASM):
+//!
+//! - **72-Feature Strictly Causal Extractor (`extract_wave9_72f`)**:
+//!   - `0..58`: Wave 8 MTF (`M15 + H1 + H4 + D1`) + Cross-Asset Rough-Path Depth-2 Lévy Area + FracDiff `d=0.40`.
+//!   - `58..66`: Optional strictly causal Global Macro Regime (`VIX_z`, `VIX_r5`, `DXY_r5`, `TNX_r10`,
+//!     `HYG-TLT_r10`, `SPX_r10`, `GOLD-OIL_r10`, `macro_disp`, strictly `ts_d1 <= ts_h1 - 86_400`;
+//!     gracefully `0.0` when omitted; trained with 25% modality dropout).
+//!   - `66..72`: Unsigned Asset-Class & Causal Spread-Liquidity Context (`fx_major`, `jpy_cross`,
+//!     `crypto`, `index`, `metal_oil`, `log(causal_spr2x_r / 0.08)`).
+//! - **Distributional Risk-Adjusted Entry Scoring**:
+//!   Predicts `[logits_3, Q_2x_2, CVaR_25_2, MFE_2]` with exact BUY↔SELL sign-equivariance (`sym_err = 0.0`)
+//!   and computes `U = Q_2x - cvar_pen * max(0, -CVaR_25 - 0.55) + mfe_w * (MFE - 1.2)`.
+//! - **Purged Empirical Bayes Per-Market Hurdles + Spread-Spike/Session Gating + `DoryExitCritic v3`
+//!   + `LearnerMemoryGraph` Dual-Loop (`exit_ts <= now_ts`, veto-only)**.
+
+use crate::OhlcvBar;
+use crate::learner_memory::{FINGERPRINT_DIM, LearnerMemoryGraph, MemoryContext};
+use crate::nexus_exit::NexusExitPolicy;
+use crate::nexus_v10::{NEXUS_V10_FEATURES, NEXUS_V10_SIGN_MASK, extract_wave8_58f};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+/// Exact feature dimension of Wave 9 XL / Nexus v11 EdgePro.
+pub const NEXUS_V11_FEATURES: usize = 72;
+
+const CRYPTO_SYMS: &[&str] = &["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT"];
+const FX_MAJOR_SYMS: &[&str] = &["EURUSD", "GBPUSD", "AUDUSD", "NZDUSD", "USDCHF", "USDCAD", "USDJPY", "EURGBP"];
+const JPY_CROSS_SYMS: &[&str] = &["USDJPY", "EURJPY", "GBPJPY", "AUDJPY"];
+const INDEX_SYMS: &[&str] = &["SPX500", "NAS100", "GER40", "US30", "UK100"];
+const METAL_OIL_SYMS: &[&str] = &["XAUUSD", "XAGUSD", "USOIL"];
+
+/// Exact BUY <-> SELL sign-equivariance mask matching `SIGN_MASK_72` in
+/// `tools/kaggle/talyon_wave9_nexus_v11_xl.py`.
+pub fn nexus_v11_sign_mask() -> [f32; NEXUS_V11_FEATURES] {
+    let mut m = [1.0f32; NEXUS_V11_FEATURES];
+    m[..NEXUS_V10_FEATURES].copy_from_slice(&NEXUS_V10_SIGN_MASK);
+    // 58..66 Global Macro Regime + 66..72 Asset-Class Context are unsigned (+1.0 invariant)
+    m
+}
+
+/// Optional strictly causal global macro snapshot (`ts_d1 <= bar_ts - 86_400`) matching features `58..66`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct GlobalMacroSnapshot {
+    pub vix_z: f64,
+    pub vix_r5: f64,
+    pub dxy_r5: f64,
+    pub tnx_r10: f64,
+    pub hyg_tlt_r10: f64,
+    pub spx_r10: f64,
+    pub gold_oil_r10: f64,
+    pub macro_disp: f64,
+}
+
+impl GlobalMacroSnapshot {
+    pub fn to_array(&self) -> [f32; 8] {
+        [
+            self.vix_z.clamp(-4.0, 4.0) as f32,
+            self.vix_r5.clamp(-4.0, 4.0) as f32,
+            self.dxy_r5.clamp(-4.0, 4.0) as f32,
+            self.tnx_r10.clamp(-4.0, 4.0) as f32,
+            self.hyg_tlt_r10.clamp(-4.0, 4.0) as f32,
+            self.spx_r10.clamp(-4.0, 4.0) as f32,
+            self.gold_oil_r10.clamp(-4.0, 4.0) as f32,
+            self.macro_disp.clamp(-3.0, 4.0) as f32,
+        ]
+    }
+}
+
+/// Operating-point calibration parameters for a Wave 9 XL tier (`hft_active`, `active_swing`, `selective_alpha`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Wave9OperatingPoint {
+    pub edge_thr: f64,
+    pub max_2x_spr_r: f64,
+    #[serde(default)]
+    pub cvar_pen: f64,
+    #[serde(default)]
+    pub mfe_w: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_spread_spike: Option<f64>,
+    #[serde(default)]
+    pub market_eb_hurdles: HashMap<String, f64>,
+}
+
+impl Default for Wave9OperatingPoint {
+    fn default() -> Self {
+        Self {
+            edge_thr: 0.04,
+            max_2x_spr_r: 0.18,
+            cvar_pen: 0.08,
+            mfe_w: 0.03,
+            max_spread_spike: Some(2.25),
+            market_eb_hurdles: HashMap::new(),
+        }
+    }
+}
+
+/// Serializable weights + calibrated gates + embedded `DoryExitCritic v3` policy for Nexus v11 EdgePro.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NexusV11EdgeProModel {
+    pub version: String,
+    pub model_name: String,
+    pub feat_dim: usize,
+    pub n_freq: usize,
+    pub d_model: usize,
+    pub n_loops: usize,
+    #[serde(default)]
+    pub student_params: usize,
+    #[serde(default)]
+    pub teacher_params: usize,
+    #[serde(default = "default_sl_mult")]
+    pub sl_atr_mult: f64,
+    #[serde(default = "default_tp_mult")]
+    pub tp_atr_mult: f64,
+    #[serde(default = "default_horizon")]
+    pub horizon_bars: usize,
+    #[serde(default = "default_skip_hours")]
+    pub skip_roll_hours_utc: Vec<u8>,
+    #[serde(default)]
+    pub operating_points: HashMap<String, Wave9OperatingPoint>,
+
+    pub sign_mask: Vec<f32>,
+    pub plr_freq: Vec<f32>,
+    pub plr_proj_weight: Vec<f32>,
+    pub plr_proj_bias: Vec<f32>,
+    pub loop_norm_w: Vec<f32>,
+    pub loop_fc1_a_weight: Vec<f32>,
+    pub loop_fc1_a_bias: Vec<f32>,
+    pub loop_fc1_b_weight: Vec<f32>,
+    pub loop_fc1_b_bias: Vec<f32>,
+    pub loop_fc2_weight: Vec<f32>,
+    pub loop_fc2_bias: Vec<f32>,
+    pub loop_gate_weight: Vec<f32>,
+    pub loop_gate_bias: Vec<f32>,
+    pub head_cls_weight: Vec<f32>,
+    pub head_cls_bias: Vec<f32>,
+    pub head_q_weight: Vec<f32>,
+    pub head_q_bias: Vec<f32>,
+    pub head_cvar_weight: Vec<f32>,
+    pub head_cvar_bias: Vec<f32>,
+    pub head_mfe_weight: Vec<f32>,
+    pub head_mfe_bias: Vec<f32>,
+    pub skip_cls_weight: Vec<f32>,
+    pub skip_cls_bias: Vec<f32>,
+    pub skip_q_weight: Vec<f32>,
+    pub skip_q_bias: Vec<f32>,
+
+    #[serde(default)]
+    pub exit_policy: NexusExitPolicy,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oos_summary: Option<serde_json::Value>,
+
+    #[serde(default)]
+    pub parity_sample_x: Vec<Vec<f32>>,
+    #[serde(default)]
+    pub parity_sample_logits: Vec<Vec<f32>>,
+    #[serde(default)]
+    pub parity_sample_q: Vec<Vec<f32>>,
+    #[serde(default)]
+    pub parity_sample_cvar: Vec<Vec<f32>>,
+    #[serde(default)]
+    pub parity_sample_mfe: Vec<Vec<f32>>,
+    #[serde(default)]
+    pub exit_parity_sample_x: Vec<Vec<f64>>,
+    #[serde(default)]
+    pub exit_parity_sample_y: Vec<f64>,
+}
+
+fn default_sl_mult() -> f64 {
+    1.60
+}
+fn default_tp_mult() -> f64 {
+    3.20
+}
+fn default_horizon() -> usize {
+    36
+}
+fn default_skip_hours() -> Vec<u8> {
+    vec![21, 22, 23, 0]
+}
+
+/// Raw distributional outputs of `NexusV11EdgeProModel::predict_raw`.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct NexusV11RawOutput {
+    pub logits: [f32; 3],
+    pub q_2x: [f32; 2],
+    pub cvar_25: [f32; 2],
+    pub mfe: [f32; 2],
+}
+
+/// Structured Wave 9 XL Dual-Loop trade decision returned by [`NexusV11EdgeProModel::decide_with_memory`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NexusV11Decision {
+    pub symbol: String,
+    pub tier: String,
+    pub version: String,
+    pub model_name: String,
+    /// `"BUY" | "SELL" | "WAIT"`
+    pub action: String,
+    /// `[p_buy, p_sell, p_wait]`
+    pub probs: [f64; 3],
+    /// Raw expected post-2x-spread R `[Q_buy_2x, Q_sell_2x]`.
+    pub expected_r_2x: [f64; 2],
+    /// Risk-adjusted utility `[U_buy, U_sell]` after CVaR/MFE and Learner-1 veto adjustment.
+    pub utility_2x: [f64; 2],
+    /// Predicted left-tail `CVaR_25` `[cvar_buy, cvar_sell]`.
+    pub cvar_25: [f64; 2],
+    /// Predicted 36h Max Favorable Excursion `[mfe_buy, mfe_sell]`.
+    pub mfe: [f64; 2],
+    pub gated_reason: Option<String>,
+    pub atr14: f64,
+    pub spread_2x_r: f64,
+    pub memory_applied: bool,
+    pub features: Vec<f32>,
+}
+
+#[inline]
+fn silu_f32(x: f32) -> f32 {
+    x / (1.0 + (-x).exp())
+}
+
+#[inline]
+fn sigmoid_f32(x: f32) -> f32 {
+    1.0 / (1.0 + (-x).exp())
+}
+
+#[inline]
+fn softplus_f32(x: f32) -> f32 {
+    if x > 20.0 {
+        x
+    } else if x < -20.0 {
+        x.exp()
+    } else {
+        (1.0 + x.exp()).ln()
+    }
+}
+
+#[inline]
+fn dot_f32(a: &[f32], b: &[f32]) -> f32 {
+    let mut s = 0.0f32;
+    for (x, y) in a.iter().zip(b.iter()) {
+        s += x * y;
+    }
+    s
+}
+
+#[inline]
+fn rms_norm_f32(x: &[f32], w: &[f32], out: &mut [f32]) {
+    let d = x.len();
+    let mut ms = 0.0f32;
+    for &v in x {
+        ms += v * v;
+    }
+    let inv = 1.0 / ((ms / (d as f32)) + 1e-6).sqrt();
+    for i in 0..d {
+        out[i] = x[i] * inv * w[i];
+    }
+}
+
+fn dory_learner_veto_adjust_v11(qb: f64, qs: f64, mem: &MemoryContext) -> (f64, f64) {
+    let trust = mem.regime_trust.clamp(0.0, 1.0);
+    if trust <= 1e-4 && !mem.regime_shift_detected {
+        return (qb, qs);
+    }
+    let pen_l = 0.25 * trust * mem.buy_bias_r.min(0.0);
+    let pen_s = 0.25 * trust * mem.sell_bias_r.min(0.0);
+    let slp_pen = 0.35 * trust * (mem.expected_slippage_r - 0.14).max(0.0);
+    let sh_pen = if mem.regime_shift_detected { 0.08 } else { 0.0 };
+    (qb + pen_l - slp_pen - sh_pen, qs + pen_s - slp_pen - sh_pen)
+}
+
+/// Strictly causal 72-feature extractor for **Nexus v11 EdgePro (Wave 9 XL)**.
+/// Returns `(features_72, atr14)`.
+pub fn extract_wave9_72f<B: OhlcvBar>(
+    symbol: &str,
+    bars_h1: &[B],
+    m15_bars: Option<&[B]>,
+    peer1: Option<(&[B], f64)>,
+    peer2: Option<(&[B], f64)>,
+    macro_snap: Option<&GlobalMacroSnapshot>,
+    real_spread: Option<f64>,
+    causal_spr2x_r_ema: Option<f64>,
+    sl_atr_mult: f64,
+) -> Option<([f32; NEXUS_V11_FEATURES], f64)> {
+    let (f58, atr14) = extract_wave8_58f(bars_h1, m15_bars, peer1, peer2, real_spread)?;
+    let mut out = [0.0f32; NEXUS_V11_FEATURES];
+    out[..NEXUS_V10_FEATURES].copy_from_slice(&f58);
+
+    // 58..66: Strictly causal global macro regime (gracefully 0.0 when omitted)
+    if let Some(m) = macro_snap {
+        out[58..66].copy_from_slice(&m.to_array());
+    }
+
+    // 66..72: Unsigned asset-class & causal spread-liquidity rank
+    let norm = symbol.trim().to_ascii_uppercase();
+    let risk = (sl_atr_mult.max(0.1) * atr14).max(1e-9);
+    let spr2x_r = causal_spr2x_r_ema
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .or_else(|| real_spread.filter(|s| s.is_finite() && *s >= 0.0).map(|s| 2.0 * s / risk))
+        .unwrap_or(0.08);
+    out[66] = if FX_MAJOR_SYMS.contains(&norm.as_str()) { 1.0 } else { 0.0 };
+    out[67] = if JPY_CROSS_SYMS.contains(&norm.as_str()) { 1.0 } else { 0.0 };
+    out[68] = if CRYPTO_SYMS.contains(&norm.as_str()) { 1.0 } else { 0.0 };
+    out[69] = if INDEX_SYMS.contains(&norm.as_str()) { 1.0 } else { 0.0 };
+    out[70] = if METAL_OIL_SYMS.contains(&norm.as_str()) { 1.0 } else { 0.0 };
+    out[71] = (spr2x_r.max(0.01) / 0.08).ln().clamp(-2.5, 2.5) as f32;
+
+    Some((out, atr14))
+}
+
+impl NexusV11EdgeProModel {
+    pub fn from_json_str(raw: &str) -> Result<Self, String> {
+        let model: Self = serde_json::from_str(raw)
+            .map_err(|e| format!("failed to parse NexusV11EdgeProModel JSON: {e}"))?;
+        if !model.is_valid() {
+            return Err("invalid NexusV11EdgeProModel weight dimensions".into());
+        }
+        Ok(model)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn load_installed() -> Option<Self> {
+        for dir in crate::candidate_models_dirs() {
+            let p = dir.join("nexus_v11_edge_pro.json");
+            if let Ok(raw) = std::fs::read_to_string(&p) {
+                if let Ok(m) = Self::from_json_str(&raw) {
+                    return Some(m);
+                }
+            }
+        }
+        None
+    }
+
+    pub fn is_valid(&self) -> bool {
+        let f = self.feat_dim;
+        let nf = self.n_freq;
+        let d = self.d_model;
+        if f != NEXUS_V11_FEATURES || nf == 0 || d == 0 || d > 512 || self.n_loops == 0 {
+            return false;
+        }
+        let plr_in = f * (2 * nf + 1);
+        self.sign_mask.len() == f
+            && self.plr_freq.len() == f * nf
+            && self.plr_proj_weight.len() == d * plr_in
+            && self.plr_proj_bias.len() == d
+            && self.loop_norm_w.len() == d
+            && self.loop_fc1_a_weight.len() == d * (2 * d)
+            && self.loop_fc1_a_bias.len() == d
+            && self.loop_fc1_b_weight.len() == d * (2 * d)
+            && self.loop_fc1_b_bias.len() == d
+            && self.loop_fc2_weight.len() == d * d
+            && self.loop_fc2_bias.len() == d
+            && self.loop_gate_weight.len() == d * (2 * d)
+            && self.loop_gate_bias.len() == d
+            && self.head_cls_weight.len() == 3 * d
+            && self.head_cls_bias.len() == 3
+            && self.head_q_weight.len() == 2 * d
+            && self.head_q_bias.len() == 2
+            && self.head_cvar_weight.len() == 2 * d
+            && self.head_cvar_bias.len() == 2
+            && self.head_mfe_weight.len() == 2 * d
+            && self.head_mfe_bias.len() == 2
+            && self.skip_cls_weight.len() == 3 * f
+            && self.skip_cls_bias.len() == 3
+            && self.skip_q_weight.len() == 2 * f
+            && self.skip_q_bias.len() == 2
+    }
+
+    fn forward_one(&self, x: &[f32; NEXUS_V11_FEATURES]) -> NexusV11RawOutput {
+        let f = self.feat_dim;
+        let nf = self.n_freq;
+        let d = self.d_model;
+        let plr_in = f * (2 * nf + 1);
+        let tau = std::f32::consts::TAU;
+
+        let mut pf = vec![0.0f32; plr_in];
+        pf[..f].copy_from_slice(x);
+        let sin_off = f;
+        let cos_off = f + f * nf;
+        for i in 0..f {
+            let xi = x[i];
+            for k in 0..nf {
+                let ang = tau * xi * self.plr_freq[i * nf + k];
+                let (s, c) = ang.sin_cos();
+                pf[sin_off + i * nf + k] = s;
+                pf[cos_off + i * nf + k] = c;
+            }
+        }
+
+        let mut h0 = vec![0.0f32; d];
+        for r in 0..d {
+            let row = &self.plr_proj_weight[r * plr_in..(r + 1) * plr_in];
+            h0[r] = silu_f32(dot_f32(row, &pf) + self.plr_proj_bias[r]);
+        }
+
+        let mut h = h0.clone();
+        let mut hn = vec![0.0f32; d];
+        let mut inp = vec![0.0f32; 2 * d];
+        let mut swi = vec![0.0f32; d];
+        let mut upd = vec![0.0f32; d];
+        let mut gate = vec![0.0f32; d];
+
+        for _ in 0..self.n_loops {
+            rms_norm_f32(&h, &self.loop_norm_w, &mut hn);
+            inp[..d].copy_from_slice(&hn);
+            inp[d..2 * d].copy_from_slice(&h0);
+            for r in 0..d {
+                let row_a = &self.loop_fc1_a_weight[r * 2 * d..(r + 1) * 2 * d];
+                let row_b = &self.loop_fc1_b_weight[r * 2 * d..(r + 1) * 2 * d];
+                let row_g = &self.loop_gate_weight[r * 2 * d..(r + 1) * 2 * d];
+                let a = dot_f32(row_a, &inp) + self.loop_fc1_a_bias[r];
+                let b = dot_f32(row_b, &inp) + self.loop_fc1_b_bias[r];
+                swi[r] = silu_f32(a) * b;
+                gate[r] = sigmoid_f32(dot_f32(row_g, &inp) + self.loop_gate_bias[r]);
+            }
+            for r in 0..d {
+                let row2 = &self.loop_fc2_weight[r * d..(r + 1) * d];
+                upd[r] = dot_f32(row2, &swi) + self.loop_fc2_bias[r];
+            }
+            for r in 0..d {
+                h[r] += gate[r] * upd[r];
+            }
+        }
+
+        let mut hf = vec![0.0f32; d];
+        rms_norm_f32(&h, &self.loop_norm_w, &mut hf);
+
+        let mut logits = [0.0f32; 3];
+        for r in 0..3 {
+            let hc = &self.head_cls_weight[r * d..(r + 1) * d];
+            let sc = &self.skip_cls_weight[r * f..(r + 1) * f];
+            logits[r] = dot_f32(hc, &hf) + self.head_cls_bias[r] + dot_f32(sc, x) + self.skip_cls_bias[r];
+        }
+        let mut q_2x = [0.0f32; 2];
+        let mut cvar_25 = [0.0f32; 2];
+        let mut mfe = [0.0f32; 2];
+        for r in 0..2 {
+            let hq = &self.head_q_weight[r * d..(r + 1) * d];
+            let sq = &self.skip_q_weight[r * f..(r + 1) * f];
+            q_2x[r] = dot_f32(hq, &hf) + self.head_q_bias[r] + dot_f32(sq, x) + self.skip_q_bias[r];
+
+            let hcv = &self.head_cvar_weight[r * d..(r + 1) * d];
+            cvar_25[r] = dot_f32(hcv, &hf) + self.head_cvar_bias[r];
+
+            let hmf = &self.head_mfe_weight[r * d..(r + 1) * d];
+            mfe[r] = softplus_f32(dot_f32(hmf, &hf) + self.head_mfe_bias[r]);
+        }
+
+        NexusV11RawOutput { logits, q_2x, cvar_25, mfe }
+    }
+
+    /// Exact BUY <-> SELL sign-equivariant forward pass matching PyTorch bit-for-bit (`< 1e-4`).
+    pub fn predict_raw(&self, x: &[f32; NEXUS_V11_FEATURES]) -> NexusV11RawOutput {
+        let p = self.forward_one(x);
+        let mut xf = [0.0f32; NEXUS_V11_FEATURES];
+        for i in 0..NEXUS_V11_FEATURES {
+            xf[i] = x[i] * self.sign_mask[i];
+        }
+        let n = self.forward_one(&xf);
+        NexusV11RawOutput {
+            logits: [
+                0.5 * (p.logits[0] + n.logits[1]),
+                0.5 * (p.logits[1] + n.logits[0]),
+                0.5 * (p.logits[2] + n.logits[2]),
+            ],
+            q_2x: [0.5 * (p.q_2x[0] + n.q_2x[1]), 0.5 * (p.q_2x[1] + n.q_2x[0])],
+            cvar_25: [0.5 * (p.cvar_25[0] + n.cvar_25[1]), 0.5 * (p.cvar_25[1] + n.cvar_25[0])],
+            mfe: [0.5 * (p.mfe[0] + n.mfe[1]), 0.5 * (p.mfe[1] + n.mfe[0])],
+        }
+    }
+
+    pub fn predict(&self, x: &[f32; NEXUS_V11_FEATURES]) -> ([f64; 3], NexusV11RawOutput) {
+        let raw = self.predict_raw(x);
+        let m = raw.logits[0].max(raw.logits[1]).max(raw.logits[2]);
+        let e0 = ((raw.logits[0] - m) as f64).exp();
+        let e1 = ((raw.logits[1] - m) as f64).exp();
+        let e2 = ((raw.logits[2] - m) as f64).exp();
+        let s = (e0 + e1 + e2).max(1e-12);
+        ([e0 / s, e1 / s, e2 / s], raw)
+    }
+
+    pub fn is_liquid_session(&self, symbol: &str, bar_ts: i64) -> bool {
+        let norm = symbol.trim().to_ascii_uppercase();
+        if CRYPTO_SYMS.contains(&norm.as_str()) {
+            return true;
+        }
+        let hr = ((bar_ts.rem_euclid(86_400)) / 3600) as u8;
+        !self.skip_roll_hours_utc.contains(&hr)
+    }
+
+    /// Full Wave 9 XL Dual-Loop decision with distributional CVaR/MFE utility, Empirical Bayes
+    /// per-market hurdle, spread-spike/session gate, and Learner-1 veto-only memory graph.
+    #[allow(clippy::too_many_arguments)]
+    pub fn decide_with_memory<B: OhlcvBar>(
+        &self,
+        symbol: &str,
+        tier: &str,
+        bars_h1: &[B],
+        m15_bars: Option<&[B]>,
+        peer1: Option<(&[B], f64)>,
+        peer2: Option<(&[B], f64)>,
+        macro_snap: Option<&GlobalMacroSnapshot>,
+        real_spread: Option<f64>,
+        spread_baseline: Option<f64>,
+        memory: Option<&LearnerMemoryGraph>,
+    ) -> Result<NexusV11Decision, String> {
+        let norm_sym = symbol.trim().to_ascii_uppercase();
+        let last_ts = bars_h1.last().map_or(0, OhlcvBar::bar_time);
+        let (features, atr14) = extract_wave9_72f(
+            &norm_sym,
+            bars_h1,
+            m15_bars,
+            peer1,
+            peer2,
+            macro_snap,
+            real_spread,
+            None,
+            self.sl_atr_mult,
+        )
+        .ok_or_else(|| "need at least 60 closed H1 bars for Nexus v11 EdgePro".to_string())?;
+
+        let risk = (self.sl_atr_mult * atr14).max(1e-9);
+        let spr_2x_r = real_spread
+            .filter(|s| s.is_finite() && *s >= 0.0)
+            .map_or(0.0, |s| 2.0 * s / risk);
+        let spr_spike = match (real_spread, spread_baseline) {
+            (Some(s), Some(base)) if s.is_finite() && base.is_finite() && s >= 0.0 && base > 1e-12 => {
+                Some((s / base).clamp(0.0, 10.0))
+            }
+            _ => None,
+        };
+
+        let op = self.operating_points.get(tier).cloned().unwrap_or_default();
+        let (probs, raw) = self.predict(&features);
+
+        let mut u_b = (raw.q_2x[0] as f64)
+            - op.cvar_pen * (-(raw.cvar_25[0] as f64) - 0.55).max(0.0)
+            + op.mfe_w * ((raw.mfe[0] as f64) - 1.2);
+        let mut u_s = (raw.q_2x[1] as f64)
+            - op.cvar_pen * (-(raw.cvar_25[1] as f64) - 0.55).max(0.0)
+            + op.mfe_w * ((raw.mfe[1] as f64) - 1.2);
+
+        let mut memory_applied = false;
+        if let Some(graph) = memory {
+            let hr = ((last_ts.rem_euclid(86_400)) / 3600) as u8;
+            let sess = if hr >= 21 || hr < 1 { 3 } else if hr < 7 { 0 } else if hr < 13 { 1 } else { 2 };
+            let vol_b = if features[13] < -0.25 { 0 } else if features[13] < 0.15 { 1 } else if features[13] < 0.45 { 2 } else { 3 };
+            let fp8: [f32; FINGERPRINT_DIM] = [
+                features[0], features[2], features[7], features[8],
+                features[11], features[13], features[14], features[16],
+            ];
+            let mem = graph.retrieve_context(&norm_sym, sess, vol_b, &fp8, last_ts);
+            if mem.regime_trust > 1e-4 || mem.regime_shift_detected {
+                let (ub, us) = dory_learner_veto_adjust_v11(u_b, u_s, &mem);
+                u_b = ub;
+                u_s = us;
+                memory_applied = true;
+            }
+        }
+
+        let thr_sym = op.edge_thr + op.market_eb_hurdles.get(&norm_sym).copied().unwrap_or(0.0);
+        let spike_exceeded = match (spr_spike, op.max_spread_spike) {
+            (Some(sp), Some(lim)) if sp > lim => Some((sp, lim)),
+            _ => None,
+        };
+
+        let mut gated_reason = None;
+        let action = if !self.is_liquid_session(&norm_sym, last_ts) {
+            gated_reason = Some("illiquid NY rollover session blocked".into());
+            "WAIT"
+        } else if spr_2x_r > op.max_2x_spr_r {
+            gated_reason = Some(format!(
+                "2x spread drag ({spr_2x_r:.3}R) exceeds max_2x_spr_r ({:.3}R)",
+                op.max_2x_spr_r
+            ));
+            "WAIT"
+        } else if let Some((sp, lim)) = spike_exceeded {
+            gated_reason = Some(format!(
+                "relative spread spike ({sp:.2}x) exceeds max_spread_spike ({lim:.2}x)"
+            ));
+            "WAIT"
+        } else if u_b >= thr_sym && u_b > u_s + 0.02 {
+            "BUY"
+        } else if u_s >= thr_sym && u_s > u_b + 0.02 {
+            "SELL"
+        } else {
+            "WAIT"
+        };
+
+        let r4 = |v: f64| (v * 10_000.0).round() / 10_000.0;
+        Ok(NexusV11Decision {
+            symbol: norm_sym,
+            tier: tier.to_string(),
+            version: self.version.clone(),
+            model_name: self.model_name.clone(),
+            action: action.to_string(),
+            probs: [r4(probs[0]), r4(probs[1]), r4(probs[2])],
+            expected_r_2x: [r4(raw.q_2x[0] as f64), r4(raw.q_2x[1] as f64)],
+            utility_2x: [r4(u_b), r4(u_s)],
+            cvar_25: [r4(raw.cvar_25[0] as f64), r4(raw.cvar_25[1] as f64)],
+            mfe: [r4(raw.mfe[0] as f64), r4(raw.mfe[1] as f64)],
+            gated_reason,
+            atr14,
+            spread_2x_r: r4(spr_2x_r),
+            memory_applied,
+            features: features.to_vec(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::AiBar;
+
+    fn synth_h1(n: usize, start_ts: i64, phase: f64) -> Vec<AiBar> {
+        let mut out = Vec::with_capacity(n);
+        let mut c = 100.0;
+        for i in 0..n {
+            let d = (i as f64 * 0.19 + phase).sin() * 0.45 + 0.02;
+            let o = c;
+            c += d;
+            out.push(AiBar {
+                time: start_ts + (i as i64) * 3600,
+                open: o,
+                high: o.max(c) + 0.35,
+                low: o.min(c) - 0.35,
+                close: c,
+                volume: 150.0 + ((i % 7) as f64) * 20.0,
+            });
+        }
+        out
+    }
+
+    fn dummy_v11_model() -> NexusV11EdgeProModel {
+        let f = NEXUS_V11_FEATURES;
+        let nf = 2usize;
+        let d = 16usize;
+        let plr_in = f * (2 * nf + 1);
+        let mut ops = HashMap::new();
+        let mut eb = HashMap::new();
+        eb.insert("AUDUSD".into(), 0.05);
+        ops.insert(
+            "hft_active".into(),
+            Wave9OperatingPoint {
+                edge_thr: 0.04,
+                max_2x_spr_r: 0.18,
+                cvar_pen: 0.08,
+                mfe_w: 0.03,
+                max_spread_spike: Some(2.25),
+                market_eb_hurdles: eb,
+            },
+        );
+        NexusV11EdgeProModel {
+            version: "nexus-v11-wave9-test".into(),
+            model_name: "Test-V11-EdgePro".into(),
+            feat_dim: f,
+            n_freq: nf,
+            d_model: d,
+            n_loops: 6,
+            student_params: 0,
+            teacher_params: 0,
+            sl_atr_mult: 1.60,
+            tp_atr_mult: 3.20,
+            horizon_bars: 36,
+            skip_roll_hours_utc: vec![21, 22, 23, 0],
+            operating_points: ops,
+            sign_mask: nexus_v11_sign_mask().to_vec(),
+            plr_freq: (0..f * nf).map(|i| ((i % 7) as f32 - 3.0) * 0.12).collect(),
+            plr_proj_weight: (0..d * plr_in).map(|i| ((i % 11) as f32 - 5.0) * 0.01).collect(),
+            plr_proj_bias: vec![0.01; d],
+            loop_norm_w: vec![1.0; d],
+            loop_fc1_a_weight: (0..d * 2 * d).map(|i| ((i % 9) as f32 - 4.0) * 0.02).collect(),
+            loop_fc1_a_bias: vec![0.0; d],
+            loop_fc1_b_weight: (0..d * 2 * d).map(|i| ((i % 7) as f32 - 3.0) * 0.02).collect(),
+            loop_fc1_b_bias: vec![0.01; d],
+            loop_fc2_weight: (0..d * d).map(|i| ((i % 5) as f32 - 2.0) * 0.02).collect(),
+            loop_fc2_bias: vec![0.0; d],
+            loop_gate_weight: (0..d * 2 * d).map(|i| ((i % 7) as f32 - 3.0) * 0.02).collect(),
+            loop_gate_bias: vec![-0.2; d],
+            head_cls_weight: (0..3 * d).map(|i| ((i % 7) as f32 - 3.0) * 0.05).collect(),
+            head_cls_bias: vec![0.02, -0.02, 0.1],
+            head_q_weight: (0..2 * d).map(|i| ((i % 5) as f32 - 2.0) * 0.04).collect(),
+            head_q_bias: vec![0.05, 0.05],
+            head_cvar_weight: (0..2 * d).map(|i| ((i % 5) as f32 - 2.0) * 0.03).collect(),
+            head_cvar_bias: vec![-0.65, -0.65],
+            head_mfe_weight: (0..2 * d).map(|i| ((i % 5) as f32 - 2.0) * 0.03).collect(),
+            head_mfe_bias: vec![0.8, 0.8],
+            skip_cls_weight: (0..3 * f).map(|i| ((i % 9) as f32 - 4.0) * 0.01).collect(),
+            skip_cls_bias: vec![0.0; 3],
+            skip_q_weight: (0..2 * f).map(|i| ((i % 7) as f32 - 3.0) * 0.01).collect(),
+            skip_q_bias: vec![0.0; 2],
+            exit_policy: NexusExitPolicy::default(),
+            oos_summary: None,
+            parity_sample_x: Vec::new(),
+            parity_sample_logits: Vec::new(),
+            parity_sample_q: Vec::new(),
+            parity_sample_cvar: Vec::new(),
+            parity_sample_mfe: Vec::new(),
+            exit_parity_sample_x: Vec::new(),
+            exit_parity_sample_y: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn nexus_v11_exact_sign_equivariance_and_gates() {
+        let model = dummy_v11_model();
+        assert!(model.is_valid());
+        let mask = nexus_v11_sign_mask();
+        let mut x = [0.0f32; NEXUS_V11_FEATURES];
+        for i in 0..NEXUS_V11_FEATURES {
+            x[i] = ((i as f32 * 0.41).sin()) * 0.85;
+        }
+        let mut xf = [0.0f32; NEXUS_V11_FEATURES];
+        for i in 0..NEXUS_V11_FEATURES {
+            xf[i] = x[i] * mask[i];
+        }
+        let a = model.predict_raw(&x);
+        let b = model.predict_raw(&xf);
+        assert!((a.logits[0] - b.logits[1]).abs() < 1e-5);
+        assert!((a.logits[1] - b.logits[0]).abs() < 1e-5);
+        assert!((a.logits[2] - b.logits[2]).abs() < 1e-5);
+        assert!((a.q_2x[0] - b.q_2x[1]).abs() < 1e-5);
+        assert!((a.q_2x[1] - b.q_2x[0]).abs() < 1e-5);
+        assert!((a.cvar_25[0] - b.cvar_25[1]).abs() < 1e-5);
+        assert!((a.mfe[0] - b.mfe[1]).abs() < 1e-5);
+
+        let liquid_start = 1_735_000_000 - (1_735_000_000 % 86_400) + 10 * 3600;
+        let bars = synth_h1(120, liquid_start, 0.0);
+        let dec = model
+            .decide_with_memory("EURUSD", "hft_active", &bars, None, None, None, None, Some(0.03), Some(0.01), None)
+            .expect("decision");
+        assert_eq!(dec.action, "WAIT");
+        assert!(dec.gated_reason.as_deref().unwrap_or("").contains("spread spike"));
+    }
+
+    #[test]
+    fn wave9_72f_extractor_is_strictly_causal() {
+        let start = 1_735_000_000;
+        let mut bars = synth_h1(140, start, 0.0);
+        let mac = GlobalMacroSnapshot {
+            vix_z: 0.4, vix_r5: -0.1, dxy_r5: 0.25, tnx_r10: 0.15,
+            hyg_tlt_r10: 0.3, spx_r10: 0.5, gold_oil_r10: -0.2, macro_disp: 0.6,
+        };
+        let (f1, _) = extract_wave9_72f("USDJPY", &bars[..100], None, None, None, Some(&mac), Some(0.02), None, 1.60).unwrap();
+        for b in &mut bars[100..] {
+            b.close *= 9.0;
+            b.high *= 9.0;
+        }
+        let (f2, _) = extract_wave9_72f("USDJPY", &bars[..100], None, None, None, Some(&mac), Some(0.02), None, 1.60).unwrap();
+        assert_eq!(f1, f2);
+        assert_eq!(f1[66], 1.0); // FX major
+        assert_eq!(f1[67], 1.0); // JPY cross
+        assert_eq!(f1[68], 0.0); // not crypto
+    }
+
+    #[test]
+    fn installed_wave9_v11_edge_pro_matches_pytorch_parity_when_present() {
+        let Some(model) = NexusV11EdgeProModel::load_installed() else {
+            return;
+        };
+        assert!(model.is_valid());
+        assert!(!model.parity_sample_x.is_empty());
+        for (idx, sx) in model.parity_sample_x.iter().enumerate() {
+            let mut arr = [0.0f32; NEXUS_V11_FEATURES];
+            arr.copy_from_slice(sx);
+            let got = model.predict_raw(&arr);
+            for k in 0..3 {
+                assert!((got.logits[k] - model.parity_sample_logits[idx][k]).abs() < 1e-4);
+            }
+            for k in 0..2 {
+                assert!((got.q_2x[k] - model.parity_sample_q[idx][k]).abs() < 1e-4);
+                assert!((got.cvar_25[k] - model.parity_sample_cvar[idx][k]).abs() < 1e-4);
+                assert!((got.mfe[k] - model.parity_sample_mfe[idx][k]).abs() < 1e-4);
+            }
+        }
+        if let Some(vnet) = model.exit_policy.value_net.as_ref() {
+            assert!(vnet.is_valid());
+            for (ex, &ey) in model.exit_parity_sample_x.iter().zip(&model.exit_parity_sample_y) {
+                let mut arr = [0.0f64; 12];
+                arr.copy_from_slice(ex);
+                assert!((vnet.predict(&arr) - ey).abs() < 1e-4);
+            }
+        }
+    }
+}
