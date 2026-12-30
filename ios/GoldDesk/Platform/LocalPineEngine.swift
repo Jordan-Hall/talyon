@@ -19,7 +19,7 @@ enum LocalPineEngine {
         let overlay: Bool
         let default_period: Int
         /// The numbers that can be set, at their usual values.
-        var usual: [String: Double] { ["period": Double(default_period)] }
+        var usual: [String: SettingValue] { ["period": .number(Double(default_period))] }
         var listed: Bool { true }
     }
     #else

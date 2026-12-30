@@ -1,6 +1,10 @@
 import DeskKit
 import Foundation
+#if os(iOS)
 import TalyonCore
+#else
+import GDDesktopFFI
+#endif
 
 /// Swift wrapper over gd-core's C FFI (`gd_edge_ai`).
 /// Runs BOTH Talyon's System-1 Decision AI (`Nexus v6` compiled f32 SIMD + `Nexus-MoE Router`
