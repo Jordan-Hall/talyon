@@ -121,6 +121,9 @@ char *gd_ai_run_tool(const char *thread_id, const char *tool_name, const char *a
 char *gd_ai_respond_approval(const char *thread_id, const char *approval_id, int approved);
 int gd_ai_cancel_turn(const char *thread_id);
 
+/* --- On-Device Edge AI (Nexus v6/v9, TradeLM, Ask AI, Price Ranges, Adviser) --- */
+char *gd_edge_ai(const char *request_json);
+
 /* --- Structured Training Syllabus, Risk Gate & Position Sizing (Desktop Parity) --- */
 char *gd_training_catalogue_json(void);
 char *gd_training_position_size_json(const char *request_json);
