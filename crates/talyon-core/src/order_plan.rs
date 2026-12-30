@@ -5,7 +5,7 @@
 //! under the name it had, or after the broker is known to have refused it, so nothing can go in twice.
 
 use crate::{
-    engine::{now_ms, Engine, EngineError, Event, MutateRequest},
+    engine::{Engine, EngineError, Event, MutateRequest, now_ms},
     model::{AccountSnapshot, BrokerCommand, BrokerResult, OrderKind, Side},
 };
 use serde::{Deserialize, Serialize};
@@ -126,15 +126,27 @@ fn side(s: Side) -> &'static str {
 fn plain(error: &str) -> String {
     let why = crate::signals::words::reason(error);
     match why.as_str() {
-        "protective_stop_required_on_correct_side" => "The price has passed its stop, or its stop is on the wrong side".into(),
-        "target_on_wrong_side" => "The price has passed its target, or its target is on the wrong side".into(),
-        "stop_inside_broker_minimum" => "Its stop is closer to the price than your broker allows".into(),
-        "invalid_pending_price" | "invalid_stop_limit_price" => "Its price is on the wrong side of the market now".into(),
+        "protective_stop_required_on_correct_side" => {
+            "The price has passed its stop, or its stop is on the wrong side".into()
+        }
+        "target_on_wrong_side" => {
+            "The price has passed its target, or its target is on the wrong side".into()
+        }
+        "stop_inside_broker_minimum" => {
+            "Its stop is closer to the price than your broker allows".into()
+        }
+        "invalid_pending_price" | "invalid_stop_limit_price" => {
+            "Its price is on the wrong side of the market now".into()
+        }
         "invalid_quote" => "There is no live price for it".into(),
-        code if code.contains('_') && !code.contains(' ') => "It did not pass the checks made before an order is sent".into(),
+        code if code.contains('_') && !code.contains(' ') => {
+            "It did not pass the checks made before an order is sent".into()
+        }
         _ => {
             let mut c = why.chars();
-            c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+            c.next()
+                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                .unwrap_or_default()
         }
     }
 }
@@ -145,22 +157,64 @@ fn number(v: f64) -> String {
 
 fn words(c: &BrokerCommand) -> String {
     let with = |sl: f64, tp: f64| {
-        format!("{}{}", if sl > 0.0 { format!(", stop {}", number(sl)) } else { ", no stop".into() }, if tp > 0.0 { format!(", target {}", number(tp)) } else { String::new() })
+        format!(
+            "{}{}",
+            if sl > 0.0 {
+                format!(", stop {}", number(sl))
+            } else {
+                ", no stop".into()
+            },
+            if tp > 0.0 {
+                format!(", target {}", number(tp))
+            } else {
+                String::new()
+            }
+        )
     };
     match c {
-        BrokerCommand::Market { symbol, side: s, volume, sl, tp, .. } => format!("{} {} lots of {symbol} at the market{}", side(*s), number(*volume), with(*sl, *tp)),
-        BrokerCommand::Pending { symbol, kind, volume, price, sl, tp, .. } => {
+        BrokerCommand::Market {
+            symbol,
+            side: s,
+            volume,
+            sl,
+            tp,
+            ..
+        } => format!(
+            "{} {} lots of {symbol} at the market{}",
+            side(*s),
+            number(*volume),
+            with(*sl, *tp)
+        ),
+        BrokerCommand::Pending {
+            symbol,
+            kind,
+            volume,
+            price,
+            sl,
+            tp,
+            ..
+        } => {
             let what = match kind {
                 OrderKind::BuyLimit | OrderKind::SellLimit => "limit",
                 OrderKind::BuyStop | OrderKind::SellStop => "stop",
                 OrderKind::BuyStopLimit | OrderKind::SellStopLimit => "stop limit",
             };
-            format!("{} {what} order, {} lots of {symbol} at {}{}", side(kind.side()), number(*volume), number(*price), with(*sl, *tp))
+            format!(
+                "{} {what} order, {} lots of {symbol} at {}{}",
+                side(kind.side()),
+                number(*volume),
+                number(*price),
+                with(*sl, *tp)
+            )
         }
-        BrokerCommand::ClosePosition { ticket, volume: Some(v) } => format!("Closing {} lots of #{ticket}", number(*v)),
+        BrokerCommand::ClosePosition {
+            ticket,
+            volume: Some(v),
+        } => format!("Closing {} lots of #{ticket}", number(*v)),
         BrokerCommand::ClosePosition { ticket, .. } => format!("Closing #{ticket}"),
         BrokerCommand::CancelOrder { ticket } => format!("Taking off order #{ticket}"),
-        BrokerCommand::ModifyPosition { ticket, .. } | BrokerCommand::ModifyOrder { ticket, .. } => format!("Changing #{ticket}"),
+        BrokerCommand::ModifyPosition { ticket, .. }
+        | BrokerCommand::ModifyOrder { ticket, .. } => format!("Changing #{ticket}"),
     }
 }
 
@@ -173,7 +227,9 @@ impl Leg {
         match &self.command {
             BrokerCommand::ClosePosition { ticket, .. } => snap.position(*ticket).is_none(),
             // One that filled instead is a trade nobody wanted: that is said, not passed over.
-            BrokerCommand::CancelOrder { ticket } => snap.order(*ticket).is_none() && snap.position(*ticket).is_none(),
+            BrokerCommand::CancelOrder { ticket } => {
+                snap.order(*ticket).is_none() && snap.position(*ticket).is_none()
+            }
             _ => false,
         }
     }
@@ -181,22 +237,38 @@ impl Leg {
 
 impl Plan {
     pub fn check(&self) -> Result<(), &'static str> {
-        let plain = |id: &str| !id.is_empty() && id.len() <= 80 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b));
+        let plain = |id: &str| {
+            !id.is_empty()
+                && id.len() <= 80
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+        };
         let ids: HashSet<&str> = self.legs.iter().map(|l| l.id.as_str()).collect();
-        if !plain(&self.id) || self.legs.is_empty() || self.legs.len() > MOST_LEGS || ids.len() != self.legs.len() || !ids.iter().all(|id| plain(id)) {
+        if !plain(&self.id)
+            || self.legs.is_empty()
+            || self.legs.len() > MOST_LEGS
+            || ids.len() != self.legs.len()
+            || !ids.iter().all(|id| plain(id))
+        {
             return Err("order_plan_invalid");
         }
         if !self.legs.iter().all(|l| l.command.is_entry()) {
             return Err("order_plan_needs_new_orders");
         }
-        if self.link && !(self.legs.len() == 2 && self.legs.iter().all(Leg::waits)) || self.guard.is_some() && !self.legs.iter().all(Leg::waits) {
+        if self.link && !(self.legs.len() == 2 && self.legs.iter().all(Leg::waits))
+            || self.guard.is_some() && !self.legs.iter().all(Leg::waits)
+        {
             return Err("order_plan_links_waiting_orders_only");
         }
         Ok(())
     }
 
     fn tickets(&self) -> impl Iterator<Item = i64> + '_ {
-        self.legs.iter().filter(|l| l.state == State::In && l.command.is_entry()).filter_map(|l| l.ticket)
+        self.legs
+            .iter()
+            .filter(|l| l.state == State::In && l.command.is_entry())
+            .filter_map(|l| l.ticket)
     }
 
     /// The parts besides the orders themselves that are not in place.
@@ -220,7 +292,11 @@ impl Plan {
 
     /// Nothing went in and nothing may have: the refusal has been said, and there is nothing to finish.
     fn nothing_in(&self) -> bool {
-        self.kind == Kind::Order && !self.legs.iter().any(|l| matches!(l.state, State::In | State::Sent))
+        self.kind == Kind::Order
+            && !self
+                .legs
+                .iter()
+                .any(|l| matches!(l.state, State::In | State::Sent))
     }
 
     pub fn shown(&self, snap: &AccountSnapshot) -> Unfinished {
@@ -228,14 +304,28 @@ impl Plan {
         for l in &self.legs {
             let what = words(&l.command);
             match (&l.state, l.ticket) {
-                (State::In, Some(t)) if l.command.is_entry() => in_place.push(match (snap.position(t), snap.order(t)) {
-                    (Some(p), _) => format!("{} {} lots of {} is open (#{t}), {}", side(p.side), number(p.volume), p.symbol, if p.sl > 0.0 { format!("stop {}", number(p.sl)) } else { "with no stop".into() }),
-                    (_, Some(_)) => format!("{what}, is waiting (#{t})"),
-                    _ => format!("{what}, went in as #{t} and is no longer open"),
-                }),
+                (State::In, Some(t)) if l.command.is_entry() => {
+                    in_place.push(match (snap.position(t), snap.order(t)) {
+                        (Some(p), _) => format!(
+                            "{} {} lots of {} is open (#{t}), {}",
+                            side(p.side),
+                            number(p.volume),
+                            p.symbol,
+                            if p.sl > 0.0 {
+                                format!("stop {}", number(p.sl))
+                            } else {
+                                "with no stop".into()
+                            }
+                        ),
+                        (_, Some(_)) => format!("{what}, is waiting (#{t})"),
+                        _ => format!("{what}, went in as #{t} and is no longer open"),
+                    })
+                }
                 (State::In, _) => in_place.push(format!("{what}: done")),
                 (State::Waiting, _) => missing.push(format!("{what}: not sent")),
-                (State::Sent, _) => missing.push(format!("{what}: your broker has not said yet whether it went in")),
+                (State::Sent, _) => missing.push(format!(
+                    "{what}: your broker has not said yet whether it went in"
+                )),
                 (State::Out(why), _) => missing.push(format!("{what}: not done. {why}")),
             }
         }
@@ -243,7 +333,8 @@ impl Plan {
         if !self.why.is_empty() {
             missing.insert(0, self.why.clone());
         }
-        if let (Kind::TakeOff, BrokerCommand::CancelOrder { ticket }) = (self.kind, &self.legs[0].command)
+        if let (Kind::TakeOff, BrokerCommand::CancelOrder { ticket }) =
+            (self.kind, &self.legs[0].command)
             && let Some(p) = snap.position(*ticket)
         {
             return Unfinished {
@@ -258,9 +349,20 @@ impl Plan {
             };
         }
         let out = self.legs.iter().any(|l| l.state == State::Sent);
-        let symbol = self.legs.iter().find_map(|l| l.command.symbol()).unwrap_or_default();
-        let waiting: Vec<String> = self.tickets().filter(|t| snap.order(*t).is_some()).map(|t| format!("#{t}")).collect();
-        let unsent = self.legs.iter().any(|l| l.state != State::In && l.command.is_entry());
+        let symbol = self
+            .legs
+            .iter()
+            .find_map(|l| l.command.symbol())
+            .unwrap_or_default();
+        let waiting: Vec<String> = self
+            .tickets()
+            .filter(|t| snap.order(*t).is_some())
+            .map(|t| format!("#{t}"))
+            .collect();
+        let unsent = self
+            .legs
+            .iter()
+            .any(|l| l.state != State::In && l.command.is_entry());
         let (title, finish, finish_note, cancel, cancel_note) = match self.kind {
             Kind::Order => (
                 format!("Your order on {symbol} is only partly in place"),
@@ -291,7 +393,11 @@ impl Plan {
             in_place,
             missing,
             finish: (!out).then(|| finish.to_string()),
-            finish_note: if out { "This is checked with your broker by itself, within about 10 minutes.".into() } else { finish_note.to_string() },
+            finish_note: if out {
+                "This is checked with your broker by itself, within about 10 minutes.".into()
+            } else {
+                finish_note.to_string()
+            },
             cancel: (!out).then(|| cancel.to_string()),
             cancel_note: if out { String::new() } else { cancel_note },
         }
@@ -308,14 +414,21 @@ impl Drop for Working<'_> {
 
 impl Engine {
     fn plans_key(&self) -> Option<String> {
-        self.snapshot().filter(|s| s.login != 0).map(|s| format!("order_plans:{}:{}", s.login, s.server))
+        self.snapshot()
+            .filter(|s| s.login != 0)
+            .map(|s| format!("order_plans:{}:{}", s.login, s.server))
     }
     fn plans(&self) -> Vec<Plan> {
-        self.plans_key().and_then(|k| self.ledger.kv_get(&k).ok().flatten()).and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or_default()
+        self.plans_key()
+            .and_then(|k| self.ledger.kv_get(&k).ok().flatten())
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default()
     }
     fn save_plans(&self, change: impl FnOnce(&mut Vec<Plan>)) -> Result<(), EngineError> {
         let _one = self.plans_lock.lock().unwrap();
-        let key = self.plans_key().ok_or_else(|| EngineError::Invalid("no_account_snapshot".into()))?;
+        let key = self
+            .plans_key()
+            .ok_or_else(|| EngineError::Invalid("no_account_snapshot".into()))?;
         let mut plans = self.plans();
         change(&mut plans);
         let raw = serde_json::to_string(&plans).map_err(|e| EngineError::Invalid(e.to_string()))?;
@@ -333,7 +446,9 @@ impl Engine {
     }
     fn work_on(&self, id: &str) -> Result<Working<'_>, EngineError> {
         if !self.plans_working.lock().unwrap().insert(id.to_string()) {
-            return Err(EngineError::Invalid("This is already being sent. Wait for it to finish.".into()));
+            return Err(EngineError::Invalid(
+                "This is already being sent. Wait for it to finish.".into(),
+            ));
         }
         Ok(Working(self, id.to_string()))
     }
@@ -353,7 +468,12 @@ impl Engine {
                 None => l.state = State::Waiting,
                 Some((status, Some(r), _)) if status == "succeeded" => l.take(&r),
                 Some((status, r, error)) if status == "rejected" => {
-                    l.state = State::Out(plain(&r.map(|r| r.error).filter(|e| !e.is_empty()).or(error).unwrap_or_default()))
+                    l.state = State::Out(plain(
+                        &r.map(|r| r.error)
+                            .filter(|e| !e.is_empty())
+                            .or(error)
+                            .unwrap_or_default(),
+                    ))
                 }
                 _ => {}
             }
@@ -362,7 +482,9 @@ impl Engine {
 
     /// The orders that stopped half-way, for the trader to finish or cancel. Empty while they are being worked on.
     pub fn unfinished_plans(&self) -> Vec<Unfinished> {
-        let Some(snap) = self.snapshot() else { return vec![] };
+        let Some(snap) = self.snapshot() else {
+            return vec![];
+        };
         let working = self.plans_working.lock().unwrap().clone();
         self.plans()
             .into_iter()
@@ -377,7 +499,9 @@ impl Engine {
     /// Clears away what has turned out whole, and says once that something is not.
     pub(crate) fn tell_plans(&self) {
         let plans = self.plans();
-        let Some(snap) = self.snapshot().filter(|_| !plans.is_empty()) else { return };
+        let Some(snap) = self.snapshot().filter(|_| !plans.is_empty()) else {
+            return;
+        };
         let working = self.plans_working.lock().unwrap().clone();
         for mut p in plans.into_iter().filter(|p| !working.contains(&p.id)) {
             let before = p.clone();
@@ -388,7 +512,12 @@ impl Engine {
             }
             if !p.told {
                 p.told = true;
-                self.emit(Event::Warning { message: format!("{}. Open the app to see what is in place, and finish or cancel it.", p.shown(&snap).title) });
+                self.emit(Event::Warning {
+                    message: format!(
+                        "{}. Open the app to see what is in place, and finish or cancel it.",
+                        p.shown(&snap).title
+                    ),
+                });
             }
             if p != before {
                 let _ = self.put_plan(&p);
@@ -398,13 +527,23 @@ impl Engine {
 
     /// Sends an order in several parts. Asked again with the same name, it answers for the parts already in.
     pub async fn place_plan(&self, plan: Plan) -> Result<Answer, EngineError> {
-        plan.check().map_err(|why| EngineError::Invalid(why.into()))?;
+        plan.check()
+            .map_err(|why| EngineError::Invalid(why.into()))?;
         let _working = self.work_on(&plan.id)?;
         let mut plan = match self.plans().into_iter().find(|p| p.id == plan.id) {
             Some(kept) => kept,
             None => {
                 // What is done is this engine's to say.
-                let mut fresh = Plan { kind: Kind::Order, linked: false, guarded: vec![], split: vec![], point: None, why: String::new(), told: false, ..plan };
+                let mut fresh = Plan {
+                    kind: Kind::Order,
+                    linked: false,
+                    guarded: vec![],
+                    split: vec![],
+                    point: None,
+                    why: String::new(),
+                    told: false,
+                    ..plan
+                };
                 for l in &mut fresh.legs {
                     (l.state, l.ticket) = (State::Waiting, None);
                 }
@@ -418,19 +557,29 @@ impl Engine {
     /// The trader pressed "finish".
     pub async fn finish_plan(&self, id: &str) -> Result<Answer, EngineError> {
         let _working = self.work_on(id)?;
-        let mut plan = self.plans().into_iter().find(|p| p.id == id).ok_or_else(|| EngineError::Invalid("This order is already settled.".into()))?;
+        let mut plan = self
+            .plans()
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| EngineError::Invalid("This order is already settled.".into()))?;
         self.refresh_snapshot().await?;
         if let Some(snap) = self.snapshot() {
             self.look_up(&mut plan, &snap);
         }
         if plan.legs.iter().any(|l| l.state == State::Sent) {
-            return Err(EngineError::Invalid("Your broker has not answered for part of this yet. Nothing was sent.".into()));
+            return Err(EngineError::Invalid(
+                "Your broker has not answered for part of this yet. Nothing was sent.".into(),
+            ));
         }
         if let Some((ticket, point, _)) = plan.point
-            && self.trade_partials(ticket).is_none_or(|p| p.points.get(point).is_none_or(|p| p.done))
+            && self
+                .trade_partials(ticket)
+                .is_none_or(|p| p.points.get(point).is_none_or(|p| p.done))
         {
             self.drop_plan(id)?;
-            return Err(EngineError::Invalid("That part is already closed, or is no longer set. Nothing was sent.".into()));
+            return Err(EngineError::Invalid(
+                "That part is already closed, or is no longer set. Nothing was sent.".into(),
+            ));
         }
         self.run_plan(&mut plan, true).await
     }
@@ -438,19 +587,40 @@ impl Engine {
     /// The trader pressed "cancel": waiting orders of this plan come off, and nothing more is sent. Open trades stay.
     pub async fn cancel_plan(&self, id: &str) -> Result<(), EngineError> {
         let _working = self.work_on(id)?;
-        let mut plan = self.plans().into_iter().find(|p| p.id == id).ok_or_else(|| EngineError::Invalid("This order is already settled.".into()))?;
+        let mut plan = self
+            .plans()
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| EngineError::Invalid("This order is already settled.".into()))?;
         self.refresh_snapshot().await?;
-        let snap = self.snapshot().ok_or_else(|| EngineError::Invalid("no_account_snapshot".into()))?;
+        let snap = self
+            .snapshot()
+            .ok_or_else(|| EngineError::Invalid("no_account_snapshot".into()))?;
         self.look_up(&mut plan, &snap);
         if plan.legs.iter().any(|l| l.state == State::Sent) {
-            return Err(EngineError::Invalid("Your broker has not answered for part of this yet, so it cannot be cancelled yet.".into()));
+            return Err(EngineError::Invalid(
+                "Your broker has not answered for part of this yet, so it cannot be cancelled yet."
+                    .into(),
+            ));
         }
         if plan.kind == Kind::Order {
-            let waiting: Vec<i64> = plan.tickets().filter(|t| snap.order(*t).is_some()).collect();
+            let waiting: Vec<i64> = plan
+                .tickets()
+                .filter(|t| snap.order(*t).is_some())
+                .collect();
             for ticket in waiting {
-                let r = self.mutate(MutateRequest { client_mutation_id: format!("plan-off:{}:{ticket}:{}", plan.id, now_ms()), command: BrokerCommand::CancelOrder { ticket }, risk_cash: None }).await?;
+                let r = self
+                    .mutate(MutateRequest {
+                        client_mutation_id: format!("plan-off:{}:{ticket}:{}", plan.id, now_ms()),
+                        command: BrokerCommand::CancelOrder { ticket },
+                        risk_cash: None,
+                    })
+                    .await?;
                 if !r.ok {
-                    return Err(EngineError::Invalid(format!("#{ticket} could not be taken off: {}", plain(&r.error))));
+                    return Err(EngineError::Invalid(format!(
+                        "#{ticket} could not be taken off: {}",
+                        plain(&r.error)
+                    )));
                 }
             }
         }
@@ -470,15 +640,28 @@ impl Engine {
             }
             if again && matches!(plan.legs[i].state, State::Out(_)) {
                 // The refusal is what its old name answers with from now on.
-                plan.legs[i].id = format!("{}.{}", plan.legs[i].id.split('.').next().unwrap_or_default(), now_ms());
+                plan.legs[i].id = format!(
+                    "{}.{}",
+                    plan.legs[i].id.split('.').next().unwrap_or_default(),
+                    now_ms()
+                );
             }
             plan.legs[i].state = State::Sent;
             // If this cannot be written down it is not sent.
             self.put_plan(plan)?;
             let leg = plan.legs[i].clone();
-            let request = MutateRequest { client_mutation_id: leg.id.clone(), command: leg.command.clone(), risk_cash: leg.risk_cash };
-            let by_hand = matches!(leg.command, BrokerCommand::Market { sl, .. } | BrokerCommand::Pending { sl, .. } if sl <= 0.0) || plan.kind == Kind::Reverse && leg.command.is_entry();
-            let sent = if by_hand { self.one_click(request).await } else { self.mutate(request).await };
+            let request = MutateRequest {
+                client_mutation_id: leg.id.clone(),
+                command: leg.command.clone(),
+                risk_cash: leg.risk_cash,
+            };
+            let by_hand = matches!(leg.command, BrokerCommand::Market { sl, .. } | BrokerCommand::Pending { sl, .. } if sl <= 0.0)
+                || plan.kind == Kind::Reverse && leg.command.is_entry();
+            let sent = if by_hand {
+                self.one_click(request).await
+            } else {
+                self.mutate(request).await
+            };
             match sent {
                 Ok(r) if r.ok => {
                     plan.legs[i].take(&r);
@@ -490,17 +673,28 @@ impl Engine {
                     plan.legs[i].state = State::Out(plain(&r.error));
                     answer.results.push(r);
                 }
-                Err(EngineError::Transport(crate::transport::TransportError::Rejected { retcode, msg })) => {
+                Err(EngineError::Transport(crate::transport::TransportError::Rejected {
+                    retcode,
+                    msg,
+                })) => {
                     let why = plain(&format!("rejected {retcode}: {msg}"));
                     plan.legs[i].state = State::Out(why.clone());
                     answer.stopped = Some(why);
                 }
                 // It may have reached the broker.
-                Err(e @ (EngineError::Uncertain(_) | EngineError::Transport(_) | EngineError::Ledger(_))) => {
+                Err(
+                    e @ (EngineError::Uncertain(_)
+                    | EngineError::Transport(_)
+                    | EngineError::Ledger(_)),
+                ) => {
                     (answer.stopped, answer.unknown) = (Some(e.to_string()), true);
                 }
                 Err(e) => {
-                    let why = if matches!(e, EngineError::RiskCap) { self.risk_cap_detail() } else { plain(e.to_string().trim_start_matches("invalid:")) };
+                    let why = if matches!(e, EngineError::RiskCap) {
+                        self.risk_cap_detail()
+                    } else {
+                        plain(e.to_string().trim_start_matches("invalid:"))
+                    };
                     plan.legs[i].state = State::Out(why.clone());
                     answer.stopped = Some(why);
                 }
@@ -521,17 +715,26 @@ impl Engine {
         answer.ok = plan.done();
         // The app is open and is answered here, so no message is sent as well.
         plan.told = true;
-        if plan.done() || plan.nothing_in() { self.drop_plan(&plan.id)? } else { self.put_plan(plan)? }
+        if plan.done() || plan.nothing_in() {
+            self.drop_plan(&plan.id)?
+        } else {
+            self.put_plan(plan)?
+        }
         let _ = self.refresh_snapshot().await;
         Ok(answer)
     }
 
     /// The other way is refused as a hedge while the account still shows the trade just closed.
     async fn wait_until_closed(&self, c: &BrokerCommand) {
-        let BrokerCommand::ClosePosition { ticket, .. } = c else { return };
+        let BrokerCommand::ClosePosition { ticket, .. } = c else {
+            return;
+        };
         for _ in 0..20 {
             let _ = self.refresh_snapshot().await;
-            if self.snapshot().is_some_and(|s| s.position(*ticket).is_none()) {
+            if self
+                .snapshot()
+                .is_some_and(|s| s.position(*ticket).is_none())
+            {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(150)).await;
@@ -542,14 +745,39 @@ impl Engine {
     async fn tie_up(&self, plan: &mut Plan) {
         let tickets: Vec<i64> = plan.tickets().collect();
         if plan.link && !plan.linked && tickets.len() == 2 {
-            let symbol = plan.legs[0].command.symbol().unwrap_or_default().to_string();
-            self.modular.oco_groups.lock().unwrap().push(talyon_orders::OcoGroup { id: format!("oco-{}", plan.id), symbol, leg_a_ticket: tickets[0], leg_b_ticket: tickets[1], completed: false });
+            let symbol = plan.legs[0]
+                .command
+                .symbol()
+                .unwrap_or_default()
+                .to_string();
+            self.modular
+                .oco_groups
+                .lock()
+                .unwrap()
+                .push(talyon_orders::OcoGroup {
+                    id: format!("oco-{}", plan.id),
+                    symbol,
+                    leg_a_ticket: tickets[0],
+                    leg_b_ticket: tickets[1],
+                    completed: false,
+                });
             self.persist_modular_oco();
             plan.linked = true;
         }
         if let Some(g) = &plan.guard {
             for l in plan.legs.iter().filter(|l| l.state == State::In) {
-                let (Some(ticket), BrokerCommand::Pending { symbol, kind, price, .. }) = (l.ticket, &l.command) else { continue };
+                let (
+                    Some(ticket),
+                    BrokerCommand::Pending {
+                        symbol,
+                        kind,
+                        price,
+                        ..
+                    },
+                ) = (l.ticket, &l.command)
+                else {
+                    continue;
+                };
                 if plan.guarded.contains(&ticket) {
                     continue;
                 }
@@ -563,7 +791,11 @@ impl Engine {
                     guards.push(talyon_orders::PendingGuard {
                         order_ticket: ticket,
                         symbol: symbol.clone(),
-                        side: if buy { talyon_sizing::Side::Buy } else { talyon_sizing::Side::Sell },
+                        side: if buy {
+                            talyon_sizing::Side::Buy
+                        } else {
+                            talyon_sizing::Side::Sell
+                        },
                         entry_price: *price,
                         invalidate_at,
                         expire_at_ms,
@@ -576,10 +808,14 @@ impl Engine {
         }
         if let Some(points) = plan.partials.clone() {
             for l in plan.legs.iter().filter(|l| l.state == State::In) {
-                let Some(ticket) = l.ticket.filter(|t| !plan.split.contains(t)) else { continue };
+                let Some(ticket) = l.ticket.filter(|t| !plan.split.contains(t)) else {
+                    continue;
+                };
                 // A trade can take a moment to show after it fills.
                 for _ in 0..8 {
-                    let set = match l.waits() && self.snapshot().is_none_or(|s| s.position(ticket).is_none()) {
+                    let set = match l.waits()
+                        && self.snapshot().is_none_or(|s| s.position(ticket).is_none())
+                    {
                         true => self.set_order_partials(ticket, points.clone()).await,
                         false => self.set_trade_partials(ticket, points.clone()).await,
                     };
@@ -602,12 +838,33 @@ impl Engine {
     // The parts of other work that did not come about ------------------------------
 
     /// A reverse, written down before its first half goes.
-    pub(crate) fn note_reverse(&self, id: &str, close: MutateRequest, open: MutateRequest) -> Result<(), EngineError> {
-        let leg = |r: MutateRequest, state: State| Leg { id: r.client_mutation_id, command: r.command, risk_cash: r.risk_cash, state, ticket: None };
+    pub(crate) fn note_reverse(
+        &self,
+        id: &str,
+        close: MutateRequest,
+        open: MutateRequest,
+    ) -> Result<(), EngineError> {
+        let leg = |r: MutateRequest, state: State| Leg {
+            id: r.client_mutation_id,
+            command: r.command,
+            risk_cash: r.risk_cash,
+            state,
+            ticket: None,
+        };
         self.plans_working.lock().unwrap().insert(id.to_string());
         let kept = self.put_plan(&Plan {
-            id: id.into(), kind: Kind::Reverse, legs: vec![leg(close, State::Sent), leg(open, State::Waiting)], link: false, guard: None, partials: None,
-            linked: false, guarded: vec![], split: vec![], point: None, why: String::new(), told: true,
+            id: id.into(),
+            kind: Kind::Reverse,
+            legs: vec![leg(close, State::Sent), leg(open, State::Waiting)],
+            link: false,
+            guard: None,
+            partials: None,
+            linked: false,
+            guarded: vec![],
+            split: vec![],
+            point: None,
+            why: String::new(),
+            told: true,
         });
         if kept.is_err() {
             self.plans_working.lock().unwrap().remove(id);
@@ -621,7 +878,13 @@ impl Engine {
     }
 
     /// How far it came. `refused`: why the second half was not opened. The trader has just been told, so it is only kept.
-    pub(crate) fn reverse_came_to(&self, id: &str, closed: bool, opened: bool, refused: Option<String>) {
+    pub(crate) fn reverse_came_to(
+        &self,
+        id: &str,
+        closed: bool,
+        opened: bool,
+        refused: Option<String>,
+    ) {
         if !closed || opened {
             let _ = self.drop_plan(id);
         } else if let Some(mut p) = self.plans().into_iter().find(|p| p.id == id) {
@@ -638,29 +901,85 @@ impl Engine {
         if self.plans().iter().any(|p| p.id == id) {
             return;
         }
-        let leg = Leg { id: format!("{id}-{}", now_ms()), command: BrokerCommand::CancelOrder { ticket }, risk_cash: None, state: State::Waiting, ticket: None };
+        let leg = Leg {
+            id: format!("{id}-{}", now_ms()),
+            command: BrokerCommand::CancelOrder { ticket },
+            risk_cash: None,
+            state: State::Waiting,
+            ticket: None,
+        };
         let _ = self.put_plan(&Plan {
-            id, kind: Kind::TakeOff, legs: vec![leg], link: false, guard: None, partials: None, linked: false, guarded: vec![], split: vec![], point: None, why, told: false,
+            id,
+            kind: Kind::TakeOff,
+            legs: vec![leg],
+            link: false,
+            guard: None,
+            partials: None,
+            linked: false,
+            guarded: vec![],
+            split: vec![],
+            point: None,
+            why,
+            told: false,
         });
     }
 
     /// A partial close the price reached and that was not made. `name` is the one it is sent under when the price is
     /// there, so the two can never both close it. `refused`: what the broker said to it.
-    pub(crate) fn note_partial_missed(&self, name: String, ticket: i64, point: usize, price: f64, lots: f64, refused: Option<String>) {
+    pub(crate) fn note_partial_missed(
+        &self,
+        name: String,
+        ticket: i64,
+        point: usize,
+        price: f64,
+        lots: f64,
+        refused: Option<String>,
+    ) {
         let id = format!("partial-{ticket}-{point}");
-        let why = if refused.is_some() { String::new() } else { format!("The price reached {} while the app was not connected, so {} lots of #{ticket} were not closed there", number(price), number(lots)) };
+        let why = if refused.is_some() {
+            String::new()
+        } else {
+            format!(
+                "The price reached {} while the app was not connected, so {} lots of #{ticket} were not closed there",
+                number(price),
+                number(lots)
+            )
+        };
         if self.plans().iter().any(|p| p.id == id) {
             return;
         }
-        let leg = Leg { id: name, command: BrokerCommand::ClosePosition { ticket, volume: Some(lots) }, risk_cash: None, state: refused.map_or(State::Waiting, State::Out), ticket: None };
+        let leg = Leg {
+            id: name,
+            command: BrokerCommand::ClosePosition {
+                ticket,
+                volume: Some(lots),
+            },
+            risk_cash: None,
+            state: refused.map_or(State::Waiting, State::Out),
+            ticket: None,
+        };
         let _ = self.put_plan(&Plan {
-            id, kind: Kind::Partial, legs: vec![leg], link: false, guard: None, partials: None, linked: false, guarded: vec![], split: vec![], point: Some((ticket, point, price)), why, told: false,
+            id,
+            kind: Kind::Partial,
+            legs: vec![leg],
+            link: false,
+            guard: None,
+            partials: None,
+            linked: false,
+            guarded: vec![],
+            split: vec![],
+            point: Some((ticket, point, price)),
+            why,
+            told: false,
         });
     }
 
     /// Nothing is left to do about a partial that was taken after all, or whose trade has closed.
     pub(crate) fn partial_settled(&self, ticket: i64, point: Option<usize>) {
-        let gone = |p: &Plan| p.point.is_some_and(|(t, i, _)| t == ticket && point.is_none_or(|x| x == i));
+        let gone = |p: &Plan| {
+            p.point
+                .is_some_and(|(t, i, _)| t == ticket && point.is_none_or(|x| x == i))
+        };
         if self.plans().iter().any(gone) {
             let _ = self.save_plans(|all| all.retain(|p| !gone(p)));
         }
@@ -677,7 +996,10 @@ impl Engine {
             groups.retain(|g| {
                 let there = |t: i64| snap.order(t).is_some() || snap.position(t).is_some();
                 let (a, b) = (g.leg_a_ticket, g.leg_b_ticket);
-                let left = match (snap.order(a).is_some() && !there(b), snap.order(b).is_some() && !there(a)) {
+                let left = match (
+                    snap.order(a).is_some() && !there(b),
+                    snap.order(b).is_some() && !there(a),
+                ) {
                     (true, _) => (a, b),
                     (_, true) => (b, a),
                     _ => {
@@ -705,23 +1027,45 @@ impl Engine {
 impl Leg {
     fn take(&mut self, r: &BrokerResult) {
         self.state = State::In;
-        self.ticket = if self.waits() { r.order } else { r.position.or(r.order) };
+        self.ticket = if self.waits() {
+            r.order
+        } else {
+            r.position.or(r.order)
+        };
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{candles::BarStore, engine::ArmAck, ledger::Ledger, model::Bar, partials::{Point, Request}, settings::Settings, transport::sim::SimTransport};
+    use crate::{
+        candles::BarStore,
+        engine::ArmAck,
+        ledger::Ledger,
+        model::Bar,
+        partials::{Point, Request},
+        settings::Settings,
+        transport::sim::SimTransport,
+    };
     use std::sync::Arc;
 
     async fn engine(sim: &SimTransport, ledger: &Arc<Ledger>) -> Arc<Engine> {
         let mut s = Settings::default();
         s.transport = crate::settings::TransportConfig::Sim;
         ledger.activate_account(1, "Sim").unwrap();
-        let e = Engine::new("test", s, ledger.clone(), Arc::new(BarStore::open_memory().unwrap()), Arc::new(sim.clone()));
+        let e = Engine::new(
+            "test",
+            s,
+            ledger.clone(),
+            Arc::new(BarStore::open_memory().unwrap()),
+            Arc::new(sim.clone()),
+        );
         e.refresh_snapshot().await.unwrap();
-        e.arm(&ArmAck { warning_read: true, real_account: false }).unwrap();
+        e.arm(&ArmAck {
+            warning_read: true,
+            real_account: false,
+        })
+        .unwrap();
         e
     }
     async fn start() -> (SimTransport, Arc<Ledger>, Arc<Engine>) {
@@ -732,15 +1076,38 @@ mod tests {
         (sim, ledger, e)
     }
     fn market(volume: f64, sl: f64) -> BrokerCommand {
-        BrokerCommand::Market { symbol: "XAUUSD".into(), side: Side::Buy, volume, sl, tp: 2_050.0, comment: String::new() }
+        BrokerCommand::Market {
+            symbol: "XAUUSD".into(),
+            side: Side::Buy,
+            volume,
+            sl,
+            tp: 2_050.0,
+            comment: String::new(),
+        }
     }
     fn waiting(kind: OrderKind, price: f64, sl: f64) -> BrokerCommand {
-        BrokerCommand::Pending { symbol: "XAUUSD".into(), kind, volume: 0.1, price, sl, tp: 0.0, stop_limit: 0.0, expiry: 0, comment: String::new() }
+        BrokerCommand::Pending {
+            symbol: "XAUUSD".into(),
+            kind,
+            volume: 0.1,
+            price,
+            sl,
+            tp: 0.0,
+            stop_limit: 0.0,
+            expiry: 0,
+            comment: String::new(),
+        }
     }
     fn plan(commands: Vec<BrokerCommand>, more: serde_json::Value) -> Plan {
-        let legs: Vec<_> = commands.into_iter().enumerate().map(|(i, c)| serde_json::json!({ "id": format!("leg-{i}"), "command": c })).collect();
+        let legs: Vec<_> = commands
+            .into_iter()
+            .enumerate()
+            .map(|(i, c)| serde_json::json!({ "id": format!("leg-{i}"), "command": c }))
+            .collect();
         let mut v = serde_json::json!({ "id": "plan-1", "legs": legs });
-        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        v.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
         serde_json::from_value(v).unwrap()
     }
     fn none() -> serde_json::Value {
@@ -768,7 +1135,13 @@ mod tests {
     async fn a_refusal_at_the_start_leaves_nothing_behind() {
         let (sim, _, e) = start().await;
         // A stop on the wrong side.
-        let a = e.place_plan(plan(vec![market(0.05, 2_010.0), market(0.05, 1_990.0)], none())).await.unwrap();
+        let a = e
+            .place_plan(plan(
+                vec![market(0.05, 2_010.0), market(0.05, 1_990.0)],
+                none(),
+            ))
+            .await
+            .unwrap();
         assert!(!a.ok && a.placed == 0 && a.stopped.is_some());
         assert_eq!(book(&sim), (0, 0));
         assert!(e.unfinished_plans().is_empty() && e.plans().is_empty());
@@ -778,14 +1151,29 @@ mod tests {
     async fn a_missing_second_half_is_said_after_a_restart_and_waits_for_the_trader() {
         for finish in [true, false] {
             let (sim, ledger, e) = start().await;
-            let a = e.place_plan(plan(vec![market(0.05, 1_990.0), market(0.05, 2_010.0)], none())).await.unwrap();
+            let a = e
+                .place_plan(plan(
+                    vec![market(0.05, 1_990.0), market(0.05, 2_010.0)],
+                    none(),
+                ))
+                .await
+                .unwrap();
             assert!(!a.ok && a.placed == 1);
             drop(e);
             let e = engine(&sim, &ledger).await;
             let u = e.unfinished_plans().remove(0);
             assert_eq!(u.title, "Your order on XAUUSD is only partly in place");
-            assert!(u.in_place[0].starts_with("Buy 0.05 lots of XAUUSD is open") && u.in_place[0].contains("stop 1990"), "{u:?}");
-            assert!(u.missing[0].starts_with("Buy 0.05 lots of XAUUSD at the market, stop 2010, target 2050: not done."), "{u:?}");
+            assert!(
+                u.in_place[0].starts_with("Buy 0.05 lots of XAUUSD is open")
+                    && u.in_place[0].contains("stop 1990"),
+                "{u:?}"
+            );
+            assert!(
+                u.missing[0].starts_with(
+                    "Buy 0.05 lots of XAUUSD at the market, stop 2010, target 2050: not done."
+                ),
+                "{u:?}"
+            );
             // Time and new prices send nothing.
             for _ in 0..3 {
                 e.tell_plans();
@@ -814,7 +1202,14 @@ mod tests {
     async fn stopped_between_the_halves_it_knows_what_went_in() {
         let (sim, ledger, e) = start().await;
         // The first went in and the app died before noting it; the second was never begun.
-        let r = e.mutate(MutateRequest { client_mutation_id: "leg-0".into(), command: market(0.05, 1_990.0), risk_cash: None }).await.unwrap();
+        let r = e
+            .mutate(MutateRequest {
+                client_mutation_id: "leg-0".into(),
+                command: market(0.05, 1_990.0),
+                risk_cash: None,
+            })
+            .await
+            .unwrap();
         assert!(r.ok);
         let mut p = plan(vec![market(0.05, 1_990.0), market(0.05, 1_990.0)], none());
         p.legs[0].state = State::Sent;
@@ -823,7 +1218,9 @@ mod tests {
         let e = engine(&sim, &ledger).await;
         let u = e.unfinished_plans().remove(0);
         assert_eq!((u.in_place.len(), u.missing.len()), (1, 1));
-        assert!(u.missing[0].ends_with(": not sent") && u.finish.as_deref() == Some("Send the rest"));
+        assert!(
+            u.missing[0].ends_with(": not sent") && u.finish.as_deref() == Some("Send the rest")
+        );
         assert!(e.finish_plan("plan-1").await.unwrap().ok);
         assert_eq!(book(&sim), (2, 0));
     }
@@ -831,13 +1228,29 @@ mod tests {
     #[tokio::test]
     async fn a_missing_link_or_guard_is_put_right_without_a_new_order() {
         let (sim, ledger, e) = start().await;
-        let pair = || vec![waiting(OrderKind::BuyStop, 2_020.0, 2_010.0), waiting(OrderKind::SellStop, 1_980.0, 1_990.0)];
+        let pair = || {
+            vec![
+                waiting(OrderKind::BuyStop, 2_020.0, 2_010.0),
+                waiting(OrderKind::SellStop, 1_980.0, 1_990.0),
+            ]
+        };
         let a = e.place_plan(plan(pair(), serde_json::json!({ "link": true, "guard": { "expire_at_ms": now_ms() + 3_600_000 } }))).await.unwrap();
         assert!(a.ok, "{a:?}");
-        assert_eq!((e.modular.oco_groups.lock().unwrap().len(), e.modular.pending_guards.lock().unwrap().len()), (1, 2));
+        assert_eq!(
+            (
+                e.modular.oco_groups.lock().unwrap().len(),
+                e.modular.pending_guards.lock().unwrap().len()
+            ),
+            (1, 2)
+        );
         // The same with the app stopped before the link was made.
         let mut p = plan(pair(), serde_json::json!({ "link": true }));
-        let tickets: Vec<i64> = sim.snapshot_sync().orders.iter().map(|o| o.ticket).collect();
+        let tickets: Vec<i64> = sim
+            .snapshot_sync()
+            .orders
+            .iter()
+            .map(|o| o.ticket)
+            .collect();
         for (l, t) in p.legs.iter_mut().zip(&tickets) {
             (l.state, l.ticket) = (State::In, Some(*t));
         }
@@ -847,13 +1260,25 @@ mod tests {
         drop(e);
         let e = engine(&sim, &ledger).await;
         let u = e.unfinished_plans().remove(0);
-        assert_eq!((u.missing.as_slice(), u.finish.as_deref()), (["Filling one does not take the other off".to_string()].as_slice(), Some("Finish it")));
+        assert_eq!(
+            (u.missing.as_slice(), u.finish.as_deref()),
+            (
+                ["Filling one does not take the other off".to_string()].as_slice(),
+                Some("Finish it")
+            )
+        );
         assert!(e.finish_plan("plan-1").await.unwrap().ok);
-        assert_eq!((book(&sim), e.modular.oco_groups.lock().unwrap().len()), ((0, 2), 1));
+        assert_eq!(
+            (book(&sim), e.modular.oco_groups.lock().unwrap().len()),
+            ((0, 2), 1)
+        );
         // Cancelling instead takes the waiting orders off.
         e.modular.oco_groups.lock().unwrap().clear();
         e.put_plan(&p).unwrap();
-        assert_eq!(e.unfinished_plans()[0].cancel.as_deref(), Some("Cancel what is waiting"));
+        assert_eq!(
+            e.unfinished_plans()[0].cancel.as_deref(),
+            Some("Cancel what is waiting")
+        );
         e.cancel_plan("plan-1").await.unwrap();
         assert_eq!(book(&sim), (0, 0));
     }
@@ -861,7 +1286,18 @@ mod tests {
     #[tokio::test]
     async fn a_linked_order_left_alone_is_said_and_not_taken_off_by_itself() {
         let (sim, ledger, e) = start().await;
-        assert!(e.place_plan(plan(vec![waiting(OrderKind::BuyStop, 2_020.0, 2_010.0), waiting(OrderKind::SellStop, 1_980.0, 1_990.0)], serde_json::json!({ "link": true }))).await.unwrap().ok);
+        assert!(
+            e.place_plan(plan(
+                vec![
+                    waiting(OrderKind::BuyStop, 2_020.0, 2_010.0),
+                    waiting(OrderKind::SellStop, 1_980.0, 1_990.0)
+                ],
+                serde_json::json!({ "link": true })
+            ))
+            .await
+            .unwrap()
+            .ok
+        );
         drop(e);
         // While the app was off the buy filled and its stop was hit.
         sim.push_tick("XAUUSD", 2_020.0, 2_020.2, now_ms());
@@ -874,7 +1310,11 @@ mod tests {
         }
         e.refresh_snapshot().await.unwrap();
         let u = e.unfinished_plans().remove(0);
-        assert!(u.missing[0].contains("is still waiting and can still fill") && u.finish.as_deref() == Some("Take it off"), "{u:?}");
+        assert!(
+            u.missing[0].contains("is still waiting and can still fill")
+                && u.finish.as_deref() == Some("Take it off"),
+            "{u:?}"
+        );
         assert_eq!(book(&sim), (0, 1));
         assert!(e.finish_plan(&u.id).await.unwrap().ok);
         assert_eq!(book(&sim), (0, 0));
@@ -884,28 +1324,62 @@ mod tests {
     async fn partial_closes_are_set_with_the_order_and_one_missed_while_away_is_asked_about() {
         for finish in [true, false] {
             let (sim, _, e) = start().await;
-            let points = Request { points: vec![Point { price: 2_010.0, close_pct: 50.0, done: false }], breakeven_after_first: true };
-            let a = e.place_plan(plan(vec![market(0.1, 1_990.0)], serde_json::json!({ "partials": points }))).await.unwrap();
+            let points = Request {
+                points: vec![Point {
+                    price: 2_010.0,
+                    close_pct: 50.0,
+                    done: false,
+                }],
+                breakeven_after_first: true,
+            };
+            let a = e
+                .place_plan(plan(
+                    vec![market(0.1, 1_990.0)],
+                    serde_json::json!({ "partials": points }),
+                ))
+                .await
+                .unwrap();
             assert!(a.ok, "{a:?}");
             let ticket = sim.snapshot_sync().positions[0].ticket;
             assert_eq!(e.trade_partials(ticket).unwrap().points.len(), 1);
             // The price went through it and came back while nothing was connected.
             let now = now_ms() / 1000;
-            sim.set_history("XAUUSD", vec![Bar { time: now, open: 2_005.0, high: 2_012.0, low: 2_000.0, close: 2_001.0, volume: 1.0 }]);
+            sim.set_history(
+                "XAUUSD",
+                vec![Bar {
+                    time: now,
+                    open: 2_005.0,
+                    high: 2_012.0,
+                    low: 2_000.0,
+                    close: 2_001.0,
+                    volume: 1.0,
+                }],
+            );
             assert!(e.missed_partials(now_ms() - 600_000).await);
             let u = e.unfinished_plans().remove(0);
-            assert!(u.missing[0].starts_with("The price reached 2010 while the app was not connected, so 0.05 lots"), "{u:?}");
+            assert!(
+                u.missing[0].starts_with(
+                    "The price reached 2010 while the app was not connected, so 0.05 lots"
+                ),
+                "{u:?}"
+            );
             assert_eq!(sim.snapshot_sync().positions[0].volume, 0.1);
             if finish {
                 sim.push_tick("XAUUSD", 2_004.0, 2_004.2, now_ms());
                 e.refresh_snapshot().await.unwrap();
                 assert!(e.finish_plan(&u.id).await.unwrap().ok);
                 let p = sim.snapshot_sync().positions.remove(0);
-                assert!((p.volume - 0.05).abs() < 1e-9 && (p.sl - p.price_open).abs() < 0.02, "{p:?}");
+                assert!(
+                    (p.volume - 0.05).abs() < 1e-9 && (p.sl - p.price_open).abs() < 0.02,
+                    "{p:?}"
+                );
                 assert!(e.trade_partials(ticket).unwrap().points[0].done);
             } else {
                 e.cancel_plan(&u.id).await.unwrap();
-                assert!(!e.trade_partials(ticket).unwrap().points[0].done, "it still stands for when the price comes back");
+                assert!(
+                    !e.trade_partials(ticket).unwrap().points[0].done,
+                    "it still stands for when the price comes back"
+                );
             }
             assert!(e.unfinished_plans().is_empty());
         }
@@ -913,9 +1387,20 @@ mod tests {
 
     #[test]
     fn a_refusal_is_never_a_code() {
-        for code in ["invalid:protective_stop_required_on_correct_side", "target_on_wrong_side", "some_new_code", "risk_cap_exceeded", "rejected 10019: No money", "timeout", ""] {
+        for code in [
+            "invalid:protective_stop_required_on_correct_side",
+            "target_on_wrong_side",
+            "some_new_code",
+            "risk_cap_exceeded",
+            "rejected 10019: No money",
+            "timeout",
+            "",
+        ] {
             let why = plain(code);
-            assert!(!why.contains('_') && why.starts_with(char::is_uppercase), "{code}: {why}");
+            assert!(
+                !why.contains('_') && why.starts_with(char::is_uppercase),
+                "{code}: {why}"
+            );
         }
     }
 
@@ -923,8 +1408,19 @@ mod tests {
     fn only_new_orders_with_plain_names_go_in_a_plan() {
         assert!(plan(vec![market(0.1, 0.0)], none()).check().is_ok());
         assert!(plan(vec![], none()).check().is_err());
-        assert!(plan(vec![BrokerCommand::CancelOrder { ticket: 1 }], none()).check().is_err());
-        assert!(plan(vec![market(0.1, 0.0), market(0.1, 0.0)], serde_json::json!({ "link": true })).check().is_err());
+        assert!(
+            plan(vec![BrokerCommand::CancelOrder { ticket: 1 }], none())
+                .check()
+                .is_err()
+        );
+        assert!(
+            plan(
+                vec![market(0.1, 0.0), market(0.1, 0.0)],
+                serde_json::json!({ "link": true })
+            )
+            .check()
+            .is_err()
+        );
         for bad in ["", "a/b", "st:x", "a.b"] {
             let mut p = plan(vec![market(0.1, 0.0)], none());
             p.legs[0].id = bad.into();

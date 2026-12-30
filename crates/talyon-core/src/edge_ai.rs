@@ -10,8 +10,8 @@
 //!    instant grounded company, futures, orderflow, and trading desk Q&A natively on-device!
 
 use crate::market_models::{
-    CrossAssetContext, MTF_FEATURES, MTF_V6_FEATURES, PerMarketModel, TickSnapshot, extract_mtf_features,
-    extract_mtf_v6_features, normalize_symbol,
+    CrossAssetContext, MTF_FEATURES, MTF_V6_FEATURES, PerMarketModel, TickSnapshot,
+    extract_mtf_features, extract_mtf_v6_features, normalize_symbol,
 };
 use crate::model::Bar;
 use crate::nexus_exit::{NexusExitPolicy, OpenPositionState};
@@ -247,7 +247,9 @@ fn v9_for<'a>(state: &'a EdgeAiState, track: &str) -> Result<&'a NexusV9EdgeMode
 fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
     match req {
         EdgeAiRequest::Status => {
-            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let guard = state()
+                .lock()
+                .map_err(|_| "edge_ai_lock_poisoned".to_string())?;
             let mut syms: Vec<String> = guard.markets.keys().cloned().collect();
             syms.sort();
             let lm_info = guard.trade_lm.as_ref().map(|lm| {
@@ -283,8 +285,8 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             }))
         }
         EdgeAiRequest::LoadMarketModel { symbol, model_json } => {
-            let mm: PerMarketModel =
-                serde_json::from_str(&model_json).map_err(|e| format!("invalid market model json: {e}"))?;
+            let mm: PerMarketModel = serde_json::from_str(&model_json)
+                .map_err(|e| format!("invalid market model json: {e}"))?;
             let sym = if symbol.trim().is_empty() {
                 normalize_symbol(&mm.symbol)
             } else {
@@ -296,7 +298,9 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             let fast_compiled = compiled.is_some();
             let feat_dim = mm.mean.len();
             let model_name = mm.model_name.clone();
-            let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let mut guard = state()
+                .lock()
+                .map_err(|_| "edge_ai_lock_poisoned".to_string())?;
             guard.markets.insert(
                 sym.clone(),
                 CachedMarketAi {
@@ -327,7 +331,9 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
                 "controller_accuracy": lm.controller_accuracy,
                 "domain_accuracy": lm.domain_accuracy,
             });
-            let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let mut guard = state()
+                .lock()
+                .map_err(|_| "edge_ai_lock_poisoned".to_string())?;
             guard.trade_lm = Some(lm);
             Ok(info)
         }
@@ -339,7 +345,9 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
                 "num_experts": rw.num_experts,
                 "hidden_dim": rw.hidden_dim,
             });
-            let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let mut guard = state()
+                .lock()
+                .map_err(|_| "edge_ai_lock_poisoned".to_string())?;
             guard.router = Some(rw);
             Ok(info)
         }
@@ -350,7 +358,11 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             } else {
                 track.trim().to_ascii_lowercase()
             };
-            let key = if key.is_empty() { "intraday".to_string() } else { key };
+            let key = if key.is_empty() {
+                "intraday".to_string()
+            } else {
+                key
+            };
             let info = json!({
                 "track": key,
                 "version": m.version,
@@ -361,7 +373,9 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
                 "entry_thr": m.entry_thr,
                 "entry_gap": m.entry_gap,
             });
-            let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let mut guard = state()
+                .lock()
+                .map_err(|_| "edge_ai_lock_poisoned".to_string())?;
             guard.v9_models.insert(key, m);
             Ok(info)
         }
@@ -372,7 +386,9 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             cost_atr,
             spread,
         } => {
-            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let guard = state()
+                .lock()
+                .map_err(|_| "edge_ai_lock_poisoned".to_string())?;
             let m = v9_for(&guard, &track)?;
             let dec = crate::nexus_v9_use::decide(m, &symbol, &bars, cost_atr, spread)?;
             serde_json::to_value(dec).map_err(|e| e.to_string())
@@ -382,32 +398,44 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
                 .map_err(|e| format!("invalid aux model json: {e}"))?;
             let k = kind.trim().to_ascii_lowercase();
             let name = m.model_name.clone();
-            let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let mut guard = state()
+                .lock()
+                .map_err(|_| "edge_ai_lock_poisoned".to_string())?;
             guard.aux_models.insert(k.clone(), m);
             Ok(json!({ "kind": k, "model_name": name }))
         }
         EdgeAiRequest::EvaluateMacroRegime { input } => {
-            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let guard = state()
+                .lock()
+                .map_err(|_| "edge_ai_lock_poisoned".to_string())?;
             let out = evaluate_macro_regime(guard.aux_models.get("macro_regime"), &input);
             serde_json::to_value(out).map_err(|e| e.to_string())
         }
         EdgeAiRequest::EvaluateTilt { input } => {
-            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let guard = state()
+                .lock()
+                .map_err(|_| "edge_ai_lock_poisoned".to_string())?;
             let out = evaluate_tilt_guard(guard.aux_models.get("tilt_guard"), &input);
             serde_json::to_value(out).map_err(|e| e.to_string())
         }
         EdgeAiRequest::EvaluateTailRisk { input } => {
-            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let guard = state()
+                .lock()
+                .map_err(|_| "edge_ai_lock_poisoned".to_string())?;
             let out = evaluate_tail_risk(guard.aux_models.get("tail_risk"), &input);
             serde_json::to_value(out).map_err(|e| e.to_string())
         }
         EdgeAiRequest::EvaluateExecCost { input } => {
-            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let guard = state()
+                .lock()
+                .map_err(|_| "edge_ai_lock_poisoned".to_string())?;
             let out = evaluate_exec_cost(guard.aux_models.get("exec_cost"), &input);
             serde_json::to_value(out).map_err(|e| e.to_string())
         }
         EdgeAiRequest::ScoreNewsPulse { headline } => {
-            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let guard = state()
+                .lock()
+                .map_err(|_| "edge_ai_lock_poisoned".to_string())?;
             let out = score_news_pulse(guard.aux_models.get("news_pulse"), &headline);
             serde_json::to_value(out).map_err(|e| e.to_string())
         }
@@ -419,7 +447,9 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             context,
         } => {
             let sym = normalize_symbol(&symbol);
-            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let guard = state()
+                .lock()
+                .map_err(|_| "edge_ai_lock_poisoned".to_string())?;
             let router = guard.router.clone().unwrap_or_default();
             let native_model = guard.markets.get(&sym).map(|e| &e.model);
             let peer_model = verified_zero_shot_peer(&sym)
@@ -446,7 +476,9 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             tick,
         } => {
             let sym = normalize_symbol(&symbol);
-            let mut guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let mut guard = state()
+                .lock()
+                .map_err(|_| "edge_ai_lock_poisoned".to_string())?;
             let entry = guard
                 .markets
                 .get_mut(&sym)
@@ -463,11 +495,14 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
                 tnx_ret5_lag1,
             };
             let (raw_vec, scale_base) = if fdim == MTF_V6_FEATURES {
-                let (v50, sc) = extract_mtf_v6_features(&bars, tick, mm.decision_tf_min, Some(&cross))
-                    .ok_or_else(|| "need at least 25 bars for Nexus v6".to_string())?;
+                let (v50, sc) =
+                    extract_mtf_v6_features(&bars, tick, mm.decision_tf_min, Some(&cross))
+                        .ok_or_else(|| "need at least 25 bars for Nexus v6".to_string())?;
                 (v50.to_vec(), sc)
             } else if fdim != MTF_FEATURES {
-                return Err(format!("the {sym} model needs daily stock features that are not available here"));
+                return Err(format!(
+                    "the {sym} model needs daily stock features that are not available here"
+                ));
             } else {
                 let (v38, sc) = extract_mtf_features(&bars, tick)
                     .ok_or_else(|| "need at least 25 bars for Nexus v5".to_string())?;
@@ -485,7 +520,8 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
                 }
                 ck.predict_fast(&xn, Some(&seq), spread_in_scale, sc)
             } else {
-                mm.predict_slice_with_seq_and_spread(&raw_vec, Some(&seq), spread_in_scale).2
+                mm.predict_slice_with_seq_and_spread(&raw_vec, Some(&seq), spread_in_scale)
+                    .2
             };
             let gate = mm.gate();
             let action = if !gate.pass {
@@ -517,22 +553,25 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             position,
         } => {
             let sym = normalize_symbol(&symbol);
-            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
-            let dec = if let Some(entry) = guard.markets.get(&sym).filter(|e| e.model.may_call(&bars)) {
-                entry
-                    .model
-                    .evaluate_open_trade(&bars, tick, &position)
-                    .ok_or_else(|| "need at least 25 bars for AI exit evaluation".to_string())?
-            } else {
-                let neutral = crate::nexus_kernel::NexusOutput {
-                    probs: [1.0 / 3.0; 3],
-                    pred_vol: 0.0,
-                    loops_used: 0,
-                    engram_gate_mean: 0.0,
-                    state: crate::nexus_kernel::ControlState::FastExitK1,
+            let guard = state()
+                .lock()
+                .map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let dec =
+                if let Some(entry) = guard.markets.get(&sym).filter(|e| e.model.may_call(&bars)) {
+                    entry
+                        .model
+                        .evaluate_open_trade(&bars, tick, &position)
+                        .ok_or_else(|| "need at least 25 bars for AI exit evaluation".to_string())?
+                } else {
+                    let neutral = crate::nexus_kernel::NexusOutput {
+                        probs: [1.0 / 3.0; 3],
+                        pred_vol: 0.0,
+                        loops_used: 0,
+                        engram_gate_mean: 0.0,
+                        state: crate::nexus_kernel::ControlState::FastExitK1,
+                    };
+                    NexusExitPolicy::default().evaluate(&position, &neutral)
                 };
-                NexusExitPolicy::default().evaluate(&position, &neutral)
-            };
             serde_json::to_value(dec).map_err(|e| e.to_string())
         }
         EdgeAiRequest::AllocateRisk {
@@ -562,19 +601,41 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
         EdgeAiRequest::AnswerQuestion { question, bars } => {
             serde_json::to_value(crate::ask::answer(&question, &bars)).map_err(|e| e.to_string())
         }
-        EdgeAiRequest::PriceRange { symbol, timeframe, hours, bars, now, price_age_secs, price_now, check } => {
+        EdgeAiRequest::PriceRange {
+            symbol,
+            timeframe,
+            hours,
+            bars,
+            now,
+            price_age_secs,
+            price_now,
+            check,
+        } => {
             if !check && !crate::price_range::on() {
                 return Err(crate::price_range::NOT_HERE.into());
             }
-            crate::price_range::range(&symbol, &timeframe, hours, &bars, now, price_age_secs, price_now).and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string()))
+            crate::price_range::range(
+                &symbol,
+                &timeframe,
+                hours,
+                &bars,
+                now,
+                price_age_secs,
+                price_now,
+            )
+            .and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string()))
         }
         EdgeAiRequest::PriceRangeOn => Ok(json!(crate::price_range::on())),
-        EdgeAiRequest::AdviserBoxes { kind } => Ok(json!({ "kind": kind, "boxes": crate::adviser::boxes(&kind) })),
-        EdgeAiRequest::AdviserPrefill { text } => Ok(json!({ "draft": crate::adviser::prefill(&text).map(|f| json!({
+        EdgeAiRequest::AdviserBoxes { kind } => {
+            Ok(json!({ "kind": kind, "boxes": crate::adviser::boxes(&kind) }))
+        }
+        EdgeAiRequest::AdviserPrefill { text } => Ok(
+            json!({ "draft": crate::adviser::prefill(&text).map(|f| json!({
             "kind": f.kind, "n": f.n, "side": f.side, "day": f.day,
             "parts": f.parts.iter().map(|p| json!({ "pct": p.pct, "price": p.price })).collect::<Vec<_>>(),
             "empty": crate::adviser::empty_boxes(&f),
-        })) })),
+        })) }),
+        ),
         EdgeAiRequest::AdviserAnswer { form, held } => {
             let empty = crate::adviser::empty_boxes(&form);
             let d = crate::adviser::answer_boxes(&form, held.as_deref());
@@ -585,11 +646,12 @@ fn handle(req: EdgeAiRequest) -> Result<serde_json::Value, String> {
             context,
             max_tokens,
         } => {
-            let guard = state().lock().map_err(|_| "edge_ai_lock_poisoned".to_string())?;
-            let lm = guard
-                .trade_lm
-                .as_ref()
-                .ok_or_else(|| "trade_lm not loaded in edge AI — call load_trade_lm first".to_string())?;
+            let guard = state()
+                .lock()
+                .map_err(|_| "edge_ai_lock_poisoned".to_string())?;
+            let lm = guard.trade_lm.as_ref().ok_or_else(|| {
+                "trade_lm not loaded in edge AI — call load_trade_lm first".to_string()
+            })?;
             let max_n = max_tokens.clamp(1, 96);
             let reply = if context.trim().is_empty() {
                 lm.ask(&prompt, max_n)
@@ -636,13 +698,31 @@ mod tests {
         let bars: Vec<Bar> = (0..120)
             .map(|i| {
                 let c = 400.0 + f64::from(i);
-                Bar { time: 1_730_000_000 + i64::from(i) * 900, open: c - 0.5, high: c + 1.0, low: c - 1.0, close: c, volume: 100.0 }
+                Bar {
+                    time: 1_730_000_000 + i64::from(i) * 900,
+                    open: c - 0.5,
+                    high: c + 1.0,
+                    low: c - 1.0,
+                    close: c,
+                    volume: 100.0,
+                }
             })
             .collect();
-        assert!(model.predict_bars_with_cross_context(&bars, None, None).is_none());
-        let pool = SpecialistPool { native_model: Some(&model), ..Default::default() };
-        let routed = NexusRouterWeights::default().route("MSFT", &bars, &RouterContext::default(), &pool);
-        assert_eq!((routed.action.as_str(), routed.primary_expert.as_str()), ("WAIT", "abstain_cash"));
+        assert!(
+            model
+                .predict_bars_with_cross_context(&bars, None, None)
+                .is_none()
+        );
+        let pool = SpecialistPool {
+            native_model: Some(&model),
+            ..Default::default()
+        };
+        let routed =
+            NexusRouterWeights::default().route("MSFT", &bars, &RouterContext::default(), &pool);
+        assert_eq!(
+            (routed.action.as_str(), routed.primary_expert.as_str()),
+            ("WAIT", "abstain_cash")
+        );
     }
 
     #[test]
@@ -650,31 +730,63 @@ mod tests {
         let state = EdgeAiState::default();
         assert!(v9_for(&state, "D1").is_err());
         let mut state = state;
-        let raw = std::fs::read_to_string(crate::market_models::resolve_models_dir().join("nexus_v92_daily.json")).unwrap();
-        state.v9_models.insert("daily".into(), NexusV9EdgeModel::from_json_str(&raw).unwrap());
+        let raw = std::fs::read_to_string(
+            crate::market_models::resolve_models_dir().join("nexus_v92_daily.json"),
+        )
+        .unwrap();
+        state.v9_models.insert(
+            "daily".into(),
+            NexusV9EdgeModel::from_json_str(&raw).unwrap(),
+        );
         assert!(v9_for(&state, "D1").is_ok());
         assert!(v9_for(&state, "intraday").is_err());
     }
 
     #[test]
     fn the_adviser_answers_from_boxes_without_any_model_loaded() {
-        let call = |v: serde_json::Value| serde_json::from_str::<serde_json::Value>(&evaluate_edge_ai(&v.to_string())).unwrap()["result"].clone();
-        assert_eq!(call(json!({"op": "adviser_boxes", "kind": "size"}))["boxes"].as_array().unwrap().len(), 10);
+        let call = |v: serde_json::Value| {
+            serde_json::from_str::<serde_json::Value>(&evaluate_edge_ai(&v.to_string())).unwrap()["result"].clone()
+        };
+        assert_eq!(
+            call(json!({"op": "adviser_boxes", "kind": "size"}))["boxes"]
+                .as_array()
+                .unwrap()
+                .len(),
+            10
+        );
         let form = json!({"kind": "size", "n": {"equity": 5000, "risk_pct": 1, "stop_pips": 20, "pip_value": 10}});
         let a = call(json!({"op": "adviser_answer", "form": form}));
-        assert_eq!((a["decision"]["verdict"].as_str(), a["decision"]["numbers"]["lots"].as_f64()), (Some("ALLOW"), Some(0.25)));
-        let a = call(json!({"op": "adviser_answer", "form": {"kind": "size", "n": {"equity": 5000}}}));
-        assert_eq!((a["decision"]["verdict"].as_str(), a["empty"].clone()), (Some("MISSING"), json!(["risk_pct", "stop_pips", "pip_value"])));
-        assert!(call(json!({"op": "adviser_prefill", "text": "how big should I go"}))["draft"].is_null());
+        assert_eq!(
+            (
+                a["decision"]["verdict"].as_str(),
+                a["decision"]["numbers"]["lots"].as_f64()
+            ),
+            (Some("ALLOW"), Some(0.25))
+        );
+        let a =
+            call(json!({"op": "adviser_answer", "form": {"kind": "size", "n": {"equity": 5000}}}));
+        assert_eq!(
+            (a["decision"]["verdict"].as_str(), a["empty"].clone()),
+            (
+                Some("MISSING"),
+                json!(["risk_pct", "stop_pips", "pip_value"])
+            )
+        );
+        assert!(
+            call(json!({"op": "adviser_prefill", "text": "how big should I go"}))["draft"]
+                .is_null()
+        );
     }
 
     #[test]
     fn edge_ai_runs_nexus_v6_decision_and_tradelm_v5_locally() {
         let base = crate::market_models::resolve_models_dir();
         // 1. Load Nexus v6 BTCUSD (50-feat Cross-Asset + ChebyKAN + ObliviousGBDT!)
-        let btc_json = std::fs::read_to_string(base.join("markets/BTCUSD.json")).expect("BTCUSD.json");
+        let btc_json =
+            std::fs::read_to_string(base.join("markets/BTCUSD.json")).expect("BTCUSD.json");
         let load_m = evaluate_edge_ai(
-            &json!({"op": "load_market_model", "symbol": "BTCUSD", "model_json": btc_json}).to_string(),
+            &json!({"op": "load_market_model", "symbol": "BTCUSD", "model_json": btc_json})
+                .to_string(),
         );
         let lv: serde_json::Value = serde_json::from_str(&load_m).unwrap();
         assert_eq!(lv["ok"], true, "{load_m}");
@@ -697,11 +809,18 @@ mod tests {
             })
             .collect();
         let dec_raw = evaluate_edge_ai(
-            &json!({"op": "decide_bars", "symbol": "BTCUSD", "bars": bars, "peer1_bars": bars}).to_string(),
+            &json!({"op": "decide_bars", "symbol": "BTCUSD", "bars": bars, "peer1_bars": bars})
+                .to_string(),
         );
         let dv: serde_json::Value = serde_json::from_str(&dec_raw).unwrap();
         assert_eq!(dv["ok"], true, "{dec_raw}");
-        assert!(matches!(dv["result"]["action"].as_str(), Some("BUY" | "SELL" | "WAIT")), "{dec_raw}");
+        assert!(
+            matches!(
+                dv["result"]["action"].as_str(),
+                Some("BUY" | "SELL" | "WAIT")
+            ),
+            "{dec_raw}"
+        );
         let answer = evaluate_edge_ai(
             &json!({"op": "answer_question", "prompt": "Mark the levels", "symbol": "BTCUSD", "timeframe": "H1", "bars": bars}).to_string(),
         );
@@ -711,7 +830,8 @@ mod tests {
 
         // 3. Load TradeLM v5 INT8 BPE & chat locally on unseen ticker PLTR!
         let lm_json = std::fs::read_to_string(base.join("trade_lm.json")).expect("trade_lm.json");
-        let load_l = evaluate_edge_ai(&json!({"op": "load_trade_lm", "model_json": lm_json}).to_string());
+        let load_l =
+            evaluate_edge_ai(&json!({"op": "load_trade_lm", "model_json": lm_json}).to_string());
         let llv: serde_json::Value = serde_json::from_str(&load_l).unwrap();
         assert_eq!(llv["ok"], true, "{load_l}");
         assert_eq!(llv["result"]["bpe"], true);
@@ -748,7 +868,13 @@ mod tests {
             );
             let d9v: serde_json::Value = serde_json::from_str(&dec_v9).unwrap();
             assert_eq!(d9v["ok"], true, "{dec_v9}");
-            assert!(matches!(d9v["result"]["action"].as_str(), Some("BUY" | "SELL" | "WAIT")), "{dec_v9}");
+            assert!(
+                matches!(
+                    d9v["result"]["action"].as_str(),
+                    Some("BUY" | "SELL" | "WAIT")
+                ),
+                "{dec_v9}"
+            );
         }
 
         // 5. Verify status reports loaded v9_tracks & aux_models

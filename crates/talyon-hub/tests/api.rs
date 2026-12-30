@@ -11473,41 +11473,94 @@ async fn the_ai_route_waits_on_old_prices_a_loss_limit_and_markets_with_no_teste
             (now, serde_json::to_string(&bars).unwrap()),
         );
         if live {
-            t.hub.public_refs.set_live_quote(symbol, 1149.4, 1149.6, "test", now);
+            t.hub
+                .public_refs
+                .set_live_quote(symbol, 1149.4, 1149.6, "test", now);
         }
     };
     let ask = |symbol: &str, extra: Value| {
         let mut body = json!({"symbol": symbol, "timeframe": "M15", "prompt": "Draw my entry"});
-        body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
         body
     };
 
     put("BTCUSD", open - 86_400, true);
-    let (s, r) = t.call("POST", "/v1/ai/route", Some(&token), Some(ask("BTCUSD", json!({})))).await;
+    let (s, r) = t
+        .call(
+            "POST",
+            "/v1/ai/route",
+            Some(&token),
+            Some(ask("BTCUSD", json!({}))),
+        )
+        .await;
     assert_eq!(s, 200, "{r}");
-    assert_eq!((&r["action"], &r["levels"]), (&json!("WAIT"), &Value::Null), "{r}");
+    assert_eq!(
+        (&r["action"], &r["levels"]),
+        (&json!("WAIT"), &Value::Null),
+        "{r}"
+    );
     assert_eq!(r["chart_actions"], json!([]));
-    assert!(r["answer"].as_str().unwrap().contains("market is closed or its prices have stopped"), "{r}");
+    assert!(
+        r["answer"]
+            .as_str()
+            .unwrap()
+            .contains("market is closed or its prices have stopped"),
+        "{r}"
+    );
 
     put("BTCUSD", open, true);
-    let limit = json!({"discipline": {"current_consecutive_losses": 3, "max_consecutive_losses": 3}});
-    let (_, r) = t.call("POST", "/v1/ai/route", Some(&token), Some(ask("BTCUSD", limit))).await;
-    assert_eq!((&r["action"], &r["chart_actions"]), (&json!("WAIT"), &json!([])), "{r}");
-    assert!(r["answer"].as_str().unwrap().contains("losses in a row"), "{r}");
+    let limit =
+        json!({"discipline": {"current_consecutive_losses": 3, "max_consecutive_losses": 3}});
+    let (_, r) = t
+        .call(
+            "POST",
+            "/v1/ai/route",
+            Some(&token),
+            Some(ask("BTCUSD", limit)),
+        )
+        .await;
+    assert_eq!(
+        (&r["action"], &r["chart_actions"]),
+        (&json!("WAIT"), &json!([])),
+        "{r}"
+    );
+    assert!(
+        r["answer"].as_str().unwrap().contains("losses in a row"),
+        "{r}"
+    );
 
     put("XAUUSD", open, true);
     let (_, r) = t
-        .call("POST", "/v1/ai/route", Some(&token), Some(json!({"symbol": "XAUUSD", "timeframe": "M15", "prompt": "How is gold doing?"})))
+        .call(
+            "POST",
+            "/v1/ai/route",
+            Some(&token),
+            Some(json!({"symbol": "XAUUSD", "timeframe": "M15", "prompt": "How is gold doing?"})),
+        )
         .await;
     assert_eq!(r["action"], "WAIT", "{r}");
     // Nothing asked, or nothing it understands: no market view.
     for said in ["", "hello"] {
         let body = json!({"symbol": "XAUUSD", "timeframe": "M15", "prompt": said});
-        let (_, u) = t.call("POST", "/v1/ai/route", Some(&token), Some(body)).await;
-        assert_eq!((&u["intent"], &u["chart_actions"], &u["bullets"]), (&json!("unclear"), &json!([]), &json!([])), "{u}");
+        let (_, u) = t
+            .call("POST", "/v1/ai/route", Some(&token), Some(body))
+            .await;
+        assert_eq!(
+            (&u["intent"], &u["chart_actions"], &u["bullets"]),
+            (&json!("unclear"), &json!([]), &json!([])),
+            "{u}"
+        );
         assert!(!u["answer"].as_str().unwrap().contains("XAUUSD"), "{u}");
     }
-    assert!(r["answer"].as_str().unwrap().contains("Its last 20 15-minute candles ran from"), "{r}");
+    assert!(
+        r["answer"]
+            .as_str()
+            .unwrap()
+            .contains("Its last 20 15-minute candles ran from"),
+        "{r}"
+    );
     assert_eq!(r["non_decision"]["macro_regime"], Value::Null);
 
     // Bitcoin's own model has no evidence, so even on its own candles nobody is told to buy.
@@ -11517,26 +11570,55 @@ async fn the_ai_route_waits_on_old_prices_a_loss_limit_and_markets_with_no_teste
             json!({"time": now / 3_600_000 * 3_600 - i64::from(299 - i) * 3_600, "open": c - 0.4, "high": c + 1.0, "low": c - 1.0, "close": c, "volume": 50.0})
         })
         .collect();
-    t.hub
-        .public_bars_cache
-        .lock()
-        .unwrap()
-        .insert("BTCUSD:H1:300".into(), (now, serde_json::to_string(&hourly).unwrap()));
-    let asked = json!({"question": "Should I buy bitcoin now?", "symbol": "BTCUSD", "mode": "swing"});
-    let (_, b) = t.call("POST", "/v1/ai/ask", Some(&token), Some(asked)).await;
+    t.hub.public_bars_cache.lock().unwrap().insert(
+        "BTCUSD:H1:300".into(),
+        (now, serde_json::to_string(&hourly).unwrap()),
+    );
+    let asked =
+        json!({"question": "Should I buy bitcoin now?", "symbol": "BTCUSD", "mode": "swing"});
+    let (_, b) = t
+        .call("POST", "/v1/ai/ask", Some(&token), Some(asked))
+        .await;
     assert_eq!(b["answer"]["decision"]["action"], "WAIT", "{b}");
-    assert!(b["answer"]["answer"].as_str().unwrap().contains("MTF ("), "{b}");
-    assert!(b["answer"]["answer"].as_str().unwrap().contains("Buy est"), "{b}");
-    assert!(b["answer"]["answer"].as_str().unwrap().contains("Sell est"), "{b}");
+    assert!(
+        b["answer"]["answer"].as_str().unwrap().contains("MTF ("),
+        "{b}"
+    );
+    assert!(
+        b["answer"]["answer"].as_str().unwrap().contains("Buy est"),
+        "{b}"
+    );
+    assert!(
+        b["answer"]["answer"].as_str().unwrap().contains("Sell est"),
+        "{b}"
+    );
     let (_, m) = t.call("GET", "/v1/ai/models", Some(&token), None).await;
-    assert_eq!((&m["rules"], &m["models"], &m["teachings"]), (&json!([]), &json!([]), &json!([])));
+    assert_eq!(
+        (&m["rules"], &m["models"], &m["teachings"]),
+        (&json!([]), &json!([]), &json!([]))
+    );
     assert!(m["supported_symbols"].as_array().unwrap().len() > 10);
 
     // The public feeds have no weekly candles and sent 15-minute ones in their place.
     let (_, w) = t
-        .call("POST", "/v1/ai/route", Some(&token), Some(json!({"symbol": "XAUUSD", "timeframe": "W1", "prompt": "How is gold doing?"})))
+        .call(
+            "POST",
+            "/v1/ai/route",
+            Some(&token),
+            Some(json!({"symbol": "XAUUSD", "timeframe": "W1", "prompt": "How is gold doing?"})),
+        )
         .await;
-    assert_eq!((&w["action"], &w["bars_used"]), (&json!("WAIT"), &json!(0)), "{w}");
-    assert!(w["answer"].as_str().unwrap().contains("don't have enough weekly price history"), "{w}");
+    assert_eq!(
+        (&w["action"], &w["bars_used"]),
+        (&json!("WAIT"), &json!(0)),
+        "{w}"
+    );
+    assert!(
+        w["answer"]
+            .as_str()
+            .unwrap()
+            .contains("don't have enough weekly price history"),
+        "{w}"
+    );
     assert_eq!(r["non_decision"]["tilt_guard"], Value::Null);
 }

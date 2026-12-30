@@ -96,7 +96,8 @@ impl NexusVolHead {
             out += self.w2[i] * (r * r);
         }
         out += self.engram[vol_engram_slot(x)];
-        out.is_finite().then(|| out.clamp(RATIO.0.ln(), RATIO.1.ln()))
+        out.is_finite()
+            .then(|| out.clamp(RATIO.0.ln(), RATIO.1.ln()))
     }
 }
 

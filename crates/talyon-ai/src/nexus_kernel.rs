@@ -318,11 +318,7 @@ fn silu(x: f64) -> f64 {
 
 #[inline]
 fn softplus(x: f64) -> f64 {
-    if x > 20.0 {
-        x
-    } else {
-        (1.0 + x.exp()).ln()
-    }
+    if x > 20.0 { x } else { (1.0 + x.exp()).ln() }
 }
 
 #[inline]
@@ -555,7 +551,12 @@ impl TemporalEngram {
             && self.tables.len() == heads * self.table_size * d_model
     }
 
-    pub fn lookup(&self, seq: &[[f64; SEQ_BAR_FEATURES]], h_in: &[f64], mem_out: &mut [f64]) -> f64 {
+    pub fn lookup(
+        &self,
+        seq: &[[f64; SEQ_BAR_FEATURES]],
+        h_in: &[f64],
+        mem_out: &mut [f64],
+    ) -> f64 {
         let d = self.embed_dim;
         for v in mem_out.iter_mut() {
             *v = 0.0;
@@ -860,7 +861,8 @@ impl TitansOnlineMemory {
             let row = c * self.feat_dim;
             for j in 0..self.feat_dim {
                 let k_j = x_norm[j] / norm;
-                self.weights[row + j] = (self.weights[row + j] * dec + step * err * k_j).clamp(-2.0, 2.0);
+                self.weights[row + j] =
+                    (self.weights[row + j] * dec + step * err * k_j).clamp(-2.0, 2.0);
             }
         }
         self.updates += 1;
@@ -941,7 +943,10 @@ impl NexusKernel {
             && self.w_out.len() == 3 * d
             && self.b_out.len() == 3
             && self.engram.as_ref().map_or(true, |e| e.is_valid(d))
-            && self.temporal_engram.as_ref().map_or(true, |e| e.is_valid(d))
+            && self
+                .temporal_engram
+                .as_ref()
+                .map_or(true, |e| e.is_valid(d))
             && self.temporal_gdp.as_ref().map_or(true, |g| g.is_valid(d))
             && self.cheby_kan.as_ref().map_or(true, |c| c.is_valid(f, d))
             && self.gbdt.as_ref().map_or(true, |g| g.is_valid(f))
@@ -960,10 +965,7 @@ impl NexusKernel {
             .temporal_engram
             .as_ref()
             .map_or(0, |e| e.tables.len() + e.gate_bias.len());
-        let tgdp_p = self
-            .temporal_gdp
-            .as_ref()
-            .map_or(0, |g| g.param_count());
+        let tgdp_p = self.temporal_gdp.as_ref().map_or(0, |g| g.param_count());
         let kan_p = self.cheby_kan.as_ref().map_or(0, |c| c.param_count());
         let gbdt_p = self.gbdt.as_ref().map_or(0, |g| g.param_count());
         let extra_p: usize = self.extra_members.iter().map(|m| m.param_count()).sum();
@@ -1306,7 +1308,12 @@ impl NexusKernel {
                 } else {
                     (zk_p, vk_p)
                 };
-                (softmax3(scale_t(zk)), vk, self.max_loops, ControlState::DeepRefined)
+                (
+                    softmax3(scale_t(zk)),
+                    vk,
+                    self.max_loops,
+                    ControlState::DeepRefined,
+                )
             };
 
         NexusOutput {
@@ -1514,12 +1521,13 @@ mod tests {
             b_seam: vec![-0.5; d],
             ln_out_g: vec![1.0; d],
             ln_out_b: vec![0.0; d],
-            w_out: vec![0.1, -0.1, 0.05, 0.2, -0.1, 0.1, -0.05, -0.2, 0.0, 0.0, 0.0, 0.0],
+            w_out: vec![
+                0.1, -0.1, 0.05, 0.2, -0.1, 0.1, -0.05, -0.2, 0.0, 0.0, 0.0, 0.0,
+            ],
             b_out: vec![0.2, -0.1, -0.1],
             w_skip: vec![
-                0.6, 0.3, 0.0, 0.2, 0.0, 0.0,
-                -0.6, -0.3, 0.0, -0.2, 0.0, 0.0,
-                0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                0.6, 0.3, 0.0, 0.2, 0.0, 0.0, -0.6, -0.3, 0.0, -0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                0.0, 0.0,
             ],
             b_skip: vec![0.0, 0.0, 0.0],
             w_vol: vec![0.2; d],
@@ -1611,7 +1619,15 @@ mod tests {
         let o = [0.8; 8];
         let mut out = [0.0; 8];
         for _ in 0..500 {
-            gdp.step(&decay, &[&k1, &k2], &[&v1, &v2], &[&b1, &b2], &q, &o, &mut out);
+            gdp.step(
+                &decay,
+                &[&k1, &k2],
+                &[&v1, &v2],
+                &[&b1, &b2],
+                &q,
+                &o,
+                &mut out,
+            );
         }
         assert!(out.iter().all(|v| v.is_finite() && v.abs() < 10.0));
     }
@@ -1619,10 +1635,8 @@ mod tests {
     #[test]
     fn python_pytorch_parity_check_when_exported() {
         let candidates = [
-            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../data/models/markets"),
-            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../build/nexus_models"),
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/models/markets"),
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../build/nexus_models"),
         ];
         for base in candidates {
             let parity_path = base.join("_parity_check.json");
@@ -1641,7 +1655,12 @@ mod tests {
             let eps = pv["expected_probs"].as_array().unwrap();
             let evs = pv["expected_vol"].as_array().unwrap();
             for i in 0..xs.len() {
-                let x: Vec<f64> = xs[i].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+                let x: Vec<f64> = xs[i]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_f64().unwrap())
+                    .collect();
                 let seq_vec: Option<Vec<[f64; SEQ_BAR_FEATURES]>> = seqs.map(|arr| {
                     arr[i]
                         .as_array()
@@ -1657,7 +1676,12 @@ mod tests {
                         })
                         .collect()
                 });
-                let ep: Vec<f64> = eps[i].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+                let ep: Vec<f64> = eps[i]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_f64().unwrap())
+                    .collect();
                 let ev = evs[i].as_f64().unwrap();
                 let out = kernel.predict_elastic_with_seq(&x, seq_vec.as_deref(), None);
                 for c in 0..3 {

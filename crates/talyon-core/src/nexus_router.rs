@@ -365,7 +365,11 @@ pub fn extract_router_features(
     f[7] = ((ctx.hy_credit_spread - 3.8) / 1.5).clamp(-2.0, 4.0);
     f[8] = if ac == AssetClass::Crypto { 1.0 } else { 0.0 };
     f[9] = if ac == AssetClass::Fx { 1.0 } else { 0.0 };
-    f[10] = if ac == AssetClass::IndexFutures { 1.0 } else { 0.0 };
+    f[10] = if ac == AssetClass::IndexFutures {
+        1.0
+    } else {
+        0.0
+    };
     f[11] = if ac == AssetClass::Equity { 1.0 } else { 0.0 };
     f[12] = if native_pass { 1.0 } else { 0.0 };
     f[13] = drift_scale.clamp(0.0, 1.0);
@@ -507,9 +511,10 @@ impl NexusRouterWeights {
     ) -> RoutedDecision {
         let norm_sym = normalize_symbol(symbol);
         let asset_class = classify_asset(&norm_sym);
-        let drift = pool.drift_report.clone().unwrap_or_else(|| {
-            crate::portfolio_risk::LiveDriftGuard::default().evaluate()
-        });
+        let drift = pool
+            .drift_report
+            .clone()
+            .unwrap_or_else(|| crate::portfolio_risk::LiveDriftGuard::default().evaluate());
         let drift_scale = match drift.status {
             DriftStatus::Healthy => 1.0,
             DriftStatus::CautionHalfSize => 0.5,
@@ -535,7 +540,8 @@ impl NexusRouterWeights {
         // S0: Native per-market Nexus v6 specialist
         if let Some(mm) = pool.native_model {
             let g = mm.gate();
-            if let Some((p, _, out)) = mm.predict_bars_with_cross_context(bars, None, Some(&cross)) {
+            if let Some((p, _, out)) = mm.predict_bars_with_cross_context(bars, None, Some(&cross))
+            {
                 let proven = g.pass && drift_scale > 0.0;
                 let effective_pass = proven && mm.fits(bars);
                 evidence[0] = proven;
@@ -560,7 +566,9 @@ impl NexusRouterWeights {
         if let Some(pm) = pool.peer_model {
             let g = pm.gate();
             if g.pass && drift_scale > 0.0 {
-                if let Some((p, _, out)) = pm.predict_bars_with_cross_context(bars, None, Some(&cross)) {
+                if let Some((p, _, out)) =
+                    pm.predict_bars_with_cross_context(bars, None, Some(&cross))
+                {
                     evidence[1] = true;
                     avail[1] = pm.fits(bars);
                     pass_flags[1] = avail[1];
@@ -576,7 +584,9 @@ impl NexusRouterWeights {
         if let Some(fm) = pool.macro_model {
             let g = fm.gate();
             if g.pass && drift_scale > 0.0 {
-                if let Some((p, _, out)) = fm.predict_bars_with_cross_context(bars, None, Some(&cross)) {
+                if let Some((p, _, out)) =
+                    fm.predict_bars_with_cross_context(bars, None, Some(&cross))
+                {
                     avail[2] = true;
                     pass_flags[2] = true;
                     exp_probs[2] = p;
@@ -667,8 +677,16 @@ impl NexusRouterWeights {
             vol_ratio
         };
 
-        let gp = if self.gate_prob > 0.0 { self.gate_prob } else { 0.44 };
-        let gg = if self.gate_gap > 0.0 { self.gate_gap } else { 0.06 };
+        let gp = if self.gate_prob > 0.0 {
+            self.gate_prob
+        } else {
+            0.44
+        };
+        let gg = if self.gate_gap > 0.0 {
+            self.gate_gap
+        } else {
+            0.06
+        };
         let abs_thr = if self.abstain_threshold > 0.0 {
             self.abstain_threshold
         } else {
@@ -692,7 +710,11 @@ impl NexusRouterWeights {
 
         let confidence = fused[0].max(fused[1]);
         let equity = if ctx.equity > 0.0 { ctx.equity } else { 1000.0 };
-        let lot_step = if ctx.lot_step > 0.0 { ctx.lot_step } else { 0.01 };
+        let lot_step = if ctx.lot_step > 0.0 {
+            ctx.lot_step
+        } else {
+            0.01
+        };
         let est_lots = if equity < 100.0 { 0.01 } else { 0.04 };
         let recommended_exit_mode = select_hybrid_exit_mode(equity, est_lots, lot_step, &norm_sym);
 
@@ -797,7 +819,12 @@ mod tests {
         let bars = synth_bars(60, 60000.0, 40.0);
 
         // No specialists loaded -> must WAIT with 100% abstain weight
-        let dec = router.route("BTCUSD", &bars, &RouterContext::default(), &SpecialistPool::default());
+        let dec = router.route(
+            "BTCUSD",
+            &bars,
+            &RouterContext::default(),
+            &SpecialistPool::default(),
+        );
         assert_eq!(dec.action, "WAIT");
         assert!((dec.abstain_weight - 1.0).abs() < 1e-6);
 
@@ -814,24 +841,40 @@ mod tests {
 
     #[test]
     fn a_markets_own_model_votes_only_on_the_candles_it_was_tested_on() {
-        let raw = std::fs::read_to_string(crate::market_models::resolve_models_dir().join("markets/BTCUSD.json")).unwrap();
+        let raw = std::fs::read_to_string(
+            crate::market_models::resolve_models_dir().join("markets/BTCUSD.json"),
+        )
+        .unwrap();
         let mut model: PerMarketModel = serde_json::from_str(&raw).unwrap();
         assert!(model.gate().pass, "bundled research model is active");
         model.evidence = Some(crate::evidence::Evidence::default());
         assert!(!model.gate().pass, "explicit failing evidence blocks model");
         model.evidence = Some(crate::evidence::passing());
-        let pool = SpecialistPool { native_model: Some(&model), ..Default::default() };
+        let pool = SpecialistPool {
+            native_model: Some(&model),
+            ..Default::default()
+        };
         let hourly = synth_bars(120, 60000.0, 40.0);
         let mut quarter = hourly.clone();
         for (i, b) in quarter.iter_mut().enumerate() {
             b.time = 1_700_000_000 + i as i64 * 900;
         }
         let vote = |bars: &[Bar]| {
-            let r = NexusRouterWeights::default().route("BTCUSD", bars, &RouterContext::default(), &pool);
+            let r = NexusRouterWeights::default().route(
+                "BTCUSD",
+                bars,
+                &RouterContext::default(),
+                &pool,
+            );
             (r.specialists[0].available, r.action)
         };
         assert!(vote(&hourly).0);
-        let r = NexusRouterWeights::default().route("BTCUSD", &quarter, &RouterContext::default(), &pool);
+        let r = NexusRouterWeights::default().route(
+            "BTCUSD",
+            &quarter,
+            &RouterContext::default(),
+            &pool,
+        );
         assert!(r.specialists[0].evidence_pass);
         assert_eq!(vote(&quarter), (false, "WAIT".to_string()));
     }
@@ -846,8 +889,16 @@ mod tests {
             ranker_evidence: Some(crate::evidence::Evidence::default()),
             ..Default::default()
         };
-        assert_eq!(router.route("NVDA", &bars, &ctx, &SpecialistPool::default()).action, "WAIT");
-        let ctx = RouterContext { ranker_evidence: Some(crate::evidence::passing()), ..ctx };
+        assert_eq!(
+            router
+                .route("NVDA", &bars, &ctx, &SpecialistPool::default())
+                .action,
+            "WAIT"
+        );
+        let ctx = RouterContext {
+            ranker_evidence: Some(crate::evidence::passing()),
+            ..ctx
+        };
         let dec = router.route("NVDA", &bars, &ctx, &SpecialistPool::default());
         assert_eq!(dec.asset_class, AssetClass::Equity);
         assert_eq!(dec.action, "BUY");

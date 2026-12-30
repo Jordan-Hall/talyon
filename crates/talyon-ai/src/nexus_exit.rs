@@ -93,7 +93,12 @@ pub fn size_for_account(
     lot_step: f64,
     max_risk_cap_pct: f64,
 ) -> MicroAccountSizePlan {
-    if !(equity > 0.0 && target_risk_pct > 0.0 && stop_dollars_per_lot > 0.0 && min_lot > 0.0 && lot_step > 0.0) {
+    if !(equity > 0.0
+        && target_risk_pct > 0.0
+        && stop_dollars_per_lot > 0.0
+        && min_lot > 0.0
+        && lot_step > 0.0)
+    {
         return MicroAccountSizePlan {
             lots: 0.0,
             effective_risk_pct: 0.0,
@@ -374,7 +379,10 @@ impl Default for NexusExitPolicy {
 
 impl NexusExitPolicy {
     /// Build the 12-feature canonical state vector fed to `ContinuationValueNet`.
-    pub fn build_state_features(pos: &OpenPositionState, ai: &NexusOutput) -> [f64; EXIT_STATE_FEATURES] {
+    pub fn build_state_features(
+        pos: &OpenPositionState,
+        ai: &NexusOutput,
+    ) -> [f64; EXIT_STATE_FEATURES] {
         let (p_our, p_opp) = if pos.is_long {
             (ai.probs[0], ai.probs[1])
         } else {
@@ -388,7 +396,11 @@ impl NexusExitPolicy {
         let held_frac = (pos.bars_held as f64 / pos.max_horizon_bars.max(1) as f64).clamp(0.0, 2.0);
         let risk = pos.initial_risk.max(1e-9);
         let spread_r = (pos.current_spread.max(0.0) / risk).clamp(0.0, 1.0);
-        let l2_lean_in_dir = if pos.is_long { pos.l2_lean } else { -pos.l2_lean };
+        let l2_lean_in_dir = if pos.is_long {
+            pos.l2_lean
+        } else {
+            -pos.l2_lean
+        };
         [
             p_our,
             p_opp,

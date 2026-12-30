@@ -47,7 +47,11 @@ pub struct RiskBands {
 
 /// Days since 1970 of the `n`th Sunday of a month.
 fn sunday(year: i64, month: i64, n: i64) -> i64 {
-    let (y, m) = if month <= 2 { (year - 1, month + 9) } else { (year, month - 3) };
+    let (y, m) = if month <= 2 {
+        (year - 1, month + 9)
+    } else {
+        (year, month - 3)
+    };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
     let first = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + (153 * m + 2) / 5 - 719_468;
@@ -62,13 +66,17 @@ fn civil(day: i64) -> (i64, i64) {
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
-    (yoe + era * 400 + i64::from(mp >= 10), doy - (153 * mp + 2) / 5 + 1)
+    (
+        yoe + era * 400 + i64::from(mp >= 10),
+        doy - (153 * mp + 2) / 5 + 1,
+    )
 }
 
 /// The usual broker clock, New York plus seven hours, so that a trading day ends at midnight.
 fn broker(utc: i64) -> i64 {
     let year = civil(utc.div_euclid(DAY)).0;
-    let summer = utc >= sunday(year, 3, 2) * DAY + 7 * 3600 && utc < sunday(year, 11, 1) * DAY + 6 * 3600;
+    let summer =
+        utc >= sunday(year, 3, 2) * DAY + 7 * 3600 && utc < sunday(year, 11, 1) * DAY + 6 * 3600;
     utc + if summer { 3 } else { 2 } * 3600
 }
 
@@ -96,33 +104,61 @@ impl RiskBandModel {
     }
 
     /// Bands for the next `hours` open hours, from closed bars oldest first (`time` is the bar's open, UTC).
-    pub fn bands(&self, class: &str, tf_seconds: i64, hours: i64, bars: &[AiBar]) -> Option<RiskBands> {
-        let cell = self.cells.iter().find(|c| c.tf_seconds == tf_seconds && c.hours == hours && c.class == class)?;
+    pub fn bands(
+        &self,
+        class: &str,
+        tf_seconds: i64,
+        hours: i64,
+        bars: &[AiBar],
+    ) -> Option<RiskBands> {
+        let cell = self
+            .cells
+            .iter()
+            .find(|c| c.tf_seconds == tf_seconds && c.hours == hours && c.class == class)?;
         let bars = &bars[bars.len().checked_sub(BARS)?..];
-        let good = |b: &AiBar| b.low > 0.0 && b.high >= b.low && b.close > 0.0 && b.close.is_finite() && b.high.is_finite() && b.volume >= 0.0;
+        let good = |b: &AiBar| {
+            b.low > 0.0
+                && b.high >= b.low
+                && b.close > 0.0
+                && b.close.is_finite()
+                && b.high.is_finite()
+                && b.volume >= 0.0
+        };
         if !bars.iter().all(good) || bars.windows(2).any(|w| w[1].time <= w[0].time) {
             return None;
         }
         let last = BARS - 1;
         let per_day = (DAY / tf_seconds) as usize;
-        let start: Vec<i64> = bars.iter().map(|b| broker(b.time).div_euclid(tf_seconds) * tf_seconds).collect();
+        let start: Vec<i64> = bars
+            .iter()
+            .map(|b| broker(b.time).div_euclid(tf_seconds) * tf_seconds)
+            .collect();
         // Variance of one bar from its return and its range; 300 bars hold 299 of them.
         let var = |i: usize| {
-            let (r, g) = ((bars[i].close / bars[i - 1].close).ln(), (bars[i].high / bars[i].low).ln());
+            let (r, g) = (
+                (bars[i].close / bars[i - 1].close).ln(),
+                (bars[i].high / bars[i].low).ln(),
+            );
             0.5 * r * r + 0.5 * g * g / (4.0 * std::f64::consts::LN_2)
         };
         let recent = |n: usize| ln(mean((BARS - n..BARS).map(var)));
         let all = ln(mean((1..BARS).map(var)));
         let true_range = |i: usize| {
             let p = bars[i - 1].close;
-            (bars[i].high - bars[i].low).max((bars[i].high - p).abs()).max((bars[i].low - p).abs())
+            (bars[i].high - bars[i].low)
+                .max((bars[i].high - p).abs())
+                .max((bars[i].low - p).abs())
         };
         let atr = mean((BARS - 14..BARS).map(true_range)).max(FLOOR);
         let close = bars[last].close;
         // The same coming hours on earlier days.
         let slot = |i: usize| start[i].rem_euclid(DAY) / tf_seconds;
         let ahead = (hours * 3600 / tf_seconds).max(1).min(DAY / tf_seconds);
-        let same = ln(mean((1..BARS).filter(|&i| (slot(i) - slot(last) - 1).rem_euclid(DAY / tf_seconds) < ahead).map(var)));
+        let same = ln(mean(
+            (1..BARS)
+                .filter(|&i| (slot(i) - slot(last) - 1).rem_euclid(DAY / tf_seconds) < ahead)
+                .map(var),
+        ));
         let ticks = |i: usize| bars[i].volume.ln_1p();
         let day_volume = mean((BARS - per_day..BARS).map(|i| bars[i].volume)).max(1.0);
         let all_volume = mean((0..BARS).map(|i| bars[i].volume)).max(1.0);
@@ -143,9 +179,15 @@ impl RiskBandModel {
         if tf_seconds < 14_400 {
             let shut = |i: usize| {
                 let gap = bars[i].time - bars[i - 1].time - tf_seconds;
-                gap >= 7200 && ((start[i - 1].div_euclid(DAY) + 3).rem_euclid(7) < 4 || start[i] - start[i - 1] < 30 * 3600)
+                gap >= 7200
+                    && ((start[i - 1].div_euclid(DAY) + 3).rem_euclid(7) < 4
+                        || start[i] - start[i - 1] < 30 * 3600)
             };
-            if let Some(i) = (1..BARS).rev().find(|&i| shut(i)).filter(|&i| last - i < 3 * per_day) {
+            if let Some(i) = (1..BARS)
+                .rev()
+                .find(|&i| shut(i))
+                .filter(|&i| last - i < 3 * per_day)
+            {
                 let closed = (start[i - 1] + tf_seconds).rem_euclid(DAY) as f64 / 3600.0;
                 to_close = Some((closed - hour).rem_euclid(24.0));
             }
@@ -179,7 +221,12 @@ impl RiskBandModel {
         let log_size = cell.b + x.iter().zip(&cell.w).map(|(a, b)| a * b).sum::<f64>() + 0.5 * all;
         let size = (close * log_size.exp()).max(0.02 * atr);
         let q = cell.q[usize::from(crosses)];
-        size.is_finite().then(|| RiskBands { half_50: q[0] * size, half_80: q[1] * size, half_95: q[2] * size, crosses_close: crosses })
+        size.is_finite().then(|| RiskBands {
+            half_50: q[0] * size,
+            half_80: q[1] * size,
+            half_95: q[2] * size,
+            crosses_close: crosses,
+        })
     }
 }
 
@@ -198,13 +245,35 @@ mod tests {
 
     #[test]
     fn says_nothing_rather_than_guess() {
-        let cell = RiskCell { tf_seconds: 3600, hours: 4, class: "fx".into(), w: vec![0.0; 45], b: 0.0, q: [[1.0, 2.0, 3.0]; 2] };
-        let m = RiskBandModel { schema: "talyon_risk_bands_v1".into(), crash_note: String::new(), cells: vec![cell] };
-        let bar = |i: i64| AiBar { time: 1_600_000_000 / 3600 * 3600 + i * 3600, open: 1.0, high: 1.01, low: 0.99, close: 1.0, volume: 5.0 };
+        let cell = RiskCell {
+            tf_seconds: 3600,
+            hours: 4,
+            class: "fx".into(),
+            w: vec![0.0; 45],
+            b: 0.0,
+            q: [[1.0, 2.0, 3.0]; 2],
+        };
+        let m = RiskBandModel {
+            schema: "talyon_risk_bands_v1".into(),
+            crash_note: String::new(),
+            cells: vec![cell],
+        };
+        let bar = |i: i64| AiBar {
+            time: 1_600_000_000 / 3600 * 3600 + i * 3600,
+            open: 1.0,
+            high: 1.01,
+            low: 0.99,
+            close: 1.0,
+            volume: 5.0,
+        };
         let mut bars: Vec<AiBar> = (0..300).map(bar).collect();
         let b = m.bands("fx", 3600, 4, &bars).unwrap();
         assert!(b.half_50 < b.half_80 && b.half_80 < b.half_95 && b.half_50 > 0.0);
-        assert!(m.bands("crypto", 3600, 4, &bars).is_none() && m.bands("fx", 86_400, 4, &bars).is_none() && m.bands("fx", 3600, 4, &bars[1..]).is_none());
+        assert!(
+            m.bands("crypto", 3600, 4, &bars).is_none()
+                && m.bands("fx", 86_400, 4, &bars).is_none()
+                && m.bands("fx", 3600, 4, &bars[1..]).is_none()
+        );
         bars[7].low = 0.0;
         assert!(m.bands("fx", 3600, 4, &bars).is_none());
     }

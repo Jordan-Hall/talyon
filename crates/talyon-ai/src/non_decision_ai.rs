@@ -87,7 +87,10 @@ impl CompactMlpModel {
 
 fn softmax(logits: &[f64]) -> Vec<f64> {
     let mx = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let mut ex: Vec<f64> = logits.iter().map(|&v| (v - mx).clamp(-40.0, 0.0).exp()).collect();
+    let mut ex: Vec<f64> = logits
+        .iter()
+        .map(|&v| (v - mx).clamp(-40.0, 0.0).exp())
+        .collect();
     let s: f64 = ex.iter().sum::<f64>().max(1e-12);
     for v in &mut ex {
         *v /= s;
@@ -254,7 +257,10 @@ pub fn evaluate_tilt_guard(
             0.0,
             format!(
                 "High revenge-trading risk ({:.0}%): loss streak {}, lot escalation {:.2}x, DD {:.1}% — 45m cooldown recommended.",
-                p * 100.0, inp.loss_streak, inp.lot_escalation_ratio, inp.daily_dd_pct
+                p * 100.0,
+                inp.loss_streak,
+                inp.lot_escalation_ratio,
+                inp.daily_dd_pct
             ),
         )
     } else if p >= 0.45 {
@@ -307,10 +313,7 @@ pub struct TailRiskOutput {
     pub portfolio_heat_scale: f64,
 }
 
-pub fn evaluate_tail_risk(
-    model: Option<&CompactMlpModel>,
-    inp: &TailRiskInput,
-) -> TailRiskOutput {
+pub fn evaluate_tail_risk(model: Option<&CompactMlpModel>, inp: &TailRiskInput) -> TailRiskOutput {
     let feats = [
         inp.rv5,
         inp.rv20,
@@ -362,10 +365,7 @@ pub struct ExecCostOutput {
     pub probs: [f64; 3],
 }
 
-pub fn evaluate_exec_cost(
-    model: Option<&CompactMlpModel>,
-    inp: &ExecCostInput,
-) -> ExecCostOutput {
+pub fn evaluate_exec_cost(model: Option<&CompactMlpModel>, inp: &ExecCostInput) -> ExecCostOutput {
     let ang = 2.0 * core::f64::consts::PI * (inp.hour_utc.rem_euclid(24.0)) / 24.0;
     let feats = [
         ang.sin(),
@@ -437,8 +437,22 @@ pub fn score_news_pulse(model: Option<&CompactMlpModel>, headline: &str) -> News
     // Contrast-clause weighting (NewsPulse v2): financial headlines often bury guidance cuts,
     // CFO exits, or dilutive offerings AFTER a positive opener ("beats EPS... but slashes outlook").
     let pivot_words = [
-        "but", "however", "yet", "although", "slashes", "slashed", "cuts", "cut",
-        "warns", "warning", "resigns", "resigned", "dilutive", "convertible", "misses", "missed",
+        "but",
+        "however",
+        "yet",
+        "although",
+        "slashes",
+        "slashed",
+        "cuts",
+        "cut",
+        "warns",
+        "warning",
+        "resigns",
+        "resigned",
+        "dilutive",
+        "convertible",
+        "misses",
+        "missed",
     ];
     let mut after_pivot = false;
     let mut v = vec![0.0f64; buckets];

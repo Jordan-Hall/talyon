@@ -281,8 +281,16 @@ impl LearnerMemoryGraph {
             if let Some(idx) = best_idx {
                 let n = &mut self.nodes[idx];
                 let old_total = n.total_weight().max(1e-6);
-                let prev_mean = if ep.side > 0 { n.long_mean_r } else { n.short_mean_r };
-                let prev_side_w = if ep.side > 0 { n.long_weight } else { n.short_weight };
+                let prev_mean = if ep.side > 0 {
+                    n.long_mean_r
+                } else {
+                    n.short_mean_r
+                };
+                let prev_side_w = if ep.side > 0 {
+                    n.long_weight
+                } else {
+                    n.short_weight
+                };
 
                 // Detect sign contradiction (established regime flipped direction).
                 let contradicts = prev_side_w >= 2.0
@@ -303,11 +311,13 @@ impl LearnerMemoryGraph {
                     n.contradiction_score *= 0.85;
                     if ep.side > 0 {
                         let nw = n.long_weight + ep_w;
-                        n.long_mean_r = (n.long_mean_r * n.long_weight + ep.realized_r * ep_w) / nw.max(1e-9);
+                        n.long_mean_r =
+                            (n.long_mean_r * n.long_weight + ep.realized_r * ep_w) / nw.max(1e-9);
                         n.long_weight = nw;
                     } else {
                         let nw = n.short_weight + ep_w;
-                        n.short_mean_r = (n.short_mean_r * n.short_weight + ep.realized_r * ep_w) / nw.max(1e-9);
+                        n.short_mean_r =
+                            (n.short_mean_r * n.short_weight + ep.realized_r * ep_w) / nw.max(1e-9);
                         n.short_weight = nw;
                     }
                 }
@@ -397,11 +407,7 @@ impl LearnerMemoryGraph {
             // Hierarchical graph retrieval (Learner-1 style):
             // strong weight for matching fingerprint clusters, plus softer regime-level graph edge
             // so a broad regime shift is still caught even on novel 8D feature vectors.
-            let sim_w = if sim > 0.25 {
-                0.25 + 0.75 * sim
-            } else {
-                0.25
-            };
+            let sim_w = if sim > 0.25 { 0.25 + 0.75 * sim } else { 0.25 };
             let age = (now_ts - n.last_updated_ts).max(0) as f64;
             let recency = (-ln2 * age / half_life_secs).exp();
             let k = bucket_match * sim_w * recency;
@@ -501,14 +507,26 @@ pub fn dory_learner_refine_mode(
         };
     }
 
-    let buy_bias = if veto_only { mem.buy_bias_r.min(0.0) } else { mem.buy_bias_r };
-    let sell_bias = if veto_only { mem.sell_bias_r.min(0.0) } else { mem.sell_bias_r };
+    let buy_bias = if veto_only {
+        mem.buy_bias_r.min(0.0)
+    } else {
+        mem.buy_bias_r
+    };
+    let sell_bias = if veto_only {
+        mem.sell_bias_r.min(0.0)
+    } else {
+        mem.sell_bias_r
+    };
 
     // Work in centered log-probability space with damped recurrent updates (Dory-style).
     let mut logits = [p[0].ln(), p[1].ln(), p[2].ln()];
     let trust = mem.regime_trust.clamp(0.0, 1.0);
     // When a regime shift is actively detected, do not damp the protective abstain response.
-    let guard_trust = if mem.regime_shift_detected { trust.max(0.70) } else { trust };
+    let guard_trust = if mem.regime_shift_detected {
+        trust.max(0.70)
+    } else {
+        trust
+    };
     let slip_penalty = (mem.expected_slippage_r * 0.65).clamp(0.0, 1.5);
     let shift_penalty = if mem.regime_shift_detected { 0.55 } else { 0.0 };
 
@@ -608,7 +626,10 @@ mod tests {
         assert_eq!(g.dream(base_ts + 6 * 3600), 6);
         assert_eq!(g.nodes.len(), 1);
         let ctx1 = g.retrieve_context("XAUUSD", 2, 1, &f, base_ts + 7 * 3600);
-        assert!(ctx1.buy_bias_r > 0.9, "expected strong positive buy bias: {ctx1:?}");
+        assert!(
+            ctx1.buy_bias_r > 0.9,
+            "expected strong positive buy bias: {ctx1:?}"
+        );
         assert!(!ctx1.regime_shift_detected);
 
         // Regime shift: 4 consecutive stop-outs in the same fingerprint invert the edge!
@@ -630,8 +651,14 @@ mod tests {
         }
         g.dream(base_ts + 15 * 3600);
         let ctx2 = g.retrieve_context("XAUUSD", 2, 1, &f, base_ts + 16 * 3600);
-        assert!(ctx2.buy_bias_r < ctx1.buy_bias_r, "contradiction must pull down stale optimism");
-        assert!(ctx2.regime_shift_detected, "expected regime shift flag after inversion: {ctx2:?}");
+        assert!(
+            ctx2.buy_bias_r < ctx1.buy_bias_r,
+            "contradiction must pull down stale optimism"
+        );
+        assert!(
+            ctx2.regime_shift_detected,
+            "expected regime shift flag after inversion: {ctx2:?}"
+        );
 
         // Far future dream (1 year later) prunes expired node completely.
         g.dream(base_ts + 365 * 86_400);
@@ -656,9 +683,15 @@ mod tests {
         assert!((r1.probs[2] - r2.probs[2]).abs() < 1e-12);
         assert!((r1.probs.iter().sum::<f64>() - 1.0).abs() < 1e-12);
         // Veto-only mode suppresses losing SELL side without over-boosting BUY; bidirectional mode boosts BUY.
-        assert!(r1.probs[1] < base[1], "negative sell memory must attenuate SELL");
+        assert!(
+            r1.probs[1] < base[1],
+            "negative sell memory must attenuate SELL"
+        );
         let r_bi = dory_learner_refine_mode(base, &mem, 4, false);
-        assert!(r_bi.probs[0] > base[0], "bidirectional positive memory bias should reinforce BUY");
+        assert!(
+            r_bi.probs[0] > base[0],
+            "bidirectional positive memory bias should reinforce BUY"
+        );
 
         // Adverse regime shift + high slippage pushes mass into WAIT.
         let bad_mem = MemoryContext {
@@ -670,6 +703,9 @@ mod tests {
             regime_shift_detected: true,
         };
         let r_bad = dory_learner_refine(base, &bad_mem, 4);
-        assert!(r_bad.probs[2] > base[2] + 0.25, "adverse regime must shift heavily to WAIT: {r_bad:?}");
+        assert!(
+            r_bad.probs[2] > base[2] + 0.25,
+            "adverse regime must shift heavily to WAIT: {r_bad:?}"
+        );
     }
 }

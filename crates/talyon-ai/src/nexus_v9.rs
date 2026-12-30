@@ -95,7 +95,8 @@ fn silu_f32(x: f32) -> f32 {
 
 impl NexusV9EdgeModel {
     pub fn from_json_str(raw: &str) -> Result<Self, String> {
-        let m: Self = serde_json::from_str(raw).map_err(|e| format!("invalid nexus v9.2 json: {e}"))?;
+        let m: Self =
+            serde_json::from_str(raw).map_err(|e| format!("invalid nexus v9.2 json: {e}"))?;
         if !m.is_valid() {
             return Err("invalid nexus v9.2 tensor shapes".into());
         }
@@ -394,7 +395,9 @@ pub fn extract_universal_16f<B: OhlcvBar>(
 
     let v1_l = causal_sma(&lr1_sq, 32)[last];
     let v4_l = causal_sma(&lr4_sq, 32)[last];
-    let hurst_vr = ((v4_l + 1e-12) / (4.0 * v1_l + 1e-12)).ln().clamp(-2.5, 2.5);
+    let hurst_vr = ((v4_l + 1e-12) / (4.0 * v1_l + 1e-12))
+        .ln()
+        .clamp(-2.5, 2.5);
 
     let range_atr = ((h[last] - l[last]) / atr14_l - 1.0).clamp(-2.0, 4.0);
     let spr_atr = match real_spread.filter(|s| s.is_finite() && *s >= 0.0) {
@@ -402,9 +405,7 @@ pub fn extract_universal_16f<B: OhlcvBar>(
         None => cost_atr.clamp(0.0, 0.5),
     };
 
-    let clean = |x: f64| -> f32 {
-        if x.is_finite() { x as f32 } else { 0.0 }
-    };
+    let clean = |x: f64| -> f32 { if x.is_finite() { x as f32 } else { 0.0 } };
     let feats = [
         clean(r1),
         clean(r3),
@@ -457,7 +458,11 @@ mod tests {
             assert!(!model.parity_sample_x.is_empty());
 
             // 1. Bit-exact parity against Python/PyTorch exported reference logits
-            for (sx, expected) in model.parity_sample_x.iter().zip(&model.parity_sample_logits) {
+            for (sx, expected) in model
+                .parity_sample_x
+                .iter()
+                .zip(&model.parity_sample_logits)
+            {
                 let mut arr = [0.0f32; NEXUS_V9_FEATURES];
                 arr.copy_from_slice(sx);
                 let got = model.predict_logits(&arr);

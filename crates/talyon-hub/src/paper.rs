@@ -1254,7 +1254,9 @@ pub fn open_position(
         }
         let v = lots_for_risk(per_unit, acct.equity, input.risk_pct, fill, input.sl);
         if v > 100.0 {
-            return Err(format!("That risk works out at {v:.2} lots. The most you can enter is 100 lots."));
+            return Err(format!(
+                "That risk works out at {v:.2} lots. The most you can enter is 100 lots."
+            ));
         }
         if v < 0.01 {
             return Err(
@@ -2163,7 +2165,13 @@ mod tests {
             assert_eq!(place(odd, &live).unwrap_err(), why);
         }
         assert_eq!(sent_size(0.29), Ok(0.29));
-        let risk = |risk_pct: f64, sl: f64| place(json!({"symbol": "EURUSD", "side": "buy", "risk_pct": risk_pct, "sl": sl}), &live).unwrap_err();
+        let risk = |risk_pct: f64, sl: f64| {
+            place(
+                json!({"symbol": "EURUSD", "side": "buy", "risk_pct": risk_pct, "sl": sl}),
+                &live,
+            )
+            .unwrap_err()
+        };
         assert_eq!(risk(10.0, 1.09), "Risk can be from 0.05% to 5% here.");
         assert!(risk(5.0, 1.10019).contains("The most you can enter is 100 lots."));
 

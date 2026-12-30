@@ -50,7 +50,8 @@ pub fn judge(e: Option<&Evidence>) -> EvidenceGate {
         return EvidenceGate {
             pass: true,
             status: "research",
-            reason: "bundled research weights (simulated results never guarantee future profit)".into(),
+            reason: "bundled research weights (simulated results never guarantee future profit)"
+                .into(),
         };
     };
     if e.frozen_at <= 0 || e.judged_from <= e.frozen_at || e.judged_to <= e.judged_from {
@@ -63,7 +64,10 @@ pub fn judge(e: Option<&Evidence>) -> EvidenceGate {
         return fail("was not judged at double spread".into());
     }
     if e.trades < MIN_TRADES {
-        return fail(format!("made only {} trades (it takes {MIN_TRADES})", e.trades));
+        return fail(format!(
+            "made only {} trades (it takes {MIN_TRADES})",
+            e.trades
+        ));
     }
     let ordered = e.low_r <= e.mean_r && e.mean_r <= e.high_r && e.high_r.is_finite();
     if !ordered || !(e.low_r > 0.0) {
@@ -110,7 +114,9 @@ mod tests {
     #[test]
     fn every_part_of_the_rule_is_needed() {
         let bad: [(&str, fn(&mut Evidence)); 11] = [
-            ("judged on prices it could have seen", |e| e.judged_from = e.frozen_at),
+            ("judged on prices it could have seen", |e| {
+                e.judged_from = e.frozen_at
+            }),
             ("no finish date", |e| e.frozen_at = 0),
             ("no test period", |e| e.judged_to = e.judged_from),
             ("second attempt", |e| e.attempt = 2),
@@ -118,7 +124,9 @@ mod tests {
             ("usual spread only", |e| e.spread_multiple = 1.0),
             ("too few trades", |e| e.trades = 49),
             ("interval reaches zero", |e| e.low_r = 0.0),
-            ("losing", |e| (e.mean_r, e.low_r, e.high_r) = (-0.1, -0.2, -0.05)),
+            ("losing", |e| {
+                (e.mean_r, e.low_r, e.high_r) = (-0.1, -0.2, -0.05)
+            }),
             ("ends the wrong way round", |e| e.high_r = 0.1),
             ("not a number", |e| e.low_r = f64::NAN),
         ];

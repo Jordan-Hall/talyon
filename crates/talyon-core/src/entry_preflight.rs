@@ -149,9 +149,18 @@ fn size_words(code: &str, command: &BrokerCommand, snapshot: &AccountSnapshot) -
     };
     let spec = snapshot.specs.get(command.symbol()?)?;
     match code {
-        "invalid_broker_volume" if volume > spec.volume_max => Some(format!("The most you can enter is {} lots.", spec.volume_max)),
-        "invalid_broker_volume" if volume > 0.0 => Some(format!("The least you can enter is {} lots.", spec.volume_min)),
-        "volume_not_on_broker_step" => Some(format!("The size must go up in steps of {} lots.", spec.volume_step)),
+        "invalid_broker_volume" if volume > spec.volume_max => Some(format!(
+            "The most you can enter is {} lots.",
+            spec.volume_max
+        )),
+        "invalid_broker_volume" if volume > 0.0 => Some(format!(
+            "The least you can enter is {} lots.",
+            spec.volume_min
+        )),
+        "volume_not_on_broker_step" => Some(format!(
+            "The size must go up in steps of {} lots.",
+            spec.volume_step
+        )),
         _ => None,
     }
 }
@@ -161,14 +170,43 @@ mod tests {
     use super::*;
     #[test]
     fn a_size_outside_the_range_is_refused_by_every_door_and_said_in_words() {
-        let mut snapshot = AccountSnapshot { equity: 1e9, ..Default::default() };
-        snapshot.specs.insert("XAUUSD".into(), crate::model::SymbolSpec::xauusd());
-        snapshot.quotes.insert("XAUUSD".into(), crate::model::Tick { bid: 3999.8, ask: 4000.0, ..Default::default() });
+        let mut snapshot = AccountSnapshot {
+            equity: 1e9,
+            ..Default::default()
+        };
+        snapshot
+            .specs
+            .insert("XAUUSD".into(), crate::model::SymbolSpec::xauusd());
+        snapshot.quotes.insert(
+            "XAUUSD".into(),
+            crate::model::Tick {
+                bid: 3999.8,
+                ask: 4000.0,
+                ..Default::default()
+            },
+        );
         let at = |volume: f64, sl: f64, waiting: bool| {
             if waiting {
-                BrokerCommand::Pending { symbol: "XAUUSD".into(), kind: crate::model::OrderKind::BuyLimit, volume, price: 3990.0, sl, tp: 0.0, stop_limit: 0.0, expiry: 0, comment: String::new() }
+                BrokerCommand::Pending {
+                    symbol: "XAUUSD".into(),
+                    kind: crate::model::OrderKind::BuyLimit,
+                    volume,
+                    price: 3990.0,
+                    sl,
+                    tp: 0.0,
+                    stop_limit: 0.0,
+                    expiry: 0,
+                    comment: String::new(),
+                }
             } else {
-                BrokerCommand::Market { symbol: "XAUUSD".into(), side: Side::Buy, volume, sl, tp: 0.0, comment: String::new() }
+                BrokerCommand::Market {
+                    symbol: "XAUUSD".into(),
+                    side: Side::Buy,
+                    volume,
+                    sl,
+                    tp: 0.0,
+                    comment: String::new(),
+                }
             }
         };
         for (volume, why) in [
@@ -178,7 +216,11 @@ mod tests {
             (0.015, "The size must go up in steps of 0.01 lots."),
         ] {
             for (sl, waiting) in [(0.0, false), (3980.0, false), (0.0, true), (3980.0, true)] {
-                assert_eq!(entry_risk(&at(volume, sl, waiting), &snapshot, None, true), Err(Refusal::Invalid(why.into())), "{volume} {sl} {waiting}");
+                assert_eq!(
+                    entry_risk(&at(volume, sl, waiting), &snapshot, None, true),
+                    Err(Refusal::Invalid(why.into())),
+                    "{volume} {sl} {waiting}"
+                );
             }
         }
         for volume in [0.0, -1.0, f64::NAN, f64::INFINITY] {

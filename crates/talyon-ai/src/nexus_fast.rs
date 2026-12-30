@@ -55,11 +55,7 @@ fn silu_f32(x: f32) -> f32 {
 
 #[inline(always)]
 fn softplus_f32(x: f32) -> f32 {
-    if x > 20.0 {
-        x
-    } else {
-        (1.0 + x.exp()).ln()
-    }
+    if x > 20.0 { x } else { (1.0 + x.exp()).ln() }
 }
 
 #[inline(always)]
@@ -420,7 +416,11 @@ impl CompiledMember {
             w_out: to_f32(&k.w_out),
             b_out: [k.b_out[0] as f32, k.b_out[1] as f32, k.b_out[2] as f32],
             has_skip,
-            w_skip: if has_skip { to_f32(&k.w_skip) } else { Vec::new() },
+            w_skip: if has_skip {
+                to_f32(&k.w_skip)
+            } else {
+                Vec::new()
+            },
             b_skip: if has_skip {
                 [k.b_skip[0] as f32, k.b_skip[1] as f32, k.b_skip[2] as f32]
             } else {
@@ -540,7 +540,9 @@ impl CompiledMember {
                     }
                     for h in 0..gdp.n_heads {
                         let row = h * dim;
-                        decay[h] = sigmoid_f32(gdp.b_g[h] + dot4_f32(&gdp.w_g[row..row + dim], &sc.gdp_u[..dim]));
+                        decay[h] = sigmoid_f32(
+                            gdp.b_g[h] + dot4_f32(&gdp.w_g[row..row + dim], &sc.gdp_u[..dim]),
+                        );
                         let s_base = h * mat;
                         let g = decay[h];
                         for idx in 0..mat {
@@ -616,7 +618,8 @@ impl CompiledMember {
                 }
                 for i in 0..d {
                     let row = i * dim;
-                    h_out[i] += gdp.seq_scale * dot4_f32(&gdp.w_out[row..row + dim], &sc.gdp_y[..dim]);
+                    h_out[i] +=
+                        gdp.seq_scale * dot4_f32(&gdp.w_out[row..row + dim], &sc.gdp_y[..dim]);
                 }
             }
         }
@@ -628,22 +631,22 @@ impl CompiledMember {
         }
     }
 
-    fn step_loop(
-        &self,
-        h: &[f32],
-        h0: &[f32],
-        k: usize,
-        out: &mut [f32],
-        sc: &mut NexusScratch,
-    ) {
+    fn step_loop(&self, h: &[f32], h0: &[f32], k: usize, out: &mut [f32], sc: &mut NexusScratch) {
         let d = self.d_model;
         let ff = self.ffn_dim;
         let emb_base = k * d;
         for i in 0..d {
             let row = i * d;
-            sc.pre[i] = h[i] + dot4_f32(&self.w_reinject[row..row + d], &h0[..d]) + self.loop_emb[emb_base + i];
+            sc.pre[i] = h[i]
+                + dot4_f32(&self.w_reinject[row..row + d], &h0[..d])
+                + self.loop_emb[emb_base + i];
         }
-        layer_norm_f32(&sc.pre[..d], &self.ln_loop_g, &self.ln_loop_b, &mut sc.u_loop[..d]);
+        layer_norm_f32(
+            &sc.pre[..d],
+            &self.ln_loop_g,
+            &self.ln_loop_b,
+            &mut sc.u_loop[..d],
+        );
         for i in 0..ff {
             let row = i * d;
             let r = (self.b_ff1[i] + dot4_f32(&self.w_ff1[row..row + d], &sc.u_loop[..d])).max(0.0);
@@ -707,11 +710,7 @@ impl CompiledMember {
         (z, pred_vol)
     }
 
-    fn predict_one(
-        &self,
-        has_seq: bool,
-        sc: &mut NexusScratch,
-    ) -> NexusOutput {
+    fn predict_one(&self, has_seq: bool, sc: &mut NexusScratch) -> NexusOutput {
         let f = self.feat_dim;
         let d = self.d_model;
         let use_sym = self.use_sym;
@@ -861,7 +860,11 @@ impl CompiledNexusKernel {
             .unwrap_or(1);
         let max_gdp_state = members
             .iter()
-            .filter_map(|m| m.temporal_gdp.as_ref().map(|g| g.n_heads * g.d_head * g.d_head))
+            .filter_map(|m| {
+                m.temporal_gdp
+                    .as_ref()
+                    .map(|g| g.n_heads * g.d_head * g.d_head)
+            })
             .max()
             .unwrap_or(1);
         Some(Self {
@@ -999,7 +1002,9 @@ mod tests {
                 seeds: vec![131, 257],
                 table_size: 16,
                 embed_dim: d,
-                tables: (0..2 * 16 * d).map(|i| ((i % 9) as f64 - 4.0) * 0.04).collect(),
+                tables: (0..2 * 16 * d)
+                    .map(|i| ((i % 9) as f64 - 4.0) * 0.04)
+                    .collect(),
                 gate_bias: vec![0.1, -0.1],
                 mem_scale: 0.9,
             }),
@@ -1008,7 +1013,9 @@ mod tests {
                 seeds: vec![313, 617],
                 table_size: 16,
                 embed_dim: d,
-                tables: (0..2 * 16 * d).map(|i| ((i % 7) as f64 - 3.0) * 0.05).collect(),
+                tables: (0..2 * 16 * d)
+                    .map(|i| ((i % 7) as f64 - 3.0) * 0.05)
+                    .collect(),
                 gate_bias: vec![-0.2, 0.0],
                 mem_scale: 0.8,
             }),
@@ -1017,17 +1024,27 @@ mod tests {
                 n_heads,
                 d_head,
                 n_householder: 2,
-                w_in: (0..dim * SEQ_BAR_FEATURES).map(|i| ((i % 5) as f64 - 2.0) * 0.08).collect(),
+                w_in: (0..dim * SEQ_BAR_FEATURES)
+                    .map(|i| ((i % 5) as f64 - 2.0) * 0.08)
+                    .collect(),
                 b_in: vec![0.01; dim],
                 w_g: vec![0.04; n_heads * dim],
                 b_g: vec![1.4; n_heads],
-                w_k: (0..2 * dim * dim).map(|i| ((i % 7) as f64 - 3.0) * 0.06).collect(),
-                w_v: (0..2 * dim * dim).map(|i| ((i % 5) as f64 - 2.0) * 0.06).collect(),
+                w_k: (0..2 * dim * dim)
+                    .map(|i| ((i % 7) as f64 - 3.0) * 0.06)
+                    .collect(),
+                w_v: (0..2 * dim * dim)
+                    .map(|i| ((i % 5) as f64 - 2.0) * 0.06)
+                    .collect(),
                 w_b: vec![0.03; 2 * n_heads * dim],
                 b_b: vec![0.1; 2 * n_heads],
-                w_q: (0..dim * dim).map(|i| ((i % 3) as f64 - 1.0) * 0.09).collect(),
+                w_q: (0..dim * dim)
+                    .map(|i| ((i % 3) as f64 - 1.0) * 0.09)
+                    .collect(),
                 w_o: vec![0.12; dim * dim],
-                w_out: (0..d * dim).map(|i| ((i % 5) as f64 - 2.0) * 0.07).collect(),
+                w_out: (0..d * dim)
+                    .map(|i| ((i % 5) as f64 - 2.0) * 0.07)
+                    .collect(),
                 seq_scale: 0.5,
             }),
             cheby_kan: Some(ChebyKanLayer {
@@ -1094,17 +1111,23 @@ mod tests {
         assert!((o64.pred_vol - o32.pred_vol).abs() < 5e-4);
 
         // Verify exact Bid/Ask symmetry holds with ChebyKAN + ObliviousGBDT too!
-        let x_flip: Vec<f64> = x.iter().zip(&kernel.sign_mask).map(|(a, b)| a * b).collect();
+        let x_flip: Vec<f64> = x
+            .iter()
+            .zip(&kernel.sign_mask)
+            .map(|(a, b)| a * b)
+            .collect();
         let seq_flip: Vec<[f64; SEQ_BAR_FEATURES]> = seq
             .iter()
-            .map(|b| [
-                b[0] * SEQ_BAR_SIGN_MASK[0],
-                b[1] * SEQ_BAR_SIGN_MASK[1],
-                b[2] * SEQ_BAR_SIGN_MASK[2],
-                b[3] * SEQ_BAR_SIGN_MASK[3],
-                b[4] * SEQ_BAR_SIGN_MASK[4],
-                b[5] * SEQ_BAR_SIGN_MASK[5],
-            ])
+            .map(|b| {
+                [
+                    b[0] * SEQ_BAR_SIGN_MASK[0],
+                    b[1] * SEQ_BAR_SIGN_MASK[1],
+                    b[2] * SEQ_BAR_SIGN_MASK[2],
+                    b[3] * SEQ_BAR_SIGN_MASK[3],
+                    b[4] * SEQ_BAR_SIGN_MASK[4],
+                    b[5] * SEQ_BAR_SIGN_MASK[5],
+                ]
+            })
             .collect();
         let o32_flip = compiled.predict_fast(&x_flip, Some(&seq_flip), Some(0.05), &mut scratch);
         assert!((o32.probs[0] - o32_flip.probs[1]).abs() < 1e-6);
@@ -1119,7 +1142,10 @@ mod tests {
         let area_xy = levy_area_lead_lag(&dx, &dy);
         let area_yx = levy_area_lead_lag(&dy, &dx);
         assert!(area_xy > 0.3, "expected X leads Y > 0, got {area_xy}");
-        assert!((area_xy + area_yx).abs() < 1e-12, "Levy area must be anti-symmetric");
+        assert!(
+            (area_xy + area_yx).abs() < 1e-12,
+            "Levy area must be anti-symmetric"
+        );
     }
 
     #[test]

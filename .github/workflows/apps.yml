@@ -49,8 +49,14 @@ jobs:
       # A Swift mistake shows here in a minute, not after the whole Rust build.
       - name: Check the Swift code
         run: |
-          swiftc -typecheck -swift-version 6 -parse-as-library -target arm64-apple-macos14.0 \
-            -I crates/talyon-desktop-ffi/include desktop/macos/Sources/*.swift
+          set -o pipefail
+          sdk="$(xcrun --sdk macosx --show-sdk-path)"; out="$(mktemp -d)"
+          flags=(-swift-version 5 -sdk "$sdk" -target arm64-apple-macos14.0)
+          kit=(); while IFS= read -r f; do kit+=("$f"); done < <(find ios/DeskKit ios/GoldDesk/Theme/Tokens.swift -name '*.swift')
+          app=(); while IFS= read -r f; do app+=("$f"); done < <(find desktop/macos/Sources -name '*.swift')
+          while IFS= read -r f; do app+=("$f"); done < <(find ios/GoldDesk -name '*.swift' ! -name Tokens.swift ! -name GoldDeskApp.swift ! -name PushDelegate.swift ! -name ProfileDocumentPicker.swift)
+          xcrun swiftc "${flags[@]}" -emit-module -module-name DeskKit -emit-module-path "$out/DeskKit.swiftmodule" "${kit[@]}"
+          xcrun swiftc "${flags[@]}" -typecheck -parse-as-library -module-name Kedge -I "$out" -I crates/talyon-desktop-ffi/include -I desktop/macos/Support "${app[@]}"
       - run: brew install xcodegen
       - name: Build (universal, signed ad hoc)
         run: bash desktop/macos/scripts/build-macos.sh

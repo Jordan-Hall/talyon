@@ -35,7 +35,8 @@ pub struct Mt5NativeTransport {
     timings: std::sync::Arc<super::timing::OrderTimings>,
     /// Deposits, credits and charges seen in the history, by ticket.
     #[cfg(feature = "mt5-native-transport")]
-    moves: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<i64, crate::model::MoneyMove>>>,
+    moves:
+        std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<i64, crate::model::MoneyMove>>>,
     /// The broker's market depth, read on the history session (never the
     /// session orders go on): see `broker_depth`.
     #[cfg(feature = "mt5-native-transport")]
@@ -491,7 +492,11 @@ impl Transport for Mt5NativeTransport {
                         .advance(c)
                         .map_err(worker::error)?
                         .map(|rows| {
-                            moves.lock().unwrap().extend(mapping::money(&rows, offset).into_iter().map(|m| (m.ticket, m)));
+                            moves.lock().unwrap().extend(
+                                mapping::money(&rows, offset)
+                                    .into_iter()
+                                    .map(|m| (m.ticket, m)),
+                            );
                             mapping::deals(rows, offset)
                         })
                         .transpose()
@@ -508,7 +513,15 @@ impl Transport for Mt5NativeTransport {
     fn money_moves(&self, from: i64) -> Option<Vec<crate::model::MoneyMove>> {
         #[cfg(feature = "mt5-native-transport")]
         {
-            Some(self.moves.lock().unwrap().values().filter(|m| m.time >= from).cloned().collect())
+            Some(
+                self.moves
+                    .lock()
+                    .unwrap()
+                    .values()
+                    .filter(|m| m.time >= from)
+                    .cloned()
+                    .collect(),
+            )
         }
         #[cfg(not(feature = "mt5-native-transport"))]
         {

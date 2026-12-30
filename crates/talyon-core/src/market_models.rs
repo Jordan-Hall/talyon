@@ -9,9 +9,9 @@
 //! - Discipline sits at the core of every decision: mandatory SL/TP, spread guard,
 //!   daily-loss limit, consecutive-loss circuit breaker, and minimum R:R verification.
 
+use crate::evidence::EvidenceGate;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::file_cache::FileCache;
-use crate::evidence::EvidenceGate;
 use crate::model::Bar;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::trade_model::TradeModel;
@@ -772,7 +772,11 @@ pub fn extract_mtf_v6_features(
         let off = sn - w;
         for t in 0..w {
             sym_r[t] = seq24[off + t][0];
-            let prev_lv = if off + t > 0 { seq24[off + t - 1][5] } else { seq24[off + t][5] };
+            let prev_lv = if off + t > 0 {
+                seq24[off + t - 1][5]
+            } else {
+                seq24[off + t][5]
+            };
             d_lvol[t] = seq24[off + t][5] - prev_lv;
         }
         let s4 = w.saturating_sub(4);
@@ -827,8 +831,20 @@ pub fn extract_mtf_v6_features(
         0.0
     };
 
-    let vix_z = cross.map_or(0.0, |c| if c.vix_z_lag1.is_finite() { c.vix_z_lag1.clamp(-4.0, 5.0) } else { 0.0 });
-    let tnx_r5 = cross.map_or(0.0, |c| if c.tnx_ret5_lag1.is_finite() { c.tnx_ret5_lag1.clamp(-4.0, 4.0) } else { 0.0 });
+    let vix_z = cross.map_or(0.0, |c| {
+        if c.vix_z_lag1.is_finite() {
+            c.vix_z_lag1.clamp(-4.0, 5.0)
+        } else {
+            0.0
+        }
+    });
+    let tnx_r5 = cross.map_or(0.0, |c| {
+        if c.tnx_ret5_lag1.is_finite() {
+            c.tnx_ret5_lag1.clamp(-4.0, 4.0)
+        } else {
+            0.0
+        }
+    });
 
     let mut out = [0.0; MTF_V6_FEATURES];
     out[..MTF_FEATURES].copy_from_slice(&base38);
@@ -856,7 +872,11 @@ impl PerMarketModel {
         bars: &[Bar],
         tick: Option<TickSnapshot>,
         cross: Option<&CrossAssetContext<'_>>,
-    ) -> Option<([f64; 3], Vec<FeatureDriver>, crate::nexus_kernel::NexusOutput)> {
+    ) -> Option<(
+        [f64; 3],
+        Vec<FeatureDriver>,
+        crate::nexus_kernel::NexusOutput,
+    )> {
         let fdim = self.mean.len();
         if fdim == MTF_V6_FEATURES {
             let (raw50, scale_base) =
@@ -891,7 +911,11 @@ impl PerMarketModel {
         raw_feats: &[f64],
         seq: Option<&[[f64; crate::nexus_kernel::SEQ_BAR_FEATURES]]>,
         spread_in_scale: Option<f64>,
-    ) -> ([f64; 3], Vec<FeatureDriver>, crate::nexus_kernel::NexusOutput) {
+    ) -> (
+        [f64; 3],
+        Vec<FeatureDriver>,
+        crate::nexus_kernel::NexusOutput,
+    ) {
         let f = self.mean.len();
         let neutral = crate::nexus_kernel::NexusOutput {
             probs: [1.0 / 3.0; 3],
@@ -917,7 +941,11 @@ impl PerMarketModel {
             }
         };
 
-        if let Some(nexus) = self.nexus.as_ref().filter(|n| n.is_valid() && n.feat_dim == f) {
+        if let Some(nexus) = self
+            .nexus
+            .as_ref()
+            .filter(|n| n.is_valid() && n.feat_dim == f)
+        {
             let out = if let Some(ck) = crate::nexus_fast::CompiledNexusKernel::compile(nexus) {
                 let mut sc = ck.new_scratch();
                 ck.predict_fast(&x, seq, spread_in_scale, &mut sc)
@@ -1219,7 +1247,8 @@ fn describe_feature(name: &str, v: f64) -> String {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn candidate_models_dirs() -> Vec<std::path::PathBuf> {
     let mut dirs = Vec::with_capacity(6);
-    if let Ok(dir) = std::env::var("TALYON_MODELS_DIR").or_else(|_| std::env::var("GD_MODELS_DIR")) {
+    if let Ok(dir) = std::env::var("TALYON_MODELS_DIR").or_else(|_| std::env::var("GD_MODELS_DIR"))
+    {
         let trimmed = dir.trim();
         if !trimmed.is_empty() {
             dirs.push(std::path::PathBuf::from(trimmed));
@@ -1246,7 +1275,8 @@ pub fn candidate_models_dirs() -> Vec<std::path::PathBuf> {
 /// exists on disk.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn resolve_models_dir() -> std::path::PathBuf {
-    if let Ok(dir) = std::env::var("TALYON_MODELS_DIR").or_else(|_| std::env::var("GD_MODELS_DIR")) {
+    if let Ok(dir) = std::env::var("TALYON_MODELS_DIR").or_else(|_| std::env::var("GD_MODELS_DIR"))
+    {
         let trimmed = dir.trim();
         if !trimmed.is_empty() {
             return std::path::PathBuf::from(trimmed);
@@ -1329,9 +1359,9 @@ pub fn proven_rules(models_dir: &Path) -> Vec<DiscoveredRule> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn still_in_use(models_dir: &Path, symbol: &str, made_by: &str, rule: &str) -> bool {
     if made_by == "rule" {
-        return proven_rules(models_dir)
-            .iter()
-            .any(|r| normalize_symbol(&r.symbol) == symbol && rule.ends_with(r.rule_text.as_str()));
+        return proven_rules(models_dir).iter().any(|r| {
+            normalize_symbol(&r.symbol) == symbol && rule.ends_with(r.rule_text.as_str())
+        });
     }
     load_per_market_model(models_dir, symbol)
         .is_some_and(|m| m.gate().pass && made_by == format!("{}:{}", m.symbol, m.model_name))
@@ -1345,7 +1375,9 @@ pub fn list_model_catalogue(models_dir: &Path) -> Vec<ModelCatalogueEntry> {
         let p = models_dir.join(format!("{global}.json"));
         if let Ok(raw) = std::fs::read_to_string(&p) {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
-                let evidence = v.get("evidence").and_then(|e| serde_json::from_value(e.clone()).ok());
+                let evidence = v
+                    .get("evidence")
+                    .and_then(|e| serde_json::from_value(e.clone()).ok());
                 let gate = crate::evidence::judge(evidence.as_ref());
                 if !gate.pass {
                     continue;
@@ -1868,7 +1900,10 @@ pub fn decide_trade(
             timeframe_summary: HashMap::new(),
             top_drivers: Vec::new(),
             discipline: audit,
-            explanation: format!("I don't have enough price history for {} to describe it.", normalize_symbol(symbol)),
+            explanation: format!(
+                "I don't have enough price history for {} to describe it.",
+                normalize_symbol(symbol)
+            ),
             hold_minutes: 0,
         };
     };
@@ -2055,8 +2090,11 @@ pub fn decide_trade(
 
     // With nothing to call there is no trade, so no entry plan, stop or target is made up.
     let no_call = model_used == "none" && matched_rule_text.is_none();
-    let (stop_loss, take_profit, risk_dist, rr) =
-        if no_call { (0.0, 0.0, 0.0, 0.0) } else { (stop_loss, take_profit, risk_dist, rr) };
+    let (stop_loss, take_profit, risk_dist, rr) = if no_call {
+        (0.0, 0.0, 0.0, 0.0)
+    } else {
+        (stop_loss, take_profit, risk_dist, rr)
+    };
     let mut discipline = discipline;
     if no_call {
         // Only the person's own limits are worth telling.
@@ -2145,7 +2183,11 @@ pub fn decide_trade(
         take_profit,
         risk_distance: risk_dist,
         rr: (rr * 100.0).round() / 100.0,
-        spread_r: if no_call { 0.0 } else { (spread_r * 1000.0).round() / 1000.0 },
+        spread_r: if no_call {
+            0.0
+        } else {
+            (spread_r * 1000.0).round() / 1000.0
+        },
         recommended_risk_pct: discipline_cfg.risk_per_trade_pct,
         exit_plan: (!no_call).then_some(exit_plan),
         timeframe_summary: tf_summary,
@@ -2327,7 +2369,14 @@ mod tests {
         let rule = a_rule(Some(crate::evidence::passing()));
         let file = serde_json::json!({"schema": "t", "verified_rules": [rule]});
         std::fs::write(dir.join("markets/discovered_rules.json"), file.to_string()).unwrap();
-        let d = decide_trade(&dir, "TESTUSD", "auto", &synth_bars(240), None, &DisciplineConfig::default());
+        let d = decide_trade(
+            &dir,
+            "TESTUSD",
+            "auto",
+            &synth_bars(240),
+            None,
+            &DisciplineConfig::default(),
+        );
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(d.matched_rule.is_some());
         assert_eq!(d.confidence, 0.40);
@@ -2367,24 +2416,44 @@ mod tests {
     fn a_rule_is_switched_on_by_its_file_and_only_on_its_own_candles() {
         let root = std::env::temp_dir().join(format!("talyon-rule-on-{}", std::process::id()));
         let (without, with) = (root.join("without"), root.join("with"));
-        for (dir, evidence) in [(&without, Some(crate::evidence::Evidence::default())), (&with, Some(crate::evidence::passing()))] {
+        for (dir, evidence) in [
+            (&without, Some(crate::evidence::Evidence::default())),
+            (&with, Some(crate::evidence::passing())),
+        ] {
             std::fs::create_dir_all(dir.join("markets")).unwrap();
             let file = serde_json::json!({"schema": "t", "verified_rules": [a_rule(evidence)]});
             std::fs::write(dir.join("markets/discovered_rules.json"), file.to_string()).unwrap();
         }
         let mut bars = synth_bars(240);
         let call = |dir: &Path, bars: &[Bar]| {
-            decide_trade(dir, "TESTUSD", "auto", bars, None, &DisciplineConfig::default())
+            decide_trade(
+                dir,
+                "TESTUSD",
+                "auto",
+                bars,
+                None,
+                &DisciplineConfig::default(),
+            )
         };
         // Its old figures, however good, count for nothing.
         let off = call(&without, &bars);
         assert_eq!((off.action.as_str(), off.matched_rule), ("WAIT", None));
         assert!(proven_rules(&without).is_empty());
-        assert!(!still_in_use(&without, "TESTUSD", "rule", "x: IF spread_z > -9"));
+        assert!(!still_in_use(
+            &without,
+            "TESTUSD",
+            "rule",
+            "x: IF spread_z > -9"
+        ));
         let on = call(&with, &bars);
         assert_eq!(on.raw_signal, "BUY");
         assert_eq!(proven_rules(&with).len(), 1);
-        assert!(still_in_use(&with, "TESTUSD", "rule", "x: IF spread_z > -9"));
+        assert!(still_in_use(
+            &with,
+            "TESTUSD",
+            "rule",
+            "x: IF spread_z > -9"
+        ));
         for (i, b) in bars.iter_mut().enumerate() {
             b.time = 1_750_000_000 + i as i64 * 3_600;
         }
@@ -2467,13 +2536,20 @@ mod tests {
         write_model(&tmp, "USDCAD", true);
         let cfg = DisciplineConfig::default();
         let mut bars = synth_bars(240);
-        assert_eq!(decide_trade(&tmp, "USDCAD", "auto", &bars, None, &cfg).raw_signal, "BUY");
+        assert_eq!(
+            decide_trade(&tmp, "USDCAD", "auto", &bars, None, &cfg).raw_signal,
+            "BUY"
+        );
         for (i, b) in bars.iter_mut().enumerate() {
             b.time = 1_750_000_000 + i as i64 * 300;
         }
         let d = decide_trade(&tmp, "USDCAD", "scalp", &bars, None, &cfg);
         assert_eq!(d.raw_signal, "WAIT");
-        assert!(d.explanation.contains("20-candle average"), "{}", d.explanation);
+        assert!(
+            d.explanation.contains("20-candle average"),
+            "{}",
+            d.explanation
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -2539,13 +2615,27 @@ mod tests {
             })
             .to_string()
         };
-        std::fs::write(tmp.join("swing.json"), global(Some(crate::evidence::passing()))).unwrap();
+        std::fs::write(
+            tmp.join("swing.json"),
+            global(Some(crate::evidence::passing())),
+        )
+        .unwrap();
         let d = decide_trade(&tmp, "AUDUSD", "auto", &bars, None, &cfg);
-        assert_eq!((d.model_used.as_str(), d.raw_signal.as_str()), ("global:swing", "BUY"));
+        assert_eq!(
+            (d.model_used.as_str(), d.raw_signal.as_str()),
+            ("global:swing", "BUY")
+        );
         // Explicit failing evidence blocks the scalp model even if its holdout looks good.
-        std::fs::write(tmp.join("scalp.json"), global(Some(crate::evidence::Evidence::default()))).unwrap();
+        std::fs::write(
+            tmp.join("scalp.json"),
+            global(Some(crate::evidence::Evidence::default())),
+        )
+        .unwrap();
         let d = decide_trade(&tmp, "AUDUSD", "scalp", &bars, None, &cfg);
-        assert_eq!((d.model_used.as_str(), d.raw_signal.as_str()), ("none", "WAIT"));
+        assert_eq!(
+            (d.model_used.as_str(), d.raw_signal.as_str()),
+            ("none", "WAIT")
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -2665,6 +2755,10 @@ mod tests {
         assert!(p_ok[0] > p_ok[1] && p_ok[0] > 0.5, "buy prob {:?}", p_ok);
         assert!(!drivers.is_empty());
         let (p_blocked, _) = mm.predict_features_with_spread(&feats, Some(5.0));
-        assert!(p_blocked[2] > 0.65, "vol-spread gate should block to flat: {:?}", p_blocked);
+        assert!(
+            p_blocked[2] > 0.65,
+            "vol-spread gate should block to flat: {:?}",
+            p_blocked
+        );
     }
 }

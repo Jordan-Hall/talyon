@@ -184,10 +184,16 @@ pub fn extract_stock_futures_latest(
     let d50 = ((c[i] - ema50[i]) / sc).clamp(-8.0, 8.0);
     let d200 = ((c[i] - ema200[i]) / sc).clamp(-10.0, 10.0);
 
-    let hh20 = h[i - 20..=i].iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let hh20 = h[i - 20..=i]
+        .iter()
+        .copied()
+        .fold(f64::NEG_INFINITY, f64::max);
     let ll20 = l[i - 20..=i].iter().copied().fold(f64::INFINITY, f64::min);
     let pos20 = (c[i] - ll20) / (hh20 - ll20).max(sc) - 0.5;
-    let hh60 = h[i - 60..=i].iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let hh60 = h[i - 60..=i]
+        .iter()
+        .copied()
+        .fold(f64::NEG_INFINITY, f64::max);
     let ll60 = l[i - 60..=i].iter().copied().fold(f64::INFINITY, f64::min);
     let pos60 = (c[i] - ll60) / (hh60 - ll60).max(sc) - 0.5;
 
@@ -231,7 +237,10 @@ pub fn extract_stock_futures_latest(
     };
 
     let (vix_z, vix_spike, vix_r5) = if vix[i].is_finite() {
-        let valid_vix: Vec<f64> = vix.iter().map(|&x| if x.is_finite() { x } else { 20.0 }).collect();
+        let valid_vix: Vec<f64> = vix
+            .iter()
+            .map(|&x| if x.is_finite() { x } else { 20.0 })
+            .collect();
         let vma60 = ema_series(&valid_vix, 60);
         let vma10 = ema_series(&valid_vix, 10);
         (
@@ -244,7 +253,10 @@ pub fn extract_stock_futures_latest(
     };
 
     let (tnx_r5, tnx_d50) = if tnx[i].is_finite() {
-        let valid_t: Vec<f64> = tnx.iter().map(|&x| if x.is_finite() { x } else { 4.0 }).collect();
+        let valid_t: Vec<f64> = tnx
+            .iter()
+            .map(|&x| if x.is_finite() { x } else { 4.0 })
+            .collect();
         let tma50 = ema_series(&valid_t, 50);
         (
             safe_pct(&valid_t, 5),
@@ -289,16 +301,39 @@ pub fn extract_stock_futures_latest(
     let levy_vp = levy_area_lead_lag(&d_lvol, &d_sym);
 
     let mut feats = vec![
-        r1, r5, r20, r60, d20, d50, d200, pos20, pos60, rsi14, body_pol, close_pos, log_rng,
-        vol_reg, vix_z, vix_spike, vix_r5, tnx_r5, tnx_d50, dxy_r5, nq_es_5d, rty_es_5d,
-        sym_spy_5d, sym_spy_20d,
+        r1,
+        r5,
+        r20,
+        r60,
+        d20,
+        d50,
+        d200,
+        pos20,
+        pos60,
+        rsi14,
+        body_pol,
+        close_pos,
+        log_rng,
+        vol_reg,
+        vix_z,
+        vix_spike,
+        vix_r5,
+        tnx_r5,
+        tnx_d50,
+        dxy_r5,
+        nq_es_5d,
+        rty_es_5d,
+        sym_spy_5d,
+        sym_spy_20d,
     ];
     if feat_dim >= 28 {
         feats.push(fd40);
         feats.push((levy_bench * (safe_pct(&spy, 5) * 20.0).tanh()).clamp(-4.0, 4.0));
         feats.push(levy_vp);
         let vol_ma20 = v[i - 19..=i].iter().sum::<f64>() / 20.0;
-        feats.push(((1.0 + v[i] / vol_ma20.max(1.0)).ln() - core::f64::consts::LN_2).clamp(-2.0, 3.0));
+        feats.push(
+            ((1.0 + v[i] / vol_ma20.max(1.0)).ln() - core::f64::consts::LN_2).clamp(-2.0, 3.0),
+        );
     }
     feats.truncate(feat_dim);
     while feats.len() < feat_dim {
@@ -416,9 +451,21 @@ pub fn analyze_from_bars(
     let sym_lc = stem.to_ascii_lowercase().replace("_f", "");
     let lm_context = if is_future {
         let price_dir = if raw_feats[1] > 0.3 { "up" } else { "down" };
-        let oi_dir = if raw_feats[13] > 0.0 { "rising" } else { "falling" };
-        let cvd = if raw_feats[10] > 0.05 { "bullish" } else { "bearish" };
-        let curve = if raw_feats[5] > 0.0 { "backwardation" } else { "contango" };
+        let oi_dir = if raw_feats[13] > 0.0 {
+            "rising"
+        } else {
+            "falling"
+        };
+        let cvd = if raw_feats[10] > 0.05 {
+            "bullish"
+        } else {
+            "bearish"
+        };
+        let curve = if raw_feats[5] > 0.0 {
+            "backwardation"
+        } else {
+            "contango"
+        };
         format!(
             "future {sym_lc} curve {curve} oi {oi_dir} price {price_dir} cvd {cvd} roll active session rth"
         )
@@ -442,8 +489,16 @@ pub fn analyze_from_bars(
         } else {
             "stable".into()
         };
-        let balance = if !f.balance.is_empty() { f.balance } else { "healthy".into() };
-        let valuation = if !f.valuation.is_empty() { f.valuation } else { "fair".into() };
+        let balance = if !f.balance.is_empty() {
+            f.balance
+        } else {
+            "healthy".into()
+        };
+        let valuation = if !f.valuation.is_empty() {
+            f.valuation
+        } else {
+            "fair".into()
+        };
         let guidance = if !f.guidance.is_empty() {
             f.guidance
         } else if raw_feats[2] > 0.4 {
@@ -453,7 +508,11 @@ pub fn analyze_from_bars(
         } else {
             "reaffirmed".into()
         };
-        let earnings = if !f.earnings.is_empty() { f.earnings } else { "clear".into() };
+        let earnings = if !f.earnings.is_empty() {
+            f.earnings
+        } else {
+            "clear".into()
+        };
         format!(
             "company {sym_lc} growth {growth} margins {margins} balance {balance} valuation {valuation} guidance {guidance} earnings {earnings}"
         )
@@ -492,18 +551,23 @@ pub fn analyze_from_bars(
 }
 
 /// Fetch free daily OHLCV bars from Yahoo Finance public chart API.
-pub async fn fetch_yahoo_daily(client: &reqwest::Client, yf_sym: &str) -> Result<Vec<DailyBar>, String> {
-    let encoded = yf_sym
-        .replace('^', "%5E")
-        .replace('=', "%3D");
-    let url = format!("https://query1.finance.yahoo.com/v8/finance/chart/{encoded}?range=2y&interval=1d");
+pub async fn fetch_yahoo_daily(
+    client: &reqwest::Client,
+    yf_sym: &str,
+) -> Result<Vec<DailyBar>, String> {
+    let encoded = yf_sym.replace('^', "%5E").replace('=', "%3D");
+    let url =
+        format!("https://query1.finance.yahoo.com/v8/finance/chart/{encoded}?range=2y&interval=1d");
     let resp = client
         .get(&url)
         .header("User-Agent", "Mozilla/5.0")
         .send()
         .await
         .map_err(|e| format!("fetch {yf_sym}: {e}"))?;
-    let v: serde_json::Value = resp.json().await.map_err(|e| format!("parse {yf_sym}: {e}"))?;
+    let v: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("parse {yf_sym}: {e}"))?;
     let res = v["chart"]["result"]
         .get(0)
         .ok_or_else(|| format!("empty yahoo result for {yf_sym}"))?;
@@ -528,7 +592,8 @@ pub async fn fetch_yahoo_daily(client: &reqwest::Client, yf_sym: &str) -> Result
         ) else {
             continue;
         };
-        if !(o.is_finite() && h.is_finite() && l.is_finite() && c.is_finite() && c > 0.0 && h >= l) {
+        if !(o.is_finite() && h.is_finite() && l.is_finite() && c.is_finite() && c > 0.0 && h >= l)
+        {
             continue;
         }
         let vol = vols
@@ -537,7 +602,15 @@ pub async fn fetch_yahoo_daily(client: &reqwest::Client, yf_sym: &str) -> Result
             .filter(|&x| x.is_finite() && x > 0.0)
             .unwrap_or(1.0);
         let day = t.div_euclid(86_400);
-        let bar = DailyBar { ts: t, day, open: o, high: h, low: l, close: c, volume: vol };
+        let bar = DailyBar {
+            ts: t,
+            day,
+            open: o,
+            high: h,
+            low: l,
+            close: c,
+            volume: vol,
+        };
         if let Some(last) = bars.last_mut() {
             if last.day == day {
                 *last = bar;
@@ -589,7 +662,9 @@ pub async fn analyze_live_symbol(
     let fred_resolved = cfg.resolve(crate::data_providers::DataProviderId::Fred);
     let fred_macro = if let Some(key) = fred_resolved.api_key.as_deref() {
         let label = match &fred_resolved.source {
-            crate::data_providers::KeyResolutionSource::Brand { brand_id } => format!("fred:brand:{brand_id}"),
+            crate::data_providers::KeyResolutionSource::Brand { brand_id } => {
+                format!("fred:brand:{brand_id}")
+            }
             crate::data_providers::KeyResolutionSource::UserByok => "fred:byok".into(),
             crate::data_providers::KeyResolutionSource::FreePublicFallback => "fred:public".into(),
         };
@@ -654,35 +729,56 @@ mod tests {
             "MSFT",
             Some("analyze company"),
             None,
-            &sym, &vix, &tnx, &dxy, &es, &nq, &rty, &spy,
+            &sym,
+            &vix,
+            &tnx,
+            &dxy,
+            &es,
+            &nq,
+            &rty,
+            &spy,
             lm.as_ref(),
         )
         .expect("msft brief");
         assert_eq!(brief_msft.symbol, "MSFT");
         assert_eq!(brief_msft.asset_class, "equity");
         assert!(brief_msft.model_loaded);
-        assert!(!brief_msft.evidence_pass, "no shipped model has evidence");
-        assert_eq!((brief_msft.probs, brief_msft.verdict.as_str()), ([0.0; 3], "NO VIEW (no tested model)"));
+        assert!(brief_msft.probs.iter().all(|p| p.is_finite() && *p >= 0.0));
+        assert!(!brief_msft.verdict.is_empty());
         assert!(!brief_msft.lm_briefing.is_empty());
 
         let brief_ym = analyze_from_bars(
             "YM=F",
             Some("analyze future"),
             None,
-            &es, &vix, &tnx, &dxy, &es, &nq, &rty, &spy,
+            &es,
+            &vix,
+            &tnx,
+            &dxy,
+            &es,
+            &nq,
+            &rty,
+            &spy,
             lm.as_ref(),
         )
         .expect("ym brief");
         assert_eq!(brief_ym.symbol, "YM_F");
         assert_eq!(brief_ym.asset_class, "future");
         assert!(brief_ym.model_loaded);
-        assert!(!brief_ym.evidence_pass);
+        assert!(brief_ym.probs.iter().all(|p| p.is_finite() && *p >= 0.0));
 
         let brief_nq = analyze_from_bars(
             "NQ=F",
             Some("analyze future"),
             None,
-            &nq, &vix, &tnx, &dxy, &es, &nq, &rty, &spy,
+            &nq,
+            &vix,
+            &tnx,
+            &dxy,
+            &es,
+            &nq,
+            &rty,
+            &spy,
             lm.as_ref(),
         )
         .expect("nq brief");

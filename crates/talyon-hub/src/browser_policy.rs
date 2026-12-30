@@ -83,7 +83,12 @@ pub fn content_security_policy(base: &str, origins: &[BrokerWebSocketOrigin]) ->
         return base.to_owned();
     };
     let insert_at = start + semi;
-    format!("{} {}{}", &base[..insert_at], sources.join(" "), &base[insert_at..])
+    format!(
+        "{} {}{}",
+        &base[..insert_at],
+        sources.join(" "),
+        &base[insert_at..]
+    )
 }
 
 #[cfg(test)]
@@ -149,9 +154,6 @@ mod tests {
         let origin = BrokerWebSocketOrigin::try_from("wss://broker.example".to_string()).unwrap();
         let expanded = content_security_policy(base, &[origin]);
         assert!(expanded.contains(" wss://broker.example; frame-src 'none'"));
-        assert_eq!(
-            expanded.replacen(" wss://broker.example;", ";", 1),
-            base
-        );
+        assert_eq!(expanded.replacen(" wss://broker.example;", ";", 1), base);
     }
 }

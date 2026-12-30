@@ -533,7 +533,10 @@ impl Ledger {
 
     /// How this mutation ended, for the account in use: its status, the broker's answer, and what was said when it did not
     /// go through. None: it was never begun.
-    pub fn mutation_outcome(&self, id: &str) -> Result<Option<(String, Option<BrokerResult>, Option<String>)>> {
+    pub fn mutation_outcome(
+        &self,
+        id: &str,
+    ) -> Result<Option<(String, Option<BrokerResult>, Option<String>)>> {
         let row: Option<(String, Option<String>, Option<String>)> = self
             .lock()
             .query_row(
@@ -542,7 +545,13 @@ impl Ledger {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        Ok(row.map(|(status, result, error)| (status, result.and_then(|raw| serde_json::from_str(&raw).ok()), error)))
+        Ok(row.map(|(status, result, error)| {
+            (
+                status,
+                result.and_then(|raw| serde_json::from_str(&raw).ok()),
+                error,
+            )
+        }))
     }
 
     pub fn mutation_status(&self, id: &str) -> Result<Option<String>> {

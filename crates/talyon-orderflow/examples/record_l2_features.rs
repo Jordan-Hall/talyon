@@ -68,8 +68,12 @@ fn main() {
                             L2HftAction::LeanShort => action_counts[3] += 1,
                         }
                         if let Some(w) = writer.as_mut() {
-                            write!(w, "{},{:.2},{}", snap.at_ms, snap.mid_price, snap.engram_token)
-                                .unwrap();
+                            write!(
+                                w,
+                                "{},{:.2},{}",
+                                snap.at_ms, snap.mid_price, snap.engram_token
+                            )
+                            .unwrap();
                             for f in snap.features {
                                 write!(w, ",{f:.6}").unwrap();
                             }

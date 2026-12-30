@@ -90,11 +90,22 @@ impl SymbolTerms {
         if !lots.is_finite() || lots <= 0.0 {
             Some("Enter a size in lots.".into())
         } else if lots > self.volume_max + 1e-9 {
-            Some(format!("The most you can enter is {} lots.", self.volume_max))
+            Some(format!(
+                "The most you can enter is {} lots.",
+                self.volume_max
+            ))
         } else if lots < self.volume_min - 1e-9 {
-            Some(format!("The least you can enter is {} lots.", self.volume_min))
-        } else if self.volume_step > 0.0 && (lots / self.volume_step - (lots / self.volume_step).round()).abs() > 1e-6 {
-            Some(format!("The size must go up in steps of {} lots.", self.volume_step))
+            Some(format!(
+                "The least you can enter is {} lots.",
+                self.volume_min
+            ))
+        } else if self.volume_step > 0.0
+            && (lots / self.volume_step - (lots / self.volume_step).round()).abs() > 1e-6
+        {
+            Some(format!(
+                "The size must go up in steps of {} lots.",
+                self.volume_step
+            ))
         } else {
             None
         }
@@ -621,7 +632,10 @@ mod tests {
                     market_tolerance_pips: 2.0,
                 },
                 &t,
-                Quote { bid: 3599.8, ask: 3600.0 },
+                Quote {
+                    bid: 3599.8,
+                    ask: 3600.0,
+                },
             )
             .map(|p| p.volume)
         };
@@ -632,14 +646,27 @@ mod tests {
             (0.0, "Enter a size in lots."),
             (f64::NAN, "Enter a size in lots."),
         ] {
-            assert_eq!(ask(SizeMode::FixedLots(lots), true), Err(why.to_string()), "{lots}");
+            assert_eq!(
+                ask(SizeMode::FixedLots(lots), true),
+                Err(why.to_string()),
+                "{lots}"
+            );
         }
         for lots in [0.01, 0.07, 0.29, 50.0] {
             assert_eq!(ask(SizeMode::FixedLots(lots), false), Ok(lots));
         }
         // 5.00 away is 500 a lot, so a tenth of the account is 2,000 lots.
-        for mode in [SizeMode::RiskPctEquity(10.0), SizeMode::FixedCash(1_000_000.0)] {
-            assert_eq!(ask(mode, true), Err("That risk works out at 2000.00 lots. The most you can enter is 50 lots.".to_string()));
+        for mode in [
+            SizeMode::RiskPctEquity(10.0),
+            SizeMode::FixedCash(1_000_000.0),
+        ] {
+            assert_eq!(
+                ask(mode, true),
+                Err(
+                    "That risk works out at 2000.00 lots. The most you can enter is 50 lots."
+                        .to_string()
+                )
+            );
         }
         assert!(split_zone_entries(Side::Buy, &[3600.0], 3595.0, 1_000_000.0, &t).is_err());
     }

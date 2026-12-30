@@ -198,19 +198,30 @@ struct RangeOf {
 }
 
 /// The range over the next 1, 4 and 24 open hours, from this broker's candles. What is missing says why.
-async fn price_range(State(st): State<AppState>, Query(q): Query<RangeOf>) -> Json<serde_json::Value> {
+async fn price_range(
+    State(st): State<AppState>,
+    Query(q): Query<RangeOf>,
+) -> Json<serde_json::Value> {
     if !crate::price_range::on() {
         return Json(json!({ "on": false, "ranges": [], "missing": [] }));
     }
     let (ranges, missing) = ranges_of(&st, &q.symbol).await;
-    Json(json!({ "on": true, "symbol": q.symbol, "ranges": ranges, "missing": missing, "about": crate::price_range::ABOUT }))
+    Json(
+        json!({ "on": true, "symbol": q.symbol, "ranges": ranges, "missing": missing, "about": crate::price_range::ABOUT }),
+    )
 }
 
-async fn ranges_of(st: &AppState, symbol: &str) -> (Vec<crate::price_range::PriceRange>, Vec<serde_json::Value>) {
+async fn ranges_of(
+    st: &AppState,
+    symbol: &str,
+) -> (Vec<crate::price_range::PriceRange>, Vec<serde_json::Value>) {
     let name = st.engine.broker_symbol(symbol);
     let (mut ranges, mut missing) = (Vec::new(), Vec::new());
     let age = quote_age(st, &name);
-    let price = st.engine.snapshot().and_then(|s| s.quotes.get(&name).map(|q| q.mid()));
+    let price = st
+        .engine
+        .snapshot()
+        .and_then(|s| s.quotes.get(&name).map(|q| q.mid()));
     let mut kept: BTreeMap<&str, Vec<crate::model::Bar>> = BTreeMap::new();
     for (hours, tf) in crate::price_range::HOURS {
         if crate::price_range::kind(symbol).is_some() && !kept.contains_key(tf) {
@@ -223,13 +234,26 @@ async fn ranges_of(st: &AppState, symbol: &str) -> (Vec<crate::price_range::Pric
         }
     }
     let (ranges, behind) = crate::price_range::in_step(ranges);
-    missing.extend(behind.into_iter().map(|(hours, why)| json!({ "hours": hours, "why": why })));
+    missing.extend(
+        behind
+            .into_iter()
+            .map(|(hours, why)| json!({ "hours": hours, "why": why })),
+    );
     (ranges, missing)
 }
 
-async fn own_bars(st: &AppState, broker_name: &str, tf: &str, count: usize) -> Vec<crate::model::Bar> {
+async fn own_bars(
+    st: &AppState,
+    broker_name: &str,
+    tf: &str,
+    count: usize,
+) -> Vec<crate::model::Bar> {
     match Timeframe::parse(tf) {
-        Some(tf) => st.engine.get_bars(broker_name, tf, count, None).await.unwrap_or_default(),
+        Some(tf) => st
+            .engine
+            .get_bars(broker_name, tf, count, None)
+            .await
+            .unwrap_or_default(),
         None => Vec::new(),
     }
 }
@@ -252,17 +276,56 @@ struct StopCheckQuery {
 
 /// What may be wrong with a stop, the most serious first. The apps show the first one the person has not turned off
 /// (`warn_<id>` in the chart switches they share), and it never holds an order back.
-async fn stop_check(State(st): State<AppState>, Query(q): Query<StopCheckQuery>) -> Json<serde_json::Value> {
+async fn stop_check(
+    State(st): State<AppState>,
+    Query(q): Query<StopCheckQuery>,
+) -> Json<serde_json::Value> {
     let name = st.engine.broker_symbol(&q.symbol);
-    let (m15, h1, d1) = tokio::join!(own_bars(&st, &name, "M15", 400), own_bars(&st, &name, "H1", 1_000), own_bars(&st, &name, "D1", 300));
-    let spread = st.engine.snapshot().and_then(|s| s.quotes.get(&name).map(|t| t.ask - t.bid)).unwrap_or(0.0);
-    let look = crate::stop_warning::Look { symbol: &q.symbol, m15: &m15, h1: &h1, d1: &d1, now: now_ms() / 1000, spread };
-    let pip = st.engine.snapshot().and_then(|s| s.specs.get(&name).map(|x| x.pip_size())).unwrap_or(0.0);
-    let roll = crate::stop_warning::roll(&q.symbol, look.now, quote_age(&st, &name), spread, pip, q.stop, q.utc_offset_mins);
-    let mut all: Vec<serde_json::Value> = crate::stop_warning::with(crate::stop_warning::warnings(&look, q.stop), roll).into_iter().map(|w| json!(w)).collect();
+    let (m15, h1, d1) = tokio::join!(
+        own_bars(&st, &name, "M15", 400),
+        own_bars(&st, &name, "H1", 1_000),
+        own_bars(&st, &name, "D1", 300)
+    );
+    let spread = st
+        .engine
+        .snapshot()
+        .and_then(|s| s.quotes.get(&name).map(|t| t.ask - t.bid))
+        .unwrap_or(0.0);
+    let look = crate::stop_warning::Look {
+        symbol: &q.symbol,
+        m15: &m15,
+        h1: &h1,
+        d1: &d1,
+        now: now_ms() / 1000,
+        spread,
+    };
+    let pip = st
+        .engine
+        .snapshot()
+        .and_then(|s| s.specs.get(&name).map(|x| x.pip_size()))
+        .unwrap_or(0.0);
+    let roll = crate::stop_warning::roll(
+        &q.symbol,
+        look.now,
+        quote_age(&st, &name),
+        spread,
+        pip,
+        q.stop,
+        q.utc_offset_mins,
+    );
+    let mut all: Vec<serde_json::Value> =
+        crate::stop_warning::with(crate::stop_warning::warnings(&look, q.stop), roll)
+            .into_iter()
+            .map(|w| json!(w))
+            .collect();
     if let (true, Some(stop)) = (crate::price_range::on(), q.stop) {
         // Only the next hour: most stops sit inside 4 or 24 hours of ordinary movement, so a warning there would nearly always show.
-        for r in ranges_of(&st, &q.symbol).await.0.iter().filter(|r| r.hours == 1) {
+        for r in ranges_of(&st, &q.symbol)
+            .await
+            .0
+            .iter()
+            .filter(|r| r.hours == 1)
+        {
             if let Some(text) = crate::price_range::stop_note(r, stop) {
                 all.push(json!({ "id": "range", "text": text }));
             }
@@ -279,14 +342,21 @@ struct SizeCheckQuery {
 
 /// What to ask before a size this large goes, or null. It never refuses: the app asks, unless the trader turned that off
 /// (`warn_size` in the chart switches the apps share).
-async fn size_check(State(st): State<AppState>, Query(q): Query<SizeCheckQuery>) -> Json<serde_json::Value> {
+async fn size_check(
+    State(st): State<AppState>,
+    Query(q): Query<SizeCheckQuery>,
+) -> Json<serde_json::Value> {
     let name = st.engine.broker_symbol(&q.symbol);
     let own = match st.engine.own_sizes(&name) {
         Some(s) => s,
         None => {
             // Looked up once. An order waits on this, so a slow broker is not waited for: what the account can carry still counts.
             let now = now_ms() / 1000;
-            let asked = tokio::time::timeout(std::time::Duration::from_secs(2), st.engine.transport.deals(now - 90 * 86_400, now + 60)).await;
+            let asked = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                st.engine.transport.deals(now - 90 * 86_400, now + 60),
+            )
+            .await;
             match asked {
                 Ok(Ok(deals)) => {
                     let found = crate::size_question::Own::from_deals(&deals, &name);
@@ -595,7 +665,10 @@ async fn delete_guard(
     Json(json!({ "ok": true }))
 }
 
-async fn place_plan(State(st): State<AppState>, Json(plan): Json<crate::order_plan::Plan>) -> Response {
+async fn place_plan(
+    State(st): State<AppState>,
+    Json(plan): Json<crate::order_plan::Plan>,
+) -> Response {
     match st.engine.place_plan(plan).await {
         Ok(a) => Json(a).into_response(),
         Err(e) => crate::api::err(e),
@@ -875,7 +948,11 @@ async fn position_flip(
         Err(EngineError::Uncertain(_) | EngineError::Transport(_) | EngineError::Ledger(_))
     );
     if !matches!(&close_res, Ok(r) if r.ok) {
-        if in_doubt { st.engine.reverse_in_doubt(&both) } else { st.engine.reverse_came_to(&both, false, false, None) }
+        if in_doubt {
+            st.engine.reverse_in_doubt(&both)
+        } else {
+            st.engine.reverse_came_to(&both, false, false, None)
+        }
     }
     match close_res {
         Err(e) => {
@@ -923,7 +1000,12 @@ async fn position_flip(
         }
     }
     if !close_confirmed {
-        st.engine.reverse_came_to(&both, true, false, Some("The account still showed the first trade as open".into()));
+        st.engine.reverse_came_to(
+            &both,
+            true,
+            false,
+            Some("The account still showed the first trade as open".into()),
+        );
         return (
             StatusCode::CONFLICT,
             Json(json!({
@@ -943,7 +1025,8 @@ async fn position_flip(
         Err(EngineError::Uncertain(_) | EngineError::Transport(_) | EngineError::Ledger(_)) => None,
         Err(e) => Some(crate::signals::words::reason(&e.to_string())),
     };
-    st.engine.reverse_came_to(&both, true, matches!(&open_res, Ok(r) if r.ok), why);
+    st.engine
+        .reverse_came_to(&both, true, matches!(&open_res, Ok(r) if r.ok), why);
     match open_res {
         Ok(r) => {
             let _ = st.engine.refresh_snapshot().await;
@@ -1319,8 +1402,18 @@ async fn execution_quality(State(st): State<AppState>) -> Json<serde_json::Value
         .cloned()
         .collect();
     let scorecards = talyon_exec_audit::scorecards(&samples);
-    let planned: Vec<_> = st.engine.modular.planned_fills.lock().unwrap().iter().cloned().collect();
-    Json(json!({ "scorecards": scorecards, "sample_count": samples.len(), "planned_fills": planned }))
+    let planned: Vec<_> = st
+        .engine
+        .modular
+        .planned_fills
+        .lock()
+        .unwrap()
+        .iter()
+        .cloned()
+        .collect();
+    Json(
+        json!({ "scorecards": scorecards, "sample_count": samples.len(), "planned_fills": planned }),
+    )
 }
 
 #[cfg(test)]
@@ -1418,22 +1511,78 @@ mod tests {
         let (st, _sim) = flip_harness(true).await;
         let sent = st.engine.mutate(MutateRequest {
             client_mutation_id: "sample-1".into(),
-            command: BrokerCommand::Market { symbol: "XAUUSD".into(), side: Side::Buy, volume: 0.01, sl: 3790.0, tp: 0.0, comment: String::new() },
+            command: BrokerCommand::Market {
+                symbol: "XAUUSD".into(),
+                side: Side::Buy,
+                volume: 0.01,
+                sl: 3790.0,
+                tp: 0.0,
+                comment: String::new(),
+            },
             risk_cash: Some(10.0),
         });
         assert!(sent.await.unwrap().ok);
-        let last = || st.engine.modular.exec_samples.lock().unwrap().back().cloned().unwrap();
+        let last = || {
+            st.engine
+                .modular
+                .exec_samples
+                .lock()
+                .unwrap()
+                .back()
+                .cloned()
+                .unwrap()
+        };
         let s = last();
-        assert_eq!((s.bid, s.ask, s.requested_price), (Some(3800.0), Some(3800.5), 3800.5));
-        assert!(s.quote_age_ms.is_some_and(|a| (0..60_000).contains(&a)) && s.slippage_pips().is_some());
+        assert_eq!(
+            (s.bid, s.ask, s.requested_price),
+            (Some(3800.0), Some(3800.5), 3800.5)
+        );
+        assert!(
+            s.quote_age_ms.is_some_and(|a| (0..60_000).contains(&a)) && s.slippage_pips().is_some()
+        );
         // No price from the broker, then no tick when it was sent.
         let quote = st.engine.snapshot().unwrap().quotes["XAUUSD"].clone();
-        st.engine.record_execution_sample("Sim", "XAUUSD", Side::Buy, 0.01, 1, 2, 3800.5, None, 0.1, 10.0, false, Some(&quote));
+        st.engine.record_execution_sample(
+            "Sim",
+            "XAUUSD",
+            Side::Buy,
+            0.01,
+            1,
+            2,
+            3800.5,
+            None,
+            0.1,
+            10.0,
+            false,
+            Some(&quote),
+        );
         assert_eq!((last().fill_price, last().slippage_pips()), (None, None));
-        st.engine.record_execution_sample("Sim", "XAUUSD", Side::Buy, 0.01, 1, 2, 0.0, Some(3800.5), 0.1, 10.0, false, None);
-        assert_eq!((last().slippage_pips(), last().quote_age_ms, last().bid), (None, None, None));
+        st.engine.record_execution_sample(
+            "Sim",
+            "XAUUSD",
+            Side::Buy,
+            0.01,
+            1,
+            2,
+            0.0,
+            Some(3800.5),
+            0.1,
+            10.0,
+            false,
+            None,
+        );
+        assert_eq!(
+            (last().slippage_pips(), last().quote_age_ms, last().bid),
+            (None, None, None)
+        );
         let Json(q) = execution_quality(State(st.clone())).await;
-        assert_eq!((&q["scorecards"][0]["filled_orders"], &q["scorecards"][0]["priced_fills"]), (&json!(3), &json!(1)));
+        assert_eq!(
+            (
+                &q["scorecards"][0]["filled_orders"],
+                &q["scorecards"][0]["priced_fills"]
+            ),
+            (&json!(3), &json!(1))
+        );
     }
 
     #[tokio::test]
@@ -1441,28 +1590,102 @@ mod tests {
         use crate::model::{AccountSnapshot, Deal, Order, OrderKind, Position};
         let (st, _sim) = flip_harness(true).await;
         let order = |ticket, price, stop_limit| Order {
-            ticket, symbol: "XAUUSD".into(), kind: OrderKind::BuyStop, volume: 0.1, price, sl: 0.0, tp: 0.0, time_setup: 0, comment: String::new(), stop_limit, expiry: 0,
+            ticket,
+            symbol: "XAUUSD".into(),
+            kind: OrderKind::BuyStop,
+            volume: 0.1,
+            price,
+            sl: 0.0,
+            tp: 0.0,
+            time_setup: 0,
+            comment: String::new(),
+            stop_limit,
+            expiry: 0,
         };
-        let trade = |ticket, price_open| Position { ticket, symbol: "XAUUSD".into(), side: Side::Buy, volume: 0.1, price_open, time_open: 50, ..Default::default() };
-        let before = AccountSnapshot { server: "Sim".into(), orders: vec![order(7, 3_810.0, 0.0), order(8, 3_820.0, 3_819.0), order(9, 3_830.0, 0.0)], ..Default::default() };
+        let trade = |ticket, price_open| Position {
+            ticket,
+            symbol: "XAUUSD".into(),
+            side: Side::Buy,
+            volume: 0.1,
+            price_open,
+            time_open: 50,
+            ..Default::default()
+        };
+        let before = AccountSnapshot {
+            server: "Sim".into(),
+            orders: vec![
+                order(7, 3_810.0, 0.0),
+                order(8, 3_820.0, 3_819.0),
+                order(9, 3_830.0, 0.0),
+            ],
+            ..Default::default()
+        };
         // 7 filled worse, 8 filled at its limit, 9 was cancelled, 10 was a market order.
-        let now = AccountSnapshot { server: "Sim".into(), positions: vec![trade(7, 3_810.6), trade(8, 3_819.0), trade(10, 3_800.0)], ..Default::default() };
+        let now = AccountSnapshot {
+            server: "Sim".into(),
+            positions: vec![trade(7, 3_810.6), trade(8, 3_819.0), trade(10, 3_800.0)],
+            ..Default::default()
+        };
         st.engine.note_pending_fills(&before, &now);
         st.engine.note_pending_fills(&before, &now);
         let deal = |ticket, entry, side, price, comment: &str| Deal {
-            ticket, order: 0, position_id: 7, symbol: "XAUUSD".into(), side, entry, volume: 0.1, price, profit: 0.0, swap: 0.0, commission: 0.0, time: 90, comment: comment.into(),
+            ticket,
+            order: 0,
+            position_id: 7,
+            symbol: "XAUUSD".into(),
+            side,
+            entry,
+            volume: 0.1,
+            price,
+            profit: 0.0,
+            swap: 0.0,
+            commission: 0.0,
+            time: 90,
+            comment: comment.into(),
         };
-        let deals = [deal(21, DealEntry::Out, Side::Sell, 3_789.2, "[sl 3790.00]"), deal(22, DealEntry::Out, Side::Sell, 3_830.0, "by hand"), deal(23, DealEntry::In, Side::Buy, 3_810.6, "[sl 1.0]")];
+        let deals = [
+            deal(21, DealEntry::Out, Side::Sell, 3_789.2, "[sl 3790.00]"),
+            deal(22, DealEntry::Out, Side::Sell, 3_830.0, "by hand"),
+            deal(23, DealEntry::In, Side::Buy, 3_810.6, "[sl 1.0]"),
+        ];
         st.engine.note_stop_fills(&deals);
         st.engine.note_stop_fills(&deals);
-        let kept: Vec<_> = st.engine.modular.planned_fills.lock().unwrap().iter().map(|f| (f.kind.clone(), f.ticket, f.asked, f.filled)).collect();
-        assert_eq!(kept, [("pending".to_string(), 7, 3_810.0, 3_810.6), ("pending".into(), 8, 3_819.0, 3_819.0), ("stop".into(), 21, 3_790.0, 3_789.2)]);
+        let kept: Vec<_> = st
+            .engine
+            .modular
+            .planned_fills
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|f| (f.kind.clone(), f.ticket, f.asked, f.filled))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                ("pending".to_string(), 7, 3_810.0, 3_810.6),
+                ("pending".into(), 8, 3_819.0, 3_819.0),
+                ("stop".into(), 21, 3_790.0, 3_789.2)
+            ]
+        );
         let Json(q) = execution_quality(State(st.clone())).await;
         assert_eq!(q["planned_fills"].as_array().unwrap().len(), 3);
         assert_eq!(q["sample_count"], 0, "market orders are averaged apart");
         // Read back after a restart; an account that never saved any starts empty.
-        assert_eq!(crate::modular::ModularState::load(&st.engine.ledger).planned_fills.lock().unwrap().len(), 3);
-        assert!(crate::modular::ModularState::load(&Ledger::open_memory().unwrap()).planned_fills.lock().unwrap().is_empty());
+        assert_eq!(
+            crate::modular::ModularState::load(&st.engine.ledger)
+                .planned_fills
+                .lock()
+                .unwrap()
+                .len(),
+            3
+        );
+        assert!(
+            crate::modular::ModularState::load(&Ledger::open_memory().unwrap())
+                .planned_fills
+                .lock()
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[tokio::test]
@@ -1470,12 +1693,29 @@ mod tests {
         let (st, _sim) = flip_harness(true).await;
         let ask = |lots: f64| {
             let st = st.clone();
-            async move { size_check(State(st), Query(SizeCheckQuery { symbol: "XAUUSD".into(), lots })).await.0 }
+            async move {
+                size_check(
+                    State(st),
+                    Query(SizeCheckQuery {
+                        symbol: "XAUUSD".into(),
+                        lots,
+                    }),
+                )
+                .await
+                .0
+            }
         };
         let send = |id: &'static str, lots: f64| {
             st.engine.one_click(MutateRequest {
                 client_mutation_id: id.into(),
-                command: BrokerCommand::Market { symbol: "XAUUSD".into(), side: Side::Buy, volume: lots, sl: 0.0, tp: 0.0, comment: String::new() },
+                command: BrokerCommand::Market {
+                    symbol: "XAUUSD".into(),
+                    side: Side::Buy,
+                    volume: lots,
+                    sl: 0.0,
+                    tp: 0.0,
+                    comment: String::new(),
+                },
                 risk_cash: None,
             })
         };
@@ -1484,13 +1724,22 @@ mod tests {
             assert!(send(id, 0.01).await.unwrap().ok);
         }
         assert_eq!(ask(0.09).await["question"], json!(null));
-        assert!(ask(0.1).await["question"].as_str().unwrap().starts_with("0.1 lots is 10 times your usual size on this market, 0.01 lots."));
+        assert!(
+            ask(0.1).await["question"]
+                .as_str()
+                .unwrap()
+                .starts_with("0.1 lots is 10 times your usual size on this market, 0.01 lots.")
+        );
         // It only asks: the engine takes the order, and one large trade does not change what is usual.
         assert!(send("own-4", 0.1).await.unwrap().ok);
         for id in ["own-5", "own-6", "own-7", "own-8"] {
             assert!(send(id, 0.1).await.unwrap().ok);
         }
-        assert_eq!(ask(0.1).await["usual"], 0.01, "said yes to five times in one sitting, and still not usual");
+        assert_eq!(
+            ask(0.1).await["usual"],
+            0.01,
+            "said yes to five times in one sitting, and still not usual"
+        );
         assert!(ask(0.1).await["question"].is_string());
         assert_eq!(ask(f64::NAN).await["question"], json!(null));
     }
@@ -1498,13 +1747,33 @@ mod tests {
     #[tokio::test]
     async fn a_market_with_no_candles_says_nothing_and_never_guesses() {
         let (st, _sim) = flip_harness(true).await;
-        let Json(w) = stop_check(State(st.clone()), Query(StopCheckQuery { symbol: "NOSUCH".into(), stop: Some(1.0), utc_offset_mins: None })).await;
+        let Json(w) = stop_check(
+            State(st.clone()),
+            Query(StopCheckQuery {
+                symbol: "NOSUCH".into(),
+                stop: Some(1.0),
+                utc_offset_mins: None,
+            }),
+        )
+        .await;
         assert_eq!(w, json!({ "warnings": [] }));
-        let Json(r) = price_range(State(st.clone()), Query(RangeOf { symbol: "XAUUSD".into() })).await;
+        let Json(r) = price_range(
+            State(st.clone()),
+            Query(RangeOf {
+                symbol: "XAUUSD".into(),
+            }),
+        )
+        .await;
         assert_eq!(r["on"], crate::price_range::on());
         assert_eq!(r["ranges"], json!([]));
         let (_, missing) = ranges_of(&st, "USOIL").await;
-        assert!(missing.len() == 3 && missing[0]["why"].as_str().unwrap().contains("only a range for"));
+        assert!(
+            missing.len() == 3
+                && missing[0]["why"]
+                    .as_str()
+                    .unwrap()
+                    .contains("only a range for")
+        );
     }
 
     #[tokio::test]

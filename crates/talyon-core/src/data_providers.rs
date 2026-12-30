@@ -96,9 +96,15 @@ impl DataProviderId {
 
     pub fn free_tier_summary(self) -> &'static str {
         match self {
-            Self::Finnhub => "Free: 60 calls/min — company financials, P/E, margins, earnings calendar & news",
-            Self::Fred => "Free: 120 calls/min — official US CPI, PCE, NFP, 2Y/10Y yields & credit spreads",
-            Self::AlphaVantage => "Free: 25 calls/day — income/balance/cashflow statements & earnings surprises",
+            Self::Finnhub => {
+                "Free: 60 calls/min — company financials, P/E, margins, earnings calendar & news"
+            }
+            Self::Fred => {
+                "Free: 120 calls/min — official US CPI, PCE, NFP, 2Y/10Y yields & credit spreads"
+            }
+            Self::AlphaVantage => {
+                "Free: 25 calls/day — income/balance/cashflow statements & earnings surprises"
+            }
             Self::TwelveData => "Free: 800 calls/day — FX, XAU/USD, indices, stocks & crypto OHLCV",
             Self::Fmp => "Free: 250 calls/day — equity fundamentals, ratios & SEC summaries",
             Self::Polygon => "Free: 5 calls/min — US stock daily/historical bars & tickers",
@@ -199,7 +205,11 @@ impl DataProviderKeysConfig {
             .brand_id
             .as_deref()
             .and_then(|s| non_empty(Some(s)))
-            .or_else(|| std::env::var("TALYON_BRAND_ID").ok().and_then(|s| non_empty(Some(&s))))
+            .or_else(|| {
+                std::env::var("TALYON_BRAND_ID")
+                    .ok()
+                    .and_then(|s| non_empty(Some(&s)))
+            })
             .unwrap_or_else(|| "partner_brand".to_string());
         Some((bid, key))
     }
@@ -300,7 +310,9 @@ pub async fn fetch_finnhub_fundamentals(
     let rev_growth = m.get("revenueGrowthTTMYoy").and_then(|v| v.as_f64());
     let gross_margin = m.get("grossMarginTTM").and_then(|v| v.as_f64());
     let op_margin = m.get("operatingMarginTTM").and_then(|v| v.as_f64());
-    let debt_eq = m.get("totalDebt/totalEquityAnnual").and_then(|v| v.as_f64());
+    let debt_eq = m
+        .get("totalDebt/totalEquityAnnual")
+        .and_then(|v| v.as_f64());
     let pe = m.get("peTTM").and_then(|v| v.as_f64());
 
     let growth = match rev_growth {
@@ -440,7 +452,10 @@ mod tests {
 
         // Status views NEVER expose full raw keys
         let views = cfg.status_views();
-        let fh_view = views.iter().find(|v| v.id == DataProviderId::Finnhub).unwrap();
+        let fh_view = views
+            .iter()
+            .find(|v| v.id == DataProviderId::Finnhub)
+            .unwrap();
         assert_eq!(fh_view.masked_active_key.as_deref(), Some("bra***345"));
         assert!(fh_view.has_brand_key && fh_view.has_byok_key);
     }

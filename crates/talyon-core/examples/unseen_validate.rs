@@ -257,8 +257,9 @@ fn eval_job(job: &Job) -> Result<JobResult, String> {
                 }
             }
         }
-        let raw_r = r_out
-            .unwrap_or_else(|| (side as f64) * (job.bars[i + job.horizon_bars].close - entry) / risk);
+        let raw_r = r_out.unwrap_or_else(|| {
+            (side as f64) * (job.bars[i + job.horizon_bars].close - entry) / risk
+        });
         trades_r.push(raw_r - job.cost_r);
         next_free = exit_idx + 1;
     }

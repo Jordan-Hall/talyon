@@ -495,7 +495,12 @@ impl MoneyMove {
             _ if amount > 0.0 => MoneyKind::Deposit,
             _ => MoneyKind::Cost,
         };
-        Some(Self { ticket, time, amount, kind })
+        Some(Self {
+            ticket,
+            time,
+            amount,
+            kind,
+        })
     }
 }
 

@@ -9,6 +9,7 @@
 //! The retired terminal bridge cannot be constructed by the host.
 
 pub mod admission_cap;
+pub mod adviser;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ai_provider;
 pub mod alert_rules;
@@ -18,6 +19,7 @@ pub mod alerts;
 pub mod android;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod api;
+pub mod ask;
 pub mod assistant;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod broker_depth;
@@ -30,13 +32,16 @@ pub mod candles;
 pub mod chart_frame;
 pub mod chart_studies;
 pub mod clarify;
+pub mod day_worth;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod decision;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod deterministic;
+pub mod edge_ai;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod engine;
 pub mod entry_preflight;
+pub mod evidence;
 pub mod execution;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod file_cache;
@@ -54,16 +59,11 @@ pub mod market_review;
 pub mod market_structure;
 pub mod markup;
 pub mod model;
-pub mod edge_ai;
 pub mod nexus_router;
 pub mod nexus_v9_use;
-pub mod evidence;
-pub mod adviser;
-pub mod ask;
 pub mod price_range;
-pub mod stop_warning;
 pub mod size_question;
-pub mod day_worth;
+pub mod stop_warning;
 pub use talyon_ai::{
     nexus_exit, nexus_fast, nexus_kernel, nexus_v9, non_decision_ai, portfolio_risk, trade_lm,
 };
@@ -72,8 +72,6 @@ pub mod data_providers;
 #[cfg(not(target_arch = "wasm32"))]
 mod day_start;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod order_plan;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod live_research;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod modular;
@@ -81,6 +79,8 @@ pub mod modular;
 pub mod modular_api;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod multi_host;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod order_plan;
 pub mod partials;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pine_import;

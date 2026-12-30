@@ -44,13 +44,22 @@ const PEAK: &str = "modular_peak_equity";
 pub(crate) const RULE_PEAK: &str = "rule_peak";
 
 /// Raise `live` to `equity` if higher, saving it when it moved enough or the last save is old. Returns the live peak.
-fn raise(live: &Mutex<f64>, saved: &Mutex<(f64, i64)>, ledger: &Ledger, key: &str, equity: f64, now: i64) -> f64 {
+fn raise(
+    live: &Mutex<f64>,
+    saved: &Mutex<(f64, i64)>,
+    ledger: &Ledger,
+    key: &str,
+    equity: f64,
+    now: i64,
+) -> f64 {
     let mut p = live.lock().unwrap();
     if equity.is_finite() && equity > *p {
         *p = equity;
         let mut saved = saved.lock().unwrap();
         let due = now.saturating_sub(saved.1) >= PEAK_SAVE_EVERY_MS || now < saved.1;
-        if (due || equity > saved.0 * (1.0 + PEAK_SAVE_STEP)) && ledger.kv_set(key, &equity.to_string()).is_ok() {
+        if (due || equity > saved.0 * (1.0 + PEAK_SAVE_STEP))
+            && ledger.kv_set(key, &equity.to_string()).is_ok()
+        {
             *saved = (equity, now.min(crate::engine::now_ms()));
         }
     }
@@ -61,7 +70,17 @@ fn set_peak(live: &Mutex<f64>, saved: &Mutex<(f64, i64)>, ledger: &Ledger, key: 
     let mut p = live.lock().unwrap();
     if to != *p {
         *p = to;
-        if ledger.kv_set(key, &if to > 0.0 { to.to_string() } else { String::new() }).is_ok() {
+        if ledger
+            .kv_set(
+                key,
+                &if to > 0.0 {
+                    to.to_string()
+                } else {
+                    String::new()
+                },
+            )
+            .is_ok()
+        {
             *saved.lock().unwrap() = (to, crate::engine::now_ms());
         }
     }
@@ -79,8 +98,22 @@ impl ModularState {
         if held {
             return self.peak_seen();
         }
-        raise(&self.rule_peak, &self.rule_peak_saved, ledger, RULE_PEAK, equity, now);
-        raise(&self.peak_equity, &self.peak_saved, ledger, PEAK, equity, now)
+        raise(
+            &self.rule_peak,
+            &self.rule_peak_saved,
+            ledger,
+            RULE_PEAK,
+            equity,
+            now,
+        );
+        raise(
+            &self.peak_equity,
+            &self.peak_saved,
+            ledger,
+            PEAK,
+            equity,
+            now,
+        )
     }
 
     /// The highest seen, with what is held back.
@@ -93,18 +126,36 @@ impl ModularState {
     }
 
     fn held_high(&self) -> f64 {
-        self.peak_held.lock().unwrap().iter().flatten().fold(0.0, |a: f64, h| a.max(h.1))
+        self.peak_held
+            .lock()
+            .unwrap()
+            .iter()
+            .flatten()
+            .fold(0.0, |a: f64, h| a.max(h.1))
     }
 
     /// A peak out of the broker's history, for the trader's own rule.
     pub(crate) fn rule_peak_from_history(&self, ledger: &Ledger, equity: f64) {
-        raise(&self.rule_peak, &self.rule_peak_saved, ledger, RULE_PEAK, equity, i64::MAX);
+        raise(
+            &self.rule_peak,
+            &self.rule_peak_saved,
+            ledger,
+            RULE_PEAK,
+            equity,
+            i64::MAX,
+        );
     }
 
     pub(crate) fn forget_peaks(&self, ledger: &Ledger) {
         *self.peak_held.lock().unwrap() = None;
         set_peak(&self.peak_equity, &self.peak_saved, ledger, PEAK, 0.0);
-        set_peak(&self.rule_peak, &self.rule_peak_saved, ledger, RULE_PEAK, 0.0);
+        set_peak(
+            &self.rule_peak,
+            &self.rule_peak_saved,
+            ledger,
+            RULE_PEAK,
+            0.0,
+        );
     }
 
     /// Hold back new highs from `at` (seconds). `jump`: the money changed just now, so what follows is kept apart.
@@ -118,15 +169,38 @@ impl ModularState {
 
     /// All is explained. Each peak is carried over the money moved, and so is every high held back, by what was paid after
     /// it began. The two functions answer for a value and the second after which payments count for it (none: all).
-    pub(crate) fn release_peak(&self, ledger: &Ledger, by_amount: impl Fn(f64, Option<i64>) -> f64, by_share: impl Fn(f64, Option<i64>) -> f64) {
+    pub(crate) fn release_peak(
+        &self,
+        ledger: &Ledger,
+        by_amount: impl Fn(f64, Option<i64>) -> f64,
+        by_share: impl Fn(f64, Option<i64>) -> f64,
+    ) {
         let held = self.peak_held.lock().unwrap().take().unwrap_or_default();
         let carried = |old: f64, over: &dyn Fn(f64, Option<i64>) -> f64| {
             let old = if old > 0.0 { over(old, None) } else { 0.0 };
-            held.iter().map(|(at, high)| over(*high, Some(*at))).fold(old, f64::max).max(0.0)
+            held.iter()
+                .map(|(at, high)| over(*high, Some(*at)))
+                .fold(old, f64::max)
+                .max(0.0)
         };
-        let (peak, rule) = (*self.peak_equity.lock().unwrap(), *self.rule_peak.lock().unwrap());
-        set_peak(&self.peak_equity, &self.peak_saved, ledger, PEAK, carried(peak, &by_amount));
-        set_peak(&self.rule_peak, &self.rule_peak_saved, ledger, RULE_PEAK, carried(rule, &by_share));
+        let (peak, rule) = (
+            *self.peak_equity.lock().unwrap(),
+            *self.rule_peak.lock().unwrap(),
+        );
+        set_peak(
+            &self.peak_equity,
+            &self.peak_saved,
+            ledger,
+            PEAK,
+            carried(peak, &by_amount),
+        );
+        set_peak(
+            &self.rule_peak,
+            &self.rule_peak_saved,
+            ledger,
+            RULE_PEAK,
+            carried(rule, &by_share),
+        );
     }
 
     pub fn load(ledger: &Ledger) -> Self {
@@ -160,9 +234,17 @@ impl ModularState {
             .flatten()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
-        let peak = |key: &str| ledger.kv_get(key).ok().flatten().and_then(|s| s.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0);
+        let peak = |key: &str| {
+            ledger
+                .kv_get(key)
+                .ok()
+                .flatten()
+                .and_then(|s| s.parse::<f64>().ok())
+                .filter(|v| v.is_finite() && *v > 0.0)
+        };
         let peak_equity = peak(PEAK).unwrap_or(0.0);
-        let rule_peak = peak(RULE_PEAK).unwrap_or_else(|| peak("rule_equity_peak").unwrap_or(0.0).max(peak_equity));
+        let rule_peak = peak(RULE_PEAK)
+            .unwrap_or_else(|| peak("rule_equity_peak").unwrap_or(0.0).max(peak_equity));
         Self {
             oco_groups: Mutex::new(oco_groups),
             pending_guards: Mutex::new(pending_guards),
@@ -511,7 +593,10 @@ impl Engine {
             let mut kept = self.modular.planned_fills.lock().unwrap();
             let before = kept.len();
             for f in new {
-                if !kept.iter().any(|k| k.kind == f.kind && k.ticket == f.ticket && k.broker == f.broker) {
+                if !kept
+                    .iter()
+                    .any(|k| k.kind == f.kind && k.ticket == f.ticket && k.broker == f.broker)
+                {
                     kept.push_back(f);
                 }
             }
@@ -532,11 +617,21 @@ impl Engine {
         let filled = before
             .orders
             .iter()
-            .filter(|o| !now.orders.iter().any(|n| n.ticket == o.ticket) && !before.positions.iter().any(|p| p.ticket == o.ticket))
+            .filter(|o| {
+                !now.orders.iter().any(|n| n.ticket == o.ticket)
+                    && !before.positions.iter().any(|p| p.ticket == o.ticket)
+            })
             .filter_map(|o| {
-                let p = now.positions.iter().find(|p| p.ticket == o.ticket && p.symbol == o.symbol)?;
+                let p = now
+                    .positions
+                    .iter()
+                    .find(|p| p.ticket == o.ticket && p.symbol == o.symbol)?;
                 // A stop-limit order rests at its limit once armed.
-                let asked = if o.stop_limit > 0.0 { o.stop_limit } else { o.price };
+                let asked = if o.stop_limit > 0.0 {
+                    o.stop_limit
+                } else {
+                    o.price
+                };
                 (asked > 0.0 && p.price_open > 0.0).then(|| talyon_exec_audit::PlannedFill {
                     kind: "pending".into(),
                     ticket: p.ticket,
@@ -555,7 +650,9 @@ impl Engine {
 
     /// Stops and targets, from history that was read anyway: nothing more is asked of the broker.
     pub(crate) fn note_stop_fills(&self, deals: &[crate::model::Deal]) {
-        let Some(broker) = self.snapshot().map(|s| s.server) else { return };
+        let Some(broker) = self.snapshot().map(|s| s.server) else {
+            return;
+        };
         let filled = deals
             .iter()
             .filter(|d| d.entry != crate::model::DealEntry::In && d.price > 0.0)
@@ -723,7 +820,10 @@ impl Engine {
             if let Ok(rt) = tokio::runtime::Handle::try_current() {
                 rt.spawn(async move {
                     let done = me.execute_order_actions(guard_actions).await;
-                    me.note_failed_cancels(&done, "It should have come off by itself at the time or price you set");
+                    me.note_failed_cancels(
+                        &done,
+                        "It should have come off by itself at the time or price you set",
+                    );
                 });
             }
         }
@@ -747,7 +847,10 @@ impl Engine {
         if !oco_actions.is_empty() {
             self.persist_modular_oco();
             let done = self.execute_order_actions(oco_actions).await;
-            self.note_failed_cancels(&done, "It should have come off when the order it was linked to filled");
+            self.note_failed_cancels(
+                &done,
+                "It should have come off when the order it was linked to filled",
+            );
         }
         if crate::supervision::transport::complete(snap) {
             self.watch_links(snap);
@@ -756,10 +859,21 @@ impl Engine {
 
     /// A cancel that did not go through is told to the trader, never dropped.
     fn note_failed_cancels(&self, done: &[serde_json::Value], meant: &str) {
-        for r in done.iter().filter(|r| r["action"] == "cancel_order" && r["ok"] == false) {
+        for r in done
+            .iter()
+            .filter(|r| r["action"] == "cancel_order" && r["ok"] == false)
+        {
             if let Some(ticket) = r["ticket"].as_i64() {
-                let why = r["error"].as_str().map(crate::signals::words::reason).unwrap_or_default();
-                self.note_not_taken_off(ticket, format!("{meant}, and that did not work. {why}").trim_end().to_string());
+                let why = r["error"]
+                    .as_str()
+                    .map(crate::signals::words::reason)
+                    .unwrap_or_default();
+                self.note_not_taken_off(
+                    ticket,
+                    format!("{meant}, and that did not work. {why}")
+                        .trim_end()
+                        .to_string(),
+                );
             }
         }
     }

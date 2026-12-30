@@ -1312,7 +1312,9 @@ impl Engine {
         );
         let days = rebuild_day_closes(balance, &deals, today, PAST_DAYS);
         let moves = self.transport.money_moves(from).unwrap_or_default();
-        self.peak_from_history([crate::day_worth::highest_close(balance, &deals, &moves, today)]);
+        self.peak_from_history([crate::day_worth::highest_close(
+            balance, &deals, &moves, today,
+        )]);
         let kept = YearCloses {
             login: snap.login,
             made_day: today,
@@ -1407,10 +1409,16 @@ impl Engine {
             return;
         }
         latch.start_equity = crate::day_worth::by_share(latch.start_equity, steps, i64::MIN);
-        self.persist("daily_target", &serde_json::to_string(&*latch).unwrap_or_default());
+        self.persist(
+            "daily_target",
+            &serde_json::to_string(&*latch).unwrap_or_default(),
+        );
     }
 
-    pub(crate) async fn evaluate_daily_target(&self, snap: &AccountSnapshot) -> Option<rules::DailyTarget> {
+    pub(crate) async fn evaluate_daily_target(
+        &self,
+        snap: &AccountSnapshot,
+    ) -> Option<rules::DailyTarget> {
         let rule = self.settings().daily_target;
         let effective = snap.effective_balance();
         if !rule.enabled || rule.target_pct <= 0.0 || effective <= 0.0 {
@@ -2751,12 +2759,14 @@ impl Engine {
                 mm.predict_bars_with_cross_context(&bars, None, Some(&cross))
                     .map(|(p, dr, _)| (p, dr))
             } else {
-                crate::market_models::extract_mtf_features(&bars, None).map(|(feats, scale_base)| {
-                    let spread_in_scale = spread_opt
-                        .filter(|_| scale_base > 0.0)
-                        .map(|sp| sp / scale_base);
-                    mm.predict_bars_and_features(&bars, &feats, spread_in_scale)
-                })
+                crate::market_models::extract_mtf_features(&bars, None).map(
+                    |(feats, scale_base)| {
+                        let spread_in_scale = spread_opt
+                            .filter(|_| scale_base > 0.0)
+                            .map(|sp| sp / scale_base);
+                        mm.predict_bars_and_features(&bars, &feats, spread_in_scale)
+                    },
+                )
             };
             if let Some((p, _)) = pred_opt {
                 let meta = crate::decision::ModelGateMeta {
@@ -2776,14 +2786,22 @@ impl Engine {
             }
         }
         if let Some((mv, meta)) = nexus_pick.as_ref().filter(|(_, m)| m.evidence_pass) {
-            return Ok(crate::decision::decide_with_meta(&sight, Some(*mv), Some(meta)));
+            return Ok(crate::decision::decide_with_meta(
+                &sight,
+                Some(*mv),
+                Some(meta),
+            ));
         }
 
         // Universal Nexus v9.2 Standalone Edge (Track 1A Daily / Track 1B Intraday, 5,494-param
         // exact sign-equivariant distilled student) when no dedicated per-market model passed.
         let drift_v9 = self.drift_report_for(&norm_sym);
         if drift_v9.status != crate::portfolio_risk::DriftStatus::DemotedWait && bars.len() >= 60 {
-            let track = if tf == Timeframe::D1 { "daily" } else { "intraday" };
+            let track = if tf == Timeframe::D1 {
+                "daily"
+            } else {
+                "intraday"
+            };
             let v9_file = models_dir.join(format!("nexus_v92_{track}.json"));
             let v9_model = std::fs::read_to_string(&v9_file)
                 .ok()
@@ -2794,7 +2812,8 @@ impl Engine {
                     .spread_frac
                     .filter(|&f| f > 0.0 && sight.price > 0.0)
                     .map(|f| f * sight.price);
-                if let Ok(d9) = crate::nexus_v9_use::decide(&m, &norm_sym, &bars, None, spread_opt) {
+                if let Ok(d9) = crate::nexus_v9_use::decide(&m, &norm_sym, &bars, None, spread_opt)
+                {
                     let gate = crate::nexus_v9_use::evidence(&m);
                     let meta = crate::decision::ModelGateMeta {
                         model_name: d9.model_name.clone(),
@@ -2809,7 +2828,11 @@ impl Engine {
                         p_flat: d9.probs[2],
                         samples: m.student_params.max(1),
                     };
-                    return Ok(crate::decision::decide_with_meta(&sight, Some(mv), Some(&meta)));
+                    return Ok(crate::decision::decide_with_meta(
+                        &sight,
+                        Some(mv),
+                        Some(&meta),
+                    ));
                 }
             }
         }
@@ -2848,9 +2871,11 @@ impl Engine {
 
         // A model that has not earned it says nothing, not even which way it leans.
         match global_pick.filter(|(_, meta)| meta.evidence_pass) {
-            Some((mv, meta)) => {
-                Ok(crate::decision::decide_with_meta(&sight, Some(mv), Some(&meta)))
-            }
+            Some((mv, meta)) => Ok(crate::decision::decide_with_meta(
+                &sight,
+                Some(mv),
+                Some(&meta),
+            )),
             None => Ok(crate::decision::decide(&sight, None)),
         }
     }
@@ -3118,7 +3143,10 @@ impl Engine {
     ) -> Result<crate::nexus_v9::NexusV9Decision, EngineError> {
         let boundary = crate::candles::bucket(now_ms() / 1000, tf);
         let bars = self.get_bars(symbol, tf, 180, Some(boundary)).await?;
-        let track = match track_override.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        let track = match track_override
+            .map(|s| s.trim().to_ascii_lowercase())
+            .as_deref()
+        {
             Some("daily" | "d1" | "track1a") => "daily",
             Some("intraday" | "h1" | "track1b") => "intraday",
             _ if tf == Timeframe::D1 => "daily",
@@ -3171,9 +3199,12 @@ impl Engine {
         let native = crate::market_models::load_per_market_model(&models_dir, &norm_sym);
         let peer = crate::nexus_router::verified_zero_shot_peer(&norm_sym)
             .and_then(|ps| crate::market_models::load_per_market_model(&models_dir, ps));
-        let macro_m = std::fs::read_to_string(models_dir.join("futures").join(format!("{norm_sym}.json")))
-            .ok()
-            .and_then(|s| serde_json::from_str::<crate::market_models::PerMarketModel>(&s).ok());
+        let macro_m =
+            std::fs::read_to_string(models_dir.join("futures").join(format!("{norm_sym}.json")))
+                .ok()
+                .and_then(|s| {
+                    serde_json::from_str::<crate::market_models::PerMarketModel>(&s).ok()
+                });
         let (p1_bars, p2_bars) = self.cached_v6_peer_bars(&norm_sym, tf);
 
         if ctx.equity <= 0.0 {
@@ -3247,7 +3278,11 @@ impl Engine {
         let mut next = self.settings();
         if let Some(bid) = brand_id {
             let trimmed = bid.trim().to_string();
-            next.data_providers.brand_id = if trimmed.is_empty() { None } else { Some(trimmed) };
+            next.data_providers.brand_id = if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            };
         }
         if let Some(pref) = prefer_brand_over_byok {
             next.data_providers.prefer_brand_over_byok = pref;
@@ -3258,7 +3293,9 @@ impl Engine {
                 if v.trim().is_empty() {
                     next.data_providers.brand_keys.remove(&key_norm);
                 } else {
-                    next.data_providers.brand_keys.insert(key_norm, v.trim().to_string());
+                    next.data_providers
+                        .brand_keys
+                        .insert(key_norm, v.trim().to_string());
                 }
             }
         }
@@ -3268,7 +3305,9 @@ impl Engine {
                 if v.trim().is_empty() {
                     next.data_providers.byok_keys.remove(&key_norm);
                 } else {
-                    next.data_providers.byok_keys.insert(key_norm, v.trim().to_string());
+                    next.data_providers
+                        .byok_keys
+                        .insert(key_norm, v.trim().to_string());
                 }
             }
         }
@@ -3482,7 +3521,8 @@ impl Engine {
         ignore_cap: bool,
     ) -> Result<BrokerResult, EngineError> {
         if req.command.is_entry() {
-            self.wait_for_days(!automatic_entry(req.client_mutation_id.trim())).await;
+            self.wait_for_days(!automatic_entry(req.client_mutation_id.trim()))
+                .await;
             let _guard = self.dispatch_lock.lock().await;
             self.mutate_locked(req, auto, ignore_cap).await
         } else {
@@ -3636,7 +3676,8 @@ impl Engine {
                         .positions
                         .iter()
                         .filter_map(|p| {
-                            let cash = crate::rules::correlated_risk::position_open_risk_cash(p, &snap);
+                            let cash =
+                                crate::rules::correlated_risk::position_open_risk_cash(p, &snap);
                             let pct = (cash / snap.equity) * 100.0;
                             (pct > 1e-6).then(|| crate::portfolio_risk::OpenRiskLeg {
                                 symbol: p.symbol.clone(),
@@ -3800,8 +3841,18 @@ impl Engine {
                 ),
                 Ok(_) | Err(EngineError::Transport(TransportError::Rejected { .. })) => {
                     self.record_execution_sample(
-                        &broker, &sym, side, vol, intent_ms, done_ms, req_px, None, pip, pip_val,
-                        true, quote.as_ref(),
+                        &broker,
+                        &sym,
+                        side,
+                        vol,
+                        intent_ms,
+                        done_ms,
+                        req_px,
+                        None,
+                        pip,
+                        pip_val,
+                        true,
+                        quote.as_ref(),
                     );
                 }
                 Err(_) => {}
@@ -4069,12 +4120,19 @@ impl Engine {
         );
     }
     fn own_sizes_key(&self, symbol: &str) -> String {
-        let login = self.snapshot().map(|s| format!("{}@{}", s.login, s.server)).unwrap_or_default();
+        let login = self
+            .snapshot()
+            .map(|s| format!("{}@{}", s.login, s.server))
+            .unwrap_or_default();
         format!("own_sizes:{login}:{symbol}")
     }
     /// The sizes placed by hand on this market, or none when they have never been looked up.
     pub fn own_sizes(&self, symbol: &str) -> Option<crate::size_question::Own> {
-        let kept = self.ledger.kv_get(&self.own_sizes_key(symbol)).ok().flatten()?;
+        let kept = self
+            .ledger
+            .kv_get(&self.own_sizes_key(symbol))
+            .ok()
+            .flatten()?;
         serde_json::from_str(&kept).ok()
     }
     pub fn keep_own_sizes(&self, symbol: &str, own: &crate::size_question::Own) {
@@ -4083,10 +4141,19 @@ impl Engine {
         }
     }
     /// What to ask before this size goes, or none.
-    pub fn size_question(&self, symbol: &str, lots: f64, own: &crate::size_question::Own) -> Option<String> {
+    pub fn size_question(
+        &self,
+        symbol: &str,
+        lots: f64,
+        own: &crate::size_question::Own,
+    ) -> Option<String> {
         let s = self.snapshot()?;
         let price = s.quotes.get(symbol).map_or(0.0, |t| t.mid());
-        let account = crate::size_question::Account { equity: s.equity, free_margin: s.margin_free, currency: &s.currency };
+        let account = crate::size_question::Account {
+            equity: s.equity,
+            free_margin: s.margin_free,
+            currency: &s.currency,
+        };
         crate::size_question::question(lots, own.usual(), s.specs.get(symbol)?, price, &account)
     }
     /// Added only once the older ones are known, or they would never be looked up.
@@ -4188,8 +4255,15 @@ impl Engine {
     /// What today's percentages are measured against: the day's start, carried by share over money paid in or out.
     pub(crate) fn day_share_start(&self, equity: f64) -> f64 {
         let start = self.day_start_equity(equity);
-        let share = self.ledger.kv_get(&format!("day_share_start:{}", now_ms() / 86_400_000)).ok().flatten();
-        share.and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(start)
+        let share = self
+            .ledger
+            .kv_get(&format!("day_share_start:{}", now_ms() / 86_400_000))
+            .ok()
+            .flatten();
+        share
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| *v > 0.0)
+            .unwrap_or(start)
     }
 
     /// What a trade refused at the open-risk cap is told, in money.
@@ -6547,7 +6621,12 @@ impl Engine {
             loop {
                 year_engine.refresh_year_closes().await;
                 // A new engine has no peak to measure from until this has come.
-                tokio::time::sleep(Duration::from_secs(if year_engine.peak_waits() { 60 } else { 3_600 })).await;
+                tokio::time::sleep(Duration::from_secs(if year_engine.peak_waits() {
+                    60
+                } else {
+                    3_600
+                }))
+                .await;
             }
         });
         let snap_engine = self.clone();

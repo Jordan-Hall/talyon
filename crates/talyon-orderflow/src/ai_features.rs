@@ -158,7 +158,11 @@ impl OrderflowFeatureExtractor {
         };
         match m.kind {
             MarkKind::Sweep | MarkKind::StopRun | MarkKind::LargeLot => {
-                let weight = if m.kind == MarkKind::StopRun { 1.5 } else { 1.0 };
+                let weight = if m.kind == MarkKind::StopRun {
+                    1.5
+                } else {
+                    1.0
+                };
                 self.sweep_ewma = (self.sweep_ewma + dir * weight).clamp(-5.0, 5.0);
             }
             MarkKind::Absorption | MarkKind::Iceberg => {
@@ -415,7 +419,11 @@ fn fast_exp2_neg(x: f64) -> f64 {
     let ln2 = core::f64::consts::LN_2;
     let u = frac * ln2;
     let p = 1.0 - u + 0.5 * u * u - (u * u * u) / 6.0 + (u * u * u * u) / 24.0;
-    let shift = if whole >= 30 { 0.0 } else { 1.0 / ((1u64 << whole) as f64) };
+    let shift = if whole >= 30 {
+        0.0
+    } else {
+        1.0 / ((1u64 << whole) as f64)
+    };
     (p * shift).clamp(0.0, 1.0)
 }
 
@@ -485,9 +493,15 @@ mod tests {
         });
         let s2 = ex.observe_dom(&mk_dom(1_500, 180, 20, 100_200, 100_300));
         assert!(s2.features[0] > 0.5, "ofi_top1 should be strongly positive");
-        assert!(s2.features[10] > 0.5, "book exhaustion should detect ask depletion");
+        assert!(
+            s2.features[10] > 0.5,
+            "book exhaustion should detect ask depletion"
+        );
         assert!(s2.features[11] > 0.1, "sweep_pressure should be positive");
-        assert!(s2.features[15] > 0.3, "maker toxicity should spike during sweep");
+        assert!(
+            s2.features[15] > 0.3,
+            "maker toxicity should spike during sweep"
+        );
         assert!(s2.engram_token < 625);
     }
 }

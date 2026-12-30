@@ -114,13 +114,24 @@ impl SimTransport {
     }
 
     /// Money in or out with no trade behind it. `listed` false: the broker's history does not show it.
-    pub fn move_money(&self, amount: f64, kind: crate::model::MoneyKind, time_s: i64, listed: bool) {
+    pub fn move_money(
+        &self,
+        amount: f64,
+        kind: crate::model::MoneyKind,
+        time_s: i64,
+        listed: bool,
+    ) {
         let mut s = self.lock();
         s.balance += amount;
         let ticket = s.next_ticket;
         s.next_ticket += 1;
         if listed {
-            s.moves.push(crate::model::MoneyMove { ticket, time: time_s, amount, kind });
+            s.moves.push(crate::model::MoneyMove {
+                ticket,
+                time: time_s,
+                amount,
+                kind,
+            });
         }
     }
 
@@ -511,7 +522,11 @@ impl Transport for SimTransport {
             return Err(TransportError::Timeout);
         }
         if let Some(bars) = self.lock().candles.get(symbol) {
-            return Ok(bars.iter().filter(|b| b.time >= from && b.time <= to).copied().collect());
+            return Ok(bars
+                .iter()
+                .filter(|b| b.time >= from && b.time <= to)
+                .copied()
+                .collect());
         }
         let count = ((to - from) / tf.seconds()).max(0) as usize;
         Ok(Self::synthetic_bars(symbol, tf, count, to))
@@ -545,7 +560,14 @@ impl Transport for SimTransport {
     }
 
     fn money_moves(&self, from: i64) -> Option<Vec<crate::model::MoneyMove>> {
-        Some(self.lock().moves.iter().filter(|m| m.time >= from).cloned().collect())
+        Some(
+            self.lock()
+                .moves
+                .iter()
+                .filter(|m| m.time >= from)
+                .cloned()
+                .collect(),
+        )
     }
 
     /// Read straight from the simulated book: as of the call.

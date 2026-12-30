@@ -182,8 +182,8 @@ pub fn allowed(method: &str, path: &str) -> bool {
             [
                 "state" | "bars" | "deals" | "events" | "settings" | "markup" | "drawings"
                 | "alerts" | "labels" | "ranker" | "log" | "signals" | "performance" | "standings"
-                | "calendar" | "execution" | "rulebook" | "propguard" | "price-range" | "stop-check"
-                | "size-check",
+                | "calendar" | "execution" | "rulebook" | "propguard" | "price-range"
+                | "stop-check" | "size-check",
             ],
         ) => true,
         (
@@ -216,7 +216,10 @@ pub fn allowed(method: &str, path: &str) -> bool {
             | ["trade-groups"]
             | ["trade-groups", "split"]
             | ["ranker", "train"]
-            | ["rulebook", "rules" | "read" | "clarify" | "status" | "advice"]
+            | [
+                "rulebook",
+                "rules" | "read" | "clarify" | "status" | "advice",
+            ]
             | ["orders", "batch" | "oco" | "plan"]
             | ["strategies", "sweep"]
             | ["strategies", "sweep", "choices"],

@@ -532,7 +532,8 @@ impl TradeLm {
 
     /// Load a `TradeLM` v4/v5 model directly from JSON text (works on Browser WASM, Android, iOS, Desktop).
     pub fn from_json_str(raw: &str) -> Result<Self, String> {
-        let lm: Self = serde_json::from_str(raw).map_err(|e| format!("parse trade_lm json: {e}"))?;
+        let lm: Self =
+            serde_json::from_str(raw).map_err(|e| format!("parse trade_lm json: {e}"))?;
         if lm.vocab.is_empty() {
             return Err("empty trade_lm vocab".into());
         }
@@ -736,7 +737,11 @@ impl TradeLm {
                 }
                 // TokenSpeed K=1 early exit when model is already highly confident
                 if k_idx == 0 && k_loops > 1 && self.early_exit_conf > 0.0 {
-                    let h_chk = if self.use_rmsnorm { rms_norm(&h) } else { h.clone() };
+                    let h_chk = if self.use_rmsnorm {
+                        rms_norm(&h)
+                    } else {
+                        h.clone()
+                    };
                     let p = softmax(&self.logits(&h_chk));
                     let max_p = p.iter().copied().fold(0.0f64, f64::max);
                     if max_p >= self.early_exit_conf {
@@ -745,11 +750,7 @@ impl TradeLm {
                 }
             }
         }
-        if self.use_rmsnorm {
-            rms_norm(&h)
-        } else {
-            h
-        }
+        if self.use_rmsnorm { rms_norm(&h) } else { h }
     }
 
     fn forward_loss(&self, ctx: &[usize], target: usize) -> f64 {
@@ -985,7 +986,10 @@ impl TradeLm {
                 let mut best_rank = usize::MAX;
                 let mut best_pos = usize::MAX;
                 for i in 0..syms.len() - 1 {
-                    if let Some(&r) = cache.merge_rank.get(&(syms[i].clone(), syms[i + 1].clone())) {
+                    if let Some(&r) = cache
+                        .merge_rank
+                        .get(&(syms[i].clone(), syms[i + 1].clone()))
+                    {
                         if r < best_rank {
                             best_rank = r;
                             best_pos = i;
@@ -1067,7 +1071,14 @@ impl TradeLm {
         }
     }
 
-    fn matvec_opt_f32(q: &Option<QuantMatrix>, dense: &[f64], rows: usize, cols: usize, x: &[f32], out: &mut [f32]) {
+    fn matvec_opt_f32(
+        q: &Option<QuantMatrix>,
+        dense: &[f64],
+        rows: usize,
+        cols: usize,
+        x: &[f32],
+        out: &mut [f32],
+    ) {
         if let Some(qm) = q {
             qm.matvec_f32(x, out);
         } else {
@@ -1081,7 +1092,10 @@ impl TradeLm {
     fn has_engram(&self) -> bool {
         let d = self.d();
         self.engram_size > 0
-            && (self.q_engram_table.as_ref().is_some_and(|q| q.is_valid(self.engram_size, d))
+            && (self
+                .q_engram_table
+                .as_ref()
+                .is_some_and(|q| q.is_valid(self.engram_size, d))
                 || self.engram_table.len() == self.engram_size * d)
     }
 
@@ -1091,14 +1105,17 @@ impl TradeLm {
         ff > 0
             && self.bff1.len() == ff
             && self.bff2.len() == d
-            && (self.q_wff1.as_ref().is_some_and(|q| q.is_valid(ff, d)) || self.wff1.len() == ff * d)
-            && (self.q_wff2.as_ref().is_some_and(|q| q.is_valid(d, ff)) || self.wff2.len() == d * ff)
+            && (self.q_wff1.as_ref().is_some_and(|q| q.is_valid(ff, d))
+                || self.wff1.len() == ff * d)
+            && (self.q_wff2.as_ref().is_some_and(|q| q.is_valid(d, ff))
+                || self.wff2.len() == d * ff)
     }
 
     fn has_seam(&self) -> bool {
         let d = self.d();
         self.b_seam.len() == d
-            && (self.q_w_seam.as_ref().is_some_and(|q| q.is_valid(d, d)) || self.w_seam.len() == d * d)
+            && (self.q_w_seam.as_ref().is_some_and(|q| q.is_valid(d, d))
+                || self.w_seam.len() == d * d)
     }
 
     fn has_att_out(&self) -> bool {
@@ -1147,7 +1164,12 @@ impl TradeLm {
     }
 
     /// Finish post-attention Engram + Dory 2.0 K=1..4 ELR + TokenSpeed early-exit on `h` (f32 fast path).
-    fn finish_elr_and_predict(&self, ctx: &[usize], mut h: Vec<f32>, logits_buf: &mut [f32]) -> (usize, f64) {
+    fn finish_elr_and_predict(
+        &self,
+        ctx: &[usize],
+        mut h: Vec<f32>,
+        logits_buf: &mut [f32],
+    ) -> (usize, f64) {
         let n = ctx.len();
         let d = self.d();
         let d_scale = (d as f32).sqrt();
@@ -1172,7 +1194,8 @@ impl TradeLm {
                     for ti in 0..ng {
                         toks[ti] = ctx[n - ng + ti] as u64;
                     }
-                    let slot = crate::nexus_kernel::engram_hash(&toks[..ng], seed, self.engram_size);
+                    let slot =
+                        crate::nexus_kernel::engram_hash(&toks[..ng], seed, self.engram_size);
                     self.engram_row_f32(slot, &mut e_raw);
                     Self::rms_norm_f32(&e_raw, &mut e_unit);
                     let mut dot = 0.0f32;
@@ -1542,8 +1565,16 @@ impl TradeLm {
         if can_cache {
             for (pos, &id) in ids.iter().enumerate() {
                 self.push_kv_token(
-                    pos, id, &mut kv_k, &mut kv_v, &mut gdp_state, &mut gdp_y,
-                    &mut x_tmp, &mut xn_tmp, &mut x_last, &mut xn_last,
+                    pos,
+                    id,
+                    &mut kv_k,
+                    &mut kv_v,
+                    &mut gdp_state,
+                    &mut gdp_y,
+                    &mut x_tmp,
+                    &mut xn_tmp,
+                    &mut x_last,
+                    &mut xn_last,
                 );
             }
             for _ in 0..max_new {
@@ -1582,7 +1613,14 @@ impl TradeLm {
                     }
                 }
                 if self.has_att_out() {
-                    Self::matvec_opt_f32(&self.q_w_att_out, &self.w_att_out, d, d, &att_out, &mut h);
+                    Self::matvec_opt_f32(
+                        &self.q_w_att_out,
+                        &self.w_att_out,
+                        d,
+                        d,
+                        &att_out,
+                        &mut h,
+                    );
                 } else {
                     h.copy_from_slice(&att_out);
                 }
@@ -1611,8 +1649,16 @@ impl TradeLm {
                 let next_pos = ids.len();
                 ids.push(nxt);
                 self.push_kv_token(
-                    next_pos, nxt, &mut kv_k, &mut kv_v, &mut gdp_state, &mut gdp_y,
-                    &mut x_tmp, &mut xn_tmp, &mut x_last, &mut xn_last,
+                    next_pos,
+                    nxt,
+                    &mut kv_k,
+                    &mut kv_v,
+                    &mut gdp_state,
+                    &mut gdp_y,
+                    &mut x_tmp,
+                    &mut xn_tmp,
+                    &mut x_last,
+                    &mut xn_last,
                 );
             }
         } else {
@@ -1671,7 +1717,9 @@ impl TradeLm {
         let q_s = question.trim();
         let has_ctx = if self.is_bpe() {
             let c = self.get_bpe_cache();
-            c.tok2id.contains_key("~ctx") && c.tok2id.contains_key("~q") && c.tok2id.contains_key("~a")
+            c.tok2id.contains_key("~ctx")
+                && c.tok2id.contains_key("~q")
+                && c.tok2id.contains_key("~a")
         } else {
             self.id("ctx").is_some() && self.id("q").is_some() && self.id("a").is_some()
         };
@@ -1772,7 +1820,10 @@ mod tests {
                         let (got_id, got_p) = loaded_no_exit
                             .next_token_id(&got_ids)
                             .expect("next token id");
-                        assert_eq!(got_id, expected_id, "v5/v6 INT8 parity token mismatch for {prompt}");
+                        assert_eq!(
+                            got_id, expected_id,
+                            "v5/v6 INT8 parity token mismatch for {prompt}"
+                        );
                         assert!(
                             (got_p - expected_prob).abs() < 2e-3,
                             "v5/v6 INT8 parity prob mismatch: rust={got_p} py={expected_prob}"

@@ -480,7 +480,10 @@ async fn portfolio_heat_guard_blocks_stacked_correlated_entry_when_opted_in() {
         .await;
     match blocked {
         Err(EngineError::Invalid(msg)) => {
-            assert!(msg.contains("portfolio heat guard"), "unexpected error: {msg}");
+            assert!(
+                msg.contains("portfolio heat guard"),
+                "unexpected error: {msg}"
+            );
         }
         other => panic!("expected portfolio heat guard rejection, got {other:?}"),
     }
@@ -507,7 +510,11 @@ async fn ai_dynamic_exit_is_gated_by_setting_and_drift_breaker() {
     };
     e.run_ai_dynamic_exit("BTCUSD", Timeframe::H1, &bar).await;
     assert!(
-        !e.rule_state.lock().unwrap().ai_exit_fired.contains_key(&ticket),
+        !e.rule_state
+            .lock()
+            .unwrap()
+            .ai_exit_fired
+            .contains_key(&ticket),
         "disabled ai_management must not evaluate open trades"
     );
 
@@ -516,7 +523,14 @@ async fn ai_dynamic_exit_is_gated_by_setting_and_drift_breaker() {
     settings.ai_management.allow_broker_mutations = true;
     e.update_settings(settings.clone()).unwrap();
     e.run_ai_dynamic_exit("BTCUSD", Timeframe::M15, &bar).await;
-    assert!(!e.rule_state.lock().unwrap().ai_exit_fired.contains_key(&ticket), "M15 must not fire H1 model");
+    assert!(
+        !e.rule_state
+            .lock()
+            .unwrap()
+            .ai_exit_fired
+            .contains_key(&ticket),
+        "M15 must not fire H1 model"
+    );
 
     // Enable AI management, but trip LiveDriftGuard to DemotedWait -> still gated!
     settings.ai_management.enabled = true;
@@ -530,7 +544,11 @@ async fn ai_dynamic_exit_is_gated_by_setting_and_drift_breaker() {
     );
     e.run_ai_dynamic_exit("BTCUSD", Timeframe::H1, &bar).await;
     assert!(
-        !e.rule_state.lock().unwrap().ai_exit_fired.contains_key(&ticket),
+        !e.rule_state
+            .lock()
+            .unwrap()
+            .ai_exit_fired
+            .contains_key(&ticket),
         "DemotedWait drift guard must block AI dynamic exit evaluation"
     );
 }

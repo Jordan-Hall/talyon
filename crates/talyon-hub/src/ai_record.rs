@@ -434,8 +434,15 @@ pub fn record(c: &Connection, in_use: impl Fn(&Call) -> bool) -> Result<Record> 
             // In the words every app already shows, so an older one says it too.
             let gone = calls.iter().filter(|c| c.withdrawn).count();
             if gone > 0 {
-                let which = if gone == calls.len() { "All of them".into() } else { format!("{gone} of them") };
-                t.verdict = format!("{} {which} came from rules and models since withdrawn, because none has proven that it makes money.", t.verdict);
+                let which = if gone == calls.len() {
+                    "All of them".into()
+                } else {
+                    format!("{gone} of them")
+                };
+                t.verdict = format!(
+                    "{} {which} came from rules and models since withdrawn, because none has proven that it makes money.",
+                    t.verdict
+                );
             }
             t
         },
@@ -567,9 +574,19 @@ mod tests {
         note(&c, &call("BUY")).unwrap();
         follow(&c, &at(4230.0, 4230.4, "a"), MIN).unwrap();
         let r = record(&c, |_| false).unwrap();
-        assert_eq!((r.total.calls, r.total.won), (1, 1), "the result still counts");
+        assert_eq!(
+            (r.total.calls, r.total.won),
+            (1, 1),
+            "the result still counts"
+        );
         assert!(r.finished[0].withdrawn && r.groups[0].withdrawn);
-        assert!(r.total.verdict.contains("All of them came from rules and models since withdrawn"), "{}", r.total.verdict);
+        assert!(
+            r.total
+                .verdict
+                .contains("All of them came from rules and models since withdrawn"),
+            "{}",
+            r.total.verdict
+        );
         let kept = record(&c, |_| true).unwrap();
         assert!(!kept.finished[0].withdrawn && !kept.total.verdict.contains("withdrawn"));
     }

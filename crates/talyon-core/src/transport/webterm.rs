@@ -99,7 +99,12 @@ fn their_kind(k: OrderKind) -> session::OrderKind {
 }
 
 fn money(d: &broker_wire_webterm::Deal) -> Option<crate::model::MoneyMove> {
-    crate::model::MoneyMove::from_mt5(d.kind as i32, d.ticket, d.time, d.profit + d.commission + d.swap)
+    crate::model::MoneyMove::from_mt5(
+        d.kind as i32,
+        d.ticket,
+        d.time,
+        d.profit + d.commission + d.swap,
+    )
 }
 
 /// A web-terminal deal in the engine's model. Balance, credit and other
@@ -318,12 +323,23 @@ impl Transport for WebTermTransport {
 
     async fn deals(&self, from: i64, to: i64) -> Result<Vec<Deal>, TransportError> {
         let rows = self.session.deals(from, to).await.map_err(err)?;
-        self.moves.lock().unwrap().extend(rows.iter().filter_map(money).map(|m| (m.ticket, m)));
+        self.moves
+            .lock()
+            .unwrap()
+            .extend(rows.iter().filter_map(money).map(|m| (m.ticket, m)));
         Ok(rows.into_iter().filter_map(deal).collect())
     }
 
     fn money_moves(&self, from: i64) -> Option<Vec<crate::model::MoneyMove>> {
-        Some(self.moves.lock().unwrap().values().filter(|m| m.time >= from).cloned().collect())
+        Some(
+            self.moves
+                .lock()
+                .unwrap()
+                .values()
+                .filter(|m| m.time >= from)
+                .cloned()
+                .collect(),
+        )
     }
 
     async fn ticks(&self, symbols: &[String]) -> Result<TickStream, TransportError> {

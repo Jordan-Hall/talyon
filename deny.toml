@@ -4,12 +4,13 @@ no-default-features = false
 
 [advisories]
 ignore = [
-    # Transitive advisories in workspace-only talyon-hub (surrealdb) / rusqlite 0.32;
-    # none of the 14 public SDK crates expose these code paths.
+    # Transitive advisories in workspace-only talyon-hub (surrealdb) / rusqlite 0.32 /
+    # Linux keyring (zbus 4.4.0); none of the public SDK crates expose these code paths.
     "RUSTSEC-2023-0071",
     "RUSTSEC-2026-0387",
     "RUSTSEC-2026-0459",
     "RUSTSEC-2026-0620",
+    "RUSTSEC-2026-0724",
 ]
 
 [licenses]
@@ -38,6 +39,11 @@ confidence-threshold = 0.8
 # needs an entry, and changing LICENSE changes the hash in all of them.
 [[licenses.clarify]]
 crate = "talyon"
+expression = "LicenseRef-MITNC-1.0"
+license-files = [{ path = "../../LICENSE", hash = 0xa3b14522 }]
+
+[[licenses.clarify]]
+crate = "talyon-ai"
 expression = "LicenseRef-MITNC-1.0"
 license-files = [{ path = "../../LICENSE", hash = 0xa3b14522 }]
 

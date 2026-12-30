@@ -294,7 +294,14 @@ pub fn history(
 /// Deposits, credits and charges among the rows. Their amount is where a trade's profit is.
 pub fn money(rows: &[records::Deal], offset: i64) -> Vec<crate::model::MoneyMove> {
     rows.iter()
-        .filter_map(|d| crate::model::MoneyMove::from_mt5(d.kind, d.ticket as i64, d.time - offset, d.profit + d.commission + d.swap))
+        .filter_map(|d| {
+            crate::model::MoneyMove::from_mt5(
+                d.kind,
+                d.ticket as i64,
+                d.time - offset,
+                d.profit + d.commission + d.swap,
+            )
+        })
         .collect()
 }
 

@@ -347,17 +347,17 @@ struct PaperSheet: View {
                     }
                 }
                 Section {
-                    field("Name", $form.name, .default)
+                    field("Name", $form.name, nil)
                     Picker("Currency", selection: $form.currency) {
                         ForEach(["USD", "EUR", "GBP"], id: \.self) { Text($0).tag($0) }
                     }
-                    field("Balance", $form.balance, .decimalPad)
-                    field("Leverage, 1 to", $form.leverage, .decimalPad)
+                    field("Balance", $form.balance, .decimal)
+                    field("Leverage, 1 to", $form.leverage, .decimal)
                 }
                 Section {
-                    field("Daily loss limit %", $form.daily, .decimalPad)
-                    field("Overall loss limit %", $form.overall, .decimalPad)
-                    field("Profit target %", $form.goal, .decimalPad)
+                    field("Daily loss limit %", $form.daily, .decimal)
+                    field("Overall loss limit %", $form.overall, .decimal)
+                    field("Profit target %", $form.goal, .decimal)
                 } header: { Text("Limits") } footer: { Text("Leave a limit empty for none.") }
                 Section {
                     Button { add() } label: {
@@ -376,9 +376,13 @@ struct PaperSheet: View {
         .interactiveDismissDisabled(busy)
     }
 
-    private func field(_ label: String, _ text: Binding<String>, _ keys: FieldKeys) -> some View {
+    private func field(_ label: String, _ text: Binding<String>, _ keys: FieldKeys? = nil) -> some View {
         LabeledContent(label) {
-            TextField(label, text: text).keys(keys).multilineTextAlignment(.trailing)
+            if let keys {
+                TextField(label, text: text).keys(keys).multilineTextAlignment(.trailing)
+            } else {
+                TextField(label, text: text).multilineTextAlignment(.trailing)
+            }
         }
         .frame(minHeight: Theme.minTap)
     }

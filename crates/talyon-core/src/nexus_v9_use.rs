@@ -33,7 +33,10 @@ pub fn name(model: &NexusV9EdgeModel) -> &'static str {
 
 /// The same test as every other model.
 pub fn evidence(model: &NexusV9EdgeModel) -> EvidenceGate {
-    let e = model.evidence.as_ref().and_then(|e| serde_json::from_value(e.clone()).ok());
+    let e = model
+        .evidence
+        .as_ref()
+        .and_then(|e| serde_json::from_value(e.clone()).ok());
     judge(e.as_ref())
 }
 
@@ -64,7 +67,14 @@ mod tests {
                 let c = 1.1 + (i as f64 * 0.3).sin() * 0.002;
                 // A weekend in the middle.
                 let gap = if i >= 45 { 172_800 } else { 0 };
-                Bar { time: 1_730_000_000 + i * step + gap, open: c, high: c + 0.001, low: c - 0.001, close: c, volume: 100.0 }
+                Bar {
+                    time: 1_730_000_000 + i * step + gap,
+                    open: c,
+                    high: c + 0.001,
+                    low: c - 0.001,
+                    close: c,
+                    volume: 100.0,
+                }
             })
             .collect()
     }
@@ -103,7 +113,10 @@ mod tests {
             evidence: Some(serde_json::json!({})),
             ..shipped("daily")
         };
-        assert_eq!(decide(&bad, "EURUSD", &b, None, None).unwrap_err(), NOT_COVERED);
+        assert_eq!(
+            decide(&bad, "EURUSD", &b, None, None).unwrap_err(),
+            NOT_COVERED
+        );
     }
 
     #[test]

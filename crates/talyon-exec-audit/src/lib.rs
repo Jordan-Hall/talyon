@@ -62,18 +62,24 @@ pub struct PlannedFill {
 impl PlannedFill {
     /// In price: positive is better than asked.
     pub fn better_by(&self) -> f64 {
-        if self.is_buy { self.asked - self.filled } else { self.filled - self.asked }
+        if self.is_buy {
+            self.asked - self.filled
+        } else {
+            self.filled - self.asked
+        }
     }
 }
 
 /// The stop or target a broker names in a closing deal's comment: "[sl 2625.00]", "[tp 2640.00]".
 pub fn named_in(comment: &str) -> Option<(&'static str, f64)> {
     let c = comment.to_ascii_lowercase();
-    [("sl", "stop"), ("tp", "target")].into_iter().find_map(|(tag, kind)| {
-        let after = c.split_once(&format!("[{tag} "))?.1;
-        let price: f64 = after.split(']').next()?.trim().parse().ok()?;
-        (price.is_finite() && price > 0.0).then_some((kind, price))
-    })
+    [("sl", "stop"), ("tp", "target")]
+        .into_iter()
+        .find_map(|(tag, kind)| {
+            let after = c.split_once(&format!("[{tag} "))?.1;
+            let price: f64 = after.split(']').next()?.trim().parse().ok()?;
+            (price.is_finite() && price > 0.0).then_some((kind, price))
+        })
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -196,15 +202,43 @@ mod tests {
     #[test]
     fn unknown_prices_are_left_out_of_slippage_and_still_count_as_filled() {
         let known: ExecutionSample = serde_json::from_str(OLD).unwrap();
-        assert_eq!((known.bid, known.ask, known.quote_age_ms), (None, None, None));
-        let no_fill_price = ExecutionSample { fill_price: None, ..known.clone() };
-        let no_tick = ExecutionSample { requested_price: 0.0, ..known.clone() };
-        let refused = ExecutionSample { rejected: true, fill_price: None, fill_ms: None, ..known.clone() };
+        assert_eq!(
+            (known.bid, known.ask, known.quote_age_ms),
+            (None, None, None)
+        );
+        let no_fill_price = ExecutionSample {
+            fill_price: None,
+            ..known.clone()
+        };
+        let no_tick = ExecutionSample {
+            requested_price: 0.0,
+            ..known.clone()
+        };
+        let refused = ExecutionSample {
+            rejected: true,
+            fill_price: None,
+            fill_ms: None,
+            ..known.clone()
+        };
         let card = &scorecards(&[known, no_fill_price.clone(), no_tick, refused])[0];
-        assert_eq!((card.total_orders, card.filled_orders, card.priced_fills), (4, 3, 1));
-        assert!((card.avg_slippage_pips + 3.0).abs() < 1e-9 && (card.total_slippage_cash + 30.0).abs() < 1e-9, "{card:?}");
+        assert_eq!(
+            (card.total_orders, card.filled_orders, card.priced_fills),
+            (4, 3, 1)
+        );
+        assert!(
+            (card.avg_slippage_pips + 3.0).abs() < 1e-9
+                && (card.total_slippage_cash + 30.0).abs() < 1e-9,
+            "{card:?}"
+        );
         let card = &scorecards(&[no_fill_price])[0];
-        assert_eq!((card.filled_orders, card.priced_fills, card.avg_slippage_pips), (1, 0, 0.0));
+        assert_eq!(
+            (
+                card.filled_orders,
+                card.priced_fills,
+                card.avg_slippage_pips
+            ),
+            (1, 0, 0.0)
+        );
     }
 
     #[test]
@@ -214,7 +248,17 @@ mod tests {
         for no in ["", "sl 2625", "[sl ]", "[sl x]", "[so 50%]", "closed"] {
             assert_eq!(named_in(no), None, "{no}");
         }
-        let sold = PlannedFill { kind: "stop".into(), ticket: 1, broker: String::new(), symbol: "XAUUSD".into(), is_buy: false, volume: 0.1, asked: 2625.0, filled: 2624.4, at: 0 };
+        let sold = PlannedFill {
+            kind: "stop".into(),
+            ticket: 1,
+            broker: String::new(),
+            symbol: "XAUUSD".into(),
+            is_buy: false,
+            volume: 0.1,
+            asked: 2625.0,
+            filled: 2624.4,
+            at: 0,
+        };
         assert!((sold.better_by() + 0.6).abs() < 1e-9);
     }
 }

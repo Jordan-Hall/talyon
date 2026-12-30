@@ -412,7 +412,9 @@ fn step_branch(
             }
             let b_row = (br * h_n + h) * dim;
             let beta = 1.95
-                * sigmoid_nostd(w.b_b[br * h_n + h] + dot4_f64(&w.w_b[b_row..b_row + dim], u_slice));
+                * sigmoid_nostd(
+                    w.b_b[br * h_n + h] + dot4_f64(&w.w_b[b_row..b_row + dim], u_slice),
+                );
 
             let inv_n = inv_sqrt_nostd(norm_sq);
             for d_i in 0..dh {

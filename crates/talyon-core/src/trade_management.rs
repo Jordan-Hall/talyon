@@ -558,7 +558,14 @@ impl Engine {
                 }
                 Ok(r) => {
                     tracing::warn!(target: "talyon_core::engine", "partial of #{} refused: {}", pl.ticket, r.error);
-                    self.note_partial_missed(name, pl.ticket, i, pl.points[i].price, lots, Some(crate::signals::words::reason(&r.error)));
+                    self.note_partial_missed(
+                        name,
+                        pl.ticket,
+                        i,
+                        pl.points[i].price,
+                        lots,
+                        Some(crate::signals::words::reason(&r.error)),
+                    );
                 }
                 Err(e) => {
                     tracing::warn!(target: "talyon_core::engine", "partial of #{} failed: {e}", pl.ticket)
@@ -571,19 +578,44 @@ impl Engine {
     }
 
     /// "Move the stop to the entry after the first partial", unless it is there or better already.
-    async fn breakeven_after_partial(&self, snap: &AccountSnapshot, pl: &crate::partials::Plan, p: &Position, spec: &SymbolSpec) {
+    async fn breakeven_after_partial(
+        &self,
+        snap: &AccountSnapshot,
+        pl: &crate::partials::Plan,
+        p: &Position,
+        spec: &SymbolSpec,
+    ) {
         let short_of_entry = p.sl <= 0.0 || (pl.entry - p.sl) * pl.side.sign() > 0.0;
         if !pl.breakeven_after_first || !short_of_entry {
             return;
         }
-        let command = BrokerCommand::ModifyPosition { ticket: pl.ticket, sl: spec.round_price(pl.entry), tp: p.tp };
+        let command = BrokerCommand::ModifyPosition {
+            ticket: pl.ticket,
+            sl: spec.round_price(pl.entry),
+            tp: p.tp,
+        };
         let id = format!("partial-be:{}:{}", short_hash(&account(snap)), pl.ticket);
-        let why = match self.mutate_inner(MutateRequest { client_mutation_id: id, command, risk_cash: None }, true, false).await {
+        let why = match self
+            .mutate_inner(
+                MutateRequest {
+                    client_mutation_id: id,
+                    command,
+                    risk_cash: None,
+                },
+                true,
+                false,
+            )
+            .await
+        {
             Ok(r) if r.ok => return,
             Ok(r) => r.error,
             Err(e) => e.to_string(),
         };
-        let stop = if p.sl > 0.0 { format!("Its stop is still at {}", p.sl) } else { "It still has no stop".into() };
+        let stop = if p.sl > 0.0 {
+            format!("Its stop is still at {}", p.sl)
+        } else {
+            "It still has no stop".into()
+        };
         self.emit(Event::Warning { message: format!("Part of #{} was closed, but its stop could not be moved to your entry: {}. {stop}.", pl.ticket, crate::signals::words::reason(&why)) });
     }
 
@@ -591,11 +623,19 @@ impl Engine {
     pub(crate) async fn mark_partial(&self, ticket: i64, point: usize, taken: bool) {
         let Some(snap) = self.snapshot() else { return };
         let mut plans = self.load_partials(&snap);
-        let Some(pl) = plans.iter_mut().find(|pl| pl.ticket == ticket && point < pl.points.len()) else { return };
+        let Some(pl) = plans
+            .iter_mut()
+            .find(|pl| pl.ticket == ticket && point < pl.points.len())
+        else {
+            return;
+        };
         pl.points[point].done = true;
         let pl = pl.clone();
         let _ = self.save_partials(&snap, &plans);
-        if taken && point == 0 && let (Some(p), Some(spec)) = (snap.position(ticket), snap.specs.get(&pl.symbol)) {
+        if taken
+            && point == 0
+            && let (Some(p), Some(spec)) = (snap.position(ticket), snap.specs.get(&pl.symbol))
+        {
             self.breakeven_after_partial(&snap, &pl, p, spec).await;
         }
     }
@@ -603,26 +643,72 @@ impl Engine {
     /// Partial closes whose price came and went after `since` (ms), while nothing was connected to make them. Each is
     /// put to the trader. One whose price is still there is made as usual. False: the candles did not come.
     pub(crate) async fn missed_partials(&self, since: i64) -> bool {
-        let Some(snap) = self.snapshot().filter(crate::supervision::transport::complete) else { return false };
+        let Some(snap) = self
+            .snapshot()
+            .filter(crate::supervision::transport::complete)
+        else {
+            return false;
+        };
         self.adopt_waiting_partials(&snap);
         let now = now_ms();
         for pl in self.load_partials(&snap) {
-            let (Some(p), Some(spec)) = (snap.positions.iter().find(|p| pl.matches(p)), snap.specs.get(&pl.symbol)) else { continue };
-            let Some(first) = pl.points.iter().position(|pt| !pt.done) else { continue };
-            let tf = if now - since <= 12 * 3_600_000 { crate::candles::Timeframe::M1 } else { crate::candles::Timeframe::M15 };
+            let (Some(p), Some(spec)) = (
+                snap.positions.iter().find(|p| pl.matches(p)),
+                snap.specs.get(&pl.symbol),
+            ) else {
+                continue;
+            };
+            let Some(first) = pl.points.iter().position(|pt| !pt.done) else {
+                continue;
+            };
+            let tf = if now - since <= 12 * 3_600_000 {
+                crate::candles::Timeframe::M1
+            } else {
+                crate::candles::Timeframe::M15
+            };
             // From the first whole candle after: an earlier touch would have been seen.
             let from = since.max(p.time_open * 1000).div_euclid(1000);
-            let Ok(Ok(bars)) = tokio::time::timeout(std::time::Duration::from_secs(20), self.transport.history(&pl.symbol, tf, from, now / 1000)).await else { return false };
+            let Ok(Ok(bars)) = tokio::time::timeout(
+                std::time::Duration::from_secs(20),
+                self.transport.history(&pl.symbol, tf, from, now / 1000),
+            )
+            .await
+            else {
+                return false;
+            };
             let bars: Vec<_> = bars.into_iter().filter(|b| b.time >= from).collect();
             let quote = snap.quotes.get(&pl.symbol);
             // Candles are of the selling price; a sell is closed at the buying price.
             let spread = quote.map_or(0.0, |q| (q.ask - q.bid).max(0.0));
-            let there = self.armed() && quote.is_some_and(|q| crate::partials::due(&pl, p, spec, q).is_some());
-            for (i, pt) in pl.points.iter().enumerate().skip(if there { first + 1 } else { first }).filter(|(_, pt)| !pt.done) {
-                let hit = bars.iter().any(|b| if pl.side == Side::Buy { b.high >= pt.price } else { b.low + spread <= pt.price });
-                let lots = spec.round_volume(spec.round_volume(pl.base_volume * pt.close_pct / 100.0).min(p.volume - spec.volume_min));
+            let there = self.armed()
+                && quote.is_some_and(|q| crate::partials::due(&pl, p, spec, q).is_some());
+            for (i, pt) in pl
+                .points
+                .iter()
+                .enumerate()
+                .skip(if there { first + 1 } else { first })
+                .filter(|(_, pt)| !pt.done)
+            {
+                let hit = bars.iter().any(|b| {
+                    if pl.side == Side::Buy {
+                        b.high >= pt.price
+                    } else {
+                        b.low + spread <= pt.price
+                    }
+                });
+                let lots = spec.round_volume(
+                    spec.round_volume(pl.base_volume * pt.close_pct / 100.0)
+                        .min(p.volume - spec.volume_min),
+                );
                 if hit && lots >= spec.volume_min - 1e-12 {
-                    self.note_partial_missed(partial_name(&snap, pl.ticket, i), pl.ticket, i, pt.price, lots, None);
+                    self.note_partial_missed(
+                        partial_name(&snap, pl.ticket, i),
+                        pl.ticket,
+                        i,
+                        pt.price,
+                        lots,
+                        None,
+                    );
                 }
             }
         }

@@ -117,19 +117,28 @@ impl PortfolioRiskAllocator {
         forecast_vol_ratio: f64,
     ) -> RiskAllocation {
         let heat_before = self.portfolio_heat(open_legs);
-        let vol_mult = if self.enable_vol_targeting && forecast_vol_ratio.is_finite() && forecast_vol_ratio > 0.1 {
+        let vol_mult = if self.enable_vol_targeting
+            && forecast_vol_ratio.is_finite()
+            && forecast_vol_ratio > 0.1
+        {
             (1.0 / forecast_vol_ratio).clamp(0.55, 1.30)
         } else {
             1.0
         };
-        let desired = (base_risk_pct * vol_mult).min(self.max_single_trade_risk_pct).max(0.0);
+        let desired = (base_risk_pct * vol_mult)
+            .min(self.max_single_trade_risk_pct)
+            .max(0.0);
 
         // Exact quadratic: H_after^2 = H_before^2 + 2 * B * r + r^2 <= H_max^2
         // where B = sum_i s_new * w_i * rho(new, i)
         let s_new = if is_long { 1.0 } else { -1.0 };
         let mut cross = 0.0f64;
         for leg in open_legs {
-            let wi = if leg.is_long { leg.risk_pct } else { -leg.risk_pct };
+            let wi = if leg.is_long {
+                leg.risk_pct
+            } else {
+                -leg.risk_pct
+            };
             let rho = pairwise_correlation(symbol, &leg.symbol);
             cross += s_new * wi * rho;
         }
@@ -137,7 +146,9 @@ impl PortfolioRiskAllocator {
         let h0_sq = heat_before * heat_before;
         let hmax = self.max_portfolio_heat_pct.max(0.1);
         let hmax_sq = hmax * hmax;
-        let heat_if_full = (h0_sq + 2.0 * cross * desired + desired * desired).max(0.0).sqrt();
+        let heat_if_full = (h0_sq + 2.0 * cross * desired + desired * desired)
+            .max(0.0)
+            .sqrt();
 
         let (approved, reason) = if heat_if_full <= hmax + 1e-9 {
             (
@@ -172,7 +183,9 @@ impl PortfolioRiskAllocator {
             }
         };
 
-        let heat_after = (h0_sq + 2.0 * cross * approved + approved * approved).max(0.0).sqrt();
+        let heat_after = (h0_sq + 2.0 * cross * approved + approved * approved)
+            .max(0.0)
+            .sqrt();
         RiskAllocation {
             approved_risk_pct: (approved * 1000.0).round() / 1000.0,
             requested_risk_pct: base_risk_pct,
@@ -189,9 +202,9 @@ impl PortfolioRiskAllocator {
 pub fn canonical_symbol(sym: &str) -> String {
     let up = sym.trim().to_ascii_uppercase().replace('=', "_");
     for base in [
-        "BTCUSD", "ETHUSD", "SOLUSD", "XAUUSD", "XAGUSD", "EURUSD", "GBPUSD", "AUDUSD",
-        "USDJPY", "USDCAD", "EURJPY", "GBPJPY", "SPX500", "NAS100", "GER40", "ES_F", "NQ_F",
-        "YM_F", "RTY_F", "SPY", "QQQ", "NVDA", "AAPL", "MSFT", "AMZN", "META", "TSLA",
+        "BTCUSD", "ETHUSD", "SOLUSD", "XAUUSD", "XAGUSD", "EURUSD", "GBPUSD", "AUDUSD", "USDJPY",
+        "USDCAD", "EURJPY", "GBPJPY", "SPX500", "NAS100", "GER40", "ES_F", "NQ_F", "YM_F", "RTY_F",
+        "SPY", "QQQ", "NVDA", "AAPL", "MSFT", "AMZN", "META", "TSLA",
     ] {
         if up == base || up.starts_with(base) {
             return base.to_string();
@@ -207,7 +220,11 @@ pub fn pairwise_correlation(sym_a: &str, sym_b: &str) -> f64 {
     if a == b {
         return 1.0;
     }
-    let (x, y) = if a < b { (a.as_str(), b.as_str()) } else { (b.as_str(), a.as_str()) };
+    let (x, y) = if a < b {
+        (a.as_str(), b.as_str())
+    } else {
+        (b.as_str(), a.as_str())
+    };
     match (x, y) {
         // Crypto cluster
         ("BTCUSD", "ETHUSD") => 0.85,
@@ -231,18 +248,34 @@ pub fn pairwise_correlation(sym_a: &str, sym_b: &str) -> f64 {
         ("EURUSD", "XAUUSD") | ("AUDUSD", "XAUUSD") => 0.48,
         ("USDJPY", "XAUUSD") => -0.40,
         // Equity index & futures cluster
-        ("NAS100", "SPX500") | ("ES_F", "NQ_F") | ("QQQ", "SPY") | ("ES_F", "SPY") | ("NQ_F", "QQQ") => 0.90,
+        ("NAS100", "SPX500")
+        | ("ES_F", "NQ_F")
+        | ("QQQ", "SPY")
+        | ("ES_F", "SPY")
+        | ("NQ_F", "QQQ") => 0.90,
         ("ES_F", "SPX500") | ("NQ_F", "NAS100") => 0.98,
         ("ES_F", "YM_F") | ("ES_F", "RTY_F") | ("GER40", "SPX500") | ("GER40", "NAS100") => 0.78,
         ("AUDUSD", "SPX500") | ("AUDUSD", "NAS100") | ("AUDUSD", "ES_F") => 0.52,
         ("EURJPY", "SPX500") | ("GBPJPY", "SPX500") => 0.48,
         // Mega-cap tech stocks with Nasdaq/S&P
-        (s, idx) if matches!(s, "AAPL" | "AMZN" | "META" | "MSFT" | "NVDA" | "TSLA")
-            && matches!(idx, "NAS100" | "NQ_F" | "QQQ" | "SPY" | "SPX500") => 0.72,
-        (idx, s) if matches!(s, "AAPL" | "AMZN" | "META" | "MSFT" | "NVDA" | "TSLA")
-            && matches!(idx, "ES_F" | "NAS100" | "NQ_F" | "QQQ" | "SPY" | "SPX500") => 0.72,
-        (s1, s2) if matches!(s1, "AAPL" | "AMZN" | "META" | "MSFT" | "NVDA" | "TSLA")
-            && matches!(s2, "AAPL" | "AMZN" | "META" | "MSFT" | "NVDA" | "TSLA") => 0.58,
+        (s, idx)
+            if matches!(s, "AAPL" | "AMZN" | "META" | "MSFT" | "NVDA" | "TSLA")
+                && matches!(idx, "NAS100" | "NQ_F" | "QQQ" | "SPY" | "SPX500") =>
+        {
+            0.72
+        }
+        (idx, s)
+            if matches!(s, "AAPL" | "AMZN" | "META" | "MSFT" | "NVDA" | "TSLA")
+                && matches!(idx, "ES_F" | "NAS100" | "NQ_F" | "QQQ" | "SPY" | "SPX500") =>
+        {
+            0.72
+        }
+        (s1, s2)
+            if matches!(s1, "AAPL" | "AMZN" | "META" | "MSFT" | "NVDA" | "TSLA")
+                && matches!(s2, "AAPL" | "AMZN" | "META" | "MSFT" | "NVDA" | "TSLA") =>
+        {
+            0.58
+        }
         _ => 0.12, // modest systemic beta floor
     }
 }
@@ -387,7 +420,9 @@ impl LiveDriftGuard {
                     "Live drift breaker tripped: {n}t rolling PF={pf:.2}, net={net:+.1}R, DD={max_dd:+.1}R — auto-demoted to WAIT."
                 ),
             }
-        } else if (n >= self.min_trades_caution && pf < self.caution_pf) || max_dd <= self.demote_dd_r * 0.65 {
+        } else if (n >= self.min_trades_caution && pf < self.caution_pf)
+            || max_dd <= self.demote_dd_r * 0.65
+        {
             DriftReport {
                 status: DriftStatus::CautionHalfSize,
                 risk_scale: 0.5,
@@ -427,7 +462,11 @@ mod tests {
         // Second correlated long ETHUSD (rho = 0.85) would push naive heat to 3.85% -> trimmed!
         let long_eth = alloc.allocate_risk_pct(&open, "ETHUSD", true, 2.0, 1.0);
         assert!(long_eth.allowed);
-        assert!(long_eth.approved_risk_pct < 1.5, "got {}", long_eth.approved_risk_pct);
+        assert!(
+            long_eth.approved_risk_pct < 1.5,
+            "got {}",
+            long_eth.approved_risk_pct
+        );
         assert!(long_eth.heat_after_pct <= alloc.max_portfolio_heat_pct + 0.02);
 
         // Opposite side (short ETHUSD) hedges BTCUSD -> full 2.0% allowed and heat drops!

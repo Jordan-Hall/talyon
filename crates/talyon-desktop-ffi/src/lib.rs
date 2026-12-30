@@ -1768,20 +1768,30 @@ mod tests {
             gd_desktop_string_free(out);
             let r: serde_json::Value = serde_json::from_str(&said).unwrap();
             assert_eq!(r["result"]["intent"], l["intent"], "{l}");
-            assert!(r["result"]["answer"].as_str().unwrap().contains(l["says"].as_str().unwrap()), "{l}: {said}");
+            assert!(
+                r["result"]["answer"]
+                    .as_str()
+                    .unwrap()
+                    .contains(l["says"].as_str().unwrap()),
+                "{l}: {said}"
+            );
         }
     }
 
     /// The same candles give Windows the trainer's numbers too (fixtures/price_range_cases.json).
     #[test]
     fn the_likely_range_is_the_same_through_the_windows_door() {
-        let file: serde_json::Value = serde_json::from_str(include_str!("../../../fixtures/price_range_cases.json")).unwrap();
+        let file: serde_json::Value =
+            serde_json::from_str(include_str!("../../../fixtures/price_range_cases.json")).unwrap();
         let mut same = 0;
         for c in file["cases"].as_array().unwrap() {
             let bars: Vec<_> = c["bars"].as_array().unwrap().iter().map(|b| serde_json::json!({"time": b[0], "open": b[1], "high": b[2], "low": b[3], "close": b[4], "volume": b[5]})).collect();
             for w in c["want"].as_array().unwrap() {
                 let hours = w[0].as_i64().unwrap();
-                let used = matches!((c["timeframe"].as_str().unwrap(), hours), ("M15", 1 | 4) | ("H1", 24));
+                let used = matches!(
+                    (c["timeframe"].as_str().unwrap(), hours),
+                    ("M15", 1 | 4) | ("H1", 24)
+                );
                 if !used || (hours < 24 && w[4] == true) {
                     continue;
                 }

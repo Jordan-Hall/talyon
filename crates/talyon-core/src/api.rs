@@ -112,10 +112,16 @@ pub fn router_with(
         .route("/decision/exit/evaluate", post(evaluate_open_trade_exit))
         .route("/decision/research/analyze", post(analyze_live_research))
         .route("/decision/research/ranker", get(get_cross_sectional_ranker))
-        .route("/decision/portfolio/allocate", post(allocate_portfolio_risk))
+        .route(
+            "/decision/portfolio/allocate",
+            post(allocate_portfolio_risk),
+        )
         .route("/decision/drift/status", get(get_drift_guard_status))
         .route("/decision/drift/record", post(record_drift_guard_outcome))
-        .route("/decision/non-decision/evaluate", post(evaluate_non_decision_suite))
+        .route(
+            "/decision/non-decision/evaluate",
+            post(evaluate_non_decision_suite),
+        )
         .route("/decision/news/score", post(score_news_headline))
         .route("/decision/tilt/evaluate", post(evaluate_trader_tilt))
         .route("/settings/providers/status", get(get_provider_keys_status))
@@ -1374,8 +1380,16 @@ struct RuleAdviceBody {
 }
 
 /// The adviser's answer on the owner's saved rules for a trade not placed yet. Read-only.
-async fn rulebook_advice(State(st): State<AppState>, Json(b): Json<RuleAdviceBody>) -> Json<crate::adviser::Decision> {
-    Json(st.engine.rule_advice(&b.symbol, !b.side.eq_ignore_ascii_case("sell"), b.lots, b.stop))
+async fn rulebook_advice(
+    State(st): State<AppState>,
+    Json(b): Json<RuleAdviceBody>,
+) -> Json<crate::adviser::Decision> {
+    Json(st.engine.rule_advice(
+        &b.symbol,
+        !b.side.eq_ignore_ascii_case("sell"),
+        b.lots,
+        b.stop,
+    ))
 }
 
 async fn add_rule(State(st): State<AppState>, Json(rule): Json<crate::rulebook::Rule>) -> Response {
@@ -1767,10 +1781,7 @@ struct DecideV9Body {
 }
 
 /// Score a market with the peer-reviewed Talyon Nexus v9.2 Standalone Edge model (intraday or daily).
-async fn decide_nexus_v9(
-    State(st): State<AppState>,
-    Json(b): Json<DecideV9Body>,
-) -> Response {
+async fn decide_nexus_v9(State(st): State<AppState>, Json(b): Json<DecideV9Body>) -> Response {
     let Some(tf) = Timeframe::parse(&b.tf) else {
         return err(EngineError::Invalid(format!("invalid timeframe {}", b.tf)));
     };
@@ -1809,7 +1820,11 @@ async fn evaluate_open_trade_exit(
         return err(EngineError::Invalid(format!("invalid timeframe {}", b.tf)));
     };
     let symbol = st.engine.broker_symbol(&b.symbol);
-    match st.engine.evaluate_open_trade_ai(&symbol, tf, &b.position).await {
+    match st
+        .engine
+        .evaluate_open_trade_ai(&symbol, tf, &b.position)
+        .await
+    {
         Ok(dec) => Json(dec).into_response(),
         Err(e) => err(e),
     }
@@ -1842,7 +1857,9 @@ async fn analyze_live_research(
 /// Serve the latest 50-stock ChebyKAN cross-sectional alpha ranker report (`futures/cross_sectional_ranker.json`).
 async fn get_cross_sectional_ranker() -> Response {
     let models_dir = crate::market_models::resolve_models_dir();
-    let path = models_dir.join("futures").join("cross_sectional_ranker.json");
+    let path = models_dir
+        .join("futures")
+        .join("cross_sectional_ranker.json");
     match std::fs::read_to_string(&path)
         .ok()
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
@@ -1893,7 +1910,9 @@ fn load_aux_model_file(filename: &str) -> Option<crate::non_decision_ai::Compact
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from("data/models"));
     std::fs::read_to_string(models_dir.join(filename))
-        .or_else(|_| std::fs::read_to_string(std::path::Path::new("web/public/models").join(filename)))
+        .or_else(|_| {
+            std::fs::read_to_string(std::path::Path::new("web/public/models").join(filename))
+        })
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
 }
@@ -1951,12 +1970,20 @@ struct NewsScoreBody {
 
 async fn score_news_headline(Json(b): Json<NewsScoreBody>) -> Response {
     let m = load_aux_model_file("news_pulse.json");
-    Json(crate::non_decision_ai::score_news_pulse(m.as_ref(), &b.headline)).into_response()
+    Json(crate::non_decision_ai::score_news_pulse(
+        m.as_ref(),
+        &b.headline,
+    ))
+    .into_response()
 }
 
 async fn evaluate_trader_tilt(Json(inp): Json<crate::non_decision_ai::TiltGuardInput>) -> Response {
     let m = load_aux_model_file("tilt_guard.json");
-    Json(crate::non_decision_ai::evaluate_tilt_guard(m.as_ref(), &inp)).into_response()
+    Json(crate::non_decision_ai::evaluate_tilt_guard(
+        m.as_ref(),
+        &inp,
+    ))
+    .into_response()
 }
 
 #[derive(Deserialize)]

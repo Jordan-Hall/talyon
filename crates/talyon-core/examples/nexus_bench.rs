@@ -37,7 +37,11 @@ fn main() {
         if g.pass {
             verified += 1;
         }
-        let n_params = mm.nexus.as_ref().map(|n| n.param_count()).unwrap_or(mm.params);
+        let n_params = mm
+            .nexus
+            .as_ref()
+            .map(|n| n.param_count())
+            .unwrap_or(mm.params);
         let n_mem = mm
             .nexus
             .as_ref()
@@ -59,7 +63,11 @@ fn main() {
             g.reason
         );
     }
-    println!("Total markets: {}, Verified PASS: {}\n", entries.len(), verified);
+    println!(
+        "Total markets: {}, Verified PASS: {}\n",
+        entries.len(),
+        verified
+    );
 
     for prof in ["swing", "scalp"] {
         let p = Path::new("data/models").join(format!("{prof}.json"));
@@ -120,9 +128,18 @@ fn main() {
             1 + k.extra_members.len(),
             k.param_count()
         );
-        println!("  [f64 heap] TokenSpeed Fast Path (K=1): {:.2} us / bar", us_k1);
-        println!("  [f64 heap] Dory 2.0 Deep Path  (K=4):  {:.2} us / bar", us_k4);
-        println!("  [f64 heap] Fast-Path Speedup:          {:.2}x", us_k4 / us_k1.max(1e-6));
+        println!(
+            "  [f64 heap] TokenSpeed Fast Path (K=1): {:.2} us / bar",
+            us_k1
+        );
+        println!(
+            "  [f64 heap] Dory 2.0 Deep Path  (K=4):  {:.2} us / bar",
+            us_k4
+        );
+        println!(
+            "  [f64 heap] Fast-Path Speedup:          {:.2}x",
+            us_k4 / us_k1.max(1e-6)
+        );
 
         // Benchmark v6 CompiledNexusKernel (f32 cache-packed + zero-alloc scratch + 4x FMA)
         k.elastic_min_prob = 0.99;
@@ -144,8 +161,17 @@ fn main() {
             sink += o.probs[0];
         }
         let us_f32_k4 = (t3.elapsed().as_nanos() as f64 / iters as f64) / 1000.0;
-        println!("  [f32 SIMD zero-alloc] Fast Path (K=1): {:.2} us / bar ({:.2}x vs f64!)", us_f32_k1, us_k1 / us_f32_k1.max(1e-6));
-        println!("  [f32 SIMD zero-alloc] Deep Path (K=4): {:.2} us / bar ({:.2}x vs f64!) (sink={:.3})", us_f32_k4, us_k4 / us_f32_k4.max(1e-6), sink);
+        println!(
+            "  [f32 SIMD zero-alloc] Fast Path (K=1): {:.2} us / bar ({:.2}x vs f64!)",
+            us_f32_k1,
+            us_k1 / us_f32_k1.max(1e-6)
+        );
+        println!(
+            "  [f32 SIMD zero-alloc] Deep Path (K=4): {:.2} us / bar ({:.2}x vs f64!) (sink={:.3})",
+            us_f32_k4,
+            us_k4 / us_f32_k4.max(1e-6),
+            sink
+        );
 
         // Measure exact P50 / P95 / P99 tail latencies (Decision Engine + Non-Decision AI + TradeLM)
         fn pct_us(samples: &mut [f64], q: f64) -> f64 {
@@ -244,7 +270,10 @@ fn main() {
         for _ in 0..n_lat {
             let t = Instant::now();
             let o = talyon_core::non_decision_ai::evaluate_macro_regime(None, &nd_inp);
-            let n = talyon_core::non_decision_ai::score_news_pulse(None, "core cpi cools below consensus yields drop");
+            let n = talyon_core::non_decision_ai::score_news_pulse(
+                None,
+                "core cpi cools below consensus yields drop",
+            );
             nd_sink += o.heat_multiplier + n.p_bullish;
             s_nd.push(t.elapsed().as_nanos() as f64 / 1000.0);
         }
@@ -268,7 +297,10 @@ fn main() {
             let mut ctrl_ms = Vec::with_capacity(40);
             for _ in 0..40 {
                 let tc = Instant::now();
-                let _ = lm.complete("state sym xauusd stance leanbuy blocked no unseen calendar headlines act", 3);
+                let _ = lm.complete(
+                    "state sym xauusd stance leanbuy blocked no unseen calendar headlines act",
+                    3,
+                );
                 ctrl_ms.push(tc.elapsed().as_secs_f64() * 1000.0);
             }
             let t_ttft = Instant::now();
@@ -333,7 +365,8 @@ fn main() {
             serde_json::to_string_pretty(&serde_json::json!({
                 "decision_models": perf_entries,
                 "trade_lm": llm_perf
-            })).unwrap_or_default(),
+            }))
+            .unwrap_or_default(),
         );
     }
 }

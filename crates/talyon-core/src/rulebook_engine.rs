@@ -217,10 +217,9 @@ impl Engine {
             let _ = self
                 .ledger
                 .kv_set("rule_win_streak", &format!("{}:0", day_now()));
-            let _ = self.ledger.kv_set(
-                &last_loss_key(symbol),
-                &now_ms().to_string(),
-            );
+            let _ = self
+                .ledger
+                .kv_set(&last_loss_key(symbol), &now_ms().to_string());
         }
     }
 
@@ -235,7 +234,10 @@ impl Engine {
             }
             equity
         });
-        let start = self.kv_num(&format!("week_share_start:{}", (day_now() + 3) / 7)).filter(|v| *v > 0.0).unwrap_or(start);
+        let start = self
+            .kv_num(&format!("week_share_start:{}", (day_now() + 3) / 7))
+            .filter(|v| *v > 0.0)
+            .unwrap_or(start);
         // Seen on every read of the account, not only when an order was placed.
         (start, self.modular.rule_peak_seen().max(equity))
     }
@@ -269,7 +271,8 @@ impl Engine {
         let day_start = if record {
             self.day_share_start(snap.equity)
         } else {
-            self.kv_num(&format!("day_share_start:{}", day_now())).filter(|v| *v > 0.0)
+            self.kv_num(&format!("day_share_start:{}", day_now()))
+                .filter(|v| *v > 0.0)
                 .or_else(|| self.kv_num(&format!("day_start_equity:{}", day_now())))
                 .unwrap_or(snap.equity)
         };
@@ -290,9 +293,7 @@ impl Engine {
                 loss_streak,
                 win_streak: self.kv_today("rule_win_streak"),
                 last_loss_ms: self.last_loss_ms(),
-                last_loss_symbol_ms: self
-                    .kv_num(&last_loss_key(symbol))
-                    .map(|v| v as i64),
+                last_loss_symbol_ms: self.kv_num(&last_loss_key(symbol)).map(|v| v as i64),
             },
         )
     }
@@ -635,8 +636,15 @@ impl Engine {
             .unwrap_or(0.0);
         let facts = self.rule_entry_facts(&book, &snap, own, order, risk, false, false);
         if let Some(why) = self.unchecked_rule(own) {
-            let (text, status) = why.split_once(": ").map_or((why.as_str(), ""), |(a, b)| (a, b));
-            lines.push(RuleLine { rule_id: "unchecked".into(), text: text.to_string(), status: status.to_string(), blocking: false });
+            let (text, status) = why
+                .split_once(": ")
+                .map_or((why.as_str(), ""), |(a, b)| (a, b));
+            lines.push(RuleLine {
+                rule_id: "unchecked".into(),
+                text: text.to_string(),
+                status: status.to_string(),
+                blocking: false,
+            });
         }
         for r in book
             .rules
@@ -674,24 +682,66 @@ impl Engine {
 
     /// The adviser's answer on the owner's saved rules, for a trade not placed yet with its stop `stop` away in price.
     /// A rule whose figure is not known is never called kept. Read-only.
-    pub fn rule_advice(&self, symbol: &str, buy: bool, lots: f64, stop: f64) -> crate::adviser::Decision {
+    pub fn rule_advice(
+        &self,
+        symbol: &str,
+        buy: bool,
+        lots: f64,
+        stop: f64,
+    ) -> crate::adviser::Decision {
         use crate::adviser::saved_rules;
         let book = self.rulebook();
         let nothing_known = || {
             let all: Vec<Metric> = book.rules.iter().map(|r| r.limit.metric).collect();
-            saved_rules(&book.rules, &Facts { own: true, symbol: symbol.to_string(), ..Default::default() }, &all)
+            saved_rules(
+                &book.rules,
+                &Facts {
+                    own: true,
+                    symbol: symbol.to_string(),
+                    ..Default::default()
+                },
+                &all,
+            )
         };
-        let Some(snap) = self.snapshot().filter(|s| s.equity > 0.0) else { return nothing_known() };
-        let Some(q) = snap.quotes.get(symbol) else { return nothing_known() };
+        let Some(snap) = self.snapshot().filter(|s| s.equity > 0.0) else {
+            return nothing_known();
+        };
+        let Some(q) = snap.quotes.get(symbol) else {
+            return nothing_known();
+        };
         let side = if buy { Side::Buy } else { Side::Sell };
         let price = if buy { q.ask } else { q.bid };
-        let sl = if stop > 0.0 { price - side.sign() * stop } else { 0.0 };
-        let cmd = BrokerCommand::Market { symbol: symbol.to_string(), side, volume: lots, sl, tp: 0.0, comment: String::new() };
-        let (Some(order), Ok((risk, bare))) = (rule_facts::order_shape(&cmd, &snap), crate::entry_preflight::entry_risk(&cmd, &snap, None, true)) else { return nothing_known() };
+        let sl = if stop > 0.0 {
+            price - side.sign() * stop
+        } else {
+            0.0
+        };
+        let cmd = BrokerCommand::Market {
+            symbol: symbol.to_string(),
+            side,
+            volume: lots,
+            sl,
+            tp: 0.0,
+            comment: String::new(),
+        };
+        let (Some(order), Ok((risk, bare))) = (
+            rule_facts::order_shape(&cmd, &snap),
+            crate::entry_preflight::entry_risk(&cmd, &snap, None, true),
+        ) else {
+            return nothing_known();
+        };
         let facts = self.rule_entry_facts(&book, &snap, true, order, risk, bare, false);
         let mut unknown = vec![];
         if self.days_wait() {
-            unknown.extend([Metric::DayPnlPct, Metric::WeekPnlPct, Metric::LossesDay, Metric::LossStreak, Metric::WinStreak, Metric::MinutesSinceLoss, Metric::MinutesSinceLossSymbol]);
+            unknown.extend([
+                Metric::DayPnlPct,
+                Metric::WeekPnlPct,
+                Metric::LossesDay,
+                Metric::LossStreak,
+                Metric::WinStreak,
+                Metric::MinutesSinceLoss,
+                Metric::MinutesSinceLossSymbol,
+            ]);
         }
         if self.days_wait() || self.peak_waits() {
             unknown.push(Metric::DrawdownPct);
@@ -701,10 +751,17 @@ impl Engine {
         if self.news.snapshot().calendar.is_none() {
             unknown.extend([Metric::MinutesToNews, Metric::MinutesToAllNews]);
         }
-        if let Some((until, message)) = self.latch() && now_ms() < until {
+        if let Some((until, message)) = self.latch()
+            && now_ms() < until
+        {
             return crate::adviser::blocked_by_rule(&message);
         }
-        let rules: Vec<Rule> = book.rules.iter().filter(|r| !self.chain_started(r)).cloned().collect();
+        let rules: Vec<Rule> = book
+            .rules
+            .iter()
+            .filter(|r| !self.chain_started(r))
+            .cloned()
+            .collect();
         saved_rules(&rules, &facts, &unknown)
     }
 

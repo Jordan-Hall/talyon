@@ -419,7 +419,11 @@ fn l2_hft_scorer_replays_three_venue_btc_fixture_deterministically() {
             v2.push(v);
         }
     }
-    assert!(v1.len() >= 10, "expected >= 10 scored DOM snapshots, got {}", v1.len());
+    assert!(
+        v1.len() >= 10,
+        "expected >= 10 scored DOM snapshots, got {}",
+        v1.len()
+    );
     assert_eq!(v1, v2, "L2HftScorer must be byte-for-byte deterministic");
     for v in &v1 {
         let sum = v.probs[0] + v.probs[1] + v.probs[2];
