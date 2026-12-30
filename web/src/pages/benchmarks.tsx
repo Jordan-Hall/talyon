@@ -1076,7 +1076,7 @@ export function BenchmarksPage() {
 
             <div className="tb-note" style={{ marginTop: 0, marginBottom: 18 }}>
               <strong>Scientific Honesty Verdict:</strong>{" "}
-              No evaluated AI model (Talyon, Claude, Gemini, or Qwen) currently clears 5% multiple-testing significance (<code>Hansen SPA p &lt; 0.05</code>) against <code>Always WAIT</code> across the blind snapshot packs (T2-63 SPA p={fmtP(t2?.blind_63_multiple_testing?.vs_wait_1x?.hansen_spa_p_consistent)}, T3A SPA p={fmtP(t3?.multiple_testing_entries?.vs_wait_1x?.hansen_spa_p_consistent)}, T3D SPA p={fmtP(t3d?.multiple_testing?.vs_wait_1x?.hansen_spa_p_consistent)}, T4 SPA p={fmtP(t4Sec?.multiple_testing?.vs_wait_1x?.hansen_spa_p_consistent)}). Gemini models were withdrawn from Tracks 3/4/6 after the 27 Dec 2026 label correction until rerun; historical minute archives also contain known gaps being repaired.
+              No evaluated AI model (Talyon, Claude, Gemini, or Qwen) currently clears 5% multiple-testing significance (<code>Hansen SPA p &lt; 0.05</code>) against <code>Always WAIT</code> across the blind snapshot packs (T2-63 SPA p={fmtP(t2?.blind_63_multiple_testing?.vs_wait_1x?.hansen_spa_p_consistent)}, T3A SPA p={fmtP(t3?.multiple_testing_entries?.vs_wait_1x?.hansen_spa_p_consistent)}, T3D SPA p={fmtP(t3d?.multiple_testing?.vs_wait_1x?.hansen_spa_p_consistent)}, T4 SPA p={fmtP(t4Sec?.multiple_testing?.vs_wait_1x?.hansen_spa_p_consistent)}). All 6 Google Gemini models were rerun strictly blind on the corrected v1.4 Track 3, 3D, 4, and 6 packs (30 Dec 2026); historical minute archives still contain known gaps being repaired.
             </div>
 
             <div className="tb-actions">
@@ -1391,7 +1391,7 @@ export function BenchmarksPage() {
                       </p>
                     </div>
                   </div>
-                  <FilterToolbar family={t3dFamily} onFamily={setT3dFamily} query={t3dQuery} onQuery={setT3dQuery} showGemini={false} />
+                  <FilterToolbar family={t3dFamily} onFamily={setT3dFamily} query={t3dQuery} onQuery={setT3dQuery} />
                   <TierFilterBar tier={t3dTier} onTier={setT3dTier} />
                   <div className="tb-scroll-hint">Swipe horizontally — Model column stays pinned</div>
                   <div className="tb-table-wrap">
@@ -1660,7 +1660,7 @@ export function BenchmarksPage() {
                       </p>
                     </div>
                   </div>
-                  <FilterToolbar family={t3Family} onFamily={setT3Family} query={t3Query} onQuery={setT3Query} showGemini={false} />
+                  <FilterToolbar family={t3Family} onFamily={setT3Family} query={t3Query} onQuery={setT3Query} />
                   <TierFilterBar tier={t3Tier} onTier={setT3Tier} />
                   <div className="tb-scroll-hint">Swipe horizontally — Model column stays pinned</div>
                   <div className="tb-table-wrap">
@@ -1764,7 +1764,7 @@ export function BenchmarksPage() {
                       </p>
                     </div>
                   </div>
-                  <FilterToolbar family={t4Family} onFamily={setT4Family} query={t4Query} onQuery={setT4Query} showGemini={false} />
+                  <FilterToolbar family={t4Family} onFamily={setT4Family} query={t4Query} onQuery={setT4Query} />
                   <TierFilterBar tier={t4Tier} onTier={setT4Tier} />
                   <div className="tb-scroll-hint">Swipe horizontally — Model column stays pinned</div>
                   <div className="tb-table-wrap">

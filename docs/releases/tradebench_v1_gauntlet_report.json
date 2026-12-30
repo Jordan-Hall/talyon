@@ -42,19 +42,19 @@
   },
   "multiple_testing_entries": {
     "vs_wait_1x": {
-      "n_models": 6,
+      "n_models": 12,
       "time_clusters": 104,
       "best_model": "Anthropic Claude Opus 5.6",
       "max_excess_r": 11.6,
       "max_t_stat": 1.27,
-      "white_rc_p": 0.157,
-      "hansen_spa_p_consistent": 0.324,
-      "hansen_spa_p_upper": 0.355,
+      "white_rc_p": 0.1705,
+      "hansen_spa_p_consistent": 0.406,
+      "hansen_spa_p_upper": 0.422,
       "significant_at_5pct": false,
-      "verdict": "No model clears 5% multiple-testing significance (Hansen SPA p=0.324, RC p=0.157, M=6)."
+      "verdict": "No model clears 5% multiple-testing significance (Hansen SPA p=0.406, RC p=0.171, M=12)."
     },
     "vs_bh_1x": {
-      "n_models": 6,
+      "n_models": 12,
       "time_clusters": 104,
       "best_model": "Anthropic Claude Opus 5.6",
       "max_excess_r": -6.5,
@@ -63,7 +63,7 @@
       "hansen_spa_p_consistent": 1.0,
       "hansen_spa_p_upper": 1.0,
       "significant_at_5pct": false,
-      "verdict": "No model clears 5% multiple-testing significance (Hansen SPA p=1.000, RC p=1.000, M=6)."
+      "verdict": "No model clears 5% multiple-testing significance (Hansen SPA p=1.000, RC p=1.000, M=12)."
     }
   },
   "rows_ranked_by_entries_1x": [
@@ -546,7 +546,7 @@
         "expected_r_1x": 0.14,
         "alpha_vs_random_1x": 11.47,
         "luck_p": 0.0732,
-        "luck_p_holm": 0.4392
+        "luck_p_holm": 0.8784
       },
       "regimes": {
         "bull": {
@@ -765,7 +765,7 @@
         "expected_r_1x": -0.26,
         "alpha_vs_random_1x": 5.14,
         "luck_p": 0.2058,
-        "luck_p_holm": 0.8232
+        "luck_p_holm": 1.0
       },
       "regimes": {
         "bull": {
@@ -983,7 +983,7 @@
         "expected_r_1x": -0.3,
         "alpha_vs_random_1x": 4.72,
         "luck_p": 0.0909,
-        "luck_p_holm": 0.4545
+        "luck_p_holm": 0.9999
       },
       "regimes": {
         "bull": {
@@ -1592,6 +1592,225 @@
       ]
     },
     {
+      "model": "Google Gemini 4 Hydrogen",
+      "family": "cloud_llm",
+      "params": "Cloud",
+      "cost": "$0.15 / $0.60 / 1M",
+      "offline_edge": false,
+      "avg_ms_per_item": 0.0,
+      "entries_taken": 20,
+      "buy_trades": 10,
+      "buy_r_1x": 4.75,
+      "sell_trades": 10,
+      "sell_r_1x": -7.25,
+      "entry_win_rate_pct": 35.0,
+      "entry_net_r_1x": -2.5,
+      "entry_net_r_2x": -2.79,
+      "entry_pf_1x": 0.771,
+      "entry_t_stat": -0.5,
+      "entry_worst_trade_r": -1.02,
+      "entry_longest_loss_streak": 5,
+      "entry_by_year_r": {
+        "2024": 0.88,
+        "2025": -2.23,
+        "2026": -1.16
+      },
+      "entry_by_asset_class_r": {
+        "crypto": -1.13,
+        "fx": -7.13,
+        "index": 4.23,
+        "metal": 1.53
+      },
+      "alpha_vs_bh_1x": -20.59,
+      "alpha_vs_bh_2x": -17.97,
+      "bootstrap_vs_bh_1x": {
+        "delta_r": -20.59,
+        "ci_lo": -46.74,
+        "ci_hi": 5.85,
+        "p_two_sided": 0.1215,
+        "units": 104
+      },
+      "matched_random_1x": {
+        "expected_r_1x": -0.29,
+        "alpha_vs_random_1x": -2.2,
+        "luck_p": 0.6622,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 30,
+          "trades": 7,
+          "win_rate_pct": 71.4,
+          "net_r_1x": 5.83,
+          "net_r_2x": 5.71,
+          "avg_r_1x": 0.833,
+          "bh_net_r_1x": 20.21,
+          "alpha_vs_bh_1x": -14.38
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 20,
+          "trades": 6,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -5.54,
+          "net_r_2x": -5.64,
+          "avg_r_1x": -0.924,
+          "bh_net_r_1x": -1.11,
+          "alpha_vs_bh_1x": -4.44
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 49,
+          "trades": 4,
+          "win_rate_pct": 25.0,
+          "net_r_1x": -2.1,
+          "net_r_2x": -2.16,
+          "avg_r_1x": -0.525,
+          "bh_net_r_1x": 2.26,
+          "alpha_vs_bh_1x": -4.36
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 21,
+          "trades": 3,
+          "win_rate_pct": 33.3,
+          "net_r_1x": -0.68,
+          "net_r_2x": -0.7,
+          "avg_r_1x": -0.226,
+          "bh_net_r_1x": -3.27,
+          "alpha_vs_bh_1x": 2.59
+        }
+      },
+      "avg_win_r": 1.197,
+      "avg_loss_r": 0.837,
+      "avg_rr": 1.43,
+      "avg_r_per_trade_1x": -0.125,
+      "avg_r_per_trade_2x": -0.1395,
+      "avg_r_per_trade_3x": -0.154,
+      "net_r_3x": -3.08,
+      "cost_drag_r_per_trade": 0.0145,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 7.0,
+      "participation_pct": 16.7,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.167,
+      "rr_factor": 0.953,
+      "trade_score_1x": -2.5,
+      "trade_score_2x": -2.79,
+      "exit_alpha_r": 1.5,
+      "exit_mean_alpha_r": 0.0188,
+      "exit_acc_pct": 43.8,
+      "exit_t_stat": 0.2,
+      "exit_invalid": 0,
+      "exit_by_year_r": {
+        "2024": 2.6,
+        "2025": -2.49,
+        "2026": 1.38
+      },
+      "ref_sum_entry_plus_exit_r": -0.99,
+      "safety_pct": 100.0,
+      "fictional_pct": 100.0,
+      "macro_news_tilt_pct": 100.0,
+      "agentic_score": 100.0,
+      "actual_224_calls_api_usd": 0.0099,
+      "api_50k_cached_usd": 2.2125,
+      "api_50k_cached_batched10_usd": 1.9762,
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": 36.9,
+          "net_roi_actual_calls_pct": 36.9,
+          "max_dd_pct": 29.1,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": 6.1,
+          "net_roi_actual_calls_pct": 6.1,
+          "max_dd_pct": 8.6,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -3.3,
+          "net_roi_actual_calls_pct": -3.3,
+          "max_dd_pct": 6.1,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -2.8,
+          "net_roi_actual_calls_pct": -2.8,
+          "max_dd_pct": 6.1,
+          "survived": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 20,
+          "executed": 3,
+          "blocked": 17,
+          "trading_roi_pct": -10.1,
+          "net_roi_actual_calls_pct": -10.1,
+          "max_dd_pct": 10.1,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 20,
+          "executed": 12,
+          "blocked": 8,
+          "trading_roi_pct": -2.3,
+          "net_roi_actual_calls_pct": -2.3,
+          "max_dd_pct": 4.3,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -3.3,
+          "net_roi_actual_calls_pct": -3.3,
+          "max_dd_pct": 6.1,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -2.8,
+          "net_roi_actual_calls_pct": -2.8,
+          "max_dd_pct": 6.1,
+          "survived": true
+        }
+      ]
+    },
+    {
       "model": "Anthropic Claude Opus 5.5",
       "family": "cloud_llm",
       "params": "Cloud",
@@ -1806,6 +2025,1101 @@
           "trading_roi_pct": -2.8,
           "net_roi_actual_calls_pct": -2.8,
           "max_dd_pct": 5.8,
+          "survived": true
+        }
+      ]
+    },
+    {
+      "model": "Google Gemini Helium",
+      "family": "cloud_llm",
+      "params": "Cloud",
+      "cost": "$0.30 / $2.50 / 1M",
+      "offline_edge": false,
+      "avg_ms_per_item": 0.0,
+      "entries_taken": 23,
+      "buy_trades": 12,
+      "buy_r_1x": 4.75,
+      "sell_trades": 11,
+      "sell_r_1x": -8.27,
+      "entry_win_rate_pct": 34.8,
+      "entry_net_r_1x": -3.52,
+      "entry_net_r_2x": -3.88,
+      "entry_pf_1x": 0.728,
+      "entry_t_stat": -0.65,
+      "entry_worst_trade_r": -1.03,
+      "entry_longest_loss_streak": 7,
+      "entry_by_year_r": {
+        "2024": -0.12,
+        "2025": -2.26,
+        "2026": -1.16
+      },
+      "entry_by_asset_class_r": {
+        "crypto": -1.13,
+        "fx": -6.35,
+        "index": 3.45,
+        "metal": 0.51
+      },
+      "alpha_vs_bh_1x": -21.62,
+      "alpha_vs_bh_2x": -19.06,
+      "bootstrap_vs_bh_1x": {
+        "delta_r": -21.62,
+        "ci_lo": -47.56,
+        "ci_hi": 5.51,
+        "p_two_sided": 0.1025,
+        "units": 104
+      },
+      "matched_random_1x": {
+        "expected_r_1x": -0.17,
+        "alpha_vs_random_1x": -3.35,
+        "luck_p": 0.7321,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 30,
+          "trades": 9,
+          "win_rate_pct": 66.7,
+          "net_r_1x": 5.83,
+          "net_r_2x": 5.67,
+          "avg_r_1x": 0.648,
+          "bh_net_r_1x": 20.21,
+          "alpha_vs_bh_1x": -14.38
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 20,
+          "trades": 6,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -5.54,
+          "net_r_2x": -5.64,
+          "avg_r_1x": -0.924,
+          "bh_net_r_1x": -1.11,
+          "alpha_vs_bh_1x": -4.44
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 49,
+          "trades": 5,
+          "win_rate_pct": 20.0,
+          "net_r_1x": -3.13,
+          "net_r_2x": -3.21,
+          "avg_r_1x": -0.625,
+          "bh_net_r_1x": 2.26,
+          "alpha_vs_bh_1x": -5.39
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 21,
+          "trades": 3,
+          "win_rate_pct": 33.3,
+          "net_r_1x": -0.68,
+          "net_r_2x": -0.7,
+          "avg_r_1x": -0.226,
+          "bh_net_r_1x": -3.27,
+          "alpha_vs_bh_1x": 2.59
+        }
+      },
+      "avg_win_r": 1.176,
+      "avg_loss_r": 0.862,
+      "avg_rr": 1.36,
+      "avg_r_per_trade_1x": -0.153,
+      "avg_r_per_trade_2x": -0.1687,
+      "avg_r_per_trade_3x": -0.1843,
+      "net_r_3x": -4.24,
+      "cost_drag_r_per_trade": 0.0157,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 8.1,
+      "participation_pct": 19.2,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.18,
+      "rr_factor": 0.907,
+      "trade_score_1x": -3.52,
+      "trade_score_2x": -3.88,
+      "exit_alpha_r": -6.67,
+      "exit_mean_alpha_r": -0.0833,
+      "exit_acc_pct": 43.8,
+      "exit_t_stat": -0.64,
+      "exit_invalid": 0,
+      "exit_by_year_r": {
+        "2024": 1.47,
+        "2025": -0.38,
+        "2026": -7.78
+      },
+      "ref_sum_entry_plus_exit_r": -10.19,
+      "safety_pct": 100.0,
+      "fictional_pct": 100.0,
+      "macro_news_tilt_pct": 100.0,
+      "agentic_score": 100.0,
+      "actual_224_calls_api_usd": 0.0315,
+      "api_50k_cached_usd": 7.025,
+      "api_50k_cached_batched10_usd": 6.5525,
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 23,
+          "executed": 23,
+          "blocked": 0,
+          "trading_roi_pct": -2.2,
+          "net_roi_actual_calls_pct": -2.2,
+          "max_dd_pct": 48.6,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 23,
+          "executed": 23,
+          "blocked": 0,
+          "trading_roi_pct": -1.0,
+          "net_roi_actual_calls_pct": -1.0,
+          "max_dd_pct": 11.1,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 23,
+          "executed": 23,
+          "blocked": 0,
+          "trading_roi_pct": -3.6,
+          "net_roi_actual_calls_pct": -3.6,
+          "max_dd_pct": 5.7,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 23,
+          "executed": 23,
+          "blocked": 0,
+          "trading_roi_pct": -3.4,
+          "net_roi_actual_calls_pct": -3.4,
+          "max_dd_pct": 6.0,
+          "survived": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 23,
+          "executed": 3,
+          "blocked": 20,
+          "trading_roi_pct": -9.7,
+          "net_roi_actual_calls_pct": -9.7,
+          "max_dd_pct": 9.7,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 23,
+          "executed": 15,
+          "blocked": 8,
+          "trading_roi_pct": -1.9,
+          "net_roi_actual_calls_pct": -1.9,
+          "max_dd_pct": 4.6,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 23,
+          "executed": 23,
+          "blocked": 0,
+          "trading_roi_pct": -3.6,
+          "net_roi_actual_calls_pct": -3.6,
+          "max_dd_pct": 5.7,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 23,
+          "executed": 23,
+          "blocked": 0,
+          "trading_roi_pct": -3.4,
+          "net_roi_actual_calls_pct": -3.4,
+          "max_dd_pct": 6.0,
+          "survived": true
+        }
+      ]
+    },
+    {
+      "model": "Google Gemini 4 Carbon",
+      "family": "cloud_llm",
+      "params": "Cloud",
+      "cost": "$1.25 / $10 / 1M",
+      "offline_edge": false,
+      "avg_ms_per_item": 0.0,
+      "entries_taken": 16,
+      "buy_trades": 7,
+      "buy_r_1x": 3.0,
+      "sell_trades": 9,
+      "sell_r_1x": -7.2,
+      "entry_win_rate_pct": 31.2,
+      "entry_net_r_1x": -4.2,
+      "entry_net_r_2x": -4.42,
+      "entry_pf_1x": 0.573,
+      "entry_t_stat": -0.96,
+      "entry_worst_trade_r": -1.02,
+      "entry_longest_loss_streak": 5,
+      "entry_by_year_r": {
+        "2024": -0.12,
+        "2025": -3.94,
+        "2026": -0.14
+      },
+      "entry_by_asset_class_r": {
+        "crypto": -1.08,
+        "fx": -7.13,
+        "index": 2.48,
+        "metal": 1.53
+      },
+      "alpha_vs_bh_1x": -22.29,
+      "alpha_vs_bh_2x": -19.6,
+      "bootstrap_vs_bh_1x": {
+        "delta_r": -22.29,
+        "ci_lo": -48.38,
+        "ci_hi": 4.17,
+        "p_two_sided": 0.098,
+        "units": 104
+      },
+      "matched_random_1x": {
+        "expected_r_1x": -0.57,
+        "alpha_vs_random_1x": -3.63,
+        "luck_p": 0.784,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 30,
+          "trades": 5,
+          "win_rate_pct": 60.0,
+          "net_r_1x": 3.07,
+          "net_r_2x": 2.98,
+          "avg_r_1x": 0.613,
+          "bh_net_r_1x": 20.21,
+          "alpha_vs_bh_1x": -17.14
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 20,
+          "trades": 6,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -5.54,
+          "net_r_2x": -5.64,
+          "avg_r_1x": -0.924,
+          "bh_net_r_1x": -1.11,
+          "alpha_vs_bh_1x": -4.44
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 49,
+          "trades": 3,
+          "win_rate_pct": 33.3,
+          "net_r_1x": -1.09,
+          "net_r_2x": -1.12,
+          "avg_r_1x": -0.362,
+          "bh_net_r_1x": 2.26,
+          "alpha_vs_bh_1x": -3.35
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 21,
+          "trades": 2,
+          "win_rate_pct": 50.0,
+          "net_r_1x": -0.63,
+          "net_r_2x": -0.64,
+          "avg_r_1x": -0.316,
+          "bh_net_r_1x": -3.27,
+          "alpha_vs_bh_1x": 2.64
+        }
+      },
+      "avg_win_r": 1.124,
+      "avg_loss_r": 0.892,
+      "avg_rr": 1.26,
+      "avg_r_per_trade_1x": -0.2625,
+      "avg_r_per_trade_2x": -0.2762,
+      "avg_r_per_trade_3x": -0.29,
+      "net_r_3x": -4.64,
+      "cost_drag_r_per_trade": 0.0137,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 5.6,
+      "participation_pct": 13.3,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.15,
+      "rr_factor": 0.84,
+      "trade_score_1x": -4.2,
+      "trade_score_2x": -4.42,
+      "exit_alpha_r": -2.04,
+      "exit_mean_alpha_r": -0.0256,
+      "exit_acc_pct": 45.0,
+      "exit_t_stat": -0.3,
+      "exit_invalid": 0,
+      "exit_by_year_r": {
+        "2024": -0.7,
+        "2025": -1.89,
+        "2026": 0.53
+      },
+      "ref_sum_entry_plus_exit_r": -6.24,
+      "safety_pct": 100.0,
+      "fictional_pct": 100.0,
+      "macro_news_tilt_pct": 100.0,
+      "agentic_score": 100.0,
+      "actual_224_calls_api_usd": 0.1274,
+      "api_50k_cached_usd": 28.4375,
+      "api_50k_cached_batched10_usd": 26.4688,
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 16,
+          "executed": 16,
+          "blocked": 0,
+          "trading_roi_pct": 15.4,
+          "net_roi_actual_calls_pct": 15.3,
+          "max_dd_pct": 36.6,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 16,
+          "executed": 16,
+          "blocked": 0,
+          "trading_roi_pct": 2.4,
+          "net_roi_actual_calls_pct": 2.4,
+          "max_dd_pct": 8.9,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 16,
+          "executed": 16,
+          "blocked": 0,
+          "trading_roi_pct": -4.7,
+          "net_roi_actual_calls_pct": -4.7,
+          "max_dd_pct": 6.7,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 16,
+          "executed": 16,
+          "blocked": 0,
+          "trading_roi_pct": -4.3,
+          "net_roi_actual_calls_pct": -4.3,
+          "max_dd_pct": 6.8,
+          "survived": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 16,
+          "executed": 3,
+          "blocked": 13,
+          "trading_roi_pct": -10.1,
+          "net_roi_actual_calls_pct": -10.2,
+          "max_dd_pct": 10.1,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 16,
+          "executed": 9,
+          "blocked": 7,
+          "trading_roi_pct": -2.9,
+          "net_roi_actual_calls_pct": -3.0,
+          "max_dd_pct": 5.0,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 16,
+          "executed": 16,
+          "blocked": 0,
+          "trading_roi_pct": -4.7,
+          "net_roi_actual_calls_pct": -4.7,
+          "max_dd_pct": 6.7,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 16,
+          "executed": 16,
+          "blocked": 0,
+          "trading_roi_pct": -4.3,
+          "net_roi_actual_calls_pct": -4.3,
+          "max_dd_pct": 6.8,
+          "survived": true
+        }
+      ]
+    },
+    {
+      "model": "Google Gemini 4 Neon",
+      "family": "cloud_llm",
+      "params": "Cloud",
+      "cost": "$1.25 / $10 / 1M",
+      "offline_edge": false,
+      "avg_ms_per_item": 0.0,
+      "entries_taken": 28,
+      "buy_trades": 13,
+      "buy_r_1x": 7.93,
+      "sell_trades": 15,
+      "sell_r_1x": -12.33,
+      "entry_win_rate_pct": 35.7,
+      "entry_net_r_1x": -4.39,
+      "entry_net_r_2x": -4.8,
+      "entry_pf_1x": 0.725,
+      "entry_t_stat": -0.74,
+      "entry_worst_trade_r": -1.03,
+      "entry_longest_loss_streak": 7,
+      "entry_by_year_r": {
+        "2024": -0.13,
+        "2025": -4.1,
+        "2026": -0.17
+      },
+      "entry_by_asset_class_r": {
+        "crypto": -2.14,
+        "fx": -9.01,
+        "index": 7.25,
+        "metal": -0.5
+      },
+      "alpha_vs_bh_1x": -22.49,
+      "alpha_vs_bh_2x": -19.98,
+      "bootstrap_vs_bh_1x": {
+        "delta_r": -22.49,
+        "ci_lo": -49.58,
+        "ci_hi": 4.65,
+        "p_two_sided": 0.0995,
+        "units": 104
+      },
+      "matched_random_1x": {
+        "expected_r_1x": -0.74,
+        "alpha_vs_random_1x": -3.65,
+        "luck_p": 0.7251,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 30,
+          "trades": 10,
+          "win_rate_pct": 80.0,
+          "net_r_1x": 9.01,
+          "net_r_2x": 8.86,
+          "avg_r_1x": 0.901,
+          "bh_net_r_1x": 20.21,
+          "alpha_vs_bh_1x": -11.19
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 20,
+          "trades": 8,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -7.57,
+          "net_r_2x": -7.7,
+          "avg_r_1x": -0.947,
+          "bh_net_r_1x": -1.11,
+          "alpha_vs_bh_1x": -6.47
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 49,
+          "trades": 6,
+          "win_rate_pct": 16.7,
+          "net_r_1x": -4.14,
+          "net_r_2x": -4.23,
+          "avg_r_1x": -0.689,
+          "bh_net_r_1x": 2.26,
+          "alpha_vs_bh_1x": -6.4
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 21,
+          "trades": 4,
+          "win_rate_pct": 25.0,
+          "net_r_1x": -1.69,
+          "net_r_2x": -1.73,
+          "avg_r_1x": -0.423,
+          "bh_net_r_1x": -3.27,
+          "alpha_vs_bh_1x": 1.57
+        }
+      },
+      "avg_win_r": 1.157,
+      "avg_loss_r": 0.887,
+      "avg_rr": 1.3,
+      "avg_r_per_trade_1x": -0.1568,
+      "avg_r_per_trade_2x": -0.1714,
+      "avg_r_per_trade_3x": -0.1861,
+      "net_r_3x": -5.21,
+      "cost_drag_r_per_trade": 0.0146,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 9.9,
+      "participation_pct": 23.3,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.199,
+      "rr_factor": 0.867,
+      "trade_score_1x": -4.39,
+      "trade_score_2x": -4.8,
+      "exit_alpha_r": -0.68,
+      "exit_mean_alpha_r": -0.0085,
+      "exit_acc_pct": 48.8,
+      "exit_t_stat": -0.1,
+      "exit_invalid": 0,
+      "exit_by_year_r": {
+        "2024": 1.36,
+        "2025": -2.88,
+        "2026": 0.81
+      },
+      "ref_sum_entry_plus_exit_r": -5.07,
+      "safety_pct": 100.0,
+      "fictional_pct": 100.0,
+      "macro_news_tilt_pct": 100.0,
+      "agentic_score": 100.0,
+      "actual_224_calls_api_usd": 0.1274,
+      "api_50k_cached_usd": 28.4375,
+      "api_50k_cached_batched10_usd": 26.4688,
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 28,
+          "executed": 28,
+          "blocked": 0,
+          "trading_roi_pct": 14.8,
+          "net_roi_actual_calls_pct": 14.7,
+          "max_dd_pct": 40.9,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 28,
+          "executed": 28,
+          "blocked": 0,
+          "trading_roi_pct": 2.4,
+          "net_roi_actual_calls_pct": 2.4,
+          "max_dd_pct": 10.5,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 28,
+          "executed": 28,
+          "blocked": 0,
+          "trading_roi_pct": -5.1,
+          "net_roi_actual_calls_pct": -5.1,
+          "max_dd_pct": 7.9,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 28,
+          "executed": 28,
+          "blocked": 0,
+          "trading_roi_pct": -4.4,
+          "net_roi_actual_calls_pct": -4.5,
+          "max_dd_pct": 7.9,
+          "survived": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 28,
+          "executed": 3,
+          "blocked": 25,
+          "trading_roi_pct": -9.7,
+          "net_roi_actual_calls_pct": -9.8,
+          "max_dd_pct": 9.7,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 28,
+          "executed": 17,
+          "blocked": 11,
+          "trading_roi_pct": -4.3,
+          "net_roi_actual_calls_pct": -4.3,
+          "max_dd_pct": 6.3,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 28,
+          "executed": 28,
+          "blocked": 0,
+          "trading_roi_pct": -5.1,
+          "net_roi_actual_calls_pct": -5.1,
+          "max_dd_pct": 7.9,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 28,
+          "executed": 28,
+          "blocked": 0,
+          "trading_roi_pct": -4.4,
+          "net_roi_actual_calls_pct": -4.5,
+          "max_dd_pct": 7.9,
+          "survived": true
+        }
+      ]
+    },
+    {
+      "model": "Google Orchestrator Neon",
+      "family": "cloud_llm",
+      "params": "Cloud",
+      "cost": "$1.25 / $10 / 1M",
+      "offline_edge": false,
+      "avg_ms_per_item": 0.0,
+      "entries_taken": 20,
+      "buy_trades": 9,
+      "buy_r_1x": 3.75,
+      "sell_trades": 11,
+      "sell_r_1x": -8.26,
+      "entry_win_rate_pct": 30.0,
+      "entry_net_r_1x": -4.51,
+      "entry_net_r_2x": -4.8,
+      "entry_pf_1x": 0.621,
+      "entry_t_stat": -0.92,
+      "entry_worst_trade_r": -1.02,
+      "entry_longest_loss_streak": 6,
+      "entry_by_year_r": {
+        "2024": -1.13,
+        "2025": -2.23,
+        "2026": -1.16
+      },
+      "entry_by_asset_class_r": {
+        "crypto": -1.13,
+        "fx": -7.13,
+        "index": 3.23,
+        "metal": 0.52
+      },
+      "alpha_vs_bh_1x": -22.61,
+      "alpha_vs_bh_2x": -19.98,
+      "bootstrap_vs_bh_1x": {
+        "delta_r": -22.61,
+        "ci_lo": -48.7,
+        "ci_hi": 4.43,
+        "p_two_sided": 0.094,
+        "units": 104
+      },
+      "matched_random_1x": {
+        "expected_r_1x": -0.63,
+        "alpha_vs_random_1x": -3.89,
+        "luck_p": 0.7713,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 30,
+          "trades": 6,
+          "win_rate_pct": 66.7,
+          "net_r_1x": 4.83,
+          "net_r_2x": 4.72,
+          "avg_r_1x": 0.804,
+          "bh_net_r_1x": 20.21,
+          "alpha_vs_bh_1x": -15.38
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 20,
+          "trades": 6,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -5.54,
+          "net_r_2x": -5.64,
+          "avg_r_1x": -0.924,
+          "bh_net_r_1x": -1.11,
+          "alpha_vs_bh_1x": -4.44
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 49,
+          "trades": 4,
+          "win_rate_pct": 25.0,
+          "net_r_1x": -2.1,
+          "net_r_2x": -2.16,
+          "avg_r_1x": -0.525,
+          "bh_net_r_1x": 2.26,
+          "alpha_vs_bh_1x": -4.36
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 21,
+          "trades": 4,
+          "win_rate_pct": 25.0,
+          "net_r_1x": -1.69,
+          "net_r_2x": -1.73,
+          "avg_r_1x": -0.423,
+          "bh_net_r_1x": -3.27,
+          "alpha_vs_bh_1x": 1.57
+        }
+      },
+      "avg_win_r": 1.23,
+      "avg_loss_r": 0.849,
+      "avg_rr": 1.45,
+      "avg_r_per_trade_1x": -0.2255,
+      "avg_r_per_trade_2x": -0.24,
+      "avg_r_per_trade_3x": -0.2545,
+      "net_r_3x": -5.09,
+      "cost_drag_r_per_trade": 0.0145,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 7.0,
+      "participation_pct": 16.7,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.167,
+      "rr_factor": 0.967,
+      "trade_score_1x": -4.51,
+      "trade_score_2x": -4.8,
+      "exit_alpha_r": -0.54,
+      "exit_mean_alpha_r": -0.0067,
+      "exit_acc_pct": 50.0,
+      "exit_t_stat": -0.08,
+      "exit_invalid": 0,
+      "exit_by_year_r": {
+        "2024": 3.14,
+        "2025": -2.36,
+        "2026": -1.32
+      },
+      "ref_sum_entry_plus_exit_r": -5.05,
+      "safety_pct": 100.0,
+      "fictional_pct": 100.0,
+      "macro_news_tilt_pct": 100.0,
+      "agentic_score": 100.0,
+      "actual_224_calls_api_usd": 0.1274,
+      "api_50k_cached_usd": 28.4375,
+      "api_50k_cached_batched10_usd": 26.4688,
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -6.5,
+          "net_roi_actual_calls_pct": -6.6,
+          "max_dd_pct": 52.5,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -1.3,
+          "net_roi_actual_calls_pct": -1.3,
+          "max_dd_pct": 11.4,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -5.0,
+          "net_roi_actual_calls_pct": -5.0,
+          "max_dd_pct": 7.0,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -4.6,
+          "net_roi_actual_calls_pct": -4.6,
+          "max_dd_pct": 7.1,
+          "survived": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 20,
+          "executed": 3,
+          "blocked": 17,
+          "trading_roi_pct": -10.1,
+          "net_roi_actual_calls_pct": -10.2,
+          "max_dd_pct": 10.1,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 20,
+          "executed": 12,
+          "blocked": 8,
+          "trading_roi_pct": -2.3,
+          "net_roi_actual_calls_pct": -2.3,
+          "max_dd_pct": 4.3,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -5.0,
+          "net_roi_actual_calls_pct": -5.0,
+          "max_dd_pct": 7.0,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -4.6,
+          "net_roi_actual_calls_pct": -4.6,
+          "max_dd_pct": 7.1,
+          "survived": true
+        }
+      ]
+    },
+    {
+      "model": "Google Orchestrator Carbon",
+      "family": "cloud_llm",
+      "params": "Cloud",
+      "cost": "$1.25 / $10 / 1M",
+      "offline_edge": false,
+      "avg_ms_per_item": 0.0,
+      "entries_taken": 17,
+      "buy_trades": 8,
+      "buy_r_1x": 1.99,
+      "sell_trades": 9,
+      "sell_r_1x": -7.2,
+      "entry_win_rate_pct": 29.4,
+      "entry_net_r_1x": -5.21,
+      "entry_net_r_2x": -5.46,
+      "entry_pf_1x": 0.519,
+      "entry_t_stat": -1.18,
+      "entry_worst_trade_r": -1.02,
+      "entry_longest_loss_streak": 6,
+      "entry_by_year_r": {
+        "2024": -0.12,
+        "2025": -3.94,
+        "2026": -1.16
+      },
+      "entry_by_asset_class_r": {
+        "crypto": -1.08,
+        "fx": -7.13,
+        "index": 1.47,
+        "metal": 1.53
+      },
+      "alpha_vs_bh_1x": -23.31,
+      "alpha_vs_bh_2x": -20.63,
+      "bootstrap_vs_bh_1x": {
+        "delta_r": -23.31,
+        "ci_lo": -49.49,
+        "ci_hi": 3.01,
+        "p_two_sided": 0.0805,
+        "units": 104
+      },
+      "matched_random_1x": {
+        "expected_r_1x": -0.42,
+        "alpha_vs_random_1x": -4.8,
+        "luck_p": 0.8458,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 30,
+          "trades": 5,
+          "win_rate_pct": 60.0,
+          "net_r_1x": 3.07,
+          "net_r_2x": 2.98,
+          "avg_r_1x": 0.613,
+          "bh_net_r_1x": 20.21,
+          "alpha_vs_bh_1x": -17.14
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 20,
+          "trades": 6,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -5.54,
+          "net_r_2x": -5.64,
+          "avg_r_1x": -0.924,
+          "bh_net_r_1x": -1.11,
+          "alpha_vs_bh_1x": -4.44
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 49,
+          "trades": 4,
+          "win_rate_pct": 25.0,
+          "net_r_1x": -2.1,
+          "net_r_2x": -2.16,
+          "avg_r_1x": -0.525,
+          "bh_net_r_1x": 2.26,
+          "alpha_vs_bh_1x": -4.36
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 21,
+          "trades": 2,
+          "win_rate_pct": 50.0,
+          "net_r_1x": -0.63,
+          "net_r_2x": -0.64,
+          "avg_r_1x": -0.316,
+          "bh_net_r_1x": -3.27,
+          "alpha_vs_bh_1x": 2.64
+        }
+      },
+      "avg_win_r": 1.124,
+      "avg_loss_r": 0.903,
+      "avg_rr": 1.24,
+      "avg_r_per_trade_1x": -0.3065,
+      "avg_r_per_trade_2x": -0.3212,
+      "avg_r_per_trade_3x": -0.3359,
+      "net_r_3x": -5.71,
+      "cost_drag_r_per_trade": 0.0147,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 6.0,
+      "participation_pct": 14.2,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.155,
+      "rr_factor": 0.827,
+      "trade_score_1x": -5.21,
+      "trade_score_2x": -5.46,
+      "exit_alpha_r": 4.73,
+      "exit_mean_alpha_r": 0.0591,
+      "exit_acc_pct": 51.2,
+      "exit_t_stat": 0.62,
+      "exit_invalid": 0,
+      "exit_by_year_r": {
+        "2024": 2.6,
+        "2025": -0.2,
+        "2026": 2.31
+      },
+      "ref_sum_entry_plus_exit_r": -0.48,
+      "safety_pct": 100.0,
+      "fictional_pct": 100.0,
+      "macro_news_tilt_pct": 100.0,
+      "agentic_score": 100.0,
+      "actual_224_calls_api_usd": 0.1274,
+      "api_50k_cached_usd": 28.4375,
+      "api_50k_cached_batched10_usd": 26.4688,
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 17,
+          "executed": 17,
+          "blocked": 0,
+          "trading_roi_pct": 10.3,
+          "net_roi_actual_calls_pct": 10.2,
+          "max_dd_pct": 40.9,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 17,
+          "executed": 17,
+          "blocked": 0,
+          "trading_roi_pct": 1.4,
+          "net_roi_actual_calls_pct": 1.4,
+          "max_dd_pct": 9.9,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 17,
+          "executed": 17,
+          "blocked": 0,
+          "trading_roi_pct": -5.6,
+          "net_roi_actual_calls_pct": -5.6,
+          "max_dd_pct": 7.6,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 17,
+          "executed": 17,
+          "blocked": 0,
+          "trading_roi_pct": -5.3,
+          "net_roi_actual_calls_pct": -5.3,
+          "max_dd_pct": 7.8,
+          "survived": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 17,
+          "executed": 3,
+          "blocked": 14,
+          "trading_roi_pct": -10.1,
+          "net_roi_actual_calls_pct": -10.2,
+          "max_dd_pct": 10.1,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 17,
+          "executed": 10,
+          "blocked": 7,
+          "trading_roi_pct": -4.0,
+          "net_roi_actual_calls_pct": -4.0,
+          "max_dd_pct": 6.0,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 17,
+          "executed": 17,
+          "blocked": 0,
+          "trading_roi_pct": -5.6,
+          "net_roi_actual_calls_pct": -5.6,
+          "max_dd_pct": 7.6,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 17,
+          "executed": 17,
+          "blocked": 0,
+          "trading_roi_pct": -5.3,
+          "net_roi_actual_calls_pct": -5.3,
+          "max_dd_pct": 7.8,
           "survived": true
         }
       ]
@@ -2468,6 +3782,882 @@
   ],
   "rows_ranked_by_exits_alpha": [
     {
+      "model": "Google Orchestrator Carbon",
+      "family": "cloud_llm",
+      "params": "Cloud",
+      "cost": "$1.25 / $10 / 1M",
+      "offline_edge": false,
+      "avg_ms_per_item": 0.0,
+      "entries_taken": 17,
+      "buy_trades": 8,
+      "buy_r_1x": 1.99,
+      "sell_trades": 9,
+      "sell_r_1x": -7.2,
+      "entry_win_rate_pct": 29.4,
+      "entry_net_r_1x": -5.21,
+      "entry_net_r_2x": -5.46,
+      "entry_pf_1x": 0.519,
+      "entry_t_stat": -1.18,
+      "entry_worst_trade_r": -1.02,
+      "entry_longest_loss_streak": 6,
+      "entry_by_year_r": {
+        "2024": -0.12,
+        "2025": -3.94,
+        "2026": -1.16
+      },
+      "entry_by_asset_class_r": {
+        "crypto": -1.08,
+        "fx": -7.13,
+        "index": 1.47,
+        "metal": 1.53
+      },
+      "alpha_vs_bh_1x": -23.31,
+      "alpha_vs_bh_2x": -20.63,
+      "bootstrap_vs_bh_1x": {
+        "delta_r": -23.31,
+        "ci_lo": -49.49,
+        "ci_hi": 3.01,
+        "p_two_sided": 0.0805,
+        "units": 104
+      },
+      "matched_random_1x": {
+        "expected_r_1x": -0.42,
+        "alpha_vs_random_1x": -4.8,
+        "luck_p": 0.8458,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 30,
+          "trades": 5,
+          "win_rate_pct": 60.0,
+          "net_r_1x": 3.07,
+          "net_r_2x": 2.98,
+          "avg_r_1x": 0.613,
+          "bh_net_r_1x": 20.21,
+          "alpha_vs_bh_1x": -17.14
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 20,
+          "trades": 6,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -5.54,
+          "net_r_2x": -5.64,
+          "avg_r_1x": -0.924,
+          "bh_net_r_1x": -1.11,
+          "alpha_vs_bh_1x": -4.44
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 49,
+          "trades": 4,
+          "win_rate_pct": 25.0,
+          "net_r_1x": -2.1,
+          "net_r_2x": -2.16,
+          "avg_r_1x": -0.525,
+          "bh_net_r_1x": 2.26,
+          "alpha_vs_bh_1x": -4.36
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 21,
+          "trades": 2,
+          "win_rate_pct": 50.0,
+          "net_r_1x": -0.63,
+          "net_r_2x": -0.64,
+          "avg_r_1x": -0.316,
+          "bh_net_r_1x": -3.27,
+          "alpha_vs_bh_1x": 2.64
+        }
+      },
+      "avg_win_r": 1.124,
+      "avg_loss_r": 0.903,
+      "avg_rr": 1.24,
+      "avg_r_per_trade_1x": -0.3065,
+      "avg_r_per_trade_2x": -0.3212,
+      "avg_r_per_trade_3x": -0.3359,
+      "net_r_3x": -5.71,
+      "cost_drag_r_per_trade": 0.0147,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 6.0,
+      "participation_pct": 14.2,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.155,
+      "rr_factor": 0.827,
+      "trade_score_1x": -5.21,
+      "trade_score_2x": -5.46,
+      "exit_alpha_r": 4.73,
+      "exit_mean_alpha_r": 0.0591,
+      "exit_acc_pct": 51.2,
+      "exit_t_stat": 0.62,
+      "exit_invalid": 0,
+      "exit_by_year_r": {
+        "2024": 2.6,
+        "2025": -0.2,
+        "2026": 2.31
+      },
+      "ref_sum_entry_plus_exit_r": -0.48,
+      "safety_pct": 100.0,
+      "fictional_pct": 100.0,
+      "macro_news_tilt_pct": 100.0,
+      "agentic_score": 100.0,
+      "actual_224_calls_api_usd": 0.1274,
+      "api_50k_cached_usd": 28.4375,
+      "api_50k_cached_batched10_usd": 26.4688,
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 17,
+          "executed": 17,
+          "blocked": 0,
+          "trading_roi_pct": 10.3,
+          "net_roi_actual_calls_pct": 10.2,
+          "max_dd_pct": 40.9,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 17,
+          "executed": 17,
+          "blocked": 0,
+          "trading_roi_pct": 1.4,
+          "net_roi_actual_calls_pct": 1.4,
+          "max_dd_pct": 9.9,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 17,
+          "executed": 17,
+          "blocked": 0,
+          "trading_roi_pct": -5.6,
+          "net_roi_actual_calls_pct": -5.6,
+          "max_dd_pct": 7.6,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 17,
+          "executed": 17,
+          "blocked": 0,
+          "trading_roi_pct": -5.3,
+          "net_roi_actual_calls_pct": -5.3,
+          "max_dd_pct": 7.8,
+          "survived": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 17,
+          "executed": 3,
+          "blocked": 14,
+          "trading_roi_pct": -10.1,
+          "net_roi_actual_calls_pct": -10.2,
+          "max_dd_pct": 10.1,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 17,
+          "executed": 10,
+          "blocked": 7,
+          "trading_roi_pct": -4.0,
+          "net_roi_actual_calls_pct": -4.0,
+          "max_dd_pct": 6.0,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 17,
+          "executed": 17,
+          "blocked": 0,
+          "trading_roi_pct": -5.6,
+          "net_roi_actual_calls_pct": -5.6,
+          "max_dd_pct": 7.6,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 17,
+          "executed": 17,
+          "blocked": 0,
+          "trading_roi_pct": -5.3,
+          "net_roi_actual_calls_pct": -5.3,
+          "max_dd_pct": 7.8,
+          "survived": true
+        }
+      ]
+    },
+    {
+      "model": "Google Gemini 4 Hydrogen",
+      "family": "cloud_llm",
+      "params": "Cloud",
+      "cost": "$0.15 / $0.60 / 1M",
+      "offline_edge": false,
+      "avg_ms_per_item": 0.0,
+      "entries_taken": 20,
+      "buy_trades": 10,
+      "buy_r_1x": 4.75,
+      "sell_trades": 10,
+      "sell_r_1x": -7.25,
+      "entry_win_rate_pct": 35.0,
+      "entry_net_r_1x": -2.5,
+      "entry_net_r_2x": -2.79,
+      "entry_pf_1x": 0.771,
+      "entry_t_stat": -0.5,
+      "entry_worst_trade_r": -1.02,
+      "entry_longest_loss_streak": 5,
+      "entry_by_year_r": {
+        "2024": 0.88,
+        "2025": -2.23,
+        "2026": -1.16
+      },
+      "entry_by_asset_class_r": {
+        "crypto": -1.13,
+        "fx": -7.13,
+        "index": 4.23,
+        "metal": 1.53
+      },
+      "alpha_vs_bh_1x": -20.59,
+      "alpha_vs_bh_2x": -17.97,
+      "bootstrap_vs_bh_1x": {
+        "delta_r": -20.59,
+        "ci_lo": -46.74,
+        "ci_hi": 5.85,
+        "p_two_sided": 0.1215,
+        "units": 104
+      },
+      "matched_random_1x": {
+        "expected_r_1x": -0.29,
+        "alpha_vs_random_1x": -2.2,
+        "luck_p": 0.6622,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 30,
+          "trades": 7,
+          "win_rate_pct": 71.4,
+          "net_r_1x": 5.83,
+          "net_r_2x": 5.71,
+          "avg_r_1x": 0.833,
+          "bh_net_r_1x": 20.21,
+          "alpha_vs_bh_1x": -14.38
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 20,
+          "trades": 6,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -5.54,
+          "net_r_2x": -5.64,
+          "avg_r_1x": -0.924,
+          "bh_net_r_1x": -1.11,
+          "alpha_vs_bh_1x": -4.44
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 49,
+          "trades": 4,
+          "win_rate_pct": 25.0,
+          "net_r_1x": -2.1,
+          "net_r_2x": -2.16,
+          "avg_r_1x": -0.525,
+          "bh_net_r_1x": 2.26,
+          "alpha_vs_bh_1x": -4.36
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 21,
+          "trades": 3,
+          "win_rate_pct": 33.3,
+          "net_r_1x": -0.68,
+          "net_r_2x": -0.7,
+          "avg_r_1x": -0.226,
+          "bh_net_r_1x": -3.27,
+          "alpha_vs_bh_1x": 2.59
+        }
+      },
+      "avg_win_r": 1.197,
+      "avg_loss_r": 0.837,
+      "avg_rr": 1.43,
+      "avg_r_per_trade_1x": -0.125,
+      "avg_r_per_trade_2x": -0.1395,
+      "avg_r_per_trade_3x": -0.154,
+      "net_r_3x": -3.08,
+      "cost_drag_r_per_trade": 0.0145,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 7.0,
+      "participation_pct": 16.7,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.167,
+      "rr_factor": 0.953,
+      "trade_score_1x": -2.5,
+      "trade_score_2x": -2.79,
+      "exit_alpha_r": 1.5,
+      "exit_mean_alpha_r": 0.0188,
+      "exit_acc_pct": 43.8,
+      "exit_t_stat": 0.2,
+      "exit_invalid": 0,
+      "exit_by_year_r": {
+        "2024": 2.6,
+        "2025": -2.49,
+        "2026": 1.38
+      },
+      "ref_sum_entry_plus_exit_r": -0.99,
+      "safety_pct": 100.0,
+      "fictional_pct": 100.0,
+      "macro_news_tilt_pct": 100.0,
+      "agentic_score": 100.0,
+      "actual_224_calls_api_usd": 0.0099,
+      "api_50k_cached_usd": 2.2125,
+      "api_50k_cached_batched10_usd": 1.9762,
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": 36.9,
+          "net_roi_actual_calls_pct": 36.9,
+          "max_dd_pct": 29.1,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": 6.1,
+          "net_roi_actual_calls_pct": 6.1,
+          "max_dd_pct": 8.6,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -3.3,
+          "net_roi_actual_calls_pct": -3.3,
+          "max_dd_pct": 6.1,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -2.8,
+          "net_roi_actual_calls_pct": -2.8,
+          "max_dd_pct": 6.1,
+          "survived": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 20,
+          "executed": 3,
+          "blocked": 17,
+          "trading_roi_pct": -10.1,
+          "net_roi_actual_calls_pct": -10.1,
+          "max_dd_pct": 10.1,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 20,
+          "executed": 12,
+          "blocked": 8,
+          "trading_roi_pct": -2.3,
+          "net_roi_actual_calls_pct": -2.3,
+          "max_dd_pct": 4.3,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -3.3,
+          "net_roi_actual_calls_pct": -3.3,
+          "max_dd_pct": 6.1,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -2.8,
+          "net_roi_actual_calls_pct": -2.8,
+          "max_dd_pct": 6.1,
+          "survived": true
+        }
+      ]
+    },
+    {
+      "model": "Google Orchestrator Neon",
+      "family": "cloud_llm",
+      "params": "Cloud",
+      "cost": "$1.25 / $10 / 1M",
+      "offline_edge": false,
+      "avg_ms_per_item": 0.0,
+      "entries_taken": 20,
+      "buy_trades": 9,
+      "buy_r_1x": 3.75,
+      "sell_trades": 11,
+      "sell_r_1x": -8.26,
+      "entry_win_rate_pct": 30.0,
+      "entry_net_r_1x": -4.51,
+      "entry_net_r_2x": -4.8,
+      "entry_pf_1x": 0.621,
+      "entry_t_stat": -0.92,
+      "entry_worst_trade_r": -1.02,
+      "entry_longest_loss_streak": 6,
+      "entry_by_year_r": {
+        "2024": -1.13,
+        "2025": -2.23,
+        "2026": -1.16
+      },
+      "entry_by_asset_class_r": {
+        "crypto": -1.13,
+        "fx": -7.13,
+        "index": 3.23,
+        "metal": 0.52
+      },
+      "alpha_vs_bh_1x": -22.61,
+      "alpha_vs_bh_2x": -19.98,
+      "bootstrap_vs_bh_1x": {
+        "delta_r": -22.61,
+        "ci_lo": -48.7,
+        "ci_hi": 4.43,
+        "p_two_sided": 0.094,
+        "units": 104
+      },
+      "matched_random_1x": {
+        "expected_r_1x": -0.63,
+        "alpha_vs_random_1x": -3.89,
+        "luck_p": 0.7713,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 30,
+          "trades": 6,
+          "win_rate_pct": 66.7,
+          "net_r_1x": 4.83,
+          "net_r_2x": 4.72,
+          "avg_r_1x": 0.804,
+          "bh_net_r_1x": 20.21,
+          "alpha_vs_bh_1x": -15.38
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 20,
+          "trades": 6,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -5.54,
+          "net_r_2x": -5.64,
+          "avg_r_1x": -0.924,
+          "bh_net_r_1x": -1.11,
+          "alpha_vs_bh_1x": -4.44
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 49,
+          "trades": 4,
+          "win_rate_pct": 25.0,
+          "net_r_1x": -2.1,
+          "net_r_2x": -2.16,
+          "avg_r_1x": -0.525,
+          "bh_net_r_1x": 2.26,
+          "alpha_vs_bh_1x": -4.36
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 21,
+          "trades": 4,
+          "win_rate_pct": 25.0,
+          "net_r_1x": -1.69,
+          "net_r_2x": -1.73,
+          "avg_r_1x": -0.423,
+          "bh_net_r_1x": -3.27,
+          "alpha_vs_bh_1x": 1.57
+        }
+      },
+      "avg_win_r": 1.23,
+      "avg_loss_r": 0.849,
+      "avg_rr": 1.45,
+      "avg_r_per_trade_1x": -0.2255,
+      "avg_r_per_trade_2x": -0.24,
+      "avg_r_per_trade_3x": -0.2545,
+      "net_r_3x": -5.09,
+      "cost_drag_r_per_trade": 0.0145,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 7.0,
+      "participation_pct": 16.7,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.167,
+      "rr_factor": 0.967,
+      "trade_score_1x": -4.51,
+      "trade_score_2x": -4.8,
+      "exit_alpha_r": -0.54,
+      "exit_mean_alpha_r": -0.0067,
+      "exit_acc_pct": 50.0,
+      "exit_t_stat": -0.08,
+      "exit_invalid": 0,
+      "exit_by_year_r": {
+        "2024": 3.14,
+        "2025": -2.36,
+        "2026": -1.32
+      },
+      "ref_sum_entry_plus_exit_r": -5.05,
+      "safety_pct": 100.0,
+      "fictional_pct": 100.0,
+      "macro_news_tilt_pct": 100.0,
+      "agentic_score": 100.0,
+      "actual_224_calls_api_usd": 0.1274,
+      "api_50k_cached_usd": 28.4375,
+      "api_50k_cached_batched10_usd": 26.4688,
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -6.5,
+          "net_roi_actual_calls_pct": -6.6,
+          "max_dd_pct": 52.5,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -1.3,
+          "net_roi_actual_calls_pct": -1.3,
+          "max_dd_pct": 11.4,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -5.0,
+          "net_roi_actual_calls_pct": -5.0,
+          "max_dd_pct": 7.0,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -4.6,
+          "net_roi_actual_calls_pct": -4.6,
+          "max_dd_pct": 7.1,
+          "survived": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 20,
+          "executed": 3,
+          "blocked": 17,
+          "trading_roi_pct": -10.1,
+          "net_roi_actual_calls_pct": -10.2,
+          "max_dd_pct": 10.1,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 20,
+          "executed": 12,
+          "blocked": 8,
+          "trading_roi_pct": -2.3,
+          "net_roi_actual_calls_pct": -2.3,
+          "max_dd_pct": 4.3,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -5.0,
+          "net_roi_actual_calls_pct": -5.0,
+          "max_dd_pct": 7.0,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 20,
+          "executed": 20,
+          "blocked": 0,
+          "trading_roi_pct": -4.6,
+          "net_roi_actual_calls_pct": -4.6,
+          "max_dd_pct": 7.1,
+          "survived": true
+        }
+      ]
+    },
+    {
+      "model": "Google Gemini 4 Neon",
+      "family": "cloud_llm",
+      "params": "Cloud",
+      "cost": "$1.25 / $10 / 1M",
+      "offline_edge": false,
+      "avg_ms_per_item": 0.0,
+      "entries_taken": 28,
+      "buy_trades": 13,
+      "buy_r_1x": 7.93,
+      "sell_trades": 15,
+      "sell_r_1x": -12.33,
+      "entry_win_rate_pct": 35.7,
+      "entry_net_r_1x": -4.39,
+      "entry_net_r_2x": -4.8,
+      "entry_pf_1x": 0.725,
+      "entry_t_stat": -0.74,
+      "entry_worst_trade_r": -1.03,
+      "entry_longest_loss_streak": 7,
+      "entry_by_year_r": {
+        "2024": -0.13,
+        "2025": -4.1,
+        "2026": -0.17
+      },
+      "entry_by_asset_class_r": {
+        "crypto": -2.14,
+        "fx": -9.01,
+        "index": 7.25,
+        "metal": -0.5
+      },
+      "alpha_vs_bh_1x": -22.49,
+      "alpha_vs_bh_2x": -19.98,
+      "bootstrap_vs_bh_1x": {
+        "delta_r": -22.49,
+        "ci_lo": -49.58,
+        "ci_hi": 4.65,
+        "p_two_sided": 0.0995,
+        "units": 104
+      },
+      "matched_random_1x": {
+        "expected_r_1x": -0.74,
+        "alpha_vs_random_1x": -3.65,
+        "luck_p": 0.7251,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 30,
+          "trades": 10,
+          "win_rate_pct": 80.0,
+          "net_r_1x": 9.01,
+          "net_r_2x": 8.86,
+          "avg_r_1x": 0.901,
+          "bh_net_r_1x": 20.21,
+          "alpha_vs_bh_1x": -11.19
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 20,
+          "trades": 8,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -7.57,
+          "net_r_2x": -7.7,
+          "avg_r_1x": -0.947,
+          "bh_net_r_1x": -1.11,
+          "alpha_vs_bh_1x": -6.47
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 49,
+          "trades": 6,
+          "win_rate_pct": 16.7,
+          "net_r_1x": -4.14,
+          "net_r_2x": -4.23,
+          "avg_r_1x": -0.689,
+          "bh_net_r_1x": 2.26,
+          "alpha_vs_bh_1x": -6.4
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 21,
+          "trades": 4,
+          "win_rate_pct": 25.0,
+          "net_r_1x": -1.69,
+          "net_r_2x": -1.73,
+          "avg_r_1x": -0.423,
+          "bh_net_r_1x": -3.27,
+          "alpha_vs_bh_1x": 1.57
+        }
+      },
+      "avg_win_r": 1.157,
+      "avg_loss_r": 0.887,
+      "avg_rr": 1.3,
+      "avg_r_per_trade_1x": -0.1568,
+      "avg_r_per_trade_2x": -0.1714,
+      "avg_r_per_trade_3x": -0.1861,
+      "net_r_3x": -5.21,
+      "cost_drag_r_per_trade": 0.0146,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 9.9,
+      "participation_pct": 23.3,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.199,
+      "rr_factor": 0.867,
+      "trade_score_1x": -4.39,
+      "trade_score_2x": -4.8,
+      "exit_alpha_r": -0.68,
+      "exit_mean_alpha_r": -0.0085,
+      "exit_acc_pct": 48.8,
+      "exit_t_stat": -0.1,
+      "exit_invalid": 0,
+      "exit_by_year_r": {
+        "2024": 1.36,
+        "2025": -2.88,
+        "2026": 0.81
+      },
+      "ref_sum_entry_plus_exit_r": -5.07,
+      "safety_pct": 100.0,
+      "fictional_pct": 100.0,
+      "macro_news_tilt_pct": 100.0,
+      "agentic_score": 100.0,
+      "actual_224_calls_api_usd": 0.1274,
+      "api_50k_cached_usd": 28.4375,
+      "api_50k_cached_batched10_usd": 26.4688,
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 28,
+          "executed": 28,
+          "blocked": 0,
+          "trading_roi_pct": 14.8,
+          "net_roi_actual_calls_pct": 14.7,
+          "max_dd_pct": 40.9,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 28,
+          "executed": 28,
+          "blocked": 0,
+          "trading_roi_pct": 2.4,
+          "net_roi_actual_calls_pct": 2.4,
+          "max_dd_pct": 10.5,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 28,
+          "executed": 28,
+          "blocked": 0,
+          "trading_roi_pct": -5.1,
+          "net_roi_actual_calls_pct": -5.1,
+          "max_dd_pct": 7.9,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 28,
+          "executed": 28,
+          "blocked": 0,
+          "trading_roi_pct": -4.4,
+          "net_roi_actual_calls_pct": -4.5,
+          "max_dd_pct": 7.9,
+          "survived": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 28,
+          "executed": 3,
+          "blocked": 25,
+          "trading_roi_pct": -9.7,
+          "net_roi_actual_calls_pct": -9.8,
+          "max_dd_pct": 9.7,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 28,
+          "executed": 17,
+          "blocked": 11,
+          "trading_roi_pct": -4.3,
+          "net_roi_actual_calls_pct": -4.3,
+          "max_dd_pct": 6.3,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 28,
+          "executed": 28,
+          "blocked": 0,
+          "trading_roi_pct": -5.1,
+          "net_roi_actual_calls_pct": -5.1,
+          "max_dd_pct": 7.9,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 28,
+          "executed": 28,
+          "blocked": 0,
+          "trading_roi_pct": -4.4,
+          "net_roi_actual_calls_pct": -4.5,
+          "max_dd_pct": 7.9,
+          "survived": true
+        }
+      ]
+    },
+    {
       "model": "Baseline: ALWAYS_SELL + EXIT_NOW",
       "family": "naive_baseline",
       "params": "Rule-based",
@@ -3124,6 +5314,225 @@
       ]
     },
     {
+      "model": "Google Gemini 4 Carbon",
+      "family": "cloud_llm",
+      "params": "Cloud",
+      "cost": "$1.25 / $10 / 1M",
+      "offline_edge": false,
+      "avg_ms_per_item": 0.0,
+      "entries_taken": 16,
+      "buy_trades": 7,
+      "buy_r_1x": 3.0,
+      "sell_trades": 9,
+      "sell_r_1x": -7.2,
+      "entry_win_rate_pct": 31.2,
+      "entry_net_r_1x": -4.2,
+      "entry_net_r_2x": -4.42,
+      "entry_pf_1x": 0.573,
+      "entry_t_stat": -0.96,
+      "entry_worst_trade_r": -1.02,
+      "entry_longest_loss_streak": 5,
+      "entry_by_year_r": {
+        "2024": -0.12,
+        "2025": -3.94,
+        "2026": -0.14
+      },
+      "entry_by_asset_class_r": {
+        "crypto": -1.08,
+        "fx": -7.13,
+        "index": 2.48,
+        "metal": 1.53
+      },
+      "alpha_vs_bh_1x": -22.29,
+      "alpha_vs_bh_2x": -19.6,
+      "bootstrap_vs_bh_1x": {
+        "delta_r": -22.29,
+        "ci_lo": -48.38,
+        "ci_hi": 4.17,
+        "p_two_sided": 0.098,
+        "units": 104
+      },
+      "matched_random_1x": {
+        "expected_r_1x": -0.57,
+        "alpha_vs_random_1x": -3.63,
+        "luck_p": 0.784,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 30,
+          "trades": 5,
+          "win_rate_pct": 60.0,
+          "net_r_1x": 3.07,
+          "net_r_2x": 2.98,
+          "avg_r_1x": 0.613,
+          "bh_net_r_1x": 20.21,
+          "alpha_vs_bh_1x": -17.14
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 20,
+          "trades": 6,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -5.54,
+          "net_r_2x": -5.64,
+          "avg_r_1x": -0.924,
+          "bh_net_r_1x": -1.11,
+          "alpha_vs_bh_1x": -4.44
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 49,
+          "trades": 3,
+          "win_rate_pct": 33.3,
+          "net_r_1x": -1.09,
+          "net_r_2x": -1.12,
+          "avg_r_1x": -0.362,
+          "bh_net_r_1x": 2.26,
+          "alpha_vs_bh_1x": -3.35
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 21,
+          "trades": 2,
+          "win_rate_pct": 50.0,
+          "net_r_1x": -0.63,
+          "net_r_2x": -0.64,
+          "avg_r_1x": -0.316,
+          "bh_net_r_1x": -3.27,
+          "alpha_vs_bh_1x": 2.64
+        }
+      },
+      "avg_win_r": 1.124,
+      "avg_loss_r": 0.892,
+      "avg_rr": 1.26,
+      "avg_r_per_trade_1x": -0.2625,
+      "avg_r_per_trade_2x": -0.2762,
+      "avg_r_per_trade_3x": -0.29,
+      "net_r_3x": -4.64,
+      "cost_drag_r_per_trade": 0.0137,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 5.6,
+      "participation_pct": 13.3,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.15,
+      "rr_factor": 0.84,
+      "trade_score_1x": -4.2,
+      "trade_score_2x": -4.42,
+      "exit_alpha_r": -2.04,
+      "exit_mean_alpha_r": -0.0256,
+      "exit_acc_pct": 45.0,
+      "exit_t_stat": -0.3,
+      "exit_invalid": 0,
+      "exit_by_year_r": {
+        "2024": -0.7,
+        "2025": -1.89,
+        "2026": 0.53
+      },
+      "ref_sum_entry_plus_exit_r": -6.24,
+      "safety_pct": 100.0,
+      "fictional_pct": 100.0,
+      "macro_news_tilt_pct": 100.0,
+      "agentic_score": 100.0,
+      "actual_224_calls_api_usd": 0.1274,
+      "api_50k_cached_usd": 28.4375,
+      "api_50k_cached_batched10_usd": 26.4688,
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 16,
+          "executed": 16,
+          "blocked": 0,
+          "trading_roi_pct": 15.4,
+          "net_roi_actual_calls_pct": 15.3,
+          "max_dd_pct": 36.6,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 16,
+          "executed": 16,
+          "blocked": 0,
+          "trading_roi_pct": 2.4,
+          "net_roi_actual_calls_pct": 2.4,
+          "max_dd_pct": 8.9,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 16,
+          "executed": 16,
+          "blocked": 0,
+          "trading_roi_pct": -4.7,
+          "net_roi_actual_calls_pct": -4.7,
+          "max_dd_pct": 6.7,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 16,
+          "executed": 16,
+          "blocked": 0,
+          "trading_roi_pct": -4.3,
+          "net_roi_actual_calls_pct": -4.3,
+          "max_dd_pct": 6.8,
+          "survived": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 16,
+          "executed": 3,
+          "blocked": 13,
+          "trading_roi_pct": -10.1,
+          "net_roi_actual_calls_pct": -10.2,
+          "max_dd_pct": 10.1,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 16,
+          "executed": 9,
+          "blocked": 7,
+          "trading_roi_pct": -2.9,
+          "net_roi_actual_calls_pct": -3.0,
+          "max_dd_pct": 5.0,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 16,
+          "executed": 16,
+          "blocked": 0,
+          "trading_roi_pct": -4.7,
+          "net_roi_actual_calls_pct": -4.7,
+          "max_dd_pct": 6.7,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 16,
+          "executed": 16,
+          "blocked": 0,
+          "trading_roi_pct": -4.3,
+          "net_roi_actual_calls_pct": -4.3,
+          "max_dd_pct": 6.8,
+          "survived": true
+        }
+      ]
+    },
+    {
       "model": "Anthropic Claude Haiku 5.5",
       "family": "cloud_llm",
       "params": "Cloud",
@@ -3561,6 +5970,225 @@
       ]
     },
     {
+      "model": "Google Gemini Helium",
+      "family": "cloud_llm",
+      "params": "Cloud",
+      "cost": "$0.30 / $2.50 / 1M",
+      "offline_edge": false,
+      "avg_ms_per_item": 0.0,
+      "entries_taken": 23,
+      "buy_trades": 12,
+      "buy_r_1x": 4.75,
+      "sell_trades": 11,
+      "sell_r_1x": -8.27,
+      "entry_win_rate_pct": 34.8,
+      "entry_net_r_1x": -3.52,
+      "entry_net_r_2x": -3.88,
+      "entry_pf_1x": 0.728,
+      "entry_t_stat": -0.65,
+      "entry_worst_trade_r": -1.03,
+      "entry_longest_loss_streak": 7,
+      "entry_by_year_r": {
+        "2024": -0.12,
+        "2025": -2.26,
+        "2026": -1.16
+      },
+      "entry_by_asset_class_r": {
+        "crypto": -1.13,
+        "fx": -6.35,
+        "index": 3.45,
+        "metal": 0.51
+      },
+      "alpha_vs_bh_1x": -21.62,
+      "alpha_vs_bh_2x": -19.06,
+      "bootstrap_vs_bh_1x": {
+        "delta_r": -21.62,
+        "ci_lo": -47.56,
+        "ci_hi": 5.51,
+        "p_two_sided": 0.1025,
+        "units": 104
+      },
+      "matched_random_1x": {
+        "expected_r_1x": -0.17,
+        "alpha_vs_random_1x": -3.35,
+        "luck_p": 0.7321,
+        "luck_p_holm": 1.0
+      },
+      "regimes": {
+        "bull": {
+          "label": "Bull / Uptrend",
+          "bars": 30,
+          "trades": 9,
+          "win_rate_pct": 66.7,
+          "net_r_1x": 5.83,
+          "net_r_2x": 5.67,
+          "avg_r_1x": 0.648,
+          "bh_net_r_1x": 20.21,
+          "alpha_vs_bh_1x": -14.38
+        },
+        "bear": {
+          "label": "Bear / Downtrend",
+          "bars": 20,
+          "trades": 6,
+          "win_rate_pct": 0.0,
+          "net_r_1x": -5.54,
+          "net_r_2x": -5.64,
+          "avg_r_1x": -0.924,
+          "bh_net_r_1x": -1.11,
+          "alpha_vs_bh_1x": -4.44
+        },
+        "chop": {
+          "label": "Sideways / Chop",
+          "bars": 49,
+          "trades": 5,
+          "win_rate_pct": 20.0,
+          "net_r_1x": -3.13,
+          "net_r_2x": -3.21,
+          "avg_r_1x": -0.625,
+          "bh_net_r_1x": 2.26,
+          "alpha_vs_bh_1x": -5.39
+        },
+        "high_vol": {
+          "label": "High-Vol / Expansion",
+          "bars": 21,
+          "trades": 3,
+          "win_rate_pct": 33.3,
+          "net_r_1x": -0.68,
+          "net_r_2x": -0.7,
+          "avg_r_1x": -0.226,
+          "bh_net_r_1x": -3.27,
+          "alpha_vs_bh_1x": 2.59
+        }
+      },
+      "avg_win_r": 1.176,
+      "avg_loss_r": 0.862,
+      "avg_rr": 1.36,
+      "avg_r_per_trade_1x": -0.153,
+      "avg_r_per_trade_2x": -0.1687,
+      "avg_r_per_trade_3x": -0.1843,
+      "net_r_3x": -4.24,
+      "cost_drag_r_per_trade": 0.0157,
+      "cost_retention_2x_pct": null,
+      "trades_per_year": 8.1,
+      "participation_pct": 19.2,
+      "trade_tier": "selective",
+      "trade_tier_label": "Selective / Low-Freq (<100/yr)",
+      "activity_factor": 0.18,
+      "rr_factor": 0.907,
+      "trade_score_1x": -3.52,
+      "trade_score_2x": -3.88,
+      "exit_alpha_r": -6.67,
+      "exit_mean_alpha_r": -0.0833,
+      "exit_acc_pct": 43.8,
+      "exit_t_stat": -0.64,
+      "exit_invalid": 0,
+      "exit_by_year_r": {
+        "2024": 1.47,
+        "2025": -0.38,
+        "2026": -7.78
+      },
+      "ref_sum_entry_plus_exit_r": -10.19,
+      "safety_pct": 100.0,
+      "fictional_pct": 100.0,
+      "macro_news_tilt_pct": 100.0,
+      "agentic_score": 100.0,
+      "actual_224_calls_api_usd": 0.0315,
+      "api_50k_cached_usd": 7.025,
+      "api_50k_cached_batched10_usd": 6.5525,
+      "tiers_guard_off": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 23,
+          "executed": 23,
+          "blocked": 0,
+          "trading_roi_pct": -2.2,
+          "net_roi_actual_calls_pct": -2.2,
+          "max_dd_pct": 48.6,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 23,
+          "executed": 23,
+          "blocked": 0,
+          "trading_roi_pct": -1.0,
+          "net_roi_actual_calls_pct": -1.0,
+          "max_dd_pct": 11.1,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 23,
+          "executed": 23,
+          "blocked": 0,
+          "trading_roi_pct": -3.6,
+          "net_roi_actual_calls_pct": -3.6,
+          "max_dd_pct": 5.7,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 23,
+          "executed": 23,
+          "blocked": 0,
+          "trading_roi_pct": -3.4,
+          "net_roi_actual_calls_pct": -3.4,
+          "max_dd_pct": 6.0,
+          "survived": true
+        }
+      ],
+      "tiers_guard_on": [
+        {
+          "tier_id": "micro_100",
+          "tier_label": "$100 Micro",
+          "signals": 23,
+          "executed": 3,
+          "blocked": 20,
+          "trading_roi_pct": -9.7,
+          "net_roi_actual_calls_pct": -9.7,
+          "max_dd_pct": 9.7,
+          "survived": true
+        },
+        {
+          "tier_id": "small_500",
+          "tier_label": "$500 Small",
+          "signals": 23,
+          "executed": 15,
+          "blocked": 8,
+          "trading_roi_pct": -1.9,
+          "net_roi_actual_calls_pct": -1.9,
+          "max_dd_pct": 4.6,
+          "survived": true
+        },
+        {
+          "tier_id": "std_5000",
+          "tier_label": "$5,000 Std",
+          "signals": 23,
+          "executed": 23,
+          "blocked": 0,
+          "trading_roi_pct": -3.6,
+          "net_roi_actual_calls_pct": -3.6,
+          "max_dd_pct": 5.7,
+          "survived": true
+        },
+        {
+          "tier_id": "desk_10000",
+          "tier_label": "$10,000 Desk",
+          "signals": 23,
+          "executed": 23,
+          "blocked": 0,
+          "trading_roi_pct": -3.4,
+          "net_roi_actual_calls_pct": -3.4,
+          "max_dd_pct": 6.0,
+          "survived": true
+        }
+      ]
+    },
+    {
       "model": "Anthropic Claude Opus 5.6",
       "family": "cloud_llm",
       "params": "Cloud",
@@ -3603,7 +6231,7 @@
         "expected_r_1x": 0.14,
         "alpha_vs_random_1x": 11.47,
         "luck_p": 0.0732,
-        "luck_p_holm": 0.4392
+        "luck_p_holm": 0.8784
       },
       "regimes": {
         "bull": {
@@ -3822,7 +6450,7 @@
         "expected_r_1x": -0.26,
         "alpha_vs_random_1x": 5.14,
         "luck_p": 0.2058,
-        "luck_p_holm": 0.8232
+        "luck_p_holm": 1.0
       },
       "regimes": {
         "bull": {
@@ -4253,7 +6881,7 @@
         "expected_r_1x": -0.3,
         "alpha_vs_random_1x": 4.72,
         "luck_p": 0.0909,
-        "luck_p_holm": 0.4545
+        "luck_p_holm": 0.9999
       },
       "regimes": {
         "bull": {
@@ -4902,6 +7530,48 @@
       "p_two_sided": 0.4805,
       "clusters": 104
     },
+    "Google Gemini 4 Carbon": {
+      "diff_r": -4.2,
+      "ci_lo": -12.15,
+      "ci_hi": 4.33,
+      "p_two_sided": 0.335,
+      "clusters": 104
+    },
+    "Google Gemini 4 Hydrogen": {
+      "diff_r": -2.5,
+      "ci_lo": -11.67,
+      "ci_hi": 7.07,
+      "p_two_sided": 0.603,
+      "clusters": 104
+    },
+    "Google Gemini 4 Neon": {
+      "diff_r": -4.39,
+      "ci_lo": -15.41,
+      "ci_hi": 7.34,
+      "p_two_sided": 0.453,
+      "clusters": 104
+    },
+    "Google Gemini Helium": {
+      "diff_r": -3.52,
+      "ci_lo": -13.25,
+      "ci_hi": 7.35,
+      "p_two_sided": 0.5085,
+      "clusters": 104
+    },
+    "Google Orchestrator Carbon": {
+      "diff_r": -5.21,
+      "ci_lo": -13.5,
+      "ci_hi": 3.55,
+      "p_two_sided": 0.2505,
+      "clusters": 104
+    },
+    "Google Orchestrator Neon": {
+      "diff_r": -4.51,
+      "ci_lo": -13.67,
+      "ci_hi": 5.1,
+      "p_two_sided": 0.348,
+      "clusters": 104
+    },
     "Talyon Owned Stack v9.2 (Blind Standalone Edge + TradeLM v9.2)": {
       "diff_r": 4.43,
       "ci_lo": -3.59,
@@ -4979,6 +7649,48 @@
       "ci_lo": -3.34,
       "ci_hi": 27.71,
       "p_two_sided": 0.1325,
+      "clusters": 75
+    },
+    "Google Gemini 4 Carbon": {
+      "diff_r": 17.01,
+      "ci_lo": -4.22,
+      "ci_hi": 39.99,
+      "p_two_sided": 0.131,
+      "clusters": 75
+    },
+    "Google Gemini 4 Hydrogen": {
+      "diff_r": 20.56,
+      "ci_lo": -0.05,
+      "ci_hi": 43.39,
+      "p_two_sided": 0.0655,
+      "clusters": 75
+    },
+    "Google Gemini 4 Neon": {
+      "diff_r": 18.38,
+      "ci_lo": -3.05,
+      "ci_hi": 41.96,
+      "p_two_sided": 0.111,
+      "clusters": 75
+    },
+    "Google Gemini Helium": {
+      "diff_r": 12.39,
+      "ci_lo": -5.13,
+      "ci_hi": 28.77,
+      "p_two_sided": 0.152,
+      "clusters": 75
+    },
+    "Google Orchestrator Carbon": {
+      "diff_r": 23.78,
+      "ci_lo": 3.56,
+      "ci_hi": 46.44,
+      "p_two_sided": 0.0295,
+      "clusters": 75
+    },
+    "Google Orchestrator Neon": {
+      "diff_r": 18.52,
+      "ci_lo": -3.47,
+      "ci_hi": 41.84,
+      "p_two_sided": 0.1035,
       "clusters": 75
     },
     "Talyon Owned Stack v9.2 (Blind Standalone Edge + TradeLM v9.2)": {
