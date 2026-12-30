@@ -48,7 +48,7 @@ public struct ChartView: Equatable, Identifiable {
     }
 
     public static func == (a: ChartView, b: ChartView) -> Bool {
-        a.id == b.id && a.name == b.name && a.symbol == b.symbol && a.timeframe == b.timeframe && RawJSON.same(a.raw, b.raw)
+        a.id == b.id && a.name == b.name && a.symbol == b.symbol && a.timeframe == b.timeframe && RawJSON.same(a.json, b.json)
     }
 
     /// The code in a link to a shared chart, or the code by itself.
@@ -63,7 +63,9 @@ public struct ChartView: Equatable, Identifiable {
     /// A chart somebody shared, as a view of one's own. Theirs stays as it is.
     public static func shared(_ data: Data, nowMs: Int64) throws -> (view: ChartView, owner: String) {
         let o = try RawJSON.object(data)
-        var raw = RawJSON.dict(o["view"])
+        guard var raw = o["view"] as? [String: Any], !raw.isEmpty else {
+            throw ConnectionProblem("That shared chart could not be read.")
+        }
         raw["id"] = "v-\(nowMs)"
         if let title = RawJSON.text(o["title"]), !title.isEmpty { raw["name"] = title }
         guard let view = ChartView.parse(raw) else { throw ConnectionProblem("That shared chart could not be read.") }

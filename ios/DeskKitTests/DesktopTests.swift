@@ -18,7 +18,7 @@ final class DesktopTests: XCTestCase {
         let all = EngineStudies.catalogue(list)
         XCTAssertEqual(all.map(\.key), ["keltner", "pivots", "cvd"])
         XCTAssertEqual(all[0].usual, ["period": 20, "multiplier": 1.5])
-        XCTAssertEqual(all[1].usual, [:], "words and switches are not numbers to set")
+        XCTAssertEqual(all[1].usual, ["mode": .text("classic"), "weekly": .on(false)], "words and switches are kept as SettingValue")
         XCTAssertFalse(all[2].listed)
         XCTAssertFalse(all[2].overlay)
         XCTAssertTrue(EngineStudies.catalogue("not json").isEmpty)

@@ -69,6 +69,7 @@ def main() -> None:
             NSLocalNetworkUsageDescription=f"Connect to a {name} desk on your own network.",
         )
         resources = contents / "Resources"
+        resources.mkdir(parents=True, exist_ok=True)
         if args.icns:
             shutil.copyfile(args.icns, resources / "AppIcon.icns")
             info["CFBundleIconFile"] = "AppIcon"

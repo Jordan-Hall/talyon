@@ -541,7 +541,7 @@ final class HubWordsTests: XCTestCase {
         let customer = HubPermissions(try HubFixture.decode(HubCapabilities.self, "capabilities_customer").capabilities)
         XCTAssertFalse(customer.hasAdmin)
         let staff = HubPermissions(try HubFixture.decode(HubCapabilities.self, "capabilities_staff").capabilities)
-        XCTAssertEqual(staff.sections, [.members, .users, .accounts, .channels])
+        XCTAssertEqual(staff.sections, [.members, .users, .accounts, .channels, .profiles])
         XCTAssertTrue(staff.grantsChannels)
         XCTAssertFalse(staff.changesRoles)
         let roles = try HubFixture.decode(HubRolesEnvelope.self, "admin_roles_staff").roles
