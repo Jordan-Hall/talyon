@@ -48,7 +48,7 @@ default-members = [
 ]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.2.0"
 rust-version = "1.88"
 license-file = "LICENSE"
 repository = "https://github.com/Jordan-Hall/talyon"
