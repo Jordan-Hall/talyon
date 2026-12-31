@@ -1469,6 +1469,59 @@ def _is_liquid_session(sym: str, ts_val: int) -> bool:
     return ((ts_val // 3600) % 24) not in (21, 22, 23, 0)
 
 
+_OFFS_CACHE: dict[int, np.ndarray] = {
+    L: np.arange(-L + 1, 1, dtype=np.int64) for L in (M5_LEN, M15_LEN, H1_LEN, H4_LEN, D1_LEN, W1_LEN)
+}
+
+
+def _build_flat_6tf_store(stream_pack: list[dict[str, Any]]) -> dict[str, Any]:
+    """Pack all symbols' 6 timeframe streams into 6 single contiguous zero-padded arrays so gathering
+    ANY cross-symbol batch of size B is 6 pure vectorized fancy-index ops (zero Python symbol loop, ~10x faster!)."""
+    store: dict[str, Any] = {}
+    for tf, L, ch in (("m5", M5_LEN, M5_CH), ("m15", M15_LEN, M15_CH), ("h1", H1_LEN, H1_CH), ("h4", H4_LEN, H4_CH), ("d1", D1_LEN, D1_CH), ("w1", W1_LEN, W1_CH)):
+        chunks = [np.zeros((L, ch), dtype=np.float32)]
+        offs = []
+        cursor = L
+        for sp in stream_pack:
+            chunks.append(np.zeros((L, ch), dtype=np.float32))
+            cursor += L
+            offs.append(cursor)
+            arr = sp[f"{tf}_stream"]
+            chunks.append(arr)
+            cursor += len(arr)
+        store[tf] = np.ascontiguousarray(np.concatenate(chunks, axis=0))
+        store[f"{tf}_offs"] = np.array(offs, dtype=np.int64)
+    return store
+
+
+def _compute_flat_gei(store: dict[str, Any], stream_pack: list[dict[str, Any]], sym_ids: np.ndarray, abs_idxs: np.ndarray) -> dict[str, np.ndarray]:
+    N = len(abs_idxs)
+    gei = {}
+    for tf, L in (("m5", M5_LEN), ("m15", M15_LEN), ("h1", H1_LEN), ("h4", H4_LEN), ("d1", D1_LEN), ("w1", W1_LEN)):
+        out = np.full(N, L - 1, dtype=np.int64)
+        offs = store[f"{tf}_offs"]
+        for s_id in np.unique(sym_ids):
+            mask = sym_ids == s_id; bi = abs_idxs[mask]
+            ei = bi if tf == "h1" else stream_pack[int(s_id)][f"{tf}_idx"][bi].astype(np.int64)
+            valid = (ei >= 0) & (ei < len(stream_pack[int(s_id)][f"{tf}_stream"]))
+            g = np.full(len(bi), L - 1, dtype=np.int64)
+            g[valid] = offs[int(s_id)] + ei[valid]
+            out[mask] = g
+        gei[tf] = out
+    return gei
+
+
+def _gather_flat_6tf(store: dict[str, Any], gei: dict[str, np.ndarray], idx: np.ndarray):
+    return (
+        torch.from_numpy(store["m5"][gei["m5"][idx][:, None] + _OFFS_CACHE[M5_LEN][None, :]]),
+        torch.from_numpy(store["m15"][gei["m15"][idx][:, None] + _OFFS_CACHE[M15_LEN][None, :]]),
+        torch.from_numpy(store["h1"][gei["h1"][idx][:, None] + _OFFS_CACHE[H1_LEN][None, :]]),
+        torch.from_numpy(store["h4"][gei["h4"][idx][:, None] + _OFFS_CACHE[H4_LEN][None, :]]),
+        torch.from_numpy(store["d1"][gei["d1"][idx][:, None] + _OFFS_CACHE[D1_LEN][None, :]]),
+        torch.from_numpy(store["w1"][gei["w1"][idx][:, None] + _OFFS_CACHE[W1_LEN][None, :]]),
+    )
+
+
 def _gather_6tf_batch(stream_pack, sym_ids, abs_idxs):
     B = len(abs_idxs)
     b_m5 = np.zeros((B, M5_LEN, M5_CH), dtype=np.float32); b_m15 = np.zeros((B, M15_LEN, M15_CH), dtype=np.float32)
@@ -1508,6 +1561,8 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
         lr12_l.append(d["lr12"][idxs]); sr12_l.append(d["sr12"][idxs])
 
     X_tr = np.concatenate(X_l); S_tr = np.concatenate(S_l); sid_tr = np.concatenate(sid_l); abs_tr = np.concatenate(abs_l)
+    flat_store = _build_flat_6tf_store(stream_pack)
+    flat_gei = _compute_flat_gei(flat_store, stream_pack, sid_tr, abs_tr)
     ts_tr = np.concatenate(ts_l); tsex_tr = np.concatenate(tsex_l)
     lr2_tr = np.clip(np.concatenate(lr2_l), -1.8, 2.6).astype(np.float32); sr2_tr = np.clip(np.concatenate(sr2_l), -1.8, 2.6).astype(np.float32)
     lmfe_tr = np.concatenate(lmfe_l); smfe_tr = np.concatenate(smfe_l)
@@ -1533,11 +1588,11 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
     epochs = 4 if has_accel else 1
     if USE_XLA: bs, grad_accum = 64, 8
     elif N_GPUS >= 2: bs, grad_accum = 64, 8
-    elif torch.cuda.is_available() and WAVE13_SCALE == "ada": bs, grad_accum = 64, 8
+    elif torch.cuda.is_available() and WAVE13_SCALE == "ada": bs, grad_accum = 192, 3
     elif torch.cuda.is_available() and vram_gb <= 10.5: bs, grad_accum = 16, 32
     elif torch.cuda.is_available(): bs, grad_accum = 32, 16
     else: bs, grad_accum = 16, 8
-    per_ep_cap = (150_000 if WAVE13_SCALE == "ada" else 180_000) if has_accel else 8_000
+    per_ep_cap = (96_000 if WAVE13_SCALE == "ada" else 180_000) if has_accel else 8_000
     total_steps = epochs * max(1, (min(len(inner_tr_idx), per_ep_cap) // bs) // grad_accum)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=(4.2e-4 if WAVE13_SCALE == "ada" else 3.5e-4), total_steps=total_steps + 10, pct_start=0.20)
     use_scaler = USE_AMP and (not USE_BF16_CUDA)
@@ -1548,9 +1603,10 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
     rng_t = np.random.default_rng(seed)
     va_eval_idx = inner_va_idx if len(inner_va_idx) <= 16_000 else rng_t.choice(inner_va_idx, size=16_000, replace=False)
     best_val_loss = 1e9; best_ep = 1; best_ema_sd = None; best_va_q_nn = None
-    t_eval_bs = 128 if (USE_XLA or N_GPUS >= 2) else 64
+    t_eval_bs = 256 if (WAVE13_SCALE == "ada" and torch.cuda.is_available()) else (128 if (USE_XLA or N_GPUS >= 2) else 64)
 
     for ep in range(1, epochs + 1):
+        ep_t0 = time.time()
         teacher.train(); perm = inner_tr_idx[rng_t.permutation(len(inner_tr_idx))[: min(len(inner_tr_idx), per_ep_cap)]]
         opt.zero_grad(set_to_none=True); acc_c = 0
         for i in range(0, len(perm), bs):
@@ -1559,7 +1615,7 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
             flip = rng_t.random(len(idx)) < 0.5
             xb_np = X_tr[idx].copy() + rng_t.normal(0.0, 0.025, size=(len(idx), FEAT_DIM)).astype(np.float32)
             ss_np = S_tr[idx].copy()
-            s5, s15, sh1, sh4, sd1, sw1 = _gather_6tf_batch(stream_pack, sid_tr[idx], abs_tr[idx])
+            s5, s15, sh1, sh4, sd1, sw1 = _gather_flat_6tf(flat_store, flat_gei, idx)
             qb_np = Q_np[idx].copy(); mmb_np = mm_tr[idx].copy(); r12_np = r12_tr[idx].copy(); yb_np = Y_np[idx].copy()
             if np.any(flip):
                 fm = torch.from_numpy(flip)
@@ -1599,7 +1655,7 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
             for i in range(0, len(va_eval_idx), t_eval_bs):
                 sub = va_eval_idx[i : i + t_eval_bs]; nr = len(sub)
                 xb_np = X_tr[sub]; ss_np = S_tr[sub]
-                s5, s15, sh1, sh4, sd1, sw1 = _gather_6tf_batch(stream_pack, sid_tr[sub], abs_tr[sub])
+                s5, s15, sh1, sh4, sd1, sw1 = _gather_flat_6tf(flat_store, flat_gei, sub)
                 if USE_XLA and nr < t_eval_bs:
                     pn = t_eval_bs - nr
                     xb_np = np.concatenate([xb_np, np.zeros((pn, FEAT_DIM), np.float32)], 0); ss_np = np.concatenate([ss_np, np.zeros((pn, SESS_DIM), np.float32)], 0)
@@ -1611,6 +1667,7 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
                 _xla_sync(); va_preds.append(qf[:nr].float().mean(dim=-1).cpu().numpy())
         va_q_nn = np.vstack(va_preds)
         va_loss = float(F.smooth_l1_loss(torch.from_numpy(va_q_nn), torch.from_numpy(Q_np[va_eval_idx]), beta=0.45).item())
+        print(f"    [Ep {ep}/{epochs}] val_huber={va_loss:.4f} | {time.time()-ep_t0:.1f}s", flush=True)
         if va_loss < best_val_loss:
             best_val_loss = va_loss; best_ep = ep; best_va_q_nn = va_q_nn
             best_ema_sd = {k: v.detach().cpu().clone() for k, v in ema_teacher.state_dict().items()}
@@ -1652,14 +1709,14 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
     gbdt_bundle = {"q_models": q_models, "cvar": lgb_cvar, "mfe": lgb_mfe, "w_nn": w_nn_opt}
 
     # 3. Distill Model-Souped 2.47M Pure-Rust `NexusV11EdgeXLStudent`
-    cap_d = min(len(X_tr), 220_000 if has_accel else 40_000)
+    cap_d = min(len(X_tr), (140_000 if WAVE13_SCALE == "ada" else 220_000) if has_accel else 40_000)
     d_idx = rng_g.choice(len(X_tr), size=cap_d, replace=False) if len(X_tr) > cap_d else np.arange(len(X_tr))
-    X_dist = X_tr[d_idx]; S_dist = S_tr[d_idx]; sid_dist = sid_tr[d_idx]; abs_dist = abs_tr[d_idx]
+    X_dist = X_tr[d_idx]; S_dist = S_tr[d_idx]
     t_logits_l, t_q_l, t_cvar_l, t_mfe_l = [], [], [], []
     with torch.no_grad():
         for i in range(0, len(X_dist), t_eval_bs):
-            nr = min(t_eval_bs, len(X_dist) - i); xb_np = X_dist[i : i + nr]; ss_np = S_dist[i : i + nr]
-            s5, s15, sh1, sh4, sd1, sw1 = _gather_6tf_batch(stream_pack, sid_dist[i : i + nr], abs_dist[i : i + nr])
+            sub_d = d_idx[i : i + t_eval_bs]; nr = len(sub_d); xb_np = X_dist[i : i + nr]; ss_np = S_dist[i : i + nr]
+            s5, s15, sh1, sh4, sd1, sw1 = _gather_flat_6tf(flat_store, flat_gei, sub_d)
             if USE_XLA and nr < t_eval_bs:
                 pn = t_eval_bs - nr
                 xb_np = np.concatenate([xb_np, np.zeros((pn, FEAT_DIM), np.float32)], 0); ss_np = np.concatenate([ss_np, np.zeros((pn, SESS_DIM), np.float32)], 0)
@@ -1757,7 +1814,7 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
 def score_subset(panels, idxs_by_sym, teacher, gbdt_bundle, student, probs_full_by_sym, use_student_only: bool = False):
     out = {}; teacher.eval(); student.eval()
     q_models = gbdt_bundle["q_models"]; w_nn = float(gbdt_bundle.get("w_nn", 0.40))
-    s_eval_bs = 4096; t_eval_bs = 128 if (USE_XLA or N_GPUS >= 2) else 64
+    s_eval_bs = 4096; t_eval_bs = 256 if (WAVE13_SCALE == "ada" and torch.cuda.is_available()) else (128 if (USE_XLA or N_GPUS >= 2) else 64)
     for sym, idxs in idxs_by_sym.items():
         if len(idxs) == 0: continue
         d = panels[sym]; probs_full = probs_full_by_sym[sym]; X_sub = d["X"][idxs]; S_sub = d["sess"][idxs]
