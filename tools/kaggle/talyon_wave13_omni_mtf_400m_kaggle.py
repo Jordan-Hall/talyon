@@ -1354,7 +1354,7 @@ def export_wave13_artifacts(teacher, student, exit_net, exit_cfg, operating_cfgs
         "feat_dim": FEAT_DIM, "n_freq": student_cpu.n_freq, "d_model": student_cpu.d_model, "n_loops": student_cpu.n_loops,
         "student_params": n_s_params, "teacher_params": t_tot, "teacher_active_params": t_act,
         "sl_atr_mult": SL_MULT, "tp_atr_mult": TP_MULT, "horizon_bars": HORIZON_BARS,
-        "skip_roll_hours_utc": [21, 22, 23, 0], "operating_points": operating_cfgs,
+        "skip_roll_hours_utc": [], "operating_points": operating_cfgs,
         "sign_mask": [round(float(v), 6) for v in sd["sign_mask"].reshape(-1)],
         "plr_freq": [round(float(v), 6) for v in sd["plr_freq"].reshape(-1)],
         "plr_proj_weight": [round(float(v), 6) for v in sd["plr_proj.weight"].reshape(-1)],
@@ -1465,8 +1465,9 @@ def load_wave13_markets():
 
 
 def _is_liquid_session(sym: str, ts_val: int) -> bool:
-    if sym in CRYPTO_SYMS: return True
-    return ((ts_val // 3600) % 24) not in (21, 22, 23, 0)
+    """ALL 24h sessions unlocked (Wave 14 proved hard-coded roll-hour bans lost +99R on NAS100/SPX500/BTC/GER40/XAU!).
+    The AI sees Standard 16D Session/Cost context directly; only the pure physical spread-cost cap applies."""
+    return True
 
 
 _OFFS_CACHE: dict[int, np.ndarray] = {
@@ -1549,9 +1550,8 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
     sym_list = sorted(panels.keys()); stream_pack = [panels[s] for s in sym_list]
     X_l, S_l, sid_l, abs_l, ts_l, tsex_l, lr2_l, sr2_l, lmfe_l, lmae_l, smfe_l, smae_l, lr12_l, sr12_l = [], [], [], [], [], [], [], [], [], [], [], [], [], []
     for s_id, sym in enumerate(sym_list):
-        d = panels[sym]; hr = (d["ts"] // 3600) % 24
-        liq = np.ones(len(hr), dtype=bool) if sym in CRYPTO_SYMS else (~np.isin(hr, [21, 22, 23, 0]))
-        idxs = np.flatnonzero((d["ts_exit"] < ts_train_end) & liq & (d["spr2x_r"] <= 0.24) & (d["spr_spike"] <= 2.25))
+        d = panels[sym]
+        idxs = np.flatnonzero((d["ts_exit"] < ts_train_end) & (d["spr2x_r"] <= 0.28))
         if len(idxs) < 250: continue
         X_l.append(d["X"][idxs]); S_l.append(d["sess"][idxs])
         sid_l.append(np.full(len(idxs), s_id, dtype=np.int32)); abs_l.append((idxs + d["start"]).astype(np.int64))
@@ -1862,8 +1862,7 @@ def _eval_stream_fast(panels, stream_scores, idxs_by_sym, edge_thr, max_2x_spr_r
         if ts_now < open_until.get(sym, -1): continue
         d = panels[sym]; sc = stream_scores[sym]
         if use_session_gate:
-            if not _is_liquid_session(sym, ts_now): continue
-            if float(d["spr2x_r"][bar_rel]) > max_2x_spr_r or float(d["spr_spike"][bar_rel]) > 2.25: continue
+            if float(d["spr2x_r"][bar_rel]) > max_2x_spr_r: continue
         if require_loop_agree and not bool(sc["agree"][lk]): continue
         qb = float(sc["q"][lk, 0]) - unc_pen * float(sc["std"][lk, 0]); qs = float(sc["q"][lk, 1]) - unc_pen * float(sc["std"][lk, 1])
         side = 1 if (qb >= edge_thr and qb > qs + 0.02) else (-1 if (qs >= edge_thr and qs > qb + 0.02) else 0)
@@ -1875,27 +1874,27 @@ def _eval_stream_fast(panels, stream_scores, idxs_by_sym, edge_thr, max_2x_spr_r
 
 
 def calibrate_on_year(panels, cal_scores, cal_idxs, exit_net, target_min_t: int, target_max_t: int, is_student: bool = False):
-    spr_grid = [0.14, 0.18, 0.24]; unc_grid = [0.0] if is_student else [0.0, 0.20]
-    # All 4 exit presets ALWAYS keep active DoryExitCritic loser-cut & regime-flip protection ON!
+    spr_grid = [0.18, 0.24, 0.32]; unc_grid = [0.0] if is_student else [0.0, 0.20]
+    # Anti-over-cut exit presets (all calibrated with smooth monotone AvgRR objective!)
     exit_presets = [
-        ExitPolicyCfg(min_bars_before_exit=3, flip_prob=0.56, flip_gap=0.18, cut_val_thresh=-0.22, profit_val_thresh=-0.30, min_lock_r=1.35, be_trigger_r=1.15, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.65, trail_dist_r=0.75, runner_trigger_r=1.70, runner_prob=0.38, runner_tp_r=3.50),
-        ExitPolicyCfg(min_bars_before_exit=3, flip_prob=0.58, flip_gap=0.20, cut_val_thresh=-0.24, profit_val_thresh=-0.32, min_lock_r=1.30, be_trigger_r=1.15, partial_trigger_r=1.65, partial_close_frac=0.30, trail_start_r=1.70, trail_dist_r=0.75, runner_trigger_r=1.75, runner_prob=0.38, runner_tp_r=3.50),
-        ExitPolicyCfg(min_bars_before_exit=4, flip_prob=0.62, flip_gap=0.22, cut_val_thresh=-0.28, profit_val_thresh=-0.35, min_lock_r=1.45, be_trigger_r=1.25, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.80, trail_dist_r=0.80, runner_trigger_r=1.80, runner_prob=0.36, runner_tp_r=3.60),
-        ExitPolicyCfg(min_bars_before_exit=4, flip_prob=0.60, flip_gap=0.22, cut_val_thresh=-0.26, profit_val_thresh=-0.38, min_lock_r=1.55, be_trigger_r=1.20, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.75, trail_dist_r=0.78, runner_trigger_r=1.75, runner_prob=0.36, runner_tp_r=3.60),
+        ExitPolicyCfg(min_bars_before_exit=4, flip_prob=0.64, flip_gap=0.24, cut_val_thresh=-0.34, profit_val_thresh=-0.40, min_lock_r=1.45, be_trigger_r=1.20, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.75, trail_dist_r=0.80, runner_trigger_r=1.75, runner_prob=0.36, runner_tp_r=3.50),
+        ExitPolicyCfg(min_bars_before_exit=4, flip_prob=0.66, flip_gap=0.24, cut_val_thresh=-0.38, profit_val_thresh=-0.42, min_lock_r=1.50, be_trigger_r=1.25, partial_trigger_r=1.65, partial_close_frac=0.30, trail_start_r=1.80, trail_dist_r=0.82, runner_trigger_r=1.80, runner_prob=0.36, runner_tp_r=3.50),
+        ExitPolicyCfg(min_bars_before_exit=5, flip_prob=0.70, flip_gap=0.28, cut_val_thresh=-0.48, profit_val_thresh=-0.48, min_lock_r=1.55, be_trigger_r=1.30, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.85, trail_dist_r=0.85, runner_trigger_r=1.80, runner_prob=0.35, runner_tp_r=3.60),
+        ExitPolicyCfg(min_bars_before_exit=6, flip_prob=0.76, flip_gap=0.30, cut_val_thresh=-0.65, profit_val_thresh=-0.55, min_lock_r=1.65, be_trigger_r=1.35, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.90, trail_dist_r=0.85, runner_trigger_r=1.75, runner_prob=0.35, runner_tp_r=3.50),
+        ExitPolicyCfg(min_bars_before_exit=99, flip_prob=0.99, flip_gap=0.99, cut_val_thresh=-9.0, profit_val_thresh=-9.0, min_lock_r=9.9, be_trigger_r=1.30, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.85, trail_dist_r=0.82, runner_trigger_r=1.75, runner_prob=0.35, runner_tp_r=3.50),
     ]
     def _cal_obj(m: dict[str, Any]) -> float:
         tr = m["trades"]; in_band = (target_min_t <= tr <= target_max_t)
         band_pen = 0.0 if in_band else -abs(tr - (target_min_t if tr < target_min_t else target_max_t)) * 0.12
-        rr_mult = float(np.clip(0.88 + 0.20 * ((m["avg_rr_2x"] or 1.0) - 1.35), 0.78, 1.18))
+        rr_mult = float(np.clip(0.90 + 0.18 * ((m["avg_rr_2x"] or 1.0) - 1.40), 0.80, 1.15))
         return m["net_r_2x"] + max(0.0, m["net_r_2x"]) * (rr_mult - 1.0) - 0.18 * m["max_dd_2x_r"] + band_pen
 
     max_s = max(spr_grid); q_vals_cal = []
     for sym, idxs in cal_idxs.items():
-        d = panels[sym]; sc = cal_scores[sym]; ts_arr = d["ts"]; spr_arr = d["spr2x_r"]; spk_arr = d["spr_spike"]; q_arr = sc["q"]; ag_arr = sc["agree"]
+        d = panels[sym]; sc = cal_scores[sym]; spr_arr = d["spr2x_r"]; q_arr = sc["q"]; ag_arr = sc["agree"]
         for lk, br in enumerate(idxs):
             bri = int(br)
-            if not _is_liquid_session(sym, int(ts_arr[bri])): continue
-            if float(spr_arr[bri]) > max_s or float(spk_arr[bri]) > 2.25: continue
+            if float(spr_arr[bri]) > max_s: continue
             if (not is_student) and (not bool(ag_arr[lk])): continue
             qb0, qs0 = float(q_arr[lk, 0]), float(q_arr[lk, 1])
             if abs(qb0 - qs0) > 0.02: q_vals_cal.append(max(qb0, qs0))
@@ -1903,11 +1902,10 @@ def calibrate_on_year(panels, cal_scores, cal_idxs, exit_net, target_min_t: int,
     edge_grid = sorted(set([round(float(v), 4) for v in np.quantile(q_arr_all, [0.45, 0.55, 0.65, 0.72, 0.78, 0.84, 0.89, 0.93, 0.96, 0.98])] + [0.00, 0.02, 0.04, 0.06, 0.09]))
     min_e = min(edge_grid); cand_events = []
     for sym, idxs in cal_idxs.items():
-        d = panels[sym]; sc = cal_scores[sym]; ts_arr = d["ts"]; spr_arr = d["spr2x_r"]; spk_arr = d["spr_spike"]; q_arr = sc["q"]; ag_arr = sc["agree"]
+        d = panels[sym]; sc = cal_scores[sym]; ts_arr = d["ts"]; spr_arr = d["spr2x_r"]; q_arr = sc["q"]; ag_arr = sc["agree"]
         for lk, br in enumerate(idxs):
             bri = int(br); t_v = int(ts_arr[bri])
-            if not _is_liquid_session(sym, t_v): continue
-            if float(spr_arr[bri]) > max_s or float(spk_arr[bri]) > 2.25: continue
+            if float(spr_arr[bri]) > max_s: continue
             if (not is_student) and (not bool(ag_arr[lk])): continue
             qb0, qs0 = float(q_arr[lk, 0]), float(q_arr[lk, 1])
             if abs(qb0 - qs0) <= 0.02 or max(qb0, qs0) < min_e: continue
@@ -1999,8 +1997,7 @@ def run_wave13() -> None:
                 if ts_now < open_until.get(sym, -1): continue
                 d = panels[sym]; sc = sc_map[sym]
                 if use_gate:
-                    if not _is_liquid_session(sym, ts_now): continue
-                    if float(d["spr2x_r"][bar_rel]) > max_spr or float(d["spr_spike"][bar_rel]) > 2.25: continue
+                    if float(d["spr2x_r"][bar_rel]) > max_spr: continue
                 if req_ag and not bool(sc["agree"][lk]): continue
                 qb = float(sc["q"][lk, 0]) - unc_p * float(sc["std"][lk, 0]); qs = float(sc["q"][lk, 1]) - unc_p * float(sc["std"][lk, 1])
                 x72 = d["X"][bar_rel]; hr = (ts_now // 3600) % 24
