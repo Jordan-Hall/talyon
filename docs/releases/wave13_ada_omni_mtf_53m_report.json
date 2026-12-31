@@ -1,0 +1,3268 @@
+{
+  "wave": "Wave 13 Frontier \u2014 52.6M-Total / 40.0M-Active 6-TF (M5+M15+H1+H4+D1+W1) Raw-Tape Omni-MTF Foundation Trader + Rust-Exact ExitV2.2 + Learner-1 + 2.47M EdgeXL",
+  "built_utc": "2026-12-31T07:53:36Z",
+  "device": "cuda",
+  "elapsed_s": 17189.1,
+  "markets": [
+    "AUDUSD",
+    "BTCUSD",
+    "ETHUSD",
+    "EURJPY",
+    "EURUSD",
+    "GBPJPY",
+    "GBPUSD",
+    "GER40",
+    "NAS100",
+    "SOLUSD",
+    "SPX500",
+    "USDCAD",
+    "USDJPY",
+    "USOIL",
+    "XAGUSD",
+    "XAUUSD",
+    "XRPUSD"
+  ],
+  "teacher_total_params": 52594593,
+  "teacher_active_params": 40011681,
+  "teacher_omni380m_ensemble": {
+    "hft_active": {
+      "static_ungated": {
+        "trades": 4517,
+        "trades_per_year": 767.0,
+        "trade_tier": "HFT / Active Intraday",
+        "win_rate_2x_pct": 39.69,
+        "net_r_1x": 179.73,
+        "net_r_2x": 34.71,
+        "avg_r_per_trade_1x": 0.0398,
+        "avg_r_per_trade_2x": 0.0077,
+        "avg_rr_1x": 1.6,
+        "avg_rr_2x": 1.54,
+        "pf_1x": 1.068,
+        "pf_2x": 1.013,
+        "max_dd_2x_r": 90.5,
+        "sharpe_daily_2x": 0.15,
+        "pos_years_2x": 3,
+        "by_year_2x": {
+          "2021": -25.98,
+          "2022": 55.05,
+          "2023": 51.27,
+          "2024": -31.59,
+          "2025": -16.62,
+          "2026": 2.59
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 119,
+            "net_r_1x": -31.56,
+            "net_r_2x": -36.51
+          },
+          "BTCUSD": {
+            "trades": 496,
+            "net_r_1x": 34.95,
+            "net_r_2x": 5.14
+          },
+          "ETHUSD": {
+            "trades": 552,
+            "net_r_1x": 87.79,
+            "net_r_2x": 61.49
+          },
+          "EURJPY": {
+            "trades": 344,
+            "net_r_1x": 17.62,
+            "net_r_2x": 8.67
+          },
+          "EURUSD": {
+            "trades": 499,
+            "net_r_1x": -0.56,
+            "net_r_2x": -7.07
+          },
+          "GBPJPY": {
+            "trades": 246,
+            "net_r_1x": 15.61,
+            "net_r_2x": 6.01
+          },
+          "GBPUSD": {
+            "trades": 327,
+            "net_r_1x": -27.37,
+            "net_r_2x": -35.18
+          },
+          "GER40": {
+            "trades": 226,
+            "net_r_1x": -3.13,
+            "net_r_2x": -8.34
+          },
+          "NAS100": {
+            "trades": 341,
+            "net_r_1x": 51.71,
+            "net_r_2x": 46.1
+          },
+          "SOLUSD": {
+            "trades": 31,
+            "net_r_1x": 4.14,
+            "net_r_2x": 2.69
+          },
+          "SPX500": {
+            "trades": 316,
+            "net_r_1x": 31.27,
+            "net_r_2x": 24.85
+          },
+          "USDCAD": {
+            "trades": 158,
+            "net_r_1x": -11.17,
+            "net_r_2x": -18.01
+          },
+          "USDJPY": {
+            "trades": 468,
+            "net_r_1x": 18.69,
+            "net_r_2x": 11.41
+          },
+          "USOIL": {
+            "trades": 7,
+            "net_r_1x": 1.79,
+            "net_r_2x": 1.58
+          },
+          "XAGUSD": {
+            "trades": 110,
+            "net_r_1x": 0.28,
+            "net_r_2x": -9.17
+          },
+          "XAUUSD": {
+            "trades": 244,
+            "net_r_1x": -3.95,
+            "net_r_2x": -11.16
+          },
+          "XRPUSD": {
+            "trades": 33,
+            "net_r_1x": -6.39,
+            "net_r_2x": -7.78
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 722,
+            "net_r_1x": -20.58,
+            "net_r_2x": -45.35
+          },
+          "london": {
+            "trades": 356,
+            "net_r_1x": 22.55,
+            "net_r_2x": 9.71
+          },
+          "ny": {
+            "trades": 2367,
+            "net_r_1x": 41.6,
+            "net_r_2x": -29.65
+          },
+          "roll_offhours": {
+            "trades": 1072,
+            "net_r_1x": 136.16,
+            "net_r_2x": 100.0
+          }
+        }
+      },
+      "static_gated": {
+        "trades": 3894,
+        "trades_per_year": 661.2,
+        "trade_tier": "HFT / Active Intraday",
+        "win_rate_2x_pct": 39.11,
+        "net_r_1x": 87.72,
+        "net_r_2x": -26.31,
+        "avg_r_per_trade_1x": 0.0225,
+        "avg_r_per_trade_2x": -0.0068,
+        "avg_rr_1x": 1.59,
+        "avg_rr_2x": 1.54,
+        "pf_1x": 1.038,
+        "pf_2x": 0.989,
+        "max_dd_2x_r": 139.83,
+        "sharpe_daily_2x": -0.13,
+        "pos_years_2x": 3,
+        "by_year_2x": {
+          "2021": -12.62,
+          "2022": 56.89,
+          "2023": -6.75,
+          "2024": -94.08,
+          "2025": 0.27,
+          "2026": 29.99
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 104,
+            "net_r_1x": -39.3,
+            "net_r_2x": -43.5
+          },
+          "BTCUSD": {
+            "trades": 439,
+            "net_r_1x": 17.13,
+            "net_r_2x": -6.21
+          },
+          "ETHUSD": {
+            "trades": 511,
+            "net_r_1x": 81.25,
+            "net_r_2x": 59.25
+          },
+          "EURJPY": {
+            "trades": 303,
+            "net_r_1x": -10.08,
+            "net_r_2x": -17.36
+          },
+          "EURUSD": {
+            "trades": 447,
+            "net_r_1x": -16.81,
+            "net_r_2x": -22.06
+          },
+          "GBPJPY": {
+            "trades": 220,
+            "net_r_1x": 8.11,
+            "net_r_2x": -0.17
+          },
+          "GBPUSD": {
+            "trades": 268,
+            "net_r_1x": -24.42,
+            "net_r_2x": -30.68
+          },
+          "GER40": {
+            "trades": 189,
+            "net_r_1x": 12.64,
+            "net_r_2x": 8.61
+          },
+          "NAS100": {
+            "trades": 268,
+            "net_r_1x": 35.64,
+            "net_r_2x": 31.15
+          },
+          "SOLUSD": {
+            "trades": 31,
+            "net_r_1x": 4.14,
+            "net_r_2x": 2.69
+          },
+          "SPX500": {
+            "trades": 257,
+            "net_r_1x": 20.32,
+            "net_r_2x": 15.22
+          },
+          "USDCAD": {
+            "trades": 130,
+            "net_r_1x": -7.35,
+            "net_r_2x": -12.5
+          },
+          "USDJPY": {
+            "trades": 427,
+            "net_r_1x": 21.9,
+            "net_r_2x": 15.74
+          },
+          "USOIL": {
+            "trades": 4,
+            "net_r_1x": 1.89,
+            "net_r_2x": 1.79
+          },
+          "XAGUSD": {
+            "trades": 61,
+            "net_r_1x": 7.78,
+            "net_r_2x": 4.21
+          },
+          "XAUUSD": {
+            "trades": 202,
+            "net_r_1x": -18.73,
+            "net_r_2x": -24.71
+          },
+          "XRPUSD": {
+            "trades": 33,
+            "net_r_1x": -6.39,
+            "net_r_2x": -7.78
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 974,
+            "net_r_1x": 2.52,
+            "net_r_2x": -25.17
+          },
+          "london": {
+            "trades": 344,
+            "net_r_1x": 21.75,
+            "net_r_2x": 10.28
+          },
+          "ny": {
+            "trades": 2302,
+            "net_r_1x": 26.75,
+            "net_r_2x": -35.21
+          },
+          "roll_offhours": {
+            "trades": 274,
+            "net_r_1x": 36.7,
+            "net_r_2x": 23.8
+          }
+        }
+      },
+      "dynamic_exit_v2": {
+        "trades": 5077,
+        "trades_per_year": 862.1,
+        "trade_tier": "HFT / Active Intraday",
+        "win_rate_2x_pct": 23.44,
+        "net_r_1x": 46.66,
+        "net_r_2x": -112.15,
+        "avg_r_per_trade_1x": 0.0092,
+        "avg_r_per_trade_2x": -0.0221,
+        "avg_rr_1x": 3.05,
+        "avg_rr_2x": 3.07,
+        "pf_1x": 1.026,
+        "pf_2x": 0.941,
+        "max_dd_2x_r": 172.96,
+        "sharpe_daily_2x": -0.62,
+        "pos_years_2x": 3,
+        "by_year_2x": {
+          "2021": -41.54,
+          "2022": 42.01,
+          "2023": -1.07,
+          "2024": -123.73,
+          "2025": 6.28,
+          "2026": 5.9
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 122,
+            "net_r_1x": -20.02,
+            "net_r_2x": -25.36
+          },
+          "BTCUSD": {
+            "trades": 663,
+            "net_r_1x": 17.59,
+            "net_r_2x": -15.8
+          },
+          "ETHUSD": {
+            "trades": 756,
+            "net_r_1x": 81.33,
+            "net_r_2x": 49.82
+          },
+          "EURJPY": {
+            "trades": 394,
+            "net_r_1x": -2.09,
+            "net_r_2x": -12.4
+          },
+          "EURUSD": {
+            "trades": 573,
+            "net_r_1x": -43.1,
+            "net_r_2x": -51.61
+          },
+          "GBPJPY": {
+            "trades": 278,
+            "net_r_1x": -1.81,
+            "net_r_2x": -13.15
+          },
+          "GBPUSD": {
+            "trades": 327,
+            "net_r_1x": -25.83,
+            "net_r_2x": -35.42
+          },
+          "GER40": {
+            "trades": 219,
+            "net_r_1x": 1.31,
+            "net_r_2x": -4.56
+          },
+          "NAS100": {
+            "trades": 321,
+            "net_r_1x": 14.52,
+            "net_r_2x": 8.82
+          },
+          "SOLUSD": {
+            "trades": 40,
+            "net_r_1x": 7.71,
+            "net_r_2x": 5.92
+          },
+          "SPX500": {
+            "trades": 307,
+            "net_r_1x": 14.99,
+            "net_r_2x": 9.07
+          },
+          "USDCAD": {
+            "trades": 144,
+            "net_r_1x": -13.33,
+            "net_r_2x": -19.93
+          },
+          "USDJPY": {
+            "trades": 562,
+            "net_r_1x": 30.85,
+            "net_r_2x": 21.09
+          },
+          "USOIL": {
+            "trades": 4,
+            "net_r_1x": 0.82,
+            "net_r_2x": 0.71
+          },
+          "XAGUSD": {
+            "trades": 75,
+            "net_r_1x": 4.76,
+            "net_r_2x": 0.51
+          },
+          "XAUUSD": {
+            "trades": 241,
+            "net_r_1x": -23.59,
+            "net_r_2x": -30.38
+          },
+          "XRPUSD": {
+            "trades": 51,
+            "net_r_1x": 2.55,
+            "net_r_2x": 0.53
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 1376,
+            "net_r_1x": 34.64,
+            "net_r_2x": -4.72
+          },
+          "london": {
+            "trades": 502,
+            "net_r_1x": 14.56,
+            "net_r_2x": -1.11
+          },
+          "ny": {
+            "trades": 2833,
+            "net_r_1x": -19.89,
+            "net_r_2x": -106.94
+          },
+          "roll_offhours": {
+            "trades": 366,
+            "net_r_1x": 17.35,
+            "net_r_2x": 0.62
+          }
+        }
+      },
+      "wave13_full_dual_loop": {
+        "trades": 2802,
+        "trades_per_year": 476.2,
+        "trade_tier": "Active Swing",
+        "win_rate_2x_pct": 24.27,
+        "net_r_1x": 81.79,
+        "net_r_2x": -6.32,
+        "avg_r_per_trade_1x": 0.0292,
+        "avg_r_per_trade_2x": -0.0023,
+        "avg_rr_1x": 3.1,
+        "avg_rr_2x": 3.1,
+        "pf_1x": 1.087,
+        "pf_2x": 0.994,
+        "max_dd_2x_r": 56.46,
+        "sharpe_daily_2x": -0.06,
+        "pos_years_2x": 2,
+        "by_year_2x": {
+          "2021": -13.04,
+          "2022": 23.08,
+          "2023": -3.71,
+          "2024": -17.57,
+          "2025": -7.32,
+          "2026": 12.25
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 84,
+            "net_r_1x": -9.12,
+            "net_r_2x": -12.7
+          },
+          "BTCUSD": {
+            "trades": 409,
+            "net_r_1x": 33.08,
+            "net_r_2x": 13.65
+          },
+          "ETHUSD": {
+            "trades": 528,
+            "net_r_1x": 37.34,
+            "net_r_2x": 16.42
+          },
+          "EURJPY": {
+            "trades": 168,
+            "net_r_1x": -8.77,
+            "net_r_2x": -12.84
+          },
+          "EURUSD": {
+            "trades": 256,
+            "net_r_1x": 1.25,
+            "net_r_2x": -2.57
+          },
+          "GBPJPY": {
+            "trades": 120,
+            "net_r_1x": -13.13,
+            "net_r_2x": -17.86
+          },
+          "GBPUSD": {
+            "trades": 159,
+            "net_r_1x": 3.53,
+            "net_r_2x": -0.9
+          },
+          "GER40": {
+            "trades": 103,
+            "net_r_1x": -0.61,
+            "net_r_2x": -3.37
+          },
+          "NAS100": {
+            "trades": 170,
+            "net_r_1x": -7.45,
+            "net_r_2x": -10.28
+          },
+          "SOLUSD": {
+            "trades": 27,
+            "net_r_1x": 1.03,
+            "net_r_2x": -0.19
+          },
+          "SPX500": {
+            "trades": 208,
+            "net_r_1x": 15.87,
+            "net_r_2x": 12.06
+          },
+          "USDCAD": {
+            "trades": 93,
+            "net_r_1x": -2.59,
+            "net_r_2x": -6.67
+          },
+          "USDJPY": {
+            "trades": 238,
+            "net_r_1x": 23.22,
+            "net_r_2x": 19.54
+          },
+          "USOIL": {
+            "trades": 4,
+            "net_r_1x": 0.78,
+            "net_r_2x": 0.68
+          },
+          "XAGUSD": {
+            "trades": 60,
+            "net_r_1x": 6.3,
+            "net_r_2x": 2.82
+          },
+          "XAUUSD": {
+            "trades": 132,
+            "net_r_1x": -2.38,
+            "net_r_2x": -5.86
+          },
+          "XRPUSD": {
+            "trades": 43,
+            "net_r_1x": 3.44,
+            "net_r_2x": 1.76
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 950,
+            "net_r_1x": 50.15,
+            "net_r_2x": 24.25
+          },
+          "london": {
+            "trades": 275,
+            "net_r_1x": -14.83,
+            "net_r_2x": -23.4
+          },
+          "ny": {
+            "trades": 1318,
+            "net_r_1x": 18.64,
+            "net_r_2x": -23.78
+          },
+          "roll_offhours": {
+            "trades": 259,
+            "net_r_1x": 27.82,
+            "net_r_2x": 16.61
+          }
+        }
+      }
+    },
+    "active_swing": {
+      "static_ungated": {
+        "trades": 1347,
+        "trades_per_year": 228.9,
+        "trade_tier": "Active Swing",
+        "win_rate_2x_pct": 41.87,
+        "net_r_1x": 82.24,
+        "net_r_2x": 28.42,
+        "avg_r_per_trade_1x": 0.0611,
+        "avg_r_per_trade_2x": 0.0211,
+        "avg_rr_1x": 1.52,
+        "avg_rr_2x": 1.44,
+        "pf_1x": 1.107,
+        "pf_2x": 1.036,
+        "max_dd_2x_r": 56.98,
+        "sharpe_daily_2x": 0.31,
+        "pos_years_2x": 2,
+        "by_year_2x": {
+          "2021": -0.03,
+          "2022": 59.41,
+          "2023": 7.54,
+          "2024": -24.69,
+          "2025": -4.48,
+          "2026": -9.33
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 41,
+            "net_r_1x": -6.8,
+            "net_r_2x": -8.51
+          },
+          "BTCUSD": {
+            "trades": 252,
+            "net_r_1x": 32.22,
+            "net_r_2x": 16.19
+          },
+          "ETHUSD": {
+            "trades": 278,
+            "net_r_1x": 53.47,
+            "net_r_2x": 38.81
+          },
+          "EURJPY": {
+            "trades": 66,
+            "net_r_1x": -11.94,
+            "net_r_2x": -13.71
+          },
+          "EURUSD": {
+            "trades": 125,
+            "net_r_1x": 20.8,
+            "net_r_2x": 19.04
+          },
+          "GBPJPY": {
+            "trades": 56,
+            "net_r_1x": -3.14,
+            "net_r_2x": -5.28
+          },
+          "GBPUSD": {
+            "trades": 68,
+            "net_r_1x": 12.29,
+            "net_r_2x": 10.55
+          },
+          "GER40": {
+            "trades": 27,
+            "net_r_1x": -3.12,
+            "net_r_2x": -3.66
+          },
+          "NAS100": {
+            "trades": 60,
+            "net_r_1x": 5.51,
+            "net_r_2x": 4.41
+          },
+          "SOLUSD": {
+            "trades": 17,
+            "net_r_1x": 1.7,
+            "net_r_2x": 0.9
+          },
+          "SPX500": {
+            "trades": 63,
+            "net_r_1x": -11.4,
+            "net_r_2x": -12.58
+          },
+          "USDCAD": {
+            "trades": 56,
+            "net_r_1x": 5.09,
+            "net_r_2x": 2.54
+          },
+          "USDJPY": {
+            "trades": 112,
+            "net_r_1x": 5.85,
+            "net_r_2x": 4.0
+          },
+          "USOIL": {
+            "trades": 3,
+            "net_r_1x": -3.09,
+            "net_r_2x": -3.19
+          },
+          "XAGUSD": {
+            "trades": 39,
+            "net_r_1x": -8.67,
+            "net_r_2x": -11.76
+          },
+          "XAUUSD": {
+            "trades": 63,
+            "net_r_1x": -5.82,
+            "net_r_2x": -7.72
+          },
+          "XRPUSD": {
+            "trades": 21,
+            "net_r_1x": -0.75,
+            "net_r_2x": -1.62
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 254,
+            "net_r_1x": -12.06,
+            "net_r_2x": -22.56
+          },
+          "london": {
+            "trades": 109,
+            "net_r_1x": 9.83,
+            "net_r_2x": 5.15
+          },
+          "ny": {
+            "trades": 620,
+            "net_r_1x": 49.91,
+            "net_r_2x": 26.25
+          },
+          "roll_offhours": {
+            "trades": 364,
+            "net_r_1x": 34.56,
+            "net_r_2x": 19.58
+          }
+        }
+      },
+      "static_gated": {
+        "trades": 1098,
+        "trades_per_year": 186.6,
+        "trade_tier": "Active Swing",
+        "win_rate_2x_pct": 41.44,
+        "net_r_1x": 54.49,
+        "net_r_2x": 17.79,
+        "avg_r_per_trade_1x": 0.0496,
+        "avg_r_per_trade_2x": 0.0162,
+        "avg_rr_1x": 1.51,
+        "avg_rr_2x": 1.45,
+        "pf_1x": 1.088,
+        "pf_2x": 1.028,
+        "max_dd_2x_r": 46.04,
+        "sharpe_daily_2x": 0.25,
+        "pos_years_2x": 1,
+        "by_year_2x": {
+          "2021": -3.87,
+          "2022": 53.41,
+          "2023": -6.67,
+          "2024": -13.15,
+          "2025": -5.82,
+          "2026": -6.12
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 33,
+            "net_r_1x": -7.89,
+            "net_r_2x": -9.19
+          },
+          "BTCUSD": {
+            "trades": 202,
+            "net_r_1x": 13.19,
+            "net_r_2x": 2.69
+          },
+          "ETHUSD": {
+            "trades": 238,
+            "net_r_1x": 43.94,
+            "net_r_2x": 33.46
+          },
+          "EURJPY": {
+            "trades": 59,
+            "net_r_1x": -1.88,
+            "net_r_2x": -3.07
+          },
+          "EURUSD": {
+            "trades": 103,
+            "net_r_1x": 14.04,
+            "net_r_2x": 12.86
+          },
+          "GBPJPY": {
+            "trades": 49,
+            "net_r_1x": -2.07,
+            "net_r_2x": -3.68
+          },
+          "GBPUSD": {
+            "trades": 57,
+            "net_r_1x": 15.36,
+            "net_r_2x": 14.15
+          },
+          "GER40": {
+            "trades": 23,
+            "net_r_1x": -0.83,
+            "net_r_2x": -1.28
+          },
+          "NAS100": {
+            "trades": 39,
+            "net_r_1x": 1.23,
+            "net_r_2x": 0.54
+          },
+          "SOLUSD": {
+            "trades": 17,
+            "net_r_1x": 1.7,
+            "net_r_2x": 0.9
+          },
+          "SPX500": {
+            "trades": 42,
+            "net_r_1x": -15.57,
+            "net_r_2x": -16.23
+          },
+          "USDCAD": {
+            "trades": 43,
+            "net_r_1x": -1.3,
+            "net_r_2x": -3.07
+          },
+          "USDJPY": {
+            "trades": 97,
+            "net_r_1x": 11.44,
+            "net_r_2x": 10.04
+          },
+          "USOIL": {
+            "trades": 2,
+            "net_r_1x": -2.05,
+            "net_r_2x": -2.1
+          },
+          "XAGUSD": {
+            "trades": 18,
+            "net_r_1x": -5.34,
+            "net_r_2x": -6.24
+          },
+          "XAUUSD": {
+            "trades": 55,
+            "net_r_1x": -8.71,
+            "net_r_2x": -10.36
+          },
+          "XRPUSD": {
+            "trades": 21,
+            "net_r_1x": -0.75,
+            "net_r_2x": -1.62
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 295,
+            "net_r_1x": -18.66,
+            "net_r_2x": -27.79
+          },
+          "london": {
+            "trades": 95,
+            "net_r_1x": 6.49,
+            "net_r_2x": 3.27
+          },
+          "ny": {
+            "trades": 560,
+            "net_r_1x": 44.98,
+            "net_r_2x": 27.65
+          },
+          "roll_offhours": {
+            "trades": 148,
+            "net_r_1x": 21.68,
+            "net_r_2x": 14.65
+          }
+        }
+      },
+      "dynamic_exit_v2": {
+        "trades": 1360,
+        "trades_per_year": 231.2,
+        "trade_tier": "Active Swing",
+        "win_rate_2x_pct": 25.29,
+        "net_r_1x": 77.57,
+        "net_r_2x": 29.87,
+        "avg_r_per_trade_1x": 0.057,
+        "avg_r_per_trade_2x": 0.022,
+        "avg_rr_1x": 3.09,
+        "avg_rr_2x": 3.14,
+        "pf_1x": 1.172,
+        "pf_2x": 1.061,
+        "max_dd_2x_r": 42.48,
+        "sharpe_daily_2x": 0.47,
+        "pos_years_2x": 2,
+        "by_year_2x": {
+          "2021": -11.8,
+          "2022": 42.22,
+          "2023": 16.89,
+          "2024": -4.51,
+          "2025": -0.78,
+          "2026": -12.15
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 37,
+            "net_r_1x": -1.98,
+            "net_r_2x": -3.58
+          },
+          "BTCUSD": {
+            "trades": 283,
+            "net_r_1x": 26.81,
+            "net_r_2x": 12.8
+          },
+          "ETHUSD": {
+            "trades": 332,
+            "net_r_1x": 42.81,
+            "net_r_2x": 28.54
+          },
+          "EURJPY": {
+            "trades": 65,
+            "net_r_1x": -10.99,
+            "net_r_2x": -12.55
+          },
+          "EURUSD": {
+            "trades": 113,
+            "net_r_1x": 8.74,
+            "net_r_2x": 7.11
+          },
+          "GBPJPY": {
+            "trades": 56,
+            "net_r_1x": 2.23,
+            "net_r_2x": 0.19
+          },
+          "GBPUSD": {
+            "trades": 62,
+            "net_r_1x": 6.28,
+            "net_r_2x": 4.63
+          },
+          "GER40": {
+            "trades": 24,
+            "net_r_1x": 3.1,
+            "net_r_2x": 2.52
+          },
+          "NAS100": {
+            "trades": 40,
+            "net_r_1x": 6.29,
+            "net_r_2x": 5.56
+          },
+          "SOLUSD": {
+            "trades": 24,
+            "net_r_1x": 3.64,
+            "net_r_2x": 2.58
+          },
+          "SPX500": {
+            "trades": 50,
+            "net_r_1x": -5.59,
+            "net_r_2x": -6.34
+          },
+          "USDCAD": {
+            "trades": 45,
+            "net_r_1x": -3.15,
+            "net_r_2x": -5.22
+          },
+          "USDJPY": {
+            "trades": 107,
+            "net_r_1x": 15.66,
+            "net_r_2x": 14.12
+          },
+          "USOIL": {
+            "trades": 2,
+            "net_r_1x": -0.13,
+            "net_r_2x": -0.18
+          },
+          "XAGUSD": {
+            "trades": 21,
+            "net_r_1x": -5.25,
+            "net_r_2x": -6.26
+          },
+          "XAUUSD": {
+            "trades": 66,
+            "net_r_1x": -14.96,
+            "net_r_2x": -16.81
+          },
+          "XRPUSD": {
+            "trades": 33,
+            "net_r_1x": 4.04,
+            "net_r_2x": 2.76
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 391,
+            "net_r_1x": 31.67,
+            "net_r_2x": 19.13
+          },
+          "london": {
+            "trades": 145,
+            "net_r_1x": 3.69,
+            "net_r_2x": -1.36
+          },
+          "ny": {
+            "trades": 640,
+            "net_r_1x": 38.44,
+            "net_r_2x": 16.94
+          },
+          "roll_offhours": {
+            "trades": 184,
+            "net_r_1x": 3.77,
+            "net_r_2x": -4.84
+          }
+        }
+      },
+      "wave13_full_dual_loop": {
+        "trades": 1045,
+        "trades_per_year": 177.6,
+        "trade_tier": "Active Swing",
+        "win_rate_2x_pct": 26.6,
+        "net_r_1x": 83.41,
+        "net_r_2x": 46.9,
+        "avg_r_per_trade_1x": 0.0798,
+        "avg_r_per_trade_2x": 0.0449,
+        "avg_rr_1x": 3.1,
+        "avg_rr_2x": 3.12,
+        "pf_1x": 1.248,
+        "pf_2x": 1.129,
+        "max_dd_2x_r": 29.59,
+        "sharpe_daily_2x": 0.9,
+        "pos_years_2x": 3,
+        "by_year_2x": {
+          "2021": -7.01,
+          "2022": 36.19,
+          "2023": 26.44,
+          "2024": -6.43,
+          "2025": 0.1,
+          "2026": -2.38
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 33,
+            "net_r_1x": -0.4,
+            "net_r_2x": -1.81
+          },
+          "BTCUSD": {
+            "trades": 228,
+            "net_r_1x": 35.84,
+            "net_r_2x": 25.01
+          },
+          "ETHUSD": {
+            "trades": 274,
+            "net_r_1x": 31.8,
+            "net_r_2x": 20.62
+          },
+          "EURJPY": {
+            "trades": 43,
+            "net_r_1x": -5.41,
+            "net_r_2x": -6.21
+          },
+          "EURUSD": {
+            "trades": 63,
+            "net_r_1x": 4.57,
+            "net_r_2x": 3.67
+          },
+          "GBPJPY": {
+            "trades": 43,
+            "net_r_1x": 2.2,
+            "net_r_2x": 0.67
+          },
+          "GBPUSD": {
+            "trades": 43,
+            "net_r_1x": 8.43,
+            "net_r_2x": 7.3
+          },
+          "GER40": {
+            "trades": 20,
+            "net_r_1x": 3.49,
+            "net_r_2x": 2.95
+          },
+          "NAS100": {
+            "trades": 31,
+            "net_r_1x": 3.61,
+            "net_r_2x": 3.04
+          },
+          "SOLUSD": {
+            "trades": 20,
+            "net_r_1x": 3.21,
+            "net_r_2x": 2.32
+          },
+          "SPX500": {
+            "trades": 41,
+            "net_r_1x": -5.49,
+            "net_r_2x": -6.1
+          },
+          "USDCAD": {
+            "trades": 34,
+            "net_r_1x": -2.01,
+            "net_r_2x": -3.67
+          },
+          "USDJPY": {
+            "trades": 74,
+            "net_r_1x": 8.41,
+            "net_r_2x": 7.36
+          },
+          "USOIL": {
+            "trades": 2,
+            "net_r_1x": -0.13,
+            "net_r_2x": -0.18
+          },
+          "XAGUSD": {
+            "trades": 17,
+            "net_r_1x": -3.81,
+            "net_r_2x": -4.65
+          },
+          "XAUUSD": {
+            "trades": 50,
+            "net_r_1x": -5.28,
+            "net_r_2x": -6.69
+          },
+          "XRPUSD": {
+            "trades": 29,
+            "net_r_1x": 4.38,
+            "net_r_2x": 3.27
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 331,
+            "net_r_1x": 27.65,
+            "net_r_2x": 17.06
+          },
+          "london": {
+            "trades": 127,
+            "net_r_1x": 1.37,
+            "net_r_2x": -3.12
+          },
+          "ny": {
+            "trades": 443,
+            "net_r_1x": 38.9,
+            "net_r_2x": 23.88
+          },
+          "roll_offhours": {
+            "trades": 144,
+            "net_r_1x": 15.49,
+            "net_r_2x": 9.07
+          }
+        }
+      }
+    },
+    "selective_alpha": {
+      "static_ungated": {
+        "trades": 972,
+        "trades_per_year": 165.2,
+        "trade_tier": "Active Swing",
+        "win_rate_2x_pct": 42.7,
+        "net_r_1x": 86.39,
+        "net_r_2x": 48.52,
+        "avg_r_per_trade_1x": 0.0889,
+        "avg_r_per_trade_2x": 0.0499,
+        "avg_rr_1x": 1.54,
+        "avg_rr_2x": 1.46,
+        "pf_1x": 1.16,
+        "pf_2x": 1.086,
+        "max_dd_2x_r": 51.21,
+        "sharpe_daily_2x": 0.69,
+        "pos_years_2x": 3,
+        "by_year_2x": {
+          "2021": -0.03,
+          "2022": 59.41,
+          "2023": 13.99,
+          "2024": -24.69,
+          "2025": -1.61,
+          "2026": 1.45
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 28,
+            "net_r_1x": -2.34,
+            "net_r_2x": -3.54
+          },
+          "BTCUSD": {
+            "trades": 197,
+            "net_r_1x": 38.58,
+            "net_r_2x": 27.07
+          },
+          "ETHUSD": {
+            "trades": 220,
+            "net_r_1x": 56.18,
+            "net_r_2x": 45.66
+          },
+          "EURJPY": {
+            "trades": 42,
+            "net_r_1x": -7.35,
+            "net_r_2x": -8.47
+          },
+          "EURUSD": {
+            "trades": 69,
+            "net_r_1x": 21.28,
+            "net_r_2x": 20.34
+          },
+          "GBPJPY": {
+            "trades": 40,
+            "net_r_1x": -2.63,
+            "net_r_2x": -4.02
+          },
+          "GBPUSD": {
+            "trades": 46,
+            "net_r_1x": 0.73,
+            "net_r_2x": -0.31
+          },
+          "GER40": {
+            "trades": 25,
+            "net_r_1x": -5.1,
+            "net_r_2x": -5.6
+          },
+          "NAS100": {
+            "trades": 35,
+            "net_r_1x": 1.54,
+            "net_r_2x": 0.89
+          },
+          "SOLUSD": {
+            "trades": 15,
+            "net_r_1x": 2.44,
+            "net_r_2x": 1.74
+          },
+          "SPX500": {
+            "trades": 45,
+            "net_r_1x": -4.56,
+            "net_r_2x": -5.39
+          },
+          "USDCAD": {
+            "trades": 32,
+            "net_r_1x": 4.01,
+            "net_r_2x": 2.59
+          },
+          "USDJPY": {
+            "trades": 79,
+            "net_r_1x": -3.88,
+            "net_r_2x": -5.24
+          },
+          "USOIL": {
+            "trades": 2,
+            "net_r_1x": -2.05,
+            "net_r_2x": -2.1
+          },
+          "XAGUSD": {
+            "trades": 32,
+            "net_r_1x": -7.85,
+            "net_r_2x": -10.27
+          },
+          "XAUUSD": {
+            "trades": 45,
+            "net_r_1x": -6.57,
+            "net_r_2x": -7.98
+          },
+          "XRPUSD": {
+            "trades": 20,
+            "net_r_1x": 3.97,
+            "net_r_2x": 3.16
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 192,
+            "net_r_1x": 0.44,
+            "net_r_2x": -7.44
+          },
+          "london": {
+            "trades": 84,
+            "net_r_1x": 14.64,
+            "net_r_2x": 11.44
+          },
+          "ny": {
+            "trades": 440,
+            "net_r_1x": 45.89,
+            "net_r_2x": 29.19
+          },
+          "roll_offhours": {
+            "trades": 256,
+            "net_r_1x": 25.42,
+            "net_r_2x": 15.34
+          }
+        }
+      },
+      "static_gated": {
+        "trades": 819,
+        "trades_per_year": 139.2,
+        "trade_tier": "Active Swing",
+        "win_rate_2x_pct": 42.49,
+        "net_r_1x": 61.05,
+        "net_r_2x": 32.73,
+        "avg_r_per_trade_1x": 0.0745,
+        "avg_r_per_trade_2x": 0.04,
+        "avg_rr_1x": 1.51,
+        "avg_rr_2x": 1.45,
+        "pf_1x": 1.134,
+        "pf_2x": 1.069,
+        "max_dd_2x_r": 44.03,
+        "sharpe_daily_2x": 0.56,
+        "pos_years_2x": 2,
+        "by_year_2x": {
+          "2021": -3.87,
+          "2022": 53.41,
+          "2023": -6.87,
+          "2024": -13.15,
+          "2025": -1.19,
+          "2026": 4.39
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 23,
+            "net_r_1x": -6.08,
+            "net_r_2x": -7.02
+          },
+          "BTCUSD": {
+            "trades": 168,
+            "net_r_1x": 27.34,
+            "net_r_2x": 18.95
+          },
+          "ETHUSD": {
+            "trades": 202,
+            "net_r_1x": 42.17,
+            "net_r_2x": 33.48
+          },
+          "EURJPY": {
+            "trades": 38,
+            "net_r_1x": 3.22,
+            "net_r_2x": 2.43
+          },
+          "EURUSD": {
+            "trades": 55,
+            "net_r_1x": 14.47,
+            "net_r_2x": 13.87
+          },
+          "GBPJPY": {
+            "trades": 37,
+            "net_r_1x": -2.41,
+            "net_r_2x": -3.59
+          },
+          "GBPUSD": {
+            "trades": 37,
+            "net_r_1x": 2.22,
+            "net_r_2x": 1.41
+          },
+          "GER40": {
+            "trades": 22,
+            "net_r_1x": -2.94,
+            "net_r_2x": -3.35
+          },
+          "NAS100": {
+            "trades": 23,
+            "net_r_1x": -1.69,
+            "net_r_2x": -2.09
+          },
+          "SOLUSD": {
+            "trades": 14,
+            "net_r_1x": 0.52,
+            "net_r_2x": -0.09
+          },
+          "SPX500": {
+            "trades": 28,
+            "net_r_1x": -5.59,
+            "net_r_2x": -6.01
+          },
+          "USDCAD": {
+            "trades": 27,
+            "net_r_1x": -1.44,
+            "net_r_2x": -2.55
+          },
+          "USDJPY": {
+            "trades": 66,
+            "net_r_1x": 1.57,
+            "net_r_2x": 0.57
+          },
+          "USOIL": {
+            "trades": 2,
+            "net_r_1x": -2.05,
+            "net_r_2x": -2.1
+          },
+          "XAGUSD": {
+            "trades": 17,
+            "net_r_1x": -4.42,
+            "net_r_2x": -5.31
+          },
+          "XAUUSD": {
+            "trades": 40,
+            "net_r_1x": -7.83,
+            "net_r_2x": -9.07
+          },
+          "XRPUSD": {
+            "trades": 20,
+            "net_r_1x": 3.98,
+            "net_r_2x": 3.19
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 214,
+            "net_r_1x": -10.65,
+            "net_r_2x": -17.43
+          },
+          "london": {
+            "trades": 78,
+            "net_r_1x": 6.14,
+            "net_r_2x": 3.44
+          },
+          "ny": {
+            "trades": 406,
+            "net_r_1x": 36.4,
+            "net_r_2x": 23.18
+          },
+          "roll_offhours": {
+            "trades": 121,
+            "net_r_1x": 29.15,
+            "net_r_2x": 23.54
+          }
+        }
+      },
+      "dynamic_exit_v2": {
+        "trades": 992,
+        "trades_per_year": 168.6,
+        "trade_tier": "Active Swing",
+        "win_rate_2x_pct": 25.2,
+        "net_r_1x": 48.9,
+        "net_r_2x": 13.26,
+        "avg_r_per_trade_1x": 0.0493,
+        "avg_r_per_trade_2x": 0.0134,
+        "avg_rr_1x": 3.02,
+        "avg_rr_2x": 3.07,
+        "pf_1x": 1.142,
+        "pf_2x": 1.036,
+        "max_dd_2x_r": 37.39,
+        "sharpe_daily_2x": 0.27,
+        "pos_years_2x": 2,
+        "by_year_2x": {
+          "2021": -11.8,
+          "2022": 40.5,
+          "2023": -3.32,
+          "2024": -4.51,
+          "2025": 0.75,
+          "2026": -8.36
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 26,
+            "net_r_1x": -4.39,
+            "net_r_2x": -5.73
+          },
+          "BTCUSD": {
+            "trades": 220,
+            "net_r_1x": 25.67,
+            "net_r_2x": 15.12
+          },
+          "ETHUSD": {
+            "trades": 272,
+            "net_r_1x": 44.51,
+            "net_r_2x": 33.19
+          },
+          "EURJPY": {
+            "trades": 43,
+            "net_r_1x": -8.34,
+            "net_r_2x": -9.3
+          },
+          "EURUSD": {
+            "trades": 58,
+            "net_r_1x": 8.02,
+            "net_r_2x": 7.31
+          },
+          "GBPJPY": {
+            "trades": 43,
+            "net_r_1x": -0.52,
+            "net_r_2x": -2.05
+          },
+          "GBPUSD": {
+            "trades": 42,
+            "net_r_1x": -0.39,
+            "net_r_2x": -1.55
+          },
+          "GER40": {
+            "trades": 23,
+            "net_r_1x": 2.61,
+            "net_r_2x": 2.04
+          },
+          "NAS100": {
+            "trades": 24,
+            "net_r_1x": -0.39,
+            "net_r_2x": -0.84
+          },
+          "SOLUSD": {
+            "trades": 16,
+            "net_r_1x": -1.52,
+            "net_r_2x": -2.2
+          },
+          "SPX500": {
+            "trades": 33,
+            "net_r_1x": -0.94,
+            "net_r_2x": -1.42
+          },
+          "USDCAD": {
+            "trades": 29,
+            "net_r_1x": -3.95,
+            "net_r_2x": -5.43
+          },
+          "USDJPY": {
+            "trades": 71,
+            "net_r_1x": 2.27,
+            "net_r_2x": 1.21
+          },
+          "USOIL": {
+            "trades": 2,
+            "net_r_1x": -0.13,
+            "net_r_2x": -0.18
+          },
+          "XAGUSD": {
+            "trades": 19,
+            "net_r_1x": -3.02,
+            "net_r_2x": -4.01
+          },
+          "XAUUSD": {
+            "trades": 44,
+            "net_r_1x": -15.0,
+            "net_r_2x": -16.32
+          },
+          "XRPUSD": {
+            "trades": 27,
+            "net_r_1x": 4.42,
+            "net_r_2x": 3.42
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 276,
+            "net_r_1x": 11.72,
+            "net_r_2x": 2.77
+          },
+          "london": {
+            "trades": 108,
+            "net_r_1x": -3.45,
+            "net_r_2x": -7.22
+          },
+          "ny": {
+            "trades": 462,
+            "net_r_1x": 19.02,
+            "net_r_2x": 2.71
+          },
+          "roll_offhours": {
+            "trades": 146,
+            "net_r_1x": 21.62,
+            "net_r_2x": 15.0
+          }
+        }
+      },
+      "wave13_full_dual_loop": {
+        "trades": 791,
+        "trades_per_year": 134.4,
+        "trade_tier": "Active Swing",
+        "win_rate_2x_pct": 25.41,
+        "net_r_1x": 65.6,
+        "net_r_2x": 37.49,
+        "avg_r_per_trade_1x": 0.0829,
+        "avg_r_per_trade_2x": 0.0474,
+        "avg_rr_1x": 3.25,
+        "avg_rr_2x": 3.33,
+        "pf_1x": 1.252,
+        "pf_2x": 1.133,
+        "max_dd_2x_r": 21.38,
+        "sharpe_daily_2x": 0.91,
+        "pos_years_2x": 5,
+        "by_year_2x": {
+          "2021": -7.01,
+          "2022": 34.0,
+          "2023": 0.91,
+          "2024": 0.22,
+          "2025": 7.4,
+          "2026": 1.97
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 21,
+            "net_r_1x": -2.16,
+            "net_r_2x": -3.3
+          },
+          "BTCUSD": {
+            "trades": 176,
+            "net_r_1x": 29.04,
+            "net_r_2x": 20.83
+          },
+          "ETHUSD": {
+            "trades": 222,
+            "net_r_1x": 42.85,
+            "net_r_2x": 33.85
+          },
+          "EURJPY": {
+            "trades": 32,
+            "net_r_1x": -6.81,
+            "net_r_2x": -7.41
+          },
+          "EURUSD": {
+            "trades": 37,
+            "net_r_1x": 10.13,
+            "net_r_2x": 9.7
+          },
+          "GBPJPY": {
+            "trades": 33,
+            "net_r_1x": -2.85,
+            "net_r_2x": -3.89
+          },
+          "GBPUSD": {
+            "trades": 29,
+            "net_r_1x": 3.11,
+            "net_r_2x": 2.37
+          },
+          "GER40": {
+            "trades": 20,
+            "net_r_1x": 1.02,
+            "net_r_2x": 0.49
+          },
+          "NAS100": {
+            "trades": 20,
+            "net_r_1x": 0.1,
+            "net_r_2x": -0.29
+          },
+          "SOLUSD": {
+            "trades": 15,
+            "net_r_1x": -0.49,
+            "net_r_2x": -1.11
+          },
+          "SPX500": {
+            "trades": 28,
+            "net_r_1x": -3.0,
+            "net_r_2x": -3.4
+          },
+          "USDCAD": {
+            "trades": 23,
+            "net_r_1x": -5.01,
+            "net_r_2x": -6.3
+          },
+          "USDJPY": {
+            "trades": 61,
+            "net_r_1x": 3.12,
+            "net_r_2x": 2.16
+          },
+          "USOIL": {
+            "trades": 2,
+            "net_r_1x": -0.13,
+            "net_r_2x": -0.18
+          },
+          "XAGUSD": {
+            "trades": 15,
+            "net_r_1x": -1.62,
+            "net_r_2x": -2.43
+          },
+          "XAUUSD": {
+            "trades": 33,
+            "net_r_1x": -8.53,
+            "net_r_2x": -9.51
+          },
+          "XRPUSD": {
+            "trades": 24,
+            "net_r_1x": 6.82,
+            "net_r_2x": 5.91
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 231,
+            "net_r_1x": 13.14,
+            "net_r_2x": 5.76
+          },
+          "london": {
+            "trades": 93,
+            "net_r_1x": -0.59,
+            "net_r_2x": -3.86
+          },
+          "ny": {
+            "trades": 350,
+            "net_r_1x": 25.14,
+            "net_r_2x": 12.82
+          },
+          "roll_offhours": {
+            "trades": 117,
+            "net_r_1x": 27.92,
+            "net_r_2x": 22.77
+          }
+        }
+      }
+    }
+  },
+  "rust_edge_xl_2m5": {
+    "hft_active": {
+      "static_ungated": {
+        "trades": 7391,
+        "trades_per_year": 1254.8,
+        "trade_tier": "HFT / Active Intraday",
+        "win_rate_2x_pct": 39.49,
+        "net_r_1x": 306.17,
+        "net_r_2x": 86.9,
+        "avg_r_per_trade_1x": 0.0414,
+        "avg_r_per_trade_2x": 0.0118,
+        "avg_rr_1x": 1.62,
+        "avg_rr_2x": 1.56,
+        "pf_1x": 1.068,
+        "pf_2x": 1.019,
+        "max_dd_2x_r": 199.96,
+        "sharpe_daily_2x": 0.25,
+        "pos_years_2x": 4,
+        "by_year_2x": {
+          "2021": 72.54,
+          "2022": 59.87,
+          "2023": 9.81,
+          "2024": -53.64,
+          "2025": -84.77,
+          "2026": 83.09
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 207,
+            "net_r_1x": -28.0,
+            "net_r_2x": -36.6
+          },
+          "BTCUSD": {
+            "trades": 635,
+            "net_r_1x": 49.79,
+            "net_r_2x": 12.4
+          },
+          "ETHUSD": {
+            "trades": 752,
+            "net_r_1x": 96.5,
+            "net_r_2x": 61.63
+          },
+          "EURJPY": {
+            "trades": 511,
+            "net_r_1x": -14.28,
+            "net_r_2x": -27.29
+          },
+          "EURUSD": {
+            "trades": 855,
+            "net_r_1x": 54.29,
+            "net_r_2x": 42.56
+          },
+          "GBPJPY": {
+            "trades": 304,
+            "net_r_1x": 16.41,
+            "net_r_2x": 4.64
+          },
+          "GBPUSD": {
+            "trades": 555,
+            "net_r_1x": -19.1,
+            "net_r_2x": -32.8
+          },
+          "GER40": {
+            "trades": 324,
+            "net_r_1x": -11.32,
+            "net_r_2x": -18.6
+          },
+          "NAS100": {
+            "trades": 821,
+            "net_r_1x": 120.46,
+            "net_r_2x": 106.28
+          },
+          "SOLUSD": {
+            "trades": 40,
+            "net_r_1x": 1.69,
+            "net_r_2x": -0.26
+          },
+          "SPX500": {
+            "trades": 723,
+            "net_r_1x": 24.04,
+            "net_r_2x": 7.9
+          },
+          "USDCAD": {
+            "trades": 261,
+            "net_r_1x": -19.82,
+            "net_r_2x": -30.44
+          },
+          "USDJPY": {
+            "trades": 773,
+            "net_r_1x": 13.93,
+            "net_r_2x": 1.3
+          },
+          "USOIL": {
+            "trades": 26,
+            "net_r_1x": 7.89,
+            "net_r_2x": 7.09
+          },
+          "XAGUSD": {
+            "trades": 135,
+            "net_r_1x": -16.96,
+            "net_r_2x": -27.32
+          },
+          "XAUUSD": {
+            "trades": 428,
+            "net_r_1x": 20.71,
+            "net_r_2x": 8.31
+          },
+          "XRPUSD": {
+            "trades": 41,
+            "net_r_1x": 9.94,
+            "net_r_2x": 8.1
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 1154,
+            "net_r_1x": 16.44,
+            "net_r_2x": -19.37
+          },
+          "london": {
+            "trades": 532,
+            "net_r_1x": 44.44,
+            "net_r_2x": 27.9
+          },
+          "ny": {
+            "trades": 4306,
+            "net_r_1x": 168.79,
+            "net_r_2x": 49.67
+          },
+          "roll_offhours": {
+            "trades": 1399,
+            "net_r_1x": 76.49,
+            "net_r_2x": 28.7
+          }
+        }
+      },
+      "static_gated": {
+        "trades": 6712,
+        "trades_per_year": 1139.6,
+        "trade_tier": "HFT / Active Intraday",
+        "win_rate_2x_pct": 39.62,
+        "net_r_1x": 284.75,
+        "net_r_2x": 96.83,
+        "avg_r_per_trade_1x": 0.0424,
+        "avg_r_per_trade_2x": 0.0144,
+        "avg_rr_1x": 1.62,
+        "avg_rr_2x": 1.56,
+        "pf_1x": 1.07,
+        "pf_2x": 1.023,
+        "max_dd_2x_r": 175.49,
+        "sharpe_daily_2x": 0.31,
+        "pos_years_2x": 3,
+        "by_year_2x": {
+          "2021": 77.55,
+          "2022": 52.54,
+          "2023": -18.59,
+          "2024": -49.45,
+          "2025": -61.61,
+          "2026": 96.39
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 179,
+            "net_r_1x": -28.27,
+            "net_r_2x": -35.23
+          },
+          "BTCUSD": {
+            "trades": 580,
+            "net_r_1x": 52.1,
+            "net_r_2x": 20.59
+          },
+          "ETHUSD": {
+            "trades": 740,
+            "net_r_1x": 87.34,
+            "net_r_2x": 53.79
+          },
+          "EURJPY": {
+            "trades": 481,
+            "net_r_1x": -6.45,
+            "net_r_2x": -17.69
+          },
+          "EURUSD": {
+            "trades": 783,
+            "net_r_1x": 17.99,
+            "net_r_2x": 7.88
+          },
+          "GBPJPY": {
+            "trades": 280,
+            "net_r_1x": 21.55,
+            "net_r_2x": 11.3
+          },
+          "GBPUSD": {
+            "trades": 491,
+            "net_r_1x": -3.4,
+            "net_r_2x": -15.05
+          },
+          "GER40": {
+            "trades": 299,
+            "net_r_1x": -20.35,
+            "net_r_2x": -26.78
+          },
+          "NAS100": {
+            "trades": 703,
+            "net_r_1x": 75.63,
+            "net_r_2x": 63.54
+          },
+          "SOLUSD": {
+            "trades": 39,
+            "net_r_1x": -0.23,
+            "net_r_2x": -2.09
+          },
+          "SPX500": {
+            "trades": 646,
+            "net_r_1x": 44.64,
+            "net_r_2x": 30.48
+          },
+          "USDCAD": {
+            "trades": 222,
+            "net_r_1x": -9.71,
+            "net_r_2x": -18.38
+          },
+          "USDJPY": {
+            "trades": 726,
+            "net_r_1x": 18.87,
+            "net_r_2x": 8.25
+          },
+          "USOIL": {
+            "trades": 19,
+            "net_r_1x": 7.96,
+            "net_r_2x": 7.4
+          },
+          "XAGUSD": {
+            "trades": 97,
+            "net_r_1x": -11.92,
+            "net_r_2x": -17.38
+          },
+          "XAUUSD": {
+            "trades": 388,
+            "net_r_1x": 26.82,
+            "net_r_2x": 15.67
+          },
+          "XRPUSD": {
+            "trades": 39,
+            "net_r_1x": 12.15,
+            "net_r_2x": 10.52
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 1561,
+            "net_r_1x": 68.1,
+            "net_r_2x": 25.05
+          },
+          "london": {
+            "trades": 530,
+            "net_r_1x": 43.68,
+            "net_r_2x": 27.65
+          },
+          "ny": {
+            "trades": 4260,
+            "net_r_1x": 136.59,
+            "net_r_2x": 25.11
+          },
+          "roll_offhours": {
+            "trades": 361,
+            "net_r_1x": 36.38,
+            "net_r_2x": 19.02
+          }
+        }
+      },
+      "dynamic_exit_v2": {
+        "trades": 9185,
+        "trades_per_year": 1559.5,
+        "trade_tier": "HFT / Active Intraday",
+        "win_rate_2x_pct": 24.41,
+        "net_r_1x": 147.39,
+        "net_r_2x": -116.85,
+        "avg_r_per_trade_1x": 0.016,
+        "avg_r_per_trade_2x": -0.0127,
+        "avg_rr_1x": 3.03,
+        "avg_rr_2x": 2.99,
+        "pf_1x": 1.044,
+        "pf_2x": 0.967,
+        "max_dd_2x_r": 220.23,
+        "sharpe_daily_2x": -0.4,
+        "pos_years_2x": 2,
+        "by_year_2x": {
+          "2021": -47.51,
+          "2022": 45.09,
+          "2023": -6.66,
+          "2024": -56.82,
+          "2025": -76.68,
+          "2026": 25.71
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 207,
+            "net_r_1x": -17.74,
+            "net_r_2x": -26.34
+          },
+          "BTCUSD": {
+            "trades": 859,
+            "net_r_1x": 35.52,
+            "net_r_2x": -8.02
+          },
+          "ETHUSD": {
+            "trades": 1110,
+            "net_r_1x": 66.12,
+            "net_r_2x": 18.26
+          },
+          "EURJPY": {
+            "trades": 658,
+            "net_r_1x": 3.91,
+            "net_r_2x": -13.47
+          },
+          "EURUSD": {
+            "trades": 1098,
+            "net_r_1x": -9.23,
+            "net_r_2x": -26.22
+          },
+          "GBPJPY": {
+            "trades": 354,
+            "net_r_1x": 25.13,
+            "net_r_2x": 12.31
+          },
+          "GBPUSD": {
+            "trades": 596,
+            "net_r_1x": -11.27,
+            "net_r_2x": -28.92
+          },
+          "GER40": {
+            "trades": 393,
+            "net_r_1x": -33.44,
+            "net_r_2x": -42.67
+          },
+          "NAS100": {
+            "trades": 1001,
+            "net_r_1x": 4.36,
+            "net_r_2x": -12.66
+          },
+          "SOLUSD": {
+            "trades": 55,
+            "net_r_1x": 7.15,
+            "net_r_2x": 4.68
+          },
+          "SPX500": {
+            "trades": 892,
+            "net_r_1x": 4.61,
+            "net_r_2x": -14.32
+          },
+          "USDCAD": {
+            "trades": 257,
+            "net_r_1x": -11.63,
+            "net_r_2x": -23.14
+          },
+          "USDJPY": {
+            "trades": 1019,
+            "net_r_1x": 58.53,
+            "net_r_2x": 41.02
+          },
+          "USOIL": {
+            "trades": 21,
+            "net_r_1x": 5.16,
+            "net_r_2x": 4.55
+          },
+          "XAGUSD": {
+            "trades": 116,
+            "net_r_1x": 0.73,
+            "net_r_2x": -5.5
+          },
+          "XAUUSD": {
+            "trades": 494,
+            "net_r_1x": 6.62,
+            "net_r_2x": -7.05
+          },
+          "XRPUSD": {
+            "trades": 55,
+            "net_r_1x": 12.86,
+            "net_r_2x": 10.66
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 2508,
+            "net_r_1x": 98.29,
+            "net_r_2x": 32.1
+          },
+          "london": {
+            "trades": 793,
+            "net_r_1x": -0.97,
+            "net_r_2x": -22.7
+          },
+          "ny": {
+            "trades": 5376,
+            "net_r_1x": 42.09,
+            "net_r_2x": -110.39
+          },
+          "roll_offhours": {
+            "trades": 508,
+            "net_r_1x": 7.97,
+            "net_r_2x": -15.86
+          }
+        }
+      },
+      "wave13_full_dual_loop": {
+        "trades": 4290,
+        "trades_per_year": 728.3,
+        "trade_tier": "HFT / Active Intraday",
+        "win_rate_2x_pct": 24.64,
+        "net_r_1x": 190.47,
+        "net_r_2x": 66.86,
+        "avg_r_per_trade_1x": 0.0444,
+        "avg_r_per_trade_2x": 0.0156,
+        "avg_rr_1x": 3.23,
+        "avg_rr_2x": 3.19,
+        "pf_1x": 1.13,
+        "pf_2x": 1.043,
+        "max_dd_2x_r": 61.55,
+        "sharpe_daily_2x": 0.42,
+        "pos_years_2x": 2,
+        "by_year_2x": {
+          "2021": -29.26,
+          "2022": 45.05,
+          "2023": -6.36,
+          "2024": -1.39,
+          "2025": -23.78,
+          "2026": 82.6
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 116,
+            "net_r_1x": -5.04,
+            "net_r_2x": -9.69
+          },
+          "BTCUSD": {
+            "trades": 454,
+            "net_r_1x": 29.04,
+            "net_r_2x": 7.88
+          },
+          "ETHUSD": {
+            "trades": 582,
+            "net_r_1x": 36.81,
+            "net_r_2x": 12.73
+          },
+          "EURJPY": {
+            "trades": 337,
+            "net_r_1x": 26.71,
+            "net_r_2x": 17.72
+          },
+          "EURUSD": {
+            "trades": 407,
+            "net_r_1x": -4.57,
+            "net_r_2x": -10.38
+          },
+          "GBPJPY": {
+            "trades": 208,
+            "net_r_1x": 19.32,
+            "net_r_2x": 12.51
+          },
+          "GBPUSD": {
+            "trades": 231,
+            "net_r_1x": -6.14,
+            "net_r_2x": -12.79
+          },
+          "GER40": {
+            "trades": 185,
+            "net_r_1x": 14.46,
+            "net_r_2x": 9.73
+          },
+          "NAS100": {
+            "trades": 414,
+            "net_r_1x": 11.29,
+            "net_r_2x": 4.79
+          },
+          "SOLUSD": {
+            "trades": 45,
+            "net_r_1x": 9.83,
+            "net_r_2x": 7.81
+          },
+          "SPX500": {
+            "trades": 362,
+            "net_r_1x": 10.43,
+            "net_r_2x": 3.71
+          },
+          "USDCAD": {
+            "trades": 122,
+            "net_r_1x": -1.18,
+            "net_r_2x": -6.87
+          },
+          "USDJPY": {
+            "trades": 443,
+            "net_r_1x": 8.53,
+            "net_r_2x": 1.42
+          },
+          "USOIL": {
+            "trades": 18,
+            "net_r_1x": 6.17,
+            "net_r_2x": 5.66
+          },
+          "XAGUSD": {
+            "trades": 75,
+            "net_r_1x": 11.59,
+            "net_r_2x": 7.46
+          },
+          "XAUUSD": {
+            "trades": 245,
+            "net_r_1x": 10.7,
+            "net_r_2x": 4.37
+          },
+          "XRPUSD": {
+            "trades": 46,
+            "net_r_1x": 12.53,
+            "net_r_2x": 10.78
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 1471,
+            "net_r_1x": 39.4,
+            "net_r_2x": 2.57
+          },
+          "london": {
+            "trades": 428,
+            "net_r_1x": 30.09,
+            "net_r_2x": 18.51
+          },
+          "ny": {
+            "trades": 2115,
+            "net_r_1x": 89.48,
+            "net_r_2x": 26.67
+          },
+          "roll_offhours": {
+            "trades": 276,
+            "net_r_1x": 31.51,
+            "net_r_2x": 19.11
+          }
+        }
+      }
+    },
+    "active_swing": {
+      "static_ungated": {
+        "trades": 1649,
+        "trades_per_year": 280.0,
+        "trade_tier": "Active Swing",
+        "win_rate_2x_pct": 40.93,
+        "net_r_1x": 105.96,
+        "net_r_2x": 53.11,
+        "avg_r_per_trade_1x": 0.0643,
+        "avg_r_per_trade_2x": 0.0322,
+        "avg_rr_1x": 1.58,
+        "avg_rr_2x": 1.52,
+        "pf_1x": 1.113,
+        "pf_2x": 1.055,
+        "max_dd_2x_r": 73.11,
+        "sharpe_daily_2x": 0.49,
+        "pos_years_2x": 3,
+        "by_year_2x": {
+          "2021": -12.23,
+          "2022": 81.53,
+          "2023": 25.27,
+          "2024": -26.49,
+          "2025": -17.88,
+          "2026": 2.91
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 44,
+            "net_r_1x": -9.71,
+            "net_r_2x": -11.43
+          },
+          "BTCUSD": {
+            "trades": 244,
+            "net_r_1x": 38.6,
+            "net_r_2x": 24.8
+          },
+          "ETHUSD": {
+            "trades": 230,
+            "net_r_1x": 47.75,
+            "net_r_2x": 37.6
+          },
+          "EURJPY": {
+            "trades": 95,
+            "net_r_1x": -9.86,
+            "net_r_2x": -12.25
+          },
+          "EURUSD": {
+            "trades": 150,
+            "net_r_1x": 16.49,
+            "net_r_2x": 14.62
+          },
+          "GBPJPY": {
+            "trades": 78,
+            "net_r_1x": -3.66,
+            "net_r_2x": -6.27
+          },
+          "GBPUSD": {
+            "trades": 89,
+            "net_r_1x": 3.04,
+            "net_r_2x": 1.17
+          },
+          "GER40": {
+            "trades": 46,
+            "net_r_1x": -16.77,
+            "net_r_2x": -17.76
+          },
+          "NAS100": {
+            "trades": 147,
+            "net_r_1x": 8.92,
+            "net_r_2x": 6.68
+          },
+          "SOLUSD": {
+            "trades": 14,
+            "net_r_1x": -4.45,
+            "net_r_2x": -5.13
+          },
+          "SPX500": {
+            "trades": 131,
+            "net_r_1x": 1.93,
+            "net_r_2x": -0.47
+          },
+          "USDCAD": {
+            "trades": 63,
+            "net_r_1x": -4.2,
+            "net_r_2x": -6.84
+          },
+          "USDJPY": {
+            "trades": 165,
+            "net_r_1x": 23.55,
+            "net_r_2x": 21.05
+          },
+          "USOIL": {
+            "trades": 3,
+            "net_r_1x": -0.1,
+            "net_r_2x": -0.19
+          },
+          "XAGUSD": {
+            "trades": 44,
+            "net_r_1x": 3.01,
+            "net_r_2x": -0.64
+          },
+          "XAUUSD": {
+            "trades": 90,
+            "net_r_1x": 8.38,
+            "net_r_2x": 5.76
+          },
+          "XRPUSD": {
+            "trades": 16,
+            "net_r_1x": 3.04,
+            "net_r_2x": 2.41
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 307,
+            "net_r_1x": 4.93,
+            "net_r_2x": -4.58
+          },
+          "london": {
+            "trades": 135,
+            "net_r_1x": 13.23,
+            "net_r_2x": 8.59
+          },
+          "ny": {
+            "trades": 881,
+            "net_r_1x": 41.81,
+            "net_r_2x": 14.43
+          },
+          "roll_offhours": {
+            "trades": 326,
+            "net_r_1x": 46.0,
+            "net_r_2x": 34.66
+          }
+        }
+      },
+      "static_gated": {
+        "trades": 1460,
+        "trades_per_year": 247.9,
+        "trade_tier": "Active Swing",
+        "win_rate_2x_pct": 40.89,
+        "net_r_1x": 90.3,
+        "net_r_2x": 48.77,
+        "avg_r_per_trade_1x": 0.0618,
+        "avg_r_per_trade_2x": 0.0334,
+        "avg_rr_1x": 1.58,
+        "avg_rr_2x": 1.53,
+        "pf_1x": 1.109,
+        "pf_2x": 1.057,
+        "max_dd_2x_r": 79.13,
+        "sharpe_daily_2x": 0.49,
+        "pos_years_2x": 4,
+        "by_year_2x": {
+          "2021": 0.37,
+          "2022": 72.25,
+          "2023": 15.07,
+          "2024": -35.91,
+          "2025": -21.83,
+          "2026": 18.82
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 41,
+            "net_r_1x": -9.68,
+            "net_r_2x": -11.24
+          },
+          "BTCUSD": {
+            "trades": 210,
+            "net_r_1x": 28.52,
+            "net_r_2x": 18.11
+          },
+          "ETHUSD": {
+            "trades": 215,
+            "net_r_1x": 39.45,
+            "net_r_2x": 30.86
+          },
+          "EURJPY": {
+            "trades": 92,
+            "net_r_1x": -2.63,
+            "net_r_2x": -4.78
+          },
+          "EURUSD": {
+            "trades": 135,
+            "net_r_1x": 4.56,
+            "net_r_2x": 3.1
+          },
+          "GBPJPY": {
+            "trades": 74,
+            "net_r_1x": 2.6,
+            "net_r_2x": 0.25
+          },
+          "GBPUSD": {
+            "trades": 81,
+            "net_r_1x": 3.47,
+            "net_r_2x": 1.82
+          },
+          "GER40": {
+            "trades": 38,
+            "net_r_1x": -12.47,
+            "net_r_2x": -13.18
+          },
+          "NAS100": {
+            "trades": 115,
+            "net_r_1x": 2.68,
+            "net_r_2x": 0.95
+          },
+          "SOLUSD": {
+            "trades": 13,
+            "net_r_1x": -6.37,
+            "net_r_2x": -6.96
+          },
+          "SPX500": {
+            "trades": 112,
+            "net_r_1x": -1.15,
+            "net_r_2x": -3.13
+          },
+          "USDCAD": {
+            "trades": 54,
+            "net_r_1x": -0.16,
+            "net_r_2x": -2.3
+          },
+          "USDJPY": {
+            "trades": 157,
+            "net_r_1x": 29.56,
+            "net_r_2x": 27.43
+          },
+          "USOIL": {
+            "trades": 2,
+            "net_r_1x": -2.05,
+            "net_r_2x": -2.1
+          },
+          "XAGUSD": {
+            "trades": 19,
+            "net_r_1x": 4.72,
+            "net_r_2x": 3.78
+          },
+          "XAUUSD": {
+            "trades": 86,
+            "net_r_1x": 3.19,
+            "net_r_2x": 0.74
+          },
+          "XRPUSD": {
+            "trades": 16,
+            "net_r_1x": 6.05,
+            "net_r_2x": 5.44
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 380,
+            "net_r_1x": 18.81,
+            "net_r_2x": 9.13
+          },
+          "london": {
+            "trades": 128,
+            "net_r_1x": 10.8,
+            "net_r_2x": 6.83
+          },
+          "ny": {
+            "trades": 832,
+            "net_r_1x": 34.8,
+            "net_r_2x": 12.45
+          },
+          "roll_offhours": {
+            "trades": 120,
+            "net_r_1x": 25.88,
+            "net_r_2x": 20.36
+          }
+        }
+      },
+      "dynamic_exit_v2": {
+        "trades": 1725,
+        "trades_per_year": 292.9,
+        "trade_tier": "Active Swing",
+        "win_rate_2x_pct": 25.68,
+        "net_r_1x": 58.74,
+        "net_r_2x": 8.43,
+        "avg_r_per_trade_1x": 0.0341,
+        "avg_r_per_trade_2x": 0.0049,
+        "avg_rr_1x": 2.94,
+        "avg_rr_2x": 2.93,
+        "pf_1x": 1.098,
+        "pf_2x": 1.013,
+        "max_dd_2x_r": 55.58,
+        "sharpe_daily_2x": 0.1,
+        "pos_years_2x": 3,
+        "by_year_2x": {
+          "2021": -17.89,
+          "2022": 43.16,
+          "2023": 18.23,
+          "2024": -34.7,
+          "2025": -6.57,
+          "2026": 6.21
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 41,
+            "net_r_1x": -4.73,
+            "net_r_2x": -6.38
+          },
+          "BTCUSD": {
+            "trades": 266,
+            "net_r_1x": 20.72,
+            "net_r_2x": 8.37
+          },
+          "ETHUSD": {
+            "trades": 274,
+            "net_r_1x": 23.75,
+            "net_r_2x": 13.35
+          },
+          "EURJPY": {
+            "trades": 117,
+            "net_r_1x": 3.4,
+            "net_r_2x": 0.45
+          },
+          "EURUSD": {
+            "trades": 155,
+            "net_r_1x": -0.63,
+            "net_r_2x": -2.55
+          },
+          "GBPJPY": {
+            "trades": 85,
+            "net_r_1x": 8.86,
+            "net_r_2x": 6.18
+          },
+          "GBPUSD": {
+            "trades": 90,
+            "net_r_1x": -1.64,
+            "net_r_2x": -3.92
+          },
+          "GER40": {
+            "trades": 42,
+            "net_r_1x": -10.62,
+            "net_r_2x": -11.64
+          },
+          "NAS100": {
+            "trades": 127,
+            "net_r_1x": -7.2,
+            "net_r_2x": -9.14
+          },
+          "SOLUSD": {
+            "trades": 22,
+            "net_r_1x": -2.46,
+            "net_r_2x": -3.41
+          },
+          "SPX500": {
+            "trades": 121,
+            "net_r_1x": 0.26,
+            "net_r_2x": -1.86
+          },
+          "USDCAD": {
+            "trades": 58,
+            "net_r_1x": 0.15,
+            "net_r_2x": -2.4
+          },
+          "USDJPY": {
+            "trades": 180,
+            "net_r_1x": 21.18,
+            "net_r_2x": 18.28
+          },
+          "USOIL": {
+            "trades": 2,
+            "net_r_1x": -0.13,
+            "net_r_2x": -0.18
+          },
+          "XAGUSD": {
+            "trades": 20,
+            "net_r_1x": 8.55,
+            "net_r_2x": 7.58
+          },
+          "XAUUSD": {
+            "trades": 101,
+            "net_r_1x": -8.8,
+            "net_r_2x": -11.53
+          },
+          "XRPUSD": {
+            "trades": 24,
+            "net_r_1x": 8.08,
+            "net_r_2x": 7.24
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 456,
+            "net_r_1x": 30.28,
+            "net_r_2x": 18.59
+          },
+          "london": {
+            "trades": 177,
+            "net_r_1x": 1.94,
+            "net_r_2x": -2.74
+          },
+          "ny": {
+            "trades": 943,
+            "net_r_1x": 13.36,
+            "net_r_2x": -14.06
+          },
+          "roll_offhours": {
+            "trades": 149,
+            "net_r_1x": 13.16,
+            "net_r_2x": 6.65
+          }
+        }
+      },
+      "wave13_full_dual_loop": {
+        "trades": 1147,
+        "trades_per_year": 194.8,
+        "trade_tier": "Active Swing",
+        "win_rate_2x_pct": 26.77,
+        "net_r_1x": 79.28,
+        "net_r_2x": 45.75,
+        "avg_r_per_trade_1x": 0.0691,
+        "avg_r_per_trade_2x": 0.0399,
+        "avg_rr_1x": 3.05,
+        "avg_rr_2x": 3.04,
+        "pf_1x": 1.208,
+        "pf_2x": 1.113,
+        "max_dd_2x_r": 39.53,
+        "sharpe_daily_2x": 0.81,
+        "pos_years_2x": 3,
+        "by_year_2x": {
+          "2021": -5.47,
+          "2022": 38.88,
+          "2023": 15.77,
+          "2024": -13.89,
+          "2025": -10.27,
+          "2026": 20.73
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 31,
+            "net_r_1x": -3.93,
+            "net_r_2x": -5.26
+          },
+          "BTCUSD": {
+            "trades": 190,
+            "net_r_1x": 29.82,
+            "net_r_2x": 21.55
+          },
+          "ETHUSD": {
+            "trades": 205,
+            "net_r_1x": 14.67,
+            "net_r_2x": 7.2
+          },
+          "EURJPY": {
+            "trades": 79,
+            "net_r_1x": 3.63,
+            "net_r_2x": 1.61
+          },
+          "EURUSD": {
+            "trades": 97,
+            "net_r_1x": 4.07,
+            "net_r_2x": 2.76
+          },
+          "GBPJPY": {
+            "trades": 48,
+            "net_r_1x": -0.32,
+            "net_r_2x": -1.76
+          },
+          "GBPUSD": {
+            "trades": 60,
+            "net_r_1x": 0.67,
+            "net_r_2x": -0.69
+          },
+          "GER40": {
+            "trades": 27,
+            "net_r_1x": -7.98,
+            "net_r_2x": -8.62
+          },
+          "NAS100": {
+            "trades": 73,
+            "net_r_1x": 3.18,
+            "net_r_2x": 1.95
+          },
+          "SOLUSD": {
+            "trades": 18,
+            "net_r_1x": -1.45,
+            "net_r_2x": -2.22
+          },
+          "SPX500": {
+            "trades": 73,
+            "net_r_1x": 6.96,
+            "net_r_2x": 5.76
+          },
+          "USDCAD": {
+            "trades": 36,
+            "net_r_1x": -0.14,
+            "net_r_2x": -1.64
+          },
+          "USDJPY": {
+            "trades": 103,
+            "net_r_1x": 14.1,
+            "net_r_2x": 12.31
+          },
+          "USOIL": {
+            "trades": 2,
+            "net_r_1x": -0.13,
+            "net_r_2x": -0.18
+          },
+          "XAGUSD": {
+            "trades": 17,
+            "net_r_1x": 7.05,
+            "net_r_2x": 6.28
+          },
+          "XAUUSD": {
+            "trades": 68,
+            "net_r_1x": -0.69,
+            "net_r_2x": -2.42
+          },
+          "XRPUSD": {
+            "trades": 20,
+            "net_r_1x": 9.76,
+            "net_r_2x": 9.11
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 347,
+            "net_r_1x": 45.26,
+            "net_r_2x": 36.67
+          },
+          "london": {
+            "trades": 116,
+            "net_r_1x": -3.71,
+            "net_r_2x": -7.06
+          },
+          "ny": {
+            "trades": 582,
+            "net_r_1x": 17.5,
+            "net_r_2x": 0.03
+          },
+          "roll_offhours": {
+            "trades": 102,
+            "net_r_1x": 20.23,
+            "net_r_2x": 16.11
+          }
+        }
+      }
+    },
+    "selective_alpha": {
+      "static_ungated": {
+        "trades": 1649,
+        "trades_per_year": 280.0,
+        "trade_tier": "Active Swing",
+        "win_rate_2x_pct": 40.93,
+        "net_r_1x": 105.96,
+        "net_r_2x": 53.11,
+        "avg_r_per_trade_1x": 0.0643,
+        "avg_r_per_trade_2x": 0.0322,
+        "avg_rr_1x": 1.58,
+        "avg_rr_2x": 1.52,
+        "pf_1x": 1.113,
+        "pf_2x": 1.055,
+        "max_dd_2x_r": 73.11,
+        "sharpe_daily_2x": 0.49,
+        "pos_years_2x": 3,
+        "by_year_2x": {
+          "2021": -12.23,
+          "2022": 81.53,
+          "2023": 25.27,
+          "2024": -26.49,
+          "2025": -17.88,
+          "2026": 2.91
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 44,
+            "net_r_1x": -9.71,
+            "net_r_2x": -11.43
+          },
+          "BTCUSD": {
+            "trades": 244,
+            "net_r_1x": 38.6,
+            "net_r_2x": 24.8
+          },
+          "ETHUSD": {
+            "trades": 230,
+            "net_r_1x": 47.75,
+            "net_r_2x": 37.6
+          },
+          "EURJPY": {
+            "trades": 95,
+            "net_r_1x": -9.86,
+            "net_r_2x": -12.25
+          },
+          "EURUSD": {
+            "trades": 150,
+            "net_r_1x": 16.49,
+            "net_r_2x": 14.62
+          },
+          "GBPJPY": {
+            "trades": 78,
+            "net_r_1x": -3.66,
+            "net_r_2x": -6.27
+          },
+          "GBPUSD": {
+            "trades": 89,
+            "net_r_1x": 3.04,
+            "net_r_2x": 1.17
+          },
+          "GER40": {
+            "trades": 46,
+            "net_r_1x": -16.77,
+            "net_r_2x": -17.76
+          },
+          "NAS100": {
+            "trades": 147,
+            "net_r_1x": 8.92,
+            "net_r_2x": 6.68
+          },
+          "SOLUSD": {
+            "trades": 14,
+            "net_r_1x": -4.45,
+            "net_r_2x": -5.13
+          },
+          "SPX500": {
+            "trades": 131,
+            "net_r_1x": 1.93,
+            "net_r_2x": -0.47
+          },
+          "USDCAD": {
+            "trades": 63,
+            "net_r_1x": -4.2,
+            "net_r_2x": -6.84
+          },
+          "USDJPY": {
+            "trades": 165,
+            "net_r_1x": 23.55,
+            "net_r_2x": 21.05
+          },
+          "USOIL": {
+            "trades": 3,
+            "net_r_1x": -0.1,
+            "net_r_2x": -0.19
+          },
+          "XAGUSD": {
+            "trades": 44,
+            "net_r_1x": 3.01,
+            "net_r_2x": -0.64
+          },
+          "XAUUSD": {
+            "trades": 90,
+            "net_r_1x": 8.38,
+            "net_r_2x": 5.76
+          },
+          "XRPUSD": {
+            "trades": 16,
+            "net_r_1x": 3.04,
+            "net_r_2x": 2.41
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 307,
+            "net_r_1x": 4.93,
+            "net_r_2x": -4.58
+          },
+          "london": {
+            "trades": 135,
+            "net_r_1x": 13.23,
+            "net_r_2x": 8.59
+          },
+          "ny": {
+            "trades": 881,
+            "net_r_1x": 41.81,
+            "net_r_2x": 14.43
+          },
+          "roll_offhours": {
+            "trades": 326,
+            "net_r_1x": 46.0,
+            "net_r_2x": 34.66
+          }
+        }
+      },
+      "static_gated": {
+        "trades": 1460,
+        "trades_per_year": 247.9,
+        "trade_tier": "Active Swing",
+        "win_rate_2x_pct": 40.89,
+        "net_r_1x": 90.3,
+        "net_r_2x": 48.77,
+        "avg_r_per_trade_1x": 0.0618,
+        "avg_r_per_trade_2x": 0.0334,
+        "avg_rr_1x": 1.58,
+        "avg_rr_2x": 1.53,
+        "pf_1x": 1.109,
+        "pf_2x": 1.057,
+        "max_dd_2x_r": 79.13,
+        "sharpe_daily_2x": 0.49,
+        "pos_years_2x": 4,
+        "by_year_2x": {
+          "2021": 0.37,
+          "2022": 72.25,
+          "2023": 15.07,
+          "2024": -35.91,
+          "2025": -21.83,
+          "2026": 18.82
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 41,
+            "net_r_1x": -9.68,
+            "net_r_2x": -11.24
+          },
+          "BTCUSD": {
+            "trades": 210,
+            "net_r_1x": 28.52,
+            "net_r_2x": 18.11
+          },
+          "ETHUSD": {
+            "trades": 215,
+            "net_r_1x": 39.45,
+            "net_r_2x": 30.86
+          },
+          "EURJPY": {
+            "trades": 92,
+            "net_r_1x": -2.63,
+            "net_r_2x": -4.78
+          },
+          "EURUSD": {
+            "trades": 135,
+            "net_r_1x": 4.56,
+            "net_r_2x": 3.1
+          },
+          "GBPJPY": {
+            "trades": 74,
+            "net_r_1x": 2.6,
+            "net_r_2x": 0.25
+          },
+          "GBPUSD": {
+            "trades": 81,
+            "net_r_1x": 3.47,
+            "net_r_2x": 1.82
+          },
+          "GER40": {
+            "trades": 38,
+            "net_r_1x": -12.47,
+            "net_r_2x": -13.18
+          },
+          "NAS100": {
+            "trades": 115,
+            "net_r_1x": 2.68,
+            "net_r_2x": 0.95
+          },
+          "SOLUSD": {
+            "trades": 13,
+            "net_r_1x": -6.37,
+            "net_r_2x": -6.96
+          },
+          "SPX500": {
+            "trades": 112,
+            "net_r_1x": -1.15,
+            "net_r_2x": -3.13
+          },
+          "USDCAD": {
+            "trades": 54,
+            "net_r_1x": -0.16,
+            "net_r_2x": -2.3
+          },
+          "USDJPY": {
+            "trades": 157,
+            "net_r_1x": 29.56,
+            "net_r_2x": 27.43
+          },
+          "USOIL": {
+            "trades": 2,
+            "net_r_1x": -2.05,
+            "net_r_2x": -2.1
+          },
+          "XAGUSD": {
+            "trades": 19,
+            "net_r_1x": 4.72,
+            "net_r_2x": 3.78
+          },
+          "XAUUSD": {
+            "trades": 86,
+            "net_r_1x": 3.19,
+            "net_r_2x": 0.74
+          },
+          "XRPUSD": {
+            "trades": 16,
+            "net_r_1x": 6.05,
+            "net_r_2x": 5.44
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 380,
+            "net_r_1x": 18.81,
+            "net_r_2x": 9.13
+          },
+          "london": {
+            "trades": 128,
+            "net_r_1x": 10.8,
+            "net_r_2x": 6.83
+          },
+          "ny": {
+            "trades": 832,
+            "net_r_1x": 34.8,
+            "net_r_2x": 12.45
+          },
+          "roll_offhours": {
+            "trades": 120,
+            "net_r_1x": 25.88,
+            "net_r_2x": 20.36
+          }
+        }
+      },
+      "dynamic_exit_v2": {
+        "trades": 1705,
+        "trades_per_year": 289.5,
+        "trade_tier": "Active Swing",
+        "win_rate_2x_pct": 25.75,
+        "net_r_1x": 61.33,
+        "net_r_2x": 11.28,
+        "avg_r_per_trade_1x": 0.036,
+        "avg_r_per_trade_2x": 0.0066,
+        "avg_rr_1x": 2.94,
+        "avg_rr_2x": 2.94,
+        "pf_1x": 1.103,
+        "pf_2x": 1.018,
+        "max_dd_2x_r": 55.58,
+        "sharpe_daily_2x": 0.14,
+        "pos_years_2x": 3,
+        "by_year_2x": {
+          "2021": -17.89,
+          "2022": 46.0,
+          "2023": 18.23,
+          "2024": -34.7,
+          "2025": -6.57,
+          "2026": 6.21
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 41,
+            "net_r_1x": -4.38,
+            "net_r_2x": -6.07
+          },
+          "BTCUSD": {
+            "trades": 260,
+            "net_r_1x": 20.84,
+            "net_r_2x": 8.71
+          },
+          "ETHUSD": {
+            "trades": 270,
+            "net_r_1x": 26.23,
+            "net_r_2x": 15.96
+          },
+          "EURJPY": {
+            "trades": 116,
+            "net_r_1x": 3.16,
+            "net_r_2x": 0.25
+          },
+          "EURUSD": {
+            "trades": 153,
+            "net_r_1x": -1.43,
+            "net_r_2x": -3.34
+          },
+          "GBPJPY": {
+            "trades": 83,
+            "net_r_1x": 6.55,
+            "net_r_2x": 3.79
+          },
+          "GBPUSD": {
+            "trades": 88,
+            "net_r_1x": -1.89,
+            "net_r_2x": -4.1
+          },
+          "GER40": {
+            "trades": 42,
+            "net_r_1x": -10.62,
+            "net_r_2x": -11.64
+          },
+          "NAS100": {
+            "trades": 126,
+            "net_r_1x": -2.6,
+            "net_r_2x": -4.54
+          },
+          "SOLUSD": {
+            "trades": 22,
+            "net_r_1x": -2.46,
+            "net_r_2x": -3.41
+          },
+          "SPX500": {
+            "trades": 121,
+            "net_r_1x": 1.46,
+            "net_r_2x": -0.65
+          },
+          "USDCAD": {
+            "trades": 58,
+            "net_r_1x": 0.2,
+            "net_r_2x": -2.35
+          },
+          "USDJPY": {
+            "trades": 178,
+            "net_r_1x": 19.11,
+            "net_r_2x": 16.14
+          },
+          "USOIL": {
+            "trades": 2,
+            "net_r_1x": -0.13,
+            "net_r_2x": -0.18
+          },
+          "XAGUSD": {
+            "trades": 20,
+            "net_r_1x": 8.55,
+            "net_r_2x": 7.58
+          },
+          "XAUUSD": {
+            "trades": 101,
+            "net_r_1x": -9.36,
+            "net_r_2x": -12.1
+          },
+          "XRPUSD": {
+            "trades": 24,
+            "net_r_1x": 8.08,
+            "net_r_2x": 7.24
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 450,
+            "net_r_1x": 21.93,
+            "net_r_2x": 10.4
+          },
+          "london": {
+            "trades": 177,
+            "net_r_1x": 1.7,
+            "net_r_2x": -3.0
+          },
+          "ny": {
+            "trades": 931,
+            "net_r_1x": 21.15,
+            "net_r_2x": -6.22
+          },
+          "roll_offhours": {
+            "trades": 147,
+            "net_r_1x": 16.54,
+            "net_r_2x": 10.1
+          }
+        }
+      },
+      "wave13_full_dual_loop": {
+        "trades": 1142,
+        "trades_per_year": 193.9,
+        "trade_tier": "Active Swing",
+        "win_rate_2x_pct": 27.23,
+        "net_r_1x": 84.56,
+        "net_r_2x": 50.97,
+        "avg_r_per_trade_1x": 0.074,
+        "avg_r_per_trade_2x": 0.0446,
+        "avg_rr_1x": 2.99,
+        "avg_rr_2x": 3.0,
+        "pf_1x": 1.22,
+        "pf_2x": 1.125,
+        "max_dd_2x_r": 37.74,
+        "sharpe_daily_2x": 0.89,
+        "pos_years_2x": 3,
+        "by_year_2x": {
+          "2021": -5.47,
+          "2022": 38.9,
+          "2023": 18.89,
+          "2024": -11.89,
+          "2025": -10.01,
+          "2026": 20.56
+        },
+        "by_symbol_2x": {
+          "AUDUSD": {
+            "trades": 32,
+            "net_r_1x": -4.13,
+            "net_r_2x": -5.54
+          },
+          "BTCUSD": {
+            "trades": 188,
+            "net_r_1x": 29.79,
+            "net_r_2x": 21.48
+          },
+          "ETHUSD": {
+            "trades": 206,
+            "net_r_1x": 20.35,
+            "net_r_2x": 12.81
+          },
+          "EURJPY": {
+            "trades": 76,
+            "net_r_1x": 2.19,
+            "net_r_2x": 0.21
+          },
+          "EURUSD": {
+            "trades": 97,
+            "net_r_1x": 2.95,
+            "net_r_2x": 1.69
+          },
+          "GBPJPY": {
+            "trades": 48,
+            "net_r_1x": 4.09,
+            "net_r_2x": 2.67
+          },
+          "GBPUSD": {
+            "trades": 59,
+            "net_r_1x": -0.96,
+            "net_r_2x": -2.35
+          },
+          "GER40": {
+            "trades": 27,
+            "net_r_1x": -8.55,
+            "net_r_2x": -9.21
+          },
+          "NAS100": {
+            "trades": 75,
+            "net_r_1x": 6.31,
+            "net_r_2x": 5.07
+          },
+          "SOLUSD": {
+            "trades": 18,
+            "net_r_1x": -1.45,
+            "net_r_2x": -2.22
+          },
+          "SPX500": {
+            "trades": 73,
+            "net_r_1x": 6.71,
+            "net_r_2x": 5.52
+          },
+          "USDCAD": {
+            "trades": 35,
+            "net_r_1x": -2.02,
+            "net_r_2x": -3.51
+          },
+          "USDJPY": {
+            "trades": 101,
+            "net_r_1x": 13.33,
+            "net_r_2x": 11.6
+          },
+          "USOIL": {
+            "trades": 2,
+            "net_r_1x": -0.13,
+            "net_r_2x": -0.18
+          },
+          "XAGUSD": {
+            "trades": 17,
+            "net_r_1x": 7.05,
+            "net_r_2x": 6.28
+          },
+          "XAUUSD": {
+            "trades": 68,
+            "net_r_1x": -0.73,
+            "net_r_2x": -2.46
+          },
+          "XRPUSD": {
+            "trades": 20,
+            "net_r_1x": 9.76,
+            "net_r_2x": 9.11
+          }
+        },
+        "by_session_2x": {
+          "asia": {
+            "trades": 340,
+            "net_r_1x": 36.79,
+            "net_r_2x": 28.33
+          },
+          "london": {
+            "trades": 119,
+            "net_r_1x": -3.16,
+            "net_r_2x": -6.66
+          },
+          "ny": {
+            "trades": 576,
+            "net_r_1x": 23.9,
+            "net_r_2x": 6.77
+          },
+          "roll_offhours": {
+            "trades": 107,
+            "net_r_1x": 27.04,
+            "net_r_2x": 22.54
+          }
+        }
+      }
+    }
+  },
+  "exported_artifacts": {
+    "teacher_total_params": 52594593,
+    "teacher_active_params": 40011681,
+    "student_params": 2470326,
+    "sym_err": 0.0,
+    "student_json_kb": 22665.1,
+    "student_safetensors_kb": 9654.5,
+    "student_gguf_kb": 9653.9
+  }
+}
