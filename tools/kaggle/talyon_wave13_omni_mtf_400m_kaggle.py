@@ -809,61 +809,82 @@ class CrossMTFMoEBlock(nn.Module):
         return x + self.drop(m_out), lb
 
 
+WAVE13_SCALE = os.environ.get("WAVE13_SCALE", "kaggle").strip().lower()
+
+SCALE_CONFIGS: dict[str, dict[str, Any]] = {
+    "kaggle": dict(d_tf=512, d_h1=768, d_fuse=1280, moe_hidden=1280, n_fuse_layers=6, n_fuse_heads=16, d_dory=1024, n_loops=6),
+    "ada":    dict(d_tf=256, d_h1=384, d_fuse=512,  moe_hidden=512,  n_fuse_layers=4, n_fuse_heads=8,  d_dory=512,  n_loops=6),
+}
+
+
 class NexusV13OmniMTF380M(nn.Module):
-    """~380M-Total / ~255M-Active 6-Timeframe Raw-Candle Multi-Scale Foundation Trader for Kaggle TPU v5e-8 & GPU T4x2!
+    """~402M-Total / ~284M-Active (`kaggle`) or ~58M-Total / ~41M-Active (`ada`) 6-Timeframe Raw-Candle Multi-Scale Foundation Trader!
     Encodes ALL 6 canonical tick-rebuilt timeframes (`M5, M15, H1, H4, D1, W1`) + Standard Session/Cost/Macro context
     end-to-end with Cross-Timeframe Sparse-MoE Confirmation Attention + SwiGLU-Dory K=6 Iterative Reasoning!
     """
-    def __init__(self, d_fuse: int = 1280, moe_hidden: int = 1280, n_fuse_layers: int = 6, d_dory: int = 1024, n_loops: int = 6, dropout: float = 0.24, use_ckpt: bool = False) -> None:
+    def __init__(
+        self,
+        d_tf: int = 512,
+        d_h1: int = 768,
+        d_fuse: int = 1280,
+        moe_hidden: int = 1280,
+        n_fuse_layers: int = 6,
+        n_fuse_heads: int = 16,
+        d_dory: int = 1024,
+        n_loops: int = 6,
+        dropout: float = 0.24,
+        use_ckpt: bool = False,
+    ) -> None:
         super().__init__()
         self.use_ckpt = use_ckpt; self.n_loops = n_loops; self.d_fuse = d_fuse
+        tf_heads = max(4, d_tf // 64); h1_f_heads = max(4, d_h1 // 128); tf_f_heads = max(2, d_tf // 128)
 
         # 1. Six Dedicated Native Raw-Timeframe Encoders (all strictly causal!)
         # M5 (96x12) -> Hyena + Falcon23(T=12) -> 6 tokens
-        self.m5_in = nn.Linear(M5_CH, 512)
-        self.m5_hyena = nn.ModuleList([GatedCausalHyenaBlock(512, dil, dropout) for dil in (1, 2, 4, 8)])
-        self.m5_f23 = Falcon23DualBranchLayer(512, n_heads=4, d_head=32, rehearsal_b=4, dropout=dropout)
-        self.m5_to_f = nn.Linear(512, d_fuse, bias=False)
+        self.m5_in = nn.Linear(M5_CH, d_tf)
+        self.m5_hyena = nn.ModuleList([GatedCausalHyenaBlock(d_tf, dil, dropout) for dil in (1, 2, 4, 8)])
+        self.m5_f23 = Falcon23DualBranchLayer(d_tf, n_heads=tf_f_heads, d_head=32, rehearsal_b=4, dropout=dropout)
+        self.m5_to_f = nn.Linear(d_tf, d_fuse, bias=False)
 
         # M15 (64x12) -> Hyena + Falcon23(T=16) -> 6 tokens
-        self.m15_in = nn.Linear(M15_CH, 512)
-        self.m15_hyena = nn.ModuleList([GatedCausalHyenaBlock(512, dil, dropout) for dil in (1, 2, 4, 8)])
-        self.m15_f23 = Falcon23DualBranchLayer(512, n_heads=4, d_head=32, rehearsal_b=4, dropout=dropout)
-        self.m15_to_f = nn.Linear(512, d_fuse, bias=False)
+        self.m15_in = nn.Linear(M15_CH, d_tf)
+        self.m15_hyena = nn.ModuleList([GatedCausalHyenaBlock(d_tf, dil, dropout) for dil in (1, 2, 4, 8)])
+        self.m15_f23 = Falcon23DualBranchLayer(d_tf, n_heads=tf_f_heads, d_head=32, rehearsal_b=4, dropout=dropout)
+        self.m15_to_f = nn.Linear(d_tf, d_fuse, bias=False)
 
-        # H1 (96x14) -> Deep 5L Hyena (d=768) + Falcon23(T=16) -> 8 tokens
-        self.h1_in = nn.Linear(H1_CH, 768)
-        self.h1_hyena = nn.ModuleList([GatedCausalHyenaBlock(768, dil, dropout) for dil in (1, 2, 4, 8, 16)])
-        self.h1_f23 = Falcon23DualBranchLayer(768, n_heads=6, d_head=32, rehearsal_b=4, dropout=dropout)
-        self.h1_to_f = nn.Linear(768, d_fuse, bias=False)
+        # H1 (96x14) -> Deep 5L Hyena + Falcon23(T=16) -> 8 tokens
+        self.h1_in = nn.Linear(H1_CH, d_h1)
+        self.h1_hyena = nn.ModuleList([GatedCausalHyenaBlock(d_h1, dil, dropout) for dil in (1, 2, 4, 8, 16)])
+        self.h1_f23 = Falcon23DualBranchLayer(d_h1, n_heads=h1_f_heads, d_head=32, rehearsal_b=4, dropout=dropout)
+        self.h1_to_f = nn.Linear(d_h1, d_fuse, bias=False)
 
         # H4 (64x12) -> 3L Causal Transformer + Falcon23(T=16) -> 6 tokens
-        self.h4_in = nn.Linear(H4_CH, 512); self.h4_pos = nn.Parameter(torch.randn(1, H4_LEN, 512) * 0.02)
-        self.h4_tr = nn.ModuleList([CausalTransformerBlock(512, 8, 2.5, dropout) for _ in range(3)])
-        self.h4_f23 = Falcon23DualBranchLayer(512, n_heads=4, d_head=32, rehearsal_b=4, dropout=dropout)
-        self.h4_to_f = nn.Linear(512, d_fuse, bias=False)
+        self.h4_in = nn.Linear(H4_CH, d_tf); self.h4_pos = nn.Parameter(torch.randn(1, H4_LEN, d_tf) * 0.02)
+        self.h4_tr = nn.ModuleList([CausalTransformerBlock(d_tf, tf_heads, 2.5, dropout) for _ in range(3)])
+        self.h4_f23 = Falcon23DualBranchLayer(d_tf, n_heads=tf_f_heads, d_head=32, rehearsal_b=4, dropout=dropout)
+        self.h4_to_f = nn.Linear(d_tf, d_fuse, bias=False)
 
         # D1 (96x14) -> 3L Causal Transformer -> 6 tokens
-        self.d1_in = nn.Linear(D1_CH, 512); self.d1_pos = nn.Parameter(torch.randn(1, D1_LEN, 512) * 0.02)
-        self.d1_tr = nn.ModuleList([CausalTransformerBlock(512, 8, 2.5, dropout) for _ in range(3)])
-        self.d1_to_f = nn.Linear(512, d_fuse, bias=False)
+        self.d1_in = nn.Linear(D1_CH, d_tf); self.d1_pos = nn.Parameter(torch.randn(1, D1_LEN, d_tf) * 0.02)
+        self.d1_tr = nn.ModuleList([CausalTransformerBlock(d_tf, tf_heads, 2.5, dropout) for _ in range(3)])
+        self.d1_to_f = nn.Linear(d_tf, d_fuse, bias=False)
 
         # W1 (52x12) -> 2L Causal Transformer -> 4 tokens
-        self.w1_in = nn.Linear(W1_CH, 512); self.w1_pos = nn.Parameter(torch.randn(1, W1_LEN, 512) * 0.02)
-        self.w1_tr = nn.ModuleList([CausalTransformerBlock(512, 8, 2.5, dropout) for _ in range(2)])
-        self.w1_to_f = nn.Linear(512, d_fuse, bias=False)
+        self.w1_in = nn.Linear(W1_CH, d_tf); self.w1_pos = nn.Parameter(torch.randn(1, W1_LEN, d_tf) * 0.02)
+        self.w1_tr = nn.ModuleList([CausalTransformerBlock(d_tf, tf_heads, 2.5, dropout) for _ in range(2)])
+        self.w1_to_f = nn.Linear(d_tf, d_fuse, bias=False)
 
         # Standard Session/Market/Cost token + 9 Semantic Context/Summary tokens (from X72)
         self.sess_proj = nn.Linear(SESS_DIM, d_fuse)
         self.g_freqs = nn.ParameterList([nn.Parameter(torch.randn(b - a, 6) * 0.35) for a, b in FEAT_GROUPS])
         self.g_projs = nn.ModuleList([nn.Linear((b - a) * 13, d_fuse) for a, b in FEAT_GROUPS])
 
-        # 2. 6-Layer d=1280 Cross-Timeframe Multi-Timeframe Confirmation Sparse-MoE Transformer (47 tokens!)
+        # 2. Cross-Timeframe Multi-Timeframe Confirmation Sparse-MoE Transformer (47 tokens!)
         # Tokens: [CLS(1), M5(6), M15(6), H1(8), H4(6), D1(6), W1(4), Sess(1), X72_groups(9)] = 47 tokens
         self.cls_tok = nn.Parameter(torch.randn(1, 1, d_fuse) * 0.02)
         self.tf_type_emb = nn.Embedding(8, d_fuse)
         self.fuse_pos = nn.Parameter(torch.randn(1, 47, d_fuse) * 0.02)
-        self.fuse_blocks = nn.ModuleList([CrossMTFMoEBlock(d_fuse, n_heads=16, moe_hidden=moe_hidden, dropout=dropout) for _ in range(n_fuse_layers)])
+        self.fuse_blocks = nn.ModuleList([CrossMTFMoEBlock(d_fuse, n_heads=n_fuse_heads, moe_hidden=moe_hidden, dropout=dropout) for _ in range(n_fuse_layers)])
         self.fuse_norm = RMSNorm(d_fuse)
 
         # 3. Deep SwiGLU-Dory K=6 Iterative Reasoning Head (d=1024)
@@ -1104,10 +1125,14 @@ class LearnerMemoryGraph:
 
 
 def dory_learner_veto_adjust(qb: float, qs: float, mem: MemoryContext) -> tuple[float, float]:
+    """Fixed Wave 13 Learner-1 veto: only penalize EXCESS slippage above normal (>0.14R) and toxic
+    negative-expectancy regimes so healthy high-frequency trade flow is never choked!"""
     if mem.regime_trust <= 1e-4 and not mem.regime_shift_detected: return qb, qs
-    gt = max(mem.regime_trust, 0.70) if mem.regime_shift_detected else mem.regime_trust
-    sh = 0.08 if mem.regime_shift_detected else 0.0; sl = min(0.15, mem.expected_slippage_r * 0.25)
-    return qb + gt * (0.35 * min(0.0, mem.buy_bias_r) - sl - sh), qs + gt * (0.35 * min(0.0, mem.sell_bias_r) - sl - sh)
+    gt = max(mem.regime_trust, 0.55) if mem.regime_shift_detected else mem.regime_trust
+    sh = 0.05 if mem.regime_shift_detected else 0.0
+    excess_slip = max(0.0, mem.expected_slippage_r - 0.14)
+    sl = min(0.12, excess_slip * 0.30)
+    return qb + gt * (0.25 * min(0.0, mem.buy_bias_r) - sl - sh), qs + gt * (0.25 * min(0.0, mem.sell_bias_r) - sl - sh)
 
 
 @dataclasses.dataclass
@@ -1396,7 +1421,12 @@ def load_wave13_markets():
     for k in paths:
         ev = os.environ.get(f"WAVE13_{k.upper()}_NPZ", "").strip()
         if ev and pathlib.Path(ev).is_file(): paths[k] = pathlib.Path(ev)
-    search_roots = [pathlib.Path("/kaggle/input"), pathlib.Path("build/tick_mtf_dataset")]
+    search_roots = [
+        pathlib.Path("/kaggle/input"),
+        pathlib.Path("/home/jordan/talyon-tick-6tf"),
+        pathlib.Path("/home/jordan/talyon-gpu/data/history_30yr"),
+        pathlib.Path("build/tick_mtf_dataset"),
+    ]
     for root in search_roots:
         if not root.exists(): continue
         for p in root.rglob("*.npz"):
@@ -1490,24 +1520,26 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
     if len(inner_tr_idx) < 5_000 or len(inner_va_idx) < 1_000:
         inner_tr_idx = np.arange(len(X_tr)); inner_va_idx = np.arange(max(0, len(X_tr) - 2000), len(X_tr))
 
-    # 1. Train ~380M Omni-MTF Foundation Model with Purged-Val Early Stopping (TPU v5e-8 BF16 / GPU T4x2!)
+    # 1. Train Omni-MTF Foundation Model with Purged-Val Early Stopping (TPU v5e-8 BF16 / GPU T4x2 / RTX Ada!)
     torch.manual_seed(seed)
-    base_teacher = NexusV13OmniMTF380M(use_ckpt=(not USE_XLA)).to(DEVICE)
+    sc_cfg = SCALE_CONFIGS.get(WAVE13_SCALE, SCALE_CONFIGS["kaggle"])
+    base_teacher = NexusV13OmniMTF380M(**sc_cfg, use_ckpt=(not USE_XLA)).to(DEVICE)
     ema_teacher = copy.deepcopy(base_teacher).eval()
     teacher = nn.DataParallel(base_teacher) if N_GPUS >= 2 else base_teacher
-    opt = torch.optim.AdamW(base_teacher.parameters(), lr=2.5e-4, weight_decay=3.5e-2, betas=(0.9, 0.98), foreach=(not USE_XLA))
+    opt = torch.optim.AdamW(base_teacher.parameters(), lr=(3.2e-4 if WAVE13_SCALE == "ada" else 2.5e-4), weight_decay=3.5e-2, betas=(0.9, 0.98), foreach=(not USE_XLA))
 
     has_accel = torch.cuda.is_available() or USE_XLA
     vram_gb = (torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)) if torch.cuda.is_available() else 0.0
     epochs = 4 if has_accel else 1
     if USE_XLA: bs, grad_accum = 64, 8
     elif N_GPUS >= 2: bs, grad_accum = 64, 8
+    elif torch.cuda.is_available() and WAVE13_SCALE == "ada": bs, grad_accum = 64, 8
     elif torch.cuda.is_available() and vram_gb <= 10.5: bs, grad_accum = 16, 32
     elif torch.cuda.is_available(): bs, grad_accum = 32, 16
     else: bs, grad_accum = 16, 8
-    per_ep_cap = 180_000 if has_accel else 8_000
+    per_ep_cap = (150_000 if WAVE13_SCALE == "ada" else 180_000) if has_accel else 8_000
     total_steps = epochs * max(1, (min(len(inner_tr_idx), per_ep_cap) // bs) // grad_accum)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=3.5e-4, total_steps=total_steps + 10, pct_start=0.20)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=(4.2e-4 if WAVE13_SCALE == "ada" else 3.5e-4), total_steps=total_steps + 10, pct_start=0.20)
     use_scaler = USE_AMP and (not USE_BF16_CUDA)
     scaler = torch.amp.GradScaler("cuda", enabled=use_scaler)
 
@@ -1651,12 +1683,15 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
     torch.manual_seed(seed + 505)
     base_init = NexusV11EdgeXLStudent(feat_dim=FEAT_DIM, n_freq=8, d_model=512, n_loops=6).to(DEVICE)
     soup_states = []; n_soup = 2 if has_accel else 1; s_epochs = 10 if has_accel else 4; s_bs = 2048
+    # Strict purged internal-val early stopping for student distillation (uses the same 72h-purged va_eval_idx!)
+    va_x_s = torch.from_numpy(X_tr[va_eval_idx]); va_q_s = torch.from_numpy(Q_np[va_eval_idx])
     for sp_k in range(n_soup):
         student = copy.deepcopy(base_init); ema_student = copy.deepcopy(student).eval()
         opt_s = torch.optim.AdamW(student.parameters(), lr=1.1e-3 * (0.95 ** sp_k), weight_decay=5e-3)
         sched_s = torch.optim.lr_scheduler.CosineAnnealingLR(opt_s, T_max=s_epochs, eta_min=8e-5)
         scaler_s = torch.amp.GradScaler("cuda", enabled=use_scaler)
         rng_s = np.random.default_rng(seed + 606 + 77 * sp_k)
+        best_sv = 1e9; best_ssd = None
         for _ in range(s_epochs):
             student.train(); perm = rng_s.permutation(len(X_dist))
             for i in range(0, len(perm), s_bs):
@@ -1686,7 +1721,19 @@ def fit_fold_models(panels, ts_train_end: int, seed: int):
                 else: loss_s.backward(); torch.nn.utils.clip_grad_norm_(student.parameters(), 1.0); opt_s.step()
                 _update_ema(ema_student, student, decay=0.988); _xla_sync()
             sched_s.step()
-        soup_states.append({k: v.detach().cpu().clone() for k, v in ema_student.state_dict().items()})
+            ema_student.eval()
+            with torch.no_grad():
+                svp = []
+                for vi in range(0, len(va_x_s), 4096):
+                    vnr = min(4096, len(va_x_s) - vi); vxb = va_x_s[vi : vi + vnr]
+                    if USE_XLA and vnr < 4096: vxb = torch.cat([vxb, torch.zeros((4096 - vnr, FEAT_DIM))], 0)
+                    with _autocast_ctx(): _, vsq, _, _ = ema_student(vxb.to(DEVICE))
+                    _xla_sync(); svp.append(vsq[:vnr].float().cpu())
+                sv_loss = float(F.smooth_l1_loss(torch.cat(svp, dim=0), va_q_s, beta=0.45).item())
+                if sv_loss < best_sv:
+                    best_sv = sv_loss
+                    best_ssd = {k: v.detach().cpu().clone() for k, v in ema_student.state_dict().items()}
+        soup_states.append(best_ssd if best_ssd is not None else {k: v.detach().cpu().clone() for k, v in ema_student.state_dict().items()})
         del student, ema_student
 
     avg_sd = {k: (sum(st[k] for st in soup_states) / float(len(soup_states)) if soup_states[0][k].is_floating_point() else soup_states[0][k]) for k in soup_states[0]}
@@ -1772,12 +1819,19 @@ def _eval_stream_fast(panels, stream_scores, idxs_by_sym, edge_thr, max_2x_spr_r
 
 def calibrate_on_year(panels, cal_scores, cal_idxs, exit_net, target_min_t: int, target_max_t: int, is_student: bool = False):
     spr_grid = [0.14, 0.18, 0.24]; unc_grid = [0.0] if is_student else [0.0, 0.20]
+    # All 4 exit presets ALWAYS keep active DoryExitCritic loser-cut & regime-flip protection ON!
     exit_presets = [
         ExitPolicyCfg(min_bars_before_exit=3, flip_prob=0.56, flip_gap=0.18, cut_val_thresh=-0.22, profit_val_thresh=-0.30, min_lock_r=1.35, be_trigger_r=1.15, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.65, trail_dist_r=0.75, runner_trigger_r=1.70, runner_prob=0.38, runner_tp_r=3.50),
         ExitPolicyCfg(min_bars_before_exit=3, flip_prob=0.58, flip_gap=0.20, cut_val_thresh=-0.24, profit_val_thresh=-0.32, min_lock_r=1.30, be_trigger_r=1.15, partial_trigger_r=1.65, partial_close_frac=0.30, trail_start_r=1.70, trail_dist_r=0.75, runner_trigger_r=1.75, runner_prob=0.38, runner_tp_r=3.50),
         ExitPolicyCfg(min_bars_before_exit=4, flip_prob=0.62, flip_gap=0.22, cut_val_thresh=-0.28, profit_val_thresh=-0.35, min_lock_r=1.45, be_trigger_r=1.25, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.80, trail_dist_r=0.80, runner_trigger_r=1.80, runner_prob=0.36, runner_tp_r=3.60),
-        ExitPolicyCfg(min_bars_before_exit=4, flip_prob=0.99, flip_gap=0.99, cut_val_thresh=-2.50, profit_val_thresh=-2.50, min_lock_r=9.90, be_trigger_r=1.30, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.85, trail_dist_r=0.80, runner_trigger_r=1.75, runner_prob=0.36, runner_tp_r=3.50),
+        ExitPolicyCfg(min_bars_before_exit=4, flip_prob=0.60, flip_gap=0.22, cut_val_thresh=-0.26, profit_val_thresh=-0.38, min_lock_r=1.55, be_trigger_r=1.20, partial_trigger_r=0.0, partial_close_frac=0.0, trail_start_r=1.75, trail_dist_r=0.78, runner_trigger_r=1.75, runner_prob=0.36, runner_tp_r=3.60),
     ]
+    def _cal_obj(m: dict[str, Any]) -> float:
+        tr = m["trades"]; in_band = (target_min_t <= tr <= target_max_t)
+        band_pen = 0.0 if in_band else -abs(tr - (target_min_t if tr < target_min_t else target_max_t)) * 0.12
+        rr_mult = float(np.clip(0.88 + 0.20 * ((m["avg_rr_2x"] or 1.0) - 1.35), 0.78, 1.18))
+        return m["net_r_2x"] + max(0.0, m["net_r_2x"]) * (rr_mult - 1.0) - 0.18 * m["max_dd_2x_r"] + band_pen
+
     max_s = max(spr_grid); q_vals_cal = []
     for sym, idxs in cal_idxs.items():
         d = panels[sym]; sc = cal_scores[sym]; ts_arr = d["ts"]; spr_arr = d["spr2x_r"]; spk_arr = d["spr_spike"]; q_arr = sc["q"]; ag_arr = sc["agree"]
@@ -1808,29 +1862,25 @@ def calibrate_on_year(panels, cal_scores, cal_idxs, exit_net, target_min_t: int,
         for max_spr in spr_grid:
             for unc_p in unc_grid:
                 m = _eval_stream_fast(panels, cal_scores, cal_idxs, edge_thr, max_spr, unc_p, not is_student, True, exit_net, exit_presets[0], 1.0, cand_events)
-                tr = m["trades"]; in_band = (target_min_t <= tr <= target_max_t)
-                band_pen = 0.0 if in_band else -abs(tr - (target_min_t if tr < target_min_t else target_max_t)) * 0.12
-                obj = m["net_r_2x"] * (1.25 if (m["avg_rr_2x"] or 1.0) >= 1.60 else 0.80) - 0.15 * m["max_dd_2x_r"] + band_pen
-                item = (obj, edge_thr, max_spr, unc_p, not is_student)
+                item = (_cal_obj(m), edge_thr, max_spr, unc_p, not is_student)
                 fallback_entries.append(item)
-                if tr >= max(30, int(target_min_t * 0.45)): top_entries.append(item)
+                if m["trades"] >= max(30, int(target_min_t * 0.45)): top_entries.append(item)
     ranked = top_entries if top_entries else fallback_entries; ranked.sort(key=lambda x: x[0], reverse=True)
     best_score = -1e18; best_cfg = (float(np.quantile(q_arr_all, 0.85)), 0.18, 0.0, not is_student, exit_presets[0])
     for _, edge_thr, max_spr, unc_p, req_ag in ranked[:3]:
         for ex_cfg in exit_presets:
             m = _eval_stream_fast(panels, cal_scores, cal_idxs, edge_thr, max_spr, unc_p, req_ag, True, exit_net, ex_cfg, 1.0, cand_events)
-            tr = m["trades"]; in_band = (target_min_t <= tr <= target_max_t)
-            band_pen = 0.0 if in_band else -abs(tr - (target_min_t if tr < target_min_t else target_max_t)) * 0.12
-            obj = m["net_r_2x"] * (1.25 if (m["avg_rr_2x"] or 1.0) >= 1.60 else 0.80) - 0.15 * m["max_dd_2x_r"] + band_pen
+            obj = _cal_obj(m)
             if obj > best_score: best_score = obj; best_cfg = (edge_thr, max_spr, unc_p, req_ag, ex_cfg)
     return best_cfg
 
 
 def run_wave13() -> None:
     t0 = time.time()
-    probe = NexusV13OmniMTF380M()
+    sc_cfg = SCALE_CONFIGS.get(WAVE13_SCALE, SCALE_CONFIGS["kaggle"])
+    probe = NexusV13OmniMTF380M(**sc_cfg)
     t_tot, t_act = probe.param_summary(); del probe
-    print(f"=== Wave 13 Frontier: {t_tot/1e6:.1f}M-Total / {t_act/1e6:.1f}M-Active 6-TF (M5+M15+H1+H4+D1+W1) Raw-Tape Omni-MTF Foundation Trader on {DEVICE} (GPUs={N_GPUS}, BF16={USE_BF16_CUDA}, XLA={USE_XLA}, CPUs={os.cpu_count()}, LGB={HAS_LGB}) ===", flush=True)
+    print(f"=== Wave 13 Frontier [{WAVE13_SCALE}]: {t_tot/1e6:.1f}M-Total / {t_act/1e6:.1f}M-Active 6-TF (M5+M15+H1+H4+D1+W1) Raw-Tape Omni-MTF Foundation Trader on {DEVICE} (GPUs={N_GPUS}, BF16={USE_BF16_CUDA}, XLA={USE_XLA}, CPUs={os.cpu_count()}, LGB={HAS_LGB}) ===", flush=True)
     run_7stream_causality_and_symmetry_gates()
     panels = load_wave13_markets()
     if not panels: raise RuntimeError("No market panels loaded!")
