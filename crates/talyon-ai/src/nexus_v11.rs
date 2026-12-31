@@ -44,6 +44,38 @@ pub fn nexus_v11_sign_mask() -> [f32; NEXUS_V11_FEATURES] {
     m
 }
 
+/// Exact BUY <-> SELL sign-equivariance mask for Wave 12/13 (`SIGN_MASK_72` with 4 TickMicro
+/// features at `66..70` and 2 Context features at `70..72`).
+pub fn nexus_v12_sign_mask() -> [f32; NEXUS_V11_FEATURES] {
+    let mut m = [1.0f32; NEXUS_V11_FEATURES];
+    m[..NEXUS_V10_FEATURES].copy_from_slice(&NEXUS_V10_SIGN_MASK);
+    // 58..66 Global Macro Regime (+1), 66..68 p95_spread & tick_rv (+1),
+    // 68..70 vwap_dev & hl_order_ema4 (-1), 70..72 is_crypto & log_causal_spr (+1)
+    m[68] = -1.0;
+    m[69] = -1.0;
+    m
+}
+
+/// Optional strictly causal tick-bar microstructure snapshot (`66..70` in Wave 12/13 EdgeXL).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct TickMicroSnapshot {
+    pub p95_spread_log_ratio: f64,
+    pub tick_rv_log_ratio: f64,
+    pub vwap_dev: f64,
+    pub hl_order_ema4: f64,
+}
+
+impl TickMicroSnapshot {
+    pub fn to_array(&self) -> [f32; 4] {
+        [
+            self.p95_spread_log_ratio.clamp(0.0, 3.0) as f32,
+            self.tick_rv_log_ratio.clamp(-3.0, 3.0) as f32,
+            self.vwap_dev.clamp(-3.0, 3.0) as f32,
+            self.hl_order_ema4.clamp(-1.0, 1.0) as f32,
+        ]
+    }
+}
+
 /// Optional strictly causal global macro snapshot (`ts_d1 <= bar_ts - 86_400`) matching features `58..66`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct GlobalMacroSnapshot {
@@ -341,76 +373,78 @@ fn dory_learner_veto_adjust_v11(qb: f64, qs: f64, mem: &MemoryContext) -> (f64, 
     (qb + pen_l - slp_pen - sh_pen, qs + pen_s - slp_pen - sh_pen)
 }
 
-/// Computes strictly causal 6-feature HTF summary `[r1, r4, ema_d, rsi, pos20, sqz]` from an
-/// explicit higher-timeframe bar slice (e.g. deep historical H4 or D1 back-data provided by the
-/// live harness), strictly filtering to completed bars before the current `h1_ts` bucket.
-fn extract_explicit_htf_6f<B: OhlcvBar>(bars: &[B], h1_ts: i64, bucket_sec: i64) -> Option<[f32; 6]> {
+/// Computes strictly causal 8-feature HTF summary matching `_causal_htf_8` in Wave 8c/12/13
+/// (`[r1, r3, r6, ema20_d, pos20, log_atr_s_l, clv, ema20_50]`) from an explicit higher-timeframe
+/// bar slice (e.g. deep historical H4 or D1 back-data provided by the live harness), strictly
+/// filtering to completed bars before the current `h1_ts` bucket.
+fn extract_explicit_htf_8f<B: OhlcvBar>(
+    bars: &[B],
+    h1_ts: i64,
+    cur_h: f64,
+    cur_l: f64,
+    cur_c: f64,
+    bucket_sec: i64,
+) -> Option<[f32; 8]> {
     let cur_bucket = h1_ts.div_euclid(bucket_sec);
     let closed: Vec<&B> = bars
         .iter()
         .filter(|b| b.bar_time().div_euclid(bucket_sec) < cur_bucket)
         .collect();
     let m = closed.len();
-    if m < 4 {
+    if m < 2 {
         return None;
     }
-    let ema = |xs: &[f64], span: usize| -> Vec<f64> {
-        let a = 2.0 / (span as f64 + 1.0);
-        let mut out = vec![xs[0]; xs.len()];
-        for i in 1..xs.len() {
-            out[i] = a * xs[i] + (1.0 - a) * out[i - 1];
-        }
-        out
-    };
-    let mut h = Vec::with_capacity(m);
-    let mut l = Vec::with_capacity(m);
-    let mut c = Vec::with_capacity(m);
+    let mut htf_c = Vec::with_capacity(m);
+    let mut htf_h = Vec::with_capacity(m);
+    let mut htf_l = Vec::with_capacity(m);
+    let mut htf_tr = Vec::with_capacity(m);
+    let mut prev_c = closed[0].bar_close();
+    let mut ema20 = prev_c;
+    let mut ema50 = prev_c;
+    let a20 = 2.0 / 21.0;
+    let a50 = 2.0 / 51.0;
     for b in &closed {
-        h.push(b.bar_high());
-        l.push(b.bar_low());
-        c.push(b.bar_close());
+        let bh = b.bar_high();
+        let bl = b.bar_low();
+        let bc = b.bar_close();
+        htf_c.push(bc);
+        htf_h.push(bh);
+        htf_l.push(bl);
+        htf_tr.push((bh - bl).max((bh - prev_c).abs()).max((bl - prev_c).abs()));
+        ema20 = a20 * bc + (1.0 - a20) * ema20;
+        ema50 = a50 * bc + (1.0 - a50) * ema50;
+        prev_c = bc;
     }
-    let mut tr = vec![0.0f64; m];
-    tr[0] = (h[0] - l[0]).max(0.0);
-    for i in 1..m {
-        tr[i] = (h[i] - l[i])
-            .max((h[i] - c[i - 1]).abs())
-            .max((l[i] - c[i - 1]).abs());
+    let mean_tail = |xs: &[f64], w: usize| -> f64 {
+        let s = xs.len().saturating_sub(w);
+        let slice = &xs[s..];
+        slice.iter().sum::<f64>() / (slice.len().max(1) as f64)
+    };
+    let atr_s = mean_tail(&htf_tr, 14).max(1e-9);
+    let atr_l = if m >= 5 { mean_tail(&htf_tr, 40) } else { atr_s }.max(1e-9);
+    let c1 = htf_c[m - 1];
+    let c3 = if m >= 3 { htf_c[m - 3] } else { htf_c[0] };
+    let c6 = if m >= 6 { htf_c[m - 6] } else { htf_c[0] };
+    let lo_i = m.saturating_sub(20);
+    let mut win_h = cur_h;
+    let mut win_l = cur_l;
+    for i in lo_i..m {
+        if htf_h[i] > win_h { win_h = htf_h[i]; }
+        if htf_l[i] < win_l { win_l = htf_l[i]; }
     }
-    let atr14 = ema(&tr, 14);
-    let atr50 = ema(&tr, 50);
-    let ema12 = ema(&c, 12);
-    let ema26 = ema(&c, 26);
-
-    let mut gains = vec![0.0f64; m];
-    let mut losses = vec![0.0f64; m];
-    for i in 1..m {
-        let d = c[i] - c[i - 1];
-        if d > 0.0 { gains[i] = d; } else { losses[i] = -d; }
-    }
-    let ag = ema(&gains, 14);
-    let al = ema(&losses, 14);
-
-    let last = m - 1;
-    let a = atr14[last].max(1e-9);
-    let r1 = ((c[last] - c[last - 1]) / a).clamp(-5.0, 5.0);
-    let c4 = c[last.saturating_sub(4)];
-    let r4 = ((c[last] - c4) / (a * 2.0)).clamp(-5.0, 5.0);
-    let ema_d = ((ema12[last] - ema26[last]) / a).clamp(-4.0, 4.0);
-    let rsi = ((ag[last] / (ag[last] + al[last]).max(1e-12)) - 0.5) * 2.0;
-    let lo_i = last.saturating_sub(19);
-    let mut hh = f64::NEG_INFINITY;
-    let mut ll = f64::INFINITY;
-    for i in lo_i..=last {
-        if h[i] > hh { hh = h[i]; }
-        if l[i] < ll { ll = l[i]; }
-    }
-    let pos20 = (((c[last] - ll) / (hh - ll).max(1e-9)) * 2.0 - 1.0).clamp(-1.0, 1.0);
-    let sqz = (a / atr50[last].max(1e-9)).max(0.15).ln().clamp(-1.5, 1.5);
-    Some([r1 as f32, r4 as f32, ema_d as f32, rsi as f32, pos20 as f32, sqz as f32])
+    Some([
+        ((cur_c - c1) / atr_s).clamp(-5.0, 5.0) as f32,
+        ((cur_c - c3) / (atr_s * 3.0f64.sqrt())).clamp(-5.0, 5.0) as f32,
+        ((cur_c - c6) / (atr_s * 6.0f64.sqrt())).clamp(-5.0, 5.0) as f32,
+        ((cur_c - ema20) / (atr_s * 2.5)).clamp(-5.0, 5.0) as f32,
+        (2.0 * (cur_c - win_l) / (win_h - win_l).max(1e-9) - 1.0).clamp(-1.0, 1.0) as f32,
+        (atr_s / atr_l).ln().clamp(-2.5, 2.5) as f32,
+        ((2.0 * cur_c - cur_h - cur_l) / (cur_h - cur_l).max(1e-9)).clamp(-1.0, 1.0) as f32,
+        ((ema20 - ema50) / (atr_s * 3.0)).clamp(-5.0, 5.0) as f32,
+    ])
 }
 
-/// Strictly causal 72-feature extractor for **Nexus v11 EdgePro (Wave 9/10/11 XL)** with optional
+/// Strictly causal 72-feature extractor for **Nexus v11 EdgePro / EdgeXL (Wave 9–13)** with optional
 /// explicit multi-timeframe back-data (`m15_bars`, `h4_bars`, `d1_bars` — e.g. 250+ daily bars!).
 /// When `h4_bars` / `d1_bars` are omitted, seamlessly falls back to resampling from `bars_h1`.
 /// Returns `(features_72, atr14)`.
@@ -432,25 +466,32 @@ pub fn extract_wave9_72f_mtf<B: OhlcvBar>(
     let mut out = [0.0f32; NEXUS_V11_FEATURES];
     out[..NEXUS_V10_FEATURES].copy_from_slice(&f58);
 
-    // Override H4 (22..28) and D1 (28..34) with deeper explicit harness back-data when provided!
-    let last_ts = bars_h1.last().map_or(0, OhlcvBar::bar_time);
+    // Override H4 (20..28) and D1 (28..36) with exact Wave 8c/12/13 8-feature HTF summary when explicit back-data is provided!
+    let last_bar = bars_h1.last()?;
+    let last_ts = last_bar.bar_time();
+    let cur_h = last_bar.bar_high();
+    let cur_l = last_bar.bar_low();
+    let cur_c = last_bar.bar_close();
     let mut htf_updated = false;
     if let Some(hb) = h4_bars {
-        if let Some(h4f) = extract_explicit_htf_6f(hb, last_ts, 14_400) {
-            out[22..28].copy_from_slice(&h4f);
+        if let Some(h4f) = extract_explicit_htf_8f(hb, last_ts, cur_h, cur_l, cur_c, 14_400) {
+            out[20..28].copy_from_slice(&h4f);
             htf_updated = true;
         }
     }
     if let Some(db) = d1_bars {
-        if let Some(d1f) = extract_explicit_htf_6f(db, last_ts, 86_400) {
-            out[28..34].copy_from_slice(&d1f);
+        if let Some(d1f) = extract_explicit_htf_8f(db, last_ts, cur_h, cur_l, cur_c, 86_400) {
+            out[28..36].copy_from_slice(&d1f);
             htf_updated = true;
         }
     }
     if htf_updated {
-        // Recompute mtf_align (feature 39) using the deeper H4/D1 EMA trends
+        // Recompute cross-TF features 38..42 using updated H4 (20..28) & D1 (28..36)
         let sgn = |v: f32| if v > 0.0 { 1.0 } else if v < 0.0 { -1.0 } else { 0.0 };
-        out[39] = (sgn(out[5]) * out[24] + sgn(out[24]) * out[30]).clamp(-4.0, 4.0);
+        out[38] = (0.5 * (out[23] + out[31]) * (-out[0] - 0.5 * out[1])).clamp(-6.0, 6.0);
+        out[39] = (sgn(out[23]) * sgn(out[5]) * out[7].abs()).clamp(-1.0, 1.0);
+        out[40] = (out[13] - out[33]).clamp(-3.0, 3.0);
+        out[41] = (out[16] / (out[1].abs() + out[20].abs() + 0.25).max(0.25)).clamp(0.0, 4.0);
     }
 
     // 58..66: Strictly causal global macro regime (gracefully 0.0 when omitted)
@@ -695,7 +736,7 @@ impl NexusV11EdgeProModel {
     ) -> Result<NexusV11Decision, String> {
         let norm_sym = symbol.trim().to_ascii_uppercase();
         let last_ts = bars_h1.last().map_or(0, OhlcvBar::bar_time);
-        let (features, atr14) = extract_wave9_72f_mtf(
+        let (mut features, atr14) = extract_wave9_72f_mtf(
             &norm_sym,
             bars_h1,
             m15_bars,
@@ -709,6 +750,19 @@ impl NexusV11EdgeProModel {
             self.sl_atr_mult,
         )
         .ok_or_else(|| "need at least 60 closed H1 bars for Nexus v11 EdgePro".to_string())?;
+
+        // Wave 12/13 EdgeXL uses `[66..70]=TickMicro (0.0 fallback, trained with 25% modality dropout)`,
+        // `[70]=is_crypto`, `[71]=log(causal_spr2x_r / 0.08)`.
+        if self.version.contains("wave12") || self.version.contains("wave13") {
+            let is_crypto = if CRYPTO_SYMS.contains(&norm_sym.as_str()) { 1.0f32 } else { 0.0f32 };
+            let spr_log = features[71].clamp(-2.0, 2.5);
+            features[66] = 0.0;
+            features[67] = 0.0;
+            features[68] = 0.0;
+            features[69] = 0.0;
+            features[70] = is_crypto;
+            features[71] = spr_log;
+        }
 
         let risk = (self.sl_atr_mult * atr14).max(1e-9);
         let spr_2x_r = real_spread
@@ -986,7 +1040,32 @@ mod tests {
         }
         let (fm2, _) = extract_wave9_72f_mtf("USDJPY", &bars[..100], None, None, Some(&d1_bars), None, None, Some(&mac), Some(0.02), None, 1.60).unwrap();
         assert_eq!(fm1, fm2);
-        assert_ne!(fm1[28..34], f1[28..34]);
+        assert_ne!(fm1[28..36], f1[28..36]);
+
+        // Verify exact price-inversion sign-mask symmetry on explicit HTF 8f extractor
+        let inv_d1: Vec<AiBar> = d1_bars
+            .iter()
+            .map(|b| AiBar {
+                time: b.time,
+                open: 300.0 - b.open,
+                high: 300.0 - b.low,
+                low: 300.0 - b.high,
+                close: 300.0 - b.close,
+                volume: b.volume,
+            })
+            .collect();
+        let lb = bars[99];
+        let h_orig = extract_explicit_htf_8f(&d1_bars, last_ts, lb.high, lb.low, lb.close, 86_400).unwrap();
+        let h_inv = extract_explicit_htf_8f(&inv_d1, last_ts, 300.0 - lb.low, 300.0 - lb.high, 300.0 - lb.close, 86_400).unwrap();
+        let htf_mask = [-1.0f32, -1.0, -1.0, -1.0, -1.0, 1.0, -1.0, -1.0];
+        for k in 0..8 {
+            assert!(
+                (h_inv[k] - h_orig[k] * htf_mask[k]).abs() < 1e-5,
+                "HTF feature {k} violated price-inversion symmetry: orig={} inv={}",
+                h_orig[k],
+                h_inv[k]
+            );
+        }
     }
 
     #[test]
